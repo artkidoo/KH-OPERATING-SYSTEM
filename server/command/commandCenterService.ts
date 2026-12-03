@@ -83,9 +83,11 @@ export class CommandCenterService {
       (s) => s.status === "new" || s.status === "acknowledged"
     );
 
-    // Retrieve Workspace Entities securely
-    const releases = db.getReleases(workspaceId);
-    const campaigns = db.getCampaigns(workspaceId);
+    const isArtist = workspace.identityType === "artist";
+
+    // Retrieve Workspace Entities securely (strictly identity-scoped)
+    const releases = isArtist ? db.getReleases(workspaceId) : [];
+    const campaigns = isArtist ? [] : db.getCampaigns(workspaceId).filter((c) => !c.projectId);
     const projects = db.getProjects(workspaceId);
     const contentItems = db.getContentItems(workspaceId);
     const assets = db.getAssets(workspaceId);
@@ -94,8 +96,8 @@ export class CommandCenterService {
     const studioRequests = db.getStudioRequests(workspaceId);
     const studioDeliverables = db.getStudioDeliverables(workspaceId);
     const studioQuotes = db.getStudioQuotes(workspaceId);
-    const productServices = db.getProducts(workspaceId);
-    const brandCore = db.getBrandCore(workspaceId);
+    const productServices = isArtist ? [] : db.getProducts(workspaceId);
+    const brandCore = isArtist ? undefined : db.getBrandCore(workspaceId);
     const activityLogs = db.getActivityLogs(workspaceId).slice(0, 25);
 
     const now = Date.now();
@@ -848,11 +850,14 @@ export class CommandCenterService {
       return [];
     }
 
+    const workspace = db.getWorkspaceById(workspaceId);
+    const isArtist = workspace?.identityType === "artist";
+
     const q = rawQuery.toLowerCase().trim();
     const results: GlobalSearchResultItem[] = [];
 
-    // 1. Releases
-    const releases = db.getReleases(workspaceId);
+    // 1. Releases (Artist-only)
+    const releases = isArtist ? db.getReleases(workspaceId) : [];
     for (const r of releases) {
       if (
         r.title.toLowerCase().includes(q) ||
@@ -876,8 +881,8 @@ export class CommandCenterService {
       }
     }
 
-    // 2. Campaigns
-    const campaigns = db.getCampaigns(workspaceId);
+    // 2. Unmigrated Legacy Campaigns (Brand-only)
+    const campaigns = isArtist ? [] : db.getCampaigns(workspaceId).filter((c) => !c.projectId);
     for (const c of campaigns) {
       if (
         c.title.toLowerCase().includes(q) ||
@@ -1037,8 +1042,8 @@ export class CommandCenterService {
       }
     }
 
-    // 9. Products & Services
-    const products = db.getProducts(workspaceId);
+    // 9. Products & Services (Brand-only)
+    const products = isArtist ? [] : db.getProducts(workspaceId);
     for (const p of products) {
       if (
         p.name.toLowerCase().includes(q) ||

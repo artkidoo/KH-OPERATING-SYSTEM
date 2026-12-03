@@ -11,21 +11,26 @@ function getGemini(): GoogleGenAI | null {
   return geminiClient;
 }
 
+import type { IdentityType } from "../db";
+
 export function registerDomainAiRoutes(
   router: Router,
   middlewares: {
     requireAuth: (req: AuthenticatedRequest, res: Response, next: NextFunction) => any;
     requireOptionalWorkspaceAccess: (req: AuthenticatedRequest, res: Response, next: NextFunction) => any;
+    requireOptionalWorkspaceIdentity: (identity: IdentityType) => (req: AuthenticatedRequest, res: Response, next: NextFunction) => any;
     aiRateLimit: (req: AuthenticatedRequest, res: Response, next: NextFunction) => any;
   }
 ) {
-  const { requireAuth, requireOptionalWorkspaceAccess, aiRateLimit } = middlewares;
+  const { requireAuth, requireOptionalWorkspaceAccess, requireOptionalWorkspaceIdentity, aiRateLimit } = middlewares;
+  const requireArtistIfScoped = requireOptionalWorkspaceIdentity("artist");
 
   // Artist Content Brain & Rollout Generator API
   router.post(
     "/ai/artist-rollout",
     requireAuth,
     requireOptionalWorkspaceAccess,
+    requireArtistIfScoped,
     aiRateLimit,
     async (req: AuthenticatedRequest, res: Response) => {
       const { trackTitle, artistName, genre, releaseType, releaseDate, story, targetAudience, keyTheme } = req.body || {};
@@ -105,6 +110,7 @@ Return ONLY a valid JSON object matching this structure (no markdown fences, jus
     "/ai/epk-bio",
     requireAuth,
     requireOptionalWorkspaceAccess,
+    requireArtistIfScoped,
     aiRateLimit,
     async (req: AuthenticatedRequest, res: Response) => {
       const { artistName, genre, hometown, influences, achievements, vibe } = req.body || {};
@@ -187,6 +193,7 @@ Return JSON format:
     "/ai/lyrics-assistant",
     requireAuth,
     requireOptionalWorkspaceAccess,
+    requireArtistIfScoped,
     aiRateLimit,
     async (req: AuthenticatedRequest, res: Response) => {
       const { title, artist, genre, mood, promptTheme, section } = req.body || {};
@@ -252,6 +259,7 @@ Return ONLY a valid JSON object matching keys: title, bpm, keyTheme, rhymeScheme
     "/ai/dsp-pitch",
     requireAuth,
     requireOptionalWorkspaceAccess,
+    requireArtistIfScoped,
     aiRateLimit,
     async (req: AuthenticatedRequest, res: Response) => {
       const { trackTitle, artistName, featuredArtists, primaryGenre, subGenres, moods, instruments, culturalStory, marketingBudgetUSD, preSaveCount } = req.body || {};
@@ -319,6 +327,7 @@ Return ONLY a valid JSON object matching keys: dspPitchShort, pressPitchFull, cu
     "/ai/audio-critique",
     requireAuth,
     requireOptionalWorkspaceAccess,
+    requireArtistIfScoped,
     aiRateLimit,
     async (req: AuthenticatedRequest, res: Response) => {
       const { trackName, genre, lufs, truePeak, dynamicRange, stereoWidth } = req.body || {};

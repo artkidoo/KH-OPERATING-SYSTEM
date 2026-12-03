@@ -296,8 +296,9 @@ export function ClientReviewRoom({
     );
   }
 
-  // Count deliverables requiring review
+  // Count deliverables requiring review (ignore terminal DELIVERED/CANCELLED jobs)
   const pendingReviewCount = jobs.reduce((acc, job) => {
+    if (job.status === "DELIVERED" || job.status === "CANCELLED") return acc;
     return (
       acc +
       job.deliverables.filter(
@@ -391,13 +392,15 @@ export function ClientReviewRoom({
                     ? "bg-amber-500/10 text-amber-400 border-amber-500/30"
                     : activeJob.status === "REVISION_REQUESTED"
                     ? "bg-orange-500/10 text-orange-400 border-orange-500/30"
+                    : activeJob.status === "CANCELLED"
+                    ? "bg-red-500/10 text-red-400 border-red-500/30"
                     : "bg-blue-500/10 text-blue-400 border-blue-500/30"
                 }`}
               >
-                Status: {activeJob.status.replace("_", " ")}
+                Status: {activeJob.status.replaceAll("_", " ")}
               </span>
 
-              {/* Approve All Quick Action if in client review */}
+              {/* Approve All Quick Action if in client review or approved */}
               {(activeJob.status === "CLIENT_REVIEW" || activeJob.status === "APPROVED") && (
                 <button
                   onClick={() =>
@@ -724,41 +727,46 @@ export function ClientReviewRoom({
 
                     <div className="flex items-center gap-2">
                       {/* Revision Button */}
-                      {!isDelivered && (
-                        <button
-                          onClick={() =>
-                            handleOpenRevisionModal(
-                              activeJob.id,
-                              del,
-                              currentVersion?.versionNumber
-                            )
-                          }
-                          className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-xs font-bold text-zinc-300 hover:bg-zinc-800 hover:text-white transition-colors cursor-pointer"
-                        >
-                          <RefreshCw className="w-3.5 h-3.5" />
-                          Request Revision
-                        </button>
-                      )}
+                      {!isDelivered &&
+                        activeJob.status !== "CANCELLED" &&
+                        ["IN_PRODUCTION", "INTERNAL_REVIEW", "CLIENT_REVIEW", "APPROVED"].includes(activeJob.status) && (
+                          <button
+                            onClick={() =>
+                              handleOpenRevisionModal(
+                                activeJob.id,
+                                del,
+                                currentVersion?.versionNumber
+                              )
+                            }
+                            className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-xs font-bold text-zinc-300 hover:bg-zinc-800 hover:text-white transition-colors cursor-pointer"
+                          >
+                            <RefreshCw className="w-3.5 h-3.5" />
+                            Request Revision
+                          </button>
+                        )}
 
                       {/* Approve Button */}
-                      {!isApproved && currentVersion && (
-                        <button
-                          onClick={() =>
-                            setShowApprovalModal({
-                              open: true,
-                              jobId: activeJob.id,
-                              deliverableId: del.id,
-                              deliverableTitle: del.title,
-                              versionNumber: currentVersion.versionNumber,
-                            })
-                          }
-                          disabled={approvingId === del.id}
-                          className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-1.5 text-xs font-bold text-white hover:bg-emerald-500 transition-colors shadow-sm cursor-pointer disabled:opacity-50"
-                        >
-                          <CheckCircle2 className="w-3.5 h-3.5" />
-                          {approvingId === del.id ? "Approving..." : "Approve"}
-                        </button>
-                      )}
+                      {!isApproved &&
+                        activeJob.status !== "CANCELLED" &&
+                        ["INTERNAL_REVIEW", "CLIENT_REVIEW", "REVISION_REQUESTED", "APPROVED"].includes(activeJob.status) &&
+                        currentVersion && (
+                          <button
+                            onClick={() =>
+                              setShowApprovalModal({
+                                open: true,
+                                jobId: activeJob.id,
+                                deliverableId: del.id,
+                                deliverableTitle: del.title,
+                                versionNumber: currentVersion.versionNumber,
+                              })
+                            }
+                            disabled={approvingId === del.id}
+                            className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-1.5 text-xs font-bold text-white hover:bg-emerald-500 transition-colors shadow-sm cursor-pointer disabled:opacity-50"
+                          >
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            {approvingId === del.id ? "Approving..." : "Approve"}
+                          </button>
+                        )}
 
                       {isDelivered && (
                         <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-3 py-1 rounded-xl">

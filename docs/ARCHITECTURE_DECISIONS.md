@@ -33,15 +33,15 @@
 - **Clarification on Planning vs. Generic Campaign Tools:** KeedoHub is **not** a generic campaign tracker or standalone DSP pitching tool; release/brand planning exists *in service of* producing and delivering real, DNA-aligned creative work through KeedoHub's production lifecycle.
 
 ## ADR-005: Canonical Product Lifecycle & Anti-Parallel-Model Consolidation Strategy
-- **Status:** Accepted (Implementation Scheduled in Phase 2)
-- **Context:** `server/db.ts` and `src/types.ts` currently contain overlapping structures from earlier iterations:
+- **Status:** Accepted & Enforced (Implemented in Phase 2)
+- **Context:** `server/db.ts` and `src/types.ts` contained overlapping structures from earlier iterations:
   - `creative_requests` + `production_jobs` alongside `studio_requests` + `studio_quotes` + `studio_projects` + `studio_deliverables`
   - `campaigns` (deprecated) alongside `projects`
   - `creative_memories` alongside `creative_memory_items`
   - `brand_dna` alongside `brand_cores`
-- **Decision:** All future feature work must converge onto one canonical lifecycle:
+- **Decision:** All product workflows converge onto one canonical lifecycle:
   `Customer Identity / Creative DNA -> Need, Release, or Business Moment -> Creative Strategy & Brief -> Plan & Deliverables -> AI-Assisted & Human Production -> Quality Assurance -> Customer Review & Approval -> Delivery & Asset Library -> Schedule, Share, Notify, and Learn`.
-  Phase 2 will audit and consolidate overlapping models and routes with explicit, backward-compatible migrations. No new parallel lifecycle tables or routes may be added without an ADR.
+  Phase 2 consolidated overlapping models, routes, services, and state transitions via deterministic migrations (ADR-010 through ADR-012). No new parallel lifecycle tables or routes may be added without an ADR.
 - **Consequences:** Eliminates split state between request, project, and studio job queues before building Phases 3–6.
 
 ## ADR-006: Cover-Artwork-First Gating for Artist Releases
@@ -74,3 +74,34 @@
   3. **Unified AI Security Gateway & Safe Media Inputs:** All `/api/ai/*` and AI helper routes live behind `requireAuth`, workspace RBAC checks, bounded conversation/tool/prompt validation, sliding-window rate limits (`429`), and the supported `gemini-2.5-flash` model tier. Asset URLs across all upload/release/studio/collaboration routes require `http(s):` or base64-only safe raster/audio/video/PDF data URIs (blocking SVG/HTML XSS and path traversal).
   4. **Immediate Session & Workspace Enforcement:** Account suspension or system-role updates immediately revoke active sessions (`revokeSessionsForUser`); suspended accounts and suspended workspaces are blocked across login, onboarding, and scoped endpoints.
 - **Consequences:** Establishes a verified multi-tenant security baseline for Phase 2 canonical workflow consolidation and Phase 7 paid billing integration.
+
+## ADR-010: Canonical 1:1 Request-to-Production Lifecycle & Transition Guards
+- **Status:** Accepted & Enforced (Implemented in Phase 2)
+- **Context:** Previously, `creative_requests`, `production_jobs`, `/admin/production/requests/*`, `/admin/production/jobs/*`, and `/studio/quotes/:quoteId/respond` maintained loosely coupled records with duplicate revision increments, unguarded status jumps, and non-idempotent final deliveries.
+- **Decision:**
+  1. `creative_requests` (customer brief/intent) and `production_jobs` (studio deliverables, versions, revisions, approvals, final delivery) share a strict **1:1 pairing** enforced across `db.createCreativeRequest`, studio quote approval, `/api/auth/demo` seeders, and startup `db.ensureProductionJobs`.
+  2. `server/domain/productionLifecycle.ts` defines canonical job statuses (`SUBMITTED`, `TRIAGED`, `ASSIGNED`, `IN_PRODUCTION`, `INTERNAL_REVIEW`, `CLIENT_REVIEW`, `REVISION_REQUESTED`, `APPROVED`, `DELIVERED`, `CANCELLED`), monotonic transition graphs (`canTransitionJob`, `canTransitionRequest`), and action gates (`canAcceptClientApproval`, `canAcceptRevision`). Invalid jumps or terminal-state mutations return `409`.
+  3. Revision requests count once (`revisionCount` equals unique revision events) regardless of whether initiated on `/creative-requests/:id/revision`, `/production-jobs/:id/revision`, or `/admin/production/requests/:id/revisions`.
+  4. `db.finalizeJobDelivery` and `/deliver` / `/finalize-delivery` routes are idempotent and deduplicated against `metadata.deliveryFromJobId` / `deliverableId` / `versionNumber`.
+- **Consequences:** Prevents orphan jobs, double-counted revisions, skipped approvals, terminal-state resurrection, and duplicate delivered library assets.
+
+## ADR-011: Canonical Projects Model & Non-Destructive Campaign Consolidation
+- **Status:** Accepted & Enforced (Implemented in Phase 2)
+- **Context:** Legacy `campaigns` overlapped with `projects` across overview metrics, Creative Radar, Analytics, Command Center search, Workflow Engine reminders, and AI recommendations.
+- **Decision:**
+  1. `projects` (with embedded `tasks` and linked `milestones`, `content_items`, `assets`, `creative_requests`) is the sole canonical container for ongoing creative/campaign initiatives.
+  2. Campaign write endpoints (`POST`, `PUT`, `DELETE /api/workspaces/:workspaceId/campaigns*`) are deprecated and return `410` with a migration hint while read endpoints stay compatible.
+  3. `db.migrateCampaignToProject()` (exposed at `POST /api/workspaces/:workspaceId/campaigns/:campaignId/migrate` and orchestrated in deterministic migrations) copies campaign `sprintDays` to project tasks, preserves `milestones`, budget, and platforms, links `ProjectRecord.migratedFromCampaignId`, and relinks `content_items`, `assets`, `creative_requests`, and `performance_metrics` idempotently without deleting legacy records.
+  4. Domain services skip already-migrated campaigns (`!c.projectId`) to avoid double counting while still reading unmigrated legacy records during transition.
+- **Consequences:** Eliminates split tracking across campaigns and projects without breaking or losing legacy workspace data.
+
+## ADR-012: Strict Artist/Brand Separation, Bi-Directional Memory/Brand Sync & Deterministic Migrations
+- **Status:** Accepted & Enforced (Implemented in Phase 2)
+- **Context:** Legacy getters, overview builders, AI tools, Radar, Analytics, and frontend stores exposed Brand modules (`brand_cores`, `brand_dna`, `products`, `business_documents`) or Artist modules (`releases`, `artist_dna`) across workspace boundaries, while `brand_cores` / `brand_dna` and `creative_memories` / `creative_memory_items` could drift out of sync.
+- **Decision:**
+  1. Preserve `'artist' | 'brand'` as the only customer categories. Cross-identity routes enforce `requireWorkspaceIdentity` (`403`), DB getters validate workspace identity before returning identity-specific entities, and backend services (`CreativeBrainService`, `CreativeRadarService`, `AnalyticsService`, `CommandCenterService`, `WorkflowEngine`) + frontend `WorkspaceContext` / `MemoryPanel` strictly isolate Artist vs Brand data.
+  2. `brand_cores` and `brand_dna` bidirectionally synchronize shared positioning, identity, voice, colors, typography, and audience attributes without recursion; `creative_memories` summary fields synchronize deterministically with structured `creative_memory_items` keyed by `metadata.originKey`.
+  3. `server/db/migrations.ts` (`runDomainMigrations`) runs deterministically and idempotently on startup (`initialize` / `reloadFromActiveStore`) to normalize legacy request stages, pair orphaned requests/jobs, stamp `identityType` safely, backfill project tasks, and sync Brand/Memory collections without destroying existing data.
+  4. `db.deleteWorkspace()` performs complete cascading cleanup across all dependent workspace collections.
+- **Consequences:** Guarantees clean multi-vertical boundaries and consistent state prior to Phase 3 (Artist Release OS) and Phase 4 (Brand Creative Department). Phase 3 work remains unstarted.
+

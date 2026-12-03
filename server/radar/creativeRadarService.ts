@@ -71,7 +71,7 @@ export class CreativeRadarService {
     // -------------------------------------------------------------
     // 1. ARTIST / RELEASE RADAR EVALUATION
     // -------------------------------------------------------------
-    const releases = db.getReleases(workspaceId);
+    const releases = isArtistWorkspace ? db.getReleases(workspaceId) : [];
     const contentItems = db.getContentItems(workspaceId);
     const studioRequests = db.getStudioRequests(workspaceId);
     const studioQuotes = db.getStudioQuotes(workspaceId);
@@ -294,9 +294,9 @@ export class CreativeRadarService {
     }
 
     // -------------------------------------------------------------
-    // 2. BRAND / CAMPAIGN RADAR EVALUATION
+    // 2. BRAND / CAMPAIGN RADAR EVALUATION (skip migrated campaigns)
     // -------------------------------------------------------------
-    const campaigns = db.getCampaigns(workspaceId);
+    const campaigns = isArtistWorkspace ? [] : db.getCampaigns(workspaceId).filter((c) => !c.projectId);
 
     for (const camp of campaigns) {
       const launchDateStr = camp.startDate || camp.createdAt;
@@ -522,7 +522,7 @@ export class CreativeRadarService {
     const futureScheduled = scheduledContent.filter((c) => new Date(c.scheduledDate!).getTime() >= now);
 
     // Empty content pipeline check (if active operations exist but 0 scheduled posts in next 7 days)
-    if (futureScheduled.length === 0 && (releases.length > 0 || campaigns.length > 0)) {
+    if (futureScheduled.length === 0 && (releases.length > 0 || campaigns.length > 0 || projects.length > 0)) {
       const fingerprint = `sig:content:pipeline_empty:${workspaceId}`;
       activeFingerprints.add(fingerprint);
 

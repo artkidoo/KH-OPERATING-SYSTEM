@@ -1,0 +1,534 @@
+import crypto from "node:crypto";
+import type {
+  BrandCoreRecord,
+  BrandDNARecord,
+  CreativeMemoryItemRecord,
+  DatabaseSchema,
+  ProductionDeliverableRecord,
+  ProductionJobRecord,
+} from "../db";
+import {
+  normalizeJobStatusToLegacyRequestStatus,
+  normalizeRequestStageToJobStatus,
+} from "../domain/productionLifecycle";
+
+export interface MigrationReport {
+  version: number;
+  appliedSteps: string[];
+  changed: boolean;
+  stats: {
+    normalizedWorkspaces: number;
+    reconciledJobsCreated: number;
+    reconciledJobsDeduped: number;
+    reconciledJobStatuses: number;
+    relinkedCampaignChildren: number;
+    syncedBrandRecords: number;
+    backfilledMemoryItems: number;
+  };
+}
+
+function buildFallbackDeliverables(serviceId: string, serviceName?: string, jobId = ""): ProductionDeliverableRecord[] {
+  const norm = (serviceId || "").toLowerCase();
+  if (norm.includes("cover") || norm.includes("artwork")) {
+    return [
+      {
+        id: "del_" + crypto.randomUUID().substring(0, 8),
+        jobId,
+        title: "3000×3000px 300DPI Master Artwork",
+        category: "cover",
+        format: "PNG / JPG",
+        specs: "3000×3000px RGB 300DPI DSP-compliant",
+        downloadAllowed: true,
+        status: "pending",
+        currentVersionNumber: 0,
+        versions: [],
+      },
+      {
+        id: "del_" + crypto.randomUUID().substring(0, 8),
+        jobId,
+        title: "Tracklist & Social Promo Cuts",
+        category: "social",
+        format: "PNG / ZIP",
+        specs: "1:1, 4:5, 16:9 distribution crops",
+        downloadAllowed: true,
+        status: "pending",
+        currentVersionNumber: 0,
+        versions: [],
+      },
+    ];
+  }
+
+  return [
+    {
+      id: "del_" + crypto.randomUUID().substring(0, 8),
+      jobId,
+      title: `${serviceName || "Production Master"} Primary Asset`,
+      category: norm.includes("video") || norm.includes("motion") ? "video" : norm.includes("brand") ? "brand" : "artwork",
+      format: norm.includes("document") ? "PDF" : "High-Resolution Master",
+      specs: "Production-grade deliverable asset",
+      downloadAllowed: true,
+      status: "pending",
+      currentVersionNumber: 0,
+      versions: [],
+    },
+  ];
+}
+
+/**
+ * Deterministic, repeatable, non-destructive Phase 2 domain & workflow migrations.
+ * - Preserves all legitimate existing user/workspace records (never deletes production rows).
+ * - Idempotent: running twice produces `changed: false` and identical state.
+ */
+export function runDomainMigrations(data: DatabaseSchema): MigrationReport {
+  const appliedSteps: string[] = [];
+  const stats = {
+    normalizedWorkspaces: 0,
+    reconciledJobsCreated: 0,
+    reconciledJobsDeduped: 0,
+    reconciledJobStatuses: 0,
+    relinkedCampaignChildren: 0,
+    syncedBrandRecords: 0,
+    backfilledMemoryItems: 0,
+  };
+  let changed = false;
+
+  // 1. Ensure all domain arrays exist safely
+  const arrayKeys: (keyof DatabaseSchema)[] = [
+    "users",
+    "sessions",
+    "workspaces",
+    "workspace_members",
+    "artist_dna",
+    "brand_dna",
+    "brand_cores",
+    "products",
+    "projects",
+    "folders",
+    "milestones",
+    "assets",
+    "releases",
+    "campaigns",
+    "content_pillars",
+    "content_items",
+    "business_documents",
+    "creative_memories",
+    "creative_memory_items",
+    "memory_candidates",
+    "memory_block_rules",
+    "notifications",
+    "activity_logs",
+    "creative_requests",
+    "studio_requests",
+    "studio_quotes",
+    "studio_projects",
+    "studio_deliverables",
+    "studio_revisions",
+    "studio_messages",
+    "radar_signals",
+    "performance_metrics",
+    "growth_insights",
+    "workspace_goals",
+    "comments",
+    "approval_requests",
+    "revisions",
+    "admin_audit_logs",
+    "feature_flags",
+    "support_tickets",
+    "production_jobs",
+  ] as any;
+
+  for (const key of arrayKeys) {
+    if (!Array.isArray((data as any)[key])) {
+      (data as any)[key] = [];
+      changed = true;
+    }
+  }
+
+  // 2. Normalize workspace identityType strictly to 'artist' | 'brand'
+  for (const ws of data.workspaces || []) {
+    const raw = String((ws as any).identityType || "").toLowerCase().trim();
+    if (raw !== "artist" && raw !== "brand") {
+      const musicHints = ["artist", "musician", "singer", "rapper", "producer", "dj", "band"];
+      ws.identityType = musicHints.some((h) => raw.includes(h)) ? "artist" : "brand";
+      stats.normalizedWorkspaces += 1;
+      changed = true;
+    }
+  }
+  if (stats.normalizedWorkspaces > 0) {
+    appliedSteps.push("normalize_workspace_identities");
+  }
+
+  // 3. Reconcile migrated campaigns -> projects child links idempotently
+  const migratedProjectsByCampaignId = new Map<string, string>();
+  for (const proj of data.projects || []) {
+    const campId = (proj as any).migratedFromCampaignId || (proj as any).campaignId;
+    if (campId) {
+      migratedProjectsByCampaignId.set(`${proj.workspaceId}:${campId}`, proj.id);
+    }
+  }
+  for (const camp of data.campaigns || []) {
+    const key = `${camp.workspaceId}:${camp.id}`;
+    const targetProjectId = camp.projectId || migratedProjectsByCampaignId.get(key);
+    if (targetProjectId) {
+      if (camp.projectId !== targetProjectId) {
+        camp.projectId = targetProjectId;
+        stats.relinkedCampaignChildren += 1;
+        changed = true;
+      }
+      for (const item of data.content_items || []) {
+        if (item.workspaceId === camp.workspaceId && item.campaignId === camp.id && !item.projectId) {
+          item.projectId = targetProjectId;
+          stats.relinkedCampaignChildren += 1;
+          changed = true;
+        }
+      }
+      for (const asset of data.assets || []) {
+        if (asset.workspaceId === camp.workspaceId && (asset as any).campaignId === camp.id && !asset.projectId) {
+          asset.projectId = targetProjectId;
+          stats.relinkedCampaignChildren += 1;
+          changed = true;
+        }
+      }
+      for (const metric of data.performance_metrics || []) {
+        if (metric.workspaceId === camp.workspaceId && metric.entityType === "campaign" && metric.entityId === camp.id) {
+          metric.projectId = targetProjectId;
+        }
+      }
+      for (const req of data.creative_requests || []) {
+        if (req.workspaceId === camp.workspaceId && (req as any).campaignId === camp.id && !req.projectId) {
+          req.projectId = targetProjectId;
+          stats.relinkedCampaignChildren += 1;
+          changed = true;
+        }
+      }
+    }
+  }
+  if (stats.relinkedCampaignChildren > 0) {
+    appliedSteps.push("relink_migrated_campaign_children");
+  }
+
+  // 4. Reconcile creative_requests <-> production_jobs 1:1 (merge any duplicate requestId jobs)
+  const jobsByRequestId = new Map<string, ProductionJobRecord[]>();
+  for (const job of data.production_jobs || []) {
+    if (!job.requestId) continue;
+    const list = jobsByRequestId.get(job.requestId) || [];
+    list.push(job);
+    jobsByRequestId.set(job.requestId, list);
+  }
+
+  const jobsToRemove = new Set<string>();
+  for (const [_reqId, group] of jobsByRequestId.entries()) {
+    if (group.length <= 1) continue;
+    // Pick richest job as primary (prefer one with versions, approvals, or canonical pjob_<reqId>)
+    const sorted = [...group].sort((a, b) => {
+      const aVersions = (a.deliverables || []).reduce((s, d) => s + (d.versions?.length || 0), 0);
+      const bVersions = (b.deliverables || []).reduce((s, d) => s + (d.versions?.length || 0), 0);
+      if (bVersions !== aVersions) return bVersions - aVersions;
+      if ((b.approvals?.length || 0) !== (a.approvals?.length || 0)) {
+        return (b.approvals?.length || 0) - (a.approvals?.length || 0);
+      }
+      return (a.createdAt || "").localeCompare(b.createdAt || "");
+    });
+    const primary = sorted[0];
+    for (let i = 1; i < sorted.length; i += 1) {
+      const dup = sorted[i];
+      // Preserve unique revisions/approvals before dropping redundant duplicate row
+      for (const rev of dup.revisions || []) {
+        if (!primary.revisions.some((r) => r.id === rev.id)) primary.revisions.push(rev);
+      }
+      for (const app of dup.approvals || []) {
+        if (!primary.approvals.some((a) => a.id === app.id)) primary.approvals.push(app);
+      }
+      if (!primary.finalDelivery && dup.finalDelivery) {
+        primary.finalDelivery = dup.finalDelivery;
+      }
+      jobsToRemove.add(dup.id);
+      stats.reconciledJobsDeduped += 1;
+      changed = true;
+    }
+  }
+  if (jobsToRemove.size > 0) {
+    data.production_jobs = data.production_jobs.filter((j) => !jobsToRemove.has(j.id));
+  }
+
+  // Ensure every creative_request has a canonical paired production_job and consistent identity/status
+  for (const req of data.creative_requests || []) {
+    const ws = (data.workspaces || []).find((w) => w.id === req.workspaceId);
+    const user = (data.users || []).find((u) => u.id === req.userId);
+    const proj = req.projectId ? (data.projects || []).find((p) => p.id === req.projectId) : undefined;
+    const expectedIdentity: "artist" | "brand" =
+      ws?.identityType === "brand" ? "brand" : ws?.identityType === "artist" ? "artist" : req.serviceId?.startsWith("brand") ? "brand" : "artist";
+
+    let job = data.production_jobs.find((j) => j.requestId === req.id || j.id === "pjob_" + req.id);
+    if (!job) {
+      const normalizedStatus = normalizeRequestStageToJobStatus(req.lifecycleStatus || req.status);
+      const jobId = "pjob_" + req.id;
+      const deliverables = buildFallbackDeliverables(req.serviceId, req.serviceName || req.title, jobId);
+      job = {
+        id: jobId,
+        requestId: req.id,
+        workspaceId: req.workspaceId,
+        userId: req.userId,
+        customerName: user?.fullName || "Client",
+        customerEmail: user?.email,
+        identity: expectedIdentity,
+        projectId: req.projectId,
+        projectTitle: proj?.title,
+        serviceId: req.serviceId || "custom-studio-request",
+        serviceName: req.serviceName || req.title || "Studio Service",
+        deliverables,
+        assignedStudio: req.assignedStudio || "artwork",
+        assignedProducer: req.assignedProducer || "Dare Balogun",
+        assignedAdminId: req.assignedAdminId,
+        priority: (req.priority as any) || "medium",
+        dueDate: req.deadline || "Flexible",
+        status: normalizedStatus,
+        internalNotes: req.internalNotes,
+        clientVisibleNotes: req.clientVisibleNotes,
+        revisions: [],
+        approvals: [],
+        createdAt: req.createdAt || new Date().toISOString(),
+        updatedAt: req.updatedAt || req.createdAt || new Date().toISOString(),
+      };
+      if (normalizedStatus === "DELIVERED") {
+        job.finalDelivery = {
+          deliveredAt: req.updatedAt || req.createdAt || new Date().toISOString(),
+          deliveredBy: "system_migration",
+          deliveredByName: "Keedohub Studio Migration",
+          note: "Reconciled historical delivered request.",
+          createdAssetIds: req.deliverableIds || [],
+        };
+      }
+      data.production_jobs.push(job);
+      stats.reconciledJobsCreated += 1;
+      changed = true;
+    } else {
+      if (!job.requestId) {
+        job.requestId = req.id;
+        changed = true;
+      }
+      if (ws && job.identity !== expectedIdentity) {
+        job.identity = expectedIdentity;
+        changed = true;
+      }
+      const reqNorm = normalizeRequestStageToJobStatus(req.lifecycleStatus || req.status);
+      // Only update status if request explicitly moved to CANCELLED or DELIVERED while job lagged
+      if ((reqNorm === "CANCELLED" || reqNorm === "DELIVERED") && job.status !== reqNorm) {
+        job.status = reqNorm;
+        req.status = normalizeJobStatusToLegacyRequestStatus(reqNorm);
+        stats.reconciledJobStatuses += 1;
+        changed = true;
+      }
+    }
+  }
+  if (stats.reconciledJobsCreated > 0 || stats.reconciledJobsDeduped > 0 || stats.reconciledJobStatuses > 0) {
+    appliedSteps.push("reconcile_requests_and_production_jobs");
+  }
+
+  // 5. Non-destructive Brand Core <-> Brand DNA reconciliation (strictly Brand workspaces)
+  for (const ws of data.workspaces || []) {
+    if (ws.identityType !== "brand") continue;
+    const core = (data.brand_cores || []).find((b) => b.workspaceId === ws.id);
+    const dna = (data.brand_dna || []).find((d) => d.workspaceId === ws.id);
+    if (core && dna) {
+      let rowChanged = false;
+      if (!dna.identity && core.brandName) { dna.identity = core.brandName; rowChanged = true; }
+      if (!dna.businessCategory && core.industry) { dna.businessCategory = core.industry; rowChanged = true; }
+      if (!dna.positioning && core.positioning?.positioningStatement) {
+        dna.positioning = core.positioning.positioningStatement;
+        rowChanged = true;
+      }
+      if (!dna.valueProposition && core.positioning?.valueProposition) {
+        dna.valueProposition = core.positioning.valueProposition;
+        rowChanged = true;
+      }
+      if (!dna.audience && core.audience?.primaryICP) {
+        dna.audience = core.audience.primaryICP;
+        rowChanged = true;
+      }
+      if (!dna.voice && core.voiceAndTone?.traits?.length) {
+        dna.voice = core.voiceAndTone.traits.join(", ");
+        rowChanged = true;
+      }
+      if ((!dna.thingsToAvoid || dna.thingsToAvoid.length === 0) && core.voiceAndTone?.dontSay?.length) {
+        dna.thingsToAvoid = [...core.voiceAndTone.dontSay];
+        rowChanged = true;
+      }
+      if (!core.brandName && dna.identity) { core.brandName = dna.identity; rowChanged = true; }
+      if (!core.industry && dna.businessCategory) { core.industry = dna.businessCategory; rowChanged = true; }
+      if (!core.positioning?.positioningStatement && dna.positioning) {
+        core.positioning = { ...core.positioning, positioningStatement: dna.positioning };
+        rowChanged = true;
+      }
+      if (!core.positioning?.valueProposition && dna.valueProposition) {
+        core.positioning = { ...core.positioning, valueProposition: dna.valueProposition };
+        rowChanged = true;
+      }
+      if (!core.audience?.primaryICP && dna.audience) {
+        core.audience = { ...core.audience, primaryICP: dna.audience };
+        rowChanged = true;
+      }
+      if (rowChanged) {
+        stats.syncedBrandRecords += 1;
+        changed = true;
+      }
+    } else if (core && !dna) {
+      const createdDna: BrandDNARecord = {
+        id: "bdna_" + crypto.randomUUID().substring(0, 8),
+        workspaceId: ws.id,
+        identity: core.brandName || ws.name,
+        positioning: core.positioning?.positioningStatement || "",
+        businessCategory: core.industry || ws.genreOrNiche || "",
+        audience: core.audience?.primaryICP || "",
+        valueProposition: core.positioning?.valueProposition || "",
+        offers: [],
+        voice: core.voiceAndTone?.traits?.join(", ") || "",
+        visualIdentity: core.visualDirection?.imageryGuidelines || core.visualDirection?.moodSummary || "",
+        competitivePositioning: (core.positioning?.competitorDifferentiators || []).join("; "),
+        contentPillars: [],
+        growthGoals: [],
+        businessModel: "",
+        marketingPriorities: [],
+        platforms: [],
+        preferences: {},
+        thingsToAvoid: core.voiceAndTone?.dontSay || [],
+        createdAt: core.updatedAt || new Date().toISOString(),
+        updatedAt: core.updatedAt || new Date().toISOString(),
+      };
+      data.brand_dna.push(createdDna);
+      stats.syncedBrandRecords += 1;
+      changed = true;
+    } else if (dna && !core) {
+      const createdCore: BrandCoreRecord = {
+        id: "bc_" + crypto.randomUUID().substring(0, 8),
+        workspaceId: ws.id,
+        brandName: dna.identity || ws.name,
+        tagline: ws.bio || `${dna.identity || ws.name} Brand Architecture`,
+        industry: dna.businessCategory || ws.genreOrNiche || "Creative Business",
+        identityType: "brand",
+        archetype: "Ruler / Architect",
+        logoAssets: { primaryLogoUrl: ws.avatarUrl || "" },
+        colorPalette: [
+          { name: "Brand Accent", hex: "#EF4444", role: "Primary Interactive" },
+          { name: "Canvas Neutral", hex: "#09090B", role: "Background Canvas" },
+        ],
+        typographyPairing: {
+          heading: "Space Grotesk (Bold 800)",
+          body: "Plus Jakarta Sans (Medium 500)",
+          monospace: "JetBrains Mono",
+        },
+        visualDirection: {
+          aestheticKeywords: ["High Contrast", "Clean Geometry"],
+          moodSummary: dna.visualIdentity || "",
+          imageryGuidelines: dna.visualIdentity || "",
+          dos: [],
+          donts: [],
+        },
+        voiceAndTone: {
+          traits: dna.voice ? dna.voice.split(",").map((s) => s.trim()).filter(Boolean) : [],
+          doSay: [],
+          dontSay: dna.thingsToAvoid || [],
+          vocabulary: [],
+          communicationPrinciples: [],
+        },
+        audience: {
+          primaryICP: dna.audience || "",
+          targetSegments: [],
+          painPoints: [],
+          coreDesires: [],
+        },
+        positioning: {
+          marketCategory: dna.businessCategory || "Creative Business",
+          valueProposition: dna.valueProposition || "",
+          uniqueSellingPoints: [],
+          competitorDifferentiators: dna.competitivePositioning ? [dna.competitivePositioning] : [],
+          positioningStatement: dna.positioning || "",
+        },
+        updatedAt: dna.updatedAt || new Date().toISOString(),
+      };
+      data.brand_cores.push(createdCore);
+      stats.syncedBrandRecords += 1;
+      changed = true;
+    }
+  }
+  if (stats.syncedBrandRecords > 0) {
+    appliedSteps.push("reconcile_brand_core_and_dna");
+  }
+
+  // 6. Deterministic Creative Memory legacy backfill -> creative_memory_items (idempotent via metadata.originKey)
+  const defaultBoilerplateNarratives = new Set([
+    "Building distinct creative vision with high-impact production and consistency.",
+    "Building high-impact work",
+    "",
+  ]);
+  for (const mem of data.creative_memories || []) {
+    const existingForWs = (data.creative_memory_items || []).filter((item) => item.workspaceId === mem.workspaceId);
+    const hasOrigin = (originKey: string) =>
+      existingForWs.some((item) => item.metadata?.originKey === originKey);
+
+    if (
+      mem.coreNarrative &&
+      !defaultBoilerplateNarratives.has(mem.coreNarrative.trim()) &&
+      !hasOrigin("summary:narrative")
+    ) {
+      const item: CreativeMemoryItemRecord = {
+        id: "mem_mig_" + crypto.createHash("sha1").update(`${mem.workspaceId}:narrative`).digest("hex").slice(0, 10),
+        workspaceId: mem.workspaceId,
+        category: "identity",
+        scope: "workspace",
+        title: "Core Narrative & Creative Identity",
+        content: mem.coreNarrative.trim(),
+        tags: ["migrated", "narrative"],
+        source: "system_inferred",
+        confidence: 95,
+        status: "active",
+        isPinned: true,
+        metadata: { originKey: "summary:narrative", migratedFromMemoryId: mem.id },
+        createdAt: mem.updatedAt || new Date().toISOString(),
+        updatedAt: mem.updatedAt || new Date().toISOString(),
+      };
+      if (!data.creative_memory_items.some((x) => x.id === item.id)) {
+        data.creative_memory_items.push(item);
+        stats.backfilledMemoryItems += 1;
+        changed = true;
+      }
+    }
+
+    if (Array.isArray(mem.dontSay) && mem.dontSay.length > 0 && !hasOrigin("summary:donts")) {
+      const filteredDonts = mem.dontSay.filter((d) => d && d !== "Generic clichés");
+      if (filteredDonts.length > 0) {
+        const item: CreativeMemoryItemRecord = {
+          id: "mem_mig_" + crypto.createHash("sha1").update(`${mem.workspaceId}:donts`).digest("hex").slice(0, 10),
+          workspaceId: mem.workspaceId,
+          category: "rule",
+          scope: "workspace",
+          title: "Things to Avoid (Voice & Style Guardrails)",
+          content: filteredDonts.join("; "),
+          tags: ["migrated", "guardrail"],
+          source: "system_inferred",
+          confidence: 95,
+          status: "active",
+          isPinned: true,
+          metadata: { originKey: "summary:donts", migratedFromMemoryId: mem.id },
+          createdAt: mem.updatedAt || new Date().toISOString(),
+          updatedAt: mem.updatedAt || new Date().toISOString(),
+        };
+        if (!data.creative_memory_items.some((x) => x.id === item.id)) {
+          data.creative_memory_items.push(item);
+          stats.backfilledMemoryItems += 1;
+          changed = true;
+        }
+      }
+    }
+  }
+  if (stats.backfilledMemoryItems > 0) {
+    appliedSteps.push("backfill_structured_creative_memory");
+  }
+
+  return {
+    version: 2,
+    appliedSteps,
+    changed,
+    stats,
+  };
+}

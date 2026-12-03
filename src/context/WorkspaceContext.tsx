@@ -467,6 +467,14 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
 
   const fetchWorkspaceData = useCallback(async () => {
     if (!activeWorkspace) return;
+    const isArtist = activeWorkspace.identityType === "artist";
+    if (isArtist) {
+      setBrandCore(null);
+      setProducts([]);
+      setBusinessDocuments([]);
+    } else {
+      setReleases([]);
+    }
     setIsLoading(true);
     try {
       const [
@@ -491,9 +499,15 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         api.workspaces.getOverview(activeWorkspace.id).catch(() => null),
         api.projects.list(activeWorkspace.id).catch(() => ({ projects: [] })),
         api.assets.list(activeWorkspace.id).catch(() => ({ assets: [] })),
-        api.releases.list(activeWorkspace.id).catch(() => ({ releases: [] })),
-        api.brandCore.get(activeWorkspace.id).catch(() => ({ brandCore: null })),
-        api.products.list(activeWorkspace.id).catch(() => ({ products: [] })),
+        isArtist
+          ? api.releases.list(activeWorkspace.id).catch(() => ({ releases: [] }))
+          : Promise.resolve({ releases: [] }),
+        !isArtist
+          ? api.brandCore.get(activeWorkspace.id).catch(() => ({ brandCore: null }))
+          : Promise.resolve({ brandCore: null }),
+        !isArtist
+          ? api.products.list(activeWorkspace.id).catch(() => ({ products: [] }))
+          : Promise.resolve({ products: [] }),
         api.contentItems.list(activeWorkspace.id).catch(() => ({ contentItems: [] })),
         api.contentPillars.list(activeWorkspace.id).catch(() => ({ contentPillars: [] })),
         api.contentItems.getGaps(activeWorkspace.id).catch(() => ({ gaps: [], qualityIssues: [] })),
@@ -504,7 +518,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         api.notifications.list(activeWorkspace.id).catch(() => ({ notifications: [] })),
         api.activityLogs.list(activeWorkspace.id).catch(() => ({ activityLogs: [] })),
         api.creativeRequests.list(activeWorkspace.id).catch(() => ({ requests: [] })),
-        api.businessDocuments.list(activeWorkspace.id).catch(() => ({ documents: [] })),
+        !isArtist
+          ? api.businessDocuments.list(activeWorkspace.id).catch(() => ({ documents: [] }))
+          : Promise.resolve({ documents: [] }),
       ]);
 
       if (overviewRes) {
@@ -514,9 +530,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       }
       setProjects(projectsRes.projects || []);
       setAssets(assetsRes.assets || []);
-      setReleases(releasesRes.releases || []);
-      if (brandCoreRes.brandCore) setBrandCore(brandCoreRes.brandCore);
-      setProducts(productsRes.products || []);
+      setReleases(isArtist ? releasesRes.releases || [] : []);
+      setBrandCore(!isArtist ? brandCoreRes.brandCore || null : null);
+      setProducts(!isArtist ? productsRes.products || [] : []);
       setContentItems(contentRes.contentItems || []);
       setContentPillars(pillarsRes.contentPillars || []);
       setContentGaps(gapsRes.gaps || []);
@@ -528,7 +544,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       setNotifications(notifRes.notifications || []);
       setActivityLogs(activityRes.activityLogs || []);
       setCreativeRequests(reqRes.requests || []);
-      setBusinessDocuments(docsRes.documents || []);
+      setBusinessDocuments(!isArtist ? docsRes.documents || [] : []);
     } catch (err) {
       console.error("[WorkspaceContext] Error fetching workspace entities:", err);
     } finally {
@@ -540,7 +556,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     if (activeWorkspace?.id) {
       fetchWorkspaceData();
     }
-  }, [activeWorkspace?.id, fetchWorkspaceData]);
+  }, [activeWorkspace?.id, activeWorkspace?.identityType, fetchWorkspaceData]);
 
   // Global Search
   const performSearch = async (query: string) => {
@@ -706,9 +722,12 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     await fetchWorkspaceData();
   };
 
-  // Releases
+  // Releases (Artist workspaces only)
   const createRelease = async (release: Partial<Release>) => {
     if (!activeWorkspace) throw new Error("No active workspace");
+    if (activeWorkspace.identityType !== "artist") {
+      throw new Error("Releases are only supported in Artist workspaces.");
+    }
     const res = await api.releases.create(activeWorkspace.id, release);
     setReleases((prev) => [res.release, ...prev]);
     if (res.release?.id) {
@@ -720,6 +739,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
 
   const updateRelease = async (releaseId: string, updates: Partial<Release>) => {
     if (!activeWorkspace) throw new Error("No active workspace");
+    if (activeWorkspace.identityType !== "artist") {
+      throw new Error("Releases are only supported in Artist workspaces.");
+    }
     const res = await api.releases.update(activeWorkspace.id, releaseId, updates);
     setReleases((prev) => prev.map((r) => (r.id === releaseId ? res.release : r)));
     await fetchWorkspaceData();
@@ -734,6 +756,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
 
   const deleteRelease = async (releaseId: string) => {
     if (!activeWorkspace) return;
+    if (activeWorkspace.identityType !== "artist") return;
     await api.releases.delete(activeWorkspace.id, releaseId);
     setReleases((prev) => prev.filter((r) => r.id !== releaseId));
     if (activeReleaseId === releaseId) {
@@ -743,9 +766,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     await fetchWorkspaceData();
   };
 
-  // Artist DNA & Brand DNA
+  // Artist DNA & Brand DNA (strictly identity-scoped)
   const loadArtistDNA = async () => {
-    if (!activeWorkspace) return null;
+    if (!activeWorkspace || activeWorkspace.identityType !== "artist") return null;
     try {
       const res = await api.artistDNA.get(activeWorkspace.id);
       return res.artistDNA;
@@ -756,13 +779,16 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
 
   const saveArtistDNA = async (data: any) => {
     if (!activeWorkspace) throw new Error("No active workspace");
+    if (activeWorkspace.identityType !== "artist") {
+      throw new Error("Artist DNA is only available in Artist workspaces.");
+    }
     const res = await api.artistDNA.update(activeWorkspace.id, data);
     await fetchWorkspaceData();
     return res.artistDNA;
   };
 
   const loadBrandDNA = async () => {
-    if (!activeWorkspace) return null;
+    if (!activeWorkspace || activeWorkspace.identityType !== "brand") return null;
     try {
       const res = await api.brandDNA.get(activeWorkspace.id);
       return res.brandDNA;
@@ -773,23 +799,32 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
 
   const saveBrandDNA = async (data: any) => {
     if (!activeWorkspace) throw new Error("No active workspace");
+    if (activeWorkspace.identityType !== "brand") {
+      throw new Error("Brand DNA is only available in Brand workspaces.");
+    }
     const res = await api.brandDNA.update(activeWorkspace.id, data);
     await fetchWorkspaceData();
     return res.brandDNA;
   };
 
-  // Brand Core
+  // Brand Core (Brand workspaces only)
   const updateBrandCore = async (updates: Partial<BrandCore>) => {
     if (!activeWorkspace) throw new Error("No active workspace");
+    if (activeWorkspace.identityType !== "brand") {
+      throw new Error("Brand Core is only available in Brand workspaces.");
+    }
     const res = await api.brandCore.update(activeWorkspace.id, updates);
     setBrandCore(res.brandCore);
     await fetchWorkspaceData();
     return res.brandCore;
   };
 
-  // Products
+  // Products (Brand workspaces only)
   const createProduct = async (product: Partial<ProductService> & { name: string }) => {
     if (!activeWorkspace) throw new Error("No active workspace");
+    if (activeWorkspace.identityType !== "brand") {
+      throw new Error("Products are only available in Brand workspaces.");
+    }
     const res = await api.products.create(activeWorkspace.id, product);
     setProducts((prev) => [res.product, ...prev]);
     await fetchWorkspaceData();
@@ -798,6 +833,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
 
   const updateProduct = async (productId: string, updates: Partial<ProductService>) => {
     if (!activeWorkspace) throw new Error("No active workspace");
+    if (activeWorkspace.identityType !== "brand") {
+      throw new Error("Products are only available in Brand workspaces.");
+    }
     const res = await api.products.update(activeWorkspace.id, productId, updates);
     setProducts((prev) => prev.map((p) => (p.id === productId ? res.product : p)));
     await fetchWorkspaceData();
@@ -805,15 +843,18 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   };
 
   const deleteProduct = async (productId: string) => {
-    if (!activeWorkspace) return;
+    if (!activeWorkspace || activeWorkspace.identityType !== "brand") return;
     await api.products.delete(activeWorkspace.id, productId);
     setProducts((prev) => prev.filter((p) => p.id !== productId));
     await fetchWorkspaceData();
   };
 
-  // Business Documents
+  // Business Documents (Brand workspaces only)
   const createBusinessDocument = async (document: any) => {
     if (!activeWorkspace) throw new Error("No active workspace");
+    if (activeWorkspace.identityType !== "brand") {
+      throw new Error("Business documents are only available in Brand workspaces.");
+    }
     const res = await api.businessDocuments.create(activeWorkspace.id, document);
     setBusinessDocuments((prev) => [res.document, ...prev]);
     await fetchWorkspaceData();
@@ -822,6 +863,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
 
   const updateBusinessDocument = async (documentId: string, updates: any) => {
     if (!activeWorkspace) throw new Error("No active workspace");
+    if (activeWorkspace.identityType !== "brand") {
+      throw new Error("Business documents are only available in Brand workspaces.");
+    }
     const res = await api.businessDocuments.update(activeWorkspace.id, documentId, updates);
     setBusinessDocuments((prev) => prev.map((d) => (d.id === documentId ? res.document : d)));
     await fetchWorkspaceData();
@@ -829,7 +873,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   };
 
   const deleteBusinessDocument = async (documentId: string) => {
-    if (!activeWorkspace) return;
+    if (!activeWorkspace || activeWorkspace.identityType !== "brand") return;
     await api.businessDocuments.delete(activeWorkspace.id, documentId);
     setBusinessDocuments((prev) => prev.filter((d) => d.id !== documentId));
     await fetchWorkspaceData();

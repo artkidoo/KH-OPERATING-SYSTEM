@@ -10,9 +10,9 @@
 
 | Metric | Value |
 |---|---|
-| **Active / Closing Phase** | Phase 1 — Security & Production Foundations (**Completed & Locked**) |
-| **Next Approved Phase** | **Phase 2 — Core Architecture & Canonical Workflows** (Unblocked — Not Started) |
-| **Overall Codebase Baseline** | Vite + React + TypeScript + Express API (`server.ts`, `server/app.ts`, `server/routes.ts`); Phase 1 security remediation and verification complete (`18/18` security tests, `tsc --noEmit`, `npm run build`, and `bun audit` with 0 vulnerabilities across 322 packages) |
+| **Active / Closing Phase** | Phase 2 — Domain & Workflow Consolidation (**Completed**) |
+| **Next Approved Phase** | **Phase 3 — Artist Release OS** (Unblocked — Not Started) |
+| **Overall Codebase Baseline** | Vite + React + TypeScript + Express API (`server.ts`, `server/app.ts`, `server/routes.ts`); Phase 1 security baseline locked (`18/18`) and Phase 2 domain/workflow consolidation verified (`25/25` total tests passing across Phase 1 & Phase 2, `tsc --noEmit`, `npm run build`). **Phase 3 has NOT started.** |
 
 ---
 
@@ -21,9 +21,9 @@
 | Phase | Name | Status | Dependencies | Target Next Action |
 |---|---|---|---|---|
 | **Phase 0** | Product Constitution & Documentation | **Completed** | None | Constitution & ADRs locked |
-| **Phase 1** | Security & Production Foundations | **Completed & Locked** | Phase 0 | Security baseline locked; Phase 2 unblocked |
-| **Phase 2** | Core Architecture & Canonical Workflows | **Planned (Ready to Begin)** | Phase 1 | Audit overlapping models & routes (`ADR-005`) |
-| **Phase 3** | Artist Release OS | **Planned** | Phase 2 | Cover-first release gate & rollout design |
+| **Phase 1** | Security & Production Foundations | **Completed & Locked** | Phase 0 | Security baseline preserved & verified |
+| **Phase 2** | Core Architecture & Canonical Workflows | **Completed** | Phase 1 | Domain models, migrations, & lifecycle consolidated (`ADR-010`–`ADR-012`) |
+| **Phase 3** | Artist Release OS | **Planned (Not Started)** | Phase 2 | Cover-first release gate & rollout design |
 | **Phase 4** | Brand Creative Department | **Planned** | Phase 2 | Brand DNA token injection & planning model |
 | **Phase 5** | Creative Intelligence & Art Direction | **Planned** | Phases 2, 3, 4 | Creative memory & anti-repetition architecture |
 | **Phase 6** | Studio Production Operations | **Planned** | Phases 1, 2, 3, 4 | Production queue, QA gates, & delivery hardening |
@@ -109,4 +109,29 @@
 - **External Deployment Prerequisites (Outside Codebase):**
   - Purge historical commits containing legacy `data/keedohub_db.json` / demo password hashes from upstream Git history if repo history is public or shared.
   - Provision PostgreSQL (`DATABASE_URL`), set `NODE_ENV=production`, configure `GEMINI_API_KEY`, leave `ALLOW_DEMO_MODE` unset/false, configure `ADMIN_BOOTSTRAP_EMAIL` + strong `ADMIN_BOOTSTRAP_PASSWORD`, and rotate any previously exposed credentials/sessions.
+
+---
+
+### Phase 2 — Core Architecture & Canonical Workflows (Domain & Workflow Consolidation)
+- **Status:** `Implemented` (**Completed**) — **Phase 3 has NOT started.**
+- **Dependencies:** Phase 1 Security & Production Foundations.
+- **Implemented Consolidations (`ADR-010`, `ADR-011`, `ADR-012`):**
+  1. **Canonical 1:1 Request-to-Production Lifecycle (`server/domain/productionLifecycle.ts`, `server/db.ts`, `server/routes.ts`):**
+     - `creative_requests` and `production_jobs` pair 1:1 across request submission, `/studio/quotes/:quoteId/status` approval, demo seeders, and startup reconciliation.
+     - Validated transition guards (`canTransitionJob`, `canTransitionRequest`, `canAcceptClientApproval`, `canAcceptRevision`) reject invalid jumps and post-delivery / post-cancellation edits (`409`), count revisions once (`revisionCount`), and execute idempotent library delivery (`finalizeJobDelivery`).
+  2. **Campaigns → Projects Consolidation (`server/db.ts`, `server/routes.ts`, `src/services/api.ts`):**
+     - Legacy `campaigns` write endpoints return `410`; `migrateCampaignToProject()` copies `sprintDays` → tasks, milestones, platforms, and budget into `ProjectRecord` (`migratedFromCampaignId`) and idempotently relinks `content_items`, `assets`, `creative_requests`, and `performance_metrics` without deleting legacy data.
+     - Domain services (`CreativeRadarService`, `AnalyticsService`, `CommandCenterService`, `WorkflowEngine`, `CreativeBrainService`, `/overview`) skip already-migrated campaigns (`!c.projectId`).
+  3. **Strict Artist vs Brand Separation (`'artist' | 'brand'`):**
+     - Cross-identity route guards (`requireWorkspaceIdentity` / `requireOptionalWorkspaceIdentity` -> `403`), DB getters, AI Brain context/tools, Creative Radar, Analytics, Command Center, Workflow Engine, and frontend `WorkspaceContext` / `MemoryPanel` strictly isolate `releases` + `artist_dna` (Artist) from `brand_cores` + `brand_dna` + `products` + `business_documents` (Brand).
+  4. **Bidirectional Brand & Memory Sync + Deterministic Migrations (`server/db/migrations.ts`):**
+     - `brand_cores` ↔ `brand_dna` synchronize bidirectionally without recursion; `creative_memories` narrative/guardrails synchronize deterministically into `creative_memory_items` (`metadata.originKey`).
+     - `runDomainMigrations()` runs deterministically and idempotently on `db.initialize()` / `db.reloadFromActiveStore()`, and `db.deleteWorkspace()` cascades across all dependent workspace collections.
+  5. **Frontend Alignment (`src/types.ts`, `src/domain/*`, `WorkspaceContext.tsx`, `MemoryPanel.tsx`, `ProductionCenter.tsx`, `RequestsView.tsx`, `ClientReviewRoom.tsx`, `OpsConsole.tsx`):**
+     - Updated canonical stages/transitions (`CANCELLED`, `TRIAGED`, `INTERNAL_REVIEW`, `APPROVED`), gated customer/admin review & delivery controls against terminal states, and scoped workspace data loads by `identityType`.
+- **Verification Evidence:**
+  - `tests/security.phase1.test.ts` (unmodified): **18/18 tests passed**.
+  - `tests/phase2.consolidation.test.ts`: **7/7 tests passed**.
+  - Combined `npm test`: **25/25 tests passed (12 suites, 0 failed)**.
+
 

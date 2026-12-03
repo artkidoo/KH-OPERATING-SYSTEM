@@ -16,10 +16,13 @@ export class AnalyticsService {
    * Generates the comprehensive analytics & growth summary for a workspace
    */
   public getAnalyticsSummary(workspaceId: string): any {
+    const workspace = db.getWorkspaceById(workspaceId);
+    const isArtist = workspace?.identityType === "artist";
     const metrics = db.getPerformanceMetrics(workspaceId);
     const contentItems = db.getContentItems(workspaceId);
-    const campaigns = db.getCampaigns(workspaceId);
-    const releases = db.getReleases(workspaceId);
+    const campaigns = isArtist ? [] : db.getCampaigns(workspaceId).filter((c) => !c.projectId);
+    const projects = db.getProjects(workspaceId);
+    const releases = isArtist ? db.getReleases(workspaceId) : [];
     const pillars = db.getContentPillars(workspaceId);
     const insights = db.getGrowthInsights(workspaceId);
     const goals = db.getWorkspaceGoals(workspaceId);
@@ -364,7 +367,9 @@ export class AnalyticsService {
         totalSpend,
         averageEngagementRate,
         totalContentPublished: contentItems.filter((c) => c.status === "ready" || c.status === "scheduled" || c.status === "approved").length,
-        activeCampaignsCount: campaigns.filter((c) => c.status === "active" || c.status === "planning" || c.status === "ready").length,
+        activeCampaignsCount:
+          campaigns.filter((c) => c.status === "active" || c.status === "planning" || c.status === "ready").length +
+          projects.filter((p) => p.category === "Campaign" && p.status !== "completed").length,
         releasesTrackedCount: releases.length,
       },
       platformPerformance,
@@ -448,6 +453,8 @@ export class AnalyticsService {
     }
 
     // Rule 3: Goal progress risk detection
+    const workspace = db.getWorkspaceById(workspaceId);
+    const targetOsTab: ActiveTab = workspace?.identityType === "artist" ? "artist-os" : "brand-os";
     (summary.goals || []).forEach((goal: WorkspaceGoalRecord) => {
       const progressPercent = goal.targetValue > 0 ? (goal.currentValue / goal.targetValue) * 100 : 0;
       if (progressPercent < 30 && goal.deadline) {
@@ -466,9 +473,9 @@ export class AnalyticsService {
             category: "growth_opportunity",
             status: "active",
             recommendedAction: {
-              label: "Review Goal & Create Targeted Campaign Push",
+              label: "Review Goal & Create Targeted Push",
               actionType: "navigate_tab",
-              targetTab: "brand-os" as ActiveTab,
+              targetTab: targetOsTab,
             },
           });
           generated.push(insight);

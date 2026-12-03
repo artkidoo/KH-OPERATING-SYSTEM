@@ -528,10 +528,11 @@ export function compileWorkspaceContext(
   const ws = db.getWorkspaceById(workspaceId);
   if (!ws) return null;
 
-  const brandCore = db.getBrandCore(workspaceId);
-  const rawReleases = db.getReleases(workspaceId);
-  const rawCampaigns = db.getCampaigns(workspaceId);
-  const rawProducts = db.getProducts(workspaceId);
+  const isArtist = ws.identityType === 'artist';
+  const brandCore = isArtist ? undefined : db.getBrandCore(workspaceId);
+  const rawReleases = isArtist ? db.getReleases(workspaceId) : [];
+  const rawCampaigns = isArtist ? [] : db.getCampaigns(workspaceId).filter((c) => !c.projectId);
+  const rawProducts = isArtist ? [] : db.getProducts(workspaceId);
   const rawProjects = db.getProjects(workspaceId);
   const rawAssets = db.getAssets(workspaceId);
   const rawContent = db.getContentItems(workspaceId);
@@ -708,7 +709,7 @@ export function compileWorkspaceContext(
           },
         };
       }
-    } else if (pinnedContext.type === 'brand_core') {
+    } else if (pinnedContext.type === 'brand_core' && !isArtist) {
       resolvedPinned = {
         type: 'brand_core',
         title: brandCore?.brandName || ws.name,
@@ -929,6 +930,10 @@ export function executeBrainTool(params: ExecuteToolParams): BrainActionReceipt 
       }
 
       case 'create_release': {
+        const ws = db.getWorkspaceById(workspaceId);
+        if (ws?.identityType !== 'artist') {
+          throw new Error('Releases are only available in Artist workspaces');
+        }
         const title = args.title || 'Untitled Master Single';
         const artistName = args.artistName || 'Workspace Artist';
         const genre = args.genre || 'Afro-Fusion / Global';
@@ -997,37 +1002,32 @@ export function executeBrainTool(params: ExecuteToolParams): BrainActionReceipt 
       }
 
       case 'create_campaign': {
+        const ws = db.getWorkspaceById(workspaceId);
+        if (ws?.identityType !== 'brand') {
+          throw new Error('Brand campaigns are only available in Brand workspaces');
+        }
         const title = args.title || 'New Growth Campaign';
         const goal = args.goal || 'Drive market awareness and acquisition';
         const objective = args.objective || 'product_launch';
-        const startDate = args.startDate || new Date().toISOString().split('T')[0];
         const endDate = args.endDate || new Date(Date.now() + 30 * 86400000).toISOString().split('T')[0];
         const budget = Number(args.budget) || 1500;
-        const productId = args.productId || undefined;
+        const platforms = Array.isArray(args.platforms) ? args.platforms : ['Instagram', 'TikTok', 'LinkedIn'];
 
-        const campaign = db.createCampaign(workspaceId, {
+        // Route consolidated campaign creation directly to canonical projects
+        const campaignProject = db.createProject(workspaceId, {
           title,
-          goal,
-          objective: objective as any,
-          startDate,
-          endDate,
+          description: `${goal} (Objective: ${objective})`,
+          category: 'Campaign',
+          status: 'planning',
+          priority: 'high',
           budget,
           currency: 'USD',
-          status: 'planning',
-          productId,
-          platforms: args.platforms || ['Instagram', 'TikTok', 'LinkedIn'],
-          creativeDirection: {
-            themeName: args.themeName || 'High-Impact Velocity',
-            visualStyle: args.visualStyle || 'Modern High-Contrast',
-            coreMessage: args.coreMessage || goal,
-            heroHeadline: args.heroHeadline || title,
-            subHeadline: args.subHeadline || 'Next-generation creative experience',
-            keyHashtags: args.hashtags || ['#Keedohub', '#GrowthSprint'],
-          },
-          sprintDays: [
-            { day: 'Day 1 - 5', task: 'Codify creative direction and draft hero visual mockups', completed: false },
-            { day: 'Day 6 - 12', task: 'Publish multi-channel teaser posts and lead capture page', completed: false },
-            { day: 'Day 13 - 20', task: 'Activate paid growth sprint and partnership PR announcements', completed: false },
+          deadline: endDate,
+          tags: ['Campaign', objective, ...platforms.slice(0, 3)],
+          tasks: [
+            { id: `tsk_${Math.random().toString(36).substring(2, 7)}`, text: 'Codify creative direction and draft hero visual mockups', completed: false, priority: 'high' },
+            { id: `tsk_${Math.random().toString(36).substring(2, 7)}`, text: 'Publish multi-channel teaser posts and lead capture page', completed: false, priority: 'medium' },
+            { id: `tsk_${Math.random().toString(36).substring(2, 7)}`, text: 'Activate paid growth sprint and partnership PR announcements', completed: false, priority: 'medium' },
           ],
         });
 
@@ -1035,30 +1035,30 @@ export function executeBrainTool(params: ExecuteToolParams): BrainActionReceipt 
           workspaceId,
           userId,
           userEmail,
-          'CREATE_CAMPAIGN',
-          'campaign',
-          campaign.id,
-          `Creative Brain planned campaign: "${title}"`
+          'CREATE_PROJECT',
+          'project',
+          campaignProject.id,
+          `Creative Brain created campaign project: "${title}"`
         );
 
         db.addNotification(
           workspaceId,
-          'Campaign Created',
-          `Creative Brain created master campaign "${title}"`,
+          'Campaign Project Created',
+          `Creative Brain created campaign project "${title}"`,
           'success',
-          '/brand-os',
+          '/project-console',
           userId
         );
 
         return {
           id: "act_" + Math.random().toString(36).substring(2, 9),
           toolName: 'create_campaign',
-          actionSummary: `Created campaign: "${title}" (Objective: ${objective}, $${budget} budget)`,
-          entityType: 'campaign',
-          entityId: campaign.id,
-          actionTab: 'brand-os',
-          actionLabel: 'Open Campaign Hub',
-          payload: campaign,
+          actionSummary: `Created campaign project: "${title}" (Objective: ${objective}, $${budget} budget)`,
+          entityType: 'project',
+          entityId: campaignProject.id,
+          actionTab: 'project-console',
+          actionLabel: 'Open Project Console',
+          payload: campaignProject,
           status: 'executed',
           timestamp: new Date().toISOString(),
         };
@@ -1252,6 +1252,8 @@ export function executeBrainTool(params: ExecuteToolParams): BrainActionReceipt 
           status: 'pending',
         });
 
+        const pairedJob = db.getProductionJobs(workspaceId).find((j) => j.requestId === req.id);
+
         db.logActivity(
           workspaceId,
           userId,
@@ -1268,9 +1270,13 @@ export function executeBrainTool(params: ExecuteToolParams): BrainActionReceipt 
           actionSummary: `Submitted Studio Brief: "${serviceName}" ($${budget} budget, due ${deadline})`,
           entityType: 'creative_request',
           entityId: req.id,
-          actionTab: 'overview',
-          actionLabel: 'View Studio Requests',
-          payload: req,
+          actionTab: 'studio',
+          actionLabel: 'View Studio Production Queue',
+          payload: {
+            ...req,
+            productionJobId: pairedJob?.id,
+            productionJobStatus: pairedJob?.status,
+          },
           status: 'executed',
           timestamp: new Date().toISOString(),
         };
@@ -1587,7 +1593,9 @@ export function generateAlgorithmicBrainResponse(
 
     suggestedActions.push(
       { label: "Open Workspace Hub", actionTab: "workspace-hub" },
-      { label: "Brand Core Guidelines", actionTab: "brand-os" }
+      identity === 'brand'
+        ? { label: "Brand Core Guidelines", actionTab: "brand-os" }
+        : { label: "Artist Release Core", actionTab: "artist-os" }
     );
   }
   // 5. Default Comprehensive Reasoning

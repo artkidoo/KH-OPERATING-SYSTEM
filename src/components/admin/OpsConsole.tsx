@@ -38,25 +38,28 @@ export type OpsReq = CreativeRequest & {
   deliveries?: Array<{ deliveredAt?: string; deliveredByName?: string; note?: string; assetIds?: string[] }>;
 };
 
-// Mirror of the server-side PRODUCTION_NEXT transition graph (requests).
+// Mirror of server/domain/productionLifecycle.ts request transitions.
 const REQ_NEXT: Record<string, string[]> = {
-  SUBMITTED: ["REVIEWING", "CANCELLED"],
-  REVIEWING: ["APPROVED_FOR_PRODUCTION", "CANCELLED"],
-  APPROVED_FOR_PRODUCTION: ["ASSIGNED", "CANCELLED"],
-  ASSIGNED: ["IN_PRODUCTION", "CANCELLED"],
-  IN_PRODUCTION: ["INTERNAL_QC", "CANCELLED"],
-  INTERNAL_QC: ["CLIENT_REVIEW", "IN_PRODUCTION", "CANCELLED"],
-  CLIENT_REVIEW: ["REVISION", "FINAL_APPROVAL", "CANCELLED"],
-  REVISION: ["IN_PRODUCTION", "CANCELLED"],
-  FINAL_APPROVAL: ["DELIVERY", "CANCELLED"],
-  DELIVERY: ["LIBRARY"],
+  SUBMITTED: ["TRIAGED", "REVIEWING", "APPROVED_FOR_PRODUCTION", "ASSIGNED", "CANCELLED"],
+  TRIAGED: ["ASSIGNED", "APPROVED_FOR_PRODUCTION", "IN_PRODUCTION", "CANCELLED"],
+  REVIEWING: ["APPROVED_FOR_PRODUCTION", "TRIAGED", "ASSIGNED", "CANCELLED"],
+  APPROVED_FOR_PRODUCTION: ["ASSIGNED", "IN_PRODUCTION", "CANCELLED"],
+  ASSIGNED: ["IN_PRODUCTION", "INTERNAL_REVIEW", "CANCELLED"],
+  IN_PRODUCTION: ["INTERNAL_REVIEW", "INTERNAL_QC", "CLIENT_REVIEW", "CANCELLED"],
+  INTERNAL_QC: ["CLIENT_REVIEW", "IN_PRODUCTION", "APPROVED", "FINAL_APPROVAL", "CANCELLED"],
+  INTERNAL_REVIEW: ["CLIENT_REVIEW", "IN_PRODUCTION", "APPROVED", "FINAL_APPROVAL", "CANCELLED"],
+  CLIENT_REVIEW: ["REVISION_REQUESTED", "REVISION", "APPROVED", "FINAL_APPROVAL", "CANCELLED"],
+  IN_REVIEW: ["REVISION_REQUESTED", "REVISION", "APPROVED", "FINAL_APPROVAL", "READY_FOR_DELIVERY", "CANCELLED"],
+  REVISION: ["IN_PRODUCTION", "INTERNAL_QC", "CLIENT_REVIEW", "CANCELLED"],
+  REVISION_REQUESTED: ["IN_PRODUCTION", "INTERNAL_REVIEW", "CLIENT_REVIEW", "APPROVED_FOR_PRODUCTION", "CANCELLED"],
+  FINAL_APPROVAL: ["DELIVERED", "DELIVERY", "REVISION_REQUESTED", "CANCELLED"],
+  APPROVED: ["DELIVERED", "DELIVERY", "REVISION_REQUESTED", "CANCELLED"],
+  READY_FOR_DELIVERY: ["DELIVERED", "DELIVERY", "COMPLETED", "CANCELLED"],
+  DELIVERY: ["DELIVERED", "LIBRARY", "COMPLETED"],
+  DELIVERED: ["COMPLETED", "LIBRARY"],
   LIBRARY: ["COMPLETED"],
   COMPLETED: [],
   CANCELLED: [],
-  IN_REVIEW: ["REVISION_REQUESTED", "READY_FOR_DELIVERY", "REVIEWING"],
-  REVISION_REQUESTED: ["IN_PRODUCTION", "APPROVED_FOR_PRODUCTION"],
-  READY_FOR_DELIVERY: ["DELIVERED"],
-  DELIVERED: ["COMPLETED"],
 };
 
 const STUDIOS = ["artwork", "content", "motion", "lyrics", "epk", "document", "brand_asset", "template_engine", "export_engine"];
@@ -752,9 +755,16 @@ function QueueSection({ ctx }: { ctx: OpsCtx }) {
     (q === "" || [j.serviceName, j.customerName, j.assignedProducer, j.assignedStudio].some((v) => v && v.toLowerCase().includes(q.toLowerCase())))
   );
   const nextStatuses = (s: string): string[] => ({
-    SUBMITTED: ["TRIAGED"], TRIAGED: ["ASSIGNED"], ASSIGNED: ["IN_PRODUCTION"], IN_PRODUCTION: ["INTERNAL_REVIEW"],
-    INTERNAL_REVIEW: ["CLIENT_REVIEW"], CLIENT_REVIEW: ["APPROVED", "REVISION_REQUESTED"], REVISION_REQUESTED: ["IN_PRODUCTION"],
-    APPROVED: ["DELIVERED"], DELIVERED: [],
+    SUBMITTED: ["TRIAGED", "CANCELLED"],
+    TRIAGED: ["ASSIGNED", "CANCELLED"],
+    ASSIGNED: ["IN_PRODUCTION", "CANCELLED"],
+    IN_PRODUCTION: ["INTERNAL_REVIEW", "CLIENT_REVIEW", "CANCELLED"],
+    INTERNAL_REVIEW: ["CLIENT_REVIEW", "APPROVED", "CANCELLED"],
+    CLIENT_REVIEW: ["APPROVED", "REVISION_REQUESTED", "CANCELLED"],
+    REVISION_REQUESTED: ["IN_PRODUCTION", "CLIENT_REVIEW", "CANCELLED"],
+    APPROVED: ["DELIVERED", "REVISION_REQUESTED", "CANCELLED"],
+    DELIVERED: [],
+    CANCELLED: [],
   } as Record<string, string[]>)[s] || [];
   const run = (j: OpsJob, s: string) => prod.jobs.transition(j.id, s).then(ctx.refresh).catch((e: any) => ctx.setError(e?.message || "Transition failed"));
   return (
@@ -762,7 +772,7 @@ function QueueSection({ ctx }: { ctx: OpsCtx }) {
       <div className="flex flex-wrap gap-2">
         <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search jobs…" className="rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-zinc-200 outline-none" />
         <select value={status} onChange={(e) => setStatus(e.target.value)} className="rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-zinc-200">
-          {["ALL", "SUBMITTED", "TRIAGED", "ASSIGNED", "IN_PRODUCTION", "INTERNAL_REVIEW", "CLIENT_REVIEW", "REVISION_REQUESTED", "APPROVED", "DELIVERED"].map((s) => <option key={s} value={s}>{s}</option>)}
+          {["ALL", "SUBMITTED", "TRIAGED", "ASSIGNED", "IN_PRODUCTION", "INTERNAL_REVIEW", "CLIENT_REVIEW", "REVISION_REQUESTED", "APPROVED", "DELIVERED", "CANCELLED"].map((s) => <option key={s} value={s}>{s}</option>)}
         </select>
         <select value={identity} onChange={(e) => setIdentity(e.target.value)} className="rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-zinc-200">
           {["ALL", "artist", "brand"].map((v) => <option key={v} value={v}>{v}</option>)}
@@ -786,6 +796,10 @@ function QueueSection({ ctx }: { ctx: OpsCtx }) {
                 {j.status === "DELIVERED" ? (
                   <span className="rounded-lg bg-zinc-800 px-2 py-1 text-[11px] font-bold text-emerald-300">
                     {(j.deliverables || []).reduce((acc, d) => acc + (d.versions || []).length, 0)} version(s) · delivered
+                  </span>
+                ) : j.status === "CANCELLED" ? (
+                  <span className="rounded-lg bg-zinc-800 px-2 py-1 text-[11px] font-bold text-red-400">
+                    cancelled
                   </span>
                 ) : (
                   <button onClick={() => prod.jobs.deliver(j.id).then(ctx.refresh).catch((e: any) => ctx.setError(e?.message || "Deliver failed"))} className="rounded-lg bg-emerald-600 px-2 py-1 text-[11px] font-bold text-white">Deliver</button>

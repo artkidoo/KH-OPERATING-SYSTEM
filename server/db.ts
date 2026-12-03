@@ -3,6 +3,13 @@ import path from "path";
 import crypto from "crypto";
 import dotenv from "dotenv";
 import { createEmptyDatabase, getDatabaseStore, resolvePersistenceConfig } from "./db/persistence";
+import { runDomainMigrations } from "./db/migrations";
+import {
+  isTerminalJobStatus,
+  isTerminalRequestStatus,
+  normalizeJobStatusToLegacyRequestStatus,
+  normalizeRequestStageToJobStatus,
+} from "./domain/productionLifecycle";
 
 dotenv.config();
 
@@ -291,6 +298,7 @@ export interface ProjectRecord {
   workspaceId: string;
   releaseId?: string;
   campaignId?: string;
+  migratedFromCampaignId?: string;
   title: string;
   description: string;
   category: string;
@@ -879,7 +887,7 @@ export interface ApprovalReviewDecision {
 export interface ApprovalRequestRecord {
   id: string;
   workspaceId: string;
-  entityType: 'studio_deliverable' | 'studio_quote' | 'studio_project' | 'project' | 'release' | 'campaign' | 'content_item' | 'asset';
+  entityType: 'studio_deliverable' | 'studio_quote' | 'studio_project' | 'project' | 'release' | 'campaign' | 'content_item' | 'asset' | 'production_job' | 'creative_request';
   entityId: string;
   entityTitle: string;
   title: string;
@@ -909,7 +917,7 @@ export interface ApprovalRequestRecord {
 export interface RevisionRecord {
   id: string;
   workspaceId: string;
-  entityType: 'studio_deliverable' | 'studio_quote' | 'studio_project' | 'asset' | 'project' | 'release' | 'campaign' | 'content_item' | 'task' | 'custom';
+  entityType: 'studio_deliverable' | 'studio_quote' | 'studio_project' | 'asset' | 'project' | 'release' | 'campaign' | 'content_item' | 'task' | 'custom' | 'production_job' | 'creative_request';
   entityId: string;
   entityTitle: string;
   versionNumber: number;
@@ -943,7 +951,7 @@ export interface CreativeRequestRecord {
   currency: string;
   deadline: string;
   briefDetails: string;
-  status: 'pending' | 'quoted' | 'in-production' | 'completed';
+  status: 'pending' | 'quoted' | 'in-production' | 'review' | 'revision' | 'completed' | 'cancelled';
   createdAt: string;
   // ---- Phase 1 foundation (workspace-scoped creative requests) ----
   projectId?: string;
@@ -983,6 +991,10 @@ export interface CreativeRequestRevisionRecord {
   newDeliverableId?: string;
   status: 'OPEN' | 'IN_PROGRESS' | 'RESOLVED' | 'REJECTED';
   requestedBy: 'customer' | 'admin';
+  requestedByUserId?: string;
+  requestedByName?: string;
+  feedbackNotes?: string;
+  referenceUrl?: string;
   createdAt: string;
   resolvedAt?: string;
 }
@@ -1012,7 +1024,8 @@ export type ProductionJobStatus =
   | 'CLIENT_REVIEW'
   | 'REVISION_REQUESTED'
   | 'APPROVED'
-  | 'DELIVERED';
+  | 'DELIVERED'
+  | 'CANCELLED';
 
 export interface DeliverableCommentRecord {
   id: string;
@@ -1417,6 +1430,7 @@ export interface PerformanceMetricRecord {
   workspaceId: string;
   entityType: 'content' | 'release' | 'campaign' | 'project' | 'product' | 'studio' | 'platform';
   entityId: string;
+  projectId?: string;
   entityTitle: string;
   platform: ContentPlatform;
   format?: string;
@@ -1685,6 +1699,14 @@ export class Database {
     } catch (err: any) {
       console.warn("[DB] Admin bootstrap skipped:", err?.message || "invalid configuration");
     }
+
+    const migrationReport = runDomainMigrations(this.data);
+    if (migrationReport.changed) {
+      console.log(
+        `[DB Migration v${migrationReport.version}] Applied steps: ${migrationReport.appliedSteps.join(", ") || "normalization"}`
+      );
+      this.save();
+    }
   }
 
   public reloadFromActiveStore(): void {
@@ -1695,6 +1717,10 @@ export class Database {
       this.seedBootstrapAdmin();
     } catch {
       // Skip if invalid bootstrap config
+    }
+    const migrationReport = runDomainMigrations(this.data);
+    if (migrationReport.changed) {
+      this.save();
     }
   }
 
@@ -1902,96 +1928,121 @@ export class Database {
     };
     this.data.creative_memories.push(memory);
 
-    // Initialize Brand Core for workspace
-    const brandCore: BrandCoreRecord = {
-      id: "bc_" + crypto.randomUUID().substring(0, 8),
-      workspaceId,
-      brandName: name,
-      tagline: bio || `The Official ${identityType.charAt(0).toUpperCase() + identityType.slice(1)} Operating Center`,
-      industry: genreOrNiche || "Creative Business",
-      identityType: (identityType as any) || "brand",
-      archetype: identityType === "artist" ? "Creator / Magician" : "Ruler / Architect",
-      logoAssets: {
-        primaryLogoUrl: avatarUrl || `https://api.dicebear.com/7.x/identicon/svg?seed=${encodeURIComponent(name)}`,
-      },
-      colorPalette: [
-        { name: "Brand Accent", hex: "#EF4444", role: "Primary Interactive" },
-        { name: "Secondary Highlight", hex: "#F59E0B", role: "Energy & Warmth" },
-        { name: "Canvas Neutral", hex: "#09090B", role: "Background Canvas" },
-        { name: "Elevated Surface", hex: "#18181B", role: "Card Surface" },
-        { name: "Muted Text", hex: "#71717A", role: "Secondary Typography" }
-      ],
-      typographyPairing: {
-        heading: "Space Grotesk (Bold 800)",
-        body: "Plus Jakarta Sans (Medium 500)",
-        monospace: "JetBrains Mono"
-      },
-      visualDirection: {
-        aestheticKeywords: ["High Contrast", "Precision Hierarchy", "Clean Geometry", "Deliberate Spacing"],
-        moodSummary: "A clean architectural workspace with clear visual priority and zero visual clutter.",
-        imageryGuidelines: "High-resolution 3000x3000px assets with crisp focal points and deep negative space.",
-        dos: ["Keep outer padding ≥ inner padding", "Ensure contrast meets WCAG AA (4.5:1+)", "Maintain tight line-height on headings"],
-        donts: ["Never use blurry low-res imagery", "Avoid generic corporate stock cliches"]
-      },
-      voiceAndTone: {
-        traits: ["Direct", "Confident", "High-Impact", "Authentic"],
-        doSay: ["Craftsmanship", "Operational momentum", "High fidelity"],
-        dontSay: ["Synergy", "Paradigm shift", "Supercharge"],
-        vocabulary: ["Architecture", "Precision", "Master Object", "Ecosystem"],
-        communicationPrinciples: [
-          "Demonstrate value through authentic execution.",
-          "Keep communications concise, clear, and direct."
-        ]
-      },
-      audience: {
-        primaryICP: `Target audience for ${name} in the ${genreOrNiche || "creative"} sector.`,
-        targetSegments: ["Core clients / fans", "Strategic partners", "Community advocates"],
-        painPoints: ["Fragmented workflows", "Slow turnarounds", "Low brand distinction"],
-        coreDesires: ["Premium quality", "Reliability", "Direct access"]
-      },
-      positioning: {
-        marketCategory: `${identityType.charAt(0).toUpperCase() + identityType.slice(1)} Operating System`,
-        valueProposition: `Delivering world-class creative output and seamless campaign execution.`,
-        uniqueSellingPoints: [
-          "Campaign as Master Object framework",
-          "7-Pillar Launch Readiness verification",
-          "Keedohub Studio production request integration"
+    // Strictly separate domain initialization between Artist and Brand workspaces
+    if (identityType === "brand") {
+      const brandCore: BrandCoreRecord = {
+        id: "bc_" + crypto.randomUUID().substring(0, 8),
+        workspaceId,
+        brandName: name,
+        tagline: bio || "The Official Brand Operating Center",
+        industry: genreOrNiche || "Creative Business",
+        identityType: "brand",
+        archetype: "Ruler / Architect",
+        logoAssets: {
+          primaryLogoUrl: avatarUrl || `https://api.dicebear.com/7.x/identicon/svg?seed=${encodeURIComponent(name)}`,
+        },
+        colorPalette: [
+          { name: "Brand Accent", hex: "#EF4444", role: "Primary Interactive" },
+          { name: "Secondary Highlight", hex: "#F59E0B", role: "Energy & Warmth" },
+          { name: "Canvas Neutral", hex: "#09090B", role: "Background Canvas" },
+          { name: "Elevated Surface", hex: "#18181B", role: "Card Surface" },
+          { name: "Muted Text", hex: "#71717A", role: "Secondary Typography" }
         ],
-        competitorDifferentiators: [
-          "Integrated full-stack creative operating environment",
-          "Zero mock data, authentic database persistence"
-        ],
-        positioningStatement: `For demanding audiences, ${name} delivers focused creative excellence.`
-      },
-      brandGuidelinesText: `# ${name} Brand Guidelines\n\n- Primary Accent: #EF4444\n- Background: #09090B\n- Typography: Space Grotesk / Plus Jakarta Sans`,
-      updatedAt: new Date().toISOString()
-    };
-    this.data.brand_cores.push(brandCore);
+        typographyPairing: {
+          heading: "Space Grotesk (Bold 800)",
+          body: "Plus Jakarta Sans (Medium 500)",
+          monospace: "JetBrains Mono"
+        },
+        visualDirection: {
+          aestheticKeywords: ["High Contrast", "Precision Hierarchy", "Clean Geometry", "Deliberate Spacing"],
+          moodSummary: "A clean architectural workspace with clear visual priority and zero visual clutter.",
+          imageryGuidelines: "High-resolution 3000x3000px assets with crisp focal points and deep negative space.",
+          dos: ["Keep outer padding ≥ inner padding", "Ensure contrast meets WCAG AA (4.5:1+)", "Maintain tight line-height on headings"],
+          donts: ["Never use blurry low-res imagery", "Avoid generic corporate stock cliches"]
+        },
+        voiceAndTone: {
+          traits: ["Direct", "Confident", "High-Impact", "Authentic"],
+          doSay: ["Craftsmanship", "Operational momentum", "High fidelity"],
+          dontSay: ["Synergy", "Paradigm shift", "Supercharge"],
+          vocabulary: ["Architecture", "Precision", "Master Object", "Ecosystem"],
+          communicationPrinciples: [
+            "Demonstrate value through authentic execution.",
+            "Keep communications concise, clear, and direct."
+          ]
+        },
+        audience: {
+          primaryICP: `Target audience for ${name} in the ${genreOrNiche || "creative"} sector.`,
+          targetSegments: ["Core clients / buyers", "Strategic partners", "Community advocates"],
+          painPoints: ["Fragmented workflows", "Slow turnarounds", "Low brand distinction"],
+          coreDesires: ["Premium quality", "Reliability", "Direct access"]
+        },
+        positioning: {
+          marketCategory: "Brand Operating System",
+          valueProposition: "Delivering world-class creative output and seamless project execution.",
+          uniqueSellingPoints: [
+            "Project as Canonical Container",
+            "Brand Core & DNA Synchronization",
+            "Keedohub Studio production request integration"
+          ],
+          competitorDifferentiators: [
+            "Integrated full-stack creative operating environment",
+            "Zero mock data, authentic database persistence"
+          ],
+          positioningStatement: `For demanding audiences, ${name} delivers focused creative excellence.`
+        },
+        brandGuidelinesText: `# ${name} Brand Guidelines\n\n- Primary Accent: #EF4444\n- Background: #09090B\n- Typography: Space Grotesk / Plus Jakarta Sans`,
+        updatedAt: new Date().toISOString()
+      };
+      this.data.brand_cores.push(brandCore);
 
-    // Initialize initial flagship product/service
-    const initialProduct: ProductServiceRecord = {
-      id: "prd_" + crypto.randomUUID().substring(0, 8),
-      workspaceId,
-      name: `${name} Flagship Offering`,
-      type: identityType === "artist" ? "merch" : "product",
-      tagline: `Premier ${genreOrNiche || "creative"} offering`,
-      description: `The core flagship offering for ${name} designed for high market impact.`,
-      category: genreOrNiche || "Creative Services",
-      pricing: {
-        amount: 49,
-        currency: "USD",
-        billingInterval: "one_time",
-        tierName: "Standard"
-      },
-      targetAudience: `Primary customer segment for ${name}.`,
-      keyFeatures: ["Master-grade quality", "Instant digital delivery", "Dedicated support"],
-      benefits: ["High-impact results", "Time savings", "Distinctive quality"],
-      uniqueSellingPoints: ["Engineered on Keedohub Core architecture"],
-      status: "active",
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString()
-    };
-    this.data.products.push(initialProduct);
+      const initialProduct: ProductServiceRecord = {
+        id: "prd_" + crypto.randomUUID().substring(0, 8),
+        workspaceId,
+        name: `${name} Flagship Offering`,
+        type: "product",
+        tagline: `Premier ${genreOrNiche || "creative"} offering`,
+        description: `The core flagship offering for ${name} designed for high market impact.`,
+        category: genreOrNiche || "Creative Services",
+        pricing: {
+          amount: 49,
+          currency: "USD",
+          billingInterval: "one_time",
+          tierName: "Standard"
+        },
+        targetAudience: `Primary customer segment for ${name}.`,
+        keyFeatures: ["Master-grade quality", "Instant digital delivery", "Dedicated support"],
+        benefits: ["High-impact results", "Time savings", "Distinctive quality"],
+        uniqueSellingPoints: ["Engineered on Keedohub Core architecture"],
+        status: "active",
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString()
+      };
+      this.data.products.push(initialProduct);
+    } else {
+      // Artist workspace initializes Artist DNA rather than Brand Core/Products
+      if (!this.data.artist_dna) this.data.artist_dna = [];
+      const nowIso = new Date().toISOString();
+      this.data.artist_dna.push({
+        id: "adna_" + crypto.randomUUID().substring(0, 8),
+        workspaceId,
+        artistIdentity: name,
+        story: bio || "",
+        genre: genreOrNiche || "",
+        soundDescription: "",
+        audienceDemographics: "",
+        voiceAndLanguage: "Authentic, bold, storytelling-driven",
+        visualDirection: "",
+        contentPillars: [],
+        recurringThemes: [],
+        goals: "",
+        positioning: "",
+        platforms: [],
+        preferences: {},
+        thingsToAvoid: [],
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      });
+    }
 
     // Update user default workspace if not set
     const user = this.getUserById(userId);
@@ -2320,6 +2371,8 @@ export class Database {
     // Comprehensive multi-collection purge to eliminate cross-tenant residue
     this.data.workspaces = this.data.workspaces.filter((w) => w.id !== workspaceId);
     this.data.workspace_members = (this.data.workspace_members || []).filter((m) => m.workspaceId !== workspaceId);
+    this.data.artist_dna = (this.data.artist_dna || []).filter((d) => d.workspaceId !== workspaceId);
+    this.data.brand_dna = (this.data.brand_dna || []).filter((d) => d.workspaceId !== workspaceId);
     this.data.brand_cores = (this.data.brand_cores || []).filter((b) => b.workspaceId !== workspaceId);
     this.data.products = (this.data.products || []).filter((p) => p.workspaceId !== workspaceId);
     this.data.projects = (this.data.projects || []).filter((p) => p.workspaceId !== workspaceId);
@@ -2330,6 +2383,7 @@ export class Database {
     this.data.campaigns = (this.data.campaigns || []).filter((c) => c.workspaceId !== workspaceId);
     this.data.content_pillars = (this.data.content_pillars || []).filter((p) => p.workspaceId !== workspaceId);
     this.data.content_items = (this.data.content_items || []).filter((c) => c.workspaceId !== workspaceId);
+    this.data.business_documents = (this.data.business_documents || []).filter((d) => d.workspaceId !== workspaceId);
     this.data.creative_memories = (this.data.creative_memories || []).filter((m) => m.workspaceId !== workspaceId);
     this.data.creative_memory_items = (this.data.creative_memory_items || []).filter((m) => m.workspaceId !== workspaceId);
     this.data.memory_candidates = (this.data.memory_candidates || []).filter((m) => m.workspaceId !== workspaceId);
@@ -2337,6 +2391,7 @@ export class Database {
     this.data.notifications = (this.data.notifications || []).filter((n) => n.workspaceId !== workspaceId);
     this.data.activity_logs = (this.data.activity_logs || []).filter((a) => a.workspaceId !== workspaceId);
     this.data.creative_requests = (this.data.creative_requests || []).filter((r) => r.workspaceId !== workspaceId);
+    this.data.production_jobs = (this.data.production_jobs || []).filter((j) => j.workspaceId !== workspaceId);
     this.data.studio_requests = (this.data.studio_requests || []).filter((r) => r.workspaceId !== workspaceId);
     this.data.studio_quotes = (this.data.studio_quotes || []).filter((q) => q.workspaceId !== workspaceId);
     this.data.studio_projects = (this.data.studio_projects || []).filter((p) => p.workspaceId !== workspaceId);
@@ -2347,6 +2402,10 @@ export class Database {
     this.data.performance_metrics = (this.data.performance_metrics || []).filter((pm) => pm.workspaceId !== workspaceId);
     this.data.growth_insights = (this.data.growth_insights || []).filter((gi) => gi.workspaceId !== workspaceId);
     this.data.workspace_goals = (this.data.workspace_goals || []).filter((g) => g.workspaceId !== workspaceId);
+    this.data.comments = (this.data.comments || []).filter((c) => c.workspaceId !== workspaceId);
+    this.data.approval_requests = (this.data.approval_requests || []).filter((a) => a.workspaceId !== workspaceId);
+    this.data.revisions = (this.data.revisions || []).filter((r) => r.workspaceId !== workspaceId);
+    this.data.support_tickets = (this.data.support_tickets || []).filter((t) => t.workspaceId !== workspaceId);
 
     // Update user default workspace if it was deleted
     this.data.users.forEach((u) => {
@@ -2596,21 +2655,24 @@ export class Database {
     return deleted;
   }
 
-  // --- Brand Core ---
-  public getBrandCore(workspaceId: string): BrandCoreRecord {
+  // --- Brand Core (Strictly Brand Workspaces) ---
+  public getBrandCore(workspaceId: string): BrandCoreRecord | undefined {
+    const ws = this.getWorkspaceById(workspaceId);
+    if (ws && ws.identityType === "artist") {
+      return undefined;
+    }
     let core = this.data.brand_cores.find((b) => b.workspaceId === workspaceId);
-    if (!core) {
-      const ws = this.getWorkspaceById(workspaceId);
+    if (!core && ws && ws.identityType === "brand") {
       core = {
         id: "bc_" + crypto.randomUUID().substring(0, 8),
         workspaceId,
-        brandName: ws?.name || "Keedohub Brand",
+        brandName: ws.name || "Keedohub Brand",
         tagline: "High Impact Creative Operating System",
-        industry: ws?.genreOrNiche || "Creative Business",
-        identityType: (ws?.identityType as any) || "brand",
+        industry: ws.genreOrNiche || "Creative Business",
+        identityType: "brand",
         archetype: "Creator / Architect",
         logoAssets: {
-          primaryLogoUrl: ws?.avatarUrl || "https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?w=800&auto=format&fit=crop&q=80",
+          primaryLogoUrl: ws.avatarUrl || "https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?w=800&auto=format&fit=crop&q=80",
         },
         colorPalette: [
           { name: "Brand Primary", hex: "#EF4444", role: "Primary Accent & CTA" },
@@ -2659,9 +2721,9 @@ export class Database {
             "No fragmented tools or disconnected spreadsheets",
             "Zero mock data — authentic persistent state engine"
           ],
-          positioningStatement: `For ambitious operators, ${ws?.name || "Keedohub"} provides the operating infrastructure to execute world-class campaigns.`
+          positioningStatement: `For ambitious operators, ${ws.name || "Keedohub"} provides the operating infrastructure to execute world-class campaigns.`
         },
-        brandGuidelinesText: `# ${ws?.name || "Brand"} Guidelines\n\n- Primary Accent: #EF4444\n- Background: #09090B\n- Typography: Space Grotesk / Plus Jakarta Sans`,
+        brandGuidelinesText: `# ${ws.name || "Brand"} Guidelines\n\n- Primary Accent: #EF4444\n- Background: #09090B\n- Typography: Space Grotesk / Plus Jakarta Sans`,
         updatedAt: new Date().toISOString()
       };
       this.data.brand_cores.push(core);
@@ -2670,19 +2732,118 @@ export class Database {
     return core;
   }
 
+  private syncBrandCoreToDNA(workspaceId: string, core: BrandCoreRecord): void {
+    const now = new Date().toISOString();
+    let dna = this.data.brand_dna.find((d) => d.workspaceId === workspaceId);
+    const derivedVoice = core.voiceAndTone?.traits?.length ? core.voiceAndTone.traits.join(", ") : undefined;
+    const derivedVisual = core.visualDirection?.imageryGuidelines || core.visualDirection?.moodSummary || undefined;
+    const derivedComp = core.positioning?.competitorDifferentiators?.length
+      ? core.positioning.competitorDifferentiators.join("; ")
+      : undefined;
+
+    if (!dna) {
+      dna = {
+        id: "bdna_" + crypto.randomUUID().substring(0, 8),
+        workspaceId,
+        identity: core.brandName || "",
+        positioning: core.positioning?.positioningStatement || "",
+        businessCategory: core.industry || "",
+        audience: core.audience?.primaryICP || "",
+        valueProposition: core.positioning?.valueProposition || "",
+        offers: [],
+        voice: derivedVoice || "",
+        visualIdentity: derivedVisual || "",
+        competitivePositioning: derivedComp || "",
+        contentPillars: [],
+        growthGoals: [],
+        businessModel: "",
+        marketingPriorities: [],
+        platforms: [],
+        preferences: {},
+        thingsToAvoid: core.voiceAndTone?.dontSay ? [...core.voiceAndTone.dontSay] : [],
+        createdAt: now,
+        updatedAt: now,
+      };
+      this.data.brand_dna.push(dna);
+      return;
+    }
+
+    if (core.brandName) dna.identity = core.brandName;
+    if (core.industry) dna.businessCategory = core.industry;
+    if (core.positioning?.positioningStatement) dna.positioning = core.positioning.positioningStatement;
+    if (core.positioning?.valueProposition) dna.valueProposition = core.positioning.valueProposition;
+    if (core.audience?.primaryICP) dna.audience = core.audience.primaryICP;
+    if (derivedVoice) dna.voice = derivedVoice;
+    if (derivedVisual) dna.visualIdentity = derivedVisual;
+    if (derivedComp) dna.competitivePositioning = derivedComp;
+    if (Array.isArray(core.voiceAndTone?.dontSay)) dna.thingsToAvoid = [...core.voiceAndTone.dontSay];
+    dna.updatedAt = now;
+  }
+
+  private syncBrandDNAToCore(workspaceId: string, dna: BrandDNARecord): void {
+    const core = this.getBrandCore(workspaceId);
+    if (!core) return;
+    if (dna.identity) core.brandName = dna.identity;
+    if (dna.businessCategory) core.industry = dna.businessCategory;
+    if (dna.positioning) {
+      core.positioning = { ...core.positioning, positioningStatement: dna.positioning };
+    }
+    if (dna.valueProposition) {
+      core.positioning = { ...core.positioning, valueProposition: dna.valueProposition };
+    }
+    if (dna.competitivePositioning) {
+      core.positioning = {
+        ...core.positioning,
+        competitorDifferentiators: dna.competitivePositioning.split(";").map((s) => s.trim()).filter(Boolean),
+      };
+    }
+    if (dna.audience) {
+      core.audience = { ...core.audience, primaryICP: dna.audience };
+    }
+    if (dna.voice) {
+      core.voiceAndTone = {
+        ...core.voiceAndTone,
+        traits: dna.voice.split(",").map((s) => s.trim()).filter(Boolean),
+      };
+    }
+    if (dna.visualIdentity) {
+      core.visualDirection = { ...core.visualDirection, imageryGuidelines: dna.visualIdentity };
+    }
+    if (Array.isArray(dna.thingsToAvoid)) {
+      core.voiceAndTone = { ...core.voiceAndTone, dontSay: [...dna.thingsToAvoid] };
+    }
+    core.updatedAt = new Date().toISOString();
+  }
+
   public updateBrandCore(workspaceId: string, updates: Partial<BrandCoreRecord>): BrandCoreRecord {
-    let core = this.getBrandCore(workspaceId);
+    const ws = this.getWorkspaceById(workspaceId);
+    if (ws && ws.identityType === "artist") {
+      throw new Error("Brand Core is restricted to Brand workspaces");
+    }
+    const core = this.getBrandCore(workspaceId);
+    if (!core) {
+      throw new Error("Brand Core not found for workspace");
+    }
     Object.assign(core, stripImmutableFields(updates), { updatedAt: new Date().toISOString() });
+    this.syncBrandCoreToDNA(workspaceId, core);
     this.save();
     return core;
   }
 
-  // --- Artist DNA ---
+  // --- Artist DNA (Strictly Artist Workspaces) ---
   public getArtistDNA(workspaceId: string): ArtistDNARecord | null {
+    const ws = this.getWorkspaceById(workspaceId);
+    if (ws && ws.identityType === "brand") {
+      return null;
+    }
     return this.data.artist_dna.find((d) => d.workspaceId === workspaceId) || null;
   }
 
   public createArtistDNA(workspaceId: string, data: Partial<ArtistDNARecord>): ArtistDNARecord {
+    const ws = this.getWorkspaceById(workspaceId);
+    if (ws && ws.identityType === "brand") {
+      throw new Error("Artist DNA is restricted to Artist workspaces");
+    }
     const now = new Date().toISOString();
     const dna: ArtistDNARecord = {
       id: "adna_" + crypto.randomUUID().substring(0, 8),
@@ -2710,6 +2871,10 @@ export class Database {
   }
 
   public updateArtistDNA(workspaceId: string, updates: Partial<ArtistDNARecord>): ArtistDNARecord {
+    const ws = this.getWorkspaceById(workspaceId);
+    if (ws && ws.identityType === "brand") {
+      throw new Error("Artist DNA is restricted to Artist workspaces");
+    }
     let dna = this.getArtistDNA(workspaceId);
     if (!dna) {
       dna = this.createArtistDNA(workspaceId, updates);
@@ -2720,12 +2885,20 @@ export class Database {
     return dna;
   }
 
-  // --- Brand DNA ---
+  // --- Brand DNA (Strictly Brand Workspaces) ---
   public getBrandDNA(workspaceId: string): BrandDNARecord | null {
+    const ws = this.getWorkspaceById(workspaceId);
+    if (ws && ws.identityType === "artist") {
+      return null;
+    }
     return this.data.brand_dna.find((d) => d.workspaceId === workspaceId) || null;
   }
 
   public createBrandDNA(workspaceId: string, data: Partial<BrandDNARecord>): BrandDNARecord {
+    const ws = this.getWorkspaceById(workspaceId);
+    if (ws && ws.identityType === "artist") {
+      throw new Error("Brand DNA is restricted to Brand workspaces");
+    }
     const now = new Date().toISOString();
     const dna: BrandDNARecord = {
       id: "bdna_" + crypto.randomUUID().substring(0, 8),
@@ -2750,16 +2923,22 @@ export class Database {
       updatedAt: now,
     };
     this.data.brand_dna.push(dna);
+    this.syncBrandDNAToCore(workspaceId, dna);
     this.save();
     return dna;
   }
 
   public updateBrandDNA(workspaceId: string, updates: Partial<BrandDNARecord>): BrandDNARecord {
+    const ws = this.getWorkspaceById(workspaceId);
+    if (ws && ws.identityType === "artist") {
+      throw new Error("Brand DNA is restricted to Brand workspaces");
+    }
     let dna = this.getBrandDNA(workspaceId);
     if (!dna) {
       dna = this.createBrandDNA(workspaceId, updates);
     } else {
       Object.assign(dna, stripImmutableFields(updates), { updatedAt: new Date().toISOString() });
+      this.syncBrandDNAToCore(workspaceId, dna);
       this.save();
     }
     return dna;
@@ -2914,6 +3093,145 @@ export class Database {
       this.save();
     }
     return deleted;
+  }
+
+  public migrateCampaignToProject(
+    workspaceId: string,
+    campaignId: string
+  ): { project: ProjectRecord; campaign: CampaignRecord; alreadyMigrated: boolean; relinkedCount: number } {
+    const camp = this.getCampaignById(workspaceId, campaignId);
+    if (!camp) {
+      throw new Error("Campaign not found");
+    }
+
+    const relinkChildren = (projectId: string): number => {
+      let count = 0;
+      for (const item of this.data.content_items || []) {
+        if (item.workspaceId === workspaceId && item.campaignId === campaignId && !item.projectId) {
+          item.projectId = projectId;
+          count += 1;
+        }
+      }
+      for (const asset of this.data.assets || []) {
+        if (asset.workspaceId === workspaceId && asset.campaignId === campaignId && !asset.projectId) {
+          asset.projectId = projectId;
+          count += 1;
+        }
+      }
+      for (const req of this.data.creative_requests || []) {
+        if (req.workspaceId === workspaceId && (req as any).campaignId === campaignId && !req.projectId) {
+          req.projectId = projectId;
+          count += 1;
+        }
+      }
+      for (const metric of this.data.performance_metrics || []) {
+        if (metric.workspaceId === workspaceId && metric.entityType === "campaign" && metric.entityId === campaignId && !metric.projectId) {
+          metric.projectId = projectId;
+          count += 1;
+        }
+      }
+      return count;
+    };
+
+    const existing =
+      (camp.projectId ? this.data.projects.find((p) => p.id === camp.projectId && p.workspaceId === workspaceId) : undefined) ||
+      this.data.projects.find(
+        (p) => p.workspaceId === workspaceId && (p.migratedFromCampaignId === campaignId || p.campaignId === campaignId)
+      );
+
+    if (existing) {
+      let changed = false;
+      if (camp.projectId !== existing.id) {
+        camp.projectId = existing.id;
+        changed = true;
+      }
+      if (!existing.migratedFromCampaignId) {
+        existing.migratedFromCampaignId = campaignId;
+        changed = true;
+      }
+      const relinkedCount = relinkChildren(existing.id);
+      if (changed || relinkedCount > 0) {
+        this.save();
+      }
+      return { project: existing, campaign: camp, alreadyMigrated: true, relinkedCount };
+    }
+
+    const now = new Date().toISOString();
+    const statusMap: Record<CampaignRecord["status"], ProjectStatus> = {
+      completed: "completed",
+      active: "in-progress",
+      ready: "in-progress",
+      preparing: "in-progress",
+      paused: "planning",
+      planning: "planning",
+    };
+
+    const projectId = "proj_" + crypto.randomUUID().substring(0, 8);
+
+    const tasks: TaskItem[] = (camp.sprintDays || []).map((sprint, idx) => ({
+      id: "task_" + crypto.randomUUID().substring(0, 8),
+      workspaceId,
+      projectId,
+      projectTitle: camp.title,
+      campaignId: camp.id,
+      entityType: "project",
+      entityId: projectId,
+      entityTitle: camp.title,
+      text: sprint.day ? `[${sprint.day}] ${sprint.task}` : sprint.task || `Sprint Step ${idx + 1}`,
+      completed: !!sprint.completed,
+      status: sprint.completed ? "completed" : "todo",
+      priority: "medium",
+      category: "campaign-sprint",
+      createdAt: now,
+      completedAt: sprint.completed ? now : undefined,
+    }));
+
+    const createdMilestones: MilestoneRecord[] = (camp.milestones || []).map((m) => ({
+      id: "mls_" + crypto.randomUUID().substring(0, 8),
+      workspaceId,
+      projectId,
+      projectTitle: camp.title,
+      releaseId: camp.releaseId,
+      title: m.title,
+      targetDate: m.date || camp.endDate || now.split("T")[0],
+      status: m.completed ? "achieved" : "pending",
+      deliverables: [],
+      completed: !!m.completed,
+      createdAt: now,
+    }));
+
+    if (createdMilestones.length > 0) {
+      this.data.milestones.push(...createdMilestones);
+    }
+
+    const project: ProjectRecord = {
+      id: projectId,
+      workspaceId,
+      releaseId: camp.releaseId,
+      campaignId: camp.id,
+      migratedFromCampaignId: camp.id,
+      title: camp.title,
+      description: camp.goal || camp.creativeDirection?.coreMessage || "Migrated Campaign Project",
+      category: "Campaign",
+      status: statusMap[camp.status] || "planning",
+      priority: "high",
+      budget: camp.budget || 0,
+      currency: camp.currency || "USD",
+      deadline: camp.endDate || new Date(Date.now() + 30 * 86400000).toISOString().split("T")[0],
+      tags: Array.from(new Set(["migrated-campaign", ...(camp.platforms || []), camp.objective || "campaign"].filter(Boolean))),
+      tasks,
+      milestones: createdMilestones,
+      createdAt: camp.createdAt || now,
+      updatedAt: now,
+    };
+
+    this.data.projects.unshift(project);
+    camp.projectId = project.id;
+    camp.updatedAt = now;
+
+    const relinkedCount = relinkChildren(project.id);
+    this.save();
+    return { project, campaign: camp, alreadyMigrated: false, relinkedCount };
   }
 
   // --- Business Documents ---
@@ -3138,7 +3456,69 @@ export class Database {
       };
       this.data.creative_memories.push(memory);
     }
-    Object.assign(memory, stripImmutableFields(updates), { updatedAt: new Date().toISOString() });
+    const now = new Date().toISOString();
+    Object.assign(memory, stripImmutableFields(updates), { updatedAt: now });
+
+    // Sync narrative & guardrails to structured creative_memory_items via deterministic originKey
+    if (!this.data.creative_memory_items) {
+      this.data.creative_memory_items = [];
+    }
+    if (typeof updates.coreNarrative === "string" && updates.coreNarrative.trim()) {
+      const narrativeItem = this.data.creative_memory_items.find(
+        (m) => m.workspaceId === workspaceId && m.metadata?.originKey === "summary:narrative"
+      );
+      if (narrativeItem) {
+        narrativeItem.content = updates.coreNarrative.trim();
+        narrativeItem.updatedAt = now;
+      } else {
+        this.data.creative_memory_items.unshift({
+          id: "mem_mig_" + crypto.createHash("sha1").update(`${workspaceId}:narrative`).digest("hex").slice(0, 10),
+          workspaceId,
+          category: "identity",
+          scope: "workspace",
+          title: "Core Narrative & Creative Identity",
+          content: updates.coreNarrative.trim(),
+          tags: ["narrative", "identity"],
+          source: "user_explicit",
+          confidence: 95,
+          status: "active",
+          isPinned: true,
+          metadata: { originKey: "summary:narrative", memoryId: memory.id },
+          createdAt: now,
+          updatedAt: now,
+        });
+      }
+    }
+    if (Array.isArray(updates.dontSay) && updates.dontSay.length > 0) {
+      const cleaned = updates.dontSay.map((d) => String(d).trim()).filter(Boolean);
+      if (cleaned.length > 0) {
+        const dontsItem = this.data.creative_memory_items.find(
+          (m) => m.workspaceId === workspaceId && m.metadata?.originKey === "summary:donts"
+        );
+        if (dontsItem) {
+          dontsItem.content = cleaned.join("; ");
+          dontsItem.updatedAt = now;
+        } else {
+          this.data.creative_memory_items.unshift({
+            id: "mem_mig_" + crypto.createHash("sha1").update(`${workspaceId}:donts`).digest("hex").slice(0, 10),
+            workspaceId,
+            category: "rule",
+            scope: "workspace",
+            title: "Things to Avoid (Voice & Style Guardrails)",
+            content: cleaned.join("; "),
+            tags: ["guardrail"],
+            source: "user_explicit",
+            confidence: 95,
+            status: "active",
+            isPinned: true,
+            metadata: { originKey: "summary:donts", memoryId: memory.id },
+            createdAt: now,
+            updatedAt: now,
+          });
+        }
+      }
+    }
+
     this.save();
     return memory;
   }
@@ -3267,9 +3647,23 @@ export class Database {
       throw new Error(`Creative memory item ${memoryId} not found in workspace ${workspaceId}`);
     }
 
+    const now = new Date().toISOString();
     Object.assign(item, stripImmutableFields(updates), {
-      updatedAt: new Date().toISOString(),
+      updatedAt: now,
     });
+
+    if (typeof updates.content === "string") {
+      const originKey = item.metadata?.originKey;
+      const summaryMem = this.getCreativeMemory(workspaceId);
+      if (summaryMem && originKey === "summary:narrative") {
+        summaryMem.coreNarrative = updates.content.trim();
+        summaryMem.updatedAt = now;
+      } else if (summaryMem && originKey === "summary:donts") {
+        summaryMem.dontSay = updates.content.split(";").map((s) => s.trim()).filter(Boolean);
+        summaryMem.updatedAt = now;
+      }
+    }
+
     this.save();
     return item;
   }
@@ -3558,20 +3952,48 @@ export class Database {
 
   public addCreativeRequestRevision(
     requestId: string,
-    revision: Omit<CreativeRequestRevisionRecord, "id" | "requestId" | "createdAt">
+    revision: Omit<CreativeRequestRevisionRecord, "id" | "requestId" | "createdAt">,
+    options?: { syncFromJob?: boolean }
   ): CreativeRequestRevisionRecord {
     const req = (this.data.creative_requests || []).find((r) => r.id === requestId);
     if (!req) throw new Error("Creative request not found");
+    if (isTerminalRequestStatus(req.lifecycleStatus)) {
+      throw new Error(`Cannot add revision in terminal status ${req.lifecycleStatus}`);
+    }
     if (!req.revisions) req.revisions = [];
+    const now = new Date().toISOString();
     const created: CreativeRequestRevisionRecord = {
       id: "rev_" + crypto.randomUUID().substring(0, 8),
       requestId,
-      createdAt: new Date().toISOString(),
+      createdAt: now,
       ...revision,
     };
     req.revisions.unshift(created);
     req.revisionCount = (req.revisionCount || 0) + 1;
-    req.updatedAt = new Date().toISOString();
+    req.lifecycleStatus = "REVISION_REQUESTED";
+    req.status = "revision";
+    req.updatedAt = now;
+
+    if (!options?.syncFromJob) {
+      const pairedJob = (this.data.production_jobs || []).find((j) => j.requestId === req.id || j.id === "pjob_" + req.id);
+      if (pairedJob && !isTerminalJobStatus(pairedJob.status)) {
+        pairedJob.revisions = pairedJob.revisions || [];
+        pairedJob.revisions.unshift({
+          id: "prev_" + crypto.randomUUID().substring(0, 8),
+          jobId: pairedJob.id,
+          reason: revision.reason || "Client Revision Request",
+          requestedChanges: revision.feedbackNotes || revision.instructions || revision.reason || "Changes requested",
+          referenceUrl: revision.referenceUrl,
+          requestedBy: revision.requestedByName || (revision.requestedBy === "admin" ? "Studio Admin" : "Client"),
+          requesterId: revision.requestedByUserId || req.userId,
+          status: "OPEN",
+          createdAt: now,
+        });
+        pairedJob.status = "REVISION_REQUESTED";
+        pairedJob.updatedAt = now;
+      }
+    }
+
     this.save();
     return created;
   }
@@ -3640,6 +4062,7 @@ export class Database {
       createdAt: new Date().toISOString(),
     };
     this.data.creative_requests.unshift(request);
+    this.ensureProductionJobs();
     this.save();
     return request;
   }
@@ -5387,13 +5810,80 @@ export class Database {
     }
     req.updatedAt = now;
 
-    // Sync underlying entity status if it's a studio deliverable
+    // Sync underlying entity status if it's a studio deliverable, production job, or creative request
     if (req.entityType === "studio_deliverable") {
       const del = this.getStudioDeliverableById(req.entityId);
       if (del) {
         del.approvalStatus = req.status === "approved" ? "approved" : req.status === "changes_requested" ? "changes_requested" : "in_review";
         if (req.status === "approved") {
           del.status = "approved";
+        }
+      }
+    } else if (req.entityType === "production_job" || req.entityType === "creative_request") {
+      const job = this.getProductionJobById(req.entityId) || this.getProductionJobByRequestId(req.entityId);
+      if (job && !isTerminalJobStatus(job.status)) {
+        if (req.status === "approved") {
+          job.approvals = job.approvals || [];
+          job.approvals.unshift({
+            id: "papp_" + crypto.randomUUID().substring(0, 8),
+            jobId: job.id,
+            approvedBy: decision.reviewerId,
+            approvedByName: decision.reviewerName,
+            note: decision.notes,
+            createdAt: now,
+          });
+          job.deliverables.forEach((d) => {
+            d.status = "approved";
+            const latest = d.versions[d.versions.length - 1];
+            if (latest) latest.status = "approved";
+          });
+          job.status = "APPROVED";
+          job.updatedAt = now;
+          if (job.requestId) {
+            const cr = this.getCreativeRequestById(job.requestId);
+            if (cr) {
+              cr.lifecycleStatus = "APPROVED";
+              cr.status = normalizeJobStatusToLegacyRequestStatus("APPROVED");
+              cr.updatedAt = now;
+            }
+          }
+        } else if (req.status === "changes_requested") {
+          job.revisions = job.revisions || [];
+          job.revisions.unshift({
+            id: "prev_" + crypto.randomUUID().substring(0, 8),
+            jobId: job.id,
+            reason: "Review Changes Requested",
+            requestedChanges: decision.notes || "Changes requested during review cycle",
+            requestedBy: decision.reviewerName,
+            requesterId: decision.reviewerId,
+            status: "OPEN",
+            createdAt: now,
+          });
+          job.status = "REVISION_REQUESTED";
+          job.updatedAt = now;
+          if (job.requestId) {
+            const cr = this.getCreativeRequestById(job.requestId);
+            if (cr) {
+              cr.lifecycleStatus = "REVISION_REQUESTED";
+              cr.status = "revision";
+              cr.revisionCount = (cr.revisionCount || 0) + 1;
+              cr.revisions = cr.revisions || [];
+              cr.revisions.unshift({
+                id: "rev_" + crypto.randomUUID().substring(0, 8),
+                requestId: cr.id,
+                revisionNumber: cr.revisionCount,
+                reason: "Review Changes Requested",
+                instructions: decision.notes || "Changes requested during review cycle",
+                status: "OPEN",
+                requestedBy: "customer",
+                requestedByUserId: decision.reviewerId,
+                requestedByName: decision.reviewerName,
+                feedbackNotes: decision.notes || "Changes requested during review cycle",
+                createdAt: now,
+              });
+              cr.updatedAt = now;
+            }
+          }
         }
       }
     }
@@ -6211,24 +6701,16 @@ export class Database {
         const ws = this.getWorkspaceById(req.workspaceId);
         const proj = req.projectId ? this.getProjectById(req.projectId) : undefined;
 
-        let status: ProductionJobStatus = "SUBMITTED";
-        const lc = (req.lifecycleStatus || req.status || "").toUpperCase();
-        if (lc === "COMPLETED" || lc === "DELIVERED") status = "DELIVERED";
-        else if (lc === "APPROVED") status = "APPROVED";
-        else if (lc === "REVISION_REQUESTED") status = "REVISION_REQUESTED";
-        else if (lc === "CLIENT_REVIEW") status = "CLIENT_REVIEW";
-        else if (lc === "INTERNAL_REVIEW") status = "INTERNAL_REVIEW";
-        else if (lc === "IN_PRODUCTION" || lc === "IN-PRODUCTION") status = "IN_PRODUCTION";
-        else if (lc === "ASSIGNED") status = "ASSIGNED";
-        else if (lc === "TRIAGED") status = "TRIAGED";
+        const status = normalizeRequestStageToJobStatus(req.lifecycleStatus || req.status);
+        const safeServiceId = req.serviceId || "custom-studio-request";
 
         const pjobId = "pjob_" + req.id;
-        const deliverables = buildDefaultDeliverables(req.serviceId, req.serviceName || req.title);
+        const deliverables = buildDefaultDeliverables(safeServiceId, req.serviceName || req.title);
         deliverables.forEach((d) => {
           d.jobId = pjobId;
         });
 
-        // If completed or in review, seed v1 version so user can immediately test review and approval!
+        // If completed or in review, seed v1 version so review & approval workflows have previewable artifacts
         if (status === "DELIVERED" || status === "APPROVED" || status === "CLIENT_REVIEW" || status === "REVISION_REQUESTED") {
           deliverables.forEach((d, idx) => {
             const vNum = 1;
@@ -6275,10 +6757,10 @@ export class Database {
           userId: req.userId,
           customerName: user?.fullName || "Client",
           customerEmail: user?.email,
-          identity: (ws?.identityType as any) || (req.serviceId.startsWith("brand") ? "brand" : "artist"),
+          identity: ws?.identityType === "brand" ? "brand" : ws?.identityType === "artist" ? "artist" : safeServiceId.startsWith("brand") ? "brand" : "artist",
           projectId: req.projectId,
           projectTitle: proj?.title,
-          serviceId: req.serviceId,
+          serviceId: safeServiceId,
           serviceName: req.serviceName || req.title || "Studio Service",
           deliverables,
           assignedStudio: req.assignedStudio || "artwork",
@@ -6301,7 +6783,7 @@ export class Database {
             deliveredBy: "system_admin",
             deliveredByName: "Keedohub Studio Production",
             note: "Production completed and final assets dispatched to your Project and Library.",
-            createdAssetIds: [],
+            createdAssetIds: req.deliverableIds || [],
           };
         }
 
@@ -6337,12 +6819,20 @@ export class Database {
     data: Omit<ProductionJobRecord, "id" | "workspaceId" | "createdAt" | "updatedAt">
   ): ProductionJobRecord {
     this.ensureProductionJobs();
-    const id = "pjob_" + crypto.randomUUID().substring(0, 8);
+    if (data.requestId) {
+      const existing = this.data.production_jobs.find((j) => j.requestId === data.requestId);
+      if (existing) {
+        return existing;
+      }
+    }
+    const id = data.requestId ? "pjob_" + data.requestId : "pjob_" + crypto.randomUUID().substring(0, 8);
     const now = new Date().toISOString();
+    const safeServiceId = data.serviceId || "custom-studio-request";
+    const safeServiceName = data.serviceName || "Studio Service";
 
     const deliverables = (data.deliverables && data.deliverables.length > 0)
       ? data.deliverables
-      : buildDefaultDeliverables(data.serviceId, data.serviceName);
+      : buildDefaultDeliverables(safeServiceId, safeServiceName);
 
     deliverables.forEach((d) => {
       d.jobId = id;
@@ -6352,6 +6842,8 @@ export class Database {
       ...data,
       id,
       workspaceId,
+      serviceId: safeServiceId,
+      serviceName: safeServiceName,
       deliverables,
       revisions: data.revisions || [],
       approvals: data.approvals || [],
@@ -6369,7 +6861,8 @@ export class Database {
     const job = this.getProductionJobById(id);
     if (!job) throw new Error("Production job not found: " + id);
 
-    Object.assign(job, updates, { updatedAt: new Date().toISOString() });
+    const now = new Date().toISOString();
+    Object.assign(job, stripImmutableFields(updates, ["requestId"]), { updatedAt: now });
 
     // Sync back to corresponding creative_request if present
     if (job.requestId) {
@@ -6377,16 +6870,17 @@ export class Database {
       if (req) {
         if (updates.status) {
           req.lifecycleStatus = updates.status;
-          if (updates.status === "DELIVERED") req.status = "completed";
-          else if (updates.status === "IN_PRODUCTION") req.status = "in-production";
+          req.status = normalizeJobStatusToLegacyRequestStatus(updates.status);
         }
         if (updates.assignedStudio) req.assignedStudio = updates.assignedStudio as any;
         if (updates.assignedProducer) req.assignedProducer = updates.assignedProducer;
+        if (updates.assignedAdminId !== undefined) req.assignedAdminId = updates.assignedAdminId;
+        if (updates.projectId !== undefined) req.projectId = updates.projectId;
         if (updates.priority) req.priority = updates.priority;
         if (updates.dueDate) req.deadline = updates.dueDate;
         if (updates.internalNotes !== undefined) req.internalNotes = updates.internalNotes;
         if (updates.clientVisibleNotes !== undefined) req.clientVisibleNotes = updates.clientVisibleNotes;
-        req.updatedAt = new Date().toISOString();
+        req.updatedAt = now;
       }
     }
 
@@ -6411,6 +6905,9 @@ export class Database {
     this.ensureProductionJobs();
     const job = this.getProductionJobById(jobId);
     if (!job) throw new Error("Production job not found: " + jobId);
+    if (isTerminalJobStatus(job.status)) {
+      throw new Error(`Cannot upload new deliverable version when job is ${job.status}`);
+    }
 
     const deliverable = job.deliverables.find((d) => d.id === deliverableId);
     if (!deliverable) throw new Error("Deliverable not found: " + deliverableId);
@@ -6422,7 +6919,7 @@ export class Database {
     const newVersion: ProductionDeliverableVersionRecord = {
       id: "dver_" + crypto.randomUUID().substring(0, 8),
       deliverableId,
-      jobId,
+      jobId: job.id,
       versionNumber,
       title: versionData.title || `${deliverable.title} (v${versionNumber})`,
       previewUrl: versionData.previewUrl,
@@ -6440,11 +6937,16 @@ export class Database {
     deliverable.currentVersionNumber = versionNumber;
     deliverable.status = versionStatus;
 
-    if (versionStatus === "client_review") {
-      job.status = "CLIENT_REVIEW";
+    if (versionStatus === "client_review" || versionStatus === "internal_review") {
+      const nextJobStatus: ProductionJobStatus = versionStatus === "internal_review" ? "INTERNAL_REVIEW" : "CLIENT_REVIEW";
+      job.status = nextJobStatus;
       if (job.requestId) {
         const req = this.getCreativeRequestById(job.requestId);
-        if (req) req.lifecycleStatus = "CLIENT_REVIEW";
+        if (req) {
+          req.lifecycleStatus = nextJobStatus;
+          req.status = normalizeJobStatusToLegacyRequestStatus(nextJobStatus);
+          req.updatedAt = now;
+        }
       }
     }
 
@@ -6464,16 +6966,20 @@ export class Database {
       referenceUrl?: string;
       requestedBy: string;
       requesterId: string;
-    }
+    },
+    options?: { syncFromRequest?: boolean }
   ): { job: ProductionJobRecord; revision: ProductionRevisionRecord } {
     this.ensureProductionJobs();
     const job = this.getProductionJobById(jobId);
     if (!job) throw new Error("Production job not found: " + jobId);
+    if (isTerminalJobStatus(job.status)) {
+      throw new Error(`Cannot request revision on job in terminal status ${job.status}`);
+    }
 
     const now = new Date().toISOString();
     const rev: ProductionRevisionRecord = {
       id: "prev_" + crypto.randomUUID().substring(0, 8),
-      jobId,
+      jobId: job.id,
       deliverableId: revisionData.deliverableId,
       deliverableTitle: revisionData.deliverableTitle,
       versionNumber: revisionData.versionNumber,
@@ -6500,12 +7006,28 @@ export class Database {
       }
     }
 
-    // Sync back to creative request
-    if (job.requestId) {
+    // Sync back to creative request once without double-incrementing when triggered from request flow
+    if (job.requestId && !options?.syncFromRequest) {
       const req = this.getCreativeRequestById(job.requestId);
       if (req) {
         req.lifecycleStatus = "REVISION_REQUESTED";
+        req.status = "revision";
         req.revisionCount = (req.revisionCount || 0) + 1;
+        req.revisions = req.revisions || [];
+        req.revisions.unshift({
+          id: "rev_" + crypto.randomUUID().substring(0, 8),
+          requestId: req.id,
+          revisionNumber: req.revisionCount,
+          reason: revisionData.reason,
+          instructions: revisionData.requestedChanges || revisionData.reason,
+          status: "OPEN",
+          requestedBy: "customer",
+          requestedByUserId: revisionData.requesterId,
+          requestedByName: revisionData.requestedBy,
+          feedbackNotes: revisionData.requestedChanges || revisionData.reason,
+          referenceUrl: revisionData.referenceUrl,
+          createdAt: now,
+        });
         req.updatedAt = now;
       }
     }
@@ -6527,14 +7049,14 @@ export class Database {
     this.ensureProductionJobs();
     const job = this.getProductionJobById(jobId);
     if (!job) throw new Error("Production job not found: " + jobId);
-    if (String(job.status) === "CANCELLED") {
-      throw new Error("Cannot approve a cancelled production job");
+    if (isTerminalJobStatus(job.status)) {
+      throw new Error(`Cannot approve a production job in status ${job.status}`);
     }
 
     const now = new Date().toISOString();
     const apprv: ProductionApprovalRecord = {
       id: "papp_" + crypto.randomUUID().substring(0, 8),
-      jobId,
+      jobId: job.id,
       deliverableId: approvalData.deliverableId,
       versionNumber: approvalData.versionNumber,
       approvedBy: approvalData.approvedBy,
@@ -6567,7 +7089,11 @@ export class Database {
       job.status = "APPROVED";
       if (job.requestId) {
         const req = this.getCreativeRequestById(job.requestId);
-        if (req) req.lifecycleStatus = "APPROVED";
+        if (req) {
+          req.lifecycleStatus = "APPROVED";
+          req.status = normalizeJobStatusToLegacyRequestStatus("APPROVED");
+          req.updatedAt = now;
+        }
       }
     }
 
@@ -6624,17 +7150,42 @@ export class Database {
     this.ensureProductionJobs();
     const job = this.getProductionJobById(jobId);
     if (!job) throw new Error("Production job not found: " + jobId);
+    if (String(job.status) === "CANCELLED") {
+      throw new Error("Cannot deliver a cancelled production job");
+    }
+
+    // Idempotent guard: already finalized delivery returns existing assets cleanly
+    if (job.status === "DELIVERED" && job.finalDelivery) {
+      const existingAssets = (this.data.assets || []).filter(
+        (a) =>
+          a.workspaceId === job.workspaceId &&
+          (job.finalDelivery!.createdAssetIds.includes(a.id) || a.metadata?.deliveryFromJobId === job.id)
+      );
+      return { job, createdAssets: existingAssets };
+    }
 
     const now = new Date().toISOString();
     const createdAssets: AssetRecord[] = [];
     const createdAssetIds: string[] = [];
 
-    // Create real assets in Workspace Project & Library for each deliverable with a version
+    // Create real assets in Workspace Project & Library for each deliverable with a version (deduplicated)
     for (const del of job.deliverables) {
       del.status = "delivered";
       const latestVer = del.versions[del.versions.length - 1];
       if (latestVer) {
         latestVer.status = "delivered";
+        const existingAsset = (this.data.assets || []).find(
+          (a) =>
+            a.workspaceId === job.workspaceId &&
+            a.metadata?.deliveryFromJobId === job.id &&
+            a.metadata?.deliverableId === del.id &&
+            a.metadata?.versionNumber === latestVer.versionNumber
+        );
+        if (existingAsset) {
+          createdAssets.push(existingAsset);
+          createdAssetIds.push(existingAsset.id);
+          continue;
+        }
         const asset = this.createAsset(job.workspaceId, {
           name: del.title,
           category: (del.category as any) || "artwork",

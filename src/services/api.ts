@@ -541,7 +541,12 @@ export const api = {
 
     /** Safe migration: legacy campaign → project. Never destroys source data. */
     migrateCampaign: async (workspaceId: string, campaignId: string) => {
-      return request<{ project: Project; migratedFrom: string }>(`/api/workspaces/${workspaceId}/campaigns/${encodeURIComponent(campaignId)}/migrate`, {
+      return request<{
+        project: Project;
+        migratedFrom: string;
+        alreadyMigrated?: boolean;
+        relinkedCount?: number;
+      }>(`/api/workspaces/${workspaceId}/campaigns/${encodeURIComponent(campaignId)}/migrate`, {
         method: "POST",
       });
     },

@@ -28,33 +28,53 @@ export function MemoryPanel({
     businessDocuments,
     releases,
     brandCore,
+    creativeMemory,
+    updateCreativeMemory,
     saveBrandCore,
   } = useWorkspace();
 
   const wsId = activeWorkspace?.id || "";
+  const isBrand = activeWorkspace?.identityType === "brand";
   const [off, setOff] = useState(wsId ? memoryOptedOut(wsId) : false);
   const [isEditing, setIsEditing] = useState(false);
 
-  // Editable memory fields
-  const [bioMemory, setBioMemory] = useState(
-    brandCore?.tagline || "Visionary African storytelling blending authentic street identity with global sound."
-  );
-  const [voiceMemory, setVoiceMemory] = useState(
-    (brandCore?.voiceAndTone?.traits || ["Confident", "Minimalist", "Soulful", "Editorial"]).join(", ")
-  );
-  const [directionMemory, setDirectionMemory] = useState(
-    "Cinematic warm amber dawn against urban silhouettes. High-contrast typography with clean framing."
-  );
-  const [audienceMemory, setAudienceMemory] = useState(
-    "Global diaspora, indie tastemakers, afro-fusion enthusiasts ages 18-35."
-  );
+  // Editable memory fields backed by canonical CreativeMemory (+ BrandCore tagline/voice for Brand workspaces)
+  const [bioMemory, setBioMemory] = useState("");
+  const [voiceMemory, setVoiceMemory] = useState("");
+  const [directionMemory, setDirectionMemory] = useState("");
+  const [audienceMemory, setAudienceMemory] = useState("");
 
   useEffect(() => {
     setOff(wsId ? memoryOptedOut(wsId) : false);
-  }, [wsId]);
+    setBioMemory(
+      creativeMemory?.coreNarrative ||
+        (isBrand ? brandCore?.tagline : activeWorkspace?.bio) ||
+        "Visionary creative identity built for long-term audience resonance."
+    );
+    const traits =
+      creativeMemory?.toneTraits?.length
+        ? creativeMemory.toneTraits
+        : isBrand && brandCore?.voiceAndTone?.traits?.length
+        ? brandCore.voiceAndTone.traits
+        : ["Confident", "Minimalist", "Editorial"];
+    setVoiceMemory(traits.join(", "));
+    setDirectionMemory(
+      creativeMemory?.visualRules?.join(", ") ||
+        "High-contrast typography with intentional framing and cohesive palette."
+    );
+    setAudienceMemory(
+      creativeMemory?.audienceInsights?.join(", ") ||
+        activeWorkspace?.targetAudience ||
+        "Core community, tastemakers, and repeat supporters."
+    );
+  }, [wsId, isBrand, creativeMemory, brandCore, activeWorkspace?.bio, activeWorkspace?.targetAudience]);
 
   const colors = Array.from(
-    new Set((brandCore?.colorPalette || []).map((c: { hex: string }) => c.hex))
+    new Set(
+      (isBrand ? brandCore?.colorPalette || [] : [])
+        .map((c: { hex: string }) => c.hex)
+        .concat((creativeMemory?.brandColors || []).map((c) => c.hex))
+    )
   ).slice(0, 6);
 
   const approved = assets.filter(
@@ -63,12 +83,27 @@ export function MemoryPanel({
 
   const handleSaveMemory = async () => {
     try {
-      await saveBrandCore({
-        tagline: bioMemory,
-        voiceAndTone: {
-          traits: voiceMemory.split(",").map((s) => s.trim()).filter(Boolean),
-        },
-      } as never);
+      const toneTraits = voiceMemory.split(",").map((s) => s.trim()).filter(Boolean);
+      const visualRules = directionMemory.split(",").map((s) => s.trim()).filter(Boolean);
+      const audienceInsights = audienceMemory.split(",").map((s) => s.trim()).filter(Boolean);
+
+      await updateCreativeMemory({
+        coreNarrative: bioMemory.trim(),
+        toneTraits,
+        visualRules,
+        audienceInsights,
+      });
+
+      if (isBrand) {
+        await saveBrandCore({
+          tagline: bioMemory.trim(),
+          voiceAndTone: {
+            ...(brandCore?.voiceAndTone || {}),
+            traits: toneTraits,
+          },
+        } as never);
+      }
+
       setIsEditing(false);
       if (onNotify) onNotify("Workspace memory entries updated.", "success");
     } catch {
@@ -246,14 +281,20 @@ export function MemoryPanel({
         <p>
           <strong className="text-white">{projects.length}</strong> Active Projects
         </p>
-        <p>
-          <strong className="text-white">{releases.length}</strong> Releases
-        </p>
+        {!isBrand ? (
+          <p>
+            <strong className="text-white">{releases.length}</strong> Releases
+          </p>
+        ) : (
+          <p>
+            <strong className="text-white">{businessDocuments.length}</strong> Documents
+          </p>
+        )}
         <p>
           <strong className="text-white">{creativeRequests.length}</strong> Requests
         </p>
         <p>
-          <strong className="text-white">{businessDocuments.length}</strong> Documents
+          <strong className="text-white">{assets.length}</strong> Library Assets
         </p>
       </div>
 

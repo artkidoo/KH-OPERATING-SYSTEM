@@ -47,22 +47,47 @@ const TIMELINES = [
 
 const STATUS_ORDER = [
   "SUBMITTED",
-  "ACCEPTED",
+  "TRIAGED",
+  "ASSIGNED",
   "IN_PRODUCTION",
-  "IN_REVIEW",
-  "COMPLETED",
+  "INTERNAL_REVIEW",
+  "CLIENT_REVIEW",
+  "APPROVED",
   "DELIVERED",
 ];
 
+function mapStageToStep(stage?: string): string {
+  const s = (stage || "SUBMITTED").toUpperCase();
+  if (s === "ACCEPTED" || s === "REVIEWING" || s === "APPROVED_FOR_PRODUCTION" || s === "TRIAGED") return "TRIAGED";
+  if (s === "INTERNAL_QC" || s === "INTERNAL_REVIEW") return "INTERNAL_REVIEW";
+  if (s === "IN_REVIEW" || s === "CLIENT_REVIEW" || s === "REVISION" || s === "REVISION_REQUESTED") return "CLIENT_REVIEW";
+  if (s === "FINAL_APPROVAL" || s === "READY_FOR_DELIVERY" || s === "APPROVED") return "APPROVED";
+  if (s === "DELIVERY" || s === "LIBRARY" || s === "COMPLETED" || s === "DELIVERED") return "DELIVERED";
+  return s;
+}
+
 const STATUS_LABELS: Record<string, { label: string; color: string }> = {
-  SUBMITTED: { label: "Requested", color: "text-zinc-400 bg-zinc-800" },
+  SUBMITTED: { label: "Submitted", color: "text-zinc-400 bg-zinc-800 border-zinc-700" },
+  TRIAGED: { label: "Triaged", color: "text-purple-400 bg-purple-500/10 border-purple-500/20" },
+  REVIEWING: { label: "Reviewing", color: "text-purple-400 bg-purple-500/10 border-purple-500/20" },
   ACCEPTED: { label: "Accepted", color: "text-blue-400 bg-blue-500/10 border-blue-500/20" },
-  IN_PRODUCTION: { label: "In Production", color: "text-amber-400 bg-amber-500/10 border-amber-500/20" },
-  APPROVED_FOR_PRODUCTION: { label: "In Production", color: "text-amber-400 bg-amber-500/10 border-amber-500/20" },
-  IN_REVIEW: { label: "In Review", color: "text-purple-400 bg-purple-500/10 border-purple-500/20" },
-  REVISION_REQUESTED: { label: "Revision", color: "text-red-400 bg-red-500/10 border-red-500/20" },
+  ASSIGNED: { label: "Assigned", color: "text-blue-400 bg-blue-500/10 border-blue-500/20" },
+  APPROVED_FOR_PRODUCTION: { label: "In Production", color: "text-cyan-400 bg-cyan-500/10 border-cyan-500/20" },
+  IN_PRODUCTION: { label: "In Production", color: "text-cyan-400 bg-cyan-500/10 border-cyan-500/20" },
+  INTERNAL_QC: { label: "Internal Review", color: "text-indigo-400 bg-indigo-500/10 border-indigo-500/20" },
+  INTERNAL_REVIEW: { label: "Internal Review", color: "text-indigo-400 bg-indigo-500/10 border-indigo-500/20" },
+  CLIENT_REVIEW: { label: "Client Review", color: "text-amber-400 bg-amber-500/10 border-amber-500/20" },
+  IN_REVIEW: { label: "Client Review", color: "text-amber-400 bg-amber-500/10 border-amber-500/20" },
+  REVISION: { label: "Revision Requested", color: "text-orange-400 bg-orange-500/10 border-orange-500/20" },
+  REVISION_REQUESTED: { label: "Revision Requested", color: "text-orange-400 bg-orange-500/10 border-orange-500/20" },
+  FINAL_APPROVAL: { label: "Approved", color: "text-emerald-400 bg-emerald-500/10 border-emerald-500/20" },
+  READY_FOR_DELIVERY: { label: "Approved", color: "text-emerald-400 bg-emerald-500/10 border-emerald-500/20" },
+  APPROVED: { label: "Approved", color: "text-emerald-400 bg-emerald-500/10 border-emerald-500/20" },
+  DELIVERY: { label: "Delivered", color: "text-emerald-300 bg-emerald-500/20 border-emerald-500/30" },
+  LIBRARY: { label: "Delivered", color: "text-emerald-300 bg-emerald-500/20 border-emerald-500/30" },
   COMPLETED: { label: "Completed", color: "text-emerald-400 bg-emerald-500/10 border-emerald-500/20" },
   DELIVERED: { label: "Delivered", color: "text-emerald-300 bg-emerald-500/20 border-emerald-500/30" },
+  CANCELLED: { label: "Cancelled", color: "text-red-400 bg-red-500/10 border-red-500/30" },
 };
 
 export function RequestsView({
@@ -163,7 +188,7 @@ export function RequestsView({
       onNotify("Revision sent to KeedoHub production team.", "success");
       loadRequests();
     } catch (err: unknown) {
-      onNotify("Failed to submit revision.", "error");
+      onNotify(err instanceof Error ? err.message : "Failed to submit revision.", "error");
     }
   };
 
@@ -262,32 +287,34 @@ export function RequestsView({
                     <span className="text-[10px] font-bold text-zinc-500 uppercase tracking-wider block mb-2">
                       Production Pipeline
                     </span>
-                    <div className="grid grid-cols-6 gap-1">
-                      {STATUS_ORDER.map((s, idx) => {
-                        const currentIdx = STATUS_ORDER.indexOf(
-                          req.lifecycleStatus === "APPROVED_FOR_PRODUCTION"
-                            ? "IN_PRODUCTION"
-                            : req.lifecycleStatus || "SUBMITTED"
-                        );
-                        const isDone = idx <= currentIdx;
-                        const isCurrent = idx === currentIdx;
+                    {(req.lifecycleStatus || "").toUpperCase() === "CANCELLED" ? (
+                      <div className="rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-xs font-bold text-red-400">
+                        This creative request was cancelled.
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-4 sm:grid-cols-8 gap-1">
+                        {STATUS_ORDER.map((s, idx) => {
+                          const currentIdx = STATUS_ORDER.indexOf(mapStageToStep(req.lifecycleStatus));
+                          const isDone = currentIdx >= 0 && idx <= currentIdx;
+                          const isCurrent = idx === currentIdx;
 
-                        return (
-                          <div
-                            key={s}
-                            className={`rounded-lg p-2 text-center border text-[10px] font-bold uppercase transition-all ${
-                              isCurrent
-                                ? "bg-red-500/20 border-red-500 text-red-300"
-                                : isDone
-                                ? "bg-zinc-900 border-emerald-500/30 text-emerald-400"
-                                : "bg-zinc-950/60 border-zinc-800 text-zinc-600"
-                            }`}
-                          >
-                            <span className="block truncate">{s.replace("_", " ")}</span>
-                          </div>
-                        );
-                      })}
-                    </div>
+                          return (
+                            <div
+                              key={s}
+                              className={`rounded-lg p-2 text-center border text-[10px] font-bold uppercase transition-all ${
+                                isCurrent
+                                  ? "bg-red-500/20 border-red-500 text-red-300"
+                                  : isDone
+                                  ? "bg-zinc-900 border-emerald-500/30 text-emerald-400"
+                                  : "bg-zinc-950/60 border-zinc-800 text-zinc-600"
+                              }`}
+                            >
+                              <span className="block truncate">{s.replace("_", " ")}</span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
 
                   {/* Creative Scope Detail */}
@@ -301,27 +328,31 @@ export function RequestsView({
                   </div>
 
                   {/* Feedback / Revision Action */}
-                  <div className="rounded-2xl bg-zinc-950 border border-zinc-800/80 p-4 space-y-3">
-                    <span className="text-xs font-bold text-white flex items-center gap-1.5">
-                      <Send className="w-3.5 h-3.5 text-red-400" />
-                      Request Revision / Feedback to Production
-                    </span>
-                    <textarea
-                      value={revisionNote}
-                      onChange={(e) => setRevisionNote(e.target.value)}
-                      placeholder="Specify font modifications, color balancing, or asset variant requests..."
-                      rows={2}
-                      className="w-full rounded-xl bg-zinc-900 border border-zinc-700/80 px-3 py-2 text-xs text-white focus:outline-none focus:border-red-500"
-                    />
-                    <div className="flex justify-end">
-                      <button
-                        onClick={() => handleRequestRevision(req)}
-                        className="rounded-xl bg-red-600 px-4 py-1.5 text-xs font-bold text-white hover:bg-red-500 transition-colors cursor-pointer shadow-sm"
-                      >
-                        Submit Revision
-                      </button>
+                  {["IN_PRODUCTION", "INTERNAL_REVIEW", "INTERNAL_QC", "CLIENT_REVIEW", "IN_REVIEW", "APPROVED", "FINAL_APPROVAL"].includes(
+                    (req.lifecycleStatus || "").toUpperCase()
+                  ) && (
+                    <div className="rounded-2xl bg-zinc-950 border border-zinc-800/80 p-4 space-y-3">
+                      <span className="text-xs font-bold text-white flex items-center gap-1.5">
+                        <Send className="w-3.5 h-3.5 text-red-400" />
+                        Request Revision / Feedback to Production
+                      </span>
+                      <textarea
+                        value={revisionNote}
+                        onChange={(e) => setRevisionNote(e.target.value)}
+                        placeholder="Specify font modifications, color balancing, or asset variant requests..."
+                        rows={2}
+                        className="w-full rounded-xl bg-zinc-900 border border-zinc-700/80 px-3 py-2 text-xs text-white focus:outline-none focus:border-red-500"
+                      />
+                      <div className="flex justify-end">
+                        <button
+                          onClick={() => handleRequestRevision(req)}
+                          className="rounded-xl bg-red-600 px-4 py-1.5 text-xs font-bold text-white hover:bg-red-500 transition-colors cursor-pointer shadow-sm"
+                        >
+                          Submit Revision
+                        </button>
+                      </div>
                     </div>
-                  </div>
+                  )}
                 </div>
               )}
             </div>

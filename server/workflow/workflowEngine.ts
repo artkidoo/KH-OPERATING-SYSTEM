@@ -17,6 +17,8 @@ export class WorkflowEngine {
    * approaching deadlines, pending approvals, and studio items without spam or duplication.
    */
   public static syncWorkspaceNotifications(workspaceId: string): NotificationItem[] {
+    const workspace = db.getWorkspaceById(workspaceId);
+    const isArtist = workspace?.identityType === 'artist';
     const existingNotifs = db.getNotifications(workspaceId);
     const existingFingerprints = new Set(
       existingNotifs.filter(n => !n.resolved).map(n => n.fingerprint || n.id)
@@ -139,8 +141,8 @@ export class WorkflowEngine {
       }
     }
 
-    // 4. Check Approaching & Overdue Release Deadlines
-    const releases = db.getReleases(workspaceId);
+    // 4. Check Approaching & Overdue Release Deadlines (Artist-only)
+    const releases = isArtist ? db.getReleases(workspaceId) : [];
     for (const rel of releases) {
       if (!rel.releaseDate) continue;
       const targetTime = new Date(rel.releaseDate).getTime();
@@ -207,8 +209,8 @@ export class WorkflowEngine {
       }
     }
 
-    // 5. Check Approaching Campaign Sprints & Approvals
-    const campaigns = db.getCampaigns(workspaceId);
+    // 5. Check Approaching Campaign Sprints & Approvals (Brand-only, unmigrated)
+    const campaigns = isArtist ? [] : db.getCampaigns(workspaceId).filter((c) => !c.projectId);
     for (const c of campaigns) {
       if (c.approvals && (!c.approvals.creativeApproved || !c.approvals.budgetApproved || !c.approvals.launchApproved)) {
         if (c.status === 'preparing' || c.status === 'ready') {
@@ -304,11 +306,13 @@ export class WorkflowEngine {
    * Retrieves aggregated deadline reminders across Releases, Campaigns, Tasks, Milestones, and Studio items.
    */
   public static getDeadlineReminders(workspaceId: string): DeadlineReminder[] {
+    const workspace = db.getWorkspaceById(workspaceId);
+    const isArtist = workspace?.identityType === 'artist';
     const now = Date.now();
     const reminders: DeadlineReminder[] = [];
 
-    // Releases
-    const releases = db.getReleases(workspaceId);
+    // Releases (Artist-only)
+    const releases = isArtist ? db.getReleases(workspaceId) : [];
     for (const r of releases) {
       if (r.releaseDate && r.status !== 'released') {
         const dueTime = new Date(r.releaseDate).getTime();
@@ -334,8 +338,8 @@ export class WorkflowEngine {
       }
     }
 
-    // Campaigns
-    const campaigns = db.getCampaigns(workspaceId);
+    // Campaigns (Brand-only, unmigrated)
+    const campaigns = isArtist ? [] : db.getCampaigns(workspaceId).filter((c) => !c.projectId);
     for (const c of campaigns) {
       if (c.endDate && c.status !== 'completed') {
         const dueTime = new Date(c.endDate).getTime();
@@ -454,6 +458,8 @@ export class WorkflowEngine {
    * Generates a comprehensive workflow executive summary.
    */
   public static getWorkflowSummary(workspaceId: string): WorkflowSummary {
+    const workspace = db.getWorkspaceById(workspaceId);
+    const isArtist = workspace?.identityType === 'artist';
     this.syncWorkspaceNotifications(workspaceId);
     const tasks = db.getTasks(workspaceId);
     const notifications = db.getNotifications(workspaceId);
@@ -461,7 +467,7 @@ export class WorkflowEngine {
     const radar = db.getRadarSignals(workspaceId);
     const quotes = db.getStudioQuotes(workspaceId);
     const deliverables = db.getStudioDeliverables(workspaceId);
-    const campaigns = db.getCampaigns(workspaceId);
+    const campaigns = isArtist ? [] : db.getCampaigns(workspaceId).filter((c) => !c.projectId);
 
     const pendingApprovalsCount = 
       quotes.filter(q => (q.status as any) === 'SENT' || (q.status as any) === 'UNDER_REVIEW' || (q.status as any) === 'sent').length +

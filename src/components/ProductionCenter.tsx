@@ -27,6 +27,8 @@ import {
   Check,
 } from "lucide-react";
 
+import { canAdvanceProduction } from "../domain/productionWorkflow";
+
 const PRODUCTION_STATUSES: { id: ProductionJobStatus; label: string; color: string }[] = [
   { id: "SUBMITTED", label: "Submitted", color: "bg-zinc-800 text-zinc-300 border-zinc-700" },
   { id: "TRIAGED", label: "Triaged", color: "bg-purple-500/10 text-purple-400 border-purple-500/20" },
@@ -37,6 +39,7 @@ const PRODUCTION_STATUSES: { id: ProductionJobStatus; label: string; color: stri
   { id: "REVISION_REQUESTED", label: "Revision Requested", color: "bg-orange-500/10 text-orange-400 border-orange-500/20" },
   { id: "APPROVED", label: "Approved", color: "bg-emerald-500/10 text-emerald-400 border-emerald-500/20" },
   { id: "DELIVERED", label: "Delivered", color: "bg-emerald-600/20 text-emerald-300 border-emerald-500/40" },
+  { id: "CANCELLED", label: "Cancelled", color: "bg-red-500/10 text-red-400 border-red-500/30" },
 ];
 
 const STUDIOS = [
@@ -536,16 +539,17 @@ export function ProductionCenter({
 
                 {/* Submit for Review or Final Deliver Action */}
                 <div className="flex items-center gap-2">
-                  {selectedJob.status !== "CLIENT_REVIEW" && selectedJob.status !== "DELIVERED" && (
-                    <button
-                      onClick={() => handleTransition("CLIENT_REVIEW")}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white px-3.5 py-1.5 text-xs font-bold transition-colors cursor-pointer shadow-sm"
-                    >
-                      <Send className="w-3.5 h-3.5" /> Submit for Client Review
-                    </button>
-                  )}
+                  {canAdvanceProduction(selectedJob.status, "CLIENT_REVIEW") &&
+                    selectedJob.status !== "CLIENT_REVIEW" && (
+                      <button
+                        onClick={() => handleTransition("CLIENT_REVIEW")}
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white px-3.5 py-1.5 text-xs font-bold transition-colors cursor-pointer shadow-sm"
+                      >
+                        <Send className="w-3.5 h-3.5" /> Submit for Client Review
+                      </button>
+                    )}
 
-                  {selectedJob.status !== "DELIVERED" && (
+                  {selectedJob.status !== "DELIVERED" && selectedJob.status !== "CANCELLED" && (
                     <button
                       onClick={handleFinalDelivery}
                       className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white px-3.5 py-1.5 text-xs font-bold transition-colors cursor-pointer shadow-sm"
@@ -564,14 +568,18 @@ export function ProductionCenter({
                 <div className="flex flex-wrap gap-1.5">
                   {PRODUCTION_STATUSES.map((st) => {
                     const isCurrent = selectedJob.status === st.id;
+                    const isAllowed = canAdvanceProduction(selectedJob.status, st.id);
                     return (
                       <button
                         key={st.id}
+                        disabled={!isAllowed && !isCurrent}
                         onClick={() => handleTransition(st.id)}
-                        className={`rounded-xl px-2.5 py-1 text-[11px] font-bold transition-all cursor-pointer ${
+                        className={`rounded-xl px-2.5 py-1 text-[11px] font-bold transition-all ${
                           isCurrent
-                            ? "bg-red-600 text-white shadow-xs scale-105"
-                            : "bg-zinc-900 border border-zinc-800 text-zinc-400 hover:text-white hover:bg-zinc-800"
+                            ? "bg-red-600 text-white shadow-xs scale-105 cursor-default"
+                            : isAllowed
+                            ? "bg-zinc-900 border border-zinc-800 text-zinc-300 hover:text-white hover:bg-zinc-800 cursor-pointer"
+                            : "bg-zinc-950 border border-zinc-900 text-zinc-600 opacity-50 cursor-not-allowed"
                         }`}
                       >
                         {st.label}

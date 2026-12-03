@@ -885,7 +885,7 @@ export interface CreativeRequest {
   currency: string;
   deadline: string;
   briefDetails: string;
-  status: 'pending' | 'quoted' | 'in-production' | 'completed';
+  status: 'pending' | 'quoted' | 'in-production' | 'review' | 'revision' | 'completed' | 'cancelled';
   // ---- Phase 1 foundation (all optional for backward compatibility) ----
   projectId?: string;
   requesterId?: string;
@@ -925,7 +925,8 @@ export type ProductionJobStatus =
   | 'CLIENT_REVIEW'
   | 'REVISION_REQUESTED'
   | 'APPROVED'
-  | 'DELIVERED';
+  | 'DELIVERED'
+  | 'CANCELLED';
 
 export interface DeliverableComment {
   id: string;
