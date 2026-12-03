@@ -2057,31 +2057,29 @@ export class Database {
 
     if (data.workspaceId) {
       const existing = this.getWorkspaceById(data.workspaceId);
-      if (existing) {
-        ws = existing;
-        ws.name = data.name || ws.name;
-        ws.identityType = data.identityType || ws.identityType;
-        ws.genreOrNiche = data.genreOrNiche || ws.genreOrNiche;
-        ws.bio = data.positioning || data.rawDescription || ws.bio;
-        ws.settings = {
-          ...(ws.settings || {}),
-          onboardingCompleted: true,
-          onboardingCompletedAt: new Date().toISOString(),
-          stage: data.stage,
-          primaryGoal: data.primaryGoal,
-          targetAudience: data.targetAudience,
-          platforms: data.platforms || [],
-        };
-        ws.updatedAt = new Date().toISOString();
-      } else {
-        ws = this.createWorkspace(
-          userId,
-          data.name,
-          data.identityType,
-          data.positioning || data.rawDescription,
-          data.genreOrNiche
-        );
+      if (!existing) {
+        throw new Error("Target workspace not found");
       }
+      if (existing.status === "suspended") {
+        throw new Error("Forbidden: Suspended workspace cannot be initialized");
+      }
+      if (data.identityType && existing.identityType !== data.identityType) {
+        throw new Error("Forbidden: Existing workspace identityType cannot be modified via onboarding");
+      }
+      ws = existing;
+      ws.name = data.name || ws.name;
+      ws.genreOrNiche = data.genreOrNiche || ws.genreOrNiche;
+      ws.bio = data.positioning || data.rawDescription || ws.bio;
+      ws.settings = {
+        ...(ws.settings || {}),
+        onboardingCompleted: true,
+        onboardingCompletedAt: new Date().toISOString(),
+        stage: data.stage,
+        primaryGoal: data.primaryGoal,
+        targetAudience: data.targetAudience,
+        platforms: Array.isArray(data.platforms) ? data.platforms.slice(0, 20) : [],
+      };
+      ws.updatedAt = new Date().toISOString();
     } else {
       ws = this.createWorkspace(
         userId,
@@ -2097,9 +2095,11 @@ export class Database {
         stage: data.stage,
         primaryGoal: data.primaryGoal,
         targetAudience: data.targetAudience,
-        platforms: data.platforms || [],
+        platforms: Array.isArray(data.platforms) ? data.platforms.slice(0, 20) : [],
       };
     }
+
+    const resolvedIdentity = ws.identityType;
 
     const workspaceId = ws.id;
 
@@ -2108,7 +2108,7 @@ export class Database {
     if (existingPillars.length === 0) {
       let defaultPillars: Array<{ name: string; description: string; color: string; icon: string; targetRatio: number }> = [];
 
-      if (data.identityType === "artist") {
+      if (resolvedIdentity === "artist") {
         defaultPillars = [
           { name: "Behind The Music & Studio", description: "Production process, songwriting clips, stem walkthroughs", color: "#EF4444", icon: "Music", targetRatio: 30 },
           { name: "Hooks & Snippet Teasers", description: "Catchy 15s chorus hooks, visualizer snippets, beat drops", color: "#F59E0B", icon: "Sparkles", targetRatio: 30 },
@@ -2131,7 +2131,7 @@ export class Database {
     }
 
     // 2. Identity-Specific Master Entity Creation
-    if (data.identityType === "artist") {
+    if (resolvedIdentity === "artist") {
       if (data.upcomingRelease?.title) {
         const targetDate = data.upcomingRelease.releaseDate || new Date(Date.now() + 45 * 86400000).toISOString().split("T")[0];
         const release = this.createRelease(workspaceId, {
@@ -3746,6 +3746,12 @@ export class Database {
     if (!this.data.studio_quotes) this.data.studio_quotes = [];
     const quote = this.data.studio_quotes.find((q) => q.id === quoteId && q.workspaceId === workspaceId);
     if (!quote) throw new Error("Quote not found");
+    if (!["SENT", "APPROVED", "DECLINED", "REVISION_REQUESTED"].includes(status)) {
+      throw new Error("Invalid quote status");
+    }
+    if (quote.status === "APPROVED" || quote.status === "DECLINED") {
+      throw new Error(`Quote is already ${quote.status.toLowerCase()} and cannot be modified`);
+    }
 
     quote.status = status;
     quote.updatedAt = new Date().toISOString();
@@ -5161,12 +5167,18 @@ export class Database {
   public updateComment(
     workspaceId: string,
     id: string,
-    updates: Partial<CommentRecord>
+    updates: { content?: string; isInternal?: boolean }
   ): CommentRecord | undefined {
     const comment = this.getCommentById(workspaceId, id);
     if (!comment) return undefined;
 
-    Object.assign(comment, updates, { updatedAt: new Date().toISOString() });
+    if (typeof updates.content === "string") {
+      comment.content = updates.content;
+    }
+    if (typeof updates.isInternal === "boolean") {
+      comment.isInternal = updates.isInternal;
+    }
+    comment.updatedAt = new Date().toISOString();
     this.persist();
     return comment;
   }
@@ -6515,6 +6527,9 @@ export class Database {
     this.ensureProductionJobs();
     const job = this.getProductionJobById(jobId);
     if (!job) throw new Error("Production job not found: " + jobId);
+    if (String(job.status) === "CANCELLED") {
+      throw new Error("Cannot approve a cancelled production job");
+    }
 
     const now = new Date().toISOString();
     const apprv: ProductionApprovalRecord = {

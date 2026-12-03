@@ -57,20 +57,20 @@
 - **Consequences:** Requires structured creative memory retrieval and a pre-delivery quality rubric in Phase 5.
 
 ## ADR-008: Security & Persistence Source of Truth Baseline
-- **Status:** Accepted — Partially Enforced (Phase 1 Reopened Pending Residual RBAC/URL Remediation; Scale Storage Scheduled in Phase 9)
+- **Status:** Accepted & Enforced (Locked in Phase 1)
 - **Context:** Prior to Phase 1, `server/db/persistence.ts` fell back silently to `JsonStore` (`data/keedohub_db.json`), `server/routes.ts` exposed `POST /api/auth/demo` with admin escalation, `data/keedohub_db.json` held populated demo user hashes/sessions, and `server.ts` duplicated unauthenticated `/api/ai/*` routes outside `apiRouter`.
 - **Decision:** Security, workspace isolation, authentic sessions, and server-side validation take precedence over convenience:
   1. Production (`NODE_ENV=production`) or explicit `DB_ENGINE=postgres` **must** configure `DATABASE_URL` and fail fast on startup via `resolvePersistenceConfig` + `db.initialize()`—no silent JSON fallback.
   2. `data/*.json` (except `data/*.example.json`) is gitignored, and `data/keedohub_db.json` serves only as an empty baseline schema for local dev/test fallback.
-  3. All HTTP/Express middleware and `/api` routes mount via `createApiApp()` (`server/app.ts`) with security headers compatible with embedded previews (`x-powered-by` disabled, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `Permissions-Policy`).
+  3. All HTTP/Express middleware and `/api` routes mount via `createApiApp()` (`server/app.ts`) with iframe-compatible security headers (`x-powered-by` disabled, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `Permissions-Policy`, `Content-Security-Policy`, conditional HTTPS production HSTS) and a compact `2mb` default body limit (`35mb` scoped exclusively to media upload/delivery routes).
 - **Consequences:** Eliminates silent production data loss, committed runtime secrets/hashes, and bypassed security middleware. Phase 2/9 will evaluate migrating JSONB snapshot tables (`kh_*`) to normalized queries and external blob/object storage.
 
 ## ADR-009: Server-Authoritative Membership, Customer-Only Demo Gating, & Unified AI Security
-- **Status:** Accepted — Partially Enforced (Phase 1 Reopened Pending `support`/Onboarding/URL/RBAC Fixes)
-- **Context:** Client-controlled `"Try Pro"` toggles, permissive `PUT /api/workspaces/:id` settings merges, admin demo shortcuts, and fragmented AI endpoints created privilege-escalation and unauthenticated cost-abuse surfaces.
+- **Status:** Accepted & Enforced (Locked in Phase 1)
+- **Context:** Client-controlled `"Try Pro"` toggles, permissive `PUT /api/workspaces/:id` settings merges, admin demo shortcuts, incomplete intra-workspace RBAC, unsafe SVG/traversal asset URIs, and fragmented AI endpoints created privilege-escalation and unauthenticated cost-abuse surfaces.
 - **Decision:**
   1. **Customer-Only Demo Scope:** `POST /api/auth/demo` permits only `"artist"` and `"brand"` identities strictly bound to `systemRole = "user"`, rejects privileged roles (`403`), and is disabled in production unless `ALLOW_DEMO_MODE=true`. Admin bootstrap accounts (`ADMIN_BOOTSTRAP_EMAIL` / `ADMIN_BOOTSTRAP_PASSWORD`) originate exclusively at server startup.
-  2. **Server-Authoritative Entitlements:** Client routes cannot mutate `membershipTier`, `ownerId`, `identityType`, or workspace `status` (`403`). `membershipEntitlement` is computed server-side on request creation, and workspace membership changes happen via audited admin API (`POST /api/admin/workspaces/:workspaceId/membership`) until Phase 7 payment-gateway billing.
-  3. **Unified AI Security Gateway:** All `/api/ai/*` and AI helper routes live behind `requireAuth`, workspace membership checks (`requireOptionalWorkspaceAccess` / `requireWorkspaceAccess`), bounded string validation, sliding-window rate limits (`429`), and the supported `gemini-2.5-flash` model tier.
-  4. **Immediate Session & Workspace Enforcement:** Account suspension or system-role updates immediately revoke active sessions (`revokeSessionsForUser`); suspended accounts and suspended workspaces are blocked across login and scoped endpoints.
+  2. **Server-Authoritative Entitlements & Strict RBAC:** Client routes cannot mutate `membershipTier`, `ownerId`, `identityType`, or workspace `status` (`403`). `membershipEntitlement` is computed server-side on request creation, `support` cannot escalate into admin lifecycle/entitlement paths, studio quote pricing is server-derived, and centralized workspace RBAC enforces `viewer`, `client`, `collaborator`, and manager boundaries.
+  3. **Unified AI Security Gateway & Safe Media Inputs:** All `/api/ai/*` and AI helper routes live behind `requireAuth`, workspace RBAC checks, bounded conversation/tool/prompt validation, sliding-window rate limits (`429`), and the supported `gemini-2.5-flash` model tier. Asset URLs across all upload/release/studio/collaboration routes require `http(s):` or base64-only safe raster/audio/video/PDF data URIs (blocking SVG/HTML XSS and path traversal).
+  4. **Immediate Session & Workspace Enforcement:** Account suspension or system-role updates immediately revoke active sessions (`revokeSessionsForUser`); suspended accounts and suspended workspaces are blocked across login, onboarding, and scoped endpoints.
 - **Consequences:** Establishes a verified multi-tenant security baseline for Phase 2 canonical workflow consolidation and Phase 7 paid billing integration.

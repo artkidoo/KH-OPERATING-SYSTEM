@@ -17,6 +17,11 @@ import {
   validateBoundedString,
   isValidEmailFormat,
   isSafeAssetUrl,
+  validateAssetUrlField,
+  validateConversationHistory,
+  validateDirectActionRequest,
+  validatePinnedContext,
+  ALLOWED_CREATIVE_BRAIN_TOOLS,
   isPrivilegedSystemRole,
   isFullSystemAdmin,
 } from "./security/guards";
@@ -82,6 +87,77 @@ function isWorkspaceOwnerOrAdmin(user: UserRecord, workspaceId: string): boolean
   if (ws.ownerId === user.id) return true;
   const member = db.getWorkspaceMember(workspaceId, user.id);
   return member?.role === "owner";
+}
+
+function getEffectiveWorkspaceMember(user: UserRecord, workspaceId: string) {
+  return db.getWorkspaceMember(workspaceId, user.id);
+}
+
+function canEditWorkspaceContent(user: UserRecord, workspaceId: string): boolean {
+  if (isFullSystemAdmin(user.systemRole)) return true;
+  const ws = db.getWorkspaceById(workspaceId);
+  if (!ws) return false;
+  if (ws.ownerId === user.id) return true;
+  const member = db.getWorkspaceMember(workspaceId, user.id);
+  if (!member) return false;
+  if (member.role === "viewer" || member.role === "client") return false;
+  if (member.role === "collaborator") {
+    return Boolean(member.permissions?.canEditAll || member.permissions?.canCreateProjects);
+  }
+  return member.role === "owner" || member.role === "admin" || member.role === "editor" || member.role === "member";
+}
+
+function canDeleteWorkspaceContent(user: UserRecord, workspaceId: string): boolean {
+  if (isFullSystemAdmin(user.systemRole)) return true;
+  const ws = db.getWorkspaceById(workspaceId);
+  if (!ws) return false;
+  if (ws.ownerId === user.id) return true;
+  const member = db.getWorkspaceMember(workspaceId, user.id);
+  if (!member) return false;
+  return member.role === "owner" || member.role === "admin" || member.role === "editor" || member.role === "member";
+}
+
+function canApproveInWorkspace(user: UserRecord, workspaceId: string): boolean {
+  if (isFullSystemAdmin(user.systemRole)) return true;
+  const ws = db.getWorkspaceById(workspaceId);
+  if (!ws) return false;
+  if (ws.ownerId === user.id) return true;
+  const member = db.getWorkspaceMember(workspaceId, user.id);
+  if (!member || member.role === "viewer") return false;
+  return member.permissions?.canApprove ?? (member.role === "owner" || member.role === "admin" || member.role === "client");
+}
+
+function canRequestRevisionsInWorkspace(user: UserRecord, workspaceId: string): boolean {
+  if (isFullSystemAdmin(user.systemRole)) return true;
+  const ws = db.getWorkspaceById(workspaceId);
+  if (!ws) return false;
+  if (ws.ownerId === user.id) return true;
+  const member = db.getWorkspaceMember(workspaceId, user.id);
+  if (!member || member.role === "viewer") return false;
+  return member.permissions?.canRequestRevisions ?? true;
+}
+
+function canCommentInWorkspace(user: UserRecord, workspaceId: string): boolean {
+  if (isFullSystemAdmin(user.systemRole)) return true;
+  const ws = db.getWorkspaceById(workspaceId);
+  if (!ws) return false;
+  if (ws.ownerId === user.id) return true;
+  const member = db.getWorkspaceMember(workspaceId, user.id);
+  if (!member || member.role === "viewer") return false;
+  return member.permissions?.canComment ?? true;
+}
+
+function canViewInternalNotesInWorkspace(user: UserRecord, workspaceId: string): boolean {
+  if (isFullSystemAdmin(user.systemRole)) return true;
+  const ws = db.getWorkspaceById(workspaceId);
+  if (!ws) return false;
+  if (ws.ownerId === user.id) return true;
+  const member = db.getWorkspaceMember(workspaceId, user.id);
+  if (!member) return false;
+  if (member.role === "viewer" || member.role === "client" || member.role === "collaborator") {
+    return false;
+  }
+  return member.permissions?.canViewInternalNotes ?? true;
 }
 
 const authRateLimit = createRateLimiter({
@@ -701,48 +777,81 @@ apiRouter.post("/onboarding/initialize", requireAuth, (req: AuthenticatedRequest
     mainOffer,
     saveAsMemory,
     rawDescription
-  } = req.body;
+  } = req.body || {};
 
-  if (!identityType || !name) {
+  if (identityType !== "artist" && identityType !== "brand") {
+    return res.status(400).json({ error: "Valid identityType ('artist' or 'brand') and name are required for onboarding setup" });
+  }
+  const nameCheck = validateBoundedString(name, "name", { required: true, maxLength: 160 });
+  if (!nameCheck.ok) {
     return res.status(400).json({ error: "Identity type and name are required for onboarding setup" });
   }
+  const nicheCheck = validateBoundedString(genreOrNiche, "genreOrNiche", { maxLength: 160 });
+  const stageCheck = validateBoundedString(stage, "stage", { maxLength: 120 });
+  const goalCheck = validateBoundedString(primaryGoal, "primaryGoal", { maxLength: 1000 });
+  const audienceCheck = validateBoundedString(targetAudience, "targetAudience", { maxLength: 1000 });
+  const posCheck = validateBoundedString(positioning, "positioning", { maxLength: 2000 });
+  const offerCheck = validateBoundedString(mainOffer, "mainOffer", { maxLength: 300 });
+  const descCheck = validateBoundedString(rawDescription, "rawDescription", { maxLength: 4000 });
+  if (!nicheCheck.ok || !stageCheck.ok || !goalCheck.ok || !audienceCheck.ok || !posCheck.ok || !offerCheck.ok || !descCheck.ok) {
+    return res.status(400).json({ error: "Onboarding input exceeds allowed field bounds" });
+  }
 
-  // If a specific workspaceId was passed, verify user access to prevent IDOR
-  if (workspaceId) {
-    const memberships = db.getWorkspaceMembers(workspaceId);
-    const hasAccess = memberships.some((m) => m.userId === req.user!.id);
-    const ws = db.getWorkspaceById(workspaceId);
-    if (!hasAccess && (!ws || ws.ownerId !== req.user!.id)) {
-      return res.status(403).json({ error: "Forbidden: You do not have access to this workspace" });
+  let resolvedWorkspaceId: string | undefined;
+  if (workspaceId !== undefined && workspaceId !== null && workspaceId !== "") {
+    if (typeof workspaceId !== "string" || !workspaceId.trim()) {
+      return res.status(400).json({ error: "Invalid workspaceId" });
+    }
+    resolvedWorkspaceId = workspaceId.trim();
+    const ws = db.getWorkspaceById(resolvedWorkspaceId);
+    if (!ws) {
+      return res.status(404).json({ error: "Workspace not found" });
+    }
+    if (ws.status === "suspended" && !isFullSystemAdmin(req.user!.systemRole)) {
+      return res.status(403).json({ error: "Forbidden: Suspended workspace cannot be initialized" });
+    }
+    if (!canManageWorkspace(req.user!, resolvedWorkspaceId)) {
+      return res.status(403).json({ error: "Forbidden: Only workspace owners or admins can re-initialize this workspace" });
+    }
+    if (ws.identityType !== identityType) {
+      return res.status(403).json({ error: "Forbidden: Existing workspace identityType cannot be modified via onboarding" });
     }
   }
 
   try {
     const result = db.initializeOnboardedWorkspace(req.user!.id, {
-      workspaceId,
+      workspaceId: resolvedWorkspaceId,
       identityType,
-      name,
-      genreOrNiche,
-      stage,
-      primaryGoal,
-      targetAudience,
-      positioning,
-      platforms,
+      name: nameCheck.value,
+      genreOrNiche: nicheCheck.value || undefined,
+      stage: stageCheck.value || undefined,
+      primaryGoal: goalCheck.value || undefined,
+      targetAudience: audienceCheck.value || undefined,
+      positioning: posCheck.value || undefined,
+      platforms: Array.isArray(platforms) ? platforms.slice(0, 20).map((p) => String(p).slice(0, 60)) : undefined,
       upcomingRelease,
       currentProject,
-      mainOffer,
+      mainOffer: offerCheck.value || undefined,
       saveAsMemory,
-      rawDescription,
+      rawDescription: descCheck.value || undefined,
     });
 
+    const role = getEffectiveWorkspaceMember(req.user!, result.workspace.id)?.role || "owner";
     res.status(200).json({
       message: "Creative Operating System initialized successfully",
-      workspace: { ...result.workspace, role: "owner" },
+      workspace: { ...result.workspace, role },
       initializedEntities: result.initializedEntities,
     });
   } catch (err: any) {
-    console.error("[Onboarding Initialize Error]", err);
-    res.status(400).json({ error: err.message || "Failed to initialize workspace onboarding" });
+    const msg = err?.message || "Failed to initialize workspace onboarding";
+    if (msg.startsWith("Forbidden")) {
+      return res.status(403).json({ error: msg });
+    }
+    if (msg.includes("not found")) {
+      return res.status(404).json({ error: msg });
+    }
+    console.error("[Onboarding Initialize Error]", err?.name || "OnboardingError");
+    res.status(400).json({ error: msg });
   }
 });
 
@@ -754,7 +863,7 @@ apiRouter.post("/onboarding/interpret", requireAuth, requireOptionalWorkspaceAcc
   }
 
   const p = promptCheck.value.toLowerCase();
-  let detectedIdentity: IdentityType = currentIdentity || "artist";
+  let detectedIdentity: IdentityType = currentIdentity === "brand" ? "brand" : "artist";
 
   if (p.includes("song") || p.includes("album") || p.includes("single") || p.includes("track") || p.includes("artist") || p.includes("producer") || p.includes("music") || p.includes("stream") || p.includes("spotify") || p.includes("ep") || p.includes("rap") || p.includes("pop") || p.includes("drill") || p.includes("rock") || p.includes("r&b") || p.includes("afrobeats")) {
     detectedIdentity = "artist";
@@ -816,12 +925,17 @@ apiRouter.get("/workspaces", requireAuth, (req: AuthenticatedRequest, res: Respo
 });
 
 apiRouter.post("/workspaces", requireAuth, (req: AuthenticatedRequest, res: Response) => {
-  const { name, identityType, bio, genreOrNiche, avatarUrl } = req.body;
-  if (!name || !identityType) {
-    return res.status(400).json({ error: "Workspace name and identity type are required" });
+  const { name, identityType, bio, genreOrNiche, avatarUrl } = req.body || {};
+  const nameCheck = validateBoundedString(name, "Workspace name", { required: true, maxLength: 160 });
+  if (!nameCheck.ok || (identityType !== "artist" && identityType !== "brand")) {
+    return res.status(400).json({ error: "Workspace name and valid identityType ('artist' or 'brand') are required" });
+  }
+  const avatarCheck = validateAssetUrlField(avatarUrl, "avatarUrl");
+  if (!avatarCheck.ok) {
+    return res.status(400).json({ error: avatarCheck.error });
   }
   try {
-    const ws = db.createWorkspace(req.user!.id, name, identityType, bio, genreOrNiche, avatarUrl);
+    const ws = db.createWorkspace(req.user!.id, nameCheck.value, identityType, bio, genreOrNiche, avatarCheck.value);
     res.status(201).json({ workspace: { ...ws, role: "owner" } });
   } catch (err: any) {
     res.status(400).json({ error: err.message || "Failed to create workspace" });
@@ -857,6 +971,10 @@ apiRouter.put("/workspaces/:workspaceId", requireAuth, requireWorkspaceAccess, (
       }
     }
   }
+  const avatarCheck = validateAssetUrlField(body.avatarUrl, "avatarUrl");
+  if (!avatarCheck.ok) {
+    return res.status(400).json({ error: avatarCheck.error });
+  }
 
   try {
     const updated = db.updateWorkspace(workspaceId, body);
@@ -876,6 +994,9 @@ apiRouter.put("/workspaces/:workspaceId", requireAuth, requireWorkspaceAccess, (
 });
 
 apiRouter.delete("/workspaces/:workspaceId", requireAuth, requireWorkspaceAccess, (req: AuthenticatedRequest, res: Response) => {
+  if (!isWorkspaceOwnerOrAdmin(req.user!, req.params.workspaceId)) {
+    return res.status(403).json({ error: "Forbidden: Only workspace owners can delete a workspace" });
+  }
   try {
     const success = db.deleteWorkspace(req.params.workspaceId, req.user!.id);
     if (!success) {
@@ -959,6 +1080,9 @@ apiRouter.get("/workspaces/:workspaceId/tasks", requireAuth, requireWorkspaceAcc
 });
 
 apiRouter.post("/workspaces/:workspaceId/tasks", requireAuth, requireWorkspaceAccess, (req: AuthenticatedRequest, res: Response) => {
+  if (!canEditWorkspaceContent(req.user!, req.params.workspaceId)) {
+    return res.status(403).json({ error: "Forbidden: Insufficient permissions to create tasks" });
+  }
   const { text, projectId, priority, deadline, category, assignedTo } = req.body;
   if (!text) {
     return res.status(400).json({ error: "Task text is required" });
@@ -977,6 +1101,9 @@ apiRouter.post("/workspaces/:workspaceId/tasks", requireAuth, requireWorkspaceAc
 });
 
 apiRouter.put("/workspaces/:workspaceId/tasks/:taskId", requireAuth, requireWorkspaceAccess, (req: AuthenticatedRequest, res: Response) => {
+  if (!canEditWorkspaceContent(req.user!, req.params.workspaceId)) {
+    return res.status(403).json({ error: "Forbidden: Insufficient permissions to update tasks" });
+  }
   try {
     const updated = db.updateTask(req.params.taskId, req.params.workspaceId, req.body);
     res.json({ task: updated });
@@ -986,6 +1113,9 @@ apiRouter.put("/workspaces/:workspaceId/tasks/:taskId", requireAuth, requireWork
 });
 
 apiRouter.delete("/workspaces/:workspaceId/tasks/:taskId", requireAuth, requireWorkspaceAccess, (req: AuthenticatedRequest, res: Response) => {
+  if (!canDeleteWorkspaceContent(req.user!, req.params.workspaceId)) {
+    return res.status(403).json({ error: "Forbidden: Insufficient permissions to delete tasks" });
+  }
   const deleted = db.deleteTask(req.params.taskId, req.params.workspaceId);
   if (!deleted) return res.status(404).json({ error: "Task not found" });
   res.json({ message: "Task deleted successfully" });
@@ -998,6 +1128,9 @@ apiRouter.get("/workspaces/:workspaceId/folders", requireAuth, requireWorkspaceA
 });
 
 apiRouter.post("/workspaces/:workspaceId/folders", requireAuth, requireWorkspaceAccess, (req: AuthenticatedRequest, res: Response) => {
+  if (!canEditWorkspaceContent(req.user!, req.params.workspaceId)) {
+    return res.status(403).json({ error: "Forbidden: Insufficient permissions to create folders" });
+  }
   const { name, color, icon, category } = req.body;
   if (!name) {
     return res.status(400).json({ error: "Folder name is required" });
@@ -1014,6 +1147,9 @@ apiRouter.post("/workspaces/:workspaceId/folders", requireAuth, requireWorkspace
 });
 
 apiRouter.put("/workspaces/:workspaceId/folders/:folderId", requireAuth, requireWorkspaceAccess, (req: AuthenticatedRequest, res: Response) => {
+  if (!canEditWorkspaceContent(req.user!, req.params.workspaceId)) {
+    return res.status(403).json({ error: "Forbidden: Insufficient permissions to update folders" });
+  }
   try {
     const updated = db.updateFolder(req.params.folderId, req.params.workspaceId, req.body);
     res.json({ folder: updated });
@@ -1023,6 +1159,9 @@ apiRouter.put("/workspaces/:workspaceId/folders/:folderId", requireAuth, require
 });
 
 apiRouter.delete("/workspaces/:workspaceId/folders/:folderId", requireAuth, requireWorkspaceAccess, (req: AuthenticatedRequest, res: Response) => {
+  if (!canDeleteWorkspaceContent(req.user!, req.params.workspaceId)) {
+    return res.status(403).json({ error: "Forbidden: Insufficient permissions to delete folders" });
+  }
   const deleted = db.deleteFolder(req.params.folderId, req.params.workspaceId);
   if (!deleted) return res.status(404).json({ error: "Folder not found" });
   res.json({ message: "Folder deleted successfully" });
@@ -1035,6 +1174,9 @@ apiRouter.get("/workspaces/:workspaceId/milestones", requireAuth, requireWorkspa
 });
 
 apiRouter.post("/workspaces/:workspaceId/milestones", requireAuth, requireWorkspaceAccess, (req: AuthenticatedRequest, res: Response) => {
+  if (!canEditWorkspaceContent(req.user!, req.params.workspaceId)) {
+    return res.status(403).json({ error: "Forbidden: Insufficient permissions to create milestones" });
+  }
   const { title, targetDate, projectId, projectTitle, status, deliverables, notes, completed } = req.body;
   if (!title || !targetDate) {
     return res.status(400).json({ error: "Milestone title and target date are required" });
@@ -1055,6 +1197,9 @@ apiRouter.post("/workspaces/:workspaceId/milestones", requireAuth, requireWorksp
 });
 
 apiRouter.put("/workspaces/:workspaceId/milestones/:milestoneId", requireAuth, requireWorkspaceAccess, (req: AuthenticatedRequest, res: Response) => {
+  if (!canEditWorkspaceContent(req.user!, req.params.workspaceId)) {
+    return res.status(403).json({ error: "Forbidden: Insufficient permissions to update milestones" });
+  }
   try {
     const updated = db.updateMilestone(req.params.milestoneId, req.params.workspaceId, req.body);
     res.json({ milestone: updated });
@@ -1064,6 +1209,9 @@ apiRouter.put("/workspaces/:workspaceId/milestones/:milestoneId", requireAuth, r
 });
 
 apiRouter.delete("/workspaces/:workspaceId/milestones/:milestoneId", requireAuth, requireWorkspaceAccess, (req: AuthenticatedRequest, res: Response) => {
+  if (!canDeleteWorkspaceContent(req.user!, req.params.workspaceId)) {
+    return res.status(403).json({ error: "Forbidden: Insufficient permissions to delete milestones" });
+  }
   const deleted = db.deleteMilestone(req.params.milestoneId, req.params.workspaceId);
   if (!deleted) return res.status(404).json({ error: "Milestone not found" });
   res.json({ message: "Milestone deleted successfully" });
@@ -1093,6 +1241,9 @@ apiRouter.get("/workspaces/:workspaceId/projects", requireAuth, requireWorkspace
 });
 
 apiRouter.post("/workspaces/:workspaceId/projects", requireAuth, requireWorkspaceAccess, (req: AuthenticatedRequest, res: Response) => {
+  if (!canEditWorkspaceContent(req.user!, req.params.workspaceId)) {
+    return res.status(403).json({ error: "Forbidden: Insufficient permissions to create projects" });
+  }
   const { title, description, category, status, priority, budget, currency, deadline, clientName, tags, tasks } = req.body;
   if (!title) {
     return res.status(400).json({ error: "Project title is required" });
@@ -1135,6 +1286,9 @@ apiRouter.post("/workspaces/:workspaceId/projects", requireAuth, requireWorkspac
 });
 
 apiRouter.put("/workspaces/:workspaceId/projects/:projectId", requireAuth, requireWorkspaceAccess, (req: AuthenticatedRequest, res: Response) => {
+  if (!canEditWorkspaceContent(req.user!, req.params.workspaceId)) {
+    return res.status(403).json({ error: "Forbidden: Insufficient permissions to update projects" });
+  }
   try {
     const updated = db.updateProject(req.params.projectId, req.params.workspaceId, req.body);
     db.logActivity(
@@ -1153,6 +1307,9 @@ apiRouter.put("/workspaces/:workspaceId/projects/:projectId", requireAuth, requi
 });
 
 apiRouter.delete("/workspaces/:workspaceId/projects/:projectId", requireAuth, requireWorkspaceAccess, (req: AuthenticatedRequest, res: Response) => {
+  if (!canDeleteWorkspaceContent(req.user!, req.params.workspaceId)) {
+    return res.status(403).json({ error: "Forbidden: Insufficient permissions to delete projects" });
+  }
   const success = db.deleteProject(req.params.projectId, req.params.workspaceId);
   if (!success) return res.status(404).json({ error: "Project not found" });
   res.json({ message: "Project deleted successfully" });
@@ -1165,6 +1322,9 @@ apiRouter.get("/workspaces/:workspaceId/assets", requireAuth, requireWorkspaceAc
 });
 
 apiRouter.post("/workspaces/:workspaceId/assets", requireAuth, requireWorkspaceAccess, (req: AuthenticatedRequest, res: Response) => {
+  if (!canEditWorkspaceContent(req.user!, req.params.workspaceId)) {
+    return res.status(403).json({ error: "Forbidden: Insufficient permissions to upload assets" });
+  }
   const { name, category, url, size, mimeType, dimensions, tags, metadata, projectId, releaseId, folderId, folderName } = req.body || {};
   const nameCheck = validateBoundedString(name, "Asset name", { required: true, maxLength: 200 });
   if (!nameCheck.ok) {
@@ -1184,7 +1344,7 @@ apiRouter.post("/workspaces/:workspaceId/assets", requireAuth, requireWorkspaceA
   const asset = db.createAsset(req.params.workspaceId, {
     name: nameCheck.value,
     category: category || "image",
-    url,
+    url: url.trim(),
     size: parsedSize,
     mimeType: mimeType || "image/png",
     dimensions: dimensions || "3000x3000",
@@ -1210,6 +1370,9 @@ apiRouter.post("/workspaces/:workspaceId/assets", requireAuth, requireWorkspaceA
 });
 
 apiRouter.delete("/workspaces/:workspaceId/assets/:assetId", requireAuth, requireWorkspaceAccess, (req: AuthenticatedRequest, res: Response) => {
+  if (!canDeleteWorkspaceContent(req.user!, req.params.workspaceId)) {
+    return res.status(403).json({ error: "Forbidden: Insufficient permissions to delete assets" });
+  }
   const success = db.deleteAsset(req.params.assetId, req.params.workspaceId);
   if (!success) return res.status(404).json({ error: "Asset not found" });
   res.json({ message: "Asset deleted successfully" });
@@ -1222,16 +1385,25 @@ apiRouter.get("/workspaces/:workspaceId/releases", requireAuth, requireWorkspace
 });
 
 apiRouter.post("/workspaces/:workspaceId/releases", requireAuth, requireWorkspaceAccess, (req: AuthenticatedRequest, res: Response) => {
+  if (!canEditWorkspaceContent(req.user!, req.params.workspaceId)) {
+    return res.status(403).json({ error: "Forbidden: Insufficient permissions to create releases" });
+  }
   const { 
     title, artistName, genre, subgenres, releaseType, releaseDate, status, 
     coverUrl, coverAssetId, audioUrl, audioAssetId, phases, checklist, 
     dspPitch, presaveSlug, presaveData, lyrics, splits, epkData, 
     masterAudioDetails, upc, isrc, narrative, marketingBudget, currency, projectId 
-  } = req.body;
+  } = req.body || {};
   
   if (!title || !artistName) {
     return res.status(400).json({ error: "Track title and artist name are required" });
   }
+  const coverCheck = validateAssetUrlField(coverUrl, "coverUrl");
+  if (!coverCheck.ok) return res.status(400).json({ error: coverCheck.error });
+  const audioCheck = validateAssetUrlField(audioUrl, "audioUrl");
+  if (!audioCheck.ok) return res.status(400).json({ error: audioCheck.error });
+  const epkCoverCheck = validateAssetUrlField(epkData?.coverUrl, "epkData.coverUrl");
+  if (!epkCoverCheck.ok) return res.status(400).json({ error: epkCoverCheck.error });
 
   const release = db.createRelease(req.params.workspaceId, {
     title,
@@ -1241,9 +1413,9 @@ apiRouter.post("/workspaces/:workspaceId/releases", requireAuth, requireWorkspac
     releaseType: releaseType || "Single",
     releaseDate: releaseDate || new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString().split("T")[0],
     status: status || "planning",
-    coverUrl,
+    coverUrl: coverCheck.value,
     coverAssetId,
-    audioUrl,
+    audioUrl: audioCheck.value,
     audioAssetId,
     phases: phases || [],
     checklist: checklist || [],
@@ -1285,6 +1457,16 @@ apiRouter.post("/workspaces/:workspaceId/releases", requireAuth, requireWorkspac
 });
 
 apiRouter.put("/workspaces/:workspaceId/releases/:releaseId", requireAuth, requireWorkspaceAccess, (req: AuthenticatedRequest, res: Response) => {
+  if (!canEditWorkspaceContent(req.user!, req.params.workspaceId)) {
+    return res.status(403).json({ error: "Forbidden: Insufficient permissions to update releases" });
+  }
+  const coverCheck = validateAssetUrlField(req.body?.coverUrl, "coverUrl");
+  if (!coverCheck.ok) return res.status(400).json({ error: coverCheck.error });
+  const audioCheck = validateAssetUrlField(req.body?.audioUrl, "audioUrl");
+  if (!audioCheck.ok) return res.status(400).json({ error: audioCheck.error });
+  const epkCoverCheck = validateAssetUrlField(req.body?.epkData?.coverUrl, "epkData.coverUrl");
+  if (!epkCoverCheck.ok) return res.status(400).json({ error: epkCoverCheck.error });
+
   try {
     const updated = db.updateRelease(req.params.releaseId, req.params.workspaceId, req.body);
     res.json({ release: updated });
@@ -1294,6 +1476,9 @@ apiRouter.put("/workspaces/:workspaceId/releases/:releaseId", requireAuth, requi
 });
 
 apiRouter.delete("/workspaces/:workspaceId/releases/:releaseId", requireAuth, requireWorkspaceAccess, (req: AuthenticatedRequest, res: Response) => {
+  if (!canDeleteWorkspaceContent(req.user!, req.params.workspaceId)) {
+    return res.status(403).json({ error: "Forbidden: Insufficient permissions to delete releases" });
+  }
   const success = db.deleteRelease(req.params.releaseId, req.params.workspaceId);
   if (!success) return res.status(404).json({ error: "Release not found" });
   res.json({ message: "Release deleted successfully" });
@@ -1306,6 +1491,13 @@ apiRouter.get("/workspaces/:workspaceId/brand-core", requireAuth, requireWorkspa
 });
 
 apiRouter.put("/workspaces/:workspaceId/brand-core", requireAuth, requireWorkspaceAccess, (req: AuthenticatedRequest, res: Response) => {
+  if (!canEditWorkspaceContent(req.user!, req.params.workspaceId)) {
+    return res.status(403).json({ error: "Forbidden: Insufficient permissions to update Brand Core" });
+  }
+  const primaryLogoCheck = validateAssetUrlField(req.body?.logoAssets?.primaryLogoUrl, "logoAssets.primaryLogoUrl");
+  if (!primaryLogoCheck.ok) return res.status(400).json({ error: primaryLogoCheck.error });
+  const secondaryLogoCheck = validateAssetUrlField(req.body?.logoAssets?.secondaryLogoUrl, "logoAssets.secondaryLogoUrl");
+  if (!secondaryLogoCheck.ok) return res.status(400).json({ error: secondaryLogoCheck.error });
   try {
     const updated = db.updateBrandCore(req.params.workspaceId, req.body);
     res.json({ brandCore: updated });
@@ -1321,6 +1513,9 @@ apiRouter.get("/workspaces/:workspaceId/artist-dna", requireAuth, requireWorkspa
 });
 
 apiRouter.put("/workspaces/:workspaceId/artist-dna", requireAuth, requireWorkspaceAccess, (req: AuthenticatedRequest, res: Response) => {
+  if (!canEditWorkspaceContent(req.user!, req.params.workspaceId)) {
+    return res.status(403).json({ error: "Forbidden: Insufficient permissions to update Artist DNA" });
+  }
   try {
     const updated = db.updateArtistDNA(req.params.workspaceId, req.body);
     res.json({ artistDNA: updated });
@@ -1336,6 +1531,9 @@ apiRouter.get("/workspaces/:workspaceId/brand-dna", requireAuth, requireWorkspac
 });
 
 apiRouter.put("/workspaces/:workspaceId/brand-dna", requireAuth, requireWorkspaceAccess, (req: AuthenticatedRequest, res: Response) => {
+  if (!canEditWorkspaceContent(req.user!, req.params.workspaceId)) {
+    return res.status(403).json({ error: "Forbidden: Insufficient permissions to update Brand DNA" });
+  }
   try {
     const updated = db.updateBrandDNA(req.params.workspaceId, req.body);
     res.json({ brandDNA: updated });
@@ -1351,10 +1549,15 @@ apiRouter.get("/workspaces/:workspaceId/products", requireAuth, requireWorkspace
 });
 
 apiRouter.post("/workspaces/:workspaceId/products", requireAuth, requireWorkspaceAccess, (req: AuthenticatedRequest, res: Response) => {
-  const { name, type, tagline, description, category, pricing, targetAudience, keyFeatures, benefits, uniqueSellingPoints, heroImageUrl, status, launchDate } = req.body;
+  if (!canEditWorkspaceContent(req.user!, req.params.workspaceId)) {
+    return res.status(403).json({ error: "Forbidden: Insufficient permissions to create products" });
+  }
+  const { name, type, tagline, description, category, pricing, targetAudience, keyFeatures, benefits, uniqueSellingPoints, heroImageUrl, status, launchDate } = req.body || {};
   if (!name) {
     return res.status(400).json({ error: "Product name is required" });
   }
+  const heroCheck = validateAssetUrlField(heroImageUrl, "heroImageUrl");
+  if (!heroCheck.ok) return res.status(400).json({ error: heroCheck.error });
 
   const product = db.createProduct(req.params.workspaceId, {
     name,
@@ -1367,7 +1570,7 @@ apiRouter.post("/workspaces/:workspaceId/products", requireAuth, requireWorkspac
     keyFeatures: keyFeatures || [],
     benefits: benefits || [],
     uniqueSellingPoints: uniqueSellingPoints || [],
-    heroImageUrl: heroImageUrl || "",
+    heroImageUrl: heroCheck.value || "",
     status: status || "draft",
     launchDate: launchDate || "",
   });
@@ -1386,6 +1589,11 @@ apiRouter.post("/workspaces/:workspaceId/products", requireAuth, requireWorkspac
 });
 
 apiRouter.put("/workspaces/:workspaceId/products/:productId", requireAuth, requireWorkspaceAccess, (req: AuthenticatedRequest, res: Response) => {
+  if (!canEditWorkspaceContent(req.user!, req.params.workspaceId)) {
+    return res.status(403).json({ error: "Forbidden: Insufficient permissions to update products" });
+  }
+  const heroCheck = validateAssetUrlField(req.body?.heroImageUrl, "heroImageUrl");
+  if (!heroCheck.ok) return res.status(400).json({ error: heroCheck.error });
   try {
     const updated = db.updateProduct(req.params.productId, req.params.workspaceId, req.body);
     res.json({ product: updated });
@@ -1395,6 +1603,9 @@ apiRouter.put("/workspaces/:workspaceId/products/:productId", requireAuth, requi
 });
 
 apiRouter.delete("/workspaces/:workspaceId/products/:productId", requireAuth, requireWorkspaceAccess, (req: AuthenticatedRequest, res: Response) => {
+  if (!canDeleteWorkspaceContent(req.user!, req.params.workspaceId)) {
+    return res.status(403).json({ error: "Forbidden: Insufficient permissions to delete products" });
+  }
   const success = db.deleteProduct(req.params.productId, req.params.workspaceId);
   if (!success) return res.status(404).json({ error: "Product not found" });
   res.json({ message: "Product deleted successfully" });
@@ -1430,6 +1641,9 @@ apiRouter.get("/workspaces/:workspaceId/content-pillars", requireAuth, requireWo
 });
 
 apiRouter.post("/workspaces/:workspaceId/content-pillars", requireAuth, requireWorkspaceAccess, (req: AuthenticatedRequest, res: Response) => {
+  if (!canEditWorkspaceContent(req.user!, req.params.workspaceId)) {
+    return res.status(403).json({ error: "Forbidden: Insufficient permissions to create content pillars" });
+  }
   const { name, description, color, icon, targetRatio } = req.body;
   if (!name) return res.status(400).json({ error: "Pillar name is required" });
 
@@ -1455,6 +1669,9 @@ apiRouter.post("/workspaces/:workspaceId/content-pillars", requireAuth, requireW
 });
 
 apiRouter.put("/workspaces/:workspaceId/content-pillars/:pillarId", requireAuth, requireWorkspaceAccess, (req: AuthenticatedRequest, res: Response) => {
+  if (!canEditWorkspaceContent(req.user!, req.params.workspaceId)) {
+    return res.status(403).json({ error: "Forbidden: Insufficient permissions to update content pillars" });
+  }
   try {
     const updated = db.updateContentPillar(req.params.pillarId, req.params.workspaceId, req.body);
     res.json({ contentPillar: updated });
@@ -1464,6 +1681,9 @@ apiRouter.put("/workspaces/:workspaceId/content-pillars/:pillarId", requireAuth,
 });
 
 apiRouter.delete("/workspaces/:workspaceId/content-pillars/:pillarId", requireAuth, requireWorkspaceAccess, (req: AuthenticatedRequest, res: Response) => {
+  if (!canDeleteWorkspaceContent(req.user!, req.params.workspaceId)) {
+    return res.status(403).json({ error: "Forbidden: Insufficient permissions to delete content pillars" });
+  }
   const success = db.deleteContentPillar(req.params.pillarId, req.params.workspaceId);
   if (!success) return res.status(404).json({ error: "Content pillar not found" });
   res.json({ message: "Content pillar deleted successfully" });
@@ -1482,6 +1702,9 @@ apiRouter.get("/workspaces/:workspaceId/business-documents/:documentId", require
 });
 
 apiRouter.post("/workspaces/:workspaceId/business-documents", requireAuth, requireWorkspaceAccess, (req: AuthenticatedRequest, res: Response) => {
+  if (!canEditWorkspaceContent(req.user!, req.params.workspaceId)) {
+    return res.status(403).json({ error: "Forbidden: Insufficient permissions to create business documents" });
+  }
   const { documentType, title, status, recipientName, recipientCompany, recipientEmail, content } = req.body;
   if (!documentType || !title) {
     return res.status(400).json({ error: "Document type and title are required" });
@@ -1504,6 +1727,9 @@ apiRouter.post("/workspaces/:workspaceId/business-documents", requireAuth, requi
 });
 
 apiRouter.put("/workspaces/:workspaceId/business-documents/:documentId", requireAuth, requireWorkspaceAccess, (req: AuthenticatedRequest, res: Response) => {
+  if (!canEditWorkspaceContent(req.user!, req.params.workspaceId)) {
+    return res.status(403).json({ error: "Forbidden: Insufficient permissions to update business documents" });
+  }
   try {
     const updated = db.updateBusinessDocument(req.params.documentId, req.params.workspaceId, req.body);
     res.json({ document: updated });
@@ -1513,6 +1739,9 @@ apiRouter.put("/workspaces/:workspaceId/business-documents/:documentId", require
 });
 
 apiRouter.delete("/workspaces/:workspaceId/business-documents/:documentId", requireAuth, requireWorkspaceAccess, (req: AuthenticatedRequest, res: Response) => {
+  if (!canDeleteWorkspaceContent(req.user!, req.params.workspaceId)) {
+    return res.status(403).json({ error: "Forbidden: Insufficient permissions to delete business documents" });
+  }
   const success = db.deleteBusinessDocument(req.params.documentId, req.params.workspaceId);
   if (!success) return res.status(404).json({ error: "Document not found" });
   res.json({ message: "Document deleted successfully" });
@@ -1525,6 +1754,9 @@ apiRouter.get("/workspaces/:workspaceId/content-items", requireAuth, requireWork
 });
 
 apiRouter.post("/workspaces/:workspaceId/content-items", requireAuth, requireWorkspaceAccess, (req: AuthenticatedRequest, res: Response) => {
+  if (!canEditWorkspaceContent(req.user!, req.params.workspaceId)) {
+    return res.status(403).json({ error: "Forbidden: Insufficient permissions to create content items" });
+  }
   const { 
     title, platform, contentType, concept, hook, captionHook, copy, caption,
     soundSnippet, scheduledDate, scheduledTime, cta, notes, status, priority, 
@@ -1579,9 +1811,15 @@ apiRouter.post("/workspaces/:workspaceId/content-items", requireAuth, requireWor
 });
 
 apiRouter.post("/workspaces/:workspaceId/content-items/batch", requireAuth, requireWorkspaceAccess, (req: AuthenticatedRequest, res: Response) => {
+  if (!canEditWorkspaceContent(req.user!, req.params.workspaceId)) {
+    return res.status(403).json({ error: "Forbidden: Insufficient permissions to create content items" });
+  }
   const { items } = req.body;
   if (!Array.isArray(items) || items.length === 0) {
     return res.status(400).json({ error: "Items array is required" });
+  }
+  if (items.length > 50) {
+    return res.status(400).json({ error: "Batch content items cannot exceed 50 records" });
   }
 
   const createdItems = db.createContentItemsBatch(req.params.workspaceId, items);
@@ -1600,6 +1838,9 @@ apiRouter.post("/workspaces/:workspaceId/content-items/batch", requireAuth, requ
 });
 
 apiRouter.post("/workspaces/:workspaceId/content-items/:itemId/duplicate", requireAuth, requireWorkspaceAccess, (req: AuthenticatedRequest, res: Response) => {
+  if (!canEditWorkspaceContent(req.user!, req.params.workspaceId)) {
+    return res.status(403).json({ error: "Forbidden: Insufficient permissions to duplicate content items" });
+  }
   try {
     const duplicated = db.duplicateContentItem(req.params.itemId, req.params.workspaceId);
     db.logActivity(
@@ -1618,6 +1859,9 @@ apiRouter.post("/workspaces/:workspaceId/content-items/:itemId/duplicate", requi
 });
 
 apiRouter.put("/workspaces/:workspaceId/content-items/:itemId", requireAuth, requireWorkspaceAccess, (req: AuthenticatedRequest, res: Response) => {
+  if (!canEditWorkspaceContent(req.user!, req.params.workspaceId)) {
+    return res.status(403).json({ error: "Forbidden: Insufficient permissions to update content items" });
+  }
   try {
     const updated = db.updateContentItem(req.params.itemId, req.params.workspaceId, req.body);
     res.json({ contentItem: updated });
@@ -1627,6 +1871,9 @@ apiRouter.put("/workspaces/:workspaceId/content-items/:itemId", requireAuth, req
 });
 
 apiRouter.delete("/workspaces/:workspaceId/content-items/:itemId", requireAuth, requireWorkspaceAccess, (req: AuthenticatedRequest, res: Response) => {
+  if (!canDeleteWorkspaceContent(req.user!, req.params.workspaceId)) {
+    return res.status(403).json({ error: "Forbidden: Insufficient permissions to delete content items" });
+  }
   const success = db.deleteContentItem(req.params.itemId, req.params.workspaceId);
   if (!success) return res.status(404).json({ error: "Content item not found" });
   res.json({ message: "Content item deleted successfully" });
@@ -1841,9 +2088,18 @@ apiRouter.get("/workspaces/:workspaceId/content-gaps", requireAuth, requireWorks
 });
 
 // --- AI Brain Content Opportunity Batch Generator ---
-apiRouter.post("/workspaces/:workspaceId/content-items/generate-opportunity-batch", requireAuth, requireWorkspaceAccess, async (req: AuthenticatedRequest, res: Response) => {
+apiRouter.post("/workspaces/:workspaceId/content-items/generate-opportunity-batch", requireAuth, requireWorkspaceAccess, aiRateLimit, async (req: AuthenticatedRequest, res: Response) => {
+  if (!canEditWorkspaceContent(req.user!, req.params.workspaceId)) {
+    return res.status(403).json({ error: "Forbidden: Insufficient permissions to generate content batches" });
+  }
   const workspaceId = req.params.workspaceId;
-  const { stage, releaseId, campaignId, productId, platform, count = 3, customGoal } = req.body;
+  const { stage, releaseId, campaignId, productId, platform, count = 3, customGoal } = req.body || {};
+  const goalCheck = validateBoundedString(customGoal, "customGoal", { maxLength: 500 });
+  if (!goalCheck.ok) return res.status(400).json({ error: goalCheck.error });
+  const parsedCount = Number(count);
+  if (!Number.isInteger(parsedCount) || parsedCount < 1 || parsedCount > 10) {
+    return res.status(400).json({ error: "count must be an integer between 1 and 10" });
+  }
 
   const ws = db.getWorkspaceById(workspaceId);
   const memory = db.getCreativeMemory(workspaceId);
@@ -2045,6 +2301,9 @@ apiRouter.get("/workspaces/:workspaceId/creative-memory", requireAuth, requireWo
 });
 
 apiRouter.put("/workspaces/:workspaceId/creative-memory", requireAuth, requireWorkspaceAccess, (req: AuthenticatedRequest, res: Response) => {
+  if (!canEditWorkspaceContent(req.user!, req.params.workspaceId)) {
+    return res.status(403).json({ error: "Forbidden: Insufficient permissions to update creative memory" });
+  }
   try {
     const updated = db.updateCreativeMemory(req.params.workspaceId, req.body);
     db.logActivity(
@@ -2078,6 +2337,9 @@ apiRouter.get("/workspaces/:workspaceId/memory/items", requireAuth, requireWorks
 
 // Phase 8: Create Structured Memory Item
 apiRouter.post("/workspaces/:workspaceId/memory/items", requireAuth, requireWorkspaceAccess, (req: AuthenticatedRequest, res: Response) => {
+  if (!canEditWorkspaceContent(req.user!, req.params.workspaceId)) {
+    return res.status(403).json({ error: "Forbidden: Insufficient permissions to create memory items" });
+  }
   const { title, content, category, scope, entityType, entityId, entityName, tags, source, confidence, isPinned } = req.body;
   if (!content || !category) {
     return res.status(400).json({ error: "Content and category are required" });
@@ -2114,6 +2376,9 @@ apiRouter.post("/workspaces/:workspaceId/memory/items", requireAuth, requireWork
 
 // Phase 8: Update Structured Memory Item
 apiRouter.put("/workspaces/:workspaceId/memory/items/:itemId", requireAuth, requireWorkspaceAccess, (req: AuthenticatedRequest, res: Response) => {
+  if (!canEditWorkspaceContent(req.user!, req.params.workspaceId)) {
+    return res.status(403).json({ error: "Forbidden: Insufficient permissions to update memory items" });
+  }
   try {
     const updated = db.updateCreativeMemoryItem(req.params.workspaceId, req.params.itemId, req.body);
     if (!updated) {
@@ -2138,6 +2403,9 @@ apiRouter.put("/workspaces/:workspaceId/memory/items/:itemId", requireAuth, requ
 
 // Phase 8: Delete Structured Memory Item
 apiRouter.delete("/workspaces/:workspaceId/memory/items/:itemId", requireAuth, requireWorkspaceAccess, (req: AuthenticatedRequest, res: Response) => {
+  if (!canDeleteWorkspaceContent(req.user!, req.params.workspaceId)) {
+    return res.status(403).json({ error: "Forbidden: Insufficient permissions to delete memory items" });
+  }
   const success = db.deleteCreativeMemoryItem(req.params.workspaceId, req.params.itemId);
   if (!success) {
     return res.status(404).json({ error: "Memory item not found" });
@@ -2158,6 +2426,9 @@ apiRouter.delete("/workspaces/:workspaceId/memory/items/:itemId", requireAuth, r
 
 // Phase 8: Supersede Memory Item (Evolution Handling)
 apiRouter.post("/workspaces/:workspaceId/memory/items/:itemId/supersede", requireAuth, requireWorkspaceAccess, (req: AuthenticatedRequest, res: Response) => {
+  if (!canEditWorkspaceContent(req.user!, req.params.workspaceId)) {
+    return res.status(403).json({ error: "Forbidden: Insufficient permissions to supersede memory items" });
+  }
   const { title, content, category, tags, reason } = req.body;
   if (!content) {
     return res.status(400).json({ error: "New memory content is required to supersede" });
@@ -2203,6 +2474,9 @@ apiRouter.post("/workspaces/:workspaceId/memory/items/:itemId/supersede", requir
 
 // Phase 8: Pin / Unpin Memory Item
 apiRouter.post("/workspaces/:workspaceId/memory/items/:itemId/pin", requireAuth, requireWorkspaceAccess, (req: AuthenticatedRequest, res: Response) => {
+  if (!canEditWorkspaceContent(req.user!, req.params.workspaceId)) {
+    return res.status(403).json({ error: "Forbidden: Insufficient permissions to pin memory items" });
+  }
   const isPinned = Boolean(req.body.isPinned);
   const updated = db.updateCreativeMemoryItem(req.params.workspaceId, req.params.itemId, { isPinned });
   if (!updated) {
@@ -2218,6 +2492,9 @@ apiRouter.get("/workspaces/:workspaceId/memory/candidates", requireAuth, require
 });
 
 apiRouter.post("/workspaces/:workspaceId/memory/candidates/:candidateId/resolve", requireAuth, requireWorkspaceAccess, (req: AuthenticatedRequest, res: Response) => {
+  if (!canEditWorkspaceContent(req.user!, req.params.workspaceId)) {
+    return res.status(403).json({ error: "Forbidden: Insufficient permissions to resolve memory candidates" });
+  }
   const { action, editedData } = req.body; // action: 'approve' | 'reject' | 'edit'
   if (!action || !['approve', 'reject', 'edit', 'save', 'dismiss'].includes(action)) {
     return res.status(400).json({ error: "Valid action ('approve' | 'reject' | 'edit') is required" });
@@ -2249,6 +2526,9 @@ apiRouter.get("/workspaces/:workspaceId/memory/block-rules", requireAuth, requir
 });
 
 apiRouter.post("/workspaces/:workspaceId/memory/block-rules", requireAuth, requireWorkspaceAccess, (req: AuthenticatedRequest, res: Response) => {
+  if (!canEditWorkspaceContent(req.user!, req.params.workspaceId)) {
+    return res.status(403).json({ error: "Forbidden: Insufficient permissions to create memory block rules" });
+  }
   const { pattern, reason } = req.body;
   if (!pattern) {
     return res.status(400).json({ error: "Pattern/keyword is required" });
@@ -2273,6 +2553,9 @@ apiRouter.post("/workspaces/:workspaceId/memory/block-rules", requireAuth, requi
 });
 
 apiRouter.delete("/workspaces/:workspaceId/memory/block-rules/:ruleId", requireAuth, requireWorkspaceAccess, (req: AuthenticatedRequest, res: Response) => {
+  if (!canDeleteWorkspaceContent(req.user!, req.params.workspaceId)) {
+    return res.status(403).json({ error: "Forbidden: Insufficient permissions to delete memory block rules" });
+  }
   const success = db.deleteMemoryBlockRule(req.params.ruleId, req.params.workspaceId);
   if (!success) {
     return res.status(404).json({ error: "Block rule not found" });
@@ -2328,6 +2611,9 @@ apiRouter.get("/workspaces/:workspaceId/radar/signals", requireAuth, requireWork
 
 // Proactively Evaluate / Refresh Workspace Radar
 apiRouter.post("/workspaces/:workspaceId/radar/evaluate", requireAuth, requireWorkspaceAccess, async (req: AuthenticatedRequest, res: Response) => {
+  if (!canEditWorkspaceContent(req.user!, req.params.workspaceId)) {
+    return res.status(403).json({ error: "Forbidden: Insufficient permissions to evaluate creative radar" });
+  }
   try {
     const result = await creativeRadarService.evaluateWorkspace(req.params.workspaceId);
     
@@ -2392,6 +2678,9 @@ apiRouter.get("/workspaces/:workspaceId/radar/stats", requireAuth, requireWorksp
 
 // Acknowledge a Radar Signal
 apiRouter.post("/workspaces/:workspaceId/radar/signals/:signalId/acknowledge", requireAuth, requireWorkspaceAccess, (req: AuthenticatedRequest, res: Response) => {
+  if (!canEditWorkspaceContent(req.user!, req.params.workspaceId)) {
+    return res.status(403).json({ error: "Forbidden: Insufficient permissions to update radar signals" });
+  }
   const signal = db.updateRadarSignalStatus(req.params.workspaceId, req.params.signalId, "acknowledged");
   if (!signal) {
     return res.status(404).json({ error: "Radar signal not found" });
@@ -2412,6 +2701,9 @@ apiRouter.post("/workspaces/:workspaceId/radar/signals/:signalId/acknowledge", r
 
 // Dismiss a Radar Signal
 apiRouter.post("/workspaces/:workspaceId/radar/signals/:signalId/dismiss", requireAuth, requireWorkspaceAccess, (req: AuthenticatedRequest, res: Response) => {
+  if (!canEditWorkspaceContent(req.user!, req.params.workspaceId)) {
+    return res.status(403).json({ error: "Forbidden: Insufficient permissions to dismiss radar signals" });
+  }
   const signal = db.updateRadarSignalStatus(req.params.workspaceId, req.params.signalId, "dismissed");
   if (!signal) {
     return res.status(404).json({ error: "Radar signal not found" });
@@ -2432,6 +2724,9 @@ apiRouter.post("/workspaces/:workspaceId/radar/signals/:signalId/dismiss", requi
 
 // Action / Resolve a Radar Signal
 apiRouter.post("/workspaces/:workspaceId/radar/signals/:signalId/action", requireAuth, requireWorkspaceAccess, (req: AuthenticatedRequest, res: Response) => {
+  if (!canEditWorkspaceContent(req.user!, req.params.workspaceId)) {
+    return res.status(403).json({ error: "Forbidden: Insufficient permissions to action radar signals" });
+  }
   const signal = db.updateRadarSignalStatus(req.params.workspaceId, req.params.signalId, "actioned");
   if (!signal) {
     return res.status(404).json({ error: "Radar signal not found" });
@@ -2452,6 +2747,9 @@ apiRouter.post("/workspaces/:workspaceId/radar/signals/:signalId/action", requir
 
 // Batch Update Radar Signals
 apiRouter.post("/workspaces/:workspaceId/radar/signals/batch", requireAuth, requireWorkspaceAccess, (req: AuthenticatedRequest, res: Response) => {
+  if (!canEditWorkspaceContent(req.user!, req.params.workspaceId)) {
+    return res.status(403).json({ error: "Forbidden: Insufficient permissions to update radar signals" });
+  }
   const { signalIds, status } = req.body;
   if (!Array.isArray(signalIds) || !status) {
     return res.status(400).json({ error: "Array of signalIds and target status are required" });
@@ -2529,6 +2827,9 @@ apiRouter.get("/workspaces/:workspaceId/creative-requests", requireAuth, require
 });
 
 apiRouter.post("/workspaces/:workspaceId/creative-requests", requireAuth, requireWorkspaceAccess, (req: AuthenticatedRequest, res: Response) => {
+  if (!canEditWorkspaceContent(req.user!, req.params.workspaceId)) {
+    return res.status(403).json({ error: "Forbidden: Insufficient permissions to submit creative requests" });
+  }
   const { serviceId, serviceName, budget, currency, deadline, briefDetails, title, description, requestType, projectId, instructions, references, assetIds, priority, assignedStudio } = req.body || {};
   const label = serviceName || title || requestType;
   const details = briefDetails || description;
@@ -2540,15 +2841,25 @@ apiRouter.post("/workspaces/:workspaceId/creative-requests", requireAuth, requir
   if (!detailsCheck.ok) {
     return res.status(400).json({ error: "Service name and brief details are required" });
   }
+  if (Array.isArray(references)) {
+    for (const refItem of references) {
+      const candidate = typeof refItem === "string" ? refItem : refItem?.url;
+      if (candidate && !isSafeAssetUrl(candidate)) {
+        return res.status(400).json({ error: "Reference URL contains an unsupported or unsafe URL scheme" });
+      }
+    }
+  }
 
   const ws = db.getWorkspaceById(req.params.workspaceId);
   const serverEntitlement = resolveServerWorkspacePlan(ws);
+  const parsedBudget = Number(budget);
+  const safeBudget = Number.isFinite(parsedBudget) && parsedBudget >= 0 ? parsedBudget : 0;
 
   const creativeRequest = db.createCreativeRequest(req.params.workspaceId, {
     userId: req.user!.id,
     serviceId: serviceId || "custom-studio-request",
     serviceName: labelCheck.value,
-    budget: Number(budget) || 0,
+    budget: safeBudget,
     currency: currency || "USD",
     deadline: deadline || "Flexible",
     briefDetails: detailsCheck.value,
@@ -2619,22 +2930,56 @@ apiRouter.post("/workspaces/:workspaceId/creative-requests", requireAuth, requir
   res.status(201).json({ request: creativeRequest });
 });
 
-// Phase 1: request lifecycle update (customer visible status + admin production routing).
+// Phase 1: request lifecycle update (customer visible status + full-admin production routing).
 apiRouter.put("/workspaces/:workspaceId/creative-requests/:requestId", requireAuth, requireWorkspaceAccess, (req: AuthenticatedRequest, res: Response) => {
   const list = db.getCreativeRequests(req.params.workspaceId);
   const found: any = list.find((r: any) => r.id === req.params.requestId);
   if (!found) return res.status(404).json({ error: "Request not found" });
-  const isAdmin = isPrivilegedSystemRole(req.user!.systemRole);
+
+  // Strictly only full system admins (super_admin | admin) may touch production routing; support is read-only.
+  const isAdmin = isFullSystemAdmin(req.user!.systemRole);
   if (isAdmin) {
-    const blocked = new Set(["id", "workspaceId", "userId", "createdAt"]);
+    const blocked = new Set(["id", "workspaceId", "userId", "createdAt", "membershipEntitlement"]);
+    const allowedAdminKeys = new Set([
+      "priority",
+      "instructions",
+      "references",
+      "requestType",
+      "title",
+      "description",
+      "lifecycleStatus",
+      "status",
+      "assignedStudio",
+      "assignedProducer",
+      "assignedAdminId",
+      "internalNotes",
+      "clientVisibleNotes",
+      "deadline",
+      "deliverableIds",
+      "productionStage",
+    ]);
     const safeAdminPatch: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(req.body || {})) {
-      if (!blocked.has(k) && v !== undefined) safeAdminPatch[k] = v;
+      if (blocked.has(k)) {
+        return res.status(403).json({ error: `Forbidden: Field '${k}' is immutable or server-derived` });
+      }
+      if (allowedAdminKeys.has(k) && v !== undefined) {
+        safeAdminPatch[k] = v;
+      }
     }
     Object.assign(found, safeAdminPatch, { updatedAt: new Date().toISOString() });
   } else {
-    // Customers may only adjust non-lifecycle brief fields. Status moves are
-    // handled exclusively through the revision endpoint (guarded) and admin.
+    if (!canEditWorkspaceContent(req.user!, req.params.workspaceId)) {
+      return res.status(403).json({ error: "Forbidden: Insufficient permissions to update creative requests" });
+    }
+    // Reject attempts to alter server-managed entitlement or production lifecycle fields.
+    const protectedCustomerFields = ["membershipEntitlement", "lifecycleStatus", "status", "assignedStudio", "assignedProducer", "assignedAdminId", "internalNotes", "deliverableIds", "revisions", "approvals"];
+    for (const pf of protectedCustomerFields) {
+      if (req.body && pf in req.body) {
+        return res.status(403).json({ error: `Forbidden: '${pf}' is server-managed and cannot be modified by workspace users` });
+      }
+    }
+    // Customers may only adjust non-lifecycle brief fields.
     const whitelist = ["priority", "instructions", "references", "requestType", "title", "description"];
     const patch: Record<string, unknown> = {};
     for (const k of whitelist) {
@@ -2648,6 +2993,9 @@ apiRouter.put("/workspaces/:workspaceId/creative-requests/:requestId", requireAu
 
 // Customer revision request — guarded by plan revision allowance, no infinite loops.
 apiRouter.post("/workspaces/:workspaceId/creative-requests/:requestId/revision", requireAuth, requireWorkspaceAccess, (req: AuthenticatedRequest, res: Response) => {
+  if (!canRequestRevisionsInWorkspace(req.user!, req.params.workspaceId)) {
+    return res.status(403).json({ error: "Forbidden: Insufficient permissions to request revisions" });
+  }
   const { reason, instructions } = req.body || {};
   if (!reason || typeof reason !== "string" || !reason.trim()) {
     return res.status(400).json({ error: "A short reason for the revision is required" });
@@ -2749,9 +3097,17 @@ apiRouter.get("/workspaces/:workspaceId/production-jobs/:jobId", requireAuth, re
 });
 
 apiRouter.post(["/workspaces/:workspaceId/production-jobs/:jobId/revision", "/workspaces/:workspaceId/production-jobs/:jobId/revisions"], requireAuth, requireWorkspaceAccess, (req: AuthenticatedRequest, res: Response) => {
+  if (!canRequestRevisionsInWorkspace(req.user!, req.params.workspaceId)) {
+    return res.status(403).json({ error: "Forbidden: Insufficient permissions to request revisions" });
+  }
   const { deliverableId, deliverableTitle, versionNumber, reason, requestedChanges, referenceUrl } = req.body || {};
-  if (!reason || !reason.trim()) {
+  const reasonCheck = validateBoundedString(reason, "reason", { required: true, maxLength: 3000 });
+  if (!reasonCheck.ok) {
     return res.status(400).json({ error: "A clear reason for the revision is required" });
+  }
+  const refCheck = validateAssetUrlField(referenceUrl, "referenceUrl");
+  if (!refCheck.ok) {
+    return res.status(400).json({ error: refCheck.error });
   }
 
   const job = db.getProductionJobById(req.params.jobId);
@@ -2763,9 +3119,9 @@ apiRouter.post(["/workspaces/:workspaceId/production-jobs/:jobId/revision", "/wo
     deliverableId,
     deliverableTitle,
     versionNumber: Number(versionNumber) || undefined,
-    reason: reason.trim(),
-    requestedChanges: (requestedChanges || reason).trim(),
-    referenceUrl,
+    reason: reasonCheck.value,
+    requestedChanges: typeof requestedChanges === "string" && requestedChanges.trim() ? requestedChanges.trim().slice(0, 5000) : reasonCheck.value,
+    referenceUrl: refCheck.value,
     requestedBy: req.user!.fullName || "Client",
     requesterId: req.user!.id,
   });
@@ -2777,7 +3133,7 @@ apiRouter.post(["/workspaces/:workspaceId/production-jobs/:jobId/revision", "/wo
     "REQUEST_REVISION",
     "production_job",
     job.id,
-    `Revision requested on '${job.serviceName}': ${reason}`
+    `Revision requested on '${job.serviceName}': ${reasonCheck.value}`
   );
 
   try {
@@ -2796,10 +3152,20 @@ apiRouter.post(["/workspaces/:workspaceId/production-jobs/:jobId/revision", "/wo
 });
 
 apiRouter.post("/workspaces/:workspaceId/production-jobs/:jobId/approve", requireAuth, requireWorkspaceAccess, (req: AuthenticatedRequest, res: Response) => {
+  if (!canApproveInWorkspace(req.user!, req.params.workspaceId)) {
+    return res.status(403).json({ error: "Forbidden: Insufficient permissions to approve production deliverables" });
+  }
   const { deliverableId, versionNumber, note, finalizeNow } = req.body || {};
+  if (finalizeNow && !canManageWorkspace(req.user!, req.params.workspaceId)) {
+    return res.status(403).json({ error: "Forbidden: Only workspace owners or admins can auto-finalize delivery" });
+  }
+
   const job = db.getProductionJobById(req.params.jobId);
   if (!job || job.workspaceId !== req.params.workspaceId) {
     return res.status(404).json({ error: "Production job not found" });
+  }
+  if (String(job.status) === "CANCELLED") {
+    return res.status(409).json({ error: "Cancelled production jobs cannot be approved" });
   }
 
   const result = db.addJobApproval(job.id, {
@@ -2811,8 +3177,8 @@ apiRouter.post("/workspaces/:workspaceId/production-jobs/:jobId/approve", requir
   });
 
   let createdAssets: any[] = [];
-  // If finalizeNow is requested or if all deliverables are approved
-  if (finalizeNow || result.job.status === "APPROVED") {
+  // Only managers/owners may explicitly auto-finalize, or auto-deliver once all deliverables are approved by an authorized approver
+  if ((finalizeNow && canManageWorkspace(req.user!, req.params.workspaceId)) || result.job.status === "APPROVED") {
     const finalResult = db.finalizeJobDelivery(job.id, {
       deliveredBy: req.user!.id,
       deliveredByName: req.user!.fullName || "Client Approved",
@@ -2848,8 +3214,12 @@ apiRouter.post("/workspaces/:workspaceId/production-jobs/:jobId/approve", requir
 });
 
 apiRouter.post("/workspaces/:workspaceId/production-jobs/:jobId/comments", requireAuth, requireWorkspaceAccess, (req: AuthenticatedRequest, res: Response) => {
+  if (!canCommentInWorkspace(req.user!, req.params.workspaceId)) {
+    return res.status(403).json({ error: "Forbidden: Insufficient permissions to comment on deliverables" });
+  }
   const { deliverableId, versionNumber, content } = req.body || {};
-  if (!deliverableId || !content || !content.trim()) {
+  const contentCheck = validateBoundedString(content, "content", { required: true, maxLength: 5000 });
+  if (!deliverableId || !contentCheck.ok) {
     return res.status(400).json({ error: "deliverableId and comment content are required" });
   }
 
@@ -2858,12 +3228,12 @@ apiRouter.post("/workspaces/:workspaceId/production-jobs/:jobId/comments", requi
     return res.status(404).json({ error: "Production job not found" });
   }
 
-  const isAdmin = ["super_admin", "admin", "support"].includes((req.user!.systemRole as string) || "user");
+  const isAdmin = isFullSystemAdmin(req.user!.systemRole);
   const comment = db.addDeliverableComment(job.id, deliverableId, Number(versionNumber) || 1, {
     authorId: req.user!.id,
     authorName: req.user!.fullName || "User",
     authorRole: isAdmin ? "admin" : "client",
-    content: content.trim(),
+    content: contentCheck.value,
   });
 
   res.status(201).json({ success: true, comment });
@@ -3053,11 +3423,15 @@ apiRouter.post("/admin/production/jobs/:jobId/deliverables/:deliverableId/versio
   if (!previewUrl && !fileUrl) {
     return res.status(400).json({ error: "previewUrl or fileUrl is required" });
   }
+  const previewCheck = validateAssetUrlField(previewUrl, "previewUrl");
+  if (!previewCheck.ok) return res.status(400).json({ error: previewCheck.error });
+  const fileCheck = validateAssetUrlField(fileUrl, "fileUrl");
+  if (!fileCheck.ok) return res.status(400).json({ error: fileCheck.error });
 
   const result = db.addDeliverableVersion(job.id, req.params.deliverableId, {
     title,
-    previewUrl: previewUrl || fileUrl,
-    fileUrl: fileUrl || previewUrl,
+    previewUrl: previewCheck.value || fileCheck.value,
+    fileUrl: fileCheck.value || previewCheck.value,
     fileSize,
     fileType,
     notes,
@@ -3224,6 +3598,11 @@ apiRouter.post("/admin/production/requests/:requestId/deliver", requireAuth, req
   if (!Array.isArray(assets) || assets.length === 0) {
     return res.status(400).json({ error: "At least one asset is required to deliver" });
   }
+  for (const a of assets) {
+    if (a?.url && !isSafeAssetUrl(a.url)) {
+      return res.status(400).json({ error: "Delivery asset URL must be a valid http(s) URL, /uploads/ path, or supported media data URI" });
+    }
+  }
   const created: any[] = [];
   for (const a of assets) {
     if (!a.name || !a.url) continue;
@@ -3231,7 +3610,7 @@ apiRouter.post("/admin/production/requests/:requestId/deliver", requireAuth, req
       projectId: found.projectId,
       name: a.name,
       category: (a.category as any) || "artwork",
-      url: a.url,
+      url: String(a.url).trim(),
       size: Number(a.size) || 0,
       mimeType: a.mimeType || "image/png",
       tags: a.tags || ["delivery"],
@@ -3370,6 +3749,9 @@ apiRouter.put("/admin/platform/production-config", requireAuth, requireAdmin(["s
 
 // Phase 1: safe campaign → project migration (never destroys source data).
 apiRouter.post("/workspaces/:workspaceId/campaigns/:campaignId/migrate", requireAuth, requireWorkspaceAccess, (req: AuthenticatedRequest, res: Response) => {
+  if (!canEditWorkspaceContent(req.user!, req.params.workspaceId)) {
+    return res.status(403).json({ error: "Forbidden: Insufficient permissions to migrate campaigns" });
+  }
   const camp: any = db.getCampaignById(req.params.workspaceId, req.params.campaignId);
   if (!camp) return res.status(404).json({ error: "Campaign not found" });
   const status = camp.status === "active" ? "in-progress" : camp.status === "completed" ? "completed" : "planning";
@@ -3394,10 +3776,20 @@ apiRouter.get("/workspaces/:workspaceId/studio/requests", requireAuth, requireWo
 });
 
 apiRouter.post("/workspaces/:workspaceId/studio/requests", requireAuth, requireWorkspaceAccess, (req: AuthenticatedRequest, res: Response) => {
-  const { serviceId, serviceName, title, brief, origin, releaseId, releaseTitle, campaignId, campaignTitle } = req.body;
+  if (!canEditWorkspaceContent(req.user!, req.params.workspaceId)) {
+    return res.status(403).json({ error: "Forbidden: Insufficient permissions to create studio requests" });
+  }
+  const { serviceId, serviceName, title, brief, origin, releaseId, releaseTitle, campaignId, campaignTitle } = req.body || {};
   
   if (!serviceId || !serviceName || !title || !brief) {
     return res.status(400).json({ error: "serviceId, serviceName, title, and brief are required" });
+  }
+  if (Array.isArray(brief?.referenceLinks)) {
+    for (const refLink of brief.referenceLinks) {
+      if (refLink && !isSafeAssetUrl(refLink)) {
+        return res.status(400).json({ error: "Invalid reference link URL in studio brief" });
+      }
+    }
   }
 
   const newRequest = db.createStudioRequest(req.params.workspaceId, {
@@ -3414,14 +3806,13 @@ apiRouter.post("/workspaces/:workspaceId/studio/requests", requireAuth, requireW
     status: "REQUEST",
   });
 
-  // Auto-generate realistic quote draft for fast interactive testing
-  const estimatedPrice = brief.targetBudget || (
+  // Server-authoritative catalog pricing (never allow client targetBudget to set quote price)
+  const estimatedPrice =
     serviceId === "brand_identity" ? 450 :
     serviceId === "cover_design" ? 280 :
     serviceId === "web_ui_ux" ? 650 :
     serviceId === "motion_animation" ? 380 :
-    serviceId === "social_media" ? 220 : 300
-  );
+    serviceId === "social_media" ? 220 : 300;
 
   const quote = db.createStudioQuote(req.params.workspaceId, {
     requestId: newRequest.id,
@@ -3470,8 +3861,15 @@ apiRouter.get("/workspaces/:workspaceId/studio/requests/:requestId", requireAuth
 });
 
 apiRouter.put("/workspaces/:workspaceId/studio/requests/:requestId", requireAuth, requireWorkspaceAccess, (req: AuthenticatedRequest, res: Response) => {
+  if (!canEditWorkspaceContent(req.user!, req.params.workspaceId)) {
+    return res.status(403).json({ error: "Forbidden: Insufficient permissions to update studio requests" });
+  }
   try {
-    const updated = db.updateStudioRequest(req.params.workspaceId, req.params.requestId, req.body);
+    const allowedPatch: Record<string, unknown> = {};
+    for (const k of ["title", "brief", "releaseId", "releaseTitle", "campaignId", "campaignTitle"]) {
+      if (req.body && k in req.body) allowedPatch[k] = req.body[k];
+    }
+    const updated = db.updateStudioRequest(req.params.workspaceId, req.params.requestId, allowedPatch);
     res.json({ request: updated });
   } catch (err: any) {
     res.status(404).json({ error: err.message || "Failed to update request" });
@@ -3479,6 +3877,9 @@ apiRouter.put("/workspaces/:workspaceId/studio/requests/:requestId", requireAuth
 });
 
 apiRouter.delete("/workspaces/:workspaceId/studio/requests/:requestId", requireAuth, requireWorkspaceAccess, (req: AuthenticatedRequest, res: Response) => {
+  if (!canDeleteWorkspaceContent(req.user!, req.params.workspaceId)) {
+    return res.status(403).json({ error: "Forbidden: Insufficient permissions to delete studio requests" });
+  }
   const deleted = db.deleteStudioRequest(req.params.workspaceId, req.params.requestId);
   if (!deleted) return res.status(404).json({ error: "Request not found" });
   res.json({ success: true });
@@ -3492,17 +3893,23 @@ apiRouter.get("/workspaces/:workspaceId/studio/quotes", requireAuth, requireWork
 });
 
 apiRouter.post("/workspaces/:workspaceId/studio/quotes", requireAuth, requireWorkspaceAccess, (req: AuthenticatedRequest, res: Response) => {
+  if (!isFullSystemAdmin(req.user!.systemRole)) {
+    return res.status(403).json({ error: "Forbidden: Only authorized studio administrators can issue custom studio quotes" });
+  }
   const quote = db.createStudioQuote(req.params.workspaceId, req.body);
   res.status(201).json({ quote });
 });
 
 apiRouter.post("/workspaces/:workspaceId/studio/quotes/:quoteId/status", requireAuth, requireWorkspaceAccess, (req: AuthenticatedRequest, res: Response) => {
-  const { status, approvedBy, declinedReason, clarificationNotes } = req.body;
+  if (!canManageWorkspace(req.user!, req.params.workspaceId)) {
+    return res.status(403).json({ error: "Forbidden: Only workspace owners or admins can approve or modify studio quotes" });
+  }
+  const { status, declinedReason, clarificationNotes } = req.body || {};
   if (!status) return res.status(400).json({ error: "Status is required" });
 
   try {
     const result = db.updateStudioQuoteStatus(req.params.workspaceId, req.params.quoteId, status, {
-      approvedBy,
+      approvedBy: req.user!.fullName || req.user!.email,
       declinedReason,
       clarificationNotes,
     });
@@ -3559,6 +3966,9 @@ apiRouter.get("/workspaces/:workspaceId/studio/projects/:projectId", requireAuth
 });
 
 apiRouter.put("/workspaces/:workspaceId/studio/projects/:projectId", requireAuth, requireWorkspaceAccess, (req: AuthenticatedRequest, res: Response) => {
+  if (!canManageWorkspace(req.user!, req.params.workspaceId)) {
+    return res.status(403).json({ error: "Forbidden: Only workspace owners or admins can update studio projects" });
+  }
   try {
     const updated = db.updateStudioProject(req.params.workspaceId, req.params.projectId, req.body);
     res.json({ project: updated });
@@ -3575,8 +3985,15 @@ apiRouter.get("/workspaces/:workspaceId/studio/deliverables", requireAuth, requi
 });
 
 apiRouter.post("/workspaces/:workspaceId/studio/deliverables", requireAuth, requireWorkspaceAccess, (req: AuthenticatedRequest, res: Response) => {
-  const { projectId, name, description, format, version, dueDate, previewUrl, assetUrl } = req.body;
+  if (!canManageWorkspace(req.user!, req.params.workspaceId)) {
+    return res.status(403).json({ error: "Forbidden: Insufficient permissions to create studio deliverables" });
+  }
+  const { projectId, name, description, format, version, dueDate, previewUrl, assetUrl } = req.body || {};
   if (!projectId || !name) return res.status(400).json({ error: "projectId and name are required" });
+  const previewCheck = validateAssetUrlField(previewUrl, "previewUrl");
+  if (!previewCheck.ok) return res.status(400).json({ error: previewCheck.error });
+  const assetCheck = validateAssetUrlField(assetUrl, "assetUrl");
+  if (!assetCheck.ok) return res.status(400).json({ error: assetCheck.error });
 
   const deliverable = db.createStudioDeliverable(req.params.workspaceId, projectId, {
     name,
@@ -3585,8 +4002,8 @@ apiRouter.post("/workspaces/:workspaceId/studio/deliverables", requireAuth, requ
     version: version || "V1",
     status: "ready_for_review",
     dueDate: dueDate || new Date().toISOString().split("T")[0],
-    previewUrl,
-    assetUrl,
+    previewUrl: previewCheck.value,
+    assetUrl: assetCheck.value,
     approvalStatus: "pending",
   });
 
@@ -3594,6 +4011,13 @@ apiRouter.post("/workspaces/:workspaceId/studio/deliverables", requireAuth, requ
 });
 
 apiRouter.put("/workspaces/:workspaceId/studio/deliverables/:deliverableId", requireAuth, requireWorkspaceAccess, (req: AuthenticatedRequest, res: Response) => {
+  if (!canManageWorkspace(req.user!, req.params.workspaceId)) {
+    return res.status(403).json({ error: "Forbidden: Insufficient permissions to update studio deliverables" });
+  }
+  const previewCheck = validateAssetUrlField(req.body?.previewUrl, "previewUrl");
+  if (!previewCheck.ok) return res.status(400).json({ error: previewCheck.error });
+  const assetCheck = validateAssetUrlField(req.body?.assetUrl, "assetUrl");
+  if (!assetCheck.ok) return res.status(400).json({ error: assetCheck.error });
   try {
     const updated = db.updateStudioDeliverable(req.params.workspaceId, req.params.deliverableId, req.body);
     res.json({ deliverable: updated });
@@ -3604,9 +4028,17 @@ apiRouter.put("/workspaces/:workspaceId/studio/deliverables/:deliverableId", req
 
 // Sync approved Studio deliverable directly to Workspace Asset Vault
 apiRouter.post("/workspaces/:workspaceId/studio/deliverables/:deliverableId/sync-to-vault", requireAuth, requireWorkspaceAccess, (req: AuthenticatedRequest, res: Response) => {
+  if (!canManageWorkspace(req.user!, req.params.workspaceId)) {
+    return res.status(403).json({ error: "Forbidden: Insufficient permissions to sync deliverables to Asset Vault" });
+  }
   const deliverables = db.getStudioDeliverables(req.params.workspaceId);
   const del = deliverables.find((d) => d.id === req.params.deliverableId);
   if (!del) return res.status(404).json({ error: "Deliverable not found" });
+
+  const resolvedUrl = del.assetUrl || del.previewUrl || "https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=800&auto=format&fit=crop&q=80";
+  if (!isSafeAssetUrl(resolvedUrl)) {
+    return res.status(400).json({ error: "Deliverable asset URL is unsafe and cannot be archived to Asset Vault" });
+  }
 
   // Map category
   const category: AssetCategory = del.name.toLowerCase().includes("cover") || del.name.toLowerCase().includes("artwork")
@@ -3620,7 +4052,7 @@ apiRouter.post("/workspaces/:workspaceId/studio/deliverables/:deliverableId/sync
   const asset = db.createAsset(req.params.workspaceId, {
     name: del.name,
     category,
-    url: del.assetUrl || del.previewUrl || "https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=800&auto=format&fit=crop&q=80",
+    url: resolvedUrl,
     size: del.fileSize || 3500000,
     mimeType: del.format?.toLowerCase().includes("mp4") ? "video/mp4" : "image/png",
     dimensions: "3000x3000px",
@@ -3664,6 +4096,9 @@ apiRouter.get("/workspaces/:workspaceId/studio/revisions", requireAuth, requireW
 });
 
 apiRouter.post("/workspaces/:workspaceId/studio/revisions", requireAuth, requireWorkspaceAccess, (req: AuthenticatedRequest, res: Response) => {
+  if (!canRequestRevisionsInWorkspace(req.user!, req.params.workspaceId)) {
+    return res.status(403).json({ error: "Forbidden: Insufficient permissions to log studio revisions" });
+  }
   const { projectId, deliverableId, deliverableName, version, reason, requestedChanges } = req.body;
   if (!projectId || !deliverableId || !requestedChanges) {
     return res.status(400).json({ error: "projectId, deliverableId, and requestedChanges are required" });
@@ -3703,6 +4138,9 @@ apiRouter.post("/workspaces/:workspaceId/studio/revisions", requireAuth, require
 });
 
 apiRouter.put("/workspaces/:workspaceId/studio/revisions/:revisionId/status", requireAuth, requireWorkspaceAccess, (req: AuthenticatedRequest, res: Response) => {
+  if (!canManageWorkspace(req.user!, req.params.workspaceId)) {
+    return res.status(403).json({ error: "Forbidden: Only workspace owners or admins can update revision status" });
+  }
   const { status } = req.body;
   if (!status) return res.status(400).json({ error: "Status is required" });
 
@@ -3723,8 +4161,19 @@ apiRouter.get("/workspaces/:workspaceId/studio/messages", requireAuth, requireWo
 });
 
 apiRouter.post("/workspaces/:workspaceId/studio/messages", requireAuth, requireWorkspaceAccess, (req: AuthenticatedRequest, res: Response) => {
-  const { projectId, requestId, content, attachments } = req.body;
-  if (!content) return res.status(400).json({ error: "Message content is required" });
+  if (!canCommentInWorkspace(req.user!, req.params.workspaceId)) {
+    return res.status(403).json({ error: "Forbidden: Insufficient permissions to send studio messages" });
+  }
+  const { projectId, requestId, content, attachments } = req.body || {};
+  const msgCheck = validateBoundedString(content, "content", { required: true, maxLength: 5000 });
+  if (!msgCheck.ok) return res.status(400).json({ error: "Message content is required" });
+  if (Array.isArray(attachments)) {
+    for (const att of attachments) {
+      if (att?.url && !isSafeAssetUrl(att.url)) {
+        return res.status(400).json({ error: "Attachment URL must be a valid safe asset URL" });
+      }
+    }
+  }
 
   const msg = db.createStudioMessage(req.params.workspaceId, {
     projectId,
@@ -3732,7 +4181,7 @@ apiRouter.post("/workspaces/:workspaceId/studio/messages", requireAuth, requireW
     senderId: req.user!.id,
     senderName: req.user!.fullName || req.user!.email,
     senderRole: "client",
-    content,
+    content: msgCheck.value,
     attachments,
   });
 
@@ -3745,6 +4194,14 @@ apiRouter.post("/workspaces/:workspaceId/studio/ai-brief-assist", requireAuth, r
   const catCheck = validateBoundedString(serviceCategory, "serviceCategory", { maxLength: 100 });
   if (!catCheck.ok) {
     return res.status(400).json({ error: catCheck.error });
+  }
+  if (draftBrief !== undefined && draftBrief !== null) {
+    if (typeof draftBrief !== "object" || Array.isArray(draftBrief)) {
+      return res.status(400).json({ error: "draftBrief must be an object" });
+    }
+    if (JSON.stringify(draftBrief).length > 12_000) {
+      return res.status(400).json({ error: "draftBrief exceeds maximum payload size" });
+    }
   }
   const memory = db.getCreativeMemory(req.params.workspaceId);
   const brandCore = db.getBrandCore(req.params.workspaceId);
@@ -3841,6 +4298,21 @@ apiRouter.post("/ai/creative-brain", requireAuth, requireWorkspaceAccess, aiRate
   if (!msgCheck.ok) {
     return res.status(400).json({ error: msgCheck.error });
   }
+  const historyCheck = validateConversationHistory(conversationHistory);
+  if (!historyCheck.ok) {
+    return res.status(400).json({ error: historyCheck.error });
+  }
+  const pinnedCheck = validatePinnedContext(pinnedContext);
+  if (!pinnedCheck.ok) {
+    return res.status(400).json({ error: pinnedCheck.error });
+  }
+  const actionCheck = validateDirectActionRequest(directActionRequest);
+  if (!actionCheck.ok) {
+    return res.status(400).json({ error: actionCheck.error });
+  }
+  if (actionCheck.value && !canEditWorkspaceContent(req.user!, workspaceId)) {
+    return res.status(403).json({ error: "Forbidden: Insufficient permissions to execute Creative Brain workspace actions" });
+  }
 
   const userId = req.user!.id;
   const userEmail = req.user!.email;
@@ -3851,9 +4323,9 @@ apiRouter.post("/ai/creative-brain", requireAuth, requireWorkspaceAccess, aiRate
       userId,
       userEmail,
       message: msgCheck.value,
-      conversationHistory: Array.isArray(conversationHistory) ? conversationHistory.slice(-20) : undefined,
-      pinnedContext,
-      directActionRequest,
+      conversationHistory: historyCheck.value,
+      pinnedContext: pinnedCheck.value as any,
+      directActionRequest: actionCheck.value,
     });
 
     res.json(result);
@@ -3866,9 +4338,21 @@ apiRouter.post("/ai/creative-brain", requireAuth, requireWorkspaceAccess, aiRate
 // Direct Tool Action Execution from Creative Brain
 apiRouter.post("/ai/creative-brain/action", requireAuth, requireWorkspaceAccess, aiRateLimit, async (req: AuthenticatedRequest, res: Response) => {
   const { workspaceId, toolName, args } = req.body || {};
+  if (!canEditWorkspaceContent(req.user!, workspaceId)) {
+    return res.status(403).json({ error: "Forbidden: Insufficient permissions to execute Creative Brain actions" });
+  }
   const toolCheck = validateBoundedString(toolName, "toolName", { required: true, maxLength: 100 });
   if (!toolCheck.ok) {
     return res.status(400).json({ error: toolCheck.error });
+  }
+  if (!ALLOWED_CREATIVE_BRAIN_TOOLS.has(toolCheck.value)) {
+    return res.status(400).json({ error: "Unsupported Creative Brain toolName" });
+  }
+  if (args !== undefined && (typeof args !== "object" || args === null || Array.isArray(args))) {
+    return res.status(400).json({ error: "args must be an object" });
+  }
+  if (args && JSON.stringify(args).length > 16_000) {
+    return res.status(400).json({ error: "args exceeds maximum payload size" });
   }
 
   const userId = req.user!.id;
@@ -3880,7 +4364,7 @@ apiRouter.post("/ai/creative-brain/action", requireAuth, requireWorkspaceAccess,
       userId,
       userEmail,
       toolName: toolCheck.value,
-      args: args && typeof args === "object" ? args : {},
+      args: (args as Record<string, any>) || {},
     });
 
     res.json({ receipt });
@@ -4136,9 +4620,17 @@ apiRouter.post("/ai/campaign-builder", requireAuth, requireWorkspaceAccess, aiRa
   const { workspaceId, campaignObjective, selectedProductId, targetBudget, platforms } = req.body || {};
   const objCheck = validateBoundedString(campaignObjective, "campaignObjective", { maxLength: 1000 });
   if (!objCheck.ok) return res.status(400).json({ error: objCheck.error });
+  const prodCheck = validateBoundedString(selectedProductId, "selectedProductId", { maxLength: 120 });
+  if (!prodCheck.ok) return res.status(400).json({ error: prodCheck.error });
+  if (targetBudget !== undefined && (!Number.isFinite(Number(targetBudget)) || Number(targetBudget) < 0)) {
+    return res.status(400).json({ error: "targetBudget must be a valid non-negative number" });
+  }
+  if (platforms !== undefined && (!Array.isArray(platforms) || platforms.length > 15)) {
+    return res.status(400).json({ error: "platforms must be an array of at most 15 items" });
+  }
   const workspace = db.getWorkspaceById(workspaceId);
   const brandCore = db.getBrandCore(workspaceId);
-  const product = selectedProductId ? db.getProductById(selectedProductId, workspaceId) : undefined;
+  const product = prodCheck.value ? db.getProductById(prodCheck.value, workspaceId) : undefined;
 
   const ai = getGemini();
   if (!ai) {
@@ -4354,6 +4846,9 @@ apiRouter.post(
   requireWorkspaceAccess,
   (req: AuthenticatedRequest, res: Response) => {
     const { workspaceId } = req.params;
+    if (!canEditWorkspaceContent(req.user!, workspaceId)) {
+      return res.status(403).json({ error: "Forbidden: Insufficient permissions to log analytics metrics" });
+    }
     const { entityType, entityId, entityTitle, platform, format, metricDate, source, metrics, notes } = req.body;
 
     if (!entityTitle || !platform) {
@@ -4400,6 +4895,9 @@ apiRouter.put(
   requireWorkspaceAccess,
   (req: AuthenticatedRequest, res: Response) => {
     const { workspaceId, metricId } = req.params;
+    if (!canEditWorkspaceContent(req.user!, workspaceId)) {
+      return res.status(403).json({ error: "Forbidden: Insufficient permissions to update analytics metrics" });
+    }
     try {
       const updated = db.updatePerformanceMetric(workspaceId, metricId, req.body);
       if (!updated) {
@@ -4420,6 +4918,9 @@ apiRouter.delete(
   requireWorkspaceAccess,
   (req: AuthenticatedRequest, res: Response) => {
     const { workspaceId, metricId } = req.params;
+    if (!canDeleteWorkspaceContent(req.user!, workspaceId)) {
+      return res.status(403).json({ error: "Forbidden: Insufficient permissions to delete analytics metrics" });
+    }
     try {
       const deleted = db.deletePerformanceMetric(workspaceId, metricId);
       res.json({ success: deleted });
@@ -4437,6 +4938,9 @@ apiRouter.post(
   requireWorkspaceAccess,
   (req: AuthenticatedRequest, res: Response) => {
     const { workspaceId } = req.params;
+    if (!canEditWorkspaceContent(req.user!, workspaceId)) {
+      return res.status(403).json({ error: "Forbidden: Insufficient permissions to import analytics metrics" });
+    }
     const { items } = req.body;
 
     if (!Array.isArray(items) || items.length === 0) {
@@ -4507,6 +5011,9 @@ apiRouter.post(
   requireWorkspaceAccess,
   (req: AuthenticatedRequest, res: Response) => {
     const { workspaceId } = req.params;
+    if (!canEditWorkspaceContent(req.user!, workspaceId)) {
+      return res.status(403).json({ error: "Forbidden: Insufficient permissions to generate analytics insights" });
+    }
     try {
       const generated = analyticsService.generateGrowthInsights(workspaceId);
       const allInsights = db.getGrowthInsights(workspaceId);
@@ -4525,6 +5032,9 @@ apiRouter.put(
   requireWorkspaceAccess,
   (req: AuthenticatedRequest, res: Response) => {
     const { workspaceId, insightId } = req.params;
+    if (!canEditWorkspaceContent(req.user!, workspaceId)) {
+      return res.status(403).json({ error: "Forbidden: Insufficient permissions to update growth insights" });
+    }
     try {
       const updated = db.updateGrowthInsight(workspaceId, insightId, req.body);
       if (!updated) {
@@ -4545,6 +5055,9 @@ apiRouter.post(
   requireWorkspaceAccess,
   (req: AuthenticatedRequest, res: Response) => {
     const { workspaceId, insightId } = req.params;
+    if (!canEditWorkspaceContent(req.user!, workspaceId)) {
+      return res.status(403).json({ error: "Forbidden: Insufficient permissions to save insights to memory" });
+    }
     try {
       const result = analyticsService.saveInsightToMemory(workspaceId, req.user!.id, insightId);
 
@@ -4595,6 +5108,9 @@ apiRouter.post(
   requireWorkspaceAccess,
   (req: AuthenticatedRequest, res: Response) => {
     const { workspaceId } = req.params;
+    if (!canEditWorkspaceContent(req.user!, workspaceId)) {
+      return res.status(403).json({ error: "Forbidden: Insufficient permissions to create goals" });
+    }
     const { title, category, targetMetric, targetValue, currentValue, unit, deadline, entityId, entityType, status } = req.body;
 
     if (!title || !targetMetric || targetValue === undefined) {
@@ -4641,6 +5157,9 @@ apiRouter.put(
   requireWorkspaceAccess,
   (req: AuthenticatedRequest, res: Response) => {
     const { workspaceId, goalId } = req.params;
+    if (!canEditWorkspaceContent(req.user!, workspaceId)) {
+      return res.status(403).json({ error: "Forbidden: Insufficient permissions to update goals" });
+    }
     try {
       const updated = db.updateWorkspaceGoal(workspaceId, goalId, req.body);
       if (!updated) {
@@ -4661,6 +5180,9 @@ apiRouter.delete(
   requireWorkspaceAccess,
   (req: AuthenticatedRequest, res: Response) => {
     const { workspaceId, goalId } = req.params;
+    if (!canDeleteWorkspaceContent(req.user!, workspaceId)) {
+      return res.status(403).json({ error: "Forbidden: Insufficient permissions to delete goals" });
+    }
     try {
       const deleted = db.deleteWorkspaceGoal(workspaceId, goalId);
       res.json({ success: deleted });
@@ -4735,6 +5257,9 @@ apiRouter.post(
   requireWorkspaceAccess,
   (req: AuthenticatedRequest, res: Response) => {
     const { workspaceId } = req.params;
+    if (!canEditWorkspaceContent(req.user!, workspaceId)) {
+      return res.status(403).json({ error: "Forbidden: Insufficient permissions to create workflow tasks" });
+    }
     const { 
       text, description, projectId, priority, deadline, category, 
       assignedTo, entityType, entityId, entityTitle, actionTab, actionLabel, tags 
@@ -4803,6 +5328,9 @@ apiRouter.put(
   requireWorkspaceAccess,
   (req: AuthenticatedRequest, res: Response) => {
     const { workspaceId, taskId } = req.params;
+    if (!canEditWorkspaceContent(req.user!, workspaceId)) {
+      return res.status(403).json({ error: "Forbidden: Insufficient permissions to update workflow tasks" });
+    }
     try {
       const updated = db.updateTask(taskId, workspaceId, req.body);
       
@@ -4833,6 +5361,9 @@ apiRouter.post(
   requireWorkspaceAccess,
   (req: AuthenticatedRequest, res: Response) => {
     const { workspaceId, taskId } = req.params;
+    if (!canEditWorkspaceContent(req.user!, workspaceId)) {
+      return res.status(403).json({ error: "Forbidden: Insufficient permissions to transition workflow tasks" });
+    }
     const { status } = req.body;
 
     if (!status) {
@@ -4857,6 +5388,9 @@ apiRouter.delete(
   requireWorkspaceAccess,
   (req: AuthenticatedRequest, res: Response) => {
     const { workspaceId, taskId } = req.params;
+    if (!canDeleteWorkspaceContent(req.user!, workspaceId)) {
+      return res.status(403).json({ error: "Forbidden: Insufficient permissions to delete workflow tasks" });
+    }
     try {
       const deleted = db.deleteTask(taskId, workspaceId);
       if (!deleted) return res.status(404).json({ error: "Task not found" });
@@ -5049,10 +5583,17 @@ apiRouter.post(
   requireWorkspaceAccess,
   (req: AuthenticatedRequest, res: Response) => {
     const { workspaceId, approvalId } = req.params;
-    const { approvalType, action, notes } = req.body;
+    const { approvalType, action, notes } = req.body || {};
 
     if (!approvalType || !action) {
       return res.status(400).json({ error: "approvalType and action are required" });
+    }
+    if (approvalType === "studio_quote") {
+      if (!canManageWorkspace(req.user!, workspaceId)) {
+        return res.status(403).json({ error: "Forbidden: Only workspace owners or admins can approve or decline studio quotes" });
+      }
+    } else if (!canApproveInWorkspace(req.user!, workspaceId)) {
+      return res.status(403).json({ error: "Forbidden: Insufficient permissions to submit approval decisions" });
     }
 
     try {
@@ -5158,6 +5699,10 @@ apiRouter.post(
     if (!VALID_MEMBER_ROLES.has(role)) {
       return res.status(400).json({ error: "Invalid workspace member role" });
     }
+    const avatarCheck = validateAssetUrlField(avatarUrl, "avatarUrl");
+    if (!avatarCheck.ok) {
+      return res.status(400).json({ error: avatarCheck.error });
+    }
 
     try {
       if (!canManageWorkspace(req.user!, workspaceId)) {
@@ -5173,7 +5718,7 @@ apiRouter.post(
         email,
         role,
         jobTitle: jobTitle || (role === "client" ? "Client Partner" : role === "collaborator" ? "Creative Collaborator" : "Team Member"),
-        avatarUrl: avatarUrl || `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(email)}`,
+        avatarUrl: avatarCheck.value || `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(email)}`,
         status: "active",
         permissions,
         accessScope,
@@ -5216,6 +5761,10 @@ apiRouter.patch(
 
     if (!canManageWorkspace(req.user!, workspaceId)) {
       return res.status(403).json({ error: "Forbidden: Only workspace owners or admins can modify member roles and permissions" });
+    }
+    const avatarCheck = validateAssetUrlField(updates.avatarUrl, "avatarUrl");
+    if (!avatarCheck.ok) {
+      return res.status(400).json({ error: avatarCheck.error });
     }
 
     const existing = db.getWorkspaceMember(workspaceId, memberId);
@@ -5303,9 +5852,7 @@ apiRouter.get(
     const { entityType, entityId, parentId } = req.query;
 
     try {
-      const userId = req.user!.id;
-      const member = db.getWorkspaceMember(workspaceId, userId);
-      const canViewInternal = member?.permissions?.canViewInternalNotes ?? (member?.role !== "client" && member?.role !== "collaborator");
+      const canViewInternal = canViewInternalNotesInWorkspace(req.user!, workspaceId);
 
       const comments = db.getComments(workspaceId, {
         entityType: entityType as string,
@@ -5328,6 +5875,10 @@ apiRouter.post(
   requireWorkspaceAccess,
   (req: AuthenticatedRequest, res: Response) => {
     const { workspaceId } = req.params;
+    if (!canCommentInWorkspace(req.user!, workspaceId)) {
+      return res.status(403).json({ error: "Forbidden: Insufficient permissions to post comments" });
+    }
+
     const {
       entityType,
       entityId,
@@ -5337,19 +5888,30 @@ apiRouter.post(
       isInternal,
       versionTag,
       attachments,
-    } = req.body;
+    } = req.body || {};
 
-    if (!entityType || !entityId || !content) {
-      return res.status(400).json({ error: "entityType, entityId, and content are required" });
+    const contentCheck = validateBoundedString(content, "content", { required: true, maxLength: 5000 });
+    if (!entityType || !entityId || !contentCheck.ok) {
+      return res.status(400).json({ error: "entityType, entityId, and valid content are required" });
+    }
+    if (Array.isArray(attachments)) {
+      for (const att of attachments) {
+        if (att?.url && !isSafeAssetUrl(att.url)) {
+          return res.status(400).json({ error: "Comment attachment URL must be a safe asset URL" });
+        }
+      }
     }
 
     try {
       const userId = req.user!.id;
       const member = db.getWorkspaceMember(workspaceId, userId);
       const authorRole = member?.role || "owner";
+      const canSetInternal = canViewInternalNotesInWorkspace(req.user!, workspaceId);
 
-      // Clients and collaborators cannot post internal-only notes
-      const finalIsInternal = (authorRole === "client" || authorRole === "collaborator") ? false : Boolean(isInternal);
+      if (Boolean(isInternal) && !canSetInternal) {
+        return res.status(403).json({ error: "Forbidden: Client, collaborator, and viewer roles cannot post internal notes" });
+      }
+      const finalIsInternal = canSetInternal ? Boolean(isInternal) : false;
 
       const comment = db.createComment(workspaceId, {
         entityType,
@@ -5361,7 +5923,7 @@ apiRouter.post(
         authorEmail: req.user!.email || member?.email || "",
         authorAvatar: member?.avatarUrl || req.user?.avatarUrl || "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150",
         authorRole,
-        content,
+        content: contentCheck.value,
         isInternal: finalIsInternal,
         resolved: false,
         versionTag: versionTag || undefined,
@@ -5377,7 +5939,7 @@ apiRouter.post(
         finalIsInternal ? "COMMENT_INTERNAL" : "COMMENT_POSTED",
         entityType,
         entityId,
-        `Posted ${finalIsInternal ? "internal " : ""}comment on ${entityTitle || entityType}: "${content.substring(0, 60)}..."`
+        `Posted ${finalIsInternal ? "internal " : ""}comment on ${entityTitle || entityType}: "${contentCheck.value.substring(0, 60)}..."`
       );
 
       // Create notification for team
@@ -5385,7 +5947,7 @@ apiRouter.post(
         db.addNotification(
           workspaceId,
           `New Feedback on ${entityTitle || entityType}`,
-          `${req.user?.fullName || "A team member"} commented: "${content.substring(0, 80)}"`,
+          `${req.user?.fullName || "A team member"} commented: "${contentCheck.value.substring(0, 80)}"`,
           "info",
           entityType === "studio_deliverable" ? "studio" : entityType === "release" ? "artist-os" : "workflow",
           userId
@@ -5406,10 +5968,42 @@ apiRouter.patch(
   requireWorkspaceAccess,
   (req: AuthenticatedRequest, res: Response) => {
     const { workspaceId, commentId } = req.params;
-    const { content, isInternal } = req.body;
+    if (!canCommentInWorkspace(req.user!, workspaceId)) {
+      return res.status(403).json({ error: "Forbidden: Insufficient permissions to modify comments" });
+    }
+    const existing = db.getCommentById(workspaceId, commentId);
+    if (!existing) {
+      return res.status(404).json({ error: "Comment not found" });
+    }
+    const isAuthor = existing.authorId === req.user!.id;
+    const isManager = canManageWorkspace(req.user!, workspaceId);
+    if (!isAuthor && !isManager) {
+      return res.status(403).json({ error: "Forbidden: You can only edit your own comments unless you manage the workspace" });
+    }
+    const canInternal = canViewInternalNotesInWorkspace(req.user!, workspaceId);
+    if (existing.isInternal && !canInternal) {
+      return res.status(403).json({ error: "Forbidden: Cannot modify internal comments" });
+    }
+
+    const { content, isInternal } = req.body || {};
+    if (isInternal !== undefined && !canInternal) {
+      return res.status(403).json({ error: "Forbidden: Client, collaborator, and viewer roles cannot set internal visibility on comments" });
+    }
+
+    const safeUpdate: { content?: string; isInternal?: boolean } = {};
+    if (content !== undefined) {
+      const contentCheck = validateBoundedString(content, "content", { required: true, maxLength: 5000 });
+      if (!contentCheck.ok) {
+        return res.status(400).json({ error: contentCheck.error });
+      }
+      safeUpdate.content = contentCheck.value;
+    }
+    if (isInternal !== undefined && canInternal) {
+      safeUpdate.isInternal = Boolean(isInternal);
+    }
 
     try {
-      const updated = db.updateComment(workspaceId, commentId, { content, isInternal });
+      const updated = db.updateComment(workspaceId, commentId, safeUpdate);
       if (!updated) {
         return res.status(404).json({ error: "Comment not found" });
       }
@@ -5427,6 +6021,16 @@ apiRouter.delete(
   requireWorkspaceAccess,
   (req: AuthenticatedRequest, res: Response) => {
     const { workspaceId, commentId } = req.params;
+    if (!canCommentInWorkspace(req.user!, workspaceId)) {
+      return res.status(403).json({ error: "Forbidden: Insufficient permissions to delete comments" });
+    }
+    const existing = db.getCommentById(workspaceId, commentId);
+    if (!existing) {
+      return res.status(404).json({ error: "Comment not found" });
+    }
+    if (existing.authorId !== req.user!.id && !canManageWorkspace(req.user!, workspaceId)) {
+      return res.status(403).json({ error: "Forbidden: You can only delete your own comments unless you manage the workspace" });
+    }
     try {
       const deleted = db.deleteComment(workspaceId, commentId);
       if (!deleted) {
@@ -5446,6 +6050,16 @@ apiRouter.post(
   requireWorkspaceAccess,
   (req: AuthenticatedRequest, res: Response) => {
     const { workspaceId, commentId } = req.params;
+    if (!canCommentInWorkspace(req.user!, workspaceId)) {
+      return res.status(403).json({ error: "Forbidden: Viewers cannot resolve comment threads" });
+    }
+    const existing = db.getCommentById(workspaceId, commentId);
+    if (!existing) {
+      return res.status(404).json({ error: "Comment not found" });
+    }
+    if (existing.isInternal && !canViewInternalNotesInWorkspace(req.user!, workspaceId)) {
+      return res.status(403).json({ error: "Forbidden: Cannot access internal comment thread" });
+    }
     const userId = req.user!.id;
     try {
       const resolved = db.resolveComment(workspaceId, commentId, userId);
@@ -5477,6 +6091,13 @@ apiRouter.post(
   requireWorkspaceAccess,
   (req: AuthenticatedRequest, res: Response) => {
     const { workspaceId, commentId } = req.params;
+    const existing = db.getCommentById(workspaceId, commentId);
+    if (!existing) {
+      return res.status(404).json({ error: "Comment not found" });
+    }
+    if (existing.isInternal && !canViewInternalNotesInWorkspace(req.user!, workspaceId)) {
+      return res.status(403).json({ error: "Forbidden: Cannot react to internal comments" });
+    }
     const { emoji } = req.body;
     const userId = req.user!.id;
 
@@ -5507,16 +6128,14 @@ apiRouter.get(
     const { entityType, entityId, status, reviewerId } = req.query;
 
     try {
-      const userId = req.user!.id;
-      const member = db.getWorkspaceMember(workspaceId, userId);
-      const isClientOrCollab = member?.role === "client" || member?.role === "collaborator";
+      const canIncludeInternal = canViewInternalNotesInWorkspace(req.user!, workspaceId);
 
       const requests = db.getApprovalRequests(workspaceId, {
         entityType: entityType as string,
         entityId: entityId as string,
         status: status as any,
         reviewerId: reviewerId as string,
-        includeInternalOnly: !isClientOrCollab,
+        includeInternalOnly: canIncludeInternal,
       });
 
       res.json({ approvalRequests: requests });
@@ -5552,6 +6171,9 @@ apiRouter.post(
   requireWorkspaceAccess,
   (req: AuthenticatedRequest, res: Response) => {
     const { workspaceId } = req.params;
+    if (!canEditWorkspaceContent(req.user!, workspaceId)) {
+      return res.status(403).json({ error: "Forbidden: Insufficient permissions to create approval requests" });
+    }
     const {
       entityType,
       entityId,
@@ -5565,11 +6187,15 @@ apiRouter.post(
       deliverableUrl,
       deliverableThumbnail,
       deliverableFormat,
-    } = req.body;
+    } = req.body || {};
 
     if (!entityType || !entityId || !title) {
       return res.status(400).json({ error: "entityType, entityId, and title are required" });
     }
+    const urlCheck = validateAssetUrlField(deliverableUrl, "deliverableUrl");
+    if (!urlCheck.ok) return res.status(400).json({ error: urlCheck.error });
+    const thumbCheck = validateAssetUrlField(deliverableThumbnail, "deliverableThumbnail");
+    if (!thumbCheck.ok) return res.status(400).json({ error: thumbCheck.error });
 
     try {
       const userId = req.user!.id;
@@ -5593,8 +6219,8 @@ apiRouter.post(
         status: "pending",
         currentVersion: currentVersion || "v1",
         isClientVisible: isClientVisible ?? true,
-        deliverableUrl,
-        deliverableThumbnail,
+        deliverableUrl: urlCheck.value,
+        deliverableThumbnail: thumbCheck.value,
         deliverableFormat,
         assignedReviewers: assignedReviewers || [
           {
@@ -5651,9 +6277,8 @@ apiRouter.post(
       const userId = req.user!.id;
       const member = db.getWorkspaceMember(workspaceId, userId);
 
-      // Check permission: Creative Brain NEVER approves; users must have canApprove permission
-      const canApprove = member?.permissions?.canApprove ?? (member?.role === "owner" || member?.role === "admin" || member?.role === "client");
-      if (!canApprove) {
+      // Check permission: Creative Brain and viewer role NEVER approve
+      if (!canApproveInWorkspace(req.user!, workspaceId)) {
         return res.status(403).json({ error: "You do not have permission to submit official approval decisions" });
       }
 
@@ -5707,6 +6332,10 @@ apiRouter.patch(
     if ("status" in updates || "reviews" in updates || "completedAt" in updates) {
       return res.status(403).json({ error: "Forbidden: Use the decision endpoint to submit approval decisions." });
     }
+    const urlCheck = validateAssetUrlField(updates.deliverableUrl, "deliverableUrl");
+    if (!urlCheck.ok) return res.status(400).json({ error: urlCheck.error });
+    const thumbCheck = validateAssetUrlField(updates.deliverableThumbnail, "deliverableThumbnail");
+    if (!thumbCheck.ok) return res.status(400).json({ error: thumbCheck.error });
     try {
       const updated = db.updateApprovalRequest(workspaceId, approvalId, updates);
       if (!updated) {
@@ -5776,6 +6405,9 @@ apiRouter.post(
   requireWorkspaceAccess,
   (req: AuthenticatedRequest, res: Response) => {
     const { workspaceId } = req.params;
+    if (!canEditWorkspaceContent(req.user!, workspaceId)) {
+      return res.status(403).json({ error: "Forbidden: Insufficient permissions to create revision versions" });
+    }
     const {
       entityType,
       entityId,
@@ -5786,10 +6418,14 @@ apiRouter.post(
       changelog,
       assetUrl,
       isClientVisible,
-    } = req.body;
+    } = req.body || {};
 
     if (!entityType || !entityId || !versionNumber) {
       return res.status(400).json({ error: "entityType, entityId, and versionNumber are required" });
+    }
+    const assetCheck = validateAssetUrlField(assetUrl, "assetUrl");
+    if (!assetCheck.ok) {
+      return res.status(400).json({ error: assetCheck.error });
     }
 
     try {
@@ -5804,7 +6440,7 @@ apiRouter.post(
         versionTag: versionTag || `v${versionNumber}`,
         title: title || `Version ${versionNumber} Upload`,
         changelog: changelog || "New iteration rendered and uploaded",
-        assetUrl,
+        assetUrl: assetCheck.value,
         createdBy: {
           id: userId,
           name: req.user?.fullName || member?.name || "Creator",
@@ -6678,6 +7314,9 @@ apiRouter.post(
   (req: AuthenticatedRequest, res: Response) => {
     try {
       const { workspaceId } = req.params;
+      if (!canManageWorkspace(req.user!, workspaceId)) {
+        return res.status(403).json({ error: "Forbidden: Only workspace owners or admins can connect integrations" });
+      }
       const connection = serverIntegrationService.saveConnection(workspaceId, req.body);
       res.json({ connection, message: "Provider authorized and registered successfully." });
     } catch (err: any) {
@@ -6693,6 +7332,9 @@ apiRouter.post(
   (req: AuthenticatedRequest, res: Response) => {
     try {
       const { workspaceId, connectionId } = req.params;
+      if (!canManageWorkspace(req.user!, workspaceId)) {
+        return res.status(403).json({ error: "Forbidden: Only workspace owners or admins can disconnect integrations" });
+      }
       const success = serverIntegrationService.disconnect(workspaceId, connectionId);
       if (!success) {
         return res.status(404).json({ error: "Integration connection not found" });
@@ -6711,6 +7353,9 @@ apiRouter.post(
   (req: AuthenticatedRequest, res: Response) => {
     try {
       const { workspaceId, connectionId } = req.params;
+      if (!canManageWorkspace(req.user!, workspaceId)) {
+        return res.status(403).json({ error: "Forbidden: Only workspace owners or admins can reconnect integrations" });
+      }
       const connection = serverIntegrationService.reconnect(workspaceId, connectionId);
       if (!connection) {
         return res.status(404).json({ error: "Integration connection not found" });
@@ -6729,6 +7374,9 @@ apiRouter.post(
   (req: AuthenticatedRequest, res: Response) => {
     try {
       const { workspaceId, connectionId } = req.params;
+      if (!canEditWorkspaceContent(req.user!, workspaceId)) {
+        return res.status(403).json({ error: "Forbidden: Insufficient permissions to run integration diagnostics" });
+      }
       const result = serverIntegrationService.testConnection(workspaceId, connectionId);
       res.json(result);
     } catch (err: any) {
@@ -6744,6 +7392,9 @@ apiRouter.post(
   (req: AuthenticatedRequest, res: Response) => {
     try {
       const { workspaceId, connectionId } = req.params;
+      if (!canEditWorkspaceContent(req.user!, workspaceId)) {
+        return res.status(403).json({ error: "Forbidden: Insufficient permissions to trigger integration sync" });
+      }
       const result = serverIntegrationService.syncConnection(workspaceId, connectionId);
       res.json(result);
     } catch (err: any) {

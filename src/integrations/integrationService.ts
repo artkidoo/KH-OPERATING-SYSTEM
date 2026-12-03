@@ -8,7 +8,7 @@ import {
   SyncTargetEntity,
 } from '../types';
 import { INTEGRATION_PROVIDERS, getProviderById } from './providerRegistry';
-import { api } from '../services/api';
+import { api, apiRequest, getStoredToken } from '../services/api';
 
 const STORAGE_KEY_PREFIX = 'keedohub_integrations_';
 const LOGS_KEY_PREFIX = 'keedohub_integration_logs_';
@@ -257,18 +257,19 @@ export const integrationService = {
 
   // Workspace Connections
   async getConnections(workspaceId: string): Promise<IntegrationConnection[]> {
-    try {
-      // First attempt server API
-      const res = await fetch(`/api/workspaces/${workspaceId}/integrations`);
-      if (res.ok) {
-        const data = await res.json();
+    if (getStoredToken()) {
+      try {
+        // First attempt authenticated server API
+        const data = await apiRequest<{ connections?: IntegrationConnection[] }>(
+          `/api/workspaces/${workspaceId}/integrations`
+        );
         if (data.connections && Array.isArray(data.connections)) {
           saveStoredConnections(workspaceId, data.connections);
           return data.connections;
         }
+      } catch {
+        // Graceful offline fallback
       }
-    } catch {
-      // Graceful offline fallback
     }
     return getStoredConnections(workspaceId);
   },
@@ -319,15 +320,16 @@ export const integrationService = {
       },
     };
 
-    // Attempt backend sync
-    try {
-      await fetch(`/api/workspaces/${params.workspaceId}/integrations/connect`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(newConnection),
-      });
-    } catch {
-      // Continue offline
+    // Attempt authenticated backend sync
+    if (getStoredToken()) {
+      try {
+        await apiRequest(`/api/workspaces/${params.workspaceId}/integrations/connect`, {
+          method: 'POST',
+          body: JSON.stringify(newConnection),
+        });
+      } catch {
+        // Continue offline
+      }
     }
 
     // Update local cache
@@ -353,12 +355,14 @@ export const integrationService = {
 
   // Disconnect Provider
   async disconnectProvider(workspaceId: string, connectionId: string): Promise<void> {
-    try {
-      await fetch(`/api/workspaces/${workspaceId}/integrations/${connectionId}/disconnect`, {
-        method: 'POST',
-      });
-    } catch {
-      // Graceful degradation
+    if (getStoredToken()) {
+      try {
+        await apiRequest(`/api/workspaces/${workspaceId}/integrations/${connectionId}/disconnect`, {
+          method: 'POST',
+        });
+      } catch {
+        // Graceful degradation
+      }
     }
 
     const current = getStoredConnections(workspaceId);
@@ -377,18 +381,18 @@ export const integrationService = {
 
   // Reconnect Provider
   async reconnectProvider(workspaceId: string, connectionId: string): Promise<IntegrationConnection> {
-    try {
-      const res = await fetch(`/api/workspaces/${workspaceId}/integrations/${connectionId}/reconnect`, {
-        method: 'POST',
-      });
-      if (res.ok) {
-        const data = await res.json();
+    if (getStoredToken()) {
+      try {
+        const data = await apiRequest<{ connection?: IntegrationConnection }>(
+          `/api/workspaces/${workspaceId}/integrations/${connectionId}/reconnect`,
+          { method: 'POST' }
+        );
         if (data.connection) {
           return data.connection;
         }
+      } catch {
+        // Graceful degradation
       }
-    } catch {
-      // Graceful degradation
     }
 
     const current = getStoredConnections(workspaceId);
@@ -419,15 +423,19 @@ export const integrationService = {
     checkedAt: string;
   }> {
     const startTime = Date.now();
-    try {
-      const res = await fetch(`/api/workspaces/${workspaceId}/integrations/${connectionId}/test`, {
-        method: 'POST',
-      });
-      if (res.ok) {
-        return await res.json();
+    if (getStoredToken()) {
+      try {
+        return await apiRequest<{
+          healthy: boolean;
+          latencyMs: number;
+          message: string;
+          checkedAt: string;
+        }>(`/api/workspaces/${workspaceId}/integrations/${connectionId}/test`, {
+          method: 'POST',
+        });
+      } catch {
+        // Graceful fallback simulation
       }
-    } catch {
-      // Graceful fallback simulation
     }
 
     const latency = Math.floor(Math.random() * 80) + 120;
@@ -467,17 +475,17 @@ export const integrationService = {
     let records = Math.floor(Math.random() * 18) + 4;
     let duration = Date.now() - startTime + Math.floor(Math.random() * 200) + 350;
 
-    try {
-      const res = await fetch(`/api/workspaces/${workspaceId}/integrations/${connectionId}/sync`, {
-        method: 'POST',
-      });
-      if (res.ok) {
-        const data = await res.json();
+    if (getStoredToken()) {
+      try {
+        const data = await apiRequest<{ recordsProcessed?: number; durationMs?: number }>(
+          `/api/workspaces/${workspaceId}/integrations/${connectionId}/sync`,
+          { method: 'POST' }
+        );
         records = data.recordsProcessed ?? records;
         duration = data.durationMs ?? duration;
+      } catch {
+        // Server down or offline: keep graceful local continuity
       }
-    } catch {
-      // Server down or offline: keep graceful local continuity
     }
 
     const updatedConn: IntegrationConnection = {

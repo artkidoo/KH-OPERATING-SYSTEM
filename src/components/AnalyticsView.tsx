@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { useAuth } from "../context/AuthContext";
+import { apiRequest } from "../services/api";
 import { ActiveTab } from "../types";
 import { 
   TrendingUp, 
@@ -89,18 +90,18 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({ onNotify, onNaviga
   const [importText, setImportText] = useState("");
 
   const fetchSummary = async () => {
+    if (!workspaceId) {
+      setIsLoading(false);
+      setIsRefreshing(false);
+      return;
+    }
     try {
       setIsLoading(true);
-      const res = await fetch(`/api/workspaces/${workspaceId}/analytics/summary`);
-      if (res.ok) {
-        const json = await res.json();
-        setSummaryData(json.summary);
-      } else {
-        if (onNotify) onNotify("Failed to fetch analytics summary", "error");
-      }
+      const json = await apiRequest<{ summary: any }>(`/api/workspaces/${workspaceId}/analytics/summary`);
+      setSummaryData(json.summary);
     } catch (err) {
       console.error("Analytics fetch error:", err);
-      if (onNotify) onNotify("Network error while loading analytics", "error");
+      if (onNotify) onNotify("Failed to fetch analytics summary", "error");
     } finally {
       setIsLoading(false);
       setIsRefreshing(false);
@@ -119,19 +120,15 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({ onNotify, onNaviga
   const handleGenerateInsights = async () => {
     try {
       setIsGeneratingInsights(true);
-      const res = await fetch(`/api/workspaces/${workspaceId}/analytics/insights/generate`, {
-        method: "POST",
-      });
-      if (res.ok) {
-        const json = await res.json();
-        if (onNotify) onNotify(`Generated ${json.count} new AI Growth Insights based on workspace performance`, "success");
-        fetchSummary();
-      } else {
-        if (onNotify) onNotify("Could not generate insights", "error");
-      }
+      const json = await apiRequest<{ count: number }>(
+        `/api/workspaces/${workspaceId}/analytics/insights/generate`,
+        { method: "POST" }
+      );
+      if (onNotify) onNotify(`Generated ${json.count} new AI Growth Insights based on workspace performance`, "success");
+      fetchSummary();
     } catch (err) {
       console.error(err);
-      if (onNotify) onNotify("Error generating growth insights", "error");
+      if (onNotify) onNotify("Could not generate insights", "error");
     } finally {
       setIsGeneratingInsights(false);
     }
@@ -139,17 +136,14 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({ onNotify, onNaviga
 
   const handleSaveInsightToMemory = async (insightId: string) => {
     try {
-      const res = await fetch(`/api/workspaces/${workspaceId}/analytics/insights/${insightId}/save-memory`, {
+      await apiRequest(`/api/workspaces/${workspaceId}/analytics/insights/${insightId}/save-memory`, {
         method: "POST",
       });
-      if (res.ok) {
-        if (onNotify) onNotify("Promoted insight to Creative Memory! Brain and Content Engine now inherit this learning.", "success");
-        fetchSummary();
-      } else {
-        if (onNotify) onNotify("Failed to save insight to memory", "error");
-      }
+      if (onNotify) onNotify("Promoted insight to Creative Memory! Brain and Content Engine now inherit this learning.", "success");
+      fetchSummary();
     } catch (err) {
       console.error(err);
+      if (onNotify) onNotify("Failed to save insight to memory", "error");
     }
   };
 
@@ -161,9 +155,8 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({ onNotify, onNaviga
     }
 
     try {
-      const res = await fetch(`/api/workspaces/${workspaceId}/analytics/metrics`, {
+      await apiRequest(`/api/workspaces/${workspaceId}/analytics/metrics`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           entityType: metricForm.entityType,
           entityId: metricForm.entityId || "custom_" + Date.now(),
@@ -186,34 +179,30 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({ onNotify, onNaviga
         }),
       });
 
-      if (res.ok) {
-        if (onNotify) onNotify(`Recorded metric for "${metricForm.entityTitle}"`, "success");
-        setIsRecordModalOpen(false);
-        setMetricForm({
-          entityType: "content",
-          entityId: "",
-          entityTitle: "",
-          platform: "instagram",
-          format: "Short Video",
-          metricDate: new Date().toISOString().substring(0, 10),
-          source: "manual",
-          views: "",
-          reach: "",
-          impressions: "",
-          engagement: "",
-          streams: "",
-          conversions: "",
-          revenue: "",
-          spend: "",
-          notes: "",
-        });
-        fetchSummary();
-      } else {
-        if (onNotify) onNotify("Failed to record metric", "error");
-      }
+      if (onNotify) onNotify(`Recorded metric for "${metricForm.entityTitle}"`, "success");
+      setIsRecordModalOpen(false);
+      setMetricForm({
+        entityType: "content",
+        entityId: "",
+        entityTitle: "",
+        platform: "instagram",
+        format: "Short Video",
+        metricDate: new Date().toISOString().substring(0, 10),
+        source: "manual",
+        views: "",
+        reach: "",
+        impressions: "",
+        engagement: "",
+        streams: "",
+        conversions: "",
+        revenue: "",
+        spend: "",
+        notes: "",
+      });
+      fetchSummary();
     } catch (err) {
       console.error(err);
-      if (onNotify) onNotify("Error recording metric", "error");
+      if (onNotify) onNotify("Failed to record metric", "error");
     }
   };
 
@@ -225,9 +214,8 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({ onNotify, onNaviga
     }
 
     try {
-      const res = await fetch(`/api/workspaces/${workspaceId}/analytics/goals`, {
+      await apiRequest(`/api/workspaces/${workspaceId}/analytics/goals`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           title: goalForm.title,
           category: goalForm.category,
@@ -240,26 +228,22 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({ onNotify, onNaviga
         }),
       });
 
-      if (res.ok) {
-        if (onNotify) onNotify(`Created goal: "${goalForm.title}"`, "success");
-        setIsGoalModalOpen(false);
-        setGoalForm({
-          title: "",
-          category: "content",
-          targetMetric: "views",
-          targetValue: "",
-          currentValue: "",
-          unit: "views",
-          deadline: "",
-          status: "on_track",
-        });
-        fetchSummary();
-      } else {
-        if (onNotify) onNotify("Failed to create goal", "error");
-      }
+      if (onNotify) onNotify(`Created goal: "${goalForm.title}"`, "success");
+      setIsGoalModalOpen(false);
+      setGoalForm({
+        title: "",
+        category: "content",
+        targetMetric: "views",
+        targetValue: "",
+        currentValue: "",
+        unit: "views",
+        deadline: "",
+        status: "on_track",
+      });
+      fetchSummary();
     } catch (err) {
       console.error(err);
-      if (onNotify) onNotify("Error creating goal", "error");
+      if (onNotify) onNotify("Failed to create goal", "error");
     }
   };
 
@@ -297,54 +281,49 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({ onNotify, onNaviga
         });
       }
 
-      const res = await fetch(`/api/workspaces/${workspaceId}/analytics/metrics/batch`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ items }),
-      });
+      const json = await apiRequest<{ count: number }>(
+        `/api/workspaces/${workspaceId}/analytics/metrics/batch`,
+        {
+          method: "POST",
+          body: JSON.stringify({ items }),
+        }
+      );
 
-      if (res.ok) {
-        const json = await res.json();
-        if (onNotify) onNotify(`Successfully imported ${json.count} metrics records!`, "success");
-        setIsImportModalOpen(false);
-        setImportText("");
-        fetchSummary();
-      } else {
-        if (onNotify) onNotify("Failed to import batch", "error");
-      }
+      if (onNotify) onNotify(`Successfully imported ${json.count} metrics records!`, "success");
+      setIsImportModalOpen(false);
+      setImportText("");
+      fetchSummary();
     } catch (err) {
       console.error(err);
-      if (onNotify) onNotify("Error processing batch import", "error");
+      if (onNotify) onNotify("Failed to import batch", "error");
     }
   };
 
   const handleDeleteMetric = async (id: string) => {
     if (!window.confirm("Are you sure you want to delete this metric record?")) return;
     try {
-      const res = await fetch(`/api/workspaces/${workspaceId}/analytics/metrics/${id}`, {
+      await apiRequest(`/api/workspaces/${workspaceId}/analytics/metrics/${id}`, {
         method: "DELETE",
       });
-      if (res.ok) {
-        if (onNotify) onNotify("Metric deleted", "info");
-        fetchSummary();
-      }
+      if (onNotify) onNotify("Metric deleted", "info");
+      fetchSummary();
     } catch (err) {
       console.error(err);
+      if (onNotify) onNotify("Failed to delete metric", "error");
     }
   };
 
   const handleDeleteGoal = async (id: string) => {
     if (!window.confirm("Are you sure you want to remove this goal?")) return;
     try {
-      const res = await fetch(`/api/workspaces/${workspaceId}/analytics/goals/${id}`, {
+      await apiRequest(`/api/workspaces/${workspaceId}/analytics/goals/${id}`, {
         method: "DELETE",
       });
-      if (res.ok) {
-        if (onNotify) onNotify("Goal removed", "info");
-        fetchSummary();
-      }
+      if (onNotify) onNotify("Goal removed", "info");
+      fetchSummary();
     } catch (err) {
       console.error(err);
+      if (onNotify) onNotify("Failed to delete goal", "error");
     }
   };
 

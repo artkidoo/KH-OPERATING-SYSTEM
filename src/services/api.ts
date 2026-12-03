@@ -91,7 +91,7 @@ export function setStoredToken(token: string | null) {
 
 export const AUTH_EXPIRED_EVENT = "keedohub:auth-expired";
 
-async function request<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
+export async function apiRequest<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
   const token = getStoredToken();
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
@@ -131,6 +131,8 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
 
   return response.json();
 }
+
+const request = apiRequest;
 
 export const api = {
   auth: {

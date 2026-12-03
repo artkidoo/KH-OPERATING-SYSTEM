@@ -625,6 +625,477 @@ describe("KeedoHub Phase 1 Security & Production Foundations", () => {
       assert.equal(health.headers.get("x-content-type-options"), "nosniff");
       assert.equal(health.headers.get("x-powered-by"), null);
       assert.notEqual((health.headers.get("x-frame-options") || "").toUpperCase(), "DENY");
+      const csp = health.headers.get("content-security-policy") || "";
+      assert.match(csp, /object-src 'none'/);
+      assert.match(csp, /frame-ancestors 'self' https:/);
+    });
+  });
+
+  describe("Priority G — Phase 1 Final Remediation Regressions (RBAC, Onboarding, URLs, AI, Headers, Frontend Auth)", () => {
+    it("enforces viewer, client, collaborator, and support RBAC boundaries on production, comments, quotes, and creative requests", async () => {
+      const owner = await apiFetch("/api/auth/signup", {
+        method: "POST",
+        body: { email: "rbac-owner@example.com", password: "ValidPassword!2026", fullName: "Owner", identityType: "artist" },
+      });
+      const viewer = await apiFetch("/api/auth/signup", {
+        method: "POST",
+        body: { email: "rbac-viewer@example.com", password: "ValidPassword!2026", fullName: "Viewer", identityType: "artist" },
+      });
+      const client = await apiFetch("/api/auth/signup", {
+        method: "POST",
+        body: { email: "rbac-client@example.com", password: "ValidPassword!2026", fullName: "Client", identityType: "artist" },
+      });
+      const supportUser = await apiFetch("/api/auth/signup", {
+        method: "POST",
+        body: { email: "rbac-support@example.com", password: "ValidPassword!2026", fullName: "Support Ops", identityType: "artist" },
+      });
+
+      const wsId = owner.json.activeWorkspace.id;
+      db.addWorkspaceMember(wsId, {
+        userId: viewer.json.user.id,
+        name: "Viewer",
+        email: "rbac-viewer@example.com",
+        role: "viewer",
+        status: "active",
+      });
+      db.addWorkspaceMember(wsId, {
+        userId: client.json.user.id,
+        name: "Client",
+        email: "rbac-client@example.com",
+        role: "client",
+        status: "active",
+      });
+
+      const adminLogin = await apiFetch("/api/auth/login", {
+        method: "POST",
+        body: {
+          email: process.env.ADMIN_BOOTSTRAP_EMAIL,
+          password: process.env.ADMIN_BOOTSTRAP_PASSWORD,
+        },
+      });
+      const adminToken = adminLogin.json.token;
+
+      // Elevate supportUser to systemRole='support' and get fresh token
+      await apiFetch(`/api/admin/users/${supportUser.json.user.id}/role`, {
+        method: "POST",
+        token: adminToken,
+        body: { systemRole: "support" },
+      });
+      const supportLogin = await apiFetch("/api/auth/login", {
+        method: "POST",
+        body: { email: "rbac-support@example.com", password: "ValidPassword!2026" },
+      });
+      const supportToken = supportLogin.json.token;
+
+      // Create project, creative request, and production job
+      const proj = await apiFetch(`/api/workspaces/${wsId}/projects`, {
+        method: "POST",
+        token: owner.json.token,
+        body: { title: "Protected Release Project" },
+      });
+      assert.equal(proj.status, 201);
+      const projectId = proj.json.project.id;
+
+      const cReq = await apiFetch(`/api/workspaces/${wsId}/creative-requests`, {
+        method: "POST",
+        token: owner.json.token,
+        body: { serviceId: "cover-art", serviceName: "Cover Art", briefDetails: "Bold sleeve" },
+      });
+      assert.equal(cReq.status, 201);
+      const requestId = cReq.json.request.id;
+      const job = db.getProductionJobs(wsId)[0];
+      assert.ok(job);
+
+      // 1. Viewer cannot approve production jobs (normal or finalizeNow) or delete projects
+      const viewerApprove = await apiFetch(`/api/workspaces/${wsId}/production-jobs/${job.id}/approve`, {
+        method: "POST",
+        token: viewer.json.token,
+        body: { notes: "Looks good" },
+      });
+      assert.equal(viewerApprove.status, 403);
+
+      const viewerAutoDeliver = await apiFetch(`/api/workspaces/${wsId}/production-jobs/${job.id}/approve`, {
+        method: "POST",
+        token: viewer.json.token,
+        body: { finalizeNow: true },
+      });
+      assert.equal(viewerAutoDeliver.status, 403);
+
+      const viewerDeleteProj = await apiFetch(`/api/workspaces/${wsId}/projects/${projectId}`, {
+        method: "DELETE",
+        token: viewer.json.token,
+      });
+      assert.equal(viewerDeleteProj.status, 403);
+
+      // 2. Client cannot finalizeNow even on approve, and cancelled job cannot be approved
+      const cancelledJob = db.createProductionJob(wsId, {
+        title: "Cancelled Job",
+        serviceType: "cover_art",
+        status: "CANCELLED" as any,
+        clientName: "Owner",
+        briefSummary: "Cancelled",
+      });
+      const approveCancelled = await apiFetch(`/api/workspaces/${wsId}/production-jobs/${cancelledJob.id}/approve`, {
+        method: "POST",
+        token: owner.json.token,
+        body: { notes: "Force approve" },
+      });
+      assert.equal(approveCancelled.status, 409);
+
+      // 3. Comments RBAC: viewer blocked, client cannot post internal notes or touch others' comments
+      const viewerComment = await apiFetch(`/api/workspaces/${wsId}/comments`, {
+        method: "POST",
+        token: viewer.json.token,
+        body: { entityType: "project", entityId: projectId, content: "Viewer note" },
+      });
+      assert.equal(viewerComment.status, 403);
+
+      const clientInternalComment = await apiFetch(`/api/workspaces/${wsId}/comments`, {
+        method: "POST",
+        token: client.json.token,
+        body: { entityType: "project", entityId: projectId, content: "Internal try", isInternal: true },
+      });
+      assert.equal(clientInternalComment.status, 403);
+
+      const ownerComment = await apiFetch(`/api/workspaces/${wsId}/comments`, {
+        method: "POST",
+        token: owner.json.token,
+        body: { entityType: "project", entityId: projectId, content: "Owner comment", isInternal: false },
+      });
+      assert.equal(ownerComment.status, 201);
+
+      const clientEditOwnerComment = await apiFetch(`/api/workspaces/${wsId}/comments/${ownerComment.json.comment.id}`, {
+        method: "PATCH",
+        token: client.json.token,
+        body: { content: "Tampered" },
+      });
+      assert.equal(clientEditOwnerComment.status, 403);
+
+      const clientDeleteOwnerComment = await apiFetch(`/api/workspaces/${wsId}/comments/${ownerComment.json.comment.id}`, {
+        method: "DELETE",
+        token: client.json.token,
+      });
+      assert.equal(clientDeleteOwnerComment.status, 403);
+
+      // Client CAN create and edit/delete their own public comment, but cannot flip it to internal
+      const clientOwnComment = await apiFetch(`/api/workspaces/${wsId}/comments`, {
+        method: "POST",
+        token: client.json.token,
+        body: { entityType: "project", entityId: projectId, content: "Client feedback" },
+      });
+      assert.equal(clientOwnComment.status, 201);
+
+      const clientFlipInternal = await apiFetch(`/api/workspaces/${wsId}/comments/${clientOwnComment.json.comment.id}`, {
+        method: "PATCH",
+        token: client.json.token,
+        body: { isInternal: true },
+      });
+      assert.equal(clientFlipInternal.status, 403);
+
+      const clientEditOwn = await apiFetch(`/api/workspaces/${wsId}/comments/${clientOwnComment.json.comment.id}`, {
+        method: "PATCH",
+        token: client.json.token,
+        body: { content: "Updated client feedback" },
+      });
+      assert.equal(clientEditOwn.status, 200);
+      assert.equal(clientEditOwn.json.comment.content, "Updated client feedback");
+
+      // 4. Studio quotes: client/customer cannot create quotes; client/viewer cannot approve quotes
+      const clientCreateQuote = await apiFetch(`/api/workspaces/${wsId}/studio/quotes`, {
+        method: "POST",
+        token: client.json.token,
+        body: { requestId, amount: 0, deliverables: ["Free Pack"] },
+      });
+      assert.equal(clientCreateQuote.status, 403);
+
+      const ownerCreateQuote = await apiFetch(`/api/workspaces/${wsId}/studio/quotes`, {
+        method: "POST",
+        token: owner.json.token,
+        body: { requestId, amount: 0, deliverables: ["Free Pack"] },
+      });
+      assert.equal(ownerCreateQuote.status, 403);
+
+      // Admin issues official studio request + quote; client cannot approve, owner can approve
+      const studioReq = await apiFetch(`/api/workspaces/${wsId}/studio/requests`, {
+        method: "POST",
+        token: owner.json.token,
+        body: {
+          serviceId: "cover_design",
+          serviceName: "Cover Art Design",
+          title: "Album Cover",
+          brief: { goal: "Iconic vinyl sleeve", targetBudget: 1 },
+        },
+      });
+      assert.equal(studioReq.status, 201);
+      // Price must be server-derived catalog price (280), never brief.targetBudget (1)
+      assert.equal(studioReq.json.quote.price, 280);
+      assert.notEqual(studioReq.json.quote.price, 1);
+
+      const quoteId = studioReq.json.quote.id;
+      const clientApproveQuote = await apiFetch(`/api/workspaces/${wsId}/studio/quotes/${quoteId}/status`, {
+        method: "POST",
+        token: client.json.token,
+        body: { status: "APPROVED" },
+      });
+      assert.equal(clientApproveQuote.status, 403);
+
+      const ownerApproveQuote = await apiFetch(`/api/workspaces/${wsId}/studio/quotes/${quoteId}/status`, {
+        method: "POST",
+        token: owner.json.token,
+        body: { status: "APPROVED" },
+      });
+      assert.equal(ownerApproveQuote.status, 200);
+      assert.equal(ownerApproveQuote.json.quote.status, "APPROVED");
+
+      // Support role cannot escalate into admin branch on creative request PUT
+      const supportMutateReq = await apiFetch(`/api/workspaces/${wsId}/creative-requests/${requestId}`, {
+        method: "PUT",
+        token: supportToken,
+        body: { membershipEntitlement: "artist_pro", lifecycleStatus: "COMPLETED" },
+      });
+      assert.equal(supportMutateReq.status, 403);
+
+      const ownerInjectEntitlement = await apiFetch(`/api/workspaces/${wsId}/creative-requests/${requestId}`, {
+        method: "PUT",
+        token: owner.json.token,
+        body: { membershipEntitlement: "artist_pro" },
+      });
+      assert.equal(ownerInjectEntitlement.status, 403);
+    });
+
+    it("protects onboarding against missing, suspended, unauthorized, or identityType-flipping workspace initialization", async () => {
+      const owner = await apiFetch("/api/auth/signup", {
+        method: "POST",
+        body: { email: "onboard-owner@example.com", password: "ValidPassword!2026", fullName: "Onboard Owner", identityType: "artist" },
+      });
+      const viewer = await apiFetch("/api/auth/signup", {
+        method: "POST",
+        body: { email: "onboard-viewer@example.com", password: "ValidPassword!2026", fullName: "Onboard Viewer", identityType: "artist" },
+      });
+      const wsId = owner.json.activeWorkspace.id;
+
+      db.addWorkspaceMember(wsId, {
+        userId: viewer.json.user.id,
+        name: "Onboard Viewer",
+        email: "onboard-viewer@example.com",
+        role: "viewer",
+        status: "active",
+      });
+
+      // Non-existent workspaceId -> 404 (never silently creates a fresh workspace)
+      const missingWs = await apiFetch("/api/onboarding/initialize", {
+        method: "POST",
+        token: owner.json.token,
+        body: { workspaceId: "ws_does_not_exist", identityType: "artist", name: "Test" },
+      });
+      assert.equal(missingWs.status, 404);
+
+      // Viewer cannot initialize owner's workspace
+      const viewerInit = await apiFetch("/api/onboarding/initialize", {
+        method: "POST",
+        token: viewer.json.token,
+        body: { workspaceId: wsId, identityType: "artist", name: "Hijacked" },
+      });
+      assert.equal(viewerInit.status, 403);
+
+      // Owner cannot switch identityType from artist to brand via onboarding
+      const flipIdentity = await apiFetch("/api/onboarding/initialize", {
+        method: "POST",
+        token: owner.json.token,
+        body: { workspaceId: wsId, identityType: "brand", name: "Actually A Brand" },
+      });
+      assert.equal(flipIdentity.status, 403);
+
+      // Valid same-identity onboarding succeeds
+      const validInit = await apiFetch("/api/onboarding/initialize", {
+        method: "POST",
+        token: owner.json.token,
+        body: { workspaceId: wsId, identityType: "artist", name: "Legit Artist", primaryGoal: "Release EP" },
+      });
+      assert.equal(validInit.status, 200);
+      assert.equal(validInit.json.workspace.identityType, "artist");
+
+      // Suspended workspace cannot be initialized
+      db.updateWorkspaceStatus(wsId, "suspended", "Test suspension");
+      const suspendedInit = await apiFetch("/api/onboarding/initialize", {
+        method: "POST",
+        token: owner.json.token,
+        body: { workspaceId: wsId, identityType: "artist", name: "Suspended" },
+      });
+      assert.equal(suspendedInit.status, 403);
+    });
+
+    it("rejects unsafe SVG/traversal/metadata/javascript asset URLs across asset, deliverable, release, and member endpoints", async () => {
+      const owner = await apiFetch("/api/auth/signup", {
+        method: "POST",
+        body: { email: "url-owner@example.com", password: "ValidPassword!2026", fullName: "URL Owner", identityType: "artist" },
+      });
+      const wsId = owner.json.activeWorkspace.id;
+
+      const unsafeUrls = [
+        "javascript:alert(1)",
+        "data:image/svg+xml;base64,PHN2ZyBvbmxvYWQ9YWxlcnQoMSk+PC9zdmc+",
+        "data:audio/svg+xml,<svg onload=alert(1)>",
+        "data:video/svg+xml;base64,PHN2Zz4=",
+        "/uploads/%2e%2e/secret.txt",
+        "/uploads/../etc/passwd",
+        "http://169.254.169.254/latest/meta-data/",
+        "//evil.example.com/payload.png",
+      ];
+
+      for (const badUrl of unsafeUrls) {
+        const res = await apiFetch(`/api/workspaces/${wsId}/assets`, {
+          method: "POST",
+          token: owner.json.token,
+          body: { name: "Bad Asset", url: badUrl },
+        });
+        assert.equal(res.status, 400, `Expected 400 on /assets for url=${badUrl}`);
+
+        const relRes = await apiFetch(`/api/workspaces/${wsId}/releases`, {
+          method: "POST",
+          token: owner.json.token,
+          body: { title: "Bad Release", artistName: "URL Owner", releaseType: "Single", coverUrl: badUrl },
+        });
+        assert.equal(relRes.status, 400, `Expected 400 on /releases coverUrl=${badUrl}`);
+      }
+
+      // Safe raster image and MP3 data URIs succeed
+      const safePng = await apiFetch(`/api/workspaces/${wsId}/assets`, {
+        method: "POST",
+        token: owner.json.token,
+        body: { name: "Cover Art", url: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB" },
+      });
+      assert.equal(safePng.status, 201);
+
+      const safeMp3 = await apiFetch(`/api/workspaces/${wsId}/releases`, {
+        method: "POST",
+        token: owner.json.token,
+        body: {
+          title: "Safe Single",
+          artistName: "URL Owner",
+          releaseType: "Single",
+          coverUrl: "https://cdn.example.com/cover.jpg",
+          audioUrl: "data:audio/mpeg;base64,SUQzBAAAAAA=",
+        },
+      });
+      assert.equal(safeMp3.status, 201);
+    });
+
+    it("enforces Creative Brain conversation/tool/size bounds and viewer tool-execution blocking", async () => {
+      const owner = await apiFetch("/api/auth/signup", {
+        method: "POST",
+        body: { email: "ai-owner@example.com", password: "ValidPassword!2026", fullName: "AI Owner", identityType: "artist" },
+      });
+      const viewer = await apiFetch("/api/auth/signup", {
+        method: "POST",
+        body: { email: "ai-viewer@example.com", password: "ValidPassword!2026", fullName: "AI Viewer", identityType: "artist" },
+      });
+      const wsId = owner.json.activeWorkspace.id;
+
+      db.addWorkspaceMember(wsId, {
+        userId: viewer.json.user.id,
+        name: "AI Viewer",
+        email: "ai-viewer@example.com",
+        role: "viewer",
+        status: "active",
+      });
+
+      // Oversized conversation history rejected
+      const tooManyTurns = Array.from({ length: 25 }, (_, i) => ({ role: "user", text: `turn ${i}` }));
+      const badHistory = await apiFetch("/api/ai/creative-brain", {
+        method: "POST",
+        token: owner.json.token,
+        body: { workspaceId: wsId, message: "Plan my launch", conversationHistory: tooManyTurns },
+      });
+      assert.equal(badHistory.status, 400);
+
+      // Unknown directActionRequest tool rejected with 400
+      const badTool = await apiFetch("/api/ai/creative-brain/action", {
+        method: "POST",
+        token: owner.json.token,
+        body: { workspaceId: wsId, toolName: "drop_database", args: {} },
+      });
+      assert.equal(badTool.status, 400);
+
+      // Viewer cannot execute mutating Creative Brain tools
+      const viewerBrainAction = await apiFetch("/api/ai/creative-brain/action", {
+        method: "POST",
+        token: viewer.json.token,
+        body: { workspaceId: wsId, toolName: "create_task", args: { title: "Unauthorized task" } },
+      });
+      assert.equal(viewerBrainAction.status, 403);
+
+      const viewerDirectBrain = await apiFetch("/api/ai/creative-brain", {
+        method: "POST",
+        token: viewer.json.token,
+        body: {
+          workspaceId: wsId,
+          message: "Create task",
+          directActionRequest: { toolName: "create_task", args: { title: "Unauthorized" } },
+        },
+      });
+      assert.equal(viewerDirectBrain.status, 403);
+
+      // Owner direct tool execution succeeds
+      const ownerBrainAction = await apiFetch("/api/ai/creative-brain/action", {
+        method: "POST",
+        token: owner.json.token,
+        body: { workspaceId: wsId, toolName: "create_task", args: { title: "Master Vinyl Pre-Order" } },
+      });
+      assert.equal(ownerBrainAction.status, 200);
+    });
+
+    it("enforces compact 2MB body limits on standard APIs while permitting scoped 35MB asset uploads and conditional HSTS", async () => {
+      const owner = await apiFetch("/api/auth/signup", {
+        method: "POST",
+        body: { email: "limits-owner@example.com", password: "ValidPassword!2026", fullName: "Limits Owner", identityType: "artist" },
+      });
+      const wsId = owner.json.activeWorkspace.id;
+
+      // >2MB payload on standard route rejected with 413
+      const over2MbPayload = { email: "limits-owner@example.com", password: "x".repeat(2_200_000) };
+      const largeLogin = await apiFetch("/api/auth/login", {
+        method: "POST",
+        body: over2MbPayload,
+      });
+      assert.equal(largeLogin.status, 413);
+
+      // >2MB payload on scoped /assets upload route succeeds
+      const largeValidDataUri = `data:image/png;base64,${"A".repeat(2_200_000)}`;
+      const largeAsset = await apiFetch(`/api/workspaces/${wsId}/assets`, {
+        method: "POST",
+        token: owner.json.token,
+        body: { name: "Hi-Res Artwork", url: largeValidDataUri },
+      });
+      assert.equal(largeAsset.status, 201);
+
+      // HSTS is NOT sent over HTTP non-prod, and IS sent in NODE_ENV=production + HTTPS
+      const nonProdRes = await apiFetch("/api/health");
+      assert.equal(nonProdRes.headers.get("strict-transport-security"), null);
+
+      const prevEnv = process.env.NODE_ENV;
+      try {
+        process.env.NODE_ENV = "production";
+        const prodHttpsRes = await fetch(`${baseUrl}/api/health`, {
+          headers: { "x-forwarded-proto": "https" },
+        });
+        assert.equal(
+          prodHttpsRes.headers.get("strict-transport-security"),
+          "max-age=31536000; includeSubDomains"
+        );
+      } finally {
+        process.env.NODE_ENV = prevEnv;
+      }
+    });
+
+    it("ensures AnalyticsView and integrationService route all API calls through authenticated apiRequest", () => {
+      const analyticsSrc = fs.readFileSync(path.resolve(process.cwd(), "src/components/AnalyticsView.tsx"), "utf8");
+      const integrationsSrc = fs.readFileSync(path.resolve(process.cwd(), "src/integrations/integrationService.ts"), "utf8");
+
+      assert.equal(/\bfetch\s*\(/.test(analyticsSrc), false, "AnalyticsView must not use raw unauthenticated fetch()");
+      assert.equal(/\bfetch\s*\(/.test(integrationsSrc), false, "integrationService must not use raw unauthenticated fetch()");
+      assert.match(analyticsSrc, /\bapiRequest\b/);
+      assert.match(integrationsSrc, /\bapiRequest\b/);
     });
   });
 });

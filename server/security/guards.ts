@@ -137,26 +137,237 @@ const SAFE_DATA_URI_PREFIXES = [
   "data:image/jpg;base64,",
   "data:image/webp;base64,",
   "data:image/gif;base64,",
-  "data:audio/",
-  "data:video/",
+  "data:audio/mpeg;base64,",
+  "data:audio/mp3;base64,",
+  "data:audio/wav;base64,",
+  "data:audio/x-wav;base64,",
+  "data:audio/wave;base64,",
+  "data:audio/ogg;base64,",
+  "data:audio/aac;base64,",
+  "data:audio/mp4;base64,",
+  "data:audio/flac;base64,",
+  "data:audio/webm;base64,",
+  "data:video/mp4;base64,",
+  "data:video/webm;base64,",
+  "data:video/quicktime;base64,",
+  "data:video/ogg;base64,",
   "data:application/pdf;base64,",
 ];
 
+function isBlockedHost(hostname: string): boolean {
+  const host = hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  if (!host) return true;
+  if (
+    host === "0.0.0.0" ||
+    host === "::" ||
+    host === "169.254.169.254" ||
+    host.startsWith("169.254.") ||
+    host === "metadata.google.internal" ||
+    host === "metadata"
+  ) {
+    return true;
+  }
+  return false;
+}
+
 export function isSafeAssetUrl(url: unknown): boolean {
   if (typeof url !== "string") return false;
+  if (/[\x00-\x1f\x7f]/.test(url)) return false;
   const trimmed = url.trim();
   if (!trimmed || trimmed.length > 25_000_000) return false;
   const lower = trimmed.toLowerCase();
+
+  if (lower.startsWith("//") || lower.startsWith("/\\")) {
+    return false;
+  }
+
   if (lower.startsWith("https://") || lower.startsWith("http://")) {
-    return true;
+    try {
+      const parsed = new URL(trimmed);
+      if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+        return false;
+      }
+      if (parsed.username || parsed.password) {
+        return false;
+      }
+      if (isBlockedHost(parsed.hostname)) {
+        return false;
+      }
+      return true;
+    } catch {
+      return false;
+    }
   }
-  if (lower.startsWith("/uploads/") && !lower.includes("..")) {
-    return true;
+
+  if (lower.startsWith("/uploads/")) {
+    if (trimmed.includes("\\") || trimmed.includes("?") || trimmed.includes("#")) {
+      return false;
+    }
+    let decoded = trimmed;
+    for (let i = 0; i < 3; i += 1) {
+      try {
+        const next = decodeURIComponent(decoded);
+        if (next === decoded) break;
+        decoded = next;
+      } catch {
+        return false;
+      }
+    }
+    if (/[\x00-\x1f\x7f\\]/.test(decoded)) return false;
+    const segments = decoded.split("/");
+    if (segments.some((seg) => seg === ".." || seg === ".")) {
+      return false;
+    }
+    return decoded.startsWith("/uploads/") && decoded.length > "/uploads/".length;
   }
+
   if (lower.startsWith("data:")) {
-    return SAFE_DATA_URI_PREFIXES.some((prefix) => lower.startsWith(prefix));
+    const matchedPrefix = SAFE_DATA_URI_PREFIXES.find((prefix) => lower.startsWith(prefix));
+    if (!matchedPrefix) return false;
+    const payload = trimmed.slice(matchedPrefix.length).trim();
+    if (!payload) return false;
+    return /^[A-Za-z0-9+/=]+$/.test(payload);
   }
+
   return false;
+}
+
+export function validateAssetUrlField(
+  url: unknown,
+  fieldName = "url",
+  options: { required?: boolean } = {}
+): { ok: true; value: string | undefined; error: string } | { ok: false; value: undefined; error: string } {
+  const { required = false } = options;
+  if (url === undefined || url === null || url === "") {
+    if (required) {
+      return { ok: false, value: undefined, error: `A valid ${fieldName} is required` };
+    }
+    return { ok: true, value: undefined, error: "" };
+  }
+  if (!isSafeAssetUrl(url)) {
+    return {
+      ok: false,
+      value: undefined,
+      error: `${fieldName} must be a valid http(s) URL, /uploads/ path, or supported media base64 data URI`,
+    };
+  }
+  return { ok: true, value: (url as string).trim(), error: "" };
+}
+
+export const ALLOWED_CREATIVE_BRAIN_TOOLS = new Set([
+  "create_task",
+  "create_project",
+  "create_release",
+  "create_campaign",
+  "create_content_item",
+  "save_creative_memory",
+  "update_project",
+  "request_studio",
+]);
+
+export function validateConversationHistory(
+  history: unknown
+): { ok: true; value: Array<{ role: string; text: string }> | undefined; error: string } | { ok: false; value: undefined; error: string } {
+  if (history === undefined || history === null) {
+    return { ok: true, value: undefined, error: "" };
+  }
+  if (!Array.isArray(history)) {
+    return { ok: false, value: undefined, error: "conversationHistory must be an array" };
+  }
+  if (history.length > 20) {
+    return { ok: false, value: undefined, error: "conversationHistory cannot exceed 20 messages" };
+  }
+
+  let totalChars = 0;
+  const sanitized: Array<{ role: string; text: string }> = [];
+  for (let i = 0; i < history.length; i += 1) {
+    const item = history[i];
+    if (!item || typeof item !== "object" || Array.isArray(item)) {
+      return { ok: false, value: undefined, error: `conversationHistory[${i}] must be an object` };
+    }
+    const rawRole = typeof (item as any).role === "string" ? (item as any).role.trim().toLowerCase() : "";
+    if (!["user", "assistant", "model", "system"].includes(rawRole)) {
+      return { ok: false, value: undefined, error: `conversationHistory[${i}].role is invalid` };
+    }
+    const rawText = typeof (item as any).text === "string"
+      ? (item as any).text
+      : typeof (item as any).content === "string"
+      ? (item as any).content
+      : null;
+    if (rawText === null) {
+      return { ok: false, value: undefined, error: `conversationHistory[${i}].text must be a string` };
+    }
+    if (rawText.length > 4000) {
+      return { ok: false, value: undefined, error: `conversationHistory[${i}] exceeds maximum length of 4000 characters` };
+    }
+    totalChars += rawText.length;
+    if (totalChars > 32_000) {
+      return { ok: false, value: undefined, error: "conversationHistory total payload exceeds 32000 characters" };
+    }
+    sanitized.push({ role: rawRole, text: rawText.trim() });
+  }
+
+  return { ok: true, value: sanitized, error: "" };
+}
+
+export function validateDirectActionRequest(
+  raw: unknown
+): { ok: true; value: { toolName: string; args: Record<string, any> } | undefined; error: string } | { ok: false; value: undefined; error: string } {
+  if (raw === undefined || raw === null) {
+    return { ok: true, value: undefined, error: "" };
+  }
+  if (typeof raw !== "object" || Array.isArray(raw)) {
+    return { ok: false, value: undefined, error: "directActionRequest must be an object" };
+  }
+  const { toolName, args } = raw as Record<string, unknown>;
+  if (typeof toolName !== "string" || !ALLOWED_CREATIVE_BRAIN_TOOLS.has(toolName.trim())) {
+    return { ok: false, value: undefined, error: "Invalid or unsupported directActionRequest.toolName" };
+  }
+  if (args !== undefined && (typeof args !== "object" || args === null || Array.isArray(args))) {
+    return { ok: false, value: undefined, error: "directActionRequest.args must be an object" };
+  }
+  const safeArgs = (args as Record<string, any>) || {};
+  let serializedLen = 0;
+  try {
+    serializedLen = JSON.stringify(safeArgs).length;
+  } catch {
+    return { ok: false, value: undefined, error: "directActionRequest.args must be JSON-serializable" };
+  }
+  if (serializedLen > 16_000) {
+    return { ok: false, value: undefined, error: "directActionRequest.args exceeds maximum payload size" };
+  }
+  return { ok: true, value: { toolName: toolName.trim(), args: safeArgs }, error: "" };
+}
+
+export function validatePinnedContext(
+  raw: unknown
+): { ok: true; value: { type?: string; id?: string; title?: string; details?: any } | undefined; error: string } | { ok: false; value: undefined; error: string } {
+  if (raw === undefined || raw === null) {
+    return { ok: true, value: undefined, error: "" };
+  }
+  if (typeof raw !== "object" || Array.isArray(raw)) {
+    return { ok: false, value: undefined, error: "pinnedContext must be an object" };
+  }
+  let serializedLen = 0;
+  try {
+    serializedLen = JSON.stringify(raw).length;
+  } catch {
+    return { ok: false, value: undefined, error: "pinnedContext must be JSON-serializable" };
+  }
+  if (serializedLen > 8000) {
+    return { ok: false, value: undefined, error: "pinnedContext exceeds maximum payload size" };
+  }
+  const obj = raw as Record<string, unknown>;
+  return {
+    ok: true,
+    value: {
+      type: typeof obj.type === "string" ? obj.type.slice(0, 60) : undefined,
+      id: typeof obj.id === "string" ? obj.id.slice(0, 120) : undefined,
+      title: typeof obj.title === "string" ? obj.title.slice(0, 200) : undefined,
+      details: obj.details,
+    },
+    error: "",
+  };
 }
 
 export function isPrivilegedSystemRole(role: string | undefined): boolean {

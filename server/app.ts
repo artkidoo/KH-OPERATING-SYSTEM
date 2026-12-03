@@ -1,21 +1,86 @@
+import crypto from "crypto";
 import express, { Request, Response, NextFunction } from "express";
+import fs from "fs";
+import path from "path";
 import { apiRouter } from "./routes";
+
+function computeIndexInlineScriptHash(): string | null {
+  try {
+    const indexPath = path.resolve(process.cwd(), "index.html");
+    const html = fs.readFileSync(indexPath, "utf8");
+    const match = html.match(/<script>([\s\S]*?)<\/script>/);
+    if (!match?.[1]) return null;
+    const digest = crypto.createHash("sha256").update(match[1], "utf8").digest("base64");
+    return `'sha256-${digest}'`;
+  } catch {
+    return null;
+  }
+}
+
+const INDEX_INLINE_SCRIPT_HASH = computeIndexInlineScriptHash();
+
+const LARGE_MEDIA_ROUTES: RegExp[] = [
+  /^\/api\/workspaces\/[^/]+\/assets\/?$/,
+  /^\/api\/workspaces\/[^/]+\/releases(?:\/[^/]+)?\/?$/,
+  /^\/api\/workspaces\/[^/]+\/studio\/deliverables(?:\/[^/]+)?\/?$/,
+  /^\/api\/workspaces\/[^/]+\/revisions\/?$/,
+  /^\/api\/admin\/production\/jobs\/[^/]+\/deliverables\/[^/]+\/versions\/?$/,
+  /^\/api\/admin\/production\/requests\/[^/]+\/deliver\/?$/,
+];
 
 export function createApiApp() {
   const app = express();
 
   app.disable("x-powered-by");
 
-  // Security headers compatible with embedded preview iframes (intentionally avoids X-Frame-Options: DENY)
-  app.use((_req: Request, res: Response, next: NextFunction) => {
+  // Security headers compatible with embedded HTTPS preview iframes
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    const isProd = process.env.NODE_ENV === "production";
+    const scriptSrc = isProd
+      ? ["'self'", INDEX_INLINE_SCRIPT_HASH].filter(Boolean).join(" ")
+      : "'self' 'unsafe-inline' 'unsafe-eval'";
+
+    const csp = [
+      "default-src 'self'",
+      `script-src ${scriptSrc}`,
+      "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+      "font-src 'self' data: https://fonts.gstatic.com",
+      "img-src 'self' data: blob: https:",
+      "media-src 'self' data: blob: https:",
+      "connect-src 'self' https:",
+      "object-src 'none'",
+      "base-uri 'self'",
+      "frame-ancestors 'self' https:",
+    ].join("; ");
+
+    res.setHeader("Content-Security-Policy", csp);
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
     res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+
+    const isHttps =
+      req.secure ||
+      req.headers["x-forwarded-proto"] === "https" ||
+      process.env.FORCE_HSTS === "true";
+    if (isProd && isHttps) {
+      res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
+    }
+
     next();
   });
 
-  app.use(express.json({ limit: "50mb" }));
-  app.use(express.urlencoded({ extended: true, limit: "50mb" }));
+  // Scoped higher limit solely for media/asset upload & delivery endpoints
+  const largeMediaJsonParser = express.json({ limit: "35mb" });
+  app.use(LARGE_MEDIA_ROUTES, (req: Request, res: Response, next: NextFunction) => {
+    if (req.method === "POST" || req.method === "PUT" || req.method === "PATCH") {
+      return largeMediaJsonParser(req, res, next);
+    }
+    return next();
+  });
+
+  // Compact default limits for all standard API routes
+  app.use(express.json({ limit: "2mb" }));
+  app.use(express.urlencoded({ extended: true, limit: "2mb" }));
 
   // Mount Keedohub Persistent Creative OS REST API
   app.use("/api", apiRouter);
