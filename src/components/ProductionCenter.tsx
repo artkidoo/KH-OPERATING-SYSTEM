@@ -342,7 +342,7 @@ export function ProductionCenter({
   });
 
   return (
-    <div className="mx-auto max-w-7xl px-4 py-8 space-y-6">
+    <div className="w-full space-y-6">
       {/* Top Banner */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-zinc-800 pb-6">
         <div className="flex items-center gap-3">
@@ -447,17 +447,17 @@ export function ProductionCenter({
         </div>
       </div>
 
-      {/* Main Two-Column Layout */}
-      <div className="grid gap-6 lg:grid-cols-12">
+      {/* Main Two-Column Layout (Left: Job Queue, Right: Selected Job Action Station) */}
+      <div className="grid gap-6 md:grid-cols-12 items-start">
         {/* Left Column: Job Queue List */}
-        <div className="lg:col-span-5 space-y-3">
+        <div className="md:col-span-5 xl:col-span-4 space-y-3">
           <div className="flex items-center justify-between">
             <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-400">
               Active Queue ({filteredJobs.length})
             </h3>
           </div>
 
-          <div className="space-y-2.5 max-h-[750px] overflow-y-auto pr-1">
+          <div className="space-y-2.5 max-h-[calc(100vh-280px)] min-h-[400px] overflow-y-auto pr-1 scrollbar-thin">
             {filteredJobs.map((job) => {
               const isSelected = job.id === selectedJob?.id;
               const statusCfg =
@@ -515,7 +515,7 @@ export function ProductionCenter({
 
         {/* Right Column: Selected Job Action Station */}
         {selectedJob ? (
-          <div className="lg:col-span-7 space-y-6">
+          <div className="md:col-span-7 xl:col-span-8 space-y-6">
             {/* Header & Status Stepper */}
             <div className="rounded-3xl border border-zinc-800 bg-zinc-950 p-6 space-y-5 shadow-xl">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -985,7 +985,7 @@ export function ProductionCenter({
             )}
           </div>
         ) : (
-          <div className="lg:col-span-7 flex flex-col items-center justify-center rounded-3xl border border-dashed border-zinc-800 bg-zinc-950/40 p-12 text-center">
+          <div className="md:col-span-7 xl:col-span-8 flex flex-col items-center justify-center rounded-3xl border border-dashed border-zinc-800 bg-zinc-950/40 p-12 text-center min-h-[420px]">
             <Factory className="h-10 w-10 text-zinc-600 mb-2" />
             <p className="text-sm font-bold text-zinc-400">No Production Job Selected</p>
             <p className="text-xs text-zinc-500 max-w-sm mt-1">

@@ -418,6 +418,69 @@ export function ReleasesView({
                   </button>
                 </div>
 
+                {/* Release Readiness "Good to Go" Banner */}
+                {(() => {
+                  const deliveredCount = STANDARD_ASSET_KIT_ITEMS.filter((item) => {
+                    const st =
+                      (selectedRelease.assetKitStatus && selectedRelease.assetKitStatus[item.key]) ||
+                      (item.key === "cover-artwork" && selectedRelease.coverUrl ? "Delivered" : "In Production");
+                    return st === "Delivered" || st === "Approved";
+                  }).length;
+                  const totalCount = STANDARD_ASSET_KIT_ITEMS.length;
+                  const pct = Math.round((deliveredCount / totalCount) * 100);
+                  const isGoodToGo = deliveredCount >= 5 || (Boolean(selectedRelease.coverUrl) && deliveredCount >= 4);
+
+                  return (
+                    <div
+                      className={`rounded-2xl border p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 transition-all ${
+                        isGoodToGo
+                          ? "border-emerald-500/30 bg-emerald-950/20 text-emerald-300"
+                          : "border-amber-500/30 bg-amber-950/20 text-amber-300"
+                      }`}
+                    >
+                      <div className="space-y-1">
+                        <div className="flex items-center gap-2">
+                          <span
+                            className={`rounded-full px-2.5 py-0.5 text-[10px] font-mono font-bold uppercase tracking-wider border ${
+                              isGoodToGo
+                                ? "bg-emerald-500/20 border-emerald-500/40 text-emerald-300"
+                                : "bg-amber-500/20 border-amber-500/40 text-amber-300"
+                            }`}
+                          >
+                            {isGoodToGo ? "✓ GOOD TO GO" : "IN PRODUCTION"}
+                          </span>
+                          <span className="text-xs font-bold text-white">
+                            {isGoodToGo
+                              ? "Release Assets Ready for Global Rollout"
+                              : "Assets Being Crafted by KeedoHub Studio"}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-zinc-400">
+                          {deliveredCount} of {totalCount} assets delivered ({pct}% complete).{" "}
+                          {isGoodToGo
+                            ? "Essential artwork, motion, and press assets are signed off."
+                            : "Submit requests for missing items to complete your rollout kit."}
+                        </p>
+                      </div>
+
+                      <div className="w-full sm:w-48 space-y-1.5">
+                        <div className="flex items-center justify-between text-[10px] font-mono text-zinc-400">
+                          <span>Kit Readiness</span>
+                          <span className="font-bold text-white">{pct}%</span>
+                        </div>
+                        <div className="w-full h-2 rounded-full bg-zinc-800 overflow-hidden">
+                          <div
+                            className={`h-full rounded-full transition-all duration-500 ${
+                              isGoodToGo ? "bg-emerald-500" : "bg-amber-500"
+                            }`}
+                            style={{ width: `${pct}%` }}
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })()}
+
                 {/* Asset Kit Grid */}
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2">
                   {STANDARD_ASSET_KIT_ITEMS.map((item) => {

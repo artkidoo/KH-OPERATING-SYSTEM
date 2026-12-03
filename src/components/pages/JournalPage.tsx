@@ -100,7 +100,7 @@ export const JOURNAL_ARTICLES: JournalArticle[] = [
       "Detail your external traffic commitment: mention planned Reels, TikTok sounds, and direct pre-save ads.",
       "Keep metadata (ISRC, UPC, clean explicit tags, producer credits) pristine and verified."
     ],
-    ctaText: "Draft your DSP Pitch in Artist OS",
+    ctaText: "Request Release Asset Kit in KeedoHub",
     ctaAction: "artist_signup"
   },
   {

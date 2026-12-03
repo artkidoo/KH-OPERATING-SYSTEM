@@ -397,27 +397,25 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToApp }) =
       <div
         id="admin-container"
         className={`flex-1 w-full overflow-hidden grid transition-all duration-200 ${
-          sidebarCollapsed
-            ? "grid-cols-[3.5rem_1fr] sm:grid-cols-[4rem_1fr]"
-            : "grid-cols-[3.5rem_1fr] sm:grid-cols-[4rem_1fr] lg:grid-cols-[16rem_1fr]"
+          sidebarCollapsed ? "is-collapsed" : ""
         }`}
       >
-        {/* DEDICATED SIDE-NAVIGATION COLUMN */}
+        {/* DEDICATED SIDE-NAVIGATION COLUMN (ALWAYS ON THE LEFT) */}
         <aside
           id="admin-sidebar"
           className="w-full min-w-0 border-r border-theme-main bg-theme-card flex flex-col h-[calc(100vh-57px)] sticky top-[57px] overflow-hidden z-20"
         >
-          {/* Top of Sidebar: Expand/Collapse button on Desktop */}
+          {/* Top of Sidebar: Expand/Collapse button */}
           <div className="p-2 sm:p-2.5 border-b border-theme-main flex items-center justify-between gap-1">
             <button
               onClick={() => setIsMobileDrawerOpen(true)}
-              className="lg:hidden w-full flex items-center justify-center p-2 rounded-xl text-theme-muted hover:text-theme-main hover:bg-theme-elevated transition-colors cursor-pointer"
+              className="md:hidden w-full flex items-center justify-center p-2 rounded-xl text-theme-muted hover:text-theme-main hover:bg-theme-elevated transition-colors cursor-pointer"
               title="Open full navigation list"
             >
               <Menu className="w-4 h-4 text-theme-accent" />
             </button>
 
-            <div className="hidden lg:flex items-center justify-between w-full">
+            <div className="hidden md:flex items-center justify-between w-full">
               {!sidebarCollapsed && (
                 <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-theme-muted pl-1">
                   Ops Navigation
@@ -438,7 +436,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToApp }) =
             </div>
           </div>
 
-          {/* Nav Items List: Always on the left, scrollable */}
+          {/* Nav Items List: Dedicated side rail on the left, scrollable */}
           <div className="flex-1 overflow-y-auto p-1.5 sm:p-2 space-y-4 scrollbar-thin">
             {navGroups.map((group) => {
               const visibleItems = group.items.filter(
@@ -449,7 +447,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToApp }) =
               return (
                 <div key={group.label} className="space-y-1">
                   {!sidebarCollapsed && (
-                    <div className="hidden lg:block px-2.5 pt-2 pb-1 text-[10px] font-mono font-bold uppercase tracking-wider text-theme-muted">
+                    <div className="px-2.5 pt-2 pb-1 text-[10px] font-mono font-bold uppercase tracking-wider text-theme-muted">
                       {group.label}
                     </div>
                   )}
@@ -465,7 +463,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToApp }) =
                         className={`w-full group flex items-center rounded-xl transition-all cursor-pointer ${
                           sidebarCollapsed
                             ? "justify-center p-2.5"
-                            : "justify-center p-2.5 lg:justify-between lg:px-3 lg:py-2.5"
+                            : "justify-between px-3 py-2.5"
                         } ${
                           isActive
                             ? "bg-theme-accent text-white shadow-md font-semibold"
@@ -481,7 +479,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToApp }) =
                             {tab.icon}
                           </span>
                           {!sidebarCollapsed && (
-                            <span className="hidden lg:inline text-xs font-medium truncate">
+                            <span className="text-xs font-medium truncate">
                               {tab.label}
                             </span>
                           )}
@@ -489,7 +487,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToApp }) =
 
                         {!sidebarCollapsed && tab.badge && (
                           <span
-                            className={`hidden lg:inline-flex px-1.5 py-0.5 rounded text-[9px] font-mono font-bold shrink-0 ${
+                            className={`px-1.5 py-0.5 rounded text-[9px] font-mono font-bold shrink-0 ${
                               isActive
                                 ? "bg-white/20 text-white"
                                 : "bg-theme-elevated text-theme-muted group-hover:text-theme-main"
@@ -506,9 +504,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToApp }) =
             })}
           </div>
 
-          {/* Authority Scope summary on Desktop */}
+          {/* Authority Scope summary */}
           {!sidebarCollapsed && (
-            <div className="hidden lg:block p-3 border-t border-theme-main bg-theme-card/60 text-[11px] text-theme-muted space-y-1">
+            <div className="p-3 border-t border-theme-main bg-theme-card/60 text-[11px] text-theme-muted space-y-1">
               <div className="flex items-center gap-1.5 font-bold text-theme-main">
                 <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
                 <span>Role Scope</span>
@@ -522,7 +520,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToApp }) =
           )}
         </aside>
 
-        {/* DEDICATED MAIN CONTENT AREA (GRID COLUMN 2) */}
+        {/* DEDICATED MAIN CONTENT AREA (GRID COLUMN 2 ON THE RIGHT) */}
         <main
           id="admin-main-content"
           className="w-full min-w-0 h-[calc(100vh-57px)] overflow-y-auto bg-theme-main flex flex-col"

@@ -64,16 +64,59 @@ export function DocumentsHub({
     }`;
 
     switch (type) {
+      case "company_profile":
+        return {
+          companyName: brandName,
+          tagline: tagline,
+          foundedYear: "2024 · Global Operations",
+          mission:
+            brandCore?.positioning?.valueProposition ||
+            "Empowering modern audiences through uncompromising creative craft, strategic positioning, and operational excellence.",
+          coreValues:
+            "• Precision Craft: Mathematical rigor applied to every creative deliverable.\n• Radical Integrity: Direct communications and shared visibility.\n• Velocity with Purpose: Rapid turnaround without sacrificing aesthetic integrity.",
+          capabilities:
+            brandCore?.positioning?.uniqueSellingPoints?.join("\n") ||
+            "• Brand Identity & Master Vector Systems\n• Executive Collateral & Commercial Documents\n• Digital Campaign & Motion Production\n• Turnkey Media & Presentation Kits",
+          leadership: "Executive Leadership & Senior Creative Direction",
+          contactInfo: `Email: contact@${brandName.toLowerCase().replace(/[^a-z0-9]/g, "") || "brand"}.com | Web: https://${brandName.toLowerCase().replace(/[^a-z0-9]/g, "") || "brand"}.com`,
+        };
+      case "brand_proposal":
       case "proposal":
         return {
           fromName: "KeedoHub Creative Studio",
           clientName: brandName,
-          subject: `${brandName} — Master Brand Identity & Creative Systems`,
+          subject: `${brandName} — Master Brand Proposal & Creative Systems`,
           amount: "$4,500 USD",
           validUntil: "30 Days from issue",
+          creativeDirection:
+            "High-contrast, authoritative visual design powered by bespoke typography, clear space standards, and unified digital collateral.",
           deliverables:
             "1. Brand Identity System (Master Vectors, Typography System, Color Rules)\n2. Social Media Launch Kit (1:1 Posts, 9:16 Stories, 4:5 Carousels)\n3. Corporate Stationery (Executive Letterhead, Invoice, Business Cards)\n4. Master Pitch Deck & Presentation Architecture",
           details: `Phase 1: Brand DNA Discovery & Vector Calibration for ${brandName}\nPhase 2: Typographic System & Palette Finalization\nPhase 3: Turnkey Rollout of Social Packs, Letterhead & Pitch Deck`,
+          timeline:
+            "Phase 1: Brand DNA Calibration (Week 1)\nPhase 2: Master Vector System (Week 2)\nPhase 3: Collateral & Documents Rollout (Week 3)\nPhase 4: Studio QA & Final Asset Hand-off (Week 4)",
+        };
+      case "quotation":
+      case "quote":
+        return {
+          fromName: "KeedoHub Creative Studio",
+          clientName: brandName,
+          subject: `QUO-${new Date().getFullYear()}-001`,
+          amount: "$3,800.00",
+          validUntil: "14 days from issue",
+          details:
+            "1. Brand Identity System (Vectors, Guidelines, Color Tokens) — $1,800.00\n2. Corporate Stationery Suite (Letterhead, Invoice, Profile) — $600.00\n3. Social Media Launch Package (12 Multi-Format Assets) — $800.00\n4. Executive Master Deck Template (10 Slide Architecture) — $600.00",
+          paymentTerms:
+            "• 50% milestone payment on commencement to secure production queue.\n• 50% balance upon final deliverable package sign-off.\n• Includes 2 rounds of studio creative revisions.",
+        };
+      case "invoice":
+        return {
+          fromName: "KeedoHub Creative Group Ltd.",
+          clientName: brandName,
+          subject: `INV-${new Date().getFullYear()}-001`,
+          amount: "$2,400.00",
+          paymentDetails: "Stripe Invoice / ACH Wire Transfer: routing verified.",
+          details: `1. Studio Creative Production — Milestone Finalization\n2. Master Vector Package & Export Suite for ${brandName}\n3. High-Resolution Documentation & Digital Guidelines`,
         };
       case "letterhead":
         return {
@@ -85,12 +128,80 @@ export function DocumentsHub({
           signatory: "Managing Director",
           details: `We are pleased to share our latest corporate update. All creative and business documentation for ${brandName} is certified and produced through the KeedoHub Creative Operating System.`,
         };
+      case "capability_statement":
+        return {
+          companyName: brandName,
+          coreCompetencies:
+            "• Brand Strategy & Architecture\n• Multi-Platform Digital Creative Production\n• Corporate Documentation & Investor Decks\n• Production Pipeline & Asset Governance",
+          pastPerformance:
+            "• Executed turnkey visual systems for 25+ fast-growth ventures.\n• Maintained 100% on-time delivery across all commercial milestones.\n• Awarded top-tier brand consistency ratings across digital channels.",
+          differentiators:
+            "• Direct integration with KeedoHub Studio Creative Operating System.\n• Centralized Brand DNA guarantees absolute typographic and aesthetic fidelity.\n• Zero customer design friction: turnkey, production-grade assets ready for deployment.",
+          companyData: "Registration: Active Commercial Entity | Certified Creative Provider",
+          contactDetails: `Executive Office · contact@${brandName.toLowerCase().replace(/[^a-z0-9]/g, "") || "brand"}.com`,
+        };
+      case "business_presentation":
+      case "company_presentation":
       case "presentation":
         return {
+          presenter: brandName,
           fromName: brandName,
           clientName: "Investors, Partners & Board",
+          audience: "Executive Board / Strategic Investors",
           subject: `${brandName} — Strategic Growth & Brand Presentation`,
+          agenda:
+            "1. Executive Overview & Problem Statement\n2. Market Opportunity & Addressable Audience\n3. Our Product/Service Ecosystem\n4. Unit Economics & Traction\n5. Strategic Growth Roadmap",
+          slideNarrative:
+            "Slide 1: Corporate Cover & Identity\nSlide 2: Who We Are & Heritage\nSlide 3: What We Build & Products\nSlide 4: Flagship Case Studies\nSlide 5: Global Partners & Testimonials\nSlide 6: Corporate Governance & Leadership\nSlide 7: Partnership Inquiry & Contact",
           details: `Slide 1: Executive Vision & Mission (${tagline})\nSlide 2: Industry Problem & Cultural Void\nSlide 3: Our Core Value Proposition\nSlide 4: Product & Service Architecture\nSlide 5: Visual Ecosystem & Brand Authority\nSlide 6: Phased Roadmap & Commercial Objectives`,
+        };
+      case "media_kit":
+        return {
+          brandName: brandName,
+          overview: `${brandName} delivers culture-defining creative experiences and digital engagement to an influential global audience.`,
+          audienceDemographics:
+            "• Age: 20-36 (68% Millennial & Gen-Z)\n• Geography: North America (42%), Western Europe (30%), Global (28%)\n• High Affinity: Design, Creative Tech, Audio Culture, Premium Lifestyle",
+          reachMetrics: "250K+ Monthly Impressions | 5.4% Avg. Engagement Rate | 45K Active Community Members",
+          partnershipTiers:
+            "Tier 1: Dedicated Social Integration & Editorial Feature\nTier 2: Co-branded Multi-Format Content Rollout\nTier 3: Full Marquee Sponsorship & Broadcast Campaign",
+          rateCard: "Standard Feature: $1,200 | Integrated Campaign: $3,500 | Marquee: Inquire",
+          contactInfo: `press@${brandName.toLowerCase().replace(/[^a-z0-9]/g, "") || "brand"}.com`,
+        };
+      case "press_kit":
+        return {
+          brandName: brandName,
+          headline: `${brandName} Announces Strategic Expansion and Flagship Creative Systems`,
+          date: new Date().toLocaleDateString(),
+          pressReleaseBody: `${brandName} today announced the official rollout of its enhanced creative operations and brand architecture, setting a new benchmark for industry leadership and customer experience.`,
+          mediaAssetsLinks: "High-resolution vector marks, executive headshots, and media collateral available in the KeedoHub Asset Vault.",
+          mediaContact: `Communications Department · press@${brandName.toLowerCase().replace(/[^a-z0-9]/g, "") || "brand"}.com`,
+        };
+      case "marketing_documents":
+        return {
+          campaignTitle: `${brandName} — Q4 Integrated Marketing Campaign`,
+          targetAudience: "High-Intent Early Adopters & Design-Conscious Professionals",
+          keyMessaging: "Authoritative, uncompromising quality delivered with modern velocity.",
+          channelPlan:
+            "• 9:16 Vertical Video (TikTok & Reels Teasers)\n• 4:5 Editorial Carousels (Deep-dive breakdowns)\n• High-Impact Web & Social Banners\n• Targeted Executive Email Newsletter Announcements",
+          kpis: "• Target Impressions: 150,000+\n• Engagement Benchmark: > 4.5%\n• Direct Inquiries / Conversions: +30% Quarter-over-Quarter",
+        };
+      case "agreements":
+      case "contract":
+        return {
+          title: "Master Creative Services Agreement",
+          parties: `Between KeedoHub Creative Group Ltd. ('Provider') and ${brandName} ('Client')`,
+          fromName: "KeedoHub Creative Studio",
+          clientName: brandName,
+          subject: `${brandName} — Creative Services Agreement`,
+          amount: "$4,500.00",
+          effectiveDate: new Date().toLocaleDateString(),
+          scope: `Provision of creative production services including brand identity, corporate documents, and digital marketing collateral for ${brandName}.`,
+          ipTerms:
+            "Upon full receipt of agreed commercial fees, all right, title, and interest in and to final delivered artwork, vectors, and documents shall transfer exclusively to Client for commercial use.",
+          confidentiality:
+            "Both parties agree to hold in strict confidence all proprietary technical, business, and creative materials exchanged during the engagement.",
+          signatures: `Provider: KeedoHub Studio ____________  Client: ${brandName} ____________`,
+          details: "1. Deliverable approvals\n2. Copyright assignment upon full settlement\n3. Mutual confidentiality obligations.",
         };
       case "social_kit":
         return {
@@ -109,15 +220,6 @@ export function DocumentsHub({
           palette: paletteStr,
           typography: typographyStr,
           details: `Maintain generous padding (min 24px). Maintain high contrast. Logo clearspace at least 1.5x mark height. Never distort proportions.`,
-        };
-      case "invoice":
-        return {
-          fromName: "KeedoHub Creative Group",
-          clientName: brandName,
-          subject: `INV-${new Date().getFullYear()}-001`,
-          amount: "$2,400.00",
-          paymentDetails: "Stripe Invoice / ACH Wire Transfer: routing verified.",
-          details: `Complete Brand Identity System, Social Media Content Kit, and Executive Stationery Suite for ${brandName}.`,
         };
       default:
         return {};
@@ -148,7 +250,19 @@ export function DocumentsHub({
   });
 
   const handleGenerateBrandStarterKit = async () => {
-    const types: DocType[] = ["proposal", "letterhead", "presentation", "social_kit", "invoice"];
+    const types: DocType[] = [
+      "company_profile",
+      "brand_proposal",
+      "quotation",
+      "invoice",
+      "letterhead",
+      "capability_statement",
+      "business_presentation",
+      "media_kit",
+      "press_kit",
+      "marketing_documents",
+      "agreements",
+    ];
     try {
       for (const t of types) {
         const tpl = templateFor(t);
@@ -161,9 +275,9 @@ export function DocumentsHub({
           content: prefill,
         } as never);
       }
-      onNotify("Generated full Brand Kit documents suite (Proposal, Letterhead, Deck, Social Kit, Invoice).", "success");
+      onNotify("Generated full Brand Documents suite (11 finished business documents).", "success");
     } catch (e: unknown) {
-      onNotify("Error generating brand starter pack", "error");
+      onNotify("Error generating brand documents suite", "error");
     }
   };
 
@@ -253,13 +367,13 @@ export function DocumentsHub({
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
             <span className="text-[10px] font-bold tracking-[0.2em] text-red-500 uppercase">
-              Business Documents & Operations
+              STUDIO-PRODUCED BUSINESS ASSETS
             </span>
             <h1 className="mt-1 text-2xl md:text-3xl font-bold text-white tracking-tight">
-              Documents Hub
+              My Documents
             </h1>
             <p className="mt-1 text-xs text-zinc-400">
-              Agency-grade quotes, itemized commercial invoices, creative briefs, brand guidelines, release schedules, and contracts.
+              Finished business documents created by KeedoHub Studio for your brand. Company profiles, proposals, invoices, letterheads, and presentations with preserved professional design and editable business fields.
             </p>
           </div>
 
@@ -275,7 +389,7 @@ export function DocumentsHub({
 
         {/* Filter Bar */}
         <div className="mt-6 flex flex-wrap items-center gap-1.5 border-t border-zinc-800/80 pt-4">
-          {["All", "Finance", "Creative", "Legal", "Press"].map((cat) => (
+          {["All", "Company", "Sales", "Finance", "Presentations", "Press", "Marketing", "Legal"].map((cat) => (
             <button
               key={cat}
               onClick={() => setActiveCategoryFilter(cat)}

@@ -158,13 +158,13 @@ export function LibraryView({
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
             <span className="text-[10px] font-bold tracking-[0.2em] text-red-500 uppercase">
-              Permanent Creative Archive
+              DELIVERED CREATIVE ASSETS
             </span>
             <h1 className="mt-1 text-2xl md:text-3xl font-bold text-white tracking-tight">
-              Creative Asset Library
+              My Assets
             </h1>
             <p className="mt-1 text-xs text-zinc-400">
-              Centralized repository for high-resolution masters, working project files, photography, social graphics, and final delivery packages.
+              All finished creative deliverables produced by KeedoHub Studio for your brand and releases. High-resolution masters, artwork, videos, documents, and launch packages.
             </p>
           </div>
 

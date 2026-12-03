@@ -272,7 +272,7 @@ export function RequestDetail({ req, onClose, onRefresh, onError, openWorkspace 
         </div>
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="grid gap-4 md:grid-cols-2">
         <Card title="Brief & Requirements">
           <div className="space-y-2 text-[11px] text-zinc-300">
             <p><span className="font-bold text-zinc-100">Service:</span> {req.serviceName}</p>
@@ -791,8 +791,13 @@ function QueueSection({ ctx }: { ctx: OpsCtx }) {
                   <button onClick={() => prod.jobs.deliver(j.id).then(ctx.refresh).catch((e: any) => ctx.setError(e?.message || "Deliver failed"))} className="rounded-lg bg-emerald-600 px-2 py-1 text-[11px] font-bold text-white">Deliver</button>
                 )}
               </div>
-              {ctx.openProduction && nexts.length === 0 && (
-                <button onClick={() => { if (ctx.openProduction) ctx.openProduction(j.id); }} className="mt-1 w-full rounded-lg bg-zinc-800 px-2 py-1 text-[11px] font-bold text-white">Open production engine</button>
+              {ctx.openProduction && (
+                <button
+                  onClick={() => { if (ctx.openProduction) ctx.openProduction(j.id); }}
+                  className="mt-2 w-full rounded-lg bg-red-600/20 hover:bg-red-600 border border-red-500/30 px-2 py-1.5 text-[11px] font-bold text-white transition-colors cursor-pointer text-center"
+                >
+                  Open in Production Engine →
+                </button>
               )}
             </div>
           );

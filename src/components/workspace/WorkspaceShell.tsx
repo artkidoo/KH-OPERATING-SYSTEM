@@ -21,6 +21,7 @@ import { ProfileView } from "../ProfileView";
 import { ReleasesView } from "./ReleasesView";
 import { AssetKitsView } from "./AssetKitsView";
 import { ArtistProfileView } from "./ArtistProfileView";
+import { BrandMarketingView } from "../brand/BrandMarketingView";
 import {
   Home,
   FolderKanban,
@@ -46,6 +47,7 @@ export type ShellSection =
   | "projects"
   | "music"
   | "releases"
+  | "marketing"
   | "content"
   | "creative"
   | "asset-kits"
@@ -66,6 +68,7 @@ const ICONS: Record<string, React.ReactNode> = {
   projects: <FolderKanban className="w-4 h-4" />,
   music: <Disc3 className="w-4 h-4" />,
   releases: <Disc3 className="w-4 h-4" />,
+  marketing: <Sparkles className="w-4 h-4" />,
   content: <Package className="w-4 h-4" />,
   creative: <Newspaper className="w-4 h-4" />,
   "asset-kits": <Package className="w-4 h-4" />,
@@ -212,41 +215,43 @@ export function WorkspaceShell({
     if (section === "music" || section === "releases") {
       crumbs.push({
         id: "crumb-music",
-        label: identity === "brand" ? "Brand Identity" : "Music & Releases",
+        label: identity === "brand" ? "My Brand" : "My Releases",
         active: true,
       });
       return crumbs;
     }
 
-    if (section === "brand") {
+    if (section === "brand" || section === "brand-profile") {
       crumbs.push({
         id: "crumb-brand",
-        label: "Brand Identity",
+        label: "My Brand",
         active: true,
       });
       return crumbs;
     }
 
-    if (section === "content" || section === "creative") {
+    if (section === "marketing" || section === "creative" || section === "brand-kits" || section === "presentations") {
+      crumbs.push({
+        id: "crumb-marketing",
+        label: identity === "brand" ? "My Marketing" : "Asset Kits",
+        active: true,
+      });
+      return crumbs;
+    }
+
+    if (section === "content") {
       crumbs.push({
         id: "crumb-content",
-        label: identity === "brand" ? "Creative System" : "Content Engine",
+        label: "Creative Systems",
         active: true,
       });
       return crumbs;
     }
 
     if (section === "documents" || section === "business") {
-      if (identity === "brand") {
-        crumbs.push({
-          id: "crumb-brand-parent",
-          label: "Brand",
-          onClick: () => navTo("brand"),
-        });
-      }
       crumbs.push({
         id: "crumb-documents",
-        label: "Business & Documents",
+        label: "My Documents",
         active: true,
       });
       return crumbs;
@@ -255,7 +260,7 @@ export function WorkspaceShell({
     if (section === "library") {
       crumbs.push({
         id: "crumb-library",
-        label: "Asset Library",
+        label: "My Assets",
         active: true,
       });
       return crumbs;
@@ -458,16 +463,18 @@ export function WorkspaceShell({
           <BrandProfileView onNotify={onNotify} onNavigateSection={(s) => navTo(s as ShellSection)} />
         )}
 
-        {section === "creative" && identity === "brand" && (
-          <BrandCreativeView onNotify={onNotify} onRequest={(reqType, title) => handleBrandRequest(reqType, title)} />
-        )}
-
-        {section === "brand-kits" && (
-          <BrandKitsView onNotify={onNotify} onRequest={(reqType, title) => handleBrandRequest(reqType, title)} />
-        )}
-
-        {section === "presentations" && (
-          <BrandPresentationsView onNotify={onNotify} onRequest={(reqType, title) => handleBrandRequest(reqType, title)} />
+        {(section === "marketing" || section === "creative" || section === "brand-kits" || section === "presentations") && (
+          identity === "brand" ? (
+            <BrandMarketingView
+              onNotify={onNotify}
+              onRequest={(reqType, title) => handleBrandRequest(reqType, title)}
+            />
+          ) : (
+            <AssetKitsView
+              onNotify={onNotify}
+              onNavigateSection={(sec) => navTo(sec as ShellSection)}
+            />
+          )
         )}
 
         {(section === "music" || section === "releases") && (

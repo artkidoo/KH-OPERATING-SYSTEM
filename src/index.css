@@ -437,3 +437,51 @@ html.light select {
   .workspace-toolbar { align-items: flex-start; }
   .workspace-toolbar > div:first-child { min-width: 0; width: 100%; }
 }
+
+/* ============================================================
+   ADMIN / OPS CONSOLE STANDARD TWO-COLUMN GRID LAYOUT
+   Guarantees dedicated side-navigation on the LEFT and
+   main content display on the RIGHT without bottom stacking.
+   ============================================================ */
+#admin-container {
+  display: grid !important;
+  grid-template-columns: 260px minmax(0, 1fr) !important;
+  align-items: start;
+  width: 100% !important;
+  min-height: calc(100vh - 60px);
+  background-color: var(--bento-bg);
+  position: relative;
+}
+
+#admin-container.is-collapsed {
+  grid-template-columns: 72px minmax(0, 1fr) !important;
+}
+
+#admin-sidebar {
+  width: 100%;
+  min-width: 0;
+  height: calc(100vh - 60px);
+  position: sticky;
+  top: 60px;
+  overflow-y: auto;
+  border-right: 1px solid var(--bento-border);
+  background-color: var(--bento-card);
+  z-index: 20;
+}
+
+#admin-main-content {
+  width: 100%;
+  min-width: 0;
+  min-height: calc(100vh - 60px);
+  overflow-y: auto;
+  background-color: var(--bento-bg);
+  display: flex;
+  flex-direction: column;
+}
+
+@media (max-width: 768px) {
+  #admin-container {
+    grid-template-columns: 68px minmax(0, 1fr) !important;
+  }
+}
+

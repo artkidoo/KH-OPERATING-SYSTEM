@@ -9,29 +9,23 @@ import { ActiveTab } from "../types";
 
 export const ARTIST_WORKSPACE_NAV: { key: string; label: string; tab: ActiveTab }[] = [
   { key: "home", label: "Home", tab: "command-center" },
-  { key: "profile", label: "Profile", tab: "command-center" },
-  { key: "releases", label: "Releases", tab: "command-center" },
-  { key: "asset-kits", label: "Asset Kits", tab: "command-center" },
-  { key: "projects", label: "Projects", tab: "command-center" },
-  { key: "library", label: "Library", tab: "command-center" },
-  { key: "requests", label: "Requests", tab: "command-center" },
-  { key: "membership", label: "Membership", tab: "command-center" },
+  { key: "profile", label: "My Artist Profile", tab: "command-center" },
+  { key: "releases", label: "My Releases", tab: "command-center" },
+  { key: "library", label: "My Assets", tab: "command-center" },
+  { key: "projects", label: "My Projects", tab: "command-center" },
+  { key: "requests", label: "My Requests", tab: "command-center" },
 ];
 
-// BRAND NAVIGATION — exact spec order:
-// Home / Brand Profile / Creative / Brand Kits / Documents /
-// Presentations / Projects / Library / Requests / Membership
+// BRAND NAVIGATION — exact Section 35 Phase 2 spec:
+// Home / My Brand / My Documents / My Marketing / My Assets / My Projects / My Requests
 export const BRAND_WORKSPACE_NAV: { key: string; label: string; tab: ActiveTab }[] = [
   { key: "home", label: "Home", tab: "command-center" },
-  { key: "brand-profile", label: "Brand Profile", tab: "command-center" },
-  { key: "creative", label: "Creative", tab: "command-center" },
-  { key: "brand-kits", label: "Brand Kits", tab: "command-center" },
-  { key: "documents", label: "Documents", tab: "command-center" },
-  { key: "presentations", label: "Presentations", tab: "command-center" },
-  { key: "projects", label: "Projects", tab: "command-center" },
-  { key: "library", label: "Library", tab: "command-center" },
-  { key: "requests", label: "Requests", tab: "command-center" },
-  { key: "membership", label: "Membership", tab: "command-center" },
+  { key: "brand-profile", label: "My Brand", tab: "command-center" },
+  { key: "documents", label: "My Documents", tab: "command-center" },
+  { key: "marketing", label: "My Marketing", tab: "command-center" },
+  { key: "library", label: "My Assets", tab: "command-center" },
+  { key: "projects", label: "My Projects", tab: "command-center" },
+  { key: "requests", label: "My Requests", tab: "command-center" },
 ];
 
 // Artist-only tools — Brand workspaces must never see these.
@@ -319,6 +313,7 @@ export function getSectionFromPath(path: string): string {
     case "/projects":
     case "/project-console":
       return "projects";
+    case "/assets":
     case "/library":
     case "/resource-vault":
       return "library";
@@ -327,24 +322,21 @@ export function getSectionFromPath(path: string): string {
     case "/artist-os":
       return "releases";
     case "/asset-kits":
-      return "asset-kits";
+      return "releases";
     case "/brand":
       // /brand alias consolidated into /brand-profile.
       return "brand-profile";
     case "/brand-profile":
       return "brand-profile";
+    case "/marketing":
+      return "marketing";
     case "/brand-kits":
-      return "brand-kits";
+    case "/creative":
+    case "/presentations":
+      return "marketing";
     case "/documents":
     case "/business-documents":
       return "documents";
-    case "/presentations":
-      return "presentations";
-    case "/content":
-      // Content engine removed from public navigation; route to home.
-      return "home";
-    case "/creative":
-      return "creative";
     case "/create":
       // Create alias consolidated into releases/documents.
       return "home";

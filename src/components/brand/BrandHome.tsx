@@ -60,15 +60,15 @@ export function BrandHome({ onNotify, onNavigateSection, onOpenProject }: {
         <div className="mt-4 flex flex-wrap gap-2">
           <button onClick={() => onNavigateSection("brand-profile")} className="rounded-xl bg-red-600 px-4 py-2 text-xs font-bold text-white hover:bg-red-500 cursor-pointer">Complete My Brand</button>
           <button onClick={() => onNavigateSection("requests")} className="flex items-center gap-1.5 rounded-xl bg-white/10 border border-white/10 px-3 py-2 text-xs font-bold text-white cursor-pointer"><Send className="w-3.5 h-3.5" /> Request Creative Work</button>
-          <button onClick={() => onNavigateSection("brand-kits")} className="rounded-xl bg-white/10 border border-white/10 px-3 py-2 text-xs font-bold text-white cursor-pointer">View Brand Kits</button>
+          <button onClick={() => onNavigateSection("marketing")} className="rounded-xl bg-white/10 border border-white/10 px-3 py-2 text-xs font-bold text-white cursor-pointer">View Marketing</button>
         </div>
         <p className="mt-3 text-[11px] text-zinc-500">Next: <span className="text-zinc-200 font-semibold">{nextStep}</span></p>
       </div>
       <div className="rounded-3xl border border-zinc-800 bg-zinc-950/70 p-5">
-        <div className="flex items-center justify-between"><h2 className="text-sm font-bold text-white">Readiness</h2><button onClick={() => onNavigateSection("brand-kits")} className="flex items-center gap-1 text-xs font-bold text-red-400 cursor-pointer">All kits <ArrowRight className="w-3.5 h-3.5" /></button></div>
+        <div className="flex items-center justify-between"><h2 className="text-sm font-bold text-white">Readiness</h2><button onClick={() => onNavigateSection("marketing")} className="flex items-center gap-1 text-xs font-bold text-red-400 cursor-pointer">View Marketing <ArrowRight className="w-3.5 h-3.5" /></button></div>
         <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
           {kitRows.map(({ kit, status }) => (
-            <button key={kit.id} onClick={() => onNavigateSection("brand-kits")} className="flex items-center gap-2 rounded-xl border border-zinc-800 bg-zinc-900/60 p-3 text-left cursor-pointer">
+            <button key={kit.id} onClick={() => onNavigateSection("marketing")} className="flex items-center gap-2 rounded-xl border border-zinc-800 bg-zinc-900/60 p-3 text-left cursor-pointer">
               {status === "Delivered" || status === "Approved" ? <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" /> : <Circle className="w-4 h-4 text-zinc-600 shrink-0" />}
               <span className="min-w-0 flex-1"><span className="block truncate text-xs font-bold text-white">{kit.name}</span></span>
               <span className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-bold ${kitStatusColor(status)}`}>{status}</span>
@@ -78,15 +78,24 @@ export function BrandHome({ onNotify, onNavigateSection, onOpenProject }: {
       </div>
       <div className="grid gap-4 md:grid-cols-3">
         <div className="rounded-2xl border border-zinc-800 bg-zinc-950/70 p-4">
-          <p className="text-[11px] font-bold tracking-widest text-zinc-500">ACTIVE PROJECTS</p>
+          <div className="flex items-center justify-between">
+            <p className="text-[11px] font-bold tracking-widest text-zinc-500">ACTIVE PROJECTS</p>
+            <button onClick={() => onNavigateSection("projects")} className="text-[10px] font-bold text-red-400 hover:underline">All</button>
+          </div>
           <div className="mt-2 space-y-2">{active.map((p) => (<button key={p.id} onClick={() => onOpenProject(p.id)} className="w-full text-left rounded-xl border border-zinc-800 bg-zinc-900/70 p-3 cursor-pointer"><p className="text-sm font-bold text-white flex items-center gap-1.5"><FolderKanban className="w-3.5 h-3.5 text-red-400" />{p.title}</p><p className="text-[11px] text-zinc-500">{p.status}</p></button>))}{active.length === 0 && <p className="text-xs text-zinc-600 py-3">No active projects yet.</p>}</div>
         </div>
         <div className="rounded-2xl border border-zinc-800 bg-zinc-950/70 p-4">
-          <p className="text-[11px] font-bold tracking-widest text-zinc-500">OUTSTANDING REQUESTS</p>
+          <div className="flex items-center justify-between">
+            <p className="text-[11px] font-bold tracking-widest text-zinc-500">OUTSTANDING REQUESTS</p>
+            <button onClick={() => onNavigateSection("requests")} className="text-[10px] font-bold text-red-400 hover:underline">All</button>
+          </div>
           <div className="mt-2 space-y-2">{pending.map((r: any) => (<div key={r.id} className="rounded-xl border border-zinc-800 bg-zinc-900/70 p-3"><p className="text-xs font-bold text-white">{r.title || r.serviceName}</p><p className="text-[11px] text-amber-300">{String(r.lifecycleStatus || r.status)}</p></div>))}{pending.length === 0 && <p className="text-xs text-zinc-600 py-3">Nothing outstanding.</p>}</div>
         </div>
         <div className="rounded-2xl border border-zinc-800 bg-zinc-950/70 p-4">
-          <p className="text-[11px] font-bold tracking-widest text-zinc-500">RECENT DELIVERIES</p>
+          <div className="flex items-center justify-between">
+            <p className="text-[11px] font-bold tracking-widest text-zinc-500">RECENT DELIVERIES</p>
+            <button onClick={() => onNavigateSection("library")} className="text-[10px] font-bold text-red-400 hover:underline">My Assets</button>
+          </div>
           <div className="mt-2 space-y-2">{recent.map((a: any) => (<div key={a.id} className="rounded-xl border border-zinc-800 bg-zinc-900/70 p-3"><p className="text-xs font-bold text-white truncate">{a.name || a.title}</p><p className="text-[11px] text-zinc-500 capitalize">{a.category}</p></div>))}{recent.length === 0 && <p className="text-xs text-zinc-600 py-3">Deliveries will appear here.</p>}</div>
         </div>
       </div>

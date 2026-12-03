@@ -312,9 +312,9 @@ export const HeroStudioOS: React.FC<HeroStudioOSProps> = ({
               </div>
             </div>
 
-            {/* Module 1: Artist Content Brain */}
+            {/* Module 1: Release Asset Kits */}
             <div
-              onClick={() => setActiveTab("command-center", "requests")}
+              onClick={() => setActiveTab("command-center", "releases")}
               className="bento-card p-3.5 sm:p-5 transition-all group cursor-pointer text-left flex flex-col justify-between relative overflow-hidden shadow-sm hover:border-[var(--accent-border)]"
             >
               <div className="space-y-2.5 sm:space-y-3.5">
@@ -323,52 +323,52 @@ export const HeroStudioOS: React.FC<HeroStudioOSProps> = ({
                 </div>
                 <div>
                   <span className="text-[8px] sm:text-[9px] font-mono text-[var(--accent-pill-text)] font-bold uppercase tracking-wider">
-                    FLAGSHIP
+                    ARTIST FLAGSHIP
                   </span>
                   <h3 className="font-['Space_Grotesk'] text-xs sm:text-base font-bold text-[var(--bento-text)] group-hover:text-[var(--accent-pill-text)] transition-colors mt-0.5">
-                    Artist Content Brain
+                    Release Asset Kits
                   </h3>
                   <p className="text-[10px] sm:text-xs text-[var(--bento-muted)] mt-1 line-clamp-2 sm:line-clamp-none leading-relaxed">
-                    Complete 30-day release campaigns, viral TikTok hooks, and Spotify pitches.
+                    Turnkey 3000x3000px artwork, animated Spotify Canvases, 9:16 motion teasers, and press EPK kits.
                   </p>
                 </div>
               </div>
               <div className="pt-3 sm:pt-4 flex items-center justify-between text-[10px] sm:text-xs font-mono text-[var(--accent-pill-text)] font-bold">
-                <span>Enter</span>
+                <span>View Releases</span>
                 <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-1 transition-transform" />
               </div>
             </div>
 
-            {/* Module 2: Lyric Studio */}
+            {/* Module 2: Brand Identity Systems */}
             <div
-              onClick={() => setActiveTab("command-center", "requests")}
+              onClick={() => setActiveTab("command-center", "profile")}
               className="bento-card p-3.5 sm:p-5 transition-all group cursor-pointer text-left flex flex-col justify-between relative overflow-hidden shadow-sm hover:border-red-500/50"
             >
               <div className="space-y-2.5 sm:space-y-3.5">
                 <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-red-500/10 border border-red-500/30 text-red-500 flex items-center justify-center group-hover:scale-105 transition-transform">
-                  <Zap className="w-4 h-4 sm:w-5 sm:h-5" />
+                  <Sparkles className="w-4 h-4 sm:w-5 sm:h-5" />
                 </div>
                 <div>
                   <span className="text-[8px] sm:text-[9px] font-mono text-red-400 font-bold uppercase tracking-wider">
-                    LYRIC & SYNC
+                    BRAND IDENTITY
                   </span>
                   <h3 className="font-['Space_Grotesk'] text-xs sm:text-base font-bold text-[var(--bento-text)] group-hover:text-red-400 transition-colors mt-0.5">
-                    Lyric Studio & .LRC
+                    Brand Identity & DNA
                   </h3>
                   <p className="text-[10px] sm:text-xs text-[var(--bento-muted)] mt-1 line-clamp-2 sm:line-clamp-none leading-relaxed">
-                    Time-sync lyrics, generate Spotify .LRC files, and live 9:16 kinetic videos.
+                    Master vector marks, typography pairings, color systems, and comprehensive brand guidelines.
                   </p>
                 </div>
               </div>
               <div className="pt-3 sm:pt-4 flex items-center justify-between text-[10px] sm:text-xs font-mono text-red-400 font-bold">
-                <span>Launch</span>
+                <span>View Identity</span>
                 <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-1 transition-transform" />
               </div>
             </div>
 
-            {/* Module 3: Release Asset Kits */}
+            {/* Module 3: Finished Business Documents */}
             <div
-              onClick={() => setActiveTab("command-center")}
+              onClick={() => setActiveTab("command-center", "documents")}
               className="bento-card p-3.5 sm:p-5 transition-all group cursor-pointer text-left flex flex-col justify-between relative overflow-hidden shadow-sm hover:border-emerald-500/50"
             >
               <div className="space-y-2.5 sm:space-y-3.5">
@@ -377,25 +377,25 @@ export const HeroStudioOS: React.FC<HeroStudioOSProps> = ({
                 </div>
                 <div>
                   <span className="text-[8px] sm:text-[9px] font-mono text-emerald-400 font-bold uppercase tracking-wider">
-                    STUDIO DELIVERABLES
+                    BUSINESS ASSETS
                   </span>
                   <h3 className="font-['Space_Grotesk'] text-xs sm:text-base font-bold text-[var(--bento-text)] group-hover:text-emerald-400 transition-colors mt-0.5">
-                    Release Asset Kits
+                    Finished Business Documents
                   </h3>
                   <p className="text-[10px] sm:text-xs text-[var(--bento-muted)] mt-1 line-clamp-2 sm:line-clamp-none leading-relaxed">
-                    Master artwork, Spotify canvases, social motion packages, and press kits designed for your rollout.
+                    Company profiles, proposals, quotes, commercial invoices, letterheads, and capability statements.
                   </p>
                 </div>
               </div>
               <div className="pt-3 sm:pt-4 flex items-center justify-between text-[10px] sm:text-xs font-mono text-emerald-400 font-bold">
-                <span>View Kits</span>
+                <span>Open Documents</span>
                 <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-1 transition-transform" />
               </div>
             </div>
 
-            {/* Module 4: Mastering Suite */}
+            {/* Module 4: Turnkey Marketing Suites */}
             <div
-              onClick={() => setActiveTab("command-center", "requests")}
+              onClick={() => setActiveTab("command-center", "marketing")}
               className="bento-card p-3.5 sm:p-5 transition-all group cursor-pointer text-left flex flex-col justify-between relative overflow-hidden shadow-sm hover:border-amber-500/50"
             >
               <div className="space-y-2.5 sm:space-y-3.5">
@@ -404,126 +404,72 @@ export const HeroStudioOS: React.FC<HeroStudioOSProps> = ({
                 </div>
                 <div>
                   <span className="text-[8px] sm:text-[9px] font-mono text-amber-400 font-bold uppercase tracking-wider">
-                    AUDIO LABS
+                    MARKETING & ROLLOUT
                   </span>
                   <h3 className="font-['Space_Grotesk'] text-xs sm:text-base font-bold text-[var(--bento-text)] group-hover:text-amber-400 transition-colors mt-0.5">
-                    Mastering & LUFS
+                    Marketing & Social Kits
                   </h3>
                   <p className="text-[10px] sm:text-xs text-[var(--bento-muted)] mt-1 line-clamp-2 sm:line-clamp-none leading-relaxed">
-                    60fps spectrum analyzer, -14 LUFS loudness meter, and True Peak check.
+                    Ready-to-post feed graphics, story teasers, high-impact carousels, and promotional banner packages.
                   </p>
                 </div>
               </div>
               <div className="pt-3 sm:pt-4 flex items-center justify-between text-[10px] sm:text-xs font-mono text-amber-400 font-bold">
-                <span>Inspect</span>
+                <span>View Marketing</span>
                 <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-1 transition-transform" />
               </div>
             </div>
 
-            {/* Module 5: Splits Calculator */}
+            {/* Module 5: Studio Creative Requests */}
             <div
               onClick={() => setActiveTab("command-center", "requests")}
               className="bento-card p-3.5 sm:p-5 transition-all group cursor-pointer text-left flex flex-col justify-between relative overflow-hidden shadow-sm hover:border-purple-500/50"
             >
               <div className="space-y-2.5 sm:space-y-3.5">
                 <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-purple-500/10 border border-purple-500/30 text-purple-400 flex items-center justify-center group-hover:scale-105 transition-transform">
-                  <Disc3 className="w-4 h-4 sm:w-5 sm:h-5" />
+                  <Palette className="w-4 h-4 sm:w-5 sm:h-5" />
                 </div>
                 <div>
                   <span className="text-[8px] sm:text-[9px] font-mono text-purple-400 font-bold uppercase tracking-wider">
-                    ROYALTY & LEGAL
+                    COMMISSION WORK
                   </span>
                   <h3 className="font-['Space_Grotesk'] text-xs sm:text-base font-bold text-[var(--bento-text)] group-hover:text-purple-400 transition-colors mt-0.5">
-                    Splits & Revenue
+                    Studio Creative Requests
                   </h3>
                   <p className="text-[10px] sm:text-xs text-[var(--bento-muted)] mt-1 line-clamp-2 sm:line-clamp-none leading-relaxed">
-                    Master vs. Publishing splits calculator and global DSP revenue simulator.
+                    Directly commission professional artwork, animations, branding, and presentations from KeedoHub Studio.
                   </p>
                 </div>
               </div>
               <div className="pt-3 sm:pt-4 flex items-center justify-between text-[10px] sm:text-xs font-mono text-purple-400 font-bold">
-                <span>Splits</span>
+                <span>New Request</span>
                 <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-1 transition-transform" />
               </div>
             </div>
 
-            {/* Module 6: Pre-Save Hub */}
+            {/* Module 6: Creative Asset Vault */}
             <div
-              onClick={() => setActiveTab("command-center", "requests")}
+              onClick={() => setActiveTab("command-center", "library")}
               className="bento-card p-3.5 sm:p-5 transition-all group cursor-pointer text-left flex flex-col justify-between relative overflow-hidden shadow-sm hover:border-cyan-500/50"
             >
               <div className="space-y-2.5 sm:space-y-3.5">
                 <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-cyan-500/10 border border-cyan-500/30 text-cyan-400 flex items-center justify-center group-hover:scale-105 transition-transform">
-                  <Sparkles className="w-4 h-4 sm:w-5 sm:h-5" />
+                  <Layers className="w-4 h-4 sm:w-5 sm:h-5" />
                 </div>
                 <div>
                   <span className="text-[8px] sm:text-[9px] font-mono text-cyan-400 font-bold uppercase tracking-wider">
-                    FAN CRM & LINK
+                    ASSET VAULT
                   </span>
                   <h3 className="font-['Space_Grotesk'] text-xs sm:text-base font-bold text-[var(--bento-text)] group-hover:text-cyan-400 transition-colors mt-0.5">
-                    Smart Link Hub
+                    My Assets & Library
                   </h3>
                   <p className="text-[10px] sm:text-xs text-[var(--bento-muted)] mt-1 line-clamp-2 sm:line-clamp-none leading-relaxed">
-                    Custom bio landing page, fan email/WhatsApp collector, and marketing QR codes.
+                    All delivered broadcast-ready master artwork, animations, vectors, and documents stored securely.
                   </p>
                 </div>
               </div>
               <div className="pt-3 sm:pt-4 flex items-center justify-between text-[10px] sm:text-xs font-mono text-cyan-400 font-bold">
-                <span>Build Link</span>
-                <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-1 transition-transform" />
-              </div>
-            </div>
-
-            {/* Module 7: Cover Art Studio */}
-            <div
-              onClick={() => setActiveTab("command-center", "requests")}
-              className="bento-card p-3.5 sm:p-5 transition-all group cursor-pointer text-left flex flex-col justify-between relative overflow-hidden shadow-sm hover:border-amber-500/50"
-            >
-              <div className="space-y-2.5 sm:space-y-3.5">
-                <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-500 flex items-center justify-center group-hover:scale-105 transition-transform">
-                  <Layers className="w-4 h-4 sm:w-5 sm:h-5" />
-                </div>
-                <div>
-                  <span className="text-[8px] sm:text-[9px] font-mono text-amber-500 font-bold uppercase tracking-wider">
-                    STUDIO
-                  </span>
-                  <h3 className="font-['Space_Grotesk'] text-xs sm:text-base font-bold text-[var(--bento-text)] group-hover:text-amber-500 transition-colors mt-0.5">
-                    Cover Artwork Production
-                  </h3>
-                  <p className="text-[10px] sm:text-xs text-[var(--bento-muted)] mt-1 line-clamp-2 sm:line-clamp-none leading-relaxed">
-                    KeedoHub Studio delivers 3000x3000px release-ready cover artwork with vinyl spin simulation.
-                  </p>
-                </div>
-              </div>
-              <div className="pt-3 sm:pt-4 flex items-center justify-between text-[10px] sm:text-xs font-mono text-amber-500 font-bold">
-                <span>Canvas</span>
-                <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-1 transition-transform" />
-              </div>
-            </div>
-
-            {/* Module 8: Content Engine */}
-            <div
-              onClick={() => setActiveTab("command-center", "requests")}
-              className="bento-card p-3.5 sm:p-5 transition-all group cursor-pointer text-left flex flex-col justify-between relative overflow-hidden shadow-sm hover:border-emerald-500/50"
-            >
-              <div className="space-y-2.5 sm:space-y-3.5">
-                <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-500 flex items-center justify-center group-hover:scale-105 transition-transform">
-                  <Sparkles className="w-4 h-4 sm:w-5 sm:h-5" />
-                </div>
-                <div>
-                  <span className="text-[8px] sm:text-[9px] font-mono text-emerald-500 font-bold uppercase tracking-wider">
-                    DISTRIBUTION
-                  </span>
-                  <h3 className="font-['Space_Grotesk'] text-xs sm:text-base font-bold text-[var(--bento-text)] group-hover:text-emerald-500 transition-colors mt-0.5">
-                    Content Engine
-                  </h3>
-                  <p className="text-[10px] sm:text-xs text-[var(--bento-muted)] mt-1 line-clamp-2 sm:line-clamp-none leading-relaxed">
-                    Multi-channel content calendar, pillar scheduling, and automated creative distribution.
-                  </p>
-                </div>
-              </div>
-              <div className="pt-3 sm:pt-4 flex items-center justify-between text-[10px] sm:text-xs font-mono text-emerald-500 font-bold">
-                <span>Engine</span>
+                <span>Open Library</span>
                 <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-1 transition-transform" />
               </div>
             </div>
