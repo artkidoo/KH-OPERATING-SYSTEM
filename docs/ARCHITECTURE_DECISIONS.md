@@ -57,7 +57,7 @@
 - **Consequences:** Requires structured creative memory retrieval and a pre-delivery quality rubric in Phase 5.
 
 ## ADR-008: Security & Persistence Source of Truth Baseline
-- **Status:** Accepted & Enforced (Phase 1 Complete; Scale Storage Scheduled in Phase 9)
+- **Status:** Accepted — Partially Enforced (Phase 1 Reopened Pending Residual RBAC/URL Remediation; Scale Storage Scheduled in Phase 9)
 - **Context:** Prior to Phase 1, `server/db/persistence.ts` fell back silently to `JsonStore` (`data/keedohub_db.json`), `server/routes.ts` exposed `POST /api/auth/demo` with admin escalation, `data/keedohub_db.json` held populated demo user hashes/sessions, and `server.ts` duplicated unauthenticated `/api/ai/*` routes outside `apiRouter`.
 - **Decision:** Security, workspace isolation, authentic sessions, and server-side validation take precedence over convenience:
   1. Production (`NODE_ENV=production`) or explicit `DB_ENGINE=postgres` **must** configure `DATABASE_URL` and fail fast on startup via `resolvePersistenceConfig` + `db.initialize()`—no silent JSON fallback.
@@ -66,7 +66,7 @@
 - **Consequences:** Eliminates silent production data loss, committed runtime secrets/hashes, and bypassed security middleware. Phase 2/9 will evaluate migrating JSONB snapshot tables (`kh_*`) to normalized queries and external blob/object storage.
 
 ## ADR-009: Server-Authoritative Membership, Customer-Only Demo Gating, & Unified AI Security
-- **Status:** Accepted & Enforced (Locked in Phase 1)
+- **Status:** Accepted — Partially Enforced (Phase 1 Reopened Pending `support`/Onboarding/URL/RBAC Fixes)
 - **Context:** Client-controlled `"Try Pro"` toggles, permissive `PUT /api/workspaces/:id` settings merges, admin demo shortcuts, and fragmented AI endpoints created privilege-escalation and unauthenticated cost-abuse surfaces.
 - **Decision:**
   1. **Customer-Only Demo Scope:** `POST /api/auth/demo` permits only `"artist"` and `"brand"` identities strictly bound to `systemRole = "user"`, rejects privileged roles (`403`), and is disabled in production unless `ALLOW_DEMO_MODE=true`. Admin bootstrap accounts (`ADMIN_BOOTSTRAP_EMAIL` / `ADMIN_BOOTSTRAP_PASSWORD`) originate exclusively at server startup.

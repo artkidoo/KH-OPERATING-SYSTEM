@@ -12,7 +12,7 @@
 |---|---|
 | **Active / Closing Phase** | Phase 1 — Security & Production Foundations |
 | **Next Approved Phase** | **Phase 2 — Core Architecture & Canonical Workflows** |
-| **Overall Codebase Baseline** | Vite + React + TypeScript + Express API (`server.ts`, `server/app.ts`, `server/routes.ts`) hardened for Phase 1; PostgreSQL required in production (`resolvePersistenceConfig`), clean empty dev fixture at `data/keedohub_db.json`, and 12/12 Phase 1 security tests passing |
+| **Overall Codebase Baseline** | Vite + React + TypeScript + Express API (`server.ts`, `server/app.ts`, `server/routes.ts`); Phase 1 controls partially verified (`12/12` baseline security tests, `tsc --noEmit`, `npm run build` pass), but adversarial verification reopened Phase 1 for residual RBAC, asset URL, onboarding, and `support` entitlement bypasses |
 
 ---
 
@@ -21,8 +21,8 @@
 | Phase | Name | Status | Dependencies | Target Next Action |
 |---|---|---|---|---|
 | **Phase 0** | Product Constitution & Documentation | **Completed** | None | Constitution & ADRs locked |
-| **Phase 1** | Security & Production Foundations | **Completed (Pending User Review)** | Phase 0 | Hand off to Phase 2 domain/route audit |
-| **Phase 2** | Core Architecture & Canonical Workflows | **Planned (Next Approved)** | Phase 1 | Audit overlapping models & routes |
+| **Phase 1** | Security & Production Foundations | **Partially Implemented (Reopened — Verification Findings Open)** | Phase 0 | Remediate residual RBAC, URL validation, onboarding, & frontend auth gaps |
+| **Phase 2** | Core Architecture & Canonical Workflows | **Blocked (Pending Phase 1 Re-Verification)** | Phase 1 | Audit overlapping models & routes after Phase 1 lock |
 | **Phase 3** | Artist Release OS | **Planned** | Phase 2 | Cover-first release gate & rollout design |
 | **Phase 4** | Brand Creative Department | **Planned** | Phase 2 | Brand DNA token injection & planning model |
 | **Phase 5** | Creative Intelligence & Art Direction | **Planned** | Phases 2, 3, 4 | Creative memory & anti-repetition architecture |
@@ -78,41 +78,28 @@
 ---
 
 ### Phase 1 — Security & Production Foundations
-- **Status:** `Implemented` (Completed — Pending User Review)
+- **Status:** `Partially Implemented` (**Reopened** after independent adversarial verification)
 - **Dependencies:** Phase 0 Documentation Lock.
-- **Audit & Remediation Summary (Priorities A–F):**
-  - **Priority A — Demo Auth & Privilege Escalation Prevention:**
-    - Removed `"admin"` / privileged role creation from `POST /api/auth/demo` (`server/routes.ts`); non-customer demo requests (`admin`, `super_admin`, `support`) return `403`, invalid types return `400`, and customer demo identities (`artist`, `brand`) are strictly scoped to `systemRole = "user"`.
-    - Disabled `POST /api/auth/demo` whenever `NODE_ENV=production` unless explicitly opted in with `ALLOW_DEMO_MODE=true` (`isDemoModeEnabled` in `server/security/guards.ts`, documented in `.env.example`).
-    - Removed `"Admin Demo"` UI actions from `src/components/AuthModal.tsx` and `src/components/admin/AdminDashboard.tsx`, and restricted `AuthContext.demoLogin` & `api.auth.demo` types to `"artist" | "brand"`.
-    - Hardened `POST /api/auth/signup` to ignore caller-supplied role fields and enforce `platform_settings.allowNewSignups`.
-  - **Priority B — Committed Database & Demo Data Sanitization:**
-    - Replaced populated credential/session/workspace state in `data/keedohub_db.json` with a clean empty fixture (`users: []`, `sessions: []`, `workspaces: []`) matching `data/keedohub_db.example.json`.
-    - Updated `.gitignore` to ignore `data/*.json` (except `data/*.example.json`), `uploads/`, `*.sqlite`, and `*.db`.
-    - **Credential / Session Invalidation & Upstream Git History Assessment:** The imported runtime container does not contain `.git` history; before public launch or on the upstream `artkidoo/KH-OPERATING-SYSTEM` Git repository, operators must purge prior revisions of `data/keedohub_db.json` (`git filter-repo --path data/keedohub_db.json --invert-paths` or BFG Repo-Cleaner followed by force-push), purge any active `sessions` rows referencing old tokens, and rotate `GEMINI_API_KEY`, `DATABASE_URL`, and `ADMIN_BOOTSTRAP_PASSWORD`.
-  - **Priority C — Membership & Server-Authoritative Entitlements:**
-    - Removed the self-service `"Try Pro"` client toggle from `src/components/MembershipView.tsx`; membership tier now renders as a read-only server-managed entitlement.
-    - Blocked protected keys (`settings.membershipTier`, top-level `membershipTier`, `ownerId`, `identityType`, `status`) on `PUT /api/workspaces/:workspaceId` (`403`) and enforced an explicit allowlist in `db.updateWorkspace` / `sanitizeWorkspaceSettingsPatch`.
-    - Computed `membershipEntitlement` server-side from workspace settings on `POST /api/workspaces/:workspaceId/creative-requests` (ignoring client-spoofed entitlements and statuses) and added audited `POST /api/admin/workspaces/:workspaceId/membership` for admin tier changes.
-  - **Priority D — Fail-Fast Production Persistence:**
-    - Added `resolvePersistenceConfig` in `server/db/persistence.ts`: `NODE_ENV=production` requires `DATABASE_URL` and forbids `DB_ENGINE=json`, and explicit `DB_ENGINE=postgres` requires `DATABASE_URL` with zero silent fallback to `JsonStore`.
-    - Updated `server/db.ts` (`db.initialize()`, `seedBootstrapAdmin()`) and `server.ts` startup to await `db.initialize()` before accepting HTTP traffic.
-  - **Priority E — AI Route Authentication, Bounds & Cost Controls:**
-    - Consolidated and secured AI endpoints under `server/ai/aiRoutes.ts` and `server/routes.ts`, removing duplicated unauthenticated `/api/ai/*` handlers from `server.ts`.
-    - Protected `/api/ai/epk-bio`, `/api/ai/audio-critique`, `/api/ai/artist-rollout`, `/api/ai/lyrics-assistant`, `/api/ai/dsp-pitch`, `/api/ai/brand-strategy`, `/api/ai/creative-brain*`, `/api/ai/campaign-builder`, `/api/onboarding/interpret`, `/api/ask-brain`, `/api/studio/ai-brief-assist`, and `/api/summarize-feedback` with `requireAuth`, `requireOptionalWorkspaceAccess` / `requireWorkspaceAccess`, bounded input validation (`validateBoundedString`), and sliding-window per-user `aiRateLimit` (`429` + `Retry-After`).
-    - Standardized deprecated `gemini-3.7-flash` references to `gemini-2.5-flash` in `server/ai/aiRoutes.ts` and `server/ai/creativeBrainService.ts`, and attached `Authorization: Bearer` headers in `BrandCoreEditor.tsx`, `EPKBuilder.tsx`, and `MasteringSuite.tsx`.
-  - **Priority F — Session Revocation, Workspace Isolation, RBAC & Headers:**
-    - Enforced active-status checks during `POST /api/auth/login` (`403` for suspended users) and immediate session revocation (`revokeSessionsForUser`) upon suspension or system-role updates (`updateUserStatus`, `updateUserSystemRole`).
-    - Added suspended-workspace checks and `param` vs. `body` `workspaceId` consistency checks in `requireWorkspaceAccess`; validated asset URLs via `isSafeAssetUrl`; tightened manager/owner RBAC on `POST/PATCH/DELETE /members*`, `PATCH/DELETE /approvals*`, and `POST /production-jobs/:jobId/finalize-delivery`; and hardened Express security headers in `server/app.ts` (`x-powered-by` disabled, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `Permissions-Policy`, iframe-compatible framing).
+- **Verified Implemented Controls (Priorities A–G):**
+  - **Priority A — Demo Auth & Privilege Escalation Prevention (PASS):** `POST /api/auth/demo` (`server/routes.ts`) returns `403` for `admin`, `super_admin`, `support`, `400` for unrecognized/empty payloads, enforces `NODE_ENV=production` gating (`403` when `ALLOW_DEMO_MODE` is unset or `false`, customer-only `systemRole="user"` when `ALLOW_DEMO_MODE=true`), and `POST /api/auth/signup` ignores caller-supplied `systemRole`/`role` and enforces `allowNewSignups`. UI `"Admin Demo"` triggers were removed from `AuthModal.tsx` and `AdminDashboard.tsx`.
+  - **Priority B — Committed Database & Demo Data Sanitization (PASS in repo; external history action open):** `data/keedohub_db.json` contains clean empty collections (`0` users, `0` sessions, `0` workspaces) matching `data/keedohub_db.example.json`; `.gitignore` excludes `data/*.json` (except `data/*.example.json`), `.env*` (except `.env.example`), `uploads/`, `*.sqlite`, and `*.db`. Upstream Git history purge, production session invalidation, and credential rotation remain external ops actions (`.git` is absent in container).
+  - **Priority C — Membership & Server-Authoritative Entitlements (PARTIAL):** `MembershipView.tsx` removed `"Try Pro"`; `PUT /api/workspaces/:workspaceId` returns `403` for protected top-level and `settings` keys; `POST /api/workspaces/:workspaceId/creative-requests` computes `membershipEntitlement` server-side; `POST /api/admin/workspaces/:workspaceId/membership` restricts tier updates to `super_admin`/`admin`. *Residual gap:* `support` system role (when a workspace member) can overwrite `membershipEntitlement` / `lifecycleStatus` via `PUT /api/workspaces/:workspaceId/creative-requests/:requestId` (`isPrivilegedSystemRole`), and `POST /api/onboarding/initialize` can change an existing workspace's `identityType`.
+  - **Priority D — Fail-Fast Production Persistence (PASS):** `resolvePersistenceConfig` (`server/db/persistence.ts`) throws when `NODE_ENV=production` lacks `DATABASE_URL` or sets `DB_ENGINE=json`, and when `DB_ENGINE=postgres` lacks `DATABASE_URL`; `server.ts` awaits `db.initialize()` before listening; `JsonStore` dev/test persistence functions via `KEEDOHUB_JSON_DB_PATH`.
+  - **Priority E — AI Route Authentication, Bounds & Rate Limits (PARTIAL):** Unauthenticated `/api/ai/*` duplicates in `server.ts` were removed; all mounted AI routes (`/api/ai/epk-bio`, `/api/ai/audio-critique`, `/api/ai/artist-rollout`, `/api/ai/lyrics-assistant`, `/api/ai/dsp-pitch`, `/api/ai/brand-strategy`, `/api/ai/campaign-builder`, `/api/ai/creative-brain*`, `/api/onboarding/interpret`, `/api/workspaces/:workspaceId/studio/ai-brief-assist`, `/api/workspaces/:workspaceId/collaboration/summarize-feedback`, `/api/workspaces/:workspaceId/radar/signals/:signalId/ask-brain`) enforce `requireAuth`, workspace isolation (`403`), and `aiRateLimit` (`429`). *(Note: prior status claims naming `/api/ask-brain` and `/api/summarize-feedback` were inaccurate; those paths do not exist and return `404`.)* *Residual gap:* `POST /api/ai/creative-brain` bounds `message` (`8000` chars) but accepts unbounded `conversationHistory` item sizes and unvalidated `directActionRequest` payloads; `AnalyticsView.tsx` and `integrationService.ts` still omit `Authorization: Bearer` headers on fetch calls.
+  - **Priority F — Session Revocation, Workspace Isolation, RBAC & Headers (FAIL — Residual High Bypasses):** `POST /api/auth/logout`, user suspension, and system-role updates revoke tokens (`401`), and `POST/PATCH/DELETE /members*`, `PATCH/DELETE /approvals*`, and `POST /production-jobs/:jobId/finalize-delivery` enforce manager/owner RBAC. However, adversarial testing confirmed:
+    1. **Suspended Workspace & `identityType` Bypass:** `POST /api/onboarding/initialize` omits `requireWorkspaceAccess` and `status === "suspended"` checks, allowing suspended workspaces to be mutated and active workspaces to flip `identityType`.
+    2. **Asset URL Validation Bypasses:** `isSafeAssetUrl` is enforced only on `POST /workspaces/:workspaceId/assets`; `POST /studio/deliverables` + `sync-to-vault` (`200`) and `POST /releases` (`201`) store `javascript:alert(1)` URIs, and `isSafeAssetUrl` permits `data:audio/svg+xml,<svg onload=alert(1)>` (`201`) and arbitrary `http://` URLs.
+    3. **Incomplete Intra-Workspace RBAC:** `viewer` can approve/auto-deliver production jobs (`POST /production-jobs/:jobId/approve` -> `200`, `DELIVERED`) and delete projects/comments (`200`); `client` can overwrite owner comments and toggle `isInternal: true` (`PATCH /comments/:commentId` -> `200`) or self-create studio quotes (`POST /studio/quotes` -> `201`).
+    4. **Security Headers:** `server/app.ts` disables `x-powered-by` and sets `X-Content-Type-Options: nosniff`, `Referrer-Policy`, and `Permissions-Policy` (iframe-compatible), but lacks `Strict-Transport-Security` and API/document `Content-Security-Policy`, and uses a global `50mb` JSON body limit.
 - **Acceptance Criteria:**
-  - [x] Repository security audit completed and documented across Priorities A–F in `PHASE_STATUS.md` and `ARCHITECTURE_DECISIONS.md`.
-  - [x] Every `/api/ai/*` and workspace route enforces authentication, workspace membership/role guards, input bounds, and rate limiting.
-  - [x] Demo login (`POST /api/auth/demo`) blocks privileged roles (`403`), enforces `NODE_ENV=production` gating, and no longer exposes Admin Demo UI.
+  - [x] Repository security audit completed across Priorities A–G.
+  - [x] Demo login (`POST /api/auth/demo`) blocks privileged roles (`403`), enforces `NODE_ENV=production` gating, and removes Admin Demo UI.
   - [x] `data/keedohub_db.json` sanitized and `data/*.json` ignored in `.gitignore` (excluding `data/*.example.json`).
   - [x] Fail-fast PostgreSQL enforcement verified; no silent `JsonStore` fallback in production.
-  - [x] `npm test` (`12/12` passing security tests), `npm run lint` (`tsc --noEmit`), and `npm run build` (`vite build` + server bundle) pass cleanly.
+  - [ ] Every workspace, asset, onboarding, and AI route enforces least-privilege RBAC, safe asset URL validation, bounded payloads, and `support`-safe entitlement isolation *(Open — reopened for remediation)*.
+  - [x] Baseline suite (`npm test`: `12/12`), `npm run lint` (`tsc --noEmit`), and `npm run build` pass.
 - **Verification Evidence:**
-  - `npm test` (`tests/security.phase1.test.ts`): **12/12 tests passed across 5 priority suites**.
-  - `npm run lint` (`tsc --noEmit`): **passed with exit code 0**.
-  - `npm run build` / `compile_applet`: **passed**.
-  - Verified `data/keedohub_db.json` contains clean empty collections (`0` users, `0` sessions, `0` workspaces) and isolated test suite uses temporary `os.tmpdir()` storage via `KEEDOHUB_JSON_DB_PATH`.
+  - `npm test` (`tests/security.phase1.test.ts`): **12/12 tests passed**.
+  - `npm run lint` (`tsc --noEmit`): **passed (exit 0)**.
+  - `npm run build` (`vite build && esbuild server.ts ...`): **passed (exit 0)**.
+  - Independent ephemeral adversarial probes (`os.tmpdir()` DB; `data/keedohub_db.json` verified untouched at `0` users/sessions/workspaces) confirmed the passing controls and the open bypasses above.
