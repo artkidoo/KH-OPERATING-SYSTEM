@@ -2,6 +2,7 @@ import React, { useState, useEffect } from "react";
 import { INITIAL_EPK_DATA } from "../data/mockData";
 import { EPKData } from "../types";
 import { useWorkspace } from "../context/WorkspaceContext";
+import { getStoredToken } from "../services/api";
 import { EPKBuilderSkeleton } from "./skeletons/ModuleSkeletons";
 import { EPKExportModal } from "./EPKExportModal";
 import { downloadEPKPdf } from "../utils/epkPdfGenerator";
@@ -114,10 +115,15 @@ export const EPKBuilder: React.FC<EPKBuilderProps> = ({ onNotify }) => {
   const handleGenerateAIBio = async () => {
     setIsLoadingBio(true);
     try {
+      const token = getStoredToken();
+      const headers: Record<string, string> = { "Content-Type": "application/json" };
+      if (token) headers["Authorization"] = `Bearer ${token}`;
+
       const res = await fetch("/api/ai/epk-bio", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers,
         body: JSON.stringify({
+          workspaceId: workspace?.id,
           artistName: epk.artistName,
           genre: epk.genre,
           hometown: epk.hometown,
@@ -126,6 +132,11 @@ export const EPKBuilder: React.FC<EPKBuilderProps> = ({ onNotify }) => {
           vibe: "Electrifying, Sophisticated, Authentic",
         }),
       });
+
+      if (!res.ok) {
+        const errBody = await res.json().catch(() => ({}));
+        throw new Error(errBody.error || "Failed to generate bio");
+      }
 
       const json = await res.json();
       if (json && json.data) {

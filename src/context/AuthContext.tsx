@@ -22,7 +22,7 @@ interface AuthContextType {
   closeOnboarding: () => void;
   completeOnboarding: (payload: OnboardingPayload) => Promise<Workspace>;
   login: (credentials: { email: string; password: string }) => Promise<void>;
-  demoLogin: (demoType: "artist" | "brand" | "admin") => Promise<void>;
+  demoLogin: (demoType: "artist" | "brand") => Promise<void>;
   signup: (data: {
     email: string;
     password: string;
@@ -142,8 +142,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   };
 
-  // Demo preview mode - creates temporary session with sample data
-  const demoLogin = async (demoType: "artist" | "brand" | "admin") => {
+  // Demo preview mode - creates temporary session with sample data (customer identities only)
+  const demoLogin = async (demoType: "artist" | "brand") => {
     setIsLoading(true);
     try {
       const res = await api.auth.demo(demoType);

@@ -1758,7 +1758,7 @@ CORE DIRECTIVES:
 5. Format answers in structured Markdown with clear headings and bullet points.`;
 
         const response = await ai.models.generateContent({
-          model: "gemini-3.7-flash",
+          model: "gemini-2.5-flash",
           contents: [
             {
               role: "user",
@@ -1823,7 +1823,7 @@ CORE DIRECTIVES:
           potentialMemoryCandidate,
         };
       } catch (err: any) {
-        console.error("[CreativeBrain AI Service Error]", err);
+        console.warn("[CreativeBrain AI Service] Falling back to algorithmic engine:", err?.name || "AIError");
         // Gracefully fall back to algorithmic engine
       }
     }

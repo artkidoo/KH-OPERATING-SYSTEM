@@ -191,9 +191,8 @@ export const api = {
       }
     },
 
-    // Demo preview mode - creates temporary demo session with sample data
-    // For preview/demo purposes only, not for production use
-    demo: async (demoType: "artist" | "brand" | "admin") => {
+    // Demo preview mode - creates temporary demo session with sample customer data
+    demo: async (demoType: "artist" | "brand") => {
       const res = await request<{
         token: string;
         user: any;
@@ -1641,6 +1640,16 @@ export const api = {
         {
           method: "POST",
           body: JSON.stringify({ status, reason }),
+        }
+      );
+    },
+
+    updateWorkspaceMembership: async (workspaceId: string, tier: "free" | "pro") => {
+      return request<{ success: boolean; workspace: Workspace }>(
+        `/api/admin/workspaces/${encodeURIComponent(workspaceId)}/membership`,
+        {
+          method: "POST",
+          body: JSON.stringify({ tier }),
         }
       );
     },

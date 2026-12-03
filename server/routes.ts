@@ -1,5 +1,6 @@
+import crypto from "crypto";
 import { Router, Request, Response, NextFunction } from "express";
-import { db, IdentityType, UserRecord, SessionRecord, AssetCategory, CreativeMemoryCategory, CreativeMemoryScope, ProductionDeliverableRecord } from "./db";
+import { db, IdentityType, MemberRole, UserRecord, SessionRecord, AssetCategory, CreativeMemoryCategory, CreativeMemoryScope, ProductionDeliverableRecord } from "./db";
 import type { AdminAuditLogRecord } from "./db";
 import { GoogleGenAI } from "@google/genai";
 import { CreativeBrainService, compileWorkspaceContext, executeBrainTool } from "./ai/creativeBrainService";
@@ -9,9 +10,99 @@ import { commandCenterService } from "./command/commandCenterService";
 import { analyticsService } from "./analytics/analyticsService";
 import { WorkflowEngine } from "./workflow/workflowEngine";
 import { serverIntegrationService } from "./integrations/serverIntegrationService";
+import {
+  resolveServerWorkspacePlan,
+  isDemoModeEnabled,
+  createRateLimiter,
+  validateBoundedString,
+  isValidEmailFormat,
+  isSafeAssetUrl,
+  isPrivilegedSystemRole,
+  isFullSystemAdmin,
+} from "./security/guards";
+import { registerDomainAiRoutes } from "./ai/aiRoutes";
 import dotenv from "dotenv";
 
 dotenv.config();
+
+const VALID_MEMBER_ROLES = new Set<MemberRole>([
+  "owner",
+  "admin",
+  "editor",
+  "member",
+  "collaborator",
+  "client",
+  "viewer",
+]);
+
+const PROTECTED_WORKSPACE_TOP_KEYS = new Set([
+  "id",
+  "ownerId",
+  "identityType",
+  "systemRole",
+  "status",
+  "suspendedReason",
+  "suspendedAt",
+  "membershipTier",
+  "plan",
+  "tier",
+  "entitlements",
+  "billing",
+  "subscription",
+  "credits",
+  "quota",
+  "storageLimitMb",
+]);
+
+const PROTECTED_WORKSPACE_SETTINGS_KEYS = new Set([
+  "membershipTier",
+  "plan",
+  "tier",
+  "entitlements",
+  "billing",
+  "subscription",
+  "credits",
+  "quota",
+  "storageLimitMb",
+]);
+
+function canManageWorkspace(user: UserRecord, workspaceId: string): boolean {
+  if (isFullSystemAdmin(user.systemRole)) return true;
+  const ws = db.getWorkspaceById(workspaceId);
+  if (!ws) return false;
+  if (ws.ownerId === user.id) return true;
+  const member = db.getWorkspaceMember(workspaceId, user.id);
+  return member?.role === "owner" || member?.role === "admin";
+}
+
+function isWorkspaceOwnerOrAdmin(user: UserRecord, workspaceId: string): boolean {
+  if (isFullSystemAdmin(user.systemRole)) return true;
+  const ws = db.getWorkspaceById(workspaceId);
+  if (!ws) return false;
+  if (ws.ownerId === user.id) return true;
+  const member = db.getWorkspaceMember(workspaceId, user.id);
+  return member?.role === "owner";
+}
+
+const authRateLimit = createRateLimiter({
+  namespace: "auth",
+  windowMs: 60_000,
+  getLimit: () => {
+    const parsed = Number(process.env.AUTH_RATE_LIMIT_PER_MIN || 30);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : 30;
+  },
+  errorMessage: "Too many authentication attempts. Please wait a moment and try again.",
+});
+
+const aiRateLimit = createRateLimiter({
+  namespace: "ai",
+  windowMs: 60_000,
+  getLimit: () => {
+    const setting = db.getPlatformSettings()?.aiRateLimitPerMin;
+    return typeof setting === "number" && setting > 0 ? setting : 60;
+  },
+  errorMessage: "AI rate limit exceeded. Please wait before submitting another AI request.",
+});
 
 let geminiClient: GoogleGenAI | null = null;
 function getGemini(): GoogleGenAI | null {
@@ -60,7 +151,15 @@ export function requireAuth(req: AuthenticatedRequest, res: Response, next: Next
 
 // Workspace Access Verification Middleware
 export function requireWorkspaceAccess(req: AuthenticatedRequest, res: Response, next: NextFunction) {
-  const workspaceId = req.params.workspaceId || req.body.workspaceId || (req.query.workspaceId as string);
+  const paramWsId = typeof req.params.workspaceId === "string" ? req.params.workspaceId.trim() : "";
+  const bodyWsId = typeof req.body?.workspaceId === "string" ? req.body.workspaceId.trim() : "";
+  const queryWsId = typeof req.query?.workspaceId === "string" ? req.query.workspaceId.trim() : "";
+
+  if (paramWsId && ((bodyWsId && bodyWsId !== paramWsId) || (queryWsId && queryWsId !== paramWsId))) {
+    return res.status(400).json({ error: "Workspace ID mismatch between route parameter and payload" });
+  }
+
+  const workspaceId = paramWsId || bodyWsId || queryWsId;
   if (!workspaceId) {
     return res.status(400).json({ error: "Workspace ID is required" });
   }
@@ -72,6 +171,10 @@ export function requireWorkspaceAccess(req: AuthenticatedRequest, res: Response,
 
   if (!req.user) {
     return res.status(401).json({ error: "Unauthorized: Active session required" });
+  }
+
+  if (wsExists.status === "suspended" && !isPrivilegedSystemRole(req.user.systemRole)) {
+    return res.status(403).json({ error: "Forbidden: Workspace is suspended" });
   }
 
   // Workspace owner or super/system administrator
@@ -89,6 +192,18 @@ export function requireWorkspaceAccess(req: AuthenticatedRequest, res: Response,
     return res.status(403).json({ error: "Forbidden: You do not have access to this workspace" });
   }
   next();
+}
+
+// Optional workspace access check for AI routes that accept an optional workspaceId
+export function requireOptionalWorkspaceAccess(req: AuthenticatedRequest, res: Response, next: NextFunction) {
+  const hasWorkspaceId =
+    (typeof req.params.workspaceId === "string" && req.params.workspaceId.trim().length > 0) ||
+    (typeof req.body?.workspaceId === "string" && req.body.workspaceId.trim().length > 0) ||
+    (typeof req.query?.workspaceId === "string" && req.query.workspaceId.trim().length > 0);
+  if (!hasWorkspaceId) {
+    return next();
+  }
+  return requireWorkspaceAccess(req, res, next);
 }
 
 // Admin Authorization Middleware (Least-Privilege Roles: super_admin, admin, support)
@@ -132,26 +247,60 @@ export function requireAdmin(allowedRoles: ('super_admin' | 'admin' | 'support')
 
 export const apiRouter = Router();
 
+registerDomainAiRoutes(apiRouter, {
+  requireAuth,
+  requireOptionalWorkspaceAccess,
+  aiRateLimit,
+});
+
 // --- Auth Routes ---
 apiRouter.post("/auth/bootstrap-status", requireAuth, requireAdmin(["super_admin"]), (req, res) => { res.json({ bootstrapConfigured: Boolean((process.env.ADMIN_BOOTSTRAP_EMAIL || "").trim() && (process.env.ADMIN_BOOTSTRAP_PASSWORD || "").trim()) }); });
-apiRouter.post("/auth/signup", (req: Request, res: Response) => {
-  const { email, password, fullName, identityType, workspaceName, bio, genreOrNiche } = req.body;
-    if (!email || !password || !fullName) {
-    return res.status(400).json({ error: "Email, password, and full name are required" });
+apiRouter.post("/auth/signup", authRateLimit, (req: Request, res: Response) => {
+  const settings = db.getPlatformSettings();
+  if (settings?.maintenanceMode) {
+    return res.status(503).json({ error: "Platform is temporarily in maintenance mode" });
   }
-  if (password.length < 8) {
-    return res.status(400).json({ error: "Password must be at least 8 characters" });
+  if (settings && settings.allowNewSignups === false) {
+    return res.status(403).json({ error: "New account registration is currently disabled" });
   }
 
+  const { email, password, fullName, identityType, workspaceName, bio, genreOrNiche } = req.body || {};
+  if (!isValidEmailFormat(email)) {
+    return res.status(400).json({ error: "A valid email address is required" });
+  }
+  const nameCheck = validateBoundedString(fullName, "fullName", { required: true, minLength: 2, maxLength: 120 });
+  if (!nameCheck.ok) {
+    return res.status(400).json({ error: nameCheck.error });
+  }
+  if (typeof password !== "string" || password.length < 8 || password.length > 256) {
+    return res.status(400).json({ error: "Password must be between 8 and 256 characters" });
+  }
+
+  if (identityType !== undefined && identityType !== "artist" && identityType !== "brand") {
+    return res.status(400).json({ error: "Invalid identityType. Use 'artist' or 'brand'." });
+  }
+  const wsNameCheck = validateBoundedString(workspaceName, "workspaceName", { maxLength: 120 });
+  if (!wsNameCheck.ok) {
+    return res.status(400).json({ error: wsNameCheck.error });
+  }
+  const bioCheck = validateBoundedString(bio, "bio", { maxLength: 1000 });
+  if (!bioCheck.ok) {
+    return res.status(400).json({ error: bioCheck.error });
+  }
+  const nicheCheck = validateBoundedString(genreOrNiche, "genreOrNiche", { maxLength: 120 });
+  if (!nicheCheck.ok) {
+    return res.status(400).json({ error: nicheCheck.error });
+  }
 
   try {
-    const user = db.createUser(email, password, fullName);
+    const user = db.createUser(email, password, nameCheck.value);
+    db.recordUserLogin(user.id);
     const session = db.createSession(user.id);
     
     // Create initial workspace for new user
     const initialType: IdentityType = identityType || "artist";
-    const initialName = workspaceName || `${fullName.split(" ")[0]}'s ${initialType.charAt(0).toUpperCase() + initialType.slice(1)} OS`;
-    const workspace = db.createWorkspace(user.id, initialName, initialType, bio, genreOrNiche);
+    const initialName = wsNameCheck.value || `${nameCheck.value.split(" ")[0]}'s ${initialType.charAt(0).toUpperCase() + initialType.slice(1)} OS`;
+    const workspace = db.createWorkspace(user.id, initialName, initialType, bioCheck.value, nicheCheck.value);
 
     res.status(201).json({
       message: "Account created successfully",
@@ -162,7 +311,7 @@ apiRouter.post("/auth/signup", (req: Request, res: Response) => {
         fullName: user.fullName,
         avatarUrl: user.avatarUrl,
         defaultWorkspaceId: workspace.id,
-        systemRole: user.systemRole || "user",
+        systemRole: "user",
         status: user.status || "active",
       },
       activeWorkspace: workspace,
@@ -173,9 +322,9 @@ apiRouter.post("/auth/signup", (req: Request, res: Response) => {
   }
 });
 
-apiRouter.post("/auth/login", (req: Request, res: Response) => {
-  const { email, password } = req.body;
-  if (!email || !password) {
+apiRouter.post("/auth/login", authRateLimit, (req: Request, res: Response) => {
+  const { email, password } = req.body || {};
+  if (typeof email !== "string" || typeof password !== "string" || !email.trim() || !password) {
     return res.status(400).json({ error: "Email and password are required" });
   }
 
@@ -184,6 +333,11 @@ apiRouter.post("/auth/login", (req: Request, res: Response) => {
     return res.status(401).json({ error: "Invalid email or password" });
   }
 
+  if (user.status === "suspended") {
+    return res.status(403).json({ error: "Forbidden: Account is suspended" });
+  }
+
+  db.recordUserLogin(user.id);
   const session = db.createSession(user.id);
   const workspaces = db.getWorkspacesForUser(user.id);
   const activeWorkspace = workspaces.find((w) => w.id === user.defaultWorkspaceId) || workspaces[0] || null;
@@ -206,7 +360,6 @@ apiRouter.post("/auth/login", (req: Request, res: Response) => {
 });
 
 apiRouter.get("/auth/me", requireAuth, (req: AuthenticatedRequest, res: Response) => {
-  try { db.seedBootstrapAdmin(); } catch { /* non-fatal */ }
   const user = req.user!;
   const workspaces = db.getWorkspacesForUser(user.id);
   const activeWorkspace = workspaces.find((w) => w.id === user.defaultWorkspaceId) || workspaces[0] || null;
@@ -238,38 +391,43 @@ apiRouter.post("/auth/logout", requireAuth, (req: AuthenticatedRequest, res: Res
   res.json({ message: "Logged out successfully" });
 });
 
-// --- Demo Preview Mode ---
-apiRouter.post("/auth/demo", async (req: Request, res: Response) => {
+// --- Demo Preview Mode (Customer identities only; disabled in production) ---
+apiRouter.post("/auth/demo", authRateLimit, async (req: Request, res: Response) => {
+  if (!isDemoModeEnabled()) {
+    return res.status(403).json({ error: "Demo authentication is disabled in this environment." });
+  }
+
   const { demoType } = req.body || {};
-  
-  if (demoType !== "artist" && demoType !== "brand" && demoType !== "admin") {
-    return res.status(400).json({ error: "Invalid demo type. Use 'artist', 'brand', or 'admin'." });
+
+  if (demoType === "admin" || demoType === "super_admin" || demoType === "support") {
+    return res.status(403).json({
+      error: "Forbidden: Demo authentication cannot grant administrative or privileged roles.",
+    });
+  }
+
+  if (demoType !== "artist" && demoType !== "brand") {
+    return res.status(400).json({ error: "Invalid demo type. Use 'artist' or 'brand'." });
   }
 
   try {
     const isArtist = demoType === "artist";
-    const isAdmin = demoType === "admin";
-    const demoName = isArtist ? "Demo Artist" : isAdmin ? "Platform Lead Admin" : "Demo Brand";
-    const demoEmail = isArtist 
-      ? `demo.artist.${Date.now()}@keedohub.demo` 
-      : isAdmin
-      ? `demo.admin.${Date.now()}@keedohub.demo`
-      : `demo.brand.${Date.now()}@keedohub.demo`;
-    
-    // Create demo user. Use the database mutation so the role is persisted before
-    // the session is created; mutating the returned object alone was lost on the
-    // next /auth/me request and made the admin preview fall back to Standard Access.
-    const createdDemoUser = db.createUser(demoEmail, "demo123", demoName);
-    const demoRole = isAdmin ? "super_admin" : "user";
-    db.updateUserSystemRole(createdDemoUser.id, demoRole);
+    const demoName = isArtist ? "Demo Artist" : "Demo Brand";
+    const demoEmail = isArtist
+      ? `demo.artist.${Date.now()}.${crypto.randomBytes(3).toString("hex")}@keedohub.demo`
+      : `demo.brand.${Date.now()}.${crypto.randomBytes(3).toString("hex")}@keedohub.demo`;
+
+    const demoPassword = crypto.randomBytes(24).toString("hex");
+    const createdDemoUser = db.createUser(demoEmail, demoPassword, demoName);
+    db.updateUserSystemRole(createdDemoUser.id, "user");
     db.updateUserStatus(createdDemoUser.id, "active");
+    db.recordUserLogin(createdDemoUser.id);
     const persistedDemoUser = db.getUserById(createdDemoUser.id)!;
-    
+
     // Create demo session
     const session = db.createSession(persistedDemoUser.id);
-    
+
     // Create demo workspace
-    const workspaceName = isArtist ? "Demo Artist Workspace" : isAdmin ? "KeedoHub Operations (Demo)" : "Demo Brand Workspace";
+    const workspaceName = isArtist ? "Demo Artist Workspace" : "Demo Brand Workspace";
     const demoWorkspace = db.createWorkspace(
       persistedDemoUser.id,
       workspaceName,
@@ -344,7 +502,7 @@ apiRouter.post("/auth/demo", async (req: Request, res: Response) => {
         title: "Album Cover Request",
         requestType: "artwork",
         lifecycleStatus: "COMPLETED",
-        membershipEntitlement: "artist_pro",
+        membershipEntitlement: "artist_free",
         priority: "medium",
       });
 
@@ -450,7 +608,7 @@ apiRouter.post("/auth/demo", async (req: Request, res: Response) => {
         title: "Brand Identity Package",
         requestType: "brand asset",
         lifecycleStatus: "COMPLETED",
-        membershipEntitlement: "brand_pro",
+        membershipEntitlement: "brand_free",
         priority: "high",
       });
 
@@ -588,13 +746,14 @@ apiRouter.post("/onboarding/initialize", requireAuth, (req: AuthenticatedRequest
   }
 });
 
-apiRouter.post("/onboarding/interpret", requireAuth, async (req: AuthenticatedRequest, res: Response) => {
-  const { prompt, currentIdentity } = req.body;
-  if (!prompt || typeof prompt !== "string") {
-    return res.status(400).json({ error: "Prompt text is required for AI interpretation" });
+apiRouter.post("/onboarding/interpret", requireAuth, requireOptionalWorkspaceAccess, aiRateLimit, async (req: AuthenticatedRequest, res: Response) => {
+  const { prompt, currentIdentity } = req.body || {};
+  const promptCheck = validateBoundedString(prompt, "prompt", { required: true, maxLength: 4000 });
+  if (!promptCheck.ok) {
+    return res.status(400).json({ error: promptCheck.error });
   }
 
-  const p = prompt.toLowerCase();
+  const p = promptCheck.value.toLowerCase();
   let detectedIdentity: IdentityType = currentIdentity || "artist";
 
   if (p.includes("song") || p.includes("album") || p.includes("single") || p.includes("track") || p.includes("artist") || p.includes("producer") || p.includes("music") || p.includes("stream") || p.includes("spotify") || p.includes("ep") || p.includes("rap") || p.includes("pop") || p.includes("drill") || p.includes("rock") || p.includes("r&b") || p.includes("afrobeats")) {
@@ -676,15 +835,38 @@ apiRouter.get("/workspaces/:workspaceId", requireAuth, requireWorkspaceAccess, (
 });
 
 apiRouter.put("/workspaces/:workspaceId", requireAuth, requireWorkspaceAccess, (req: AuthenticatedRequest, res: Response) => {
+  const { workspaceId } = req.params;
+  if (!canManageWorkspace(req.user!, workspaceId)) {
+    return res.status(403).json({ error: "Forbidden: Only workspace owners or admins can update workspace settings" });
+  }
+
+  const body = req.body && typeof req.body === "object" ? req.body : {};
+  for (const key of Object.keys(body)) {
+    if (PROTECTED_WORKSPACE_TOP_KEYS.has(key)) {
+      return res.status(403).json({
+        error: "Forbidden: Protected workspace membership, billing, or ownership fields cannot be modified by clients.",
+      });
+    }
+  }
+  if (body.settings && typeof body.settings === "object") {
+    for (const settingKey of Object.keys(body.settings)) {
+      if (PROTECTED_WORKSPACE_SETTINGS_KEYS.has(settingKey)) {
+        return res.status(403).json({
+          error: "Forbidden: Workspace membership tier and billing settings are server-managed.",
+        });
+      }
+    }
+  }
+
   try {
-    const updated = db.updateWorkspace(req.params.workspaceId, req.body);
+    const updated = db.updateWorkspace(workspaceId, body);
     db.logActivity(
-      req.params.workspaceId,
+      workspaceId,
       req.user!.id,
       req.user!.email,
       "UPDATE_WORKSPACE",
       "workspace",
-      req.params.workspaceId,
+      workspaceId,
       `Updated settings for workspace '${updated.name}'`
     );
     res.json({ workspace: updated });
@@ -983,20 +1165,31 @@ apiRouter.get("/workspaces/:workspaceId/assets", requireAuth, requireWorkspaceAc
 });
 
 apiRouter.post("/workspaces/:workspaceId/assets", requireAuth, requireWorkspaceAccess, (req: AuthenticatedRequest, res: Response) => {
-  const { name, category, url, size, mimeType, dimensions, tags, metadata, projectId, releaseId, folderId, folderName } = req.body;
-  if (!name || !url) {
-    return res.status(400).json({ error: "Asset name and file URL/data are required" });
+  const { name, category, url, size, mimeType, dimensions, tags, metadata, projectId, releaseId, folderId, folderName } = req.body || {};
+  const nameCheck = validateBoundedString(name, "Asset name", { required: true, maxLength: 200 });
+  if (!nameCheck.ok) {
+    return res.status(400).json({ error: nameCheck.error });
+  }
+  if (!url || !isSafeAssetUrl(url)) {
+    return res.status(400).json({ error: "A valid asset URL or supported media data URI is required" });
+  }
+
+  const maxMb = db.getPlatformSettings()?.maxUploadSizeMb || 50;
+  const maxBytes = maxMb * 1024 * 1024;
+  const parsedSize = Number(size) || 0;
+  if (parsedSize < 0 || parsedSize > maxBytes || (typeof url === "string" && url.length > maxBytes * 1.4)) {
+    return res.status(413).json({ error: `Asset exceeds maximum workspace upload limit of ${maxMb} MB` });
   }
 
   const asset = db.createAsset(req.params.workspaceId, {
-    name,
+    name: nameCheck.value,
     category: category || "image",
     url,
-    size: Number(size) || 0,
+    size: parsedSize,
     mimeType: mimeType || "image/png",
     dimensions: dimensions || "3000x3000",
-    tags: tags || [],
-    metadata: metadata || {},
+    tags: Array.isArray(tags) ? tags.slice(0, 25).map((t) => String(t).slice(0, 60)) : [],
+    metadata: metadata && typeof metadata === "object" ? metadata : {},
     projectId,
     releaseId,
     folderId,
@@ -2269,17 +2462,22 @@ apiRouter.post("/workspaces/:workspaceId/radar/signals/batch", requireAuth, requ
 });
 
 // Ask Creative Brain to Diagnose & Plan Solution for a Radar Signal
-apiRouter.post("/workspaces/:workspaceId/radar/signals/:signalId/ask-brain", requireAuth, requireWorkspaceAccess, async (req: AuthenticatedRequest, res: Response) => {
-  const { query } = req.body;
+apiRouter.post("/workspaces/:workspaceId/radar/signals/:signalId/ask-brain", requireAuth, requireWorkspaceAccess, aiRateLimit, async (req: AuthenticatedRequest, res: Response) => {
+  const { query } = req.body || {};
+  const queryCheck = validateBoundedString(query, "query", { maxLength: 2000 });
+  if (!queryCheck.ok) {
+    return res.status(400).json({ error: queryCheck.error });
+  }
   try {
     const diagnostic = await creativeRadarService.explainAndSolveSignal(
       req.params.workspaceId,
       req.params.signalId,
-      query
+      queryCheck.value || undefined
     );
     res.json(diagnostic);
   } catch (err: any) {
-    res.status(500).json({ error: err.message || "Failed to process AI diagnostic" });
+    console.error("[Radar Ask Brain Error]", err?.name || "RadarError");
+    res.status(500).json({ error: "Failed to process AI diagnostic" });
   }
 });
 
@@ -2331,32 +2529,40 @@ apiRouter.get("/workspaces/:workspaceId/creative-requests", requireAuth, require
 });
 
 apiRouter.post("/workspaces/:workspaceId/creative-requests", requireAuth, requireWorkspaceAccess, (req: AuthenticatedRequest, res: Response) => {
-  const { serviceId, serviceName, budget, currency, deadline, briefDetails, title, description, requestType, projectId, instructions, references, assetIds, priority, membershipEntitlement, lifecycleStatus, assignedStudio } = req.body;
+  const { serviceId, serviceName, budget, currency, deadline, briefDetails, title, description, requestType, projectId, instructions, references, assetIds, priority, assignedStudio } = req.body || {};
   const label = serviceName || title || requestType;
   const details = briefDetails || description;
-  if (!label || !details) {
+  const labelCheck = validateBoundedString(label, "serviceName", { required: true, maxLength: 200 });
+  if (!labelCheck.ok) {
     return res.status(400).json({ error: "Service name and brief details are required" });
   }
+  const detailsCheck = validateBoundedString(details, "briefDetails", { required: true, maxLength: 10_000 });
+  if (!detailsCheck.ok) {
+    return res.status(400).json({ error: "Service name and brief details are required" });
+  }
+
+  const ws = db.getWorkspaceById(req.params.workspaceId);
+  const serverEntitlement = resolveServerWorkspacePlan(ws);
 
   const creativeRequest = db.createCreativeRequest(req.params.workspaceId, {
     userId: req.user!.id,
     serviceId: serviceId || "custom-studio-request",
-    serviceName: label,
+    serviceName: labelCheck.value,
     budget: Number(budget) || 0,
     currency: currency || "USD",
     deadline: deadline || "Flexible",
-    briefDetails: details,
+    briefDetails: detailsCheck.value,
     status: "pending",
-    title: title || label,
-    description: description || details,
+    title: title || labelCheck.value,
+    description: description || detailsCheck.value,
     requestType: requestType || serviceName || "custom",
     projectId,
     instructions,
     references,
     assetIds,
-    priority,
-    membershipEntitlement,
-    lifecycleStatus: lifecycleStatus || "SUBMITTED",
+    priority: priority || "medium",
+    membershipEntitlement: serverEntitlement,
+    lifecycleStatus: "SUBMITTED",
     assignedStudio,
     revisionCount: 0,
     approvals: [],
@@ -2365,7 +2571,6 @@ apiRouter.post("/workspaces/:workspaceId/creative-requests", requireAuth, requir
   } as any);
 
   // Sync to canonical Production Job engine
-  const ws = db.getWorkspaceById(req.params.workspaceId);
   const proj = projectId ? db.getProjects(req.params.workspaceId).find((p) => p.id === projectId) : undefined;
   db.createProductionJob(req.params.workspaceId, {
     requestId: creativeRequest.id,
@@ -2376,7 +2581,7 @@ apiRouter.post("/workspaces/:workspaceId/creative-requests", requireAuth, requir
     projectId,
     projectTitle: proj?.title,
     serviceId: serviceId || "custom-studio-request",
-    serviceName: label,
+    serviceName: labelCheck.value,
     deliverables: [],
     assignedStudio: (assignedStudio as any) || "artwork",
     assignedProducer: "Dare Balogun",
@@ -2393,7 +2598,7 @@ apiRouter.post("/workspaces/:workspaceId/creative-requests", requireAuth, requir
     db.addNotification(
       req.params.workspaceId,
       "Creative Request Submitted",
-      `Your request for '${label}' was received and queued for studio production.`,
+      `Your request for '${labelCheck.value}' was received and queued for studio production.`,
       "info",
       projectId ? `/projects?id=${projectId}` : "/requests"
     );
@@ -2408,7 +2613,7 @@ apiRouter.post("/workspaces/:workspaceId/creative-requests", requireAuth, requir
     "SUBMIT_STUDIO_BRIEF",
     "creative_request",
     creativeRequest.id,
-    `Submitted custom studio request for '${serviceName}'`
+    `Submitted custom studio request for '${labelCheck.value}'`
   );
 
   res.status(201).json({ request: creativeRequest });
@@ -2419,16 +2624,21 @@ apiRouter.put("/workspaces/:workspaceId/creative-requests/:requestId", requireAu
   const list = db.getCreativeRequests(req.params.workspaceId);
   const found: any = list.find((r: any) => r.id === req.params.requestId);
   if (!found) return res.status(404).json({ error: "Request not found" });
-  const isAdmin = ["super_admin", "admin", "support"].includes((req.user!.systemRole as string) || "user");
+  const isAdmin = isPrivilegedSystemRole(req.user!.systemRole);
   if (isAdmin) {
-    Object.assign(found, req.body, { updatedAt: new Date().toISOString() });
+    const blocked = new Set(["id", "workspaceId", "userId", "createdAt"]);
+    const safeAdminPatch: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(req.body || {})) {
+      if (!blocked.has(k) && v !== undefined) safeAdminPatch[k] = v;
+    }
+    Object.assign(found, safeAdminPatch, { updatedAt: new Date().toISOString() });
   } else {
     // Customers may only adjust non-lifecycle brief fields. Status moves are
     // handled exclusively through the revision endpoint (guarded) and admin.
     const whitelist = ["priority", "instructions", "references", "requestType", "title", "description"];
     const patch: Record<string, unknown> = {};
     for (const k of whitelist) {
-      if (k in req.body) patch[k] = req.body[k];
+      if (req.body && k in req.body) patch[k] = req.body[k];
     }
     Object.assign(found, patch, { updatedAt: new Date().toISOString() });
   }
@@ -2439,7 +2649,7 @@ apiRouter.put("/workspaces/:workspaceId/creative-requests/:requestId", requireAu
 // Customer revision request — guarded by plan revision allowance, no infinite loops.
 apiRouter.post("/workspaces/:workspaceId/creative-requests/:requestId/revision", requireAuth, requireWorkspaceAccess, (req: AuthenticatedRequest, res: Response) => {
   const { reason, instructions } = req.body || {};
-  if (!reason || !reason.trim()) {
+  if (!reason || typeof reason !== "string" || !reason.trim()) {
     return res.status(400).json({ error: "A short reason for the revision is required" });
   }
   const found: any = db.getCreativeRequests(req.params.workspaceId).find((r: any) => r.id === req.params.requestId);
@@ -2448,7 +2658,8 @@ apiRouter.post("/workspaces/:workspaceId/creative-requests/:requestId/revision",
   if (!["IN_REVIEW", "CLIENT_REVIEW", "INTERNAL_QC", "FINAL_APPROVAL"].includes(stage)) {
     return res.status(409).json({ error: "This request is not in a review state yet. Revisions open when work moves into client review." });
   }
-  const plan = (found.membershipEntitlement as string) || "artist_free";
+  const ws = db.getWorkspaceById(req.params.workspaceId);
+  const plan = ws ? resolveServerWorkspacePlan(ws) : ((found.membershipEntitlement as string) || "artist_free");
   const revLimit = (plan.endsWith("_pro") || plan === "agency" || plan === "label" || plan === "enterprise") ? 5 : 2;
   const used = found.revisions?.length || 0;
   if (used >= revLimit) {
@@ -2659,6 +2870,10 @@ apiRouter.post("/workspaces/:workspaceId/production-jobs/:jobId/comments", requi
 });
 
 apiRouter.post("/workspaces/:workspaceId/production-jobs/:jobId/finalize-delivery", requireAuth, requireWorkspaceAccess, (req: AuthenticatedRequest, res: Response) => {
+  if (!canManageWorkspace(req.user!, req.params.workspaceId)) {
+    return res.status(403).json({ error: "Forbidden: Only workspace owners, admins, or studio staff can finalize delivery" });
+  }
+
   const job = db.getProductionJobById(req.params.jobId);
   if (!job || job.workspaceId !== req.params.workspaceId) {
     return res.status(404).json({ error: "Production job not found" });
@@ -3525,8 +3740,12 @@ apiRouter.post("/workspaces/:workspaceId/studio/messages", requireAuth, requireW
 });
 
 // 7. AI-Assisted Brief Optimizer & Clarification Engine
-apiRouter.post("/workspaces/:workspaceId/studio/ai-brief-assist", requireAuth, requireWorkspaceAccess, async (req: AuthenticatedRequest, res: Response) => {
-  const { serviceCategory, draftBrief } = req.body;
+apiRouter.post("/workspaces/:workspaceId/studio/ai-brief-assist", requireAuth, requireWorkspaceAccess, aiRateLimit, async (req: AuthenticatedRequest, res: Response) => {
+  const { serviceCategory, draftBrief } = req.body || {};
+  const catCheck = validateBoundedString(serviceCategory, "serviceCategory", { maxLength: 100 });
+  if (!catCheck.ok) {
+    return res.status(400).json({ error: catCheck.error });
+  }
   const memory = db.getCreativeMemory(req.params.workspaceId);
   const brandCore = db.getBrandCore(req.params.workspaceId);
 
@@ -3556,8 +3775,8 @@ Workspace Identity:
 - Name: ${brandCore?.brandName || "Creative Workspace"}
 - Narrative: ${memory?.coreNarrative || "Modern Cultural Artistry"}
 - Tone: ${memory?.toneTraits?.join(", ") || "Bold, Magnetic"}
-- Service Category: ${serviceCategory}
-- Current Brief Details: ${JSON.stringify(draftBrief || {})}
+- Service Category: ${catCheck.value}
+- Current Brief Details: ${JSON.stringify(draftBrief || {}).slice(0, 4000)}
 
 Analyze the brief and output strict JSON with:
 {
@@ -3592,7 +3811,7 @@ Analyze the brief and output strict JSON with:
 
     res.json({ assist: aiResponse });
   } catch (err: any) {
-    console.error("[Studio AI Brief Assist Error]", err);
+    console.error("[Studio AI Brief Assist Error]", err?.name || "AIError");
     res.json({
       assist: {
         refinedConcept: draftBrief?.concept || "High-impact creative production aligned with your workspace identity.",
@@ -3612,10 +3831,15 @@ Analyze the brief and output strict JSON with:
 });
 
 // --- Contextual Creative Brain (AI + Workspace Memory Engine & Real Tools) ---
-apiRouter.post("/ai/creative-brain", requireAuth, requireWorkspaceAccess, async (req: AuthenticatedRequest, res: Response) => {
-  const { workspaceId, message, conversationHistory, pinnedContext, directActionRequest } = req.body;
+apiRouter.post("/ai/creative-brain", requireAuth, requireWorkspaceAccess, aiRateLimit, async (req: AuthenticatedRequest, res: Response) => {
+  const { workspaceId, message, conversationHistory, pinnedContext, directActionRequest } = req.body || {};
   if (!message && !directActionRequest) {
     return res.status(400).json({ error: "Message prompt or directActionRequest is required" });
+  }
+
+  const msgCheck = validateBoundedString(message, "message", { maxLength: 8000 });
+  if (!msgCheck.ok) {
+    return res.status(400).json({ error: msgCheck.error });
   }
 
   const userId = req.user!.id;
@@ -3626,24 +3850,25 @@ apiRouter.post("/ai/creative-brain", requireAuth, requireWorkspaceAccess, async 
       workspaceId,
       userId,
       userEmail,
-      message: message || "",
-      conversationHistory,
+      message: msgCheck.value,
+      conversationHistory: Array.isArray(conversationHistory) ? conversationHistory.slice(-20) : undefined,
       pinnedContext,
       directActionRequest,
     });
 
     res.json(result);
   } catch (err: any) {
-    console.error("[CreativeBrain Route Error]", err);
-    res.status(500).json({ error: err.message || "Failed to process Creative Brain request" });
+    console.error("[CreativeBrain Route Error]", err?.name || "BrainError");
+    res.status(500).json({ error: "Failed to process Creative Brain request" });
   }
 });
 
 // Direct Tool Action Execution from Creative Brain
-apiRouter.post("/ai/creative-brain/action", requireAuth, requireWorkspaceAccess, async (req: AuthenticatedRequest, res: Response) => {
-  const { workspaceId, toolName, args } = req.body;
-  if (!toolName) {
-    return res.status(400).json({ error: "toolName is required" });
+apiRouter.post("/ai/creative-brain/action", requireAuth, requireWorkspaceAccess, aiRateLimit, async (req: AuthenticatedRequest, res: Response) => {
+  const { workspaceId, toolName, args } = req.body || {};
+  const toolCheck = validateBoundedString(toolName, "toolName", { required: true, maxLength: 100 });
+  if (!toolCheck.ok) {
+    return res.status(400).json({ error: toolCheck.error });
   }
 
   const userId = req.user!.id;
@@ -3654,14 +3879,14 @@ apiRouter.post("/ai/creative-brain/action", requireAuth, requireWorkspaceAccess,
       workspaceId,
       userId,
       userEmail,
-      toolName,
-      args: args || {},
+      toolName: toolCheck.value,
+      args: args && typeof args === "object" ? args : {},
     });
 
     res.json({ receipt });
   } catch (err: any) {
-    console.error("[CreativeBrain Action Error]", err);
-    res.status(500).json({ error: err.message || "Failed to execute Brain action" });
+    console.error("[CreativeBrain Action Error]", err?.name || "BrainActionError");
+    res.status(500).json({ error: "Failed to execute Brain action" });
   }
 });
 
@@ -3748,9 +3973,98 @@ apiRouter.get("/ai/creative-brain/recommendations", requireAuth, requireWorkspac
   }
 });
 
-// --- AI Brand Strategy & Positioning Architect ---
-apiRouter.post("/ai/brand-strategy", requireAuth, requireWorkspaceAccess, async (req: AuthenticatedRequest, res: Response) => {
-  const { workspaceId, prompt, focusArea } = req.body;
+// --- AI Brand Strategy & Positioning Architect (Unified authenticated endpoint) ---
+apiRouter.post("/ai/brand-strategy", requireAuth, requireOptionalWorkspaceAccess, aiRateLimit, async (req: AuthenticatedRequest, res: Response) => {
+  const { workspaceId, prompt, focusArea, brandName, industry, brandVibe, targetAudience, primaryGoal } = req.body || {};
+
+  const promptCheck = validateBoundedString(prompt, "prompt", { maxLength: 3000 });
+  if (!promptCheck.ok) return res.status(400).json({ error: promptCheck.error });
+
+  const focusCheck = validateBoundedString(focusArea, "focusArea", { maxLength: 300 });
+  if (!focusCheck.ok) return res.status(400).json({ error: focusCheck.error });
+
+  const brandNameCheck = validateBoundedString(brandName, "brandName", { maxLength: 200 });
+  if (!brandNameCheck.ok) return res.status(400).json({ error: brandNameCheck.error });
+
+  const industryCheck = validateBoundedString(industry, "industry", { maxLength: 200 });
+  if (!industryCheck.ok) return res.status(400).json({ error: industryCheck.error });
+
+  const vibeCheck = validateBoundedString(brandVibe, "brandVibe", { maxLength: 300 });
+  if (!vibeCheck.ok) return res.status(400).json({ error: vibeCheck.error });
+
+  const audienceCheck = validateBoundedString(targetAudience, "targetAudience", { maxLength: 500 });
+  if (!audienceCheck.ok) return res.status(400).json({ error: audienceCheck.error });
+
+  const goalCheck = validateBoundedString(primaryGoal, "primaryGoal", { maxLength: 500 });
+  if (!goalCheck.ok) return res.status(400).json({ error: goalCheck.error });
+
+  const isBrandCoreMode = Boolean(brandNameCheck.value && !promptCheck.value && !focusCheck.value);
+  if (isBrandCoreMode) {
+    const safeBrand = brandNameCheck.value;
+    const safeIndustry = industryCheck.value || "Modern Creative & Enterprise";
+    const fallbackData = {
+      brandTagline: `${safeBrand} — Engineered for Visionaries`,
+      brandArchetype: "The Creator & Ruler (Pioneering, Precise, Commanding)",
+      voiceAndTone: {
+        traits: ["Bold & Unapologetic", "Meticulously Crafted", "Modern Authority", "Action-Oriented"],
+        doSay: ["Engineered for maximum cultural impact.", "Crafted with architectural precision."],
+        dontSay: ["Generic buzzwords", "Cheap and easy solutions"],
+      },
+      colorPalette: [
+        { name: "Keedohub Crimson", hex: "#9B1B1B", role: "Primary brand mark & high-energy action triggers" },
+        { name: "Carbon Obsidian", hex: "#0A0A0C", role: "Dominant dark foundation and canvas" },
+        { name: "Solar Amber", hex: "#F5A623", role: "Badges, verifications, and warm accent glows" },
+        { name: "Crisp Pure White", hex: "#FFFFFF", role: "Primary heading typography & contrast" },
+        { name: "Technical Gray", hex: "#7E7E8E", role: "Monospace metadata, borders, and subtext" },
+      ],
+      typographyPairing: {
+        heading: "Space Grotesk (Bold, 700)",
+        body: "Plus Jakarta Sans (Regular & Semi-Bold, 400-600)",
+        monospace: "JetBrains Mono (Code, metadata stamps, pricing)",
+      },
+      marketPositioningStatement: `${safeBrand} is a standout brand ecosystem in ${safeIndustry}, delivering disciplined design architecture and reliable creative systems.`,
+      launchSprint: [
+        { day: "Day 1 - 3", task: "Finalize master vector monogram, primary wordmark, and tokenized styleguide." },
+        { day: "Day 4 - 7", task: "Build and deploy responsive flagship presence with clear brand tokens." },
+        { day: "Day 8 - 10", task: "Produce core marketing suite: social kit, motion openers, pitch deck." },
+        { day: "Day 11 - 14", task: "Execute synchronized rollout and client onboarding pipeline activation." },
+      ],
+    };
+
+    const ai = getGemini();
+    if (!ai) {
+      return res.json({ source: "fallback-algorithmic", data: fallbackData });
+    }
+
+    try {
+      const brandPrompt = `You are a Senior Brand Strategist and Creative Director at Keedohub Studio.
+Craft a comprehensive Brand Architecture for:
+- Brand Name: "${safeBrand}"
+- Industry: ${safeIndustry}
+- Aesthetic Vibe: ${vibeCheck.value || "Modern, Premium, Bold"}
+- Target Audience: ${audienceCheck.value || "Discerning creators and modern buyers"}
+- Primary Goal: ${goalCheck.value || "Market authority & customer trust"}
+
+Return ONLY valid JSON with keys: brandTagline, brandArchetype, voiceAndTone ({traits, doSay, dontSay}), colorPalette ([{name, hex, role}]), typographyPairing ({heading, body, monospace}), marketPositioningStatement, launchSprint ([{day, task}]).`;
+
+      const response = await ai.models.generateContent({
+        model: "gemini-2.5-flash",
+        contents: [{ role: "user", parts: [{ text: brandPrompt }] }],
+        config: { responseMimeType: "application/json", temperature: 0.7 },
+      });
+
+      const parsed = JSON.parse(response.text || "{}");
+      return res.json({ source: "gemini-ai", data: parsed });
+    } catch (err: any) {
+      console.warn("[AI Brand Architecture Error]", err?.name || "AIError");
+      return res.json({ source: "fallback-algorithmic", data: fallbackData });
+    }
+  }
+
+  if (!workspaceId) {
+    return res.status(400).json({ error: "workspaceId or brandName is required" });
+  }
+
   const workspace = db.getWorkspaceById(workspaceId);
   const brandCore = db.getBrandCore(workspaceId);
   const products = db.getProducts(workspaceId);
@@ -3760,11 +4074,11 @@ apiRouter.post("/ai/brand-strategy", requireAuth, requireWorkspaceAccess, async 
     return res.json({
       strategy: {
         tagline: `${workspace?.name || "Keedohub Brand"} — Redefining Creative Precision`,
-        positioningStatement: `For high-standards clients and collectors, ${workspace?.name || "our brand"} delivers world-class creative execution without operational friction.`,
+        positioningStatement: `For discerning clients, ${workspace?.name || "our brand"} delivers consistent creative execution without operational friction.`,
         suggestedTraits: ["Architectural", "Confident", "High-Impact", "Relentless"],
         actionableSteps: [
           "Codify your core ICP demographics and primary pain points in Brand Core",
-          "Link flagship product to your primary active campaign",
+          "Link flagship product to your primary active project",
           "Deploy a 4-week launch cadence with calibrated sprint deliverables"
         ]
       }
@@ -3778,7 +4092,7 @@ Industry/Niche: ${brandCore.industry || workspace?.genreOrNiche}
 Identity Type: ${brandCore.identityType || workspace?.identityType}
 Existing Tagline: ${brandCore.tagline}
 Products in Catalog: ${products.map(p => p.name).join(", ") || "N/A"}
-User Request / Focus: ${prompt || focusArea || "General Brand Optimization"}
+User Request / Focus: ${promptCheck.value || focusCheck.value || "General Brand Optimization"}
 
 Provide a clean JSON response with:
 {
@@ -3801,11 +4115,11 @@ Provide a clean JSON response with:
     const parsed = JSON.parse(response.text || "{}");
     res.json({ strategy: parsed });
   } catch (err: any) {
-    console.error("[AI Brand Strategy Error]", err);
+    console.error("[AI Brand Strategy Error]", err?.name || "AIError");
     res.json({
       strategy: {
         tagline: `${workspace?.name} — Operating at the Edge of High Craft`,
-        positioningStatement: `For ambitious operators, ${workspace?.name} delivers unmatched creative caliber.`,
+        positioningStatement: `For ambitious operators, ${workspace?.name} delivers focused creative quality.`,
         suggestedTraits: ["Polished", "Decisive", "Authentic", "Rigorous"],
         actionableSteps: [
           "Review Brand Voice traits",
@@ -3818,8 +4132,10 @@ Provide a clean JSON response with:
 });
 
 // --- AI Campaign Architect ---
-apiRouter.post("/ai/campaign-builder", requireAuth, requireWorkspaceAccess, async (req: AuthenticatedRequest, res: Response) => {
-  const { workspaceId, campaignObjective, selectedProductId, targetBudget, platforms } = req.body;
+apiRouter.post("/ai/campaign-builder", requireAuth, requireWorkspaceAccess, aiRateLimit, async (req: AuthenticatedRequest, res: Response) => {
+  const { workspaceId, campaignObjective, selectedProductId, targetBudget, platforms } = req.body || {};
+  const objCheck = validateBoundedString(campaignObjective, "campaignObjective", { maxLength: 1000 });
+  if (!objCheck.ok) return res.status(400).json({ error: objCheck.error });
   const workspace = db.getWorkspaceById(workspaceId);
   const brandCore = db.getBrandCore(workspaceId);
   const product = selectedProductId ? db.getProductById(selectedProductId, workspaceId) : undefined;
@@ -4831,16 +5147,24 @@ apiRouter.post(
   requireWorkspaceAccess,
   (req: AuthenticatedRequest, res: Response) => {
     const { workspaceId } = req.params;
-    const { name, email, role, jobTitle, avatarUrl, permissions, accessScope } = req.body;
+    const { name, email, role, jobTitle, avatarUrl, permissions, accessScope } = req.body || {};
 
     if (!name || !email || !role) {
       return res.status(400).json({ error: "Name, email, and role are required" });
     }
+    if (!isValidEmailFormat(email)) {
+      return res.status(400).json({ error: "A valid member email address is required" });
+    }
+    if (!VALID_MEMBER_ROLES.has(role)) {
+      return res.status(400).json({ error: "Invalid workspace member role" });
+    }
 
     try {
-      const actorRole = db.getWorkspaceMember(workspaceId, req.user!.id)?.role;
-      if (actorRole && actorRole !== "owner" && actorRole !== "admin") {
+      if (!canManageWorkspace(req.user!, workspaceId)) {
         return res.status(403).json({ error: "Only workspace owners and admins can invite members" });
+      }
+      if (role === "owner" && !isWorkspaceOwnerOrAdmin(req.user!, workspaceId)) {
+        return res.status(403).json({ error: "Only a workspace owner or system admin can assign the owner role" });
       }
 
       const newMember = db.addWorkspaceMember(workspaceId, {
@@ -4876,8 +5200,8 @@ apiRouter.post(
 
       res.status(201).json({ member: newMember });
     } catch (err: any) {
-      console.error("[Add Member Error]", err);
-      res.status(500).json({ error: err.message || "Failed to invite member" });
+      console.error("[Add Member Error]", err?.name || "MemberError");
+      res.status(500).json({ error: "Failed to invite member" });
     }
   }
 );
@@ -4888,7 +5212,25 @@ apiRouter.patch(
   requireWorkspaceAccess,
   (req: AuthenticatedRequest, res: Response) => {
     const { workspaceId, memberId } = req.params;
-    const updates = req.body;
+    const updates = req.body || {};
+
+    if (!canManageWorkspace(req.user!, workspaceId)) {
+      return res.status(403).json({ error: "Forbidden: Only workspace owners or admins can modify member roles and permissions" });
+    }
+
+    const existing = db.getWorkspaceMember(workspaceId, memberId);
+    if (!existing) {
+      return res.status(404).json({ error: "Member not found" });
+    }
+    if (updates.role !== undefined) {
+      if (!VALID_MEMBER_ROLES.has(updates.role)) {
+        return res.status(400).json({ error: "Invalid workspace member role" });
+      }
+      if ((updates.role === "owner" || existing.role === "owner") && !isWorkspaceOwnerOrAdmin(req.user!, workspaceId)) {
+        return res.status(403).json({ error: "Forbidden: Only workspace owners or system admins can modify owner membership" });
+      }
+    }
+
     try {
       const updated = db.updateWorkspaceMember(workspaceId, memberId, updates);
       if (!updated) {
@@ -4907,8 +5249,8 @@ apiRouter.patch(
 
       res.json({ member: updated });
     } catch (err: any) {
-      console.error("[Update Member Error]", err);
-      res.status(500).json({ error: err.message || "Failed to update member" });
+      console.error("[Update Member Error]", err?.name || "MemberError");
+      res.status(500).json({ error: "Failed to update member" });
     }
   }
 );
@@ -4919,6 +5261,9 @@ apiRouter.delete(
   requireWorkspaceAccess,
   (req: AuthenticatedRequest, res: Response) => {
     const { workspaceId, memberId } = req.params;
+    if (!canManageWorkspace(req.user!, workspaceId)) {
+      return res.status(403).json({ error: "Forbidden: Only workspace owners or admins can remove members" });
+    }
     try {
       const member = db.getWorkspaceMember(workspaceId, memberId);
       if (member?.role === "owner") {
@@ -4942,8 +5287,8 @@ apiRouter.delete(
 
       res.json({ success: true });
     } catch (err: any) {
-      console.error("[Delete Member Error]", err);
-      res.status(500).json({ error: err.message || "Failed to remove member" });
+      console.error("[Delete Member Error]", err?.name || "MemberError");
+      res.status(500).json({ error: "Failed to remove member" });
     }
   }
 );
@@ -5355,7 +5700,13 @@ apiRouter.patch(
   requireWorkspaceAccess,
   (req: AuthenticatedRequest, res: Response) => {
     const { workspaceId, approvalId } = req.params;
-    const updates = req.body;
+    if (!canManageWorkspace(req.user!, workspaceId)) {
+      return res.status(403).json({ error: "Forbidden: Only workspace owners or admins can update approval metadata" });
+    }
+    const updates = req.body || {};
+    if ("status" in updates || "reviews" in updates || "completedAt" in updates) {
+      return res.status(403).json({ error: "Forbidden: Use the decision endpoint to submit approval decisions." });
+    }
     try {
       const updated = db.updateApprovalRequest(workspaceId, approvalId, updates);
       if (!updated) {
@@ -5363,8 +5714,8 @@ apiRouter.patch(
       }
       res.json({ approvalRequest: updated });
     } catch (err: any) {
-      console.error("[Update Approval Error]", err);
-      res.status(500).json({ error: err.message || "Failed to update approval request" });
+      console.error("[Update Approval Error]", err?.name || "ApprovalError");
+      res.status(500).json({ error: "Failed to update approval request" });
     }
   }
 );
@@ -5375,6 +5726,9 @@ apiRouter.delete(
   requireWorkspaceAccess,
   (req: AuthenticatedRequest, res: Response) => {
     const { workspaceId, approvalId } = req.params;
+    if (!canManageWorkspace(req.user!, workspaceId)) {
+      return res.status(403).json({ error: "Forbidden: Only workspace owners or admins can delete approval requests" });
+    }
     try {
       const deleted = db.deleteApprovalRequest(workspaceId, approvalId);
       if (!deleted) {
@@ -5382,8 +5736,8 @@ apiRouter.delete(
       }
       res.json({ success: true });
     } catch (err: any) {
-      console.error("[Delete Approval Error]", err);
-      res.status(500).json({ error: err.message || "Failed to delete approval request" });
+      console.error("[Delete Approval Error]", err?.name || "ApprovalError");
+      res.status(500).json({ error: "Failed to delete approval request" });
     }
   }
 );
@@ -5484,9 +5838,10 @@ apiRouter.post(
   "/workspaces/:workspaceId/collaboration/summarize-feedback",
   requireAuth,
   requireWorkspaceAccess,
+  aiRateLimit,
   async (req: AuthenticatedRequest, res: Response) => {
     const { workspaceId } = req.params;
-    const { entityType, entityId, approvalId } = req.body;
+    const { entityType, entityId, approvalId } = req.body || {};
 
     try {
       const comments = db.getComments(workspaceId, {
@@ -5580,8 +5935,8 @@ Respond strictly in JSON format with this structure:
         totalRevisionsAnalyzed: revisions.length,
       });
     } catch (err: any) {
-      console.error("[Summarize Feedback Error]", err);
-      res.status(500).json({ error: err.message || "Failed to summarize feedback" });
+      console.error("[Summarize Feedback Error]", err?.name || "SummarizeError");
+      res.status(500).json({ error: "Failed to summarize feedback" });
     }
   }
 );
@@ -5856,6 +6211,48 @@ apiRouter.post(
     } catch (err: any) {
       console.error("[Admin Workspace Status Error]", err);
       res.status(500).json({ error: "Failed to update workspace status" });
+    }
+  }
+);
+
+// 8b. Workspace Membership Tier — Server-managed entitlement (Admin & Super Admin)
+apiRouter.post(
+  "/admin/workspaces/:workspaceId/membership",
+  requireAuth,
+  requireAdmin(["super_admin", "admin"]),
+  (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { tier } = req.body || {};
+      if (tier !== "free" && tier !== "pro") {
+        return res.status(400).json({ error: "Membership tier must be 'free' or 'pro'" });
+      }
+
+      const ws = db.getWorkspaceById(req.params.workspaceId);
+      if (!ws) {
+        return res.status(404).json({ error: "Workspace not found" });
+      }
+
+      const prevTier = (ws.settings as any)?.membershipTier === "pro" ? "pro" : "free";
+      const updated = db.updateWorkspaceMembershipTier(ws.id, tier);
+
+      db.createAdminAuditLog({
+        adminUserId: req.user!.id,
+        adminEmail: req.user!.email,
+        adminName: req.user!.fullName,
+        adminRole: req.user!.systemRole || "super_admin",
+        action: "WORKSPACE_MEMBERSHIP_UPDATED",
+        targetType: "workspace",
+        targetId: ws.id,
+        targetName: ws.name,
+        details: { previousTier: prevTier, newTier: tier },
+        ipAddress: req.ip || "127.0.0.1",
+        result: "success",
+      });
+
+      res.json({ success: true, workspace: updated });
+    } catch (err: any) {
+      console.error("[Admin Workspace Membership Error]", err?.name || "AdminError");
+      res.status(500).json({ error: "Failed to update workspace membership tier" });
     }
   }
 );

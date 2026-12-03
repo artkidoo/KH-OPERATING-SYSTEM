@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from "react";
 import { PRESET_AUDIO_STEMS } from "../data/mockData";
 import { useWorkspace } from "../context/WorkspaceContext";
+import { getStoredToken } from "../services/api";
 import { AudioStudioSkeleton } from "./skeletons/ModuleSkeletons";
 import { 
   Activity, 
@@ -167,10 +168,15 @@ export const MasteringSuite: React.FC<MasteringSuiteProps> = ({ onNotify }) => {
     setIsAiAnalyzing(true);
     onNotify("Keedohub Sound Labs is inspecting acoustic transients...", "info");
     try {
+      const token = getStoredToken();
+      const headers: Record<string, string> = { "Content-Type": "application/json" };
+      if (token) headers["Authorization"] = `Bearer ${token}`;
+
       const res = await fetch("/api/ai/audio-critique", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers,
         body: JSON.stringify({
+          workspaceId: workspace?.id,
           trackName: selectedStem.name,
           genre: selectedStem.genre,
           lufs,
@@ -179,6 +185,9 @@ export const MasteringSuite: React.FC<MasteringSuiteProps> = ({ onNotify }) => {
           stereoWidth,
         }),
       });
+      if (!res.ok) {
+        throw new Error("Mastering analysis unavailable");
+      }
       const data = await res.json();
       if (data && data.data) {
         setActiveTab("critique");

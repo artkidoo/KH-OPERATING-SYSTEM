@@ -17,9 +17,6 @@ import type { DatabaseSchema } from "../db";
 
 export type DbEngine = "postgres" | "json";
 
-const DB_DIR = path.join(process.cwd(), "data");
-const DB_FILE = path.join(DB_DIR, "keedohub_db.json");
-
 // All array-backed collections in DatabaseSchema (platform_settings is a single object).
 const ARRAY_COLLECTIONS = [
   "users",
@@ -242,15 +239,25 @@ export interface DatabaseStore {
   shutdown(): Promise<void>;
 }
 
+const getJsonDbPath = (): string => {
+  const custom = (process.env.KEEDOHUB_JSON_DB_PATH || "").trim();
+  if (custom) {
+    return path.resolve(custom);
+  }
+  return path.join(process.cwd(), "data", "keedohub_db.json");
+};
+
 // -----------------------------------------------------------------------------
 // JSON file store — explicit development / test fallback ONLY.
 // -----------------------------------------------------------------------------
-class JsonStore implements DatabaseStore {
+export class JsonStore implements DatabaseStore {
   readonly kind = "json" as const;
   readonly label = "JSON file (DEV/TEST fallback only)";
   private data: DatabaseSchema;
+  private readonly filePath: string;
 
-  constructor() {
+  constructor(filePath: string = getJsonDbPath()) {
+    this.filePath = filePath;
     this.data = createEmptyDatabase();
   }
 
@@ -263,21 +270,22 @@ class JsonStore implements DatabaseStore {
   }
 
   private readOrCreate(): DatabaseSchema {
+    const dir = path.dirname(this.filePath);
     try {
-      if (!fs.existsSync(DB_DIR)) fs.mkdirSync(DB_DIR, { recursive: true });
-      if (!fs.existsSync(DB_FILE)) {
+      if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+      if (!fs.existsSync(this.filePath)) {
         const initial = createEmptyDatabase();
-        fs.writeFileSync(DB_FILE, JSON.stringify(initial, null, 2), "utf-8");
+        fs.writeFileSync(this.filePath, JSON.stringify(initial, null, 2), "utf-8");
         return initial;
       }
-      const raw = fs.readFileSync(DB_FILE, "utf-8");
+      const raw = fs.readFileSync(this.filePath, "utf-8");
       const parsed = JSON.parse(raw);
       return sanitizeDatabase(this.mergeWithEmpty(parsed));
     } catch (err) {
       console.error("[DB] JSON store load failed; starting from empty baseline:", err);
       const initial = createEmptyDatabase();
       try {
-        fs.writeFileSync(DB_FILE, JSON.stringify(initial, null, 2), "utf-8");
+        fs.writeFileSync(this.filePath, JSON.stringify(initial, null, 2), "utf-8");
       } catch {
         /* best effort */
       }
@@ -302,9 +310,10 @@ class JsonStore implements DatabaseStore {
 
   save(data: DatabaseSchema): void {
     this.data = sanitizeDatabase(data);
+    const dir = path.dirname(this.filePath);
     try {
-      if (!fs.existsSync(DB_DIR)) fs.mkdirSync(DB_DIR, { recursive: true });
-      fs.writeFileSync(DB_FILE, JSON.stringify(this.data, null, 2), "utf-8");
+      if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(this.filePath, JSON.stringify(this.data, null, 2), "utf-8");
     } catch (err) {
       console.error("[DB] JSON store persist failed:", err);
     }
@@ -501,50 +510,82 @@ save(data: DatabaseSchema): void {
   }
 }
 
+export interface PersistenceResolution {
+  engine: DbEngine;
+  databaseUrl?: string;
+}
+
+/**
+ * Resolves persistence engine and enforces production safety invariants:
+ * - Production (`NODE_ENV === "production"`) MUST use PostgreSQL with `DATABASE_URL`.
+ * - Explicit `DB_ENGINE=postgres` MUST have `DATABASE_URL` (never silently falls back to JSON).
+ * - Local JSON store is permitted ONLY outside production when PostgreSQL is not explicitly required.
+ */
+export function resolvePersistenceConfig(env: NodeJS.ProcessEnv = process.env): PersistenceResolution {
+  const isProduction = (env.NODE_ENV || "").toLowerCase().trim() === "production";
+  const engineRaw = (env.DB_ENGINE || "").toLowerCase().trim();
+  const dbUrl = (env.DATABASE_URL || "").trim();
+
+  if (engineRaw && engineRaw !== "postgres" && engineRaw !== "json") {
+    throw new Error(`Unsupported DB_ENGINE value "${engineRaw}". Expected "postgres" or "json".`);
+  }
+
+  if (isProduction) {
+    if (engineRaw === "json") {
+      throw new Error(
+        "JSON persistence (DB_ENGINE=json) is forbidden when NODE_ENV=production. Configure DB_ENGINE=postgres and DATABASE_URL."
+      );
+    }
+    if (!dbUrl) {
+      throw new Error(
+        "DATABASE_URL is required when NODE_ENV=production. Refusing to fall back to local JSON persistence."
+      );
+    }
+    return { engine: "postgres", databaseUrl: dbUrl };
+  }
+
+  if (engineRaw === "postgres") {
+    if (!dbUrl) {
+      throw new Error(
+        "DB_ENGINE=postgres requires DATABASE_URL to be configured. Refusing to silently fall back to JSON."
+      );
+    }
+    return { engine: "postgres", databaseUrl: dbUrl };
+  }
+
+  if (dbUrl && engineRaw !== "json") {
+    return { engine: "postgres", databaseUrl: dbUrl };
+  }
+
+  return { engine: "json" };
+}
+
 // -----------------------------------------------------------------------------
 // Store selection
 // -----------------------------------------------------------------------------
 let activeStore: DatabaseStore | null = null;
 
-export function setActiveStore(store: DatabaseStore): void {
+export function setActiveStore(store: DatabaseStore | null): void {
   activeStore = store;
 }
 
-export function fallbackToJsonStore(): DatabaseStore {
-  const jsonStore = new JsonStore();
-  jsonStore.initializeSync();
-  activeStore = jsonStore;
-  return jsonStore;
+export function resetActiveStore(): void {
+  activeStore = null;
 }
 
-export function getDatabaseStore(): DatabaseStore {
+export function getDatabaseStore(env: NodeJS.ProcessEnv = process.env): DatabaseStore {
   if (activeStore) return activeStore;
 
-  const engineRaw = (process.env.DB_ENGINE || "").toLowerCase().trim();
-  const dbUrl = process.env.DATABASE_URL;
+  const config = resolvePersistenceConfig(env);
 
-  // Use PostgreSQL only if DATABASE_URL is provided and engine is not explicitly "json"
-  if (dbUrl && engineRaw !== "json") {
-    try {
-      activeStore = new PostgresStore(dbUrl);
-      return activeStore;
-    } catch (err: any) {
-      console.warn(`[DB] PostgresStore setup failed (${err?.message}). Falling back to JSON store.`);
-      activeStore = new JsonStore();
-      return activeStore;
-    }
+  if (config.engine === "postgres") {
+    activeStore = new PostgresStore(config.databaseUrl!);
+    return activeStore;
   }
 
-  // If engine was set to "json" or if DATABASE_URL is absent (standard dev/sandbox environment)
-  if (engineRaw === "postgres" && !dbUrl) {
-    console.warn(
-      "[DB] DB_ENGINE=postgres requested but DATABASE_URL is not set. Using JSON fallback store in data/keedohub_db.json."
-    );
-  } else {
-    console.info(
-      "[DB] Using local JSON store (data/keedohub_db.json) for persistence."
-    );
-  }
+  console.warn(
+    "[DB] Using local JSON store (DEV/TEST mode only). Configure DATABASE_URL for PostgreSQL persistence."
+  );
 
   activeStore = new JsonStore();
   return activeStore;

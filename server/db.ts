@@ -2,20 +2,70 @@ import fs from "fs";
 import path from "path";
 import crypto from "crypto";
 import dotenv from "dotenv";
-import { createEmptyDatabase, fallbackToJsonStore, getDatabaseStore } from "./db/persistence";
+import { createEmptyDatabase, getDatabaseStore, resolvePersistenceConfig } from "./db/persistence";
 
 dotenv.config();
 
-const DB_DIR = path.join(process.cwd(), "data");
-const DB_FILE = path.join(DB_DIR, "keedohub_db.json");
-const UPLOADS_DIR = path.join(process.cwd(), "uploads");
+const getJsonFilePath = () => {
+  const custom = (process.env.KEEDOHUB_JSON_DB_PATH || "").trim();
+  return custom ? path.resolve(custom) : path.join(process.cwd(), "data", "keedohub_db.json");
+};
 
-// Ensure data and uploads directories exist
-if (!fs.existsSync(DB_DIR)) {
-  fs.mkdirSync(DB_DIR, { recursive: true });
+function stripImmutableFields<T extends Record<string, any>>(
+  updates: Partial<T> | undefined | null,
+  extraDisallowed: string[] = []
+): Record<string, any> {
+  if (!updates || typeof updates !== "object") return {};
+  const blocked = new Set(["id", "workspaceId", "userId", "ownerId", "createdAt", ...extraDisallowed]);
+  const safe: Record<string, any> = {};
+  for (const [k, v] of Object.entries(updates)) {
+    if (!blocked.has(k) && v !== undefined) {
+      safe[k] = v;
+    }
+  }
+  return safe;
 }
-if (!fs.existsSync(UPLOADS_DIR)) {
-  fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+
+const PROTECTED_SETTINGS_KEYS = new Set([
+  "membershipTier",
+  "plan",
+  "tier",
+  "entitlements",
+  "billing",
+  "subscription",
+  "credits",
+  "quota",
+  "storageLimitMb",
+]);
+
+const ALLOWED_WORKSPACE_SETTINGS_KEYS = new Set([
+  "defaultCurrency",
+  "currency",
+  "timezone",
+  "brandColor",
+  "language",
+  "notifications",
+  "onboardingCompleted",
+  "onboardingProfile",
+  "theme",
+  "accentTheme",
+]);
+
+export function sanitizeWorkspaceSettingsPatch(
+  existingSettings: Record<string, any> | undefined,
+  incomingSettings: Record<string, any> | undefined
+): Record<string, any> {
+  const base = existingSettings && typeof existingSettings === "object" ? { ...existingSettings } : {};
+  if (!incomingSettings || typeof incomingSettings !== "object") {
+    return base;
+  }
+  for (const [k, v] of Object.entries(incomingSettings)) {
+    if (PROTECTED_SETTINGS_KEYS.has(k)) continue;
+    if (ALLOWED_WORKSPACE_SETTINGS_KEYS.has(k) && v !== undefined) {
+      base[k] = v;
+    }
+  }
+  return base;
 }
 
 export type IdentityType = 'artist' | 'brand';
@@ -1597,7 +1647,7 @@ function getSessionTtlMs(): number {
   return safe * 24 * 60 * 60 * 1000;
 }
 
-class Database {
+export class Database {
   private data: DatabaseSchema;
 
   constructor() {
@@ -1610,26 +1660,41 @@ class Database {
   }
 
   /**
-   * Async bootstrap required for the PostgreSQL engine.
+   * Async bootstrap required for the PostgreSQL engine and startup configuration.
    * The server calls this before it begins accepting requests.
+   * Production or explicit DB_ENGINE=postgres MUST fail fast if unreachable.
    */
   public async initialize(): Promise<void> {
+    resolvePersistenceConfig();
     const store = getDatabaseStore();
     if (store.kind === "postgres") {
       console.log(`[DB] Initializing PostgreSQL store (${store.label})…`);
-      try {
-        await store.initialize();
-        this.data = store.load();
-        console.log(
-          `[DB] PostgreSQL store ready — ${this.data.users.length} user(s), ${this.data.workspaces.length} workspace(s).`
-        );
-      } catch (err: any) {
-        console.warn(`[DB] PostgreSQL connection failed (${err?.message || err}). Falling back to local JSON store.`);
-        const jsonStore = fallbackToJsonStore();
-        this.data = jsonStore.load();
-      }
+      await store.initialize();
+      this.data = store.load();
+      console.log(
+        `[DB] PostgreSQL store ready — ${this.data.users.length} user(s), ${this.data.workspaces.length} workspace(s).`
+      );
     } else {
+      store.initializeSync?.();
+      this.data = store.load();
       console.warn(`[DB] Active store: ${store.label}.`);
+    }
+
+    try {
+      this.seedBootstrapAdmin();
+    } catch (err: any) {
+      console.warn("[DB] Admin bootstrap skipped:", err?.message || "invalid configuration");
+    }
+  }
+
+  public reloadFromActiveStore(): void {
+    const store = getDatabaseStore();
+    store.initializeSync?.();
+    this.data = store.load();
+    try {
+      this.seedBootstrapAdmin();
+    } catch {
+      // Skip if invalid bootstrap config
     }
   }
 
@@ -1679,6 +1744,24 @@ class Database {
     return verifyPasswordWithHash(password, user.passwordHash);
   }
 
+  public recordUserLogin(userId: string): void {
+    const user = this.data.users.find((u) => u.id === userId);
+    if (user) {
+      user.lastLoginAt = new Date().toISOString();
+      this.save();
+    }
+  }
+
+  public revokeSessionsForUser(userId: string): number {
+    const before = (this.data.sessions || []).length;
+    this.data.sessions = (this.data.sessions || []).filter((s) => s.userId !== userId);
+    const removed = before - this.data.sessions.length;
+    if (removed > 0) {
+      this.save();
+    }
+    return removed;
+  }
+
   public createSession(userId: string): SessionRecord {
     const rawToken = generateSessionToken();
     const session: SessionRecord = {
@@ -1686,9 +1769,10 @@ class Database {
       userId,
       expiresAt: new Date(Date.now() + getSessionTtlMs()).toISOString(),
     };
-    // Remove this user's prior sessions for cleanliness.
-    this.data.sessions = this.data.sessions.filter(
-      (s) => !(s.userId === userId && new Date(s.expiresAt) > new Date())
+    const now = Date.now();
+    // Prune expired sessions and rotate prior sessions for this user.
+    this.data.sessions = (this.data.sessions || []).filter(
+      (s) => s.userId !== userId && new Date(s.expiresAt).getTime() > now
     );
     this.data.sessions.push(session);
     this.save();
@@ -2193,7 +2277,32 @@ class Database {
   public updateWorkspace(workspaceId: string, updates: Partial<WorkspaceRecord>): WorkspaceRecord {
     const ws = this.getWorkspaceById(workspaceId);
     if (!ws) throw new Error("Workspace not found");
-    Object.assign(ws, updates, { updatedAt: new Date().toISOString() });
+
+    const allowedTopLevel = ["name", "bio", "genreOrNiche", "avatarUrl", "website"] as const;
+    const safePatch: Partial<WorkspaceRecord> = {};
+    for (const key of allowedTopLevel) {
+      if ((updates as any)[key] !== undefined) {
+        (safePatch as any)[key] = (updates as any)[key];
+      }
+    }
+
+    if (updates.settings && typeof updates.settings === "object") {
+      safePatch.settings = sanitizeWorkspaceSettingsPatch(ws.settings, updates.settings);
+    }
+
+    Object.assign(ws, safePatch, { updatedAt: new Date().toISOString() });
+    this.save();
+    return ws;
+  }
+
+  public updateWorkspaceMembershipTier(workspaceId: string, tier: "free" | "pro"): WorkspaceRecord {
+    const ws = this.getWorkspaceById(workspaceId);
+    if (!ws) throw new Error("Workspace not found");
+    ws.settings = {
+      ...(ws.settings || {}),
+      membershipTier: tier,
+    };
+    ws.updatedAt = new Date().toISOString();
     this.save();
     return ws;
   }
@@ -2278,7 +2387,7 @@ class Database {
   public updateProject(projectId: string, workspaceId: string, updates: Partial<ProjectRecord>): ProjectRecord {
     const project = this.data.projects.find((p) => p.id === projectId && p.workspaceId === workspaceId);
     if (!project) throw new Error("Project not found");
-    Object.assign(project, updates, { updatedAt: new Date().toISOString() });
+    Object.assign(project, stripImmutableFields(updates), { updatedAt: new Date().toISOString() });
     this.save();
     return project;
   }
@@ -2433,7 +2542,7 @@ class Database {
   public updateRelease(releaseId: string, workspaceId: string, updates: Partial<ReleaseRecord>): ReleaseRecord {
     const release = this.data.releases.find((r) => r.id === releaseId && r.workspaceId === workspaceId);
     if (!release) throw new Error("Release not found");
-    Object.assign(release, updates, { updatedAt: new Date().toISOString() });
+    Object.assign(release, stripImmutableFields(updates), { updatedAt: new Date().toISOString() });
     this.save();
     return release;
   }
@@ -2563,7 +2672,7 @@ class Database {
 
   public updateBrandCore(workspaceId: string, updates: Partial<BrandCoreRecord>): BrandCoreRecord {
     let core = this.getBrandCore(workspaceId);
-    Object.assign(core, updates, { updatedAt: new Date().toISOString() });
+    Object.assign(core, stripImmutableFields(updates), { updatedAt: new Date().toISOString() });
     this.save();
     return core;
   }
@@ -2605,7 +2714,7 @@ class Database {
     if (!dna) {
       dna = this.createArtistDNA(workspaceId, updates);
     } else {
-      Object.assign(dna, updates, { updatedAt: new Date().toISOString() });
+      Object.assign(dna, stripImmutableFields(updates), { updatedAt: new Date().toISOString() });
       this.save();
     }
     return dna;
@@ -2650,7 +2759,7 @@ class Database {
     if (!dna) {
       dna = this.createBrandDNA(workspaceId, updates);
     } else {
-      Object.assign(dna, updates, { updatedAt: new Date().toISOString() });
+      Object.assign(dna, stripImmutableFields(updates), { updatedAt: new Date().toISOString() });
       this.save();
     }
     return dna;
@@ -2688,7 +2797,7 @@ class Database {
   public updateProduct(productId: string, workspaceId: string, updates: Partial<ProductServiceRecord>): ProductServiceRecord {
     const product = this.data.products.find((p) => p.id === productId && p.workspaceId === workspaceId);
     if (!product) throw new Error("Product not found");
-    Object.assign(product, updates, { updatedAt: new Date().toISOString() });
+    Object.assign(product, stripImmutableFields(updates), { updatedAt: new Date().toISOString() });
     this.save();
     return product;
   }
@@ -2840,7 +2949,7 @@ class Database {
   public updateBusinessDocument(documentId: string, workspaceId: string, updates: Partial<BusinessDocumentRecord>): BusinessDocumentRecord {
     const doc = this.getBusinessDocumentById(documentId, workspaceId);
     if (!doc) throw new Error("Business document not found");
-    Object.assign(doc, updates, { updatedAt: new Date().toISOString() });
+    Object.assign(doc, stripImmutableFields(updates), { updatedAt: new Date().toISOString() });
     this.save();
     return doc;
   }
@@ -2879,7 +2988,7 @@ class Database {
   public updateContentPillar(pillarId: string, workspaceId: string, updates: Partial<ContentPillarRecord>): ContentPillarRecord {
     const pillar = this.data.content_pillars.find((p) => p.id === pillarId && p.workspaceId === workspaceId);
     if (!pillar) throw new Error("Content pillar not found");
-    Object.assign(pillar, updates);
+    Object.assign(pillar, stripImmutableFields(updates));
     this.save();
     return pillar;
   }
@@ -2992,7 +3101,7 @@ class Database {
       if (prod) updates.productName = prod.name;
     }
 
-    Object.assign(item, updates, { updatedAt: new Date().toISOString() });
+    Object.assign(item, stripImmutableFields(updates), { updatedAt: new Date().toISOString() });
     this.save();
     return item;
   }
@@ -3029,7 +3138,7 @@ class Database {
       };
       this.data.creative_memories.push(memory);
     }
-    Object.assign(memory, updates, { updatedAt: new Date().toISOString() });
+    Object.assign(memory, stripImmutableFields(updates), { updatedAt: new Date().toISOString() });
     this.save();
     return memory;
   }
@@ -3158,7 +3267,7 @@ class Database {
       throw new Error(`Creative memory item ${memoryId} not found in workspace ${workspaceId}`);
     }
 
-    Object.assign(item, updates, {
+    Object.assign(item, stripImmutableFields(updates), {
       updatedAt: new Date().toISOString(),
     });
     this.save();
@@ -3575,7 +3684,7 @@ class Database {
     if (!this.data.studio_requests) this.data.studio_requests = [];
     const req = this.data.studio_requests.find((r) => r.id === requestId && r.workspaceId === workspaceId);
     if (!req) throw new Error("Studio request not found");
-    Object.assign(req, updates, { updatedAt: new Date().toISOString() });
+    Object.assign(req, stripImmutableFields(updates), { updatedAt: new Date().toISOString() });
     this.save();
     return req;
   }
@@ -3776,7 +3885,7 @@ class Database {
     if (!this.data.studio_projects) this.data.studio_projects = [];
     const proj = this.data.studio_projects.find((p) => p.id === projectId && p.workspaceId === workspaceId);
     if (!proj) throw new Error("Studio project not found");
-    Object.assign(proj, updates, { updatedAt: new Date().toISOString() });
+    Object.assign(proj, stripImmutableFields(updates), { updatedAt: new Date().toISOString() });
     this.save();
     return proj;
   }
@@ -3824,10 +3933,11 @@ class Database {
     if (!this.data.studio_deliverables) this.data.studio_deliverables = [];
     const del = this.data.studio_deliverables.find((d) => d.id === deliverableId && d.workspaceId === workspaceId);
     if (!del) throw new Error("Deliverable not found");
-    Object.assign(del, updates, { updatedAt: new Date().toISOString() });
+    const safeUpdates = stripImmutableFields(updates, ["projectId"]);
+    Object.assign(del, safeUpdates, { updatedAt: new Date().toISOString() });
 
     // If deliverable approved, check if all are approved to mark project complete
-    if (updates.approvalStatus === "approved") {
+    if (safeUpdates.approvalStatus === "approved") {
       del.status = "approved";
       del.approvedAt = new Date().toISOString();
     }
@@ -3946,7 +4056,7 @@ class Database {
   public updateFolder(folderId: string, workspaceId: string, updates: Partial<FolderRecord>): FolderRecord {
     const folder = this.data.folders.find((f) => f.id === folderId && f.workspaceId === workspaceId);
     if (!folder) throw new Error("Folder not found");
-    Object.assign(folder, updates);
+    Object.assign(folder, stripImmutableFields(updates));
     this.save();
     return folder;
   }
@@ -3996,13 +4106,14 @@ class Database {
   public updateMilestone(milestoneId: string, workspaceId: string, updates: Partial<MilestoneRecord>): MilestoneRecord {
     const milestone = this.data.milestones.find((m) => m.id === milestoneId && m.workspaceId === workspaceId);
     if (!milestone) throw new Error("Milestone not found");
-    if (updates.completed !== undefined && updates.status === undefined) {
-      updates.status = updates.completed ? 'achieved' : 'in-progress';
+    const safeUpdates = stripImmutableFields(updates);
+    if (safeUpdates.completed !== undefined && safeUpdates.status === undefined) {
+      safeUpdates.status = safeUpdates.completed ? 'achieved' : 'in-progress';
     }
-    if (updates.status === 'achieved') {
-      updates.completed = true;
+    if (safeUpdates.status === 'achieved') {
+      safeUpdates.completed = true;
     }
-    Object.assign(milestone, updates);
+    Object.assign(milestone, safeUpdates);
     this.save();
     return milestone;
   }
@@ -4904,7 +5015,12 @@ class Database {
     );
     if (!member) return undefined;
 
-    Object.assign(member, updates);
+    const allowedKeys = ["role", "jobTitle", "status", "permissions", "accessScope", "name"] as const;
+    for (const key of allowedKeys) {
+      if ((updates as any)[key] !== undefined) {
+        (member as any)[key] = (updates as any)[key];
+      }
+    }
     this.persist();
     return member;
   }
@@ -5189,7 +5305,13 @@ class Database {
     const req = this.getApprovalRequestById(workspaceId, id);
     if (!req) return undefined;
 
-    Object.assign(req, updates, { updatedAt: new Date().toISOString() });
+    const allowedKeys = ["title", "description", "dueDate", "assignedReviewers", "isClientVisible"] as const;
+    for (const key of allowedKeys) {
+      if ((updates as any)[key] !== undefined) {
+        (req as any)[key] = (updates as any)[key];
+      }
+    }
+    req.updatedAt = new Date().toISOString();
     this.persist();
     return req;
   }
@@ -5489,6 +5611,8 @@ class Database {
     if (status === "suspended") {
       user.suspendedReason = reason || "Suspended by Administrator";
       user.suspendedAt = new Date().toISOString();
+      // Immediately revoke active sessions for suspended accounts
+      this.data.sessions = (this.data.sessions || []).filter((s) => s.userId !== id);
     } else {
       user.suspendedReason = undefined;
       user.suspendedAt = undefined;
@@ -5502,7 +5626,11 @@ class Database {
     const user = (this.data.users || []).find((u) => u.id === id);
     if (!user) return false;
 
-    user.systemRole = role;
+    if (user.systemRole !== role) {
+      user.systemRole = role;
+      // Invalidate existing sessions on role change so stale privileges never persist
+      this.data.sessions = (this.data.sessions || []).filter((s) => s.userId !== id);
+    }
     this.persist();
     return true;
   }
@@ -5715,8 +5843,9 @@ class Database {
       // Only report the JSON file size when the JSON store is actually active.
       // In Postgres mode this file is not the source of truth and must not be
       // read (or faked) for system-health reporting.
-      if (getDatabaseStore().kind === "json" && fs.existsSync(DB_FILE)) {
-        const stat = fs.statSync(DB_FILE);
+      const jsonFilePath = getJsonFilePath();
+      if (getDatabaseStore().kind === "json" && fs.existsSync(jsonFilePath)) {
+        const stat = fs.statSync(jsonFilePath);
         dbSizeKb = Math.round(stat.size / 1024);
       }
     } catch {

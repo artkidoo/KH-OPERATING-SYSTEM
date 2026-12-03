@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useWorkspace } from '../../context/WorkspaceContext';
+import { getStoredToken } from '../../services/api';
 import { BrandCore, BrandColor } from '../../types';
 import { 
   Palette, 
@@ -61,10 +62,15 @@ export const BrandCoreEditor: React.FC<BrandCoreEditorProps> = ({ onNotify }) =>
   const handleGenerateAIStrategy = async () => {
     setIsGeneratingAI(true);
     try {
+      const token = getStoredToken();
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (token) headers['Authorization'] = `Bearer ${token}`;
+
       const res = await fetch('/api/ai/brand-strategy', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({
+          workspaceId: workspace?.id,
           brandName: brandCore?.brandName || workspace?.name || 'Vanguard Brand',
           industry: brandCore?.industry || 'Enterprise & Creative Tech',
           brandVibe: brandCore?.visualDirection?.aestheticKeywords?.join(', ') || 'Architectural, High-trust, Bold',
@@ -72,6 +78,11 @@ export const BrandCoreEditor: React.FC<BrandCoreEditorProps> = ({ onNotify }) =>
           primaryGoal: brandCore?.positioning?.valueProposition || 'Global brand authority & high conversion',
         }),
       });
+
+      if (!res.ok) {
+        const errBody = await res.json().catch(() => ({}));
+        throw new Error(errBody.error || 'Failed to generate brand strategy');
+      }
 
       const json = await res.json();
       if (json && json.data) {

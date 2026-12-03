@@ -66,29 +66,15 @@ function subTabFromPath(path: string): AdminSubTab {
 interface AdminDashboardProps { onBackToApp?: () => void; }
 
 export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToApp }) => {
-  const { user, isLoading, demoLogin, logout } = useAuth();
+  const { user, isLoading, logout } = useAuth();
   const [activeSubTab, setActiveSubTabState] = useState<AdminSubTab>(() => (typeof window !== "undefined" ? subTabFromPath(window.location.pathname) : "operations"));
   const [pendingJobId, setPendingJobId] = useState<string | null>(null);
   const [stats, setStats] = useState<AdminOverviewStats | null>(null);
   const [loading, setLoading] = useState(true);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
-  const [isSwitchingAdmin, setIsSwitchingAdmin] = useState(false);
-  const [switchError, setSwitchError] = useState<string | null>(null);
   const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState(false);
   const [navSearch, setNavSearch] = useState("");
-
-  const handleSwitchToAdminDemo = async () => {
-    setIsSwitchingAdmin(true);
-    setSwitchError(null);
-    try {
-      await demoLogin("admin");
-    } catch (err: any) {
-      setSwitchError(err?.message || "Failed to start Admin Demo session.");
-    } finally {
-      setIsSwitchingAdmin(false);
-    }
-  };
 
   // System role derived strictly from the authenticated user's assigned role.
   const effectiveRole: SystemAdminRole = getEffectiveAdminRole(user?.systemRole);
@@ -155,43 +141,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToApp }) =
             </div>
           </div>
 
-          {switchError && (
-            <div className="p-3 rounded-xl bg-red-950/40 border border-red-500/40 text-red-200 text-xs text-left">
-              {switchError}
-            </div>
-          )}
-
-          {/* Primary Action: 1-Click Instant Admin Demo */}
-          <div className="space-y-2 pt-1">
-            <button
-              onClick={handleSwitchToAdminDemo}
-              disabled={isSwitchingAdmin}
-              className="w-full py-3.5 px-4 rounded-xl bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-400 hover:to-orange-500 text-white font-bold text-sm shadow-lg shadow-amber-950/50 flex items-center justify-center gap-2.5 transition-all cursor-pointer disabled:opacity-50"
-            >
-              {isSwitchingAdmin ? (
-                <>
-                  <RefreshCw className="w-4 h-4 animate-spin" />
-                  <span>Provisioning Super Admin session…</span>
-                </>
-              ) : (
-                <>
-                  <ShieldCheck className="w-4 h-4" />
-                  <span>Login as Admin Demo (Super Admin)</span>
-                </>
-              )}
-            </button>
-            <p className="text-[11px] text-theme-muted">
-              Instant 1-click preview: grants full Super Admin privileges to test operations, user management, production queues & telemetry.
-            </p>
-          </div>
-
-          {/* Secondary Actions */}
+          {/* Primary Actions */}
           <div className="flex flex-col sm:flex-row items-center gap-2.5 pt-1">
             <button
               onClick={() => setIsAuthModalOpen(true)}
-              className="w-full sm:flex-1 py-2.5 px-4 rounded-xl bg-theme-elevated hover:bg-theme-border border border-theme-border text-xs sm:text-sm font-semibold text-theme-main flex items-center justify-center gap-2 transition-colors cursor-pointer"
+              className="w-full sm:flex-1 py-3 px-4 rounded-xl bg-theme-accent hover:opacity-95 text-xs sm:text-sm font-bold text-white flex items-center justify-center gap-2 transition-opacity cursor-pointer shadow-lg"
             >
-              <LogIn className="w-4 h-4 text-theme-accent" />
+              <LogIn className="w-4 h-4" />
               <span>Sign In with Staff Account</span>
             </button>
 
@@ -199,7 +155,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToApp }) =
               onClick={async () => {
                 await logout();
               }}
-              className="w-full sm:w-auto py-2.5 px-4 rounded-xl border border-zinc-800 hover:bg-zinc-900 text-xs font-semibold text-zinc-400 hover:text-red-400 flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+              className="w-full sm:w-auto py-3 px-4 rounded-xl border border-zinc-800 hover:bg-zinc-900 text-xs font-semibold text-zinc-400 hover:text-red-400 flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
             >
               <LogOut className="w-3.5 h-3.5" />
               <span>Sign Out</span>
@@ -222,20 +178,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToApp }) =
           <div className="pt-4 border-t border-theme-border/40 text-left">
             <h2 className="text-xs font-bold uppercase tracking-wider text-theme-muted mb-2 flex items-center gap-1.5">
               <Info className="w-3.5 h-3.5 text-theme-accent" />
-              <span>How to Authenticate as Admin</span>
+              <span>Authorized Staff Access</span>
             </h2>
             <ul className="text-xs text-theme-muted space-y-2 leading-relaxed">
               <li className="flex items-start gap-2">
                 <span className="w-4 h-4 rounded-full bg-theme-elevated text-center shrink-0 font-mono font-bold text-[10px] text-theme-main flex items-center justify-center mt-0.5">1</span>
-                <span><strong>Instant Testing:</strong> Click <em>&ldquo;Login as Admin Demo&rdquo;</em> above for zero-configuration, full Super Admin operations privileges.</span>
+                <span><strong>Staff Authentication:</strong> Sign in with an account holding an authorized <code className="text-purple-400">super_admin</code>, <code className="text-blue-400">admin</code>, or <code className="text-amber-400">support</code> role.</span>
               </li>
               <li className="flex items-start gap-2">
                 <span className="w-4 h-4 rounded-full bg-theme-elevated text-center shrink-0 font-mono font-bold text-[10px] text-theme-main flex items-center justify-center mt-0.5">2</span>
-                <span><strong>Promoting Your Own Account:</strong> From the Admin Demo, go to <em>Customer Accounts</em> (<code className="text-amber-400">/admin/account</code>), search your email, and promote your role to <code className="text-purple-400">super_admin</code> or <code className="text-blue-400">admin</code>.</span>
-              </li>
-              <li className="flex items-start gap-2">
-                <span className="w-4 h-4 rounded-full bg-theme-elevated text-center shrink-0 font-mono font-bold text-[10px] text-theme-main flex items-center justify-center mt-0.5">3</span>
-                <span><strong>Production Environment Bootstrap:</strong> Set <code className="text-emerald-400">ADMIN_BOOTSTRAP_EMAIL</code> and <code className="text-emerald-400">ADMIN_BOOTSTRAP_PASSWORD</code> in your <code className="text-zinc-300">.env</code> file. On startup/login, Keedohub guarantees that account is an active Super Admin.</span>
+                <span><strong>Environment Bootstrap:</strong> Configure <code className="text-emerald-400">ADMIN_BOOTSTRAP_EMAIL</code> and <code className="text-emerald-400">ADMIN_BOOTSTRAP_PASSWORD</code> in server environment settings to provision the initial Super Admin account at startup.</span>
               </li>
             </ul>
           </div>
