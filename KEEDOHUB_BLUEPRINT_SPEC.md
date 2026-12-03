@@ -1,7 +1,9 @@
 # KEEDOHUB — Technical & Product Blueprint Specification
 
 > **System Architect: Ojo Abdulkareem — Keedohub Studio (Lagos, Nigeria)**  
-> *Authoritative technical specification for the KeedoHub creative production platform.*
+> *Historical v2.0 technical specification.*
+>
+> **Phase 0 Status Notice:** The authoritative product constitution, 10-phase roadmap, current implementation status, and architectural reconciliations now live in [`docs/KEEDOHUB_MASTER_PLAN.md`](docs/KEEDOHUB_MASTER_PLAN.md), [`docs/PHASE_STATUS.md`](docs/PHASE_STATUS.md), and [`docs/ARCHITECTURE_DECISIONS.md`](docs/ARCHITECTURE_DECISIONS.md) (see **ADR-004** for items in this v2.0 document that have been superseded or await verification).
 
 ---
 

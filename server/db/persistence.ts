@@ -333,7 +333,7 @@ class PostgresStore implements DatabaseStore {
         "DATABASE_URL is required when DB_ENGINE=postgres. Refusing to run with unpersisted data."
       );
     }
-    this.pool = new Pool({ connectionString: databaseUrl, max: 5 });
+    this.pool = new Pool({ connectionString: databaseUrl, max: 5, connectionTimeoutMillis: 3000 });
     this.data = createEmptyDatabase();
   }
 
@@ -508,6 +508,13 @@ let activeStore: DatabaseStore | null = null;
 
 export function setActiveStore(store: DatabaseStore): void {
   activeStore = store;
+}
+
+export function fallbackToJsonStore(): DatabaseStore {
+  const jsonStore = new JsonStore();
+  jsonStore.initializeSync();
+  activeStore = jsonStore;
+  return jsonStore;
 }
 
 export function getDatabaseStore(): DatabaseStore {

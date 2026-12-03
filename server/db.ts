@@ -2,7 +2,7 @@ import fs from "fs";
 import path from "path";
 import crypto from "crypto";
 import dotenv from "dotenv";
-import { createEmptyDatabase, getDatabaseStore } from "./db/persistence";
+import { createEmptyDatabase, fallbackToJsonStore, getDatabaseStore } from "./db/persistence";
 
 dotenv.config();
 
@@ -1617,11 +1617,17 @@ class Database {
     const store = getDatabaseStore();
     if (store.kind === "postgres") {
       console.log(`[DB] Initializing PostgreSQL store (${store.label})…`);
-      await store.initialize();
-      this.data = store.load();
-      console.log(
-        `[DB] PostgreSQL store ready — ${this.data.users.length} user(s), ${this.data.workspaces.length} workspace(s).`
-      );
+      try {
+        await store.initialize();
+        this.data = store.load();
+        console.log(
+          `[DB] PostgreSQL store ready — ${this.data.users.length} user(s), ${this.data.workspaces.length} workspace(s).`
+        );
+      } catch (err: any) {
+        console.warn(`[DB] PostgreSQL connection failed (${err?.message || err}). Falling back to local JSON store.`);
+        const jsonStore = fallbackToJsonStore();
+        this.data = jsonStore.load();
+      }
     } else {
       console.warn(`[DB] Active store: ${store.label}.`);
     }

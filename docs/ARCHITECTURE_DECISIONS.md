@@ -1,0 +1,63 @@
+# KEEDOHUB — Architecture Decisions Record (ADR)
+
+> **Purpose:** Durable record of architectural decisions, repository boundaries, and reconciliations with legacy documentation.  
+> **Rule:** Never silently reverse an approved ADR. Record any new decision or supersession here with rationale before implementing changes.
+
+---
+
+## ADR-001: Preserve Core Full-Stack TypeScript Architecture
+- **Status:** Accepted (Locked in Phase 0)
+- **Context:** The `artkidoo/KH-OPERATING-SYSTEM` repository runs a React 19 + TypeScript + Vite 6 frontend served alongside an Express API server (`server.ts`) with `@google/genai` server-side integration and Tailwind CSS v4 design tokens (`src/index.css`).
+- **Decision:** Keep the existing React, TypeScript, Vite, Express stack and existing CSS/theme/typography design system (`Space Grotesk`, `Plus Jakarta Sans`, `JetBrains Mono`, 4 curated accent themes, Bento layout). Improve incrementally rather than rewriting or restyling into generic dashboard UI.
+- **Consequences:** All future phases build cleanly on `src/` and `server/` without framework churn or visual identity loss.
+
+## ADR-002: One Unified Workspace Shell with Strict Artist/Brand Separation
+- **Status:** Accepted (Locked in Phase 0)
+- **Context:** KeedoHub serves two distinct customer verticals—Artists and Brands—who need tailored workflows without splitting into separate products.
+- **Decision:** Maintain **one** customer workspace shell (`WorkspaceShell`) where the active workspace's `identityType` (`'artist' | 'brand'`) governs navigation, views, queries, and data boundaries. Artist-only sections (`Releases`, `Asset Kits`, `Artist Profile`) and Brand-only sections (`Brand Profile`, `Marketing`, `Brand Kits`, `Documents`, `Presentations`) remain strictly isolated at UI, routing, API, and database layers.
+- **Consequences:** Shared infrastructure (`Projects`, `Requests`, `Library`, `Membership`, `Profile`) avoids duplication while preventing cross-vertical or cross-workspace leakage.
+
+## ADR-003: No Customer-Facing DIY Design Editor / Canvas; Studio Is Internal Operations
+- **Status:** Accepted (Locked in Phase 0)
+- **Context:** Earlier product iterations exposed customer-facing DIY tools (`Cover Studio`, `Lyrics Studio`, `Mastering Suite`, `DSP Pitcher`, `Programmed Brain`) that positioned KeedoHub as a self-service toolset rather than an outsourced creative department.
+- **Decision:** Do not introduce customer-facing Canvas or DIY design-editor functionality. Customer workspaces express identity, needs, briefs, approvals, and asset management; **Studio / Admin** (`AdminDashboard`, `ProductionCenter`, internal production engines) is the internal production and QA operations layer—not a third customer product. Legacy customer-facing DIY routes remain routed to `RemovedTools` (`/removed`) unless explicitly re-scoped as brief/review workflows.
+- **Consequences:** Every customer deliverable flows through `Brief -> Production -> QA -> Review/Approval -> Delivery -> Library`.
+
+## ADR-004: Reconciling Legacy Documentation (`KEEDOHUB_BLUEPRINT_SPEC.md` & Prior `README.md`)
+- **Status:** Accepted (Locked in Phase 0)
+- **Context:** Inspection of `KEEDOHUB_BLUEPRINT_SPEC.md` (v2.0) and the prior `README.md` revealed three conflicts with the locked Phase 0 vision and current code:
+  1. Legacy docs broadly rejected "campaign planning" and "DSP/rollout" language in absolute terms, whereas the permanent Product Constitution requires **personalized release-month/release-cycle planning** (teasers, countdowns, captions, posting recommendations, reminders) for Artists (Phase 3) and **meaningful ongoing creative planning** (promotions, launches, offers, events, seasonal moments) for Brands (Phase 4).
+  2. `KEEDOHUB_BLUEPRINT_SPEC.md` (§21, §30) listed `/studio` as active and marked all acceptance checks `✅`, whereas `src/utils/navigation.ts` maps `/studio` to `/removed` and active production runs through `/production-center` and `/admin`.
+  3. Prior `README.md` stated Node 18+, pnpm/npm, and "PostgreSQL/Supabase (planned persistence)", whereas the project runs Node 22 + npm and already contains `PostgresStore` + `JsonStore` (`server/db/persistence.ts`) alongside an unused `server/db/supabase_schema.sql`.
+- **Decision:** `docs/KEEDOHUB_MASTER_PLAN.md`, `docs/PHASE_STATUS.md`, and `docs/ARCHITECTURE_DECISIONS.md` supersede conflicting statements in `KEEDOHUB_BLUEPRINT_SPEC.md`. `KEEDOHUB_BLUEPRINT_SPEC.md` is retained as a historical v2.0 technical reference with a supersession notice at the top.
+- **Clarification on Planning vs. Generic Campaign Tools:** KeedoHub is **not** a generic campaign tracker or standalone DSP pitching tool; release/brand planning exists *in service of* producing and delivering real, DNA-aligned creative work through KeedoHub's production lifecycle.
+
+## ADR-005: Canonical Product Lifecycle & Anti-Parallel-Model Consolidation Strategy
+- **Status:** Accepted (Implementation Scheduled in Phase 2)
+- **Context:** `server/db.ts` and `src/types.ts` currently contain overlapping structures from earlier iterations:
+  - `creative_requests` + `production_jobs` alongside `studio_requests` + `studio_quotes` + `studio_projects` + `studio_deliverables`
+  - `campaigns` (deprecated) alongside `projects`
+  - `creative_memories` alongside `creative_memory_items`
+  - `brand_dna` alongside `brand_cores`
+- **Decision:** All future feature work must converge onto one canonical lifecycle:
+  `Customer Identity / Creative DNA -> Need, Release, or Business Moment -> Creative Strategy & Brief -> Plan & Deliverables -> AI-Assisted & Human Production -> Quality Assurance -> Customer Review & Approval -> Delivery & Asset Library -> Schedule, Share, Notify, and Learn`.
+  Phase 2 will audit and consolidate overlapping models and routes with explicit, backward-compatible migrations. No new parallel lifecycle tables or routes may be added without an ADR.
+- **Consequences:** Eliminates split state between request, project, and studio job queues before building Phases 3–6.
+
+## ADR-006: Cover-Artwork-First Gating for Artist Releases
+- **Status:** Accepted (Implementation Scheduled in Phase 3)
+- **Context:** Visually cohesive release rollouts depend on finalized cover art direction.
+- **Decision:** In the target Artist Release OS (Phase 3), Cover Artwork is the mandatory first milestone of a release (`Single`, `EP`, or `Album`). Downstream release-cycle planning and promotional/motion deliverables unlock only after required cover artwork approval gates are satisfied.
+- **Consequences:** Ensures visual consistency across teasers, countdowns, Spotify Canvas/motion, social kits, and EPKs.
+
+## ADR-007: Brand DNA Token Integration & Anti-Template-Sameness Quality Principle
+- **Status:** Accepted (Implementation Scheduled in Phases 4 & 5)
+- **Context:** Generic recolored templates or repetitive AI outputs undermine KeedoHub's promise as an outsourced creative department.
+- **Decision:** Brand creative production must consume verified Brand DNA (logo, approved color palette, typography, voice, offers, positioning) and select across distinct art-direction and composition families with anti-repetition checks and grounded facts—never fabricated business claims or generic monthly greetings as strategy.
+- **Consequences:** Requires structured creative memory retrieval and a pre-delivery quality rubric in Phase 5.
+
+## ADR-008: Security & Persistence Source of Truth Baseline
+- **Status:** Accepted (Audit & Hardening Scheduled in Phase 1; Scale Storage in Phase 9)
+- **Context:** Currently `server/db/persistence.ts` supports `PostgresStore` (JSONB snapshot per `kh_*` table when `DATABASE_URL` is configured) with a `JsonStore` fallback (`data/keedohub_db.json`), while `server/db/supabase_schema.sql` sits unused, `server/routes.ts` exposes `POST /api/auth/demo`, and `server.ts` hosts `/api/ai/*` routes outside `apiRouter`.
+- **Decision:** Security, workspace isolation, authentic sessions, and server-side validation take precedence over convenience. Phase 1 will audit and close auth/demo/route/rate-limit gaps and clarify `JsonStore` (local dev only) vs. PostgreSQL (production). Phase 2/9 will resolve full-snapshot write scalability (`commitSnapshot` rewriting all tables) and blob/object storage for uploaded assets.
+- **Consequences:** Prevents unauthenticated AI calls, demo-mode leaks in production, and silent data loss.
