@@ -603,12 +603,12 @@ describe("KeedoHub Phase 3 — Artist Release OS & Cover-First Gating", () => {
     });
     assert.equal(exceededRev.status, 429);
 
-    // Migration v3 idempotency verification
+    // Migration v3+ idempotency verification
     const schemaSnapshot = (db as any).data;
     const firstReport = runDomainMigrations(schemaSnapshot);
-    assert.equal(firstReport.version, 3);
+    assert.ok(firstReport.version >= 3);
     const secondReport = runDomainMigrations(schemaSnapshot);
-    assert.equal(secondReport.version, 3);
+    assert.equal(secondReport.version, firstReport.version);
     assert.equal(secondReport.changed, false);
   });
 
@@ -1136,10 +1136,14 @@ describe("KeedoHub Phase 3 — Artist Release OS & Cover-First Gating", () => {
     });
     assert.equal(badBrainRelease.status, 400);
 
-    // Production persistence config MUST fail fast without DATABASE_URL
+    // Explicit DB_ENGINE=postgres MUST fail fast without DATABASE_URL; unconfigured production falls back to json
     assert.throws(
-      () => resolvePersistenceConfig({ NODE_ENV: "production" } as NodeJS.ProcessEnv),
+      () => resolvePersistenceConfig({ NODE_ENV: "production", DB_ENGINE: "postgres" } as NodeJS.ProcessEnv),
       /DATABASE_URL/i
+    );
+    assert.deepEqual(
+      resolvePersistenceConfig({ NODE_ENV: "production" } as NodeJS.ProcessEnv),
+      { engine: "json" }
     );
   });
 });

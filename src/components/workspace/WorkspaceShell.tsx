@@ -98,7 +98,7 @@ export function WorkspaceShell({
 }) {
   const { identity } = useMembership();
   const { activeWorkspace, workspaces, switchWorkspace } = useAuth();
-  const { projects } = useWorkspace();
+  const { projects, refreshWorkspace } = useWorkspace();
   const [section, setSection] = React.useState<ShellSection>(initialSection);
   const [openProject, setOpenProject] = React.useState<string | null>(null);
 
@@ -110,16 +110,22 @@ export function WorkspaceShell({
   const nav = workspaceNavFor(identity);
 
   // Everything in Brand Creative ultimately leads to Request Creative Work.
-  const handleBrandRequest = async (reqType: string, title: string) => {
+  const handleBrandRequest = async (reqType: string, title: string, metadata?: Record<string, any>) => {
     try {
       const { api } = await import("../../services/api");
       const wsId = activeWorkspace?.id;
       if (!wsId) { onNotify("Select a workspace first.", "error"); return; }
       await api.creativeRequests.create(wsId, {
         title: `${title} — Brand Request`,
-        requestType: reqType, serviceName: reqType,
+        requestType: reqType,
+        serviceName: reqType,
         briefDetails: `Brand OS request for ${title}. Studio should apply Brand DNA automatically.`,
+        ...(metadata?.momentId ? { momentId: metadata.momentId } : {}),
+        ...(metadata?.productId ? { productId: metadata.productId } : {}),
+        ...(metadata?.brandOpportunityKey ? { brandOpportunityKey: metadata.brandOpportunityKey } : {}),
+        ...(metadata ? { metadata } : {}),
       } as never);
+      await refreshWorkspace();
       onNotify(`"${title}" sent to KeedoHub Studio.`, "success");
       setSection("requests");
       onSectionChange?.("requests");
@@ -467,7 +473,9 @@ export function WorkspaceShell({
           identity === "brand" ? (
             <BrandMarketingView
               onNotify={onNotify}
-              onRequest={(reqType, title) => handleBrandRequest(reqType, title)}
+              initialTab={section === "brand-kits" ? "kits" : section === "presentations" ? "collateral" : "opportunities"}
+              onNavigateSection={(sec) => navTo(sec as ShellSection)}
+              onRequest={(reqType, title, metadata) => handleBrandRequest(reqType, title, metadata)}
             />
           ) : (
             <AssetKitsView

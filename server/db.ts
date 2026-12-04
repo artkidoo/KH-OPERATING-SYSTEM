@@ -17,6 +17,10 @@ import {
   normalizeReleaseType,
   validateReleaseDateInput,
 } from "./domain/artistReleaseOS";
+import {
+  applyBrandDnaPatch,
+  normalizeBrandDnaRecord,
+} from "./domain/brandCreativeOS";
 
 dotenv.config();
 
@@ -771,10 +775,12 @@ export type RadarSignalType =
   | 'studio_revision_in_progress'
   | 'studio_deliverable_approaching'
   | 'studio_delivery_pending_approval'
+  | 'brand_dna_incomplete'
+  | 'brand_moment_uncovered'
   | 'system_configuration_needed';
 
 export interface RadarAffectedEntityRecord {
-  type: 'release' | 'campaign' | 'project' | 'content' | 'asset' | 'studio_request' | 'studio_quote' | 'studio_project' | 'studio_deliverable' | 'workspace';
+  type: 'release' | 'campaign' | 'project' | 'content' | 'asset' | 'milestone' | 'studio_request' | 'studio_quote' | 'studio_project' | 'studio_deliverable' | 'workspace';
   id: string;
   name: string;
   secondaryInfo?: string;
@@ -2977,17 +2983,36 @@ export class Database {
 
     if (core.brandName) dna.identity = core.brandName;
     if (core.industry) dna.businessCategory = core.industry;
+    if (core.tagline) (dna as any).tagline = core.tagline;
     if (core.positioning?.positioningStatement) dna.positioning = core.positioning.positioningStatement;
     if (core.positioning?.valueProposition) dna.valueProposition = core.positioning.valueProposition;
     if (core.audience?.primaryICP) dna.audience = core.audience.primaryICP;
     if (derivedVoice) dna.voice = derivedVoice;
     if (derivedVisual) dna.visualIdentity = derivedVisual;
     if (derivedComp) dna.competitivePositioning = derivedComp;
-    const coreVoiceAny = (core as any).brandVoice;
+    const coreAny = core as any;
+    if (coreAny.subIndustry) (dna as any).subIndustry = coreAny.subIndustry;
+    if (coreAny.geographicMarket) {
+      (dna as any).geographicMarket = coreAny.geographicMarket;
+      (dna as any).location = coreAny.geographicMarket;
+    }
+    const coreLogo = coreAny.visualTokens?.logoUrl || core.logoAssets?.primaryLogoUrl;
+    if (coreLogo) (dna as any).logoUrl = coreLogo;
+    if (Array.isArray(core.colorPalette)) {
+      if (core.colorPalette[0]?.hex) (dna as any).primaryColor = core.colorPalette[0].hex;
+      if (core.colorPalette[1]?.hex) (dna as any).secondaryColor = core.colorPalette[1].hex;
+      if (core.colorPalette[2]?.hex) (dna as any).accentColor = core.colorPalette[2].hex;
+    }
+    if (core.typographyPairing?.heading) (dna as any).headingFont = core.typographyPairing.heading;
+    if (core.typographyPairing?.body) (dna as any).bodyFont = core.typographyPairing.body;
+    if (Array.isArray(core.voiceAndTone?.vocabulary) && core.voiceAndTone.vocabulary.length > 0) {
+      (dna as any).preferredTerms = core.voiceAndTone.vocabulary.join(", ");
+    }
+    const coreVoiceAny = coreAny.brandVoice;
     if (coreVoiceAny) {
       if (coreVoiceAny.tone) dna.voice = coreVoiceAny.tone;
       if (Array.isArray(coreVoiceAny.preferredTerms)) {
-        (dna as any).preferredTerms = [...coreVoiceAny.preferredTerms];
+        (dna as any).preferredTerms = coreVoiceAny.preferredTerms.join(", ");
       }
       if (Array.isArray(coreVoiceAny.thingsToAvoid)) {
         dna.thingsToAvoid = [...coreVoiceAny.thingsToAvoid];
@@ -3004,6 +3029,34 @@ export class Database {
     if (!core) return;
     if (dna.identity) core.brandName = dna.identity;
     if (dna.businessCategory) core.industry = dna.businessCategory;
+    if (dna.tagline) core.tagline = dna.tagline;
+    if (dna.subIndustry) (core as any).subIndustry = dna.subIndustry;
+    if (dna.geographicMarket || dna.location) {
+      (core as any).geographicMarket = dna.geographicMarket || dna.location;
+    }
+    if (dna.logoUrl !== undefined) {
+      core.logoAssets = { ...(core.logoAssets || {}), primaryLogoUrl: dna.logoUrl };
+    }
+    if (dna.primaryColor || dna.secondaryColor || dna.accentColor) {
+      const palette = Array.isArray(core.colorPalette) ? [...core.colorPalette] : [];
+      if (dna.primaryColor) {
+        palette[0] = { name: palette[0]?.name || "Primary", hex: dna.primaryColor, role: palette[0]?.role || "Primary Interactive" };
+      }
+      if (dna.secondaryColor) {
+        palette[1] = { name: palette[1]?.name || "Secondary", hex: dna.secondaryColor, role: palette[1]?.role || "Background Canvas" };
+      }
+      if (dna.accentColor) {
+        palette[2] = { name: palette[2]?.name || "Accent", hex: dna.accentColor, role: palette[2]?.role || "Accent Highlight" };
+      }
+      core.colorPalette = palette.filter(Boolean);
+    }
+    if (dna.headingFont || dna.bodyFont) {
+      core.typographyPairing = {
+        ...(core.typographyPairing || { heading: "Space Grotesk", body: "Plus Jakarta Sans", monospace: "JetBrains Mono" }),
+        ...(dna.headingFont ? { heading: dna.headingFont } : {}),
+        ...(dna.bodyFont ? { body: dna.bodyFont } : {}),
+      };
+    }
     if (dna.positioning) {
       core.positioning = { ...core.positioning, positioningStatement: dna.positioning };
     }
@@ -3024,6 +3077,12 @@ export class Database {
         ...core.voiceAndTone,
         traits: dna.voice.split(",").map((s) => s.trim()).filter(Boolean),
       };
+    }
+    if (dna.preferredTerms !== undefined) {
+      const vocab = Array.isArray(dna.preferredTerms)
+        ? dna.preferredTerms.map((s: any) => String(s).trim()).filter(Boolean)
+        : String(dna.preferredTerms || "").split(",").map((s) => s.trim()).filter(Boolean);
+      core.voiceAndTone = { ...core.voiceAndTone, vocabulary: vocab };
     }
     if (dna.visualIdentity) {
       core.visualDirection = { ...core.visualDirection, imageryGuidelines: dna.visualIdentity };
@@ -3121,26 +3180,27 @@ export class Database {
   }
 
   // --- Brand DNA (Strictly Brand Workspaces) ---
-  public getBrandDNA(workspaceId: string): BrandDNARecord | null {
+  public getBrandDNA(workspaceId: string): (BrandDNARecord & Record<string, any>) | null {
     const ws = this.getWorkspaceById(workspaceId);
     if (ws && ws.identityType === "artist") {
       return null;
     }
-    return this.data.brand_dna.find((d) => d.workspaceId === workspaceId) || null;
+    const existing = this.data.brand_dna.find((d) => d.workspaceId === workspaceId);
+    return existing ? normalizeBrandDnaRecord(existing, this.getBrandCore(workspaceId), ws) : null;
   }
 
-  public createBrandDNA(workspaceId: string, data: Partial<BrandDNARecord>): BrandDNARecord {
+  public createBrandDNA(workspaceId: string, data: Partial<BrandDNARecord> & Record<string, any>): BrandDNARecord & Record<string, any> {
     const ws = this.getWorkspaceById(workspaceId);
     if (ws && ws.identityType === "artist") {
       throw new Error("Brand DNA is restricted to Brand workspaces");
     }
     const now = new Date().toISOString();
-    const dna: BrandDNARecord = {
+    const base: BrandDNARecord = {
       id: "bdna_" + crypto.randomUUID().substring(0, 8),
       workspaceId,
-      identity: data.identity || "",
+      identity: data.identity || ws?.name || "",
       positioning: data.positioning || "",
-      businessCategory: data.businessCategory || "",
+      businessCategory: data.businessCategory || ws?.genreOrNiche || "",
       audience: data.audience || "",
       valueProposition: data.valueProposition || "",
       offers: data.offers || [],
@@ -3157,26 +3217,27 @@ export class Database {
       createdAt: now,
       updatedAt: now,
     };
-    this.data.brand_dna.push(dna);
-    this.syncBrandDNAToCore(workspaceId, dna);
+    const merged = applyBrandDnaPatch(base as any, stripImmutableFields(data));
+    this.data.brand_dna.push(merged);
+    this.syncBrandDNAToCore(workspaceId, merged);
     this.save();
-    return dna;
+    return normalizeBrandDnaRecord(merged, this.getBrandCore(workspaceId), ws);
   }
 
-  public updateBrandDNA(workspaceId: string, updates: Partial<BrandDNARecord>): BrandDNARecord {
+  public updateBrandDNA(workspaceId: string, updates: Partial<BrandDNARecord> & Record<string, any>): BrandDNARecord & Record<string, any> {
     const ws = this.getWorkspaceById(workspaceId);
     if (ws && ws.identityType === "artist") {
       throw new Error("Brand DNA is restricted to Brand workspaces");
     }
-    let dna = this.getBrandDNA(workspaceId);
-    if (!dna) {
-      dna = this.createBrandDNA(workspaceId, updates);
-    } else {
-      Object.assign(dna, stripImmutableFields(updates), { updatedAt: new Date().toISOString() });
-      this.syncBrandDNAToCore(workspaceId, dna);
-      this.save();
+    const existing = this.data.brand_dna.find((d) => d.workspaceId === workspaceId) || null;
+    if (!existing) {
+      return this.createBrandDNA(workspaceId, updates);
     }
-    return dna;
+    applyBrandDnaPatch(existing as any, stripImmutableFields(updates));
+    existing.updatedAt = new Date().toISOString();
+    this.syncBrandDNAToCore(workspaceId, existing);
+    this.save();
+    return normalizeBrandDnaRecord(existing, this.getBrandCore(workspaceId), ws);
   }
 
   // --- Products & Services ---
@@ -3235,6 +3296,29 @@ export class Database {
           if (c.workspaceId === workspaceId && c.productId === productId) {
             delete c.productId;
             delete c.productName;
+          }
+        });
+      }
+      // Unlink from Business Moments (milestones)
+      if (this.data.milestones) {
+        this.data.milestones.forEach((m: any) => {
+          if (m.workspaceId === workspaceId && m.linkedProductId === productId) {
+            delete m.linkedProductId;
+          }
+        });
+      }
+      // Unlink from Creative Requests & Production Jobs
+      if (this.data.creative_requests) {
+        this.data.creative_requests.forEach((r: any) => {
+          if (r.workspaceId === workspaceId && r.productId === productId) {
+            delete r.productId;
+          }
+        });
+      }
+      if (this.data.production_jobs) {
+        this.data.production_jobs.forEach((j: any) => {
+          if (j.workspaceId === workspaceId && j.productId === productId) {
+            delete j.productId;
           }
         });
       }
@@ -6997,6 +7081,10 @@ export class Database {
             requestType: req.requestType,
           });
 
+        const resolvedMomentId = (req as any).momentId || (req as any).metadata?.momentId;
+        const resolvedProductId = (req as any).productId || (req as any).metadata?.productId;
+        const resolvedOppKey = (req as any).brandOpportunityKey || (req as any).metadata?.brandOpportunityKey;
+
         const newJob: ProductionJobRecord = {
           id: pjobId,
           requestId: req.id,
@@ -7008,6 +7096,10 @@ export class Database {
           projectId: req.projectId,
           releaseId: resolvedReleaseId,
           releaseAssetKey: resolvedReleaseAssetKey,
+          ...(resolvedMomentId ? { momentId: resolvedMomentId } : {}),
+          ...(resolvedProductId ? { productId: resolvedProductId } : {}),
+          ...(resolvedOppKey ? { brandOpportunityKey: resolvedOppKey } : {}),
+          ...((req as any).metadata ? { metadata: (req as any).metadata } : {}),
           projectTitle: proj?.title,
           serviceId: safeServiceId,
           serviceName: req.serviceName || req.title || "Studio Service",
@@ -7024,7 +7116,7 @@ export class Database {
           approvals: [],
           createdAt: req.createdAt || new Date().toISOString(),
           updatedAt: req.updatedAt || new Date().toISOString(),
-        };
+        } as any;
 
         if (status === "DELIVERED") {
           newJob.finalDelivery = {
@@ -7112,6 +7204,13 @@ export class Database {
         serviceName: safeServiceName,
         requestType: linkedReq?.requestType,
       });
+    const resolvedMomentId = (data as any).momentId || (linkedReq as any)?.momentId || (data as any).metadata?.momentId || (linkedReq as any)?.metadata?.momentId;
+    const resolvedProductId = (data as any).productId || (linkedReq as any)?.productId || (data as any).metadata?.productId || (linkedReq as any)?.metadata?.productId;
+    const resolvedOppKey = (data as any).brandOpportunityKey || (linkedReq as any)?.brandOpportunityKey || (data as any).metadata?.brandOpportunityKey || (linkedReq as any)?.metadata?.brandOpportunityKey;
+    const mergedMetadata =
+      (linkedReq as any)?.metadata || (data as any).metadata
+        ? { ...((linkedReq as any)?.metadata || {}), ...((data as any).metadata || {}) }
+        : undefined;
 
     const newJob: ProductionJobRecord = {
       ...data,
@@ -7119,6 +7218,10 @@ export class Database {
       workspaceId,
       releaseId: resolvedReleaseId,
       releaseAssetKey: resolvedReleaseAssetKey,
+      ...(resolvedMomentId ? { momentId: resolvedMomentId } : {}),
+      ...(resolvedProductId ? { productId: resolvedProductId } : {}),
+      ...(resolvedOppKey ? { brandOpportunityKey: resolvedOppKey } : {}),
+      ...(mergedMetadata ? { metadata: mergedMetadata } : {}),
       serviceId: safeServiceId,
       serviceName: safeServiceName,
       deliverables,
@@ -7126,7 +7229,7 @@ export class Database {
       approvals: data.approvals || [],
       createdAt: now,
       updatedAt: now,
-    };
+    } as any;
 
     this.data.production_jobs.unshift(newJob);
 
@@ -7504,6 +7607,10 @@ export class Database {
     const createdAssetIds: string[] = [];
     const req = job.requestId ? this.getCreativeRequestById(job.requestId) : undefined;
     const resolvedReleaseId = (job as any).releaseId || (req as any)?.releaseId;
+    const resolvedMomentId = (job as any).momentId || (req as any)?.momentId || (job as any).metadata?.momentId || (req as any)?.metadata?.momentId;
+    const resolvedProductId = (job as any).productId || (req as any)?.productId || (job as any).metadata?.productId || (req as any)?.metadata?.productId;
+    const resolvedOppKey = (job as any).brandOpportunityKey || (req as any)?.brandOpportunityKey || (job as any).metadata?.brandOpportunityKey || (req as any)?.metadata?.brandOpportunityKey;
+    const resolvedKitId = (job as any).metadata?.kitId || (req as any)?.metadata?.kitId;
 
     const isClientVisibleVersion = (v: ProductionDeliverableVersionRecord) =>
       (v.status as string) !== "internal" && v.status !== "internal_review";
@@ -7554,10 +7661,22 @@ export class Database {
           versionNumber: latestVer.versionNumber,
           serviceName: job.serviceName,
           deliveredAt: now,
+          ...(resolvedMomentId ? { momentId: resolvedMomentId } : {}),
+          ...(resolvedProductId ? { productId: resolvedProductId } : {}),
+          ...(resolvedOppKey ? { brandOpportunityKey: resolvedOppKey } : {}),
+          ...(resolvedKitId ? { kitId: resolvedKitId } : {}),
         },
       });
       createdAssets.push(asset);
       createdAssetIds.push(asset.id);
+    }
+
+    if (resolvedProductId && createdAssetIds.length > 0) {
+      const linkedProd = (this.data.products || []).find((p) => p.id === resolvedProductId && p.workspaceId === job.workspaceId);
+      if (linkedProd) {
+        linkedProd.assetIds = Array.from(new Set([...(linkedProd.assetIds || []), ...createdAssetIds]));
+        linkedProd.updatedAt = now;
+      }
     }
 
     job.status = "DELIVERED";

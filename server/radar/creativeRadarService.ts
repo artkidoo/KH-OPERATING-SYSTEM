@@ -1,5 +1,6 @@
 import { db, RadarSignalRecord, RadarSeverity, RadarCategory, RadarSignalType, RadarAffectedEntityRecord, RadarRecommendedActionRecord } from "../db";
 import { GoogleGenAI } from "@google/genai";
+import { buildBrandCreativePlan } from "../domain/brandCreativeOS";
 
 export interface RadarDigest {
   workspaceId: string;
@@ -294,8 +295,89 @@ export class CreativeRadarService {
     }
 
     // -------------------------------------------------------------
-    // 2. BRAND / CAMPAIGN RADAR EVALUATION (skip migrated campaigns)
+    // 2. BRAND CREATIVE OS & CAMPAIGN RADAR EVALUATION
     // -------------------------------------------------------------
+    if (!isArtistWorkspace) {
+      const brandPlan = buildBrandCreativePlan({
+        workspace,
+        brandCore: db.getBrandCore(workspaceId),
+        brandDNA: db.getBrandDNA(workspaceId),
+        products: db.getProducts(workspaceId),
+        milestones: db.getMilestones(workspaceId),
+        requests: db.getCreativeRequests(workspaceId),
+        jobs: db.getProductionJobs(workspaceId),
+        assets,
+        creativeMemoryItems: db.getCreativeMemoryItems(workspaceId),
+      });
+
+      if (brandPlan.readiness.missingItems.length >= 2) {
+        const fingerprint = `sig:brand:dna_readiness:${workspaceId}`;
+        activeFingerprints.add(fingerprint);
+        generatedSignals.push({
+          workspaceId,
+          fingerprint,
+          category: "campaign",
+          type: "brand_dna_incomplete",
+          severity: brandPlan.readiness.score < 50 ? "high" : "medium",
+          priority: brandPlan.readiness.score < 50 ? 82 : 64,
+          title: `Brand DNA Readiness at ${brandPlan.readiness.score}% (${brandPlan.readiness.missingItems.length} gaps)`,
+          explanation: `Complete ${brandPlan.readiness.missingItems.slice(0, 3).join(", ")} so Studio briefs and marketing collateral inherit accurate brand tokens.`,
+          details: `Industry classification: ${brandPlan.brandProfile.industryLabel}. Completed ${brandPlan.readiness.completedCount}/${brandPlan.readiness.totalCount} foundation checks.`,
+          affectedEntity: {
+            type: "workspace",
+            id: workspaceId,
+            name: brandPlan.brandProfile.brandName,
+            secondaryInfo: `${brandPlan.readiness.score}% Brand DNA Ready`,
+          },
+          recommendedAction: {
+            type: "navigate_tab",
+            label: "Complete Brand Profile",
+            targetTab: "brand-profile",
+            actionDescription: "Update Brand DNA identity, colors, typography, and voice rules",
+          },
+          status: "new",
+        });
+      }
+
+      for (const moment of brandPlan.moments) {
+        if (moment.status === "cancelled" || moment.status === "achieved") continue;
+        if (
+          moment.daysUntilTarget !== null &&
+          moment.daysUntilTarget >= 0 &&
+          moment.daysUntilTarget <= 14 &&
+          moment.creativeCoverageStatus === "needs_creative"
+        ) {
+          const fingerprint = `sig:brand:moment_uncovered:${moment.id}`;
+          activeFingerprints.add(fingerprint);
+          const isUrgent = moment.daysUntilTarget <= 5;
+          generatedSignals.push({
+            workspaceId,
+            fingerprint,
+            category: "campaign",
+            type: "brand_moment_uncovered",
+            severity: isUrgent ? "critical" : "high",
+            priority: isUrgent ? 92 : 78,
+            title: `Business Moment "${moment.title}" in ${moment.daysUntilTarget === 0 ? "today" : `${moment.daysUntilTarget} day${moment.daysUntilTarget === 1 ? "" : "s"}`} lacks creative coverage`,
+            explanation: `Target date ${moment.targetDate} (${moment.momentCategory.replace(/_/g, " ")}) has no submitted studio request or delivered asset yet.`,
+            details: moment.linkedProductName ? `Linked offer: ${moment.linkedProductName}.` : `Industry: ${brandPlan.brandProfile.industryLabel}.`,
+            affectedEntity: {
+              type: "milestone",
+              id: moment.id,
+              name: moment.title,
+              secondaryInfo: `Target: ${moment.targetDate}`,
+            },
+            recommendedAction: {
+              type: "navigate_tab",
+              label: "Plan Moment Creative",
+              targetTab: "marketing",
+              actionDescription: "Commission promotional collateral for this Business Moment in My Marketing",
+            },
+            status: "new",
+          });
+        }
+      }
+    }
+
     const campaigns = isArtistWorkspace ? [] : db.getCampaigns(workspaceId).filter((c) => !c.projectId);
 
     for (const camp of campaigns) {

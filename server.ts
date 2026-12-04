@@ -1,6 +1,5 @@
 import express from "express";
 import path from "path";
-import { createServer as createViteServer } from "vite";
 import dotenv from "dotenv";
 import { createApiApp } from "./server/app";
 import { db } from "./server/db";
@@ -8,16 +7,21 @@ import { db } from "./server/db";
 dotenv.config();
 
 async function startServer() {
-  const PORT = 3000;
+  const isProduction = (process.env.NODE_ENV || "").toLowerCase().trim() === "production";
+  const PORT =
+    isProduction && !process.env.NGINX_PORT
+      ? Number(process.env.PORT) || 3000
+      : Number(process.env.DEFAULT_APP_PORT) || 3000;
 
-  // Initialize the persistence layer (PostgreSQL in production, JSON dev/test fallback)
-  // before accepting requests. A missing/unreachable production database fails fast.
+  // Initialize the persistence layer before accepting requests.
+  // Explicit DB_ENGINE=postgres or configured DATABASE_URL fails fast if unreachable.
   await db.initialize();
 
   const app = createApiApp();
 
   // Vite middleware setup
-  if (process.env.NODE_ENV !== "production") {
+  if (!isProduction) {
+    const { createServer: createViteServer } = await import("vite");
     const vite = await createViteServer({
       // The preview host manages reloads outside the app server. Disabling Vite's
       // middleware websocket prevents stale HMR clients from reconnecting to a

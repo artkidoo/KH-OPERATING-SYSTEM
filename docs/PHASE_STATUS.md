@@ -10,9 +10,9 @@
 
 | Metric | Value |
 |---|---|
-| **Active / Closing Phase** | Phase 3 — Artist Release OS (**Completed**) |
-| **Next Approved Phase** | **Phase 4 — Brand Creative Department** (Unblocked — Next) |
-| **Overall Codebase Baseline** | Vite + React + TypeScript + Express API (`server.ts`, `server/app.ts`, `server/routes.ts`); Phase 1 security baseline locked (`18/18`), Phase 2 consolidation verified (`7/7`), and Phase 3 Artist Release OS verified (`8/8`, total `33/33` tests passing across 13 suites, `tsc --noEmit`, `npm run build`). |
+| **Active / Closing Phase** | Phase 4 — Brand Creative Department (**Completed**) |
+| **Next Approved Phase** | **Phase 5 — Creative Intelligence & Art Direction** (Unblocked — Next) |
+| **Overall Codebase Baseline** | Vite + React + TypeScript + Express API (`server.ts`, `server/app.ts`, `server/routes.ts`); Phase 1 security baseline locked (`18/18`), Phase 2 consolidation verified (`7/7`), Phase 3 Artist Release OS verified (`8/8`), and Phase 4 Brand Creative Department OS verified (`16/16`, total `49/49` tests passing across 14 suites, `tsc --noEmit`, `npm run build`, live Playwright desktop/mobile E2E verified). |
 
 ---
 
@@ -24,7 +24,7 @@
 | **Phase 1** | Security & Production Foundations | **Completed & Locked** | Phase 0 | Security baseline preserved & verified |
 | **Phase 2** | Core Architecture & Canonical Workflows | **Completed** | Phase 1 | Domain models, migrations, & lifecycle consolidated (`ADR-010`–`ADR-012`) |
 | **Phase 3** | Artist Release OS | **Completed** | Phase 2 | Cover-first milestone gating (`ADR-006`) & release planning OS |
-| **Phase 4** | Brand Creative Department | **Planned (Next)** | Phase 2 | Brand DNA token injection & planning model |
+| **Phase 4** | Brand Creative Department | **Completed** | Phase 2 | Brand DNA token injection, 11-industry taxonomy, Moments, Kits & Brand Planning OS (`ADR-007`) |
 | **Phase 5** | Creative Intelligence & Art Direction | **Planned** | Phases 2, 3, 4 | Creative memory & anti-repetition architecture |
 | **Phase 6** | Studio Production Operations | **Planned** | Phases 1, 2, 3, 4 | Production queue, QA gates, & delivery hardening |
 | **Phase 7** | Membership & Customer Experience | **Planned** | Phases 1, 2, 6 | Server-authoritative tiers & verified billing |
@@ -167,5 +167,33 @@
   - `tests/phase3.artistReleaseOS.test.ts`: **8/8 tests passed** (covering Artist DNA, lifecycle/reschedule/postpone/cancel, Cover-First gating, internal leakage/delivery blocking, adversarial spoofing/phrase/duplicate bypasses, cross-workspace/identity/RBAC matrix, CRUD/catalog dates, AI Brain date validation, migration v3 idempotency, and production persistence fail-fast).
   - Combined `npm test`: **33/33 tests passed (13 suites, 0 failed)**.
   - `npm run build` (`vite build && esbuild server.ts`), `compile_applet`, and `lint_applet` (`tsc --noEmit`): **passed (exit 0)**.
+
+---
+
+### Phase 4 — Brand Creative Department OS
+- **Status:** `Implemented` (**Completed**) — **Phase 5 has NOT started.**
+- **Dependencies:** Phase 2 Core Architecture & Canonical Workflows (`ADR-005`, `ADR-007`, `ADR-010`–`ADR-012`).
+- **Implemented Capabilities:**
+  1. **Canonical Brand DNA & Bi-Directional `brand_cores` ↔ `brand_dna` Synchronization (`server/domain/brandCreativeOS.ts`, `server/db.ts`, `server/routes.ts`, `src/components/brand/BrandProfileView.tsx`):**
+     - `normalizeBrandDnaRecord`, `applyBrandDnaPatch`, and `extractBrandTokenSnapshot` unify business identity, 11-industry classification (`BRAND_INDUSTRIES` + fuzzy `normalizeBrandIndustry`), sub-industry, geographic market, business model, ICP/audience, positioning, brand voice traits, preferred terms, things to avoid, logo URL/variants, hex color tokens, typography pairing, objectives, and promotional priorities with immutable-field protection (`403`) and safe URL validation (`400`).
+     - Bidirectional `syncBrandCoreToDNA` ↔ `syncBrandDNAToCore` preserves one canonical source of truth without recursion; auto-seeded DiceBear placeholder avatars and signup boilerplate strings are excluded from readiness checks so Brand DNA Readiness (`score`, `missingItems`) stays truthful (`BrandProfileView.tsx` shows live readiness and guarded hex inputs).
+  2. **Continuous Creative Planning, Business Moments & Products Integration (`server/domain/brandCreativeOS.ts`, `server/routes.ts`, `src/components/brand/BrandMarketingView.tsx`, `src/components/brand/BrandHome.tsx`, `src/components/brand/BrandKitsView.tsx`, `src/components/brand/ProductServiceSystem.tsx`):**
+     - `buildBrandCreativePlan` generates industry-fit opportunities, active product/offer spotlights, upcoming Business Moment packages (`MomentCategory`: `anniversary`, `product_launch`, `menu_collection`, `seasonal`, `holiday`, `promotion`, `event`, `customer_appreciation`, `recurring`, `business_milestone`), and industry-prioritized turnkey `BrandKitPlanItem` rows mapped strictly to `CANONICAL_BRAND_KITS` (`brand-foundation-kit`, `business-essentials-kit`, `social-media-kit`, `marketing-kit`, `presentation-kit`, `digital-brand-kit`).
+     - Opportunities distinguish `suggested_opportunity`, `planned`, `deferred`, `dismissed`, `requested`, `in_production`, `awaiting_review`, `revision_requested`, `approved`, and `delivered` cleanly via `POST /api/workspaces/:workspaceId/brand-os/opportunities/:opportunityKey/decision` (`plan`, `defer`, `dismiss`, `restore`, `pursue`).
+     - Business Moments store on canonical `milestones` (`releaseId` unset) via `/api/workspaces/:workspaceId/brand-os/moments*` with ISO calendar-date validation (`validateBrandMomentDate` -> `400`), monotonic state transitions (`isValidBrandMomentTransition`), cancelled-moment commission blocking (`409 CANCELLED_MOMENT_COMMISSION_BLOCKED` across Brand OS pursue, `/creative-requests`, and `/studio/requests`), and clean link removal on `deleteProduct`.
+     - Zero customer-facing DIY Canvas/editor UI and zero fake downloadable kits.
+  3. **Canonical Brand Production Lifecycle, Grounded AI, Radar & Command Center (`server/db.ts`, `server/routes.ts`, `server/radar/creativeRadarService.ts`, `server/command/commandCenterService.ts`, `server/ai/creativeBrainService.ts`, `server/db/migrations.ts`):**
+     - Brand commission routes enrich request briefs via `buildGroundedBrandRequestBrief`, attach Brand DNA snapshots/metadata (`momentId`, `productId`, `brandOpportunityKey`, `kitId`), sanitize client jobs via `sanitizeJobForClient` (stripping `internalNotes`, `assignedAdminId`, `internal`/`internal_review` drafts, and `internal` comments), enforce viewer/client/cross-tenant/cross-identity RBAC (`403` including `/brand-os/ai-recommendations`), and propagate Brand metadata onto delivered Library `AssetRecord`s and `product.assetIds`.
+     - `CreativeRadarService` emits `brand_dna_incomplete` and `brand_moment_uncovered` signals; `CommandCenterService` surfaces `brandPlanSummary` and Brand OS `nextActions`; `CreativeBrainService` (`compileWorkspaceContext`, `generateAlgorithmicBrainResponse`, and `gemini-2.5-flash` grounded prompts — with zero remaining `gemini-4-hydrogen` references in `server/` or `src/`) grounds brand guidance with zero silent request/job creation.
+     - Migration `v4` (`runDomainMigrations` in `server/db/migrations.ts`) deterministically and idempotently normalizes `brand_dna`, Business Moments, job `momentId`/`productId`/`brandOpportunityKey`/`metadata.kitId`, and linked asset metadata (including `deliveryFromJobId` matches).
+- **Verification Evidence:**
+  - `npm test` (full Phases 1–4 regression suite): **49/49 tests passed across 14 suites (0 failed)**:
+    - `tests/security.phase1.test.ts`: **18/18 passed** (6 suites).
+    - `tests/phase2.consolidation.test.ts`: **7/7 passed**.
+    - `tests/phase3.artistReleaseOS.test.ts`: **8/8 passed** (preserving Phases 1–3 contracts).
+    - `tests/phase4.brandCreativeOS.test.ts`: **16/16 passed** (covering 11-industry taxonomy, Moment date/transition validation, Brand/Artist isolation, Moments CRUD + sync, Brand Token extraction & brief enrichment, Opportunity state machine, Cancelled-moment commission guard `409`, Client job sanitization, Grounded AI & deterministic fallback, Taxonomy API, Bidirectional BrandCore↔DNA sync & immutable field guard, RBAC viewer & cross-tenant isolation, Studio request cancelled-moment/identity guard, End-to-end delivery metadata propagation & product unlinking, Radar/Command Center/Creative Brain grounding, and Migration `v4` idempotency).
+  - `compile_applet` (`npm run build`) and `lint_applet` (`tsc --noEmit`): **passed (0 errors)**.
+  - Live Playwright Chromium E2E validation on `http://127.0.0.1:3000`: verified Brand UI signup, `BrandHome` initial truthful readiness & Artist-nav exclusion, `BrandProfileView` 8/8 Brand DNA save, `BrandMarketingView` opportunity planning, advisory-only AI Strategy Brief (zero silent requests), Business Moment creation, Brand Kits priority & honest status display, Opportunity commission to Studio Requests, hard-reload state persistence, zero HTTP `>=400` API responses, zero page/console errors, and `0px` horizontal overflow on mobile (`390x844`) across BrandHome, BrandProfile, and MyMarketing.
+
 
 

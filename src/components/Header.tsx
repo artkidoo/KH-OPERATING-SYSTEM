@@ -494,14 +494,15 @@ export const Header: React.FC<HeaderProps> = ({
                 onClick={() => {
                   setActiveTab("command-center");
                 }}
-                className={`flex items-center gap-1.5 px-3 sm:px-3.5 py-1.5 rounded-xl text-xs font-bold font-['Space_Grotesk'] transition-all shadow-md hover:scale-105 active:scale-95 cursor-pointer border ${
+                className={`flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 rounded-xl text-xs font-bold font-['Space_Grotesk'] transition-all shadow-md hover:scale-105 active:scale-95 cursor-pointer border shrink-0 ${
                   isWorkspaceTab(activeTab)
                     ? "bg-red-600 text-white border-red-500 ring-2 ring-red-500/30 shadow-red-950/50"
                     : "bg-theme-accent text-white border-[var(--accent-border)]"
                 }`}
               >
                 <Rocket className="w-3.5 h-3.5" />
-                <span className="whitespace-nowrap">{isWorkspaceTab(activeTab) ? "In Workspace" : "Start"}</span>
+                <span className="whitespace-nowrap sm:hidden">{isWorkspaceTab(activeTab) ? "Active" : "Start"}</span>
+                <span className="whitespace-nowrap hidden sm:inline">{isWorkspaceTab(activeTab) ? "In Workspace" : "Start"}</span>
               </button>
 
               {/* Mobile Hamburger Menu Toggle */}

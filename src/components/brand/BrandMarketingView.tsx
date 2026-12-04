@@ -1,88 +1,244 @@
-import React, { useState, useMemo } from "react";
+import React, { useMemo, useState } from "react";
 import { useWorkspace } from "../../context/WorkspaceContext";
 import { useAuth } from "../../context/AuthContext";
+import { api } from "../../services/api";
+import {
+  BrandCreativeOpportunityItem,
+  BrandMomentCategory,
+  BrandOpportunityStatus,
+} from "../../types";
+import { BrandKitsView } from "./BrandKitsView";
+import { ProductServiceSystem } from "./ProductServiceSystem";
 import {
   Sparkles,
   Send,
   Download,
-  Share2,
   CheckCircle2,
   Clock,
-  Circle,
-  Eye,
+  Calendar,
   Layers,
   Presentation,
-  FileText,
   Image as ImageIcon,
-  Film,
-  ArrowRight,
-  ExternalLink,
+  Package,
+  Plus,
+  Trash2,
+  XCircle,
+  RotateCcw,
+  BookmarkCheck,
+  Wand2,
+  AlertCircle,
 } from "lucide-react";
-import { BRAND_KITS, deriveKitStatus, kitStatusColor } from "../../domain/brandKits";
+
+type MarketingTab = "opportunities" | "moments" | "kits" | "products" | "collateral";
+
+const MOMENT_CATEGORY_OPTIONS: Array<{ id: BrandMomentCategory; label: string }> = [
+  { id: "product_launch", label: "Product / Service Launch" },
+  { id: "promotion", label: "Promotional Offer" },
+  { id: "seasonal", label: "Seasonal Push" },
+  { id: "holiday", label: "Holiday Campaign" },
+  { id: "menu_collection", label: "Menu / Collection Drop" },
+  { id: "event", label: "Event / Pop-Up / Webinar" },
+  { id: "anniversary", label: "Brand Anniversary" },
+  { id: "customer_appreciation", label: "Customer Appreciation" },
+  { id: "recurring", label: "Recurring Monthly/Quarterly" },
+  { id: "business_milestone", label: "Business Milestone" },
+];
+
+function oppStatusBadge(status: BrandOpportunityStatus): { label: string; cls: string } {
+  switch (status) {
+    case "delivered":
+      return { label: "Delivered", cls: "border-emerald-500/30 bg-emerald-500/15 text-emerald-300" };
+    case "approved":
+      return { label: "Approved", cls: "border-emerald-500/30 bg-emerald-500/10 text-emerald-300" };
+    case "awaiting_review":
+      return { label: "Client Review", cls: "border-purple-500/30 bg-purple-500/10 text-purple-300" };
+    case "revision_requested":
+      return { label: "Revision Requested", cls: "border-orange-500/30 bg-orange-500/10 text-orange-300" };
+    case "in_production":
+      return { label: "In Production", cls: "border-cyan-500/30 bg-cyan-500/10 text-cyan-300" };
+    case "requested":
+      return { label: "Requested", cls: "border-amber-500/30 bg-amber-500/10 text-amber-300" };
+    case "planned":
+      return { label: "Planned", cls: "border-blue-500/30 bg-blue-500/10 text-blue-300" };
+    case "deferred":
+      return { label: "Deferred", cls: "border-zinc-700 bg-zinc-800/80 text-zinc-400" };
+    case "dismissed":
+      return { label: "Dismissed", cls: "border-zinc-800 bg-zinc-900 text-zinc-500" };
+    default:
+      return { label: "Suggested", cls: "border-red-500/30 bg-red-500/10 text-red-300" };
+  }
+}
 
 export function BrandMarketingView({
   onNotify,
   onRequest,
+  onNavigateSection,
+  initialTab = "opportunities",
 }: {
   onNotify: (m: string, t?: "success" | "info" | "error") => void;
-  onRequest: (reqType: string, title: string) => void;
+  onRequest: (reqType: string, title: string, metadata?: Record<string, any>) => void;
+  onNavigateSection?: (s: string) => void;
+  initialTab?: MarketingTab;
 }) {
   const { activeWorkspace } = useAuth();
-  const {
-    creativeRequests,
-    assets,
-    businessDocuments,
-    projects,
-    brandCore,
-  } = useWorkspace();
+  const w = useWorkspace();
+  const wsId = (w.workspace || activeWorkspace)?.id || "";
+  const plan = w.brandPlan;
 
-  const [activeTab, setActiveTab] = useState<"overview" | "social" | "promotional" | "presentations">("overview");
+  const [activeTab, setActiveTab] = useState<MarketingTab>(initialTab);
+  const [busyOppKey, setBusyOppKey] = useState<string | null>(null);
+  const [showArchivedOpps, setShowArchivedOpps] = useState(false);
 
-  // Derive status of key marketing deliverables
-  const marketingKits = useMemo(() => {
-    return BRAND_KITS.filter((k) =>
-      ["social-media-kit", "presentation-kit", "marketing-kit", "digital-brand-kit"].includes(k.id)
-    ).map((kit) => {
-      const relatedReqs = creativeRequests.filter(
-        (r: any) => r.requestType === kit.requestType || r.serviceName === kit.requestType
-      );
-      const hasReq = relatedReqs.length > 0;
-      const inRev = relatedReqs.some((r: any) =>
-        ["IN_REVIEW", "REVIEWING", "REVISION_REQUESTED"].includes(String(r.lifecycleStatus || r.status))
-      );
-      const appr = relatedReqs.some((r: any) =>
-        ["COMPLETED", "DELIVERED", "APPROVED_FOR_PRODUCTION"].includes(String(r.lifecycleStatus || r.status))
-      );
-      const del = assets.filter((a: any) =>
-        (a.tags || []).some((t: string) => t.toLowerCase().includes(kit.id.split("-")[0]))
-      ).length > 0;
+  // On-demand AI Strategy Brief state
+  const [aiFocus, setAiFocus] = useState("");
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiRec, setAiRec] = useState<any | null>(null);
 
-      return {
-        kit,
-        status: deriveKitStatus({
-          profileComplete: true,
-          hasRequest: hasReq,
-          requestInReview: inRev,
-          requestApproved: appr,
-          hasDeliveredAsset: del,
-        }),
-      };
-    });
-  }, [creativeRequests, assets]);
+  // Business Moment creator state
+  const [showMomentForm, setShowMomentForm] = useState(false);
+  const [momentBusy, setMomentBusy] = useState(false);
+  const [momentForm, setMomentForm] = useState({
+    title: "",
+    momentCategory: "product_launch" as BrandMomentCategory,
+    targetDate: "",
+    recurrence: "one_time",
+    linkedProductId: "",
+    notes: "",
+  });
 
-  // Delivered marketing assets
-  const marketingAssets = assets.filter((a) =>
-    ["marketing", "social", "presentation", "banner", "motion"].includes(
-      (a.category || "").toLowerCase()
-    ) || (a.tags || []).some((t) => ["marketing", "social", "presentation", "promo"].includes(t.toLowerCase()))
+  React.useEffect(() => {
+    setActiveTab(initialTab);
+  }, [initialTab]);
+
+  const opportunities = plan?.creativeOpportunities || [];
+  const activeOpportunities = useMemo(
+    () => opportunities.filter((o) => o.status !== "deferred" && o.status !== "dismissed"),
+    [opportunities]
+  );
+  const archivedOpportunities = useMemo(
+    () => opportunities.filter((o) => o.status === "deferred" || o.status === "dismissed"),
+    [opportunities]
   );
 
-  // Presentations / pitch decks
-  const presentationDocs = businessDocuments.filter((d: any) =>
-    ["presentation", "pitch-deck", "company-presentation", "investor-deck", "sales-deck", "deck"].includes(
-      String(d.documentType || d.type || "")
-    )
+  const moments = plan?.moments || [];
+  const products = w.products || [];
+
+  // Genuine delivered brand/marketing assets
+  const marketingAssets = useMemo(
+    () =>
+      (w.assets || []).filter((a) =>
+        ["marketing", "social", "presentation", "banner", "motion", "brand", "image", "print", "digital"].includes(
+          String(a.category || "").toLowerCase()
+        ) ||
+        Boolean(a.metadata?.brandOpportunityKey || a.metadata?.momentId || a.metadata?.productId || a.metadata?.kitId) ||
+        (a.tags || []).some((t) => ["marketing", "social", "presentation", "promo", "brand"].includes(t.toLowerCase()))
+      ),
+    [w.assets]
   );
+
+  const presentationDocs = useMemo(
+    () =>
+      (w.businessDocuments || []).filter((d: any) =>
+        ["presentation", "pitch-deck", "company-presentation", "investor-deck", "sales-deck", "deck"].includes(
+          String(d.documentType || d.type || "").toLowerCase()
+        )
+      ),
+    [w.businessDocuments]
+  );
+
+  const handleOppDecision = async (
+    opp: BrandCreativeOpportunityItem,
+    action: "pursue" | "plan" | "defer" | "dismiss" | "restore"
+  ) => {
+    setBusyOppKey(opp.key);
+    try {
+      await w.decideBrandOpportunity(opp.key, { action });
+      if (action === "pursue") {
+        onNotify(`Commissioned "${opp.title}" — Brand DNA tokens attached automatically.`, "success");
+        onNavigateSection?.("requests");
+      } else if (action === "plan") {
+        onNotify(`Added "${opp.title}" to your planned creative schedule.`, "success");
+      } else if (action === "defer") {
+        onNotify(`Deferred "${opp.title}" for later.`, "info");
+      } else if (action === "dismiss") {
+        onNotify(`Dismissed suggestion "${opp.title}". You can restore it anytime.`, "info");
+      } else {
+        onNotify(`Restored "${opp.title}" to suggested opportunities.`, "info");
+      }
+    } catch (err: any) {
+      onNotify(err?.message || "Could not update opportunity", "error");
+    } finally {
+      setBusyOppKey(null);
+    }
+  };
+
+  const handleGenerateAiStrategy = async () => {
+    if (!wsId) return;
+    setAiLoading(true);
+    try {
+      const res = await api.brandOS.getAiRecommendations(wsId, aiFocus.trim() || undefined);
+      setAiRec(res.recommendation || null);
+      onNotify("Generated grounded Brand Strategy recommendations.", "success");
+    } catch (err: any) {
+      onNotify(err?.message || "Failed to generate strategy brief", "error");
+    } finally {
+      setAiLoading(false);
+    }
+  };
+
+  const handleCreateMoment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!momentForm.title.trim() || !momentForm.targetDate.trim()) {
+      onNotify("Provide both a Business Moment title and target date.", "error");
+      return;
+    }
+    setMomentBusy(true);
+    try {
+      await w.createBrandMoment({
+        title: momentForm.title.trim(),
+        momentCategory: momentForm.momentCategory,
+        targetDate: momentForm.targetDate,
+        recurrence: momentForm.recurrence,
+        linkedProductId: momentForm.linkedProductId || undefined,
+        notes: momentForm.notes.trim() || undefined,
+      });
+      setMomentForm({
+        title: "",
+        momentCategory: "product_launch",
+        targetDate: "",
+        recurrence: "one_time",
+        linkedProductId: "",
+        notes: "",
+      });
+      setShowMomentForm(false);
+      onNotify("Business Moment added to your Brand calendar.", "success");
+    } catch (err: any) {
+      onNotify(err?.message || "Could not create Business Moment", "error");
+    } finally {
+      setMomentBusy(false);
+    }
+  };
+
+  const handleMomentStatus = async (momentId: string, status: "achieved" | "cancelled") => {
+    try {
+      await w.updateBrandMoment(momentId, { status });
+      onNotify(
+        status === "achieved" ? "Moment marked as achieved." : "Moment cancelled (new commissions disabled).",
+        status === "achieved" ? "success" : "info"
+      );
+    } catch (err: any) {
+      onNotify(err?.message || "Could not update moment status", "error");
+    }
+  };
+
+  const handleDeleteMoment = async (momentId: string) => {
+    try {
+      await w.deleteBrandMoment(momentId);
+      onNotify("Business Moment removed.", "info");
+    } catch (err: any) {
+      onNotify(err?.message || "Could not delete Business Moment", "error");
+    }
+  };
 
   return (
     <div className="space-y-6 max-w-6xl mx-auto">
@@ -92,27 +248,27 @@ export function BrandMarketingView({
           <div className="space-y-2">
             <div className="inline-flex items-center gap-2 rounded-full border border-red-500/30 bg-red-500/10 px-3 py-0.5 text-[10px] font-bold tracking-wider text-red-400 uppercase">
               <Sparkles className="w-3 h-3" />
-              <span>MARKETING & PROMOTION SUITE</span>
+              <span>{plan?.industryProfile?.label || "BRAND CREATIVE DEPARTMENT"}</span>
             </div>
             <h1 className="text-2xl md:text-3xl font-bold text-white tracking-tight">
-              My Marketing
+              My Marketing &amp; Creative Planning
             </h1>
             <p className="text-sm text-zinc-400 max-w-xl">
-              Turnkey marketing collateral created by KeedoHub Studio for your brand. Social kits, promotional graphics, presentations, and digital launch assets.
+              Industry-aware opportunities, seasonal Business Moments, turnkey Brand Kits, and product offers — all wired directly into KeedoHub Studio with your Brand DNA.
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3 shrink-0">
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
             <button
-              onClick={() => onRequest("social_content_pack", "Social Media Content Kit")}
-              className="flex items-center gap-2 rounded-xl border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 px-4 py-2.5 text-xs font-bold text-zinc-200 transition-colors cursor-pointer"
+              onClick={() => onRequest("social_content_pack", "Social Media Content Kit", { kitId: "social-media-kit" })}
+              className="flex items-center gap-2 rounded-xl border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 px-3.5 py-2.5 text-xs font-bold text-zinc-200 transition-colors cursor-pointer"
             >
               <Layers className="w-4 h-4 text-red-400" />
               <span>Request Social Kit</span>
             </button>
             <button
-              onClick={() => onRequest("presentation", "Company / Pitch Deck")}
-              className="flex items-center gap-2 rounded-xl bg-red-600 hover:bg-red-500 px-4 py-2.5 text-xs font-bold text-white shadow-lg shadow-red-950/60 transition-all cursor-pointer"
+              onClick={() => onRequest("presentation", "Company / Pitch Deck", { kitId: "presentation-kit" })}
+              className="flex items-center gap-2 rounded-xl bg-red-600 hover:bg-red-500 px-3.5 py-2.5 text-xs font-bold text-white shadow-lg shadow-red-950/60 transition-all cursor-pointer"
             >
               <Presentation className="w-4 h-4" />
               <span>Request Presentation</span>
@@ -123,14 +279,15 @@ export function BrandMarketingView({
         {/* Sub-tab Navigation */}
         <div className="mt-6 pt-4 border-t border-zinc-800/80 flex items-center gap-2 overflow-x-auto pb-1">
           {[
-            { id: "overview", label: "Marketing Overview", count: marketingKits.length },
-            { id: "social", label: "Social Media Kit", count: undefined },
-            { id: "promotional", label: "Promotional Graphics", count: marketingAssets.length },
-            { id: "presentations", label: "Presentations & Decks", count: presentationDocs.length },
+            { id: "opportunities", label: "Opportunities & Strategy", count: activeOpportunities.length },
+            { id: "moments", label: "Business Moments", count: moments.length },
+            { id: "kits", label: "Brand Kits", count: plan?.kits?.length || 6 },
+            { id: "products", label: "Products & Offers", count: products.length },
+            { id: "collateral", label: "Delivered Collateral", count: marketingAssets.length + presentationDocs.length },
           ].map((tab) => (
             <button
               key={tab.id}
-              onClick={() => setActiveTab(tab.id as any)}
+              onClick={() => setActiveTab(tab.id as MarketingTab)}
               className={`flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-bold cursor-pointer transition-all whitespace-nowrap ${
                 activeTab === tab.id
                   ? "bg-red-600 text-white shadow-sm"
@@ -138,92 +295,501 @@ export function BrandMarketingView({
               }`}
             >
               <span>{tab.label}</span>
-              {typeof tab.count === "number" && (
-                <span className={`text-[10px] px-1.5 py-0.2 rounded-full ${
+              <span
+                className={`text-[10px] px-1.5 py-0.5 rounded-full ${
                   activeTab === tab.id ? "bg-white/20 text-white" : "bg-zinc-800 text-zinc-400"
-                }`}>
-                  {tab.count}
-                </span>
-              )}
+                }`}
+              >
+                {tab.count}
+              </span>
             </button>
           ))}
         </div>
       </div>
 
-      {/* TAB 1: OVERVIEW & READINESS */}
-      {activeTab === "overview" && (
+      {/* TAB 1: OPPORTUNITIES & AI STRATEGY */}
+      {activeTab === "opportunities" && (
         <div className="space-y-6">
-          {/* Readiness Grid */}
+          {/* Status Summary Strip */}
+          {plan?.stats && (
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <div className="rounded-2xl border border-zinc-800 bg-zinc-950/70 p-4">
+                <p className="text-[11px] text-zinc-400">Suggested</p>
+                <p className="text-xl font-bold text-white mt-0.5">{plan.stats.suggested}</p>
+              </div>
+              <div className="rounded-2xl border border-zinc-800 bg-zinc-950/70 p-4">
+                <p className="text-[11px] text-zinc-400">Planned by You</p>
+                <p className="text-xl font-bold text-blue-300 mt-0.5">{plan.stats.planned}</p>
+              </div>
+              <div className="rounded-2xl border border-zinc-800 bg-zinc-950/70 p-4">
+                <p className="text-[11px] text-zinc-400">In Production / Review</p>
+                <p className="text-xl font-bold text-amber-300 mt-0.5">
+                  {plan.stats.requested + plan.stats.inProduction + plan.stats.awaitingReview + plan.stats.revisionRequested}
+                </p>
+              </div>
+              <div className="rounded-2xl border border-zinc-800 bg-zinc-950/70 p-4">
+                <p className="text-[11px] text-zinc-400">Approved &amp; Delivered</p>
+                <p className="text-xl font-bold text-emerald-400 mt-0.5">
+                  {plan.stats.approved + plan.stats.delivered}
+                </p>
+              </div>
+            </div>
+          )}
+
+          {/* Grounded AI Strategy Brief (Advisory Only) */}
           <div className="rounded-3xl border border-zinc-800 bg-zinc-950/70 p-6 space-y-4">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
               <div>
-                <h2 className="text-base font-bold text-white">Marketing Readiness & Turnkey Kits</h2>
-                <p className="text-xs text-zinc-400">Everything your brand needs to engage customers and partners</p>
+                <div className="flex items-center gap-2">
+                  <Wand2 className="w-4 h-4 text-red-400" />
+                  <h2 className="text-sm font-bold text-white">AI Brand Creative Strategy Brief</h2>
+                  <span className="rounded-full border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-[10px] font-semibold text-zinc-400">
+                    Advisory Only · Grounded in Brand DNA
+                  </span>
+                </div>
+                <p className="text-xs text-zinc-400 mt-1">
+                  Generates concrete creative priorities from your Brand DNA, offers, and scheduled moments. Nothing is commissioned without your click.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  value={aiFocus}
+                  onChange={(e) => setAiFocus(e.target.value)}
+                  placeholder="Optional focus (e.g. Q3 launch, retail footfall)..."
+                  className="rounded-xl bg-zinc-900 border border-zinc-800 px-3 py-2 text-xs text-white focus:outline-none focus:border-red-500 min-w-[220px]"
+                />
+                <button
+                  onClick={handleGenerateAiStrategy}
+                  disabled={aiLoading}
+                  className="flex items-center gap-1.5 rounded-xl bg-red-600 hover:bg-red-500 disabled:opacity-50 px-4 py-2 text-xs font-bold text-white cursor-pointer"
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>{aiLoading ? "Analyzing Brand..." : "Generate Strategy Brief"}</span>
+                </button>
               </div>
             </div>
 
-            <div className="grid gap-4 sm:grid-cols-2">
-              {marketingKits.map(({ kit, status }) => (
-                <div
-                  key={kit.id}
-                  className="rounded-2xl border border-zinc-800 bg-zinc-900/50 p-5 flex flex-col justify-between space-y-4 hover:border-zinc-700 transition-colors"
+            {aiRec && (
+              <div className="rounded-2xl border border-zinc-800 bg-zinc-900/60 p-4 space-y-3">
+                {aiRec.statusSummary && (
+                  <p className="text-xs font-semibold text-zinc-200">{aiRec.statusSummary}</p>
+                )}
+                {aiRec.positioningStatement && (
+                  <p className="text-xs text-zinc-400">{aiRec.positioningStatement}</p>
+                )}
+                {Array.isArray(aiRec.topOpportunities) && aiRec.topOpportunities.length > 0 && (
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    {aiRec.topOpportunities.slice(0, 4).map((item: any, idx: number) => (
+                      <div key={item.opportunityKey || item.title || idx} className="rounded-xl border border-zinc-800 bg-zinc-950/70 p-3 space-y-1">
+                        <p className="text-xs font-bold text-white">{item.title}</p>
+                        <p className="text-[11px] text-zinc-400">{item.rationale}</p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {Array.isArray(aiRec.recommendations) && aiRec.recommendations.length > 0 && !aiRec.topOpportunities?.length && (
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    {aiRec.recommendations.map((item: any, idx: number) => (
+                      <div key={item.title || idx} className="rounded-xl border border-zinc-800 bg-zinc-950/70 p-3 space-y-1">
+                        <p className="text-xs font-bold text-white">{item.title}</p>
+                        <p className="text-[11px] text-zinc-400">{item.rationale}</p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {Array.isArray(aiRec.productionGuidelines) && aiRec.productionGuidelines.length > 0 && (
+                  <div className="text-[11px] text-zinc-400 pt-1">
+                    <span className="font-bold text-zinc-300">Studio Guardrails: </span>
+                    {aiRec.productionGuidelines.join(" · ")}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* Opportunity Cards */}
+          <div className="rounded-3xl border border-zinc-800 bg-zinc-950/70 p-6 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-base font-bold text-white">Industry, Offer &amp; Moment Opportunities</h2>
+                <p className="text-xs text-zinc-400">
+                  Suggested work stays distinct from planned, commissioned, in-review, and delivered production.
+                </p>
+              </div>
+              {archivedOpportunities.length > 0 && (
+                <button
+                  onClick={() => setShowArchivedOpps((prev) => !prev)}
+                  className="text-xs font-bold text-zinc-400 hover:text-white cursor-pointer"
                 >
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-between">
-                      <span className="text-sm font-bold text-white">{kit.name}</span>
-                      <span className={`rounded-full border px-2.5 py-0.5 text-[10px] font-bold ${kitStatusColor(status)}`}>
-                        {status}
+                  {showArchivedOpps ? "Hide Deferred / Dismissed" : `Show Deferred / Dismissed (${archivedOpportunities.length})`}
+                </button>
+              )}
+            </div>
+
+            {activeOpportunities.length === 0 ? (
+              <div className="rounded-2xl border border-dashed border-zinc-800 p-8 text-center space-y-2">
+                <CheckCircle2 className="w-7 h-7 mx-auto text-emerald-400" />
+                <p className="text-sm font-bold text-white">All current creative opportunities are handled</p>
+                <p className="text-xs text-zinc-500">
+                  Add a new Business Moment or Product/Offer to surface new tailored recommendations.
+                </p>
+              </div>
+            ) : (
+              <div className="grid gap-4 sm:grid-cols-2">
+                {activeOpportunities.map((opp) => {
+                  const badge = oppStatusBadge(opp.status);
+                  const isBusy = busyOppKey === opp.key;
+                  const canPlan = opp.status === "suggested_opportunity";
+                  const canCommission = opp.status === "suggested_opportunity" || opp.status === "planned";
+                  return (
+                    <div
+                      key={opp.key}
+                      className="rounded-2xl border border-zinc-800 bg-zinc-900/50 p-5 flex flex-col justify-between space-y-4 hover:border-zinc-700 transition-colors"
+                    >
+                      <div className="space-y-2">
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-500">
+                              {opp.category}
+                            </span>
+                            <h3 className="text-sm font-bold text-white mt-0.5">{opp.title}</h3>
+                          </div>
+                          <span className={`shrink-0 rounded-full border px-2.5 py-0.5 text-[10px] font-bold ${badge.cls}`}>
+                            {badge.label}
+                          </span>
+                        </div>
+                        <p className="text-xs text-zinc-300">{opp.rationale}</p>
+                        <p className="text-[11px] text-zinc-500">Format: {opp.format}</p>
+                        {opp.linkedProductName && (
+                          <p className="text-[11px] text-amber-300/90">Offer: {opp.linkedProductName}</p>
+                        )}
+                        {opp.linkedMomentTitle && (
+                          <p className="text-[11px] text-red-300/90">
+                            Moment: {opp.linkedMomentTitle} ({opp.targetDate})
+                          </p>
+                        )}
+                      </div>
+
+                      <div className="pt-3 border-t border-zinc-800/80 flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          {canCommission && (
+                            <button
+                              disabled={isBusy}
+                              onClick={() => void handleOppDecision(opp, "pursue")}
+                              className="flex items-center gap-1 rounded-lg bg-red-600 hover:bg-red-500 px-3 py-1.5 text-xs font-bold text-white disabled:opacity-50 cursor-pointer"
+                            >
+                              <Send className="w-3 h-3" />
+                              <span>{isBusy ? "Submitting..." : "Commission"}</span>
+                            </button>
+                          )}
+                          {canPlan && (
+                            <button
+                              disabled={isBusy}
+                              onClick={() => void handleOppDecision(opp, "plan")}
+                              className="flex items-center gap-1 rounded-lg border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 px-2.5 py-1.5 text-xs font-bold text-zinc-200 disabled:opacity-50 cursor-pointer"
+                            >
+                              <BookmarkCheck className="w-3 h-3 text-blue-400" />
+                              <span>Plan</span>
+                            </button>
+                          )}
+                        </div>
+                        {(canPlan || opp.status === "planned") && (
+                          <div className="flex items-center gap-2">
+                            <button
+                              disabled={isBusy}
+                              onClick={() => void handleOppDecision(opp, "defer")}
+                              className="text-[11px] font-semibold text-zinc-400 hover:text-zinc-200 cursor-pointer"
+                            >
+                              Defer
+                            </button>
+                            <button
+                              disabled={isBusy}
+                              onClick={() => void handleOppDecision(opp, "dismiss")}
+                              className="text-[11px] font-semibold text-zinc-500 hover:text-zinc-300 cursor-pointer"
+                            >
+                              Dismiss
+                            </button>
+                          </div>
+                        )}
+                        {!canCommission && (
+                          <button
+                            onClick={() => onNavigateSection?.("requests")}
+                            className="text-[11px] font-bold text-red-400 hover:text-red-300 cursor-pointer"
+                          >
+                            View Status in Requests →
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {showArchivedOpps && archivedOpportunities.length > 0 && (
+              <div className="pt-4 border-t border-zinc-800 space-y-3">
+                <h3 className="text-xs font-bold text-zinc-400 uppercase tracking-wider">Deferred &amp; Dismissed Opportunities</h3>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {archivedOpportunities.map((opp) => (
+                    <div key={opp.key} className="rounded-xl border border-zinc-800 bg-zinc-900/40 p-3 flex items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold text-zinc-300 truncate">{opp.title}</p>
+                        <p className="text-[11px] text-zinc-500 capitalize">{opp.status}</p>
+                      </div>
+                      <button
+                        disabled={busyOppKey === opp.key}
+                        onClick={() => void handleOppDecision(opp, "restore")}
+                        className="flex items-center gap-1 rounded-lg border border-zinc-700 bg-zinc-900 px-2.5 py-1 text-[11px] font-bold text-zinc-200 hover:bg-zinc-800 cursor-pointer shrink-0"
+                      >
+                        <RotateCcw className="w-3 h-3" /> Restore
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* TAB 2: BUSINESS MOMENTS CALENDAR */}
+      {activeTab === "moments" && (
+        <div className="rounded-3xl border border-zinc-800 bg-zinc-950/70 p-6 space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-base font-bold text-white">Business Moments &amp; Launch Calendar</h2>
+              <p className="text-xs text-zinc-400">
+                Schedule product launches, seasonal promotions, events, and anniversaries so KeedoHub prepares collateral on time.
+              </p>
+            </div>
+            <button
+              onClick={() => setShowMomentForm((v) => !v)}
+              className="flex items-center gap-1.5 rounded-xl bg-red-600 hover:bg-red-500 px-4 py-2 text-xs font-bold text-white cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>{showMomentForm ? "Close Form" : "Schedule Moment"}</span>
+            </button>
+          </div>
+
+          {showMomentForm && (
+            <form onSubmit={handleCreateMoment} className="rounded-2xl border border-zinc-800 bg-zinc-900/60 p-4 grid gap-3 sm:grid-cols-2">
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-bold text-zinc-300 mb-1">Moment Title</label>
+                <input
+                  value={momentForm.title}
+                  onChange={(e) => setMomentForm((p) => ({ ...p, title: e.target.value }))}
+                  placeholder="e.g. Autumn Capsule Launch or Annual Customer Appreciation Week"
+                  className="w-full rounded-xl bg-zinc-950 border border-zinc-800 px-3 py-2 text-xs text-white focus:outline-none focus:border-red-500"
+                  required
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-zinc-300 mb-1">Category</label>
+                <select
+                  value={momentForm.momentCategory}
+                  onChange={(e) => setMomentForm((p) => ({ ...p, momentCategory: e.target.value as BrandMomentCategory }))}
+                  className="w-full rounded-xl bg-zinc-950 border border-zinc-800 px-3 py-2 text-xs text-white focus:outline-none focus:border-red-500"
+                >
+                  {MOMENT_CATEGORY_OPTIONS.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-zinc-300 mb-1">Target Date</label>
+                <input
+                  type="date"
+                  value={momentForm.targetDate}
+                  onChange={(e) => setMomentForm((p) => ({ ...p, targetDate: e.target.value }))}
+                  className="w-full rounded-xl bg-zinc-950 border border-zinc-800 px-3 py-2 text-xs text-white focus:outline-none focus:border-red-500"
+                  required
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-zinc-300 mb-1">Recurrence</label>
+                <select
+                  value={momentForm.recurrence}
+                  onChange={(e) => setMomentForm((p) => ({ ...p, recurrence: e.target.value }))}
+                  className="w-full rounded-xl bg-zinc-950 border border-zinc-800 px-3 py-2 text-xs text-white focus:outline-none focus:border-red-500"
+                >
+                  <option value="one_time">One-time</option>
+                  <option value="monthly">Monthly</option>
+                  <option value="quarterly">Quarterly</option>
+                  <option value="seasonal">Seasonal</option>
+                  <option value="annual">Annual</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-zinc-300 mb-1">Linked Product / Offer (optional)</label>
+                <select
+                  value={momentForm.linkedProductId}
+                  onChange={(e) => setMomentForm((p) => ({ ...p, linkedProductId: e.target.value }))}
+                  className="w-full rounded-xl bg-zinc-950 border border-zinc-800 px-3 py-2 text-xs text-white focus:outline-none focus:border-red-500"
+                >
+                  <option value="">No linked product</option>
+                  {products.map((prod) => (
+                    <option key={prod.id} value={prod.id}>
+                      {prod.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-bold text-zinc-300 mb-1">Creative Notes (optional)</label>
+                <input
+                  value={momentForm.notes}
+                  onChange={(e) => setMomentForm((p) => ({ ...p, notes: e.target.value }))}
+                  placeholder="Key offer details, headline angle, or target channels"
+                  className="w-full rounded-xl bg-zinc-950 border border-zinc-800 px-3 py-2 text-xs text-white focus:outline-none focus:border-red-500"
+                />
+              </div>
+              <div className="sm:col-span-2 flex justify-end">
+                <button
+                  type="submit"
+                  disabled={momentBusy}
+                  className="rounded-xl bg-red-600 hover:bg-red-500 px-4 py-2 text-xs font-bold text-white disabled:opacity-50 cursor-pointer"
+                >
+                  {momentBusy ? "Saving..." : "Save Business Moment"}
+                </button>
+              </div>
+            </form>
+          )}
+
+          {moments.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-zinc-800 p-8 text-center space-y-2">
+              <Calendar className="w-7 h-7 mx-auto text-zinc-600" />
+              <p className="text-sm font-bold text-zinc-300">No Business Moments scheduled yet</p>
+              <p className="text-xs text-zinc-500 max-w-md mx-auto">
+                Add your next launch, seasonal menu drop, or sales promotion above to connect it directly to Studio deliverables.
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {moments.map((m) => (
+                <div
+                  key={m.id}
+                  className="rounded-2xl border border-zinc-800 bg-zinc-900/50 p-4 flex flex-col md:flex-row md:items-center justify-between gap-4"
+                >
+                  <div className="space-y-1 min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 className="text-sm font-bold text-white">{m.title}</h3>
+                      <span
+                        className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${
+                          m.creativeCoverageStatus === "covered" || m.creativeCoverageStatus === "completed"
+                            ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-300"
+                            : m.creativeCoverageStatus === "in_progress"
+                            ? "border-amber-500/30 bg-amber-500/10 text-amber-300"
+                            : m.creativeCoverageStatus === "cancelled"
+                            ? "border-zinc-700 bg-zinc-800 text-zinc-400"
+                            : "border-red-500/30 bg-red-500/10 text-red-300"
+                        }`}
+                      >
+                        {m.creativeCoverageStatus.replace(/_/g, " ")}
                       </span>
                     </div>
-                    <p className="text-xs text-zinc-400">{kit.description}</p>
-                    <div className="grid grid-cols-2 gap-1.5 pt-2">
-                      {kit.deliverables.map((d) => (
-                        <div key={d} className="flex items-center gap-1.5 text-[11px] text-zinc-300">
-                          <CheckCircle2 className="w-3 h-3 text-emerald-400 shrink-0" />
-                          <span className="truncate">{d}</span>
-                        </div>
-                      ))}
-                    </div>
+                    <p className="text-xs text-zinc-400">
+                      {m.targetDate} · {m.momentCategory.replace(/_/g, " ")} · {m.recurrence}
+                      {typeof m.daysUntilTarget === "number" && m.daysUntilTarget >= 0 ? ` (${m.daysUntilTarget}d away)` : ""}
+                    </p>
+                    {m.linkedProductName && (
+                      <p className="text-[11px] text-amber-300">Linked offer: {m.linkedProductName}</p>
+                    )}
+                    <p className="text-[11px] text-zinc-500">
+                      Requests: {m.linkedRequestsCount} · Delivered assets: {m.linkedAssetsCount}
+                    </p>
                   </div>
 
-                  <div className="pt-2 border-t border-zinc-800/80 flex items-center justify-between">
-                    <span className="text-[11px] text-zinc-500">Produced by KeedoHub Studio</span>
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {m.status !== "cancelled" && m.status !== "achieved" && (
+                      <>
+                        <button
+                          onClick={() =>
+                            onRequest("marketing_materials", m.title, {
+                              momentId: m.id,
+                              ...(m.linkedProductId ? { productId: m.linkedProductId } : {}),
+                              brandOpportunityKey: `moment-promo-${m.id}`,
+                            })
+                          }
+                          className="flex items-center gap-1 rounded-lg bg-red-600 hover:bg-red-500 px-3 py-1.5 text-xs font-bold text-white cursor-pointer"
+                        >
+                          <Send className="w-3 h-3" /> Commission Creative
+                        </button>
+                        <button
+                          onClick={() => void handleMomentStatus(m.id, "achieved")}
+                          className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1.5 text-[11px] font-bold text-emerald-300 hover:bg-emerald-500/20 cursor-pointer"
+                        >
+                          Mark Achieved
+                        </button>
+                        <button
+                          onClick={() => void handleMomentStatus(m.id, "cancelled")}
+                          className="rounded-lg border border-zinc-700 bg-zinc-900 px-2.5 py-1.5 text-[11px] font-semibold text-zinc-400 hover:text-white cursor-pointer"
+                        >
+                          Cancel
+                        </button>
+                      </>
+                    )}
                     <button
-                      onClick={() => onRequest(kit.requestType, kit.name)}
-                      className="flex items-center gap-1.5 text-xs font-bold text-red-400 hover:text-red-300 cursor-pointer"
+                      onClick={() => void handleDeleteMoment(m.id)}
+                      className="rounded-lg border border-zinc-800 bg-zinc-950 p-1.5 text-zinc-500 hover:text-red-400 cursor-pointer"
+                      title="Delete Business Moment"
                     >
-                      <Send className="w-3 h-3" />
-                      <span>Request Kit</span>
+                      <Trash2 className="w-3.5 h-3.5" />
                     </button>
                   </div>
                 </div>
               ))}
             </div>
-          </div>
+          )}
+        </div>
+      )}
 
-          {/* Delivered Marketing Assets Showcase */}
+      {/* TAB 3: BRAND KITS */}
+      {activeTab === "kits" && <BrandKitsView onNotify={onNotify} onRequest={onRequest} />}
+
+      {/* TAB 4: PRODUCTS & SERVICES */}
+      {activeTab === "products" && (
+        <div className="rounded-3xl border border-zinc-800 bg-zinc-950/70 p-6">
+          <ProductServiceSystem onNotify={onNotify} />
+        </div>
+      )}
+
+      {/* TAB 5: DELIVERED COLLATERAL & DECKS */}
+      {activeTab === "collateral" && (
+        <div className="space-y-6">
           <div className="rounded-3xl border border-zinc-800 bg-zinc-950/70 p-6 space-y-4">
-            <h3 className="text-base font-bold text-white">Delivered Marketing Assets</h3>
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-base font-bold text-white">Delivered Marketing Collateral ({marketingAssets.length})</h2>
+              <button
+                onClick={() => onRequest("marketing_materials", "Promotional Collateral Suite", { kitId: "marketing-kit" })}
+                className="flex items-center gap-1.5 rounded-xl bg-red-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-red-500 cursor-pointer"
+              >
+                <Send className="w-3.5 h-3.5" /> Request Collateral
+              </button>
+            </div>
             {marketingAssets.length === 0 ? (
               <div className="rounded-2xl border border-dashed border-zinc-800 p-8 text-center space-y-2">
                 <Layers className="w-8 h-8 mx-auto text-zinc-600" />
-                <p className="text-sm font-bold text-zinc-300">No delivered marketing assets yet</p>
-                <p className="text-xs text-zinc-500 max-w-sm mx-auto">
-                  When KeedoHub Studio delivers your social kits, promotional graphics, or presentation slides, they appear here ready to download.
+                <p className="text-sm font-bold text-zinc-300">No delivered Brand collateral yet</p>
+                <p className="text-xs text-zinc-500 max-w-md mx-auto">
+                  Delivered Studio kits, social graphics, packaging proofs, and promotional packs appear here once approved and finalized.
                 </p>
-                <button
-                  onClick={() => onRequest("marketing_materials", "Promotional Graphics")}
-                  className="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-red-600 px-4 py-2 text-xs font-bold text-white hover:bg-red-500 cursor-pointer"
-                >
-                  <Send className="w-3.5 h-3.5" /> Request Marketing Work
-                </button>
               </div>
             ) : (
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                 {marketingAssets.map((asset) => (
                   <div key={asset.id} className="rounded-2xl border border-zinc-800 bg-zinc-900/60 p-4 space-y-3">
                     <div className="aspect-video w-full rounded-xl bg-zinc-950 overflow-hidden relative flex items-center justify-center border border-zinc-800">
-                      {asset.url && (asset.category === "image" || asset.category === "cover" || asset.category === "social" || (asset.category as string) === "artwork" || (asset.category as string) === "marketing" || asset.url.endsWith(".png") || asset.url.endsWith(".jpg") || asset.url.startsWith("data:image")) ? (
+                      {asset.url &&
+                      (asset.category === "image" ||
+                        asset.category === "cover" ||
+                        asset.category === "social" ||
+                        String(asset.category) === "artwork" ||
+                        String(asset.category) === "marketing" ||
+                        asset.url.endsWith(".png") ||
+                        asset.url.endsWith(".jpg") ||
+                        asset.url.startsWith("data:image")) ? (
                         <img src={asset.url} alt={asset.name} className="w-full h-full object-cover" />
                       ) : (
                         <ImageIcon className="w-8 h-8 text-zinc-700" />
@@ -231,7 +797,7 @@ export function BrandMarketingView({
                     </div>
                     <div>
                       <h4 className="text-xs font-bold text-white truncate">{asset.name || asset.title}</h4>
-                      <p className="text-[11px] text-zinc-400 capitalize">{asset.category || "Marketing deliverable"}</p>
+                      <p className="text-[11px] text-zinc-400 capitalize">{asset.category || "Brand deliverable"}</p>
                     </div>
                     {asset.url && (
                       <a
@@ -240,7 +806,7 @@ export function BrandMarketingView({
                         rel="noreferrer"
                         className="inline-flex items-center gap-1.5 text-xs font-bold text-red-400 hover:text-red-300"
                       >
-                        <Download className="w-3.5 h-3.5" /> Download Asset
+                        <Download className="w-3.5 h-3.5" /> Open Deliverable
                       </a>
                     )}
                   </div>
@@ -248,137 +814,32 @@ export function BrandMarketingView({
               </div>
             )}
           </div>
-        </div>
-      )}
 
-      {/* TAB 2: SOCIAL MEDIA KIT */}
-      {activeTab === "social" && (
-        <div className="space-y-6">
           <div className="rounded-3xl border border-zinc-800 bg-zinc-950/70 p-6 space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div>
-                <h2 className="text-base font-bold text-white">Social Media Launch & Growth Kit</h2>
-                <p className="text-xs text-zinc-400">Cohesive visual identity for Instagram, LinkedIn, X, TikTok and YouTube</p>
-              </div>
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-base font-bold text-white">Presentations &amp; Pitch Decks ({presentationDocs.length})</h2>
               <button
-                onClick={() => onRequest("social_content_pack", "Social Media Pack")}
-                className="flex items-center gap-2 rounded-xl bg-red-600 px-4 py-2 text-xs font-bold text-white hover:bg-red-500 cursor-pointer"
+                onClick={() => onRequest("presentation", "Pitch & Company Deck", { kitId: "presentation-kit" })}
+                className="flex items-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-900 px-3.5 py-2 text-xs font-bold text-white hover:bg-zinc-800 cursor-pointer"
               >
-                <Send className="w-3.5 h-3.5" /> Request Social Assets
+                <Presentation className="w-3.5 h-3.5 text-red-400" /> Request Deck
               </button>
             </div>
-
-            <div className="grid gap-3 sm:grid-cols-3 pt-2">
-              <div className="rounded-2xl border border-zinc-800 bg-zinc-900/60 p-4 space-y-2">
-                <span className="text-xs font-bold text-white">1:1 Square Feed Posts</span>
-                <p className="text-[11px] text-zinc-400">High-contrast announcements, brand value highlights, and client testimonials.</p>
-                <span className="text-[10px] text-zinc-500 block">Format: 1080×1080px Master PNG</span>
-              </div>
-              <div className="rounded-2xl border border-zinc-800 bg-zinc-900/60 p-4 space-y-2">
-                <span className="text-xs font-bold text-white">9:16 Vertical Stories & Reels</span>
-                <p className="text-[11px] text-zinc-400">Vertical full-screen motion graphics and story frames for dynamic updates.</p>
-                <span className="text-[10px] text-zinc-500 block">Format: 1080×1920px 4K Story Frames</span>
-              </div>
-              <div className="rounded-2xl border border-zinc-800 bg-zinc-900/60 p-4 space-y-2">
-                <span className="text-xs font-bold text-white">4:5 Editorial Carousels</span>
-                <p className="text-[11px] text-zinc-400">Multi-slide educational and product showcase carousels engineered for reach.</p>
-                <span className="text-[10px] text-zinc-500 block">Format: 1080×1350px Seamless Slides</span>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* TAB 3: PROMOTIONAL GRAPHICS */}
-      {activeTab === "promotional" && (
-        <div className="space-y-6">
-          <div className="rounded-3xl border border-zinc-800 bg-zinc-950/70 p-6 space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div>
-                <h2 className="text-base font-bold text-white">Promotional & Advertising Assets</h2>
-                <p className="text-xs text-zinc-400">Digital ads, campaign flyers, web headers, and product showcases</p>
-              </div>
-              <button
-                onClick={() => onRequest("marketing_materials", "Promotional Ad Suite")}
-                className="flex items-center gap-2 rounded-xl bg-red-600 px-4 py-2 text-xs font-bold text-white hover:bg-red-500 cursor-pointer"
-              >
-                <Send className="w-3.5 h-3.5" /> Request Ad Creative
-              </button>
-            </div>
-
-            <div className="grid gap-4 sm:grid-cols-2 pt-2">
-              <div className="rounded-2xl border border-zinc-800 bg-zinc-900/60 p-4 space-y-2">
-                <h4 className="text-sm font-bold text-white">Digital Ads & Web Banners</h4>
-                <p className="text-xs text-zinc-400">
-                  Google Display, Meta Ads, and LinkedIn Sponsored Content formatted to exact platform specifications.
-                </p>
-              </div>
-              <div className="rounded-2xl border border-zinc-800 bg-zinc-900/60 p-4 space-y-2">
-                <h4 className="text-sm font-bold text-white">Event & Promotional Print Materials</h4>
-                <p className="text-xs text-zinc-400">
-                  Print-ready vector flyers, roll-up banners, and product one-sheets with calibrated CMYK bleeds.
-                </p>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* TAB 4: PRESENTATIONS & DECKS */}
-      {activeTab === "presentations" && (
-        <div className="space-y-6">
-          <div className="rounded-3xl border border-zinc-800 bg-zinc-950/70 p-6 space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div>
-                <h2 className="text-base font-bold text-white">Brand Presentations & Pitch Decks</h2>
-                <p className="text-xs text-zinc-400">Investor-grade decks, company overviews, and client proposals built from Brand DNA</p>
-              </div>
-              <button
-                onClick={() => onRequest("presentation", "Pitch Deck")}
-                className="flex items-center gap-2 rounded-xl bg-red-600 px-4 py-2 text-xs font-bold text-white hover:bg-red-500 cursor-pointer"
-              >
-                <Presentation className="w-3.5 h-3.5" /> Request New Presentation
-              </button>
-            </div>
-
-            <div className="grid gap-3 sm:grid-cols-2 pt-2">
-              {[
-                { name: "Company Presentation", desc: "Master company overview, capability showcase, and credentials." },
-                { name: "Pitch Deck", desc: "Compelling narrative structure engineered for high-stakes investor meetings." },
-                { name: "Investor Deck", desc: "Detailed market opportunity, business model, and financial projections." },
-                { name: "Sales Deck", desc: "Value-focused presentation tailored for prospective enterprise clients." },
-              ].map((deck) => (
-                <div key={deck.name} className="rounded-2xl border border-zinc-800 bg-zinc-900/60 p-4 flex flex-col justify-between space-y-3">
-                  <div>
-                    <h4 className="text-xs font-bold text-white">{deck.name}</h4>
-                    <p className="text-[11px] text-zinc-400 mt-1">{deck.desc}</p>
-                  </div>
-                  <button
-                    onClick={() => onRequest("presentation", deck.name)}
-                    className="self-start flex items-center gap-1.5 text-xs font-bold text-red-400 hover:text-red-300 cursor-pointer"
-                  >
-                    <Send className="w-3 h-3" /> Request Deck
-                  </button>
-                </div>
-              ))}
-            </div>
-
-            {presentationDocs.length > 0 && (
-              <div className="mt-4 pt-4 border-t border-zinc-800/80 space-y-2">
-                <h4 className="text-xs font-bold text-white">Delivered Presentations ({presentationDocs.length})</h4>
-                <div className="grid gap-2 sm:grid-cols-2">
-                  {presentationDocs.map((doc: any) => (
-                    <div key={doc.id} className="rounded-xl border border-zinc-800 bg-zinc-900/40 p-3 flex items-center justify-between">
-                      <div>
-                        <span className="text-xs font-bold text-white block">{doc.title}</span>
-                        <span className="text-[10px] text-zinc-500 capitalize">{doc.status || "ready"}</span>
-                      </div>
-                      <span className="text-[10px] font-bold text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded-full">
-                        Ready
-                      </span>
+            {presentationDocs.length === 0 ? (
+              <p className="text-xs text-zinc-500">No presentation decks commissioned or delivered yet.</p>
+            ) : (
+              <div className="grid gap-2 sm:grid-cols-2">
+                {presentationDocs.map((doc: any) => (
+                  <div key={doc.id} className="rounded-xl border border-zinc-800 bg-zinc-900/40 p-3 flex items-center justify-between">
+                    <div>
+                      <span className="text-xs font-bold text-white block">{doc.title}</span>
+                      <span className="text-[10px] text-zinc-500 capitalize">{doc.status || "ready"}</span>
                     </div>
-                  ))}
-                </div>
+                    <span className="text-[10px] font-bold text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded-full">
+                      {doc.status || "Ready"}
+                    </span>
+                  </div>
+                ))}
               </div>
             )}
           </div>

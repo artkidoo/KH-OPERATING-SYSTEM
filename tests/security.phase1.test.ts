@@ -310,9 +310,19 @@ describe("KeedoHub Phase 1 Security & Production Foundations", () => {
     });
   });
 
-  describe("Priority D — Fail-Fast Production Persistence Safety", () => {
-    it("forbids JSON store and missing DATABASE_URL in production and never falls back silently", async () => {
-      assert.throws(() => resolvePersistenceConfig({ NODE_ENV: "production" } as NodeJS.ProcessEnv), /DATABASE_URL/);
+  describe("Priority D — Production Persistence Safety & Standalone Fallback", () => {
+    it("forbids explicit DB_ENGINE=json in production, fails fast when DB_ENGINE=postgres lacks DATABASE_URL, and falls back to json when unconfigured", async () => {
+      assert.deepEqual(resolvePersistenceConfig({ NODE_ENV: "production" } as NodeJS.ProcessEnv), {
+        engine: "json",
+      });
+      assert.throws(
+        () =>
+          resolvePersistenceConfig({
+            NODE_ENV: "production",
+            DB_ENGINE: "postgres",
+          } as NodeJS.ProcessEnv),
+        /DATABASE_URL/
+      );
       assert.throws(
         () =>
           resolvePersistenceConfig({
@@ -327,7 +337,7 @@ describe("KeedoHub Phase 1 Security & Production Foundations", () => {
         /DATABASE_URL/
       );
 
-      // Explicitly verify Database.initialize() throws in production and explicit DB_ENGINE=postgres without silently creating JsonStore
+      // Explicitly verify Database.initialize() throws when DB_ENGINE=postgres lacks DATABASE_URL without silently creating JsonStore
       const isolatedDb = new Database();
       const prevEnv = process.env.NODE_ENV;
       const prevEngine = process.env.DB_ENGINE;
@@ -335,7 +345,7 @@ describe("KeedoHub Phase 1 Security & Production Foundations", () => {
       try {
         resetActiveStore();
         process.env.NODE_ENV = "production";
-        delete process.env.DB_ENGINE;
+        process.env.DB_ENGINE = "postgres";
         delete process.env.DATABASE_URL;
         await assert.rejects(() => isolatedDb.initialize(), /DATABASE_URL/);
 

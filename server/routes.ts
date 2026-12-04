@@ -2228,6 +2228,9 @@ apiRouter.delete("/workspaces/:workspaceId/brand-os/moments/:milestoneId", requi
 
 const handleBrandAiRecommendations = async (req: AuthenticatedRequest, res: Response) => {
   const { workspaceId } = req.params;
+  if (!canEditWorkspaceContent(req.user!, workspaceId)) {
+    return res.status(403).json({ error: "Forbidden: Insufficient permissions to generate Brand AI recommendations" });
+  }
   const focus = typeof (req.body?.focus ?? req.query?.focus) === "string"
     ? String(req.body?.focus ?? req.query?.focus).slice(0, 300)
     : undefined;
@@ -2276,7 +2279,7 @@ Return strictly valid JSON:
   "actionableSteps": ["string"]
 }`;
       const response = await ai.models.generateContent({
-        model: "gemini-4-hydrogen",
+        model: "gemini-2.5-flash",
         contents: [{ role: "user", parts: [{ text: prompt }] }],
         config: {
           responseMimeType: "application/json",
@@ -4568,6 +4571,10 @@ apiRouter.post("/admin/production/requests/:requestId/deliver", requireAuth, req
   }
 
   const created: any[] = [];
+  const resolvedMomentId = found.momentId || found.metadata?.momentId;
+  const resolvedProductId = found.productId || found.metadata?.productId;
+  const resolvedOppKey = found.brandOpportunityKey || found.metadata?.brandOpportunityKey;
+  const resolvedKitId = found.metadata?.kitId;
   for (const a of assets) {
     if (!a.name || !a.url) continue;
     const asset = db.createAsset(found.workspaceId, {
@@ -4584,6 +4591,10 @@ apiRouter.post("/admin/production/requests/:requestId/deliver", requireAuth, req
         deliveryFromRequestId: found.id,
         releaseId: found.releaseId,
         releaseAssetKey: found.releaseAssetKey,
+        ...(resolvedMomentId ? { momentId: resolvedMomentId } : {}),
+        ...(resolvedProductId ? { productId: resolvedProductId } : {}),
+        ...(resolvedOppKey ? { brandOpportunityKey: resolvedOppKey } : {}),
+        ...(resolvedKitId ? { kitId: resolvedKitId } : {}),
         approved: true,
         ...(a.metadata || {}),
       },
@@ -4592,6 +4603,14 @@ apiRouter.post("/admin/production/requests/:requestId/deliver", requireAuth, req
   }
   if (created.length === 0) {
     return res.status(400).json({ error: "No valid assets in the delivery" });
+  }
+  if (resolvedProductId) {
+    const prod = db.getProductById(resolvedProductId, found.workspaceId);
+    if (prod) {
+      db.updateProduct(prod.id, found.workspaceId, {
+        assetIds: Array.from(new Set([...(prod.assetIds || []), ...created.map((c) => c.id)])),
+      });
+    }
   }
   db.addCreativeRequestDelivery(found.id, {
     assetIds: created.map((a) => a.id),
@@ -4779,16 +4798,16 @@ apiRouter.post("/workspaces/:workspaceId/studio/requests", requireAuth, requireW
   if (!canEditWorkspaceContent(req.user!, req.params.workspaceId)) {
     return res.status(403).json({ error: "Forbidden: Insufficient permissions to create studio requests" });
   }
-  const { serviceId, serviceName, title, brief, origin, releaseId, releaseAssetKey, releaseTitle, campaignId, campaignTitle } = req.body || {};
+  const { serviceId, serviceName, title, brief, origin, releaseId, releaseAssetKey, releaseTitle, campaignId, campaignTitle, momentId, productId, brandOpportunityKey } = req.body || {};
   
   if (!serviceId || !serviceName || !title || !brief) {
     return res.status(400).json({ error: "serviceId, serviceName, title, and brief are required" });
   }
 
+  const wsForStudioReq = db.getWorkspaceById(req.params.workspaceId);
   let resolvedStudioReleaseAssetKey = releaseAssetKey;
   if (releaseId) {
-    const ws = db.getWorkspaceById(req.params.workspaceId);
-    if (ws && ws.identityType !== "artist") {
+    if (wsForStudioReq && wsForStudioReq.identityType !== "artist") {
       return res.status(403).json({ error: "Release-linked studio requests are restricted to Artist workspaces" });
     }
     const release = db.getReleases(req.params.workspaceId).find((r) => r.id === releaseId);
@@ -4807,6 +4826,26 @@ apiRouter.post("/workspaces/:workspaceId/studio/requests", requireAuth, requireW
     if (!gateCheck.allowed) {
       const errCheck = gateCheck as { allowed: false; code: string; reason: string };
       return res.status(409).json({ error: errCheck.reason, code: errCheck.code });
+    }
+  }
+  if (momentId || productId || brandOpportunityKey) {
+    if (wsForStudioReq && wsForStudioReq.identityType !== "brand") {
+      return res.status(403).json({ error: "Brand moment or opportunity studio requests are restricted to Brand workspaces" });
+    }
+    if (momentId) {
+      const linkedMoment = db.getMilestones(req.params.workspaceId).find((m) => m.id === momentId && !m.releaseId);
+      if (!linkedMoment) {
+        return res.status(404).json({ error: "Business Moment not found in this workspace" });
+      }
+      if (linkedMoment.status === "cancelled") {
+        return res.status(409).json({
+          error: "Cannot commission new creative work for a cancelled Business Moment.",
+          code: "CANCELLED_MOMENT_COMMISSION_BLOCKED",
+        });
+      }
+    }
+    if (productId && !db.getProductById(String(productId), req.params.workspaceId)) {
+      return res.status(404).json({ error: "Product or service not found in this workspace" });
     }
   }
   if (Array.isArray(brief?.referenceLinks)) {
@@ -5684,7 +5723,7 @@ Craft a comprehensive Brand Architecture for:
 Return ONLY valid JSON with keys: brandTagline, brandArchetype, voiceAndTone ({traits, doSay, dontSay}), colorPalette ([{name, hex, role}]), typographyPairing ({heading, body, monospace}), marketPositioningStatement, launchSprint ([{day, task}]).`;
 
       const response = await ai.models.generateContent({
-        model: "gemini-4-hydrogen",
+        model: "gemini-2.5-flash",
         contents: [{ role: "user", parts: [{ text: brandPrompt }] }],
         config: {
           responseMimeType: "application/json",
@@ -5740,7 +5779,7 @@ Provide a clean JSON response with:
 }`;
 
     const response = await ai.models.generateContent({
-      model: "gemini-4-hydrogen",
+      model: "gemini-2.5-flash",
       contents: [{ role: "user", parts: [{ text: promptText }] }],
       config: {
         responseMimeType: "application/json",
@@ -5851,7 +5890,7 @@ Generate a complete, production-ready Campaign Plan JSON formatted as:
 }`;
 
     const response = await ai.models.generateContent({
-      model: "gemini-4-hydrogen",
+      model: "gemini-2.5-flash",
       contents: [{ role: "user", parts: [{ text: promptText }] }],
       config: {
         responseMimeType: "application/json",

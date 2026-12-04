@@ -246,15 +246,19 @@ export function BrandProfileView({
     </div>
   );
 
-  const C = ({ k, lab }: { k: string; lab: string }) => (
-    <div>
-      <label className={label}>{lab}</label>
-      <div className="flex gap-2">
-        <input type="color" value={(f as any)[k]} onChange={(e) => set(k, e.target.value)} className="h-9 w-12 rounded cursor-pointer" />
-        <input value={(f as any)[k]} onChange={(e) => set(k, e.target.value)} className={input} />
+  const C = ({ k, lab }: { k: string; lab: string }) => {
+    const rawVal = String((f as any)[k] || "");
+    const pickerHex = /^#[0-9a-fA-F]{6}$/.test(rawVal) ? rawVal : "#DC2626";
+    return (
+      <div>
+        <label className={label}>{lab}</label>
+        <div className="flex gap-2">
+          <input type="color" value={pickerHex} onChange={(e) => set(k, e.target.value)} className="h-9 w-12 rounded cursor-pointer" />
+          <input value={rawVal} onChange={(e) => set(k, e.target.value)} className={input} />
+        </div>
       </div>
-    </div>
-  );
+    );
+  };
 
   return (
     <div className="space-y-4">

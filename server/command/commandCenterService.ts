@@ -1,5 +1,6 @@
 import { db, ActivityLogRecord, ReleaseRecord, CampaignRecord, ProjectRecord, ContentItemRecord, AssetRecord, TaskItem, MilestoneRecord, StudioRequestRecord, ProductServiceRecord, BrandCoreRecord } from "../db";
 import { CreativeRadarService } from "../radar/creativeRadarService";
+import { buildBrandCreativePlan } from "../domain/brandCreativeOS";
 
 export interface NextActionItem {
   id: string;
@@ -98,6 +99,22 @@ export class CommandCenterService {
     const studioQuotes = db.getStudioQuotes(workspaceId);
     const productServices = isArtist ? [] : db.getProducts(workspaceId);
     const brandCore = isArtist ? undefined : db.getBrandCore(workspaceId);
+    const brandDNA = isArtist ? undefined : db.getBrandDNA(workspaceId);
+    const creativeRequests = db.getCreativeRequests(workspaceId);
+    const productionJobs = db.getProductionJobs(workspaceId);
+    const brandPlan = !isArtist
+      ? buildBrandCreativePlan({
+          workspace,
+          brandCore,
+          brandDNA,
+          products: productServices,
+          milestones,
+          requests: creativeRequests,
+          jobs: productionJobs,
+          assets,
+          creativeMemoryItems: db.getCreativeMemoryItems(workspaceId),
+        })
+      : undefined;
     const activityLogs = db.getActivityLogs(workspaceId).slice(0, 25);
 
     const now = Date.now();
@@ -358,7 +375,38 @@ export class CommandCenterService {
       }
     }
 
-    // 4f. Fallback Action if list is empty
+    // 4f. Brand Creative OS opportunities / moments if list is light
+    if (brandPlan && nextActions.length < 3) {
+      if (brandPlan.readiness.missingItems.length > 0) {
+        nextActions.push({
+          id: `na_brand_dna_${workspaceId}`,
+          title: `Complete Brand DNA (${brandPlan.readiness.missingItems[0]})`,
+          reason: `Brand DNA Readiness is ${brandPlan.readiness.score}%. Adding ${brandPlan.readiness.missingItems.slice(0, 2).join(" & ")} grounds Studio briefs automatically.`,
+          urgency: brandPlan.readiness.score < 50 ? "high" : "medium",
+          category: "campaign",
+          actionTab: "brand-profile",
+          actionLabel: "Update Brand Profile",
+          badge: "BRAND DNA",
+        });
+      }
+      const nextMoment = brandPlan.moments.find((m) => m.status !== "cancelled" && m.status !== "achieved" && m.creativeCoverageStatus === "needs_creative");
+      if (nextMoment) {
+        nextActions.push({
+          id: `na_brand_moment_${nextMoment.id}`,
+          title: `Prepare creative for "${nextMoment.title}"`,
+          reason: `Business Moment scheduled for ${nextMoment.targetDate} currently has no creative brief attached.`,
+          urgency: nextMoment.daysUntilTarget !== null && nextMoment.daysUntilTarget <= 7 ? "high" : "medium",
+          category: "campaign",
+          actionTab: "marketing",
+          actionLabel: "Open My Marketing",
+          entityId: nextMoment.id,
+          entityType: "milestone",
+          badge: "MOMENT",
+        });
+      }
+    }
+
+    // 4g. Fallback Action if list is empty
     if (nextActions.length === 0) {
       if (workspace.identityType === "artist") {
         nextActions.push({
@@ -374,13 +422,13 @@ export class CommandCenterService {
       } else {
         nextActions.push({
           id: "na_default_brand",
-          title: "Align Brand Core Narrative & Typography",
-          reason: "Synchronize visual direction and messaging principles with Creative Memory.",
+          title: "Review Brand Creative Opportunities & Moments",
+          reason: "Keep industry kits, Brand DNA tokens, and upcoming seasonal moments aligned with Studio capacity.",
           urgency: "medium",
           category: "campaign",
-          actionTab: "brand-os",
-          actionLabel: "Review Brand Core",
-          badge: "BRAND",
+          actionTab: "marketing",
+          actionLabel: "Open My Marketing",
+          badge: "BRAND OS",
         });
       }
     }
@@ -840,6 +888,16 @@ export class CommandCenterService {
         releaseReadiness,
         activeCampaign,
         campaignReadiness,
+        brandPlanSummary: brandPlan
+          ? {
+              industry: brandPlan.brandProfile.industry,
+              industryLabel: brandPlan.brandProfile.industryLabel,
+              readiness: brandPlan.readiness,
+              stats: brandPlan.stats,
+              upcomingMoments: brandPlan.moments.filter((m) => m.status !== "cancelled" && m.status !== "achieved").slice(0, 4),
+              topOpportunities: brandPlan.creativeOpportunities.filter((o) => o.status !== "dismissed").slice(0, 4),
+            }
+          : undefined,
         activeProjects: projects.filter((p) => p.status !== "completed"),
         activeStudioRequests: studioRequests.filter((r) => r.status !== "COMPLETED" && r.status !== "CANCELLED" && r.status !== "DECLINED"),
         upcomingContent: scheduledContent.slice(0, 6),

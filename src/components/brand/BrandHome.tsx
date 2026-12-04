@@ -159,7 +159,7 @@ export function BrandHome({
                 Client review ready: {job.serviceName} ({job.status})
               </span>
               <button
-                onClick={() => onNavigateSection("requests")}
+                onClick={() => (job.projectId ? onOpenProject(job.projectId) : onNavigateSection("requests"))}
                 className="rounded-lg bg-amber-400/20 px-2.5 py-1 text-[11px] font-bold text-amber-200 hover:bg-amber-400/30 cursor-pointer"
               >
                 Review Proof
@@ -177,12 +177,12 @@ export function BrandHome({
 
       {/* Priority Creative Opportunities + Upcoming Moments */}
       <div className="grid gap-4 lg:grid-cols-2">
-        <div className="rounded-3xl border border-zinc-800 bg-zinc-950/70 p-5 space-y-3">
-          <div className="flex items-center justify-between">
+        <div className="min-w-0 rounded-3xl border border-zinc-800 bg-zinc-950/70 p-5 space-y-3">
+          <div className="flex items-center justify-between gap-2">
             <h2 className="text-sm font-bold text-white">Industry Creative Opportunities</h2>
             <button
               onClick={() => onNavigateSection("marketing")}
-              className="flex items-center gap-1 text-xs font-bold text-red-400 cursor-pointer"
+              className="flex shrink-0 items-center gap-1 text-xs font-bold text-red-400 cursor-pointer"
             >
               Manage All <ArrowRight className="w-3.5 h-3.5" />
             </button>
@@ -192,18 +192,18 @@ export function BrandHome({
           ) : (
             <div className="space-y-2.5">
               {topOpportunities.map((opp) => (
-                <div key={opp.key} className="rounded-xl border border-zinc-800 bg-zinc-900/60 p-3 space-y-2">
+                <div key={opp.key} className="min-w-0 rounded-xl border border-zinc-800 bg-zinc-900/60 p-3 space-y-2">
                   <div className="flex items-start justify-between gap-2">
-                    <div>
+                    <div className="min-w-0">
                       <p className="text-xs font-bold text-white">{opp.title}</p>
                       <p className="text-[11px] text-zinc-400">{opp.format}</p>
                     </div>
-                    <span className="rounded-full border border-zinc-700 bg-zinc-800 px-2 py-0.5 text-[10px] font-semibold text-zinc-300 capitalize">
+                    <span className="shrink-0 rounded-full border border-zinc-700 bg-zinc-800 px-2 py-0.5 text-[10px] font-semibold text-zinc-300 capitalize">
                       {opp.status.replace(/_/g, " ")}
                     </span>
                   </div>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[11px] text-zinc-500 truncate">{opp.rationale}</span>
+                  <div className="flex items-center justify-between gap-2 min-w-0">
+                    <span className="min-w-0 flex-1 text-[11px] text-zinc-500 truncate">{opp.rationale}</span>
                     {opp.status === "suggested_opportunity" || opp.status === "planned" ? (
                       <button
                         disabled={pursueKey === opp.key}
@@ -220,7 +220,7 @@ export function BrandHome({
           )}
         </div>
 
-        <div className="rounded-3xl border border-zinc-800 bg-zinc-950/70 p-5 space-y-3">
+        <div className="min-w-0 rounded-3xl border border-zinc-800 bg-zinc-950/70 p-5 space-y-3">
           <div className="flex items-center justify-between">
             <h2 className="text-sm font-bold text-white">Upcoming Business Moments</h2>
             <button
@@ -305,7 +305,7 @@ export function BrandHome({
 
       {/* Projects / Requests / Assets */}
       <div className="grid gap-4 md:grid-cols-3">
-        <div className="rounded-2xl border border-zinc-800 bg-zinc-950/70 p-4">
+        <div className="min-w-0 rounded-2xl border border-zinc-800 bg-zinc-950/70 p-4">
           <div className="flex items-center justify-between">
             <p className="text-[11px] font-bold tracking-widest text-zinc-500">ACTIVE PROJECTS</p>
             <button onClick={() => onNavigateSection("projects")} className="text-[10px] font-bold text-red-400 hover:underline">
@@ -330,7 +330,7 @@ export function BrandHome({
           </div>
         </div>
 
-        <div className="rounded-2xl border border-zinc-800 bg-zinc-950/70 p-4">
+        <div className="min-w-0 rounded-2xl border border-zinc-800 bg-zinc-950/70 p-4">
           <div className="flex items-center justify-between">
             <p className="text-[11px] font-bold tracking-widest text-zinc-500">STUDIO REQUESTS</p>
             <button onClick={() => onNavigateSection("requests")} className="text-[10px] font-bold text-red-400 hover:underline">
@@ -348,7 +348,7 @@ export function BrandHome({
           </div>
         </div>
 
-        <div className="rounded-2xl border border-zinc-800 bg-zinc-950/70 p-4">
+        <div className="min-w-0 rounded-2xl border border-zinc-800 bg-zinc-950/70 p-4">
           <div className="flex items-center justify-between">
             <p className="text-[11px] font-bold tracking-widest text-zinc-500">BRAND ASSET VAULT</p>
             <button onClick={() => onNavigateSection("library")} className="text-[10px] font-bold text-red-400 hover:underline">

@@ -655,7 +655,7 @@ export const api = {
       );
     },
     getAiRecommendations: async (workspaceId: string, focus?: string) => {
-      return request<{ recommendations: any }>(
+      return request<{ success?: boolean; recommendations: any; recommendation?: any; industry?: string }>(
         `/api/workspaces/${encodeURIComponent(workspaceId)}/brand-os/ai-recommendations`,
         {
           method: "POST",

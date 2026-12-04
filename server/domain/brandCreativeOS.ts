@@ -420,7 +420,7 @@ export const BRAND_INDUSTRIES: BrandIndustryDefinition[] = [
     shortLabel: "Events & Entertainment",
     description: "Live events, festivals, conferences, experiential pop-ups, venues, and cultural brands.",
     typicalSubIndustries: ["Conferences & Summits", "Festivals & Nightlife", "Experiential Pop-Ups", "Event Production"],
-    priorityKitIds: ["marketing-kit", "social-media-kit", "motion_animation" as any, "brand-foundation-kit"],
+    priorityKitIds: ["marketing-kit", "social-media-kit", "digital-brand-kit", "brand-foundation-kit"],
     recommendedServices: ["marketing_materials", "motion_animation", "social_content_pack", "presentation"],
     typicalMoments: [
       { title: "Early-Bird Ticket Announcement", category: "event", recurrence: "quarterly", rationale: "Establishes visual hype and speaker/lineup announcements." },
@@ -759,7 +759,16 @@ export function extractBrandTokenSnapshot(
 
   const headingFont = dna.headingFont || prefs.headingFont || brandCore?.typographyPairing?.heading || "Space Grotesk";
   const bodyFont = dna.bodyFont || prefs.bodyFont || brandCore?.typographyPairing?.body || "Plus Jakarta Sans";
-  const logoUrl = dna.logoUrl || prefs.logoUrl || (brandCore as any)?.visualTokens?.logoUrl || brandCore?.logoAssets?.primaryLogoUrl || workspace?.avatarUrl || "";
+  const candidateLogo =
+    dna.logoUrl ||
+    prefs.logoUrl ||
+    (brandCore as any)?.visualTokens?.logoUrl ||
+    brandCore?.logoAssets?.primaryLogoUrl ||
+    "";
+  const logoUrl =
+    typeof candidateLogo === "string" && !candidateLogo.includes("api.dicebear.com")
+      ? candidateLogo
+      : "";
   const logoVariants = dna.logoVariants || prefs.logoVariants || "";
 
   const voiceTraits = splitCommaOrList(dna.voice).length > 0
@@ -1322,12 +1331,26 @@ export function buildBrandCreativePlan(params: {
       ? normalizedDna.preferences.opportunityStates
       : {}) as any;
 
-  // Profile readiness check (truthful — never fakes complete)
+  // Profile readiness check (truthful — never fakes complete from auto-seeded signup placeholders)
+  const rawIndustrySignal = normalizedDna?.businessCategory || brandCore?.industry || workspace.genreOrNiche || "";
+  const hasRealIndustry = Boolean(
+    rawIndustrySignal && rawIndustrySignal.trim() !== "" && rawIndustrySignal.trim() !== "Creative Business"
+  );
+  const audienceStr = (designTokens.audience || "").trim();
+  const hasRealAudience = Boolean(
+    audienceStr.length > 2 && !/^Target audience for .* in the .* sector\.?$/i.test(audienceStr)
+  );
+  const positioningStr = (designTokens.positioning || "").trim();
+  const taglineStr = (designTokens.tagline || "").trim();
+  const hasRealPositioning = Boolean(
+    (positioningStr.length > 2 && !/^For demanding audiences, .* delivers focused creative excellence\.?$/i.test(positioningStr)) ||
+    (taglineStr.length > 2 && taglineStr !== "The Official Brand Operating Center")
+  );
   const checks = [
     { key: "Brand name", ok: Boolean(designTokens.brandName && designTokens.brandName !== "Brand") },
-    { key: "Industry classification", ok: Boolean(normalizedDna?.businessCategory || brandCore?.industry || workspace.genreOrNiche) },
-    { key: "Audience / ICP", ok: Boolean(designTokens.audience && designTokens.audience.trim().length > 2) },
-    { key: "Positioning / Tagline", ok: Boolean((designTokens.positioning && designTokens.positioning.trim().length > 2) || (designTokens.tagline && designTokens.tagline.trim().length > 2)) },
+    { key: "Industry classification", ok: hasRealIndustry },
+    { key: "Audience / ICP", ok: hasRealAudience },
+    { key: "Positioning / Tagline", ok: hasRealPositioning },
     { key: "Brand colors", ok: Boolean(designTokens.primaryColor) },
     { key: "Typography pairing", ok: Boolean(designTokens.headingFont && designTokens.bodyFont) },
     { key: "Primary logo URL", ok: Boolean(designTokens.logoUrl && designTokens.logoUrl.trim().length > 0) },
@@ -1535,28 +1558,48 @@ export function buildBrandCreativePlan(params: {
   }
 
   // Order Brand Kits by industry relevance + compute server-truth statuses
+  const kitAliases: Record<string, string[]> = {
+    "brand-foundation-kit": ["brand-foundation-kit", "brand-identity-kit", "brand_foundation_kit", "brand_identity"],
+    "business-essentials-kit": ["business-essentials-kit", "business-document-kit", "business_documents"],
+    "social-media-kit": ["social-media-kit", "social_content_pack"],
+    "marketing-kit": ["marketing-kit", "marketing_materials"],
+    "presentation-kit": ["presentation-kit", "presentation"],
+    "digital-brand-kit": ["digital-brand-kit", "digital_presence", "digital_brand"],
+  };
+
   const kits: BrandKitPlanItem[] = CANONICAL_BRAND_KITS.map((kit, idx) => {
     const priorityIdx = industryProfile.priorityKitIds.indexOf(kit.id);
+    const aliases = new Set(kitAliases[kit.id] || [kit.id, kit.requestType]);
     const matchingReq = wsRequests
       .filter((r) => {
         const oppKey = getRequestOpportunityKey(r);
+        const rKitId = (r as any).metadata?.kitId;
         return (
-          r.requestType === kit.requestType ||
+          aliases.has(r.requestType || "") ||
           r.serviceName === kit.name ||
-          r.serviceName === kit.requestType ||
-          oppKey === kit.id
+          aliases.has(r.serviceName || "") ||
+          (oppKey ? aliases.has(oppKey) : false) ||
+          (rKitId ? aliases.has(rKitId) : false)
         );
       })
       .sort((a, b) => (b.updatedAt || b.createdAt || "").localeCompare(a.updatedAt || a.createdAt || ""))[0];
 
     const matchingJob = matchingReq
       ? wsJobs.find((j) => j.requestId === matchingReq.id && j.status !== "CANCELLED")
-      : wsJobs.find((j) => j.status !== "CANCELLED" && (j.serviceName === kit.name || (j as any).brandOpportunityKey === kit.id));
+      : wsJobs.find((j) => {
+          if (j.status === "CANCELLED") return false;
+          const jAny = j as any;
+          return (
+            j.serviceName === kit.name ||
+            aliases.has(jAny.brandOpportunityKey || "") ||
+            aliases.has(jAny.metadata?.kitId || "")
+          );
+        });
 
     const kitAssets = wsAssets.filter(
       (a) =>
-        a.metadata?.brandOpportunityKey === kit.id ||
-        a.metadata?.kitId === kit.id ||
+        aliases.has(a.metadata?.brandOpportunityKey || "") ||
+        aliases.has(a.metadata?.kitId || "") ||
         (matchingJob && a.metadata?.deliveryFromJobId === matchingJob.id)
     );
 

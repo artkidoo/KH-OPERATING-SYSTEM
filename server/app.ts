@@ -6,12 +6,20 @@ import { apiRouter } from "./routes";
 
 function computeIndexInlineScriptHash(): string | null {
   try {
-    const indexPath = path.resolve(process.cwd(), "index.html");
-    const html = fs.readFileSync(indexPath, "utf8");
-    const match = html.match(/<script>([\s\S]*?)<\/script>/);
-    if (!match?.[1]) return null;
-    const digest = crypto.createHash("sha256").update(match[1], "utf8").digest("base64");
-    return `'sha256-${digest}'`;
+    const candidates = [
+      path.resolve(process.cwd(), "dist", "index.html"),
+      path.resolve(process.cwd(), "index.html"),
+    ];
+    for (const indexPath of candidates) {
+      if (!fs.existsSync(indexPath)) continue;
+      const html = fs.readFileSync(indexPath, "utf8");
+      const match = html.match(/<script>([\s\S]*?)<\/script>/);
+      if (match?.[1]) {
+        const digest = crypto.createHash("sha256").update(match[1], "utf8").digest("base64");
+        return `'sha256-${digest}'`;
+      }
+    }
+    return null;
   } catch {
     return null;
   }

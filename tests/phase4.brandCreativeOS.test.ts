@@ -794,4 +794,372 @@ describe("KeedoHub Phase 4 — Brand Creative Department OS", () => {
     assert.ok(Array.isArray(taxRes.json.momentCategories));
     assert.equal(taxRes.json.momentCategories.length, MOMENT_CATEGORIES.length);
   });
+
+  it("11. Brand DNA Normalization, Immutable Field Protection & Bidirectional BrandCore Sync", async () => {
+    const brand = await signupCustomer("brand_dna_sync@keedohub.test", "brand", "Verdant Botanicals");
+    const wsId = brand.workspace.id;
+
+    // 1. Update Brand DNA directly with Phase 4 tokens
+    const patchDnaRes = await apiFetch(`/api/workspaces/${wsId}/brand-dna`, {
+      method: "PATCH",
+      token: brand.token,
+      body: {
+        identity: "Verdant Atelier",
+        businessCategory: "beauty",
+        subIndustry: "Refillable Apothecary",
+        geographicMarket: "London & Paris",
+        tagline: "Botanicals without waste",
+        primaryColor: "#1B4332",
+        secondaryColor: "#D8F3DC",
+        accentColor: "#B7E4C7",
+        headingFont: "Fraunces",
+        bodyFont: "Plus Jakarta Sans",
+        logoUrl: "https://cdn.example.com/verdant-mark.png",
+        preferredTerms: "refillable ritual, cold-infused",
+        thingsToAvoid: ["synthetic fragrance", "fast discount"],
+      },
+    });
+    assert.equal(patchDnaRes.status, 200);
+    assert.equal(patchDnaRes.json.brandDNA.canonicalIndustry, "beauty_wellness");
+
+    // 2. Brand Core should reflect synced Brand DNA fields cleanly
+    const syncedCore = db.getBrandCore(wsId);
+    assert.ok(syncedCore);
+    assert.equal(syncedCore.tagline, "Botanicals without waste");
+    assert.equal(syncedCore.subIndustry, "Refillable Apothecary");
+    assert.equal(syncedCore.geographicMarket, "London & Paris");
+    assert.equal(syncedCore.logoAssets?.primaryLogoUrl, "https://cdn.example.com/verdant-mark.png");
+    assert.equal(syncedCore.colorPalette?.[0]?.hex, "#1B4332");
+    assert.equal(syncedCore.typographyPairing?.heading, "Fraunces");
+
+    // 3. Updating Brand Core syncs back to Brand DNA without clobbering
+    await apiFetch(`/api/workspaces/${wsId}/brand-core`, {
+      method: "PATCH",
+      token: brand.token,
+      body: {
+        tagline: "Refillable Luxury Care",
+        geographicMarket: "Europe & UK",
+      },
+    });
+    const updatedDna = db.getBrandDNA(wsId);
+    assert.ok(updatedDna);
+    assert.equal(updatedDna.tagline, "Refillable Luxury Care");
+    assert.equal(updatedDna.geographicMarket, "Europe & UK");
+
+    // 4. Attempting to spoof immutable fields on updateBrandDNA strips them cleanly
+    const forgedDna = db.updateBrandDNA(wsId, {
+      workspaceId: "ws_forged",
+      identityType: "artist",
+      tagline: "Still Verdant",
+    } as any);
+    assert.equal(forgedDna.workspaceId, wsId);
+    assert.equal(forgedDna.tagline, "Still Verdant");
+  });
+
+  it("12. RBAC Viewer & Cross-Tenant Isolation on Brand OS & AI Endpoints", async () => {
+    const owner = await signupCustomer("brand_rbac_owner@keedohub.test", "brand", "Atlas Architecture");
+    const viewer = await signupCustomer("brand_rbac_viewer@keedohub.test", "brand", "Viewer Co");
+    const wsId = owner.workspace.id;
+
+    // Add viewer as read-only member of owner's workspace
+    db.addWorkspaceMember(wsId, {
+      userId: viewer.user.id,
+      email: viewer.user.email,
+      name: viewer.user.fullName,
+      role: "viewer",
+      status: "active",
+    });
+
+    // Viewer can read Brand OS plan & taxonomy
+    const viewerReadRes = await apiFetch(`/api/workspaces/${wsId}/brand-os/plan`, { token: viewer.token });
+    assert.equal(viewerReadRes.status, 200);
+
+    // Viewer CANNOT create moments, decide opportunities, or trigger AI recommendations (403)
+    const viewerMomentRes = await apiFetch(`/api/workspaces/${wsId}/brand-os/moments`, {
+      method: "POST",
+      token: viewer.token,
+      body: { title: "Unauthorized Moment", targetDate: "2027-08-01", momentCategory: "promotion" },
+    });
+    assert.equal(viewerMomentRes.status, 403);
+
+    const oppKey = (viewerReadRes.json.plan.creativeOpportunities || [])[0]?.key || "brand-foundation-identity";
+    const viewerOppRes = await apiFetch(`/api/workspaces/${wsId}/brand-os/opportunities/${oppKey}/decision`, {
+      method: "POST",
+      token: viewer.token,
+      body: { decision: "plan" },
+    });
+    assert.equal(viewerOppRes.status, 403);
+
+    const viewerAiRes = await apiFetch(`/api/workspaces/${wsId}/brand-os/ai-recommendations`, {
+      method: "POST",
+      token: viewer.token,
+      body: { focusArea: "q4" },
+    });
+    assert.equal(viewerAiRes.status, 403);
+
+    // Unrelated user gets 403 on cross-tenant access
+    const outsider = await signupCustomer("brand_outsider@keedohub.test", "brand", "Outsider Brand");
+    const outsiderRes = await apiFetch(`/api/workspaces/${wsId}/brand-os/plan`, { token: outsider.token });
+    assert.equal(outsiderRes.status, 403);
+  });
+
+  it("13. Studio Request Route Enforces Cancelled-Moment Guard & Brand Identity Boundary", async () => {
+    const brand = await signupCustomer("brand_studio_guard@keedohub.test", "brand", "Solstice Eyewear");
+    const artist = await signupCustomer("artist_studio_guard@keedohub.test", "artist", "Kairo");
+    const brandWsId = brand.workspace.id;
+    const artistWsId = artist.workspace.id;
+
+    // Create & cancel a Brand Business Moment
+    const mRes = await apiFetch(`/api/workspaces/${brandWsId}/brand-os/moments`, {
+      method: "POST",
+      token: brand.token,
+      body: { title: "Cancelled Pop-Up", targetDate: "2027-11-15", momentCategory: "event" },
+    });
+    assert.equal(mRes.status, 201);
+    const momentId = mRes.json.moment.id;
+
+    await apiFetch(`/api/workspaces/${brandWsId}/brand-os/moments/${momentId}`, {
+      method: "PATCH",
+      token: brand.token,
+      body: { status: "cancelled" },
+    });
+
+    // POST /studio/requests must block commissioning against cancelled moment (409)
+    const blockedStudioRes = await apiFetch(`/api/workspaces/${brandWsId}/studio/requests`, {
+      method: "POST",
+      token: brand.token,
+      body: {
+        serviceId: "brand_identity",
+        serviceName: "Pop-Up Flyers",
+        title: "Cancelled Pop-Up Suite",
+        momentId,
+        brief: { overview: "Flyers for cancelled pop-up" },
+      },
+    });
+    assert.equal(blockedStudioRes.status, 409);
+    assert.equal(blockedStudioRes.json.code, "CANCELLED_MOMENT_COMMISSION_BLOCKED");
+
+    // Artist workspace cannot pass Brand momentId/productId to /studio/requests (403)
+    const artistBrandFieldRes = await apiFetch(`/api/workspaces/${artistWsId}/studio/requests`, {
+      method: "POST",
+      token: artist.token,
+      body: {
+        serviceId: "cover_artwork",
+        serviceName: "Cover Art",
+        title: "Invalid Cross-Identity Metadata",
+        momentId: "ms_fake",
+        brief: { overview: "Test" },
+      },
+    });
+    assert.equal(artistBrandFieldRes.status, 403);
+  });
+
+  it("14. Full Brand Production Delivery Propagates Metadata, Updates Plan & Product Delete Unlinks References", async () => {
+    const brand = await signupCustomer("brand_delivery@keedohub.test", "brand", "Monolith Coffee");
+    const adminToken = await loginAdmin();
+    const wsId = brand.workspace.id;
+
+    const product = db.createProduct(wsId, {
+      name: "Single Origin Espresso Tin",
+      tagline: "Roasted fresh weekly",
+      targetAudience: "Specialty coffee drinkers",
+    });
+
+    const momentRes = await apiFetch(`/api/workspaces/${wsId}/brand-os/moments`, {
+      method: "POST",
+      token: brand.token,
+      body: {
+        title: "Roastery Reserve Drop",
+        targetDate: "2027-12-01",
+        momentCategory: "product_launch",
+        linkedProductId: product.id,
+      },
+    });
+    assert.equal(momentRes.status, 201);
+    const momentId = momentRes.json.moment.id;
+
+    // Fetch plan & pursue moment opportunity
+    const planBefore = await apiFetch(`/api/workspaces/${wsId}/brand-os/plan`, { token: brand.token });
+    const momentOpp = planBefore.json.plan.creativeOpportunities.find((o: any) => o.linkedMomentId === momentId);
+    assert.ok(momentOpp, "Moment should surface as an opportunity");
+
+    const pursueRes = await apiFetch(`/api/workspaces/${wsId}/brand-os/opportunities/${momentOpp.key}/decision`, {
+      method: "POST",
+      token: brand.token,
+      body: { decision: "pursue" },
+    });
+    assert.equal(pursueRes.status, 200);
+    const jobId = pursueRes.json.productionJob.id;
+    assert.equal(pursueRes.json.productionJob.momentId, momentId);
+    assert.equal(pursueRes.json.productionJob.productId, product.id);
+    assert.equal(pursueRes.json.productionJob.brandOpportunityKey, momentOpp.key);
+
+    // Admin creates deliverable, uploads 1 internal draft and 1 client review proof, moves job to CLIENT_REVIEW
+    const delivRes = await apiFetch(`/api/admin/production/jobs/${jobId}/deliverables`, {
+      method: "POST",
+      token: adminToken,
+      body: { title: "Launch Card Pack", category: "marketing", format: "PNG" },
+    });
+    assert.equal(delivRes.status, 201);
+    const deliverableId = delivRes.json.deliverable.id;
+
+    await apiFetch(`/api/admin/production/jobs/${jobId}/deliverables/${deliverableId}/versions`, {
+      method: "POST",
+      token: adminToken,
+      body: {
+        title: "Internal WIP",
+        fileUrl: "https://cdn.example.com/internal-wip.png",
+        status: "internal",
+      },
+    });
+    await apiFetch(`/api/admin/production/jobs/${jobId}/deliverables/${deliverableId}/versions`, {
+      method: "POST",
+      token: adminToken,
+      body: {
+        title: "Client Proof v1",
+        fileUrl: "https://cdn.example.com/launch-card-v1.png",
+        previewUrl: "https://cdn.example.com/launch-card-v1.png",
+        status: "client_review",
+      },
+    });
+
+    await apiFetch(`/api/admin/production/jobs/${jobId}/transition`, {
+      method: "POST",
+      token: adminToken,
+      body: { status: "CLIENT_REVIEW" },
+    });
+
+    // Client approves deliverable -> finalizeJobDelivery delivers proof to Library (excluding internal WIP)
+    const approveRes = await apiFetch(`/api/workspaces/${wsId}/production-jobs/${jobId}/approve`, {
+      method: "POST",
+      token: brand.token,
+      body: { note: "Looks spot on", finalizeDelivery: true },
+    });
+    assert.equal(approveRes.status, 200);
+
+    // Explicitly finalize delivery as admin (idempotent) if job stopped at APPROVED
+    if (approveRes.json.job?.status !== "DELIVERED") {
+      const finRes = await apiFetch(`/api/admin/production/jobs/${jobId}/deliver`, {
+        method: "POST",
+        token: adminToken,
+        body: { note: "Final delivery" },
+      });
+      assert.equal(finRes.status, 200);
+    }
+
+    const assets = db.getAssets(wsId);
+    assert.equal(assets.length, 1, "Only client proof should be delivered (internal draft excluded)");
+    assert.equal(assets[0].url, "https://cdn.example.com/launch-card-v1.png");
+    assert.equal(assets[0].metadata?.momentId, momentId);
+    assert.equal(assets[0].metadata?.productId, product.id);
+    assert.equal(assets[0].metadata?.brandOpportunityKey, momentOpp.key);
+
+    // Brand Plan reflects delivered status and covered moment
+    const planAfter = await apiFetch(`/api/workspaces/${wsId}/brand-os/plan`, { token: brand.token });
+    const afterOpp = planAfter.json.plan.creativeOpportunities.find((o: any) => o.key === momentOpp.key);
+    assert.equal(afterOpp.status, "delivered");
+    const afterMoment = planAfter.json.plan.moments.find((m: any) => m.id === momentId);
+    assert.equal(afterMoment.creativeCoverageStatus, "covered");
+    assert.equal(afterMoment.linkedAssetsCount, 1);
+
+    // Deleting product cleanly unlinks linkedProductId/productId references
+    db.deleteProduct(product.id, wsId);
+    const momentAfterDelete = db.getMilestones(wsId).find((m) => m.id === momentId) as any;
+    assert.equal(momentAfterDelete.linkedProductId, undefined);
+  });
+
+  it("15. Creative Radar, Command Center & Creative Brain Use Grounded Brand OS Without Silent Mutations or Deprecated Models", async () => {
+    const brand = await signupCustomer("brand_intel@keedohub.test", "brand", "Nordic Roost");
+    const wsId = brand.workspace.id;
+
+    // Schedule an upcoming Business Moment 5 days from today
+    const target = new Date(Date.now() + 5 * 86400000).toISOString().slice(0, 10);
+    await apiFetch(`/api/workspaces/${wsId}/brand-os/moments`, {
+      method: "POST",
+      token: brand.token,
+      body: { title: "Nordic Opening Weekend", momentCategory: "event", targetDate: target },
+    });
+
+    const reqCountBefore = db.getCreativeRequests(wsId).length;
+    const jobCountBefore = db.getProductionJobs(wsId).length;
+
+    // 1. Creative Radar emits Brand DNA & Uncovered Moment signals
+    const { creativeRadarService } = await import("../server/radar/creativeRadarService");
+    const radarRes = await creativeRadarService.evaluateWorkspace(wsId);
+    assert.ok(radarRes.signals.some((s) => s.type === "brand_dna_incomplete"), "Radar should detect Brand DNA readiness gap");
+    assert.ok(radarRes.signals.some((s) => s.type === "brand_moment_uncovered"), "Radar should detect uncovered upcoming Business Moment");
+
+    // 2. Command Center surfaces Brand OS summary & actions
+    const { commandCenterService } = await import("../server/command/commandCenterService");
+    const cc = await commandCenterService.getCommandCenterData(wsId, brand.user.id);
+    assert.ok(cc.activeEntities.brandPlanSummary, "Command Center should include brandPlanSummary");
+    assert.ok(
+      cc.today.nextActions.some((a) => a.category === "campaign" || a.actionTab === "marketing" || a.actionTab === "brand-profile"),
+      "Command Center nextActions should surface Brand OS actions"
+    );
+
+    // 3. Creative Brain responds with Brand Creative Department context & creates 0 silent jobs
+    const brainRes = await apiFetch("/api/ai/creative-brain", {
+      method: "POST",
+      token: brand.token,
+      body: { workspaceId: wsId, message: "What creative opportunities and upcoming moments do we have for our brand?" },
+    });
+    assert.equal(brainRes.status, 200);
+    assert.ok(brainRes.json.response.includes("Nordic Opening Weekend"));
+    assert.ok(brainRes.json.contextAnalyzed?.brandPlan);
+    assert.equal(db.getCreativeRequests(wsId).length, reqCountBefore, "Creative Brain must not silently create requests");
+    assert.equal(db.getProductionJobs(wsId).length, jobCountBefore, "Creative Brain must not silently create jobs");
+
+    // 4. Verify deprecated model alias 'gemini-4-hydrogen' is completely absent from server/
+    const routesSrc = fs.readFileSync(path.join(process.cwd(), "server/routes.ts"), "utf8");
+    assert.equal(routesSrc.includes("gemini-4-hydrogen"), false, "Deprecated model alias must not appear in server/routes.ts");
+  });
+
+  it("16. Idempotent Phase 4 Migration (v4) Normalizes Legacy Brand Records & Re-Run Is No-Op", async () => {
+    const brand = await signupCustomer("brand_mig@keedohub.test", "brand", "Heritage Craft Co");
+    const wsId = brand.workspace.id;
+
+    // Seed legacy un-normalized Brand DNA, legacy Brand milestone, and unlinked job/asset
+    const req = db.createCreativeRequest(wsId, {
+      title: "Brand Foundation Kit",
+      requestType: "brand_foundation_kit",
+      serviceName: "Brand Foundation Kit",
+      briefDetails: "Legacy brief",
+      metadata: {
+        momentId: "ms_legacy_brand",
+        kitId: "brand-foundation-kit",
+        brandOpportunityKey: "brand-foundation-identity",
+      },
+    });
+    const jobs = db.getProductionJobs(wsId);
+    const job = jobs.find((j) => j.requestId === req.id)!;
+    // Strip top-level links to simulate pre-Phase-4 job & asset
+    delete (job as any).momentId;
+    delete (job as any).brandOpportunityKey;
+    delete (job as any).metadata;
+    db.createAsset(wsId, {
+      name: "Delivered Legacy Logo",
+      category: "brand",
+      url: "https://cdn.example.com/legacy-logo.png",
+      metadata: { deliveryFromJobId: job.id },
+    });
+
+    const { runDomainMigrations } = await import("../server/db/migrations");
+    const first = runDomainMigrations((db as any).data);
+    assert.equal(first.version, 4);
+    assert.equal(first.changed, true);
+
+    const updatedJob = db.getProductionJobs(wsId).find((j) => j.id === job.id) as any;
+    assert.equal(updatedJob.brandOpportunityKey, "brand-foundation-identity");
+    assert.equal(updatedJob.metadata?.kitId, "brand-foundation-kit");
+
+    const updatedAsset = db.getAssets(wsId)[0];
+    assert.equal(updatedAsset.metadata?.brandOpportunityKey, "brand-foundation-identity");
+    assert.equal(updatedAsset.metadata?.kitId, "brand-foundation-kit");
+
+    // Re-running migrations immediately must be strictly idempotent (changed: false)
+    const second = runDomainMigrations((db as any).data);
+    assert.equal(second.version, 4);
+    assert.equal(second.changed, false);
+  });
 });

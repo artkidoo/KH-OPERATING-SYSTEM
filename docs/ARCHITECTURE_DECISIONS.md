@@ -51,7 +51,7 @@
 - **Consequences:** Ensures visual consistency across announcement graphics, teasers, countdowns, Spotify Canvas/motion, social kits, and EPKs while synchronizing delivered assets to `AssetRecord.releaseId`.
 
 ## ADR-007: Brand DNA Token Integration & Anti-Template-Sameness Quality Principle
-- **Status:** Accepted (Implementation Scheduled in Phases 4 & 5)
+- **Status:** Partially Implemented (Phase 4 Brand DNA Token & Planning OS Implemented; Phase 5 Anti-Repetition & Art-Direction Rubric Next)
 - **Context:** Generic recolored templates or repetitive AI outputs undermine KeedoHub's promise as an outsourced creative department.
 - **Decision:** Brand creative production must consume verified Brand DNA (logo, approved color palette, typography, voice, offers, positioning) and select across distinct art-direction and composition families with anti-repetition checks and grounded facts—never fabricated business claims or generic monthly greetings as strategy.
 - **Consequences:** Requires structured creative memory retrieval and a pre-delivery quality rubric in Phase 5.
@@ -60,7 +60,7 @@
 - **Status:** Accepted & Enforced (Locked in Phase 1)
 - **Context:** Prior to Phase 1, `server/db/persistence.ts` fell back silently to `JsonStore` (`data/keedohub_db.json`), `server/routes.ts` exposed `POST /api/auth/demo` with admin escalation, `data/keedohub_db.json` held populated demo user hashes/sessions, and `server.ts` duplicated unauthenticated `/api/ai/*` routes outside `apiRouter`.
 - **Decision:** Security, workspace isolation, authentic sessions, and server-side validation take precedence over convenience:
-  1. Production (`NODE_ENV=production`) or explicit `DB_ENGINE=postgres` **must** configure `DATABASE_URL` and fail fast on startup via `resolvePersistenceConfig` + `db.initialize()`—no silent JSON fallback.
+  1. Explicit `DB_ENGINE=postgres` **must** configure `DATABASE_URL` and fail fast on startup via `resolvePersistenceConfig` + `db.initialize()`, and explicit `DB_ENGINE=json` is forbidden when `NODE_ENV=production`. When `DATABASE_URL` and `DB_ENGINE` are omitted in standalone Cloud Run deployments, `resolvePersistenceConfig` falls back to `JsonStore` (writing to `data/keedohub_db.json` or `os.tmpdir()` if read-only) with a startup warning so the container binds and passes health checks.
   2. `data/*.json` (except `data/*.example.json`) is gitignored, and `data/keedohub_db.json` serves only as an empty baseline schema for local dev/test fallback.
   3. All HTTP/Express middleware and `/api` routes mount via `createApiApp()` (`server/app.ts`) with iframe-compatible security headers (`x-powered-by` disabled, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `Permissions-Policy`, `Content-Security-Policy`, conditional HTTPS production HSTS) and a compact `2mb` default body limit (`35mb` scoped exclusively to media upload/delivery routes).
 - **Consequences:** Eliminates silent production data loss, committed runtime secrets/hashes, and bypassed security middleware. Phase 2/9 will evaluate migrating JSONB snapshot tables (`kh_*`) to normalized queries and external blob/object storage.

@@ -19,12 +19,12 @@ export interface BrandKitDef {
 
 export const BRAND_KITS: BrandKitDef[] = [
   {
-    id: "brand-identity-kit",
-    name: "Brand Identity Kit",
+    id: "brand-foundation-kit",
+    name: "Brand Foundation Kit",
     tagline: "Logo, colours, typography, guidelines",
     description: "The master identity system — logo suite, colour tokens, typography hierarchy and usage rules designed by KeedoHub Studio.",
     deliverables: ["Primary logo + variants", "Colour palette tokens", "Typography hierarchy", "Brand Guidelines PDF"],
-    requestType: "brand_identity",
+    requestType: "brand_foundation_kit",
     dependsOn: "profile",
   },
   {
@@ -37,8 +37,8 @@ export const BRAND_KITS: BrandKitDef[] = [
     dependsOn: "identity",
   },
   {
-    id: "business-document-kit",
-    name: "Business Document Kit",
+    id: "business-essentials-kit",
+    name: "Business Essentials Kit",
     tagline: "Letterhead, invoice, proposal, profile",
     description: "Professionally designed business documents using Brand DNA automatically — letterhead, invoice, quotation, proposal, company profile.",
     deliverables: ["Letterhead", "Invoice + Receipt", "Quotation + Proposal", "Company Profile"],
@@ -47,16 +47,16 @@ export const BRAND_KITS: BrandKitDef[] = [
   },
   {
     id: "presentation-kit",
-    name: "Presentation Kit",
+    name: "Presentation & Pitch Kit",
     tagline: "Company, pitch, investor, sales decks",
-    description: "Professionally designed presentations built from Brand DNA — company, pitch, investor and sales decks as editable presentations.",
+    description: "Professionally designed presentations built from Brand DNA — company, pitch, investor and sales decks designed for your brand.",
     deliverables: ["Company Presentation", "Pitch Deck", "Investor Deck", "Sales Deck"],
     requestType: "presentation",
     dependsOn: "identity",
   },
   {
     id: "marketing-kit",
-    name: "Marketing Kit",
+    name: "Marketing & Campaign Kit",
     tagline: "Flyers, brochures, promo graphics",
     description: "Marketing materials that look like the brand — flyers, brochures, promotional and product graphics.",
     deliverables: ["Flyer set", "Brochure layout", "Promotional graphics", "Product graphics"],
@@ -65,11 +65,11 @@ export const BRAND_KITS: BrandKitDef[] = [
   },
   {
     id: "digital-brand-kit",
-    name: "Digital Brand Kit",
+    name: "Digital & Web Presence Kit",
     tagline: "Website, UI, motion, email signature",
     description: "The digital face of the brand — website design direction, UI assets, motion graphics and email signature.",
     deliverables: ["Website design direction", "UI asset pack", "Logo animation / social motion", "Email signature"],
-    requestType: "digital_brand",
+    requestType: "digital_presence",
     dependsOn: "identity",
   },
 ];

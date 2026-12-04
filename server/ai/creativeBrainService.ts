@@ -2,6 +2,7 @@ import { GoogleGenAI, Type, FunctionDeclaration } from "@google/genai";
 import { db, IdentityType, ProjectRecord, ReleaseRecord, CampaignRecord, ProductServiceRecord, TaskItem, CreativeMemoryRecord, CreativeMemoryItemRecord, AssetRecord, ContentItemRecord } from "../db.js";
 import { MemoryRetrievalService, MemoryRetrievalResponse } from "./memoryRetrievalService.js";
 import { canRequestReleaseAsset, extractReleaseAssetKeyFromInput, validateReleaseDateInput } from "../domain/artistReleaseOS.js";
+import { buildBrandCreativePlan } from "../domain/brandCreativeOS.js";
 
 // --- Readiness Calculators (Server-Side Source of Truth) ---
 
@@ -454,6 +455,37 @@ export interface CompiledWorkspaceContext {
     primaryICP: string;
     valueProposition: string;
   };
+  brandPlan?: {
+    industry: string;
+    industryLabel: string;
+    subIndustry: string;
+    readinessScore: number;
+    missingItems: string[];
+    stats: Record<string, number>;
+    upcomingMoments: {
+      id: string;
+      title: string;
+      category: string;
+      targetDate: string;
+      creativeCoverageStatus: string;
+      daysUntilTarget: number | null;
+      linkedProductName?: string;
+    }[];
+    topOpportunities: {
+      key: string;
+      title: string;
+      category: string;
+      status: string;
+      rationale: string;
+      format: string;
+    }[];
+    kitsSummary: {
+      id: string;
+      name: string;
+      status: string;
+      isIndustryPriority: boolean;
+    }[];
+  };
   releases: {
     id: string;
     title: string;
@@ -534,13 +566,31 @@ export function compileWorkspaceContext(
 
   const isArtist = ws.identityType === 'artist';
   const brandCore = isArtist ? undefined : db.getBrandCore(workspaceId);
+  const brandDNA = isArtist ? undefined : db.getBrandDNA(workspaceId);
   const rawReleases = isArtist ? db.getReleases(workspaceId) : [];
   const rawCampaigns = isArtist ? [] : db.getCampaigns(workspaceId).filter((c) => !c.projectId);
   const rawProducts = isArtist ? [] : db.getProducts(workspaceId);
   const rawProjects = db.getProjects(workspaceId);
   const rawAssets = db.getAssets(workspaceId);
   const rawContent = db.getContentItems(workspaceId);
+  const rawMilestones = isArtist ? [] : db.getMilestones(workspaceId);
+  const rawRequests = isArtist ? [] : db.getCreativeRequests(workspaceId);
+  const rawJobs = isArtist ? [] : db.getProductionJobs(workspaceId);
   const memory = db.getCreativeMemory(workspaceId);
+
+  const computedBrandPlan = !isArtist
+    ? buildBrandCreativePlan({
+        workspace: ws,
+        brandCore,
+        brandDNA,
+        products: rawProducts,
+        milestones: rawMilestones,
+        requests: rawRequests,
+        jobs: rawJobs,
+        assets: rawAssets,
+        planTier: (ws as any).membershipTier || (ws.settings as any)?.membershipTier || "brand_free",
+      })
+    : null;
 
   // Retrieve structured, relevance-ranked memories
   const retrievedMemories = MemoryRetrievalService.retrieve(workspaceId, {
@@ -742,6 +792,43 @@ export function compileWorkspaceContext(
       aestheticKeywords: brandCore.visualDirection?.aestheticKeywords || [],
       primaryICP: brandCore.audience?.primaryICP || '',
       valueProposition: brandCore.positioning?.valueProposition || '',
+    } : undefined,
+    brandPlan: computedBrandPlan ? {
+      industry: computedBrandPlan.brandProfile.industry,
+      industryLabel: computedBrandPlan.brandProfile.industryLabel,
+      subIndustry: computedBrandPlan.brandProfile.subIndustry,
+      readinessScore: computedBrandPlan.readiness.score,
+      missingItems: computedBrandPlan.readiness.missingItems,
+      stats: computedBrandPlan.stats,
+      upcomingMoments: computedBrandPlan.moments
+        .filter((m) => m.status !== "cancelled" && m.status !== "achieved")
+        .slice(0, 6)
+        .map((m) => ({
+          id: m.id,
+          title: m.title,
+          category: m.momentCategory,
+          targetDate: m.targetDate,
+          creativeCoverageStatus: m.creativeCoverageStatus,
+          daysUntilTarget: m.daysUntilTarget,
+          linkedProductName: m.linkedProductName,
+        })),
+      topOpportunities: computedBrandPlan.creativeOpportunities
+        .filter((o) => o.status !== "dismissed")
+        .slice(0, 8)
+        .map((o) => ({
+          key: o.key,
+          title: o.title,
+          category: o.category,
+          status: o.status,
+          rationale: o.rationale,
+          format: o.format,
+        })),
+      kitsSummary: computedBrandPlan.kits.map((k) => ({
+        id: k.id,
+        name: k.name,
+        status: k.status,
+        isIndustryPriority: k.isIndustryPriority,
+      })),
     } : undefined,
     releases,
     campaigns,
@@ -1567,20 +1654,70 @@ export function generateAlgorithmicBrainResponse(
       );
     }
   }
-  // 2. Campaign Readiness Query
+  // 2. Brand Creative Department / Campaign Query
   else if (
+    (identity === 'brand' && (
+      lowerMsg.includes("brand") ||
+      lowerMsg.includes("opportunit") ||
+      lowerMsg.includes("moment") ||
+      lowerMsg.includes("product") ||
+      lowerMsg.includes("marketing") ||
+      lowerMsg.includes("strategy") ||
+      lowerMsg.includes("kit") ||
+      lowerMsg.includes("campaign") ||
+      lowerMsg.includes("launch") ||
+      context.pinnedContext?.type === 'brand_core'
+    )) ||
     lowerMsg.includes("campaign") ||
     lowerMsg.includes("launch") ||
-    lowerMsg.includes("brand") ||
     (context.pinnedContext?.type === 'campaign')
   ) {
     const targetCmp = context.pinnedContext?.type === 'campaign' && context.pinnedContext.details
       ? context.pinnedContext.details
       : campaigns[0];
 
-    if (!targetCmp) {
-      responseBody = `### ⚡ Campaign Readiness Audit\n\nNo active campaign is currently configured in **${ws.name}**.\n\nWould you like me to generate a complete master campaign architecture with objectives, sprint milestones, and content pipeline?`;
-      suggestedActions.push({ label: "Open Brand OS", actionTab: "brand-os" });
+    if (identity === 'brand' && context.brandPlan) {
+      const bp = context.brandPlan;
+      const suggestedOpps = bp.topOpportunities.filter((o) => o.status === "suggested_opportunity");
+      const plannedOpps = bp.topOpportunities.filter((o) => o.status === "planned");
+      const activeOrDeliveredOpps = bp.topOpportunities.filter((o) =>
+        ["requested", "in_production", "awaiting_review", "revision_requested", "approved", "delivered"].includes(o.status)
+      );
+
+      responseBody = `### ⚡ Brand Creative Department Audit: **${context.brandCore?.brandName || ws.name}**\n\n` +
+        `**Industry**: ${bp.industryLabel}${bp.subIndustry ? ` (${bp.subIndustry})` : ''} • **Brand DNA Readiness**: **${bp.readinessScore}%** • **Catalog Offers**: ${context.products.length}\n\n`;
+
+      if (bp.missingItems.length > 0) {
+        responseBody += `#### 🧩 Brand DNA Gaps (${bp.missingItems.length}):\n` +
+          `${bp.missingItems.map((m) => `- ${m}`).join("\n")}\n\n`;
+      } else {
+        responseBody += `✅ **Brand DNA foundation is complete** — colors, typography, logo, voice traits, positioning, and ICP are active for Studio briefs.\n\n`;
+      }
+
+      if (bp.upcomingMoments.length > 0) {
+        responseBody += `#### 📅 Upcoming Business Moments (${bp.upcomingMoments.length}):\n`;
+        bp.upcomingMoments.forEach((m) => {
+          responseBody += `- **${m.title}** (${m.targetDate}, ${m.category.replace(/_/g, " ")}) — Coverage: **${m.creativeCoverageStatus.replace(/_/g, " ")}**${m.linkedProductName ? ` • Offer: *${m.linkedProductName}*` : ""}\n`;
+        });
+        responseBody += `\n`;
+      } else {
+        responseBody += `#### 📅 Business Moments:\nNo upcoming moments scheduled yet — add product launches, seasonal promotions, or anniversaries in **My Marketing**.\n\n`;
+      }
+
+      responseBody += `#### 🎯 Creative Opportunities & Production Pipeline:\n` +
+        `- **Suggested Opportunities (uncommissioned):** ${suggestedOpps.length > 0 ? suggestedOpps.slice(0, 3).map((o) => `${o.title} (${o.category})`).join("; ") : "None remaining"}\n` +
+        `- **Planned by You:** ${plannedOpps.length > 0 ? plannedOpps.map((o) => o.title).join("; ") : "None marked as planned"}\n` +
+        `- **Active / Delivered Work:** ${activeOrDeliveredOpps.length > 0 ? activeOrDeliveredOpps.map((o) => `${o.title} [${o.status.replace(/_/g, " ")}]`).join("; ") : "None yet"}\n\n` +
+        `*Note: Suggested opportunities require your explicit Plan or Commission approval before entering Studio production.*`;
+
+      suggestedActions.push(
+        { label: "My Brand DNA", actionTab: "brand-profile" },
+        { label: "My Marketing & Moments", actionTab: "marketing" },
+        { label: "Creative Requests", actionTab: "requests" }
+      );
+    } else if (!targetCmp) {
+      responseBody = `### ⚡ Campaign Readiness Audit\n\nNo active campaign is currently configured in **${ws.name}**.\n\nWould you like me to initialize a project workflow with objectives, tasks, and deliverables?`;
+      suggestedActions.push({ label: "My Projects", actionTab: "projects" });
     } else {
       const rd = targetCmp.readiness;
       responseBody = `### ⚡ Campaign Readiness Audit: **${targetCmp.title}**\n\n` +
@@ -1599,9 +1736,9 @@ export function generateAlgorithmicBrainResponse(
       }
 
       suggestedActions.push(
-        { label: "Campaign Hub", actionTab: "brand-os" },
-        { label: "Resource Vault", actionTab: "resource-vault" },
-        { label: "Project Console", actionTab: "project-console" }
+        { label: "My Marketing", actionTab: "marketing" },
+        { label: "My Assets", actionTab: "library" },
+        { label: "My Projects", actionTab: "projects" }
       );
     }
   }
@@ -1629,6 +1766,8 @@ export function generateAlgorithmicBrainResponse(
     responseBody += `#### 📋 Strategic Sprint Recommendations:\n`;
     if (releases.length > 0) {
       responseBody += `1. **Release Propulsion**: Finalize remaining checklist deliverables for *"${releases[0].title}"* (${releases[0].readiness.score}% ready).\n`;
+    } else if (context.brandPlan) {
+      responseBody += `1. **Brand DNA & Opportunities**: ${context.brandPlan.readinessScore}% DNA readiness • ${context.brandPlan.upcomingMoments.length} upcoming Business Moment(s) • ${context.brandPlan.topOpportunities.filter((o) => o.status === "suggested_opportunity").length} suggested creative opportunities.\n`;
     }
     if (campaigns.length > 0) {
       responseBody += `2. **Campaign Momentum**: Monitor sprint days for *"${campaigns[0].title}"*.\n`;
@@ -1636,8 +1775,8 @@ export function generateAlgorithmicBrainResponse(
     responseBody += `3. **Asset Vault Expansion**: Archive hi-res project deliverables and brand guidelines.\n`;
 
     suggestedActions.push(
-      { label: "Project Console", actionTab: "project-console" },
-      { label: "Workspace Hub", actionTab: "workspace-hub" }
+      { label: "Project Console", actionTab: "projects" },
+      { label: identity === 'brand' ? "My Marketing" : "Workspace Hub", actionTab: identity === 'brand' ? "marketing" : "home" }
     );
   }
   // 4. Creative Tone / Memory Query
@@ -1650,35 +1789,45 @@ export function generateAlgorithmicBrainResponse(
   ) {
     responseBody = `### ⚡ Workspace Creative Memory: **${ws.name}**\n\n` +
       `- **Core Identity Narrative**: ${memory?.coreNarrative || ws.bio || "High-impact creative operations."}\n` +
-      `- **Codified Tone Traits**: ${memory?.toneTraits?.join(", ") || "Bold, Authentic, Sophisticated"}\n` +
-      `- **Do Say**: ${memory?.doSay?.join(", ") || "Direct value, high craft, cultural resonance"}\n` +
-      `- **Avoid Saying**: ${memory?.dontSay?.join(", ") || "Generic corporate jargon, clichéd marketing speak"}\n` +
-      `- **Recent Strategic Learnings**: ${memory?.recentLearnings?.length ? memory.recentLearnings.join(" • ") : "Optimal engagement on short-form sound memos."}\n\n` +
+      `- **Codified Tone Traits**: ${memory?.toneTraits?.join(", ") || context.brandCore?.voiceTraits?.join(", ") || "Clear, Consistent, Authentic"}\n` +
+      `- **Do Say**: ${memory?.doSay?.join(", ") || context.brandCore?.doSay?.join(", ") || "Direct value, high craft, customer clarity"}\n` +
+      `- **Avoid Saying**: ${memory?.dontSay?.join(", ") || context.brandCore?.dontSay?.join(", ") || "Generic corporate jargon, exaggerated claims"}\n` +
+      `- **Recent Strategic Learnings**: ${memory?.recentLearnings?.length ? memory.recentLearnings.join(" • ") : "No verified learnings recorded yet."}\n\n` +
       `*All content generated by Creative Brain adheres strictly to these memory tokens.*`;
 
     suggestedActions.push(
-      { label: "Open Workspace Hub", actionTab: "workspace-hub" },
+      { label: "Open Workspace Hub", actionTab: "home" },
       identity === 'brand'
-        ? { label: "Brand Core Guidelines", actionTab: "brand-os" }
-        : { label: "Artist Release Core", actionTab: "artist-os" }
+        ? { label: "Brand Profile & DNA", actionTab: "brand-profile" }
+        : { label: "Artist Releases", actionTab: "releases" }
     );
   }
   // 5. Default Comprehensive Reasoning
   else {
-    responseBody = `### ⚡ Keedohub Creative Brain • Operations Brief\n\n` +
-      `I have synthesized your workspace **${ws.name}** (${identity.toUpperCase()} archetype):\n\n` +
-      `- **Releases**: ${releases.length > 0 ? `*${releases[0].title}* (${releases[0].readiness.score}% readiness)` : 'None scheduled'}\n` +
-      `- **Campaigns**: ${campaigns.length > 0 ? `*${campaigns[0].title}* ($${campaigns[0].budget} budget)` : 'None active'}\n` +
-      `- **Project Pipeline**: ${projects.length} active project(s) • ${context.assetsSummary.totalCount} assets in vault\n\n` +
-      `#### Strategic Analysis for "${userMessage}":\n` +
-      `1. **Execution Alignment**: Ensure all visual and written deliverables honor your codified tone traits (*${memory?.toneTraits?.join(", ") || "Bold, Authentic"}*).\n` +
-      `2. **Velocity Pipeline**: Convert creative concepts into tracked tasks to maintain Day-0 momentum.\n` +
-      `3. **Cross-Station Synergy**: Utilize Keedohub's specialized studios (Cover Studio, Mastering Suite, Split Sheets) for unified execution.`;
+    responseBody = identity === 'brand' && context.brandPlan
+      ? `### ⚡ Keedohub Creative Brain • Brand Department Brief\n\n` +
+        `I have synthesized **${context.brandCore?.brandName || ws.name}** (${context.brandPlan.industryLabel}):\n\n` +
+        `- **Brand DNA Readiness**: ${context.brandPlan.readinessScore}%${context.brandPlan.missingItems.length ? ` (Missing: ${context.brandPlan.missingItems.slice(0, 3).join(", ")})` : ""}\n` +
+        `- **Products / Offers**: ${context.products.length} item(s) • **Upcoming Business Moments**: ${context.brandPlan.upcomingMoments.length}\n` +
+        `- **Projects & Assets**: ${projects.length} active project(s) • ${context.assetsSummary.totalCount} delivered asset(s) in vault\n\n` +
+        `#### Grounded Guidance for "${userMessage}":\n` +
+        `1. **DNA Alignment**: Ensure deliverables preserve your tone traits (*${context.brandCore?.voiceTraits?.join(", ") || memory?.toneTraits?.join(", ") || "Clear, Consistent"}*).\n` +
+        `2. **Opportunities vs. Active Work**: Review suggested opportunities alongside your scheduled moments before submitting a Studio request.\n` +
+        `3. **Production Pipeline**: Commission Brand Kits and Moment promos directly through KeedoHub Studio rather than creating unlinked tasks.`
+      : `### ⚡ Keedohub Creative Brain • Operations Brief\n\n` +
+        `I have synthesized your workspace **${ws.name}** (${identity.toUpperCase()} archetype):\n\n` +
+        `- **Releases**: ${releases.length > 0 ? `*${releases[0].title}* (${releases[0].readiness.score}% readiness)` : 'None scheduled'}\n` +
+        `- **Campaigns**: ${campaigns.length > 0 ? `*${campaigns[0].title}* ($${campaigns[0].budget} budget)` : 'None active'}\n` +
+        `- **Project Pipeline**: ${projects.length} active project(s) • ${context.assetsSummary.totalCount} assets in vault\n\n` +
+        `#### Strategic Analysis for "${userMessage}":\n` +
+        `1. **Execution Alignment**: Ensure all visual and written deliverables honor your codified tone traits (*${memory?.toneTraits?.join(", ") || "Bold, Authentic"}*).\n` +
+        `2. **Velocity Pipeline**: Convert creative concepts into tracked tasks to maintain Day-0 momentum.\n` +
+        `3. **Cross-Station Synergy**: Utilize Keedohub's specialized studios for unified execution.`;
 
     suggestedActions.push(
-      { label: identity === 'artist' ? "Artist Release Core" : "Brand Campaign Hub", actionTab: identity === 'artist' ? "artist-os" : "brand-os" },
-      { label: "Project Console", actionTab: "project-console" },
-      { label: "Resource Vault", actionTab: "resource-vault" }
+      { label: identity === 'artist' ? "My Releases" : "My Marketing", actionTab: identity === 'artist' ? "releases" : "marketing" },
+      { label: "My Projects", actionTab: "projects" },
+      { label: "My Assets", actionTab: "library" }
     );
   }
 
@@ -1814,8 +1963,10 @@ WORKSPACE CONTEXT:
 - Identity Type: ${context.workspace.identityType}
 - Bio/Niche: ${context.workspace.bio || context.workspace.genreOrNiche || 'N/A'}
 - Brand Core: ${JSON.stringify(context.brandCore || {})}
-- Releases & 7-Pillar Readiness: ${JSON.stringify(context.releases)}
-- Campaigns & 7-Pillar Readiness: ${JSON.stringify(context.campaigns)}
+- Brand Creative Plan Summary: ${JSON.stringify(context.brandPlan || {})}
+- Products & Services: ${JSON.stringify(context.products || [])}
+- Releases & Readiness: ${JSON.stringify(context.releases)}
+- Campaigns & Readiness: ${JSON.stringify(context.campaigns)}
 - Projects & Tasks: ${JSON.stringify(context.projects)}
 - Stored Assets: ${JSON.stringify(context.assetsSummary)}
 - Content Pipeline: ${JSON.stringify(context.contentSummary)}
@@ -1824,9 +1975,9 @@ WORKSPACE CONTEXT:
 ${context.retrievedMemories?.promptContext || ''}
 
 CORE DIRECTIVES:
-1. Always base answers strictly on the workspace data and persistent creative memory above.
-2. For Artist release inquiries: Inspect the 6 release pillars (Cover Artwork, Master WAV Audio, Studio Production, Pre-Save, Synchronized Lyrics, Split Sheets) and list exact missing items.
-3. For Brand/Business campaign inquiries: Inspect the 7 campaign pillars (Objective, Product Link, Creative Direction, Hero Asset, Content Pipeline, Sprint Milestones, Approvals) and list exact blockers.
+1. Always base answers strictly on the workspace data and persistent creative memory above. NEVER fabricate business metrics, offers, moments, or past deliverables.
+2. For Artist release inquiries: Inspect the release milestones (especially Cover Artwork as Milestone 1) and list exact missing items.
+3. For Brand workspaces: Ground recommendations strictly in Brand Core, Brand Creative Plan (industry, products, upcoming Business Moments, and kits/opportunities), and Creative Memory. Clearly distinguish uncommissioned "suggested_opportunity" items from "planned", "requested", "in_production", "awaiting_review", "approved", and "delivered" work. NEVER silently create or approve Studio production requests/jobs without explicit user action.
 4. For general or project questions: Provide tactical, high-impact guidance, prioritization, and concrete next steps.
 5. Format answers in structured Markdown with clear headings and bullet points.`;
 

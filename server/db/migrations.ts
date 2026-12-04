@@ -16,6 +16,10 @@ import {
   isCoverArtworkRequest,
   normalizeReleaseType,
 } from "../domain/artistReleaseOS";
+import {
+  MOMENT_CATEGORIES,
+  normalizeBrandDnaRecord,
+} from "../domain/brandCreativeOS";
 
 export interface MigrationReport {
   version: number;
@@ -30,6 +34,7 @@ export interface MigrationReport {
     syncedBrandRecords: number;
     backfilledMemoryItems: number;
     reconciledReleases: number;
+    reconciledBrandOS: number;
   };
 }
 
@@ -96,6 +101,7 @@ export function runDomainMigrations(data: DatabaseSchema): MigrationReport {
     syncedBrandRecords: 0,
     backfilledMemoryItems: 0,
     reconciledReleases: 0,
+    reconciledBrandOS: 0,
   };
   let changed = false;
 
@@ -614,8 +620,166 @@ export function runDomainMigrations(data: DatabaseSchema): MigrationReport {
     appliedSteps.push("reconcile_artist_release_links");
   }
 
+  // 8. Phase 4: Idempotent Brand Creative Department OS normalization & link reconciliation
+  const brandWorkspaceIds = new Set(
+    (data.workspaces || []).filter((w) => w.identityType === "brand").map((w) => w.id)
+  );
+
+  for (const dna of data.brand_dna || []) {
+    if (!brandWorkspaceIds.has(dna.workspaceId)) continue;
+    const ws = (data.workspaces || []).find((w) => w.id === dna.workspaceId);
+    const core = (data.brand_cores || []).find((c) => c.workspaceId === dna.workspaceId);
+    const normalized = normalizeBrandDnaRecord(dna as any, core, ws);
+    const dnaAny = dna as any;
+    let dnaChanged = false;
+    const keysToSync = [
+      "canonicalIndustry",
+      "industryLabel",
+      "primaryColor",
+      "secondaryColor",
+      "accentColor",
+      "headingFont",
+      "bodyFont",
+      "logoUrl",
+      "businessCategory",
+      "identity",
+      "subIndustry",
+      "geographicMarket",
+      "location",
+      "tagline",
+      "preferredTerms",
+    ] as const;
+    for (const k of keysToSync) {
+      if (dnaAny[k] !== (normalized as any)[k]) {
+        dnaAny[k] = (normalized as any)[k];
+        dnaChanged = true;
+      }
+    }
+    if (!dnaAny.preferences || typeof dnaAny.preferences !== "object") {
+      dnaAny.preferences = normalized.preferences;
+      dnaChanged = true;
+    } else {
+      if (dnaAny.preferences.canonicalIndustry !== normalized.preferences.canonicalIndustry) {
+        dnaAny.preferences.canonicalIndustry = normalized.preferences.canonicalIndustry;
+        dnaChanged = true;
+      }
+      if (!dnaAny.preferences.opportunityStates || typeof dnaAny.preferences.opportunityStates !== "object") {
+        dnaAny.preferences.opportunityStates = {};
+        dnaChanged = true;
+      }
+    }
+    if (!Array.isArray(dnaAny.businessObjectives)) {
+      dnaAny.businessObjectives = normalized.businessObjectives;
+      dnaChanged = true;
+    }
+    if (!Array.isArray(dnaAny.promotionalPriorities)) {
+      dnaAny.promotionalPriorities = normalized.promotionalPriorities;
+      dnaChanged = true;
+    }
+    if (!Array.isArray(dnaAny.recurringMoments)) {
+      dnaAny.recurringMoments = normalized.recurringMoments;
+      dnaChanged = true;
+    }
+    if (dnaChanged) {
+      stats.reconciledBrandOS += 1;
+      changed = true;
+    }
+  }
+
+  for (const milestone of data.milestones || []) {
+    if (!brandWorkspaceIds.has(milestone.workspaceId) || milestone.releaseId) continue;
+    const mAny = milestone as any;
+    let mChanged = false;
+    if (!mAny.momentCategory || !MOMENT_CATEGORIES.includes(mAny.momentCategory)) {
+      mAny.momentCategory = "business_milestone";
+      mChanged = true;
+    }
+    if (!mAny.recurrence) {
+      mAny.recurrence = "one_time";
+      mChanged = true;
+    }
+    if (!Array.isArray(milestone.deliverables)) {
+      milestone.deliverables = [];
+      mChanged = true;
+    }
+    if (mChanged) {
+      stats.reconciledBrandOS += 1;
+      changed = true;
+    }
+  }
+
+  for (const job of data.production_jobs || []) {
+    if (!brandWorkspaceIds.has(job.workspaceId)) continue;
+    const linkedReq = job.requestId ? (data.creative_requests || []).find((r) => r.id === job.requestId) : undefined;
+    const jAny = job as any;
+    const rAny = linkedReq as any;
+
+    const resolvedMomentId = jAny.momentId || rAny?.momentId || jAny.metadata?.momentId || rAny?.metadata?.momentId;
+    const resolvedProductId = jAny.productId || rAny?.productId || jAny.metadata?.productId || rAny?.metadata?.productId;
+    const resolvedOppKey = jAny.brandOpportunityKey || rAny?.brandOpportunityKey || jAny.metadata?.brandOpportunityKey || rAny?.metadata?.brandOpportunityKey;
+    const resolvedKitId = jAny.metadata?.kitId || rAny?.metadata?.kitId;
+
+    if (resolvedMomentId && jAny.momentId !== resolvedMomentId) {
+      jAny.momentId = resolvedMomentId;
+      stats.reconciledBrandOS += 1;
+      changed = true;
+    }
+    if (resolvedProductId && jAny.productId !== resolvedProductId) {
+      jAny.productId = resolvedProductId;
+      stats.reconciledBrandOS += 1;
+      changed = true;
+    }
+    if (resolvedOppKey && jAny.brandOpportunityKey !== resolvedOppKey) {
+      jAny.brandOpportunityKey = resolvedOppKey;
+      stats.reconciledBrandOS += 1;
+      changed = true;
+    }
+    if (resolvedKitId && jAny.metadata?.kitId !== resolvedKitId) {
+      jAny.metadata = {
+        ...(jAny.metadata && typeof jAny.metadata === "object" ? jAny.metadata : {}),
+        kitId: resolvedKitId,
+      };
+      stats.reconciledBrandOS += 1;
+      changed = true;
+    }
+
+    const createdAssetIdSet = new Set(job.finalDelivery?.createdAssetIds || []);
+    const linkedAssets = (data.assets || []).filter(
+      (a) =>
+        a.workspaceId === job.workspaceId &&
+        (createdAssetIdSet.has(a.id) || a.metadata?.deliveryFromJobId === job.id)
+    );
+    for (const asset of linkedAssets) {
+      asset.metadata = asset.metadata || {};
+      if (resolvedMomentId && !asset.metadata.momentId) {
+        asset.metadata.momentId = resolvedMomentId;
+        stats.reconciledBrandOS += 1;
+        changed = true;
+      }
+      if (resolvedProductId && !asset.metadata.productId) {
+        asset.metadata.productId = resolvedProductId;
+        stats.reconciledBrandOS += 1;
+        changed = true;
+      }
+      if (resolvedOppKey && !asset.metadata.brandOpportunityKey) {
+        asset.metadata.brandOpportunityKey = resolvedOppKey;
+        stats.reconciledBrandOS += 1;
+        changed = true;
+      }
+      if (resolvedKitId && !asset.metadata.kitId) {
+        asset.metadata.kitId = resolvedKitId;
+        stats.reconciledBrandOS += 1;
+        changed = true;
+      }
+    }
+  }
+
+  if (stats.reconciledBrandOS > 0) {
+    appliedSteps.push("reconcile_brand_creative_os");
+  }
+
   return {
-    version: 3,
+    version: 4,
     appliedSteps,
     changed,
     stats,

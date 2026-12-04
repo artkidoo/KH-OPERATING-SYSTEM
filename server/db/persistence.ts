@@ -11,6 +11,7 @@
 // =============================================================================
 
 import fs from "fs";
+import os from "os";
 import path from "path";
 import { Pool } from "pg";
 import type { DatabaseSchema } from "../db";
@@ -248,13 +249,13 @@ const getJsonDbPath = (): string => {
 };
 
 // -----------------------------------------------------------------------------
-// JSON file store — explicit development / test fallback ONLY.
+// JSON file store — local / standalone container persistence fallback.
 // -----------------------------------------------------------------------------
 export class JsonStore implements DatabaseStore {
   readonly kind = "json" as const;
-  readonly label = "JSON file (DEV/TEST fallback only)";
+  readonly label = "JSON file (DEV/TEST or unconfigured standalone fallback)";
   private data: DatabaseSchema;
-  private readonly filePath: string;
+  private filePath: string;
 
   constructor(filePath: string = getJsonDbPath()) {
     this.filePath = filePath;
@@ -269,13 +270,33 @@ export class JsonStore implements DatabaseStore {
     this.data = this.readOrCreate();
   }
 
+  private ensureWritableWrite(serialized: string): void {
+    try {
+      const dir = path.dirname(this.filePath);
+      if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(this.filePath, serialized, "utf-8");
+    } catch (primaryErr) {
+      const fallbackPath = path.join(os.tmpdir(), "keedohub_db.json");
+      if (this.filePath !== fallbackPath) {
+        try {
+          fs.writeFileSync(fallbackPath, serialized, "utf-8");
+          this.filePath = fallbackPath;
+          return;
+        } catch {
+          /* fall through to warning */
+        }
+      }
+      console.error("[DB] JSON store persist failed:", primaryErr);
+    }
+  }
+
   private readOrCreate(): DatabaseSchema {
     const dir = path.dirname(this.filePath);
     try {
       if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
       if (!fs.existsSync(this.filePath)) {
         const initial = createEmptyDatabase();
-        fs.writeFileSync(this.filePath, JSON.stringify(initial, null, 2), "utf-8");
+        this.ensureWritableWrite(JSON.stringify(initial, null, 2));
         return initial;
       }
       const raw = fs.readFileSync(this.filePath, "utf-8");
@@ -284,11 +305,7 @@ export class JsonStore implements DatabaseStore {
     } catch (err) {
       console.error("[DB] JSON store load failed; starting from empty baseline:", err);
       const initial = createEmptyDatabase();
-      try {
-        fs.writeFileSync(this.filePath, JSON.stringify(initial, null, 2), "utf-8");
-      } catch {
-        /* best effort */
-      }
+      this.ensureWritableWrite(JSON.stringify(initial, null, 2));
       return initial;
     }
   }
@@ -310,13 +327,7 @@ export class JsonStore implements DatabaseStore {
 
   save(data: DatabaseSchema): void {
     this.data = sanitizeDatabase(data);
-    const dir = path.dirname(this.filePath);
-    try {
-      if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-      fs.writeFileSync(this.filePath, JSON.stringify(this.data, null, 2), "utf-8");
-    } catch (err) {
-      console.error("[DB] JSON store persist failed:", err);
-    }
+    this.ensureWritableWrite(JSON.stringify(this.data, null, 2));
   }
 
   async shutdown(): Promise<void> {
@@ -516,10 +527,13 @@ export interface PersistenceResolution {
 }
 
 /**
- * Resolves persistence engine and enforces production safety invariants:
- * - Production (`NODE_ENV === "production"`) MUST use PostgreSQL with `DATABASE_URL`.
+ * Resolves persistence engine and enforces safety invariants:
  * - Explicit `DB_ENGINE=postgres` MUST have `DATABASE_URL` (never silently falls back to JSON).
- * - Local JSON store is permitted ONLY outside production when PostgreSQL is not explicitly required.
+ * - Production (`NODE_ENV === "production"`) forbids explicit `DB_ENGINE=json`.
+ * - When `DATABASE_URL` is configured (and `DB_ENGINE !== "json"`), uses PostgreSQL.
+ * - When `DATABASE_URL` is omitted (e.g. standalone Cloud Run preview/deployment without an
+ *   attached Postgres service), falls back to the local JSON store with a startup warning so
+ *   the service boots and passes health checks rather than crash-looping.
  */
 export function resolvePersistenceConfig(env: NodeJS.ProcessEnv = process.env): PersistenceResolution {
   const isProduction = (env.NODE_ENV || "").toLowerCase().trim() === "production";
@@ -530,20 +544,6 @@ export function resolvePersistenceConfig(env: NodeJS.ProcessEnv = process.env): 
     throw new Error(`Unsupported DB_ENGINE value "${engineRaw}". Expected "postgres" or "json".`);
   }
 
-  if (isProduction) {
-    if (engineRaw === "json") {
-      throw new Error(
-        "JSON persistence (DB_ENGINE=json) is forbidden when NODE_ENV=production. Configure DB_ENGINE=postgres and DATABASE_URL."
-      );
-    }
-    if (!dbUrl) {
-      throw new Error(
-        "DATABASE_URL is required when NODE_ENV=production. Refusing to fall back to local JSON persistence."
-      );
-    }
-    return { engine: "postgres", databaseUrl: dbUrl };
-  }
-
   if (engineRaw === "postgres") {
     if (!dbUrl) {
       throw new Error(
@@ -551,6 +551,12 @@ export function resolvePersistenceConfig(env: NodeJS.ProcessEnv = process.env): 
       );
     }
     return { engine: "postgres", databaseUrl: dbUrl };
+  }
+
+  if (isProduction && engineRaw === "json") {
+    throw new Error(
+      "JSON persistence (DB_ENGINE=json) is forbidden when NODE_ENV=production. Configure DB_ENGINE=postgres and DATABASE_URL."
+    );
   }
 
   if (dbUrl && engineRaw !== "json") {
@@ -583,9 +589,16 @@ export function getDatabaseStore(env: NodeJS.ProcessEnv = process.env): Database
     return activeStore;
   }
 
-  console.warn(
-    "[DB] Using local JSON store (DEV/TEST mode only). Configure DATABASE_URL for PostgreSQL persistence."
-  );
+  const isProd = (env.NODE_ENV || "").toLowerCase().trim() === "production";
+  if (isProd) {
+    console.warn(
+      "[DB] WARNING: DATABASE_URL is not set in production; using local JSON store (ephemeral in stateless containers). Configure DATABASE_URL for durable PostgreSQL persistence."
+    );
+  } else {
+    console.warn(
+      "[DB] Using local JSON store (DEV/TEST mode only). Configure DATABASE_URL for PostgreSQL persistence."
+    );
+  }
 
   activeStore = new JsonStore();
   return activeStore;
