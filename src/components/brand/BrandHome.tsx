@@ -1,12 +1,39 @@
-// Brand Home — Phase 3 S1: Your Brand dashboard
-import React, { useMemo } from "react";
+// Brand Home — Phase 4 Brand Creative Department Dashboard
+import React from "react";
 import { useWorkspace } from "../../context/WorkspaceContext";
 import { useAuth } from "../../context/AuthContext";
-import { ArrowRight, CheckCircle2, Circle, Send, FolderKanban } from "lucide-react";
-import { brandProfileCompletion } from "../../domain/brandProfile";
-import { BRAND_KITS, deriveKitStatus, kitStatusColor } from "../../domain/brandKits";
+import {
+  ArrowRight,
+  CheckCircle2,
+  Circle,
+  Send,
+  FolderKanban,
+  Calendar,
+  Sparkles,
+  AlertTriangle,
+  Eye,
+} from "lucide-react";
 
-export function BrandHome({ onNotify, onNavigateSection, onOpenProject }: {
+function badgeClassForKitStatus(status: string): string {
+  switch (status) {
+    case "Delivered":
+      return "text-emerald-300 bg-emerald-500/15 border-emerald-500/30";
+    case "Approved":
+      return "text-emerald-400 bg-emerald-500/10 border-emerald-500/20";
+    case "In Review":
+      return "text-purple-300 bg-purple-500/10 border-purple-500/20";
+    case "Requested":
+      return "text-amber-300 bg-amber-500/10 border-amber-500/20";
+    default:
+      return "text-zinc-400 bg-zinc-800 border-zinc-700";
+  }
+}
+
+export function BrandHome({
+  onNotify,
+  onNavigateSection,
+  onOpenProject,
+}: {
   onNotify: (m: string, t?: "success" | "info" | "error") => void;
   onNavigateSection: (s: string) => void;
   onOpenProject: (id: string) => void;
@@ -14,93 +41,333 @@ export function BrandHome({ onNotify, onNavigateSection, onOpenProject }: {
   const { activeWorkspace } = useAuth();
   const w = useWorkspace();
   const ws = w.workspace || activeWorkspace;
-  const [dna, setDna] = React.useState<any>(null);
-  React.useEffect(() => {
-    let live = true;
-    w.loadBrandDNA().then((d) => { if (live) setDna(d); }).catch(() => {});
-    return () => { live = false; };
-  }, [ws?.id]);
-  const bc: any = w.brandCore;
-  const completion = useMemo(() => brandProfileCompletion({
-    hasName: Boolean(bc?.brandName || dna?.identity || ws?.name),
-    hasIndustry: Boolean(bc?.industry || dna?.businessCategory),
-    hasContact: Boolean((ws as any)?.email || dna?.email || bc?.brandName),
-    hasPrimaryColor: Boolean(bc?.colorPalette?.length),
-    hasLogo: Boolean(bc?.logoAssets?.primaryLogoUrl || dna?.logoUrl),
-    hasTypography: Boolean(bc?.typographyPairing?.heading || bc?.typography?.heading),
-    hasVoice: Boolean(bc?.voiceAndTone?.traits?.length || dna?.voice),
-    hasOfferOrDoc: Boolean(w.businessDocuments.length > 0),
-  }), [bc, dna, ws, w.businessDocuments.length]);
-  const kitRows = useMemo(() => BRAND_KITS.map((kit) => {
-    const rel = w.creativeRequests.filter((r: any) =>
-      (r.requestType === kit.requestType || r.serviceName === kit.requestType));
-    const hasReq = rel.length > 0;
-    const inRev = rel.some((r: any) => ["IN_REVIEW", "REVIEWING", "REVISION_REQUESTED"].includes(String(r.lifecycleStatus || r.status)));
-    const appr = rel.some((r: any) => ["COMPLETED", "DELIVERED", "APPROVED_FOR_PRODUCTION"].includes(String(r.lifecycleStatus || r.status)));
-    const del = w.assets.filter((a: any) => (a.tags || []).some((t: string) => t.toLowerCase().includes(kit.id.split("-")[0]))).length > 0;
-    return { kit, status: deriveKitStatus({ profileComplete: completion.pct >= 60, hasRequest: hasReq, requestInReview: inRev, requestApproved: appr, hasDeliveredAsset: del }) };
-  }), [w.creativeRequests, w.assets, completion.pct]);
-  const active = w.projects.filter((p) => p.status !== "completed").slice(0, 4);
-  const pending = w.creativeRequests.filter((r: any) => !["DELIVERED", "COMPLETED", "CANCELLED"].includes(String(r.lifecycleStatus || r.status || "SUBMITTED"))).slice(0, 4);
-  const recent = [...w.assets].slice(0, 4);
-  const nextStep = completion.missing[0] || (pending[0] as any)?.title || (active[0] as any)?.title || "Request your first kit";
-  void onNotify;
-  const brandName = (bc?.brandName as string) || dna?.identity || (ws as any)?.name || "Your Brand";
+  const plan = w.brandPlan;
+
+  const [pursueKey, setPursueKey] = React.useState<string | null>(null);
+
+  const readiness = plan?.readiness || {
+    score: 0,
+    completedCount: 0,
+    totalCount: 8,
+    missingItems: [],
+    readyForProduction: false,
+  };
+
+  const kits = plan?.kits || [];
+  const topOpportunities = (plan?.creativeOpportunities || [])
+    .filter((o) => o.status !== "dismissed" && o.status !== "delivered")
+    .slice(0, 3);
+  const upcomingMoments = (plan?.moments || [])
+    .filter((m) => m.status !== "cancelled" && m.status !== "achieved")
+    .slice(0, 3);
+  const reviewJobs = (plan?.activeJobs || []).filter(
+    (j) => j.status === "CLIENT_REVIEW" || j.status === "REVISION_REQUESTED"
+  );
+
+  const activeProjects = w.projects.filter((p) => p.status !== "completed").slice(0, 4);
+  const pendingRequests = w.creativeRequests
+    .filter((r: any) => !["DELIVERED", "COMPLETED", "CANCELLED"].includes(String(r.lifecycleStatus || r.status || "SUBMITTED")))
+    .slice(0, 4);
+  const recentAssets = [...w.assets].slice(0, 4);
+
+  const brandName = plan?.brandProfile?.brandName || w.brandCore?.brandName || ws?.name || "Your Brand";
+  const industryLabel = plan?.brandProfile?.industryLabel || w.brandCore?.industry || "Brand Workspace";
+
+  const handleQuickPursue = async (oppKey: string, oppTitle: string) => {
+    setPursueKey(oppKey);
+    try {
+      await w.decideBrandOpportunity(oppKey, { action: "pursue" });
+      onNotify(`Commissioned "${oppTitle}" with Brand DNA tokens attached.`, "success");
+      onNavigateSection("requests");
+    } catch (err: any) {
+      onNotify(err?.message || "Could not submit creative request", "error");
+    } finally {
+      setPursueKey(null);
+    }
+  };
+
+  const nextMoveLabel =
+    reviewJobs.length > 0
+      ? `Review deliverable ready for "${reviewJobs[0].serviceName}"`
+      : readiness.missingItems[0]
+      ? `Add ${readiness.missingItems[0]} to complete Brand DNA`
+      : topOpportunities[0]?.title || upcomingMoments[0]?.title || "Explore Brand Creative Department";
+
   return (
     <div className="space-y-5">
       <div className="rounded-3xl border border-zinc-800 bg-gradient-to-br from-zinc-950 via-zinc-900 to-red-950/30 p-6">
-        <p className="text-[11px] font-bold tracking-[0.2em] text-red-400">YOUR BRAND</p>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-[11px] font-bold tracking-[0.2em] text-red-400">BRAND CREATIVE DEPARTMENT</p>
+          <span className="rounded-full border border-zinc-700 bg-zinc-900/80 px-3 py-0.5 text-[11px] font-semibold text-zinc-300">
+            {industryLabel}
+          </span>
+        </div>
         <h1 className="mt-1 text-2xl font-bold text-white">{brandName}</h1>
-        <p className="mt-1 text-xs text-zinc-400">Everything your brand needs to look professional and ready.</p>
+        <p className="mt-1 text-xs text-zinc-400">
+          {plan?.brandProfile?.tagline || "Your ongoing Brand Creative OS — grounded in Brand DNA, active offers, and upcoming moments."}
+        </p>
+
         <div className="mt-4">
-          <div className="flex items-center justify-between text-xs"><span className="text-zinc-400">Brand Profile {completion.done}/{completion.total}</span><span className="font-bold text-white">{completion.pct}%</span></div>
-          <div className="mt-1 h-2 rounded-full bg-zinc-800 overflow-hidden"><div className="h-full bg-red-500" style={{ width: `${completion.pct}%` }} /></div>
-          {completion.missing.length > 0 && <p className="mt-1 text-[11px] text-zinc-500">Missing: {completion.missing.slice(0, 3).join(" · ")}</p>}
+          <div className="flex items-center justify-between text-xs">
+            <span className="text-zinc-400">
+              Brand DNA Readiness ({readiness.completedCount}/{readiness.totalCount})
+            </span>
+            <span className="font-bold text-white">{readiness.score}%</span>
+          </div>
+          <div className="mt-1 h-2 rounded-full bg-zinc-800 overflow-hidden">
+            <div className="h-full bg-red-500 transition-all" style={{ width: `${readiness.score}%` }} />
+          </div>
+          {readiness.missingItems.length > 0 && (
+            <p className="mt-1 text-[11px] text-zinc-500">
+              Missing: {readiness.missingItems.slice(0, 3).join(" · ")}
+            </p>
+          )}
         </div>
+
         <div className="mt-4 flex flex-wrap gap-2">
-          <button onClick={() => onNavigateSection("brand-profile")} className="rounded-xl bg-red-600 px-4 py-2 text-xs font-bold text-white hover:bg-red-500 cursor-pointer">Complete My Brand</button>
-          <button onClick={() => onNavigateSection("requests")} className="flex items-center gap-1.5 rounded-xl bg-white/10 border border-white/10 px-3 py-2 text-xs font-bold text-white cursor-pointer"><Send className="w-3.5 h-3.5" /> Request Creative Work</button>
-          <button onClick={() => onNavigateSection("marketing")} className="rounded-xl bg-white/10 border border-white/10 px-3 py-2 text-xs font-bold text-white cursor-pointer">View Marketing</button>
+          <button
+            onClick={() => onNavigateSection("brand-profile")}
+            className="rounded-xl bg-red-600 px-4 py-2 text-xs font-bold text-white hover:bg-red-500 cursor-pointer"
+          >
+            Update Brand DNA
+          </button>
+          <button
+            onClick={() => onNavigateSection("marketing")}
+            className="flex items-center gap-1.5 rounded-xl bg-white/10 border border-white/10 px-3 py-2 text-xs font-bold text-white cursor-pointer"
+          >
+            <Sparkles className="w-3.5 h-3.5 text-red-400" /> Creative Opportunities & Moments
+          </button>
+          <button
+            onClick={() => onNavigateSection("requests")}
+            className="flex items-center gap-1.5 rounded-xl bg-white/10 border border-white/10 px-3 py-2 text-xs font-bold text-white cursor-pointer"
+          >
+            <Send className="w-3.5 h-3.5" /> Requests ({pendingRequests.length})
+          </button>
         </div>
-        <p className="mt-3 text-[11px] text-zinc-500">Next: <span className="text-zinc-200 font-semibold">{nextStep}</span></p>
+
+        <p className="mt-3 text-[11px] text-zinc-500">
+          Recommended next: <span className="text-zinc-200 font-semibold">{nextMoveLabel}</span>
+        </p>
       </div>
+
+      {((plan?.warnings && plan.warnings.length > 0) || reviewJobs.length > 0) && (
+        <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-4 space-y-2">
+          {reviewJobs.map((job) => (
+            <div key={job.id} className="flex flex-wrap items-center justify-between gap-2 text-xs text-amber-200">
+              <span className="flex items-center gap-2 font-semibold">
+                <Eye className="w-4 h-4 text-amber-300 shrink-0" />
+                Client review ready: {job.serviceName} ({job.status})
+              </span>
+              <button
+                onClick={() => onNavigateSection("requests")}
+                className="rounded-lg bg-amber-400/20 px-2.5 py-1 text-[11px] font-bold text-amber-200 hover:bg-amber-400/30 cursor-pointer"
+              >
+                Review Proof
+              </button>
+            </div>
+          ))}
+          {(plan?.warnings || []).map((warn) => (
+            <p key={warn} className="flex items-center gap-2 text-xs text-amber-200">
+              <AlertTriangle className="w-4 h-4 text-amber-300 shrink-0" />
+              <span>{warn}</span>
+            </p>
+          ))}
+        </div>
+      )}
+
+      {/* Priority Creative Opportunities + Upcoming Moments */}
+      <div className="grid gap-4 lg:grid-cols-2">
+        <div className="rounded-3xl border border-zinc-800 bg-zinc-950/70 p-5 space-y-3">
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-bold text-white">Industry Creative Opportunities</h2>
+            <button
+              onClick={() => onNavigateSection("marketing")}
+              className="flex items-center gap-1 text-xs font-bold text-red-400 cursor-pointer"
+            >
+              Manage All <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+          {topOpportunities.length === 0 ? (
+            <p className="text-xs text-zinc-500 py-3">All current creative opportunities are covered or delivered.</p>
+          ) : (
+            <div className="space-y-2.5">
+              {topOpportunities.map((opp) => (
+                <div key={opp.key} className="rounded-xl border border-zinc-800 bg-zinc-900/60 p-3 space-y-2">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <p className="text-xs font-bold text-white">{opp.title}</p>
+                      <p className="text-[11px] text-zinc-400">{opp.format}</p>
+                    </div>
+                    <span className="rounded-full border border-zinc-700 bg-zinc-800 px-2 py-0.5 text-[10px] font-semibold text-zinc-300 capitalize">
+                      {opp.status.replace(/_/g, " ")}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] text-zinc-500 truncate">{opp.rationale}</span>
+                    {opp.status === "suggested_opportunity" || opp.status === "planned" ? (
+                      <button
+                        disabled={pursueKey === opp.key}
+                        onClick={() => void handleQuickPursue(opp.key, opp.title)}
+                        className="shrink-0 rounded-lg bg-red-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-red-500 disabled:opacity-50 cursor-pointer"
+                      >
+                        {pursueKey === opp.key ? "Submitting..." : "Commission"}
+                      </button>
+                    ) : null}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div className="rounded-3xl border border-zinc-800 bg-zinc-950/70 p-5 space-y-3">
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-bold text-white">Upcoming Business Moments</h2>
+            <button
+              onClick={() => onNavigateSection("marketing")}
+              className="flex items-center gap-1 text-xs font-bold text-red-400 cursor-pointer"
+            >
+              Calendar <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+          {upcomingMoments.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-zinc-800 p-4 text-center space-y-2">
+              <Calendar className="w-5 h-5 text-zinc-600 mx-auto" />
+              <p className="text-xs text-zinc-400">No upcoming launches, seasonal promos, or anniversaries scheduled yet.</p>
+              <button
+                onClick={() => onNavigateSection("marketing")}
+                className="rounded-lg bg-zinc-800 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-zinc-700 cursor-pointer"
+              >
+                Schedule Business Moment
+              </button>
+            </div>
+          ) : (
+            <div className="space-y-2.5">
+              {upcomingMoments.map((m) => (
+                <div key={m.id} className="rounded-xl border border-zinc-800 bg-zinc-900/60 p-3 flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold text-white truncate">{m.title}</p>
+                    <p className="text-[11px] text-zinc-400">
+                      {m.targetDate} · {m.momentCategory.replace(/_/g, " ")}
+                    </p>
+                  </div>
+                  <span
+                    className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-bold ${
+                      m.creativeCoverageStatus === "covered" || m.creativeCoverageStatus === "completed"
+                        ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-300"
+                        : m.creativeCoverageStatus === "in_progress"
+                        ? "border-amber-500/30 bg-amber-500/10 text-amber-300"
+                        : "border-red-500/30 bg-red-500/10 text-red-300"
+                    }`}
+                  >
+                    {m.creativeCoverageStatus.replace(/_/g, " ")}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Turnkey Brand Kits Readiness */}
       <div className="rounded-3xl border border-zinc-800 bg-zinc-950/70 p-5">
-        <div className="flex items-center justify-between"><h2 className="text-sm font-bold text-white">Readiness</h2><button onClick={() => onNavigateSection("marketing")} className="flex items-center gap-1 text-xs font-bold text-red-400 cursor-pointer">View Marketing <ArrowRight className="w-3.5 h-3.5" /></button></div>
+        <div className="flex items-center justify-between">
+          <h2 className="text-sm font-bold text-white">Brand Kits Readiness</h2>
+          <button
+            onClick={() => onNavigateSection("marketing")}
+            className="flex items-center gap-1 text-xs font-bold text-red-400 cursor-pointer"
+          >
+            View All Kits <ArrowRight className="w-3.5 h-3.5" />
+          </button>
+        </div>
         <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-          {kitRows.map(({ kit, status }) => (
-            <button key={kit.id} onClick={() => onNavigateSection("marketing")} className="flex items-center gap-2 rounded-xl border border-zinc-800 bg-zinc-900/60 p-3 text-left cursor-pointer">
-              {status === "Delivered" || status === "Approved" ? <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" /> : <Circle className="w-4 h-4 text-zinc-600 shrink-0" />}
-              <span className="min-w-0 flex-1"><span className="block truncate text-xs font-bold text-white">{kit.name}</span></span>
-              <span className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-bold ${kitStatusColor(status)}`}>{status}</span>
+          {kits.map((kit) => (
+            <button
+              key={kit.id}
+              onClick={() => onNavigateSection("marketing")}
+              className="flex items-center gap-2 rounded-xl border border-zinc-800 bg-zinc-900/60 p-3 text-left cursor-pointer hover:border-zinc-700"
+            >
+              {kit.status === "Delivered" || kit.status === "Approved" ? (
+                <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+              ) : (
+                <Circle className="w-4 h-4 text-zinc-600 shrink-0" />
+              )}
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-xs font-bold text-white">{kit.name}</span>
+              </span>
+              <span className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-bold ${badgeClassForKitStatus(kit.status)}`}>
+                {kit.status}
+              </span>
             </button>
           ))}
         </div>
       </div>
+
+      {/* Projects / Requests / Assets */}
       <div className="grid gap-4 md:grid-cols-3">
         <div className="rounded-2xl border border-zinc-800 bg-zinc-950/70 p-4">
           <div className="flex items-center justify-between">
             <p className="text-[11px] font-bold tracking-widest text-zinc-500">ACTIVE PROJECTS</p>
-            <button onClick={() => onNavigateSection("projects")} className="text-[10px] font-bold text-red-400 hover:underline">All</button>
+            <button onClick={() => onNavigateSection("projects")} className="text-[10px] font-bold text-red-400 hover:underline">
+              All
+            </button>
           </div>
-          <div className="mt-2 space-y-2">{active.map((p) => (<button key={p.id} onClick={() => onOpenProject(p.id)} className="w-full text-left rounded-xl border border-zinc-800 bg-zinc-900/70 p-3 cursor-pointer"><p className="text-sm font-bold text-white flex items-center gap-1.5"><FolderKanban className="w-3.5 h-3.5 text-red-400" />{p.title}</p><p className="text-[11px] text-zinc-500">{p.status}</p></button>))}{active.length === 0 && <p className="text-xs text-zinc-600 py-3">No active projects yet.</p>}</div>
+          <div className="mt-2 space-y-2">
+            {activeProjects.map((p) => (
+              <button
+                key={p.id}
+                onClick={() => onOpenProject(p.id)}
+                className="w-full text-left rounded-xl border border-zinc-800 bg-zinc-900/70 p-3 cursor-pointer"
+              >
+                <p className="text-sm font-bold text-white flex items-center gap-1.5">
+                  <FolderKanban className="w-3.5 h-3.5 text-red-400" />
+                  {p.title}
+                </p>
+                <p className="text-[11px] text-zinc-500">{p.status}</p>
+              </button>
+            ))}
+            {activeProjects.length === 0 && <p className="text-xs text-zinc-600 py-3">No active projects yet.</p>}
+          </div>
         </div>
+
         <div className="rounded-2xl border border-zinc-800 bg-zinc-950/70 p-4">
           <div className="flex items-center justify-between">
-            <p className="text-[11px] font-bold tracking-widest text-zinc-500">OUTSTANDING REQUESTS</p>
-            <button onClick={() => onNavigateSection("requests")} className="text-[10px] font-bold text-red-400 hover:underline">All</button>
+            <p className="text-[11px] font-bold tracking-widest text-zinc-500">STUDIO REQUESTS</p>
+            <button onClick={() => onNavigateSection("requests")} className="text-[10px] font-bold text-red-400 hover:underline">
+              All
+            </button>
           </div>
-          <div className="mt-2 space-y-2">{pending.map((r: any) => (<div key={r.id} className="rounded-xl border border-zinc-800 bg-zinc-900/70 p-3"><p className="text-xs font-bold text-white">{r.title || r.serviceName}</p><p className="text-[11px] text-amber-300">{String(r.lifecycleStatus || r.status)}</p></div>))}{pending.length === 0 && <p className="text-xs text-zinc-600 py-3">Nothing outstanding.</p>}</div>
+          <div className="mt-2 space-y-2">
+            {pendingRequests.map((r: any) => (
+              <div key={r.id} className="rounded-xl border border-zinc-800 bg-zinc-900/70 p-3">
+                <p className="text-xs font-bold text-white truncate">{r.title || r.serviceName}</p>
+                <p className="text-[11px] text-amber-300">{String(r.lifecycleStatus || r.status)}</p>
+              </div>
+            ))}
+            {pendingRequests.length === 0 && <p className="text-xs text-zinc-600 py-3">Nothing outstanding.</p>}
+          </div>
         </div>
+
         <div className="rounded-2xl border border-zinc-800 bg-zinc-950/70 p-4">
           <div className="flex items-center justify-between">
-            <p className="text-[11px] font-bold tracking-widest text-zinc-500">RECENT DELIVERIES</p>
-            <button onClick={() => onNavigateSection("library")} className="text-[10px] font-bold text-red-400 hover:underline">My Assets</button>
+            <p className="text-[11px] font-bold tracking-widest text-zinc-500">BRAND ASSET VAULT</p>
+            <button onClick={() => onNavigateSection("library")} className="text-[10px] font-bold text-red-400 hover:underline">
+              My Assets
+            </button>
           </div>
-          <div className="mt-2 space-y-2">{recent.map((a: any) => (<div key={a.id} className="rounded-xl border border-zinc-800 bg-zinc-900/70 p-3"><p className="text-xs font-bold text-white truncate">{a.name || a.title}</p><p className="text-[11px] text-zinc-500 capitalize">{a.category}</p></div>))}{recent.length === 0 && <p className="text-xs text-zinc-600 py-3">Deliveries will appear here.</p>}</div>
+          <div className="mt-2 space-y-2">
+            {recentAssets.map((a: any) => (
+              <div key={a.id} className="rounded-xl border border-zinc-800 bg-zinc-900/70 p-3">
+                <p className="text-xs font-bold text-white truncate">{a.name || a.title}</p>
+                <p className="text-[11px] text-zinc-500 capitalize">{a.category}</p>
+              </div>
+            ))}
+            {recentAssets.length === 0 && <p className="text-xs text-zinc-600 py-3">Delivered Brand assets will appear here.</p>}
+          </div>
         </div>
       </div>
     </div>
   );
 }
-export default BrandHome;
 
+export default BrandHome;

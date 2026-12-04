@@ -10,7 +10,7 @@ interface BrandNeedsOverviewProps {
   brandMode?: boolean;
 }
 
-const industries: BrandIndustry[] = ["automotive", "artist", "startup", "business", "brand", "creator", "restaurant", "other"];
+const industries: BrandIndustry[] = ["automotive", "startup", "business", "brand", "creator", "restaurant", "other"];
 
 const statusConfig: Record<NeedStatus, { label: string; className: string; icon: React.ElementType }> = {
   complete: { label: "Complete", className: "text-emerald-400 bg-emerald-500/10 border-emerald-500/20", icon: CheckCircle2 },

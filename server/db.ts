@@ -285,12 +285,20 @@ export interface MilestoneRecord {
   releaseId?: string;
   title: string;
   targetDate: string;
-  status: 'pending' | 'in-progress' | 'achieved';
+  status: 'pending' | 'in-progress' | 'achieved' | 'postponed' | 'cancelled';
   deliverables?: string[];
   notes?: string;
   completed: boolean;
   createdAt: string;
+  momentCategory?: string;
+  recurrence?: string;
+  linkedProductId?: string;
+  previousTargetDate?: string;
+  postponedReason?: string;
+  rescheduledAt?: string;
+  cancelledAt?: string;
 }
+
 
 export interface FolderRecord {
   id: string;
@@ -2975,11 +2983,23 @@ export class Database {
     if (derivedVoice) dna.voice = derivedVoice;
     if (derivedVisual) dna.visualIdentity = derivedVisual;
     if (derivedComp) dna.competitivePositioning = derivedComp;
-    if (Array.isArray(core.voiceAndTone?.dontSay)) dna.thingsToAvoid = [...core.voiceAndTone.dontSay];
+    const coreVoiceAny = (core as any).brandVoice;
+    if (coreVoiceAny) {
+      if (coreVoiceAny.tone) dna.voice = coreVoiceAny.tone;
+      if (Array.isArray(coreVoiceAny.preferredTerms)) {
+        (dna as any).preferredTerms = [...coreVoiceAny.preferredTerms];
+      }
+      if (Array.isArray(coreVoiceAny.thingsToAvoid)) {
+        dna.thingsToAvoid = [...coreVoiceAny.thingsToAvoid];
+      }
+    }
+    if (Array.isArray(core.voiceAndTone?.dontSay) && (!dna.thingsToAvoid || dna.thingsToAvoid.length === 0)) {
+      dna.thingsToAvoid = [...core.voiceAndTone.dontSay];
+    }
     dna.updatedAt = now;
   }
 
-  private syncBrandDNAToCore(workspaceId: string, dna: BrandDNARecord): void {
+  private syncBrandDNAToCore(workspaceId: string, dna: BrandDNARecord & Record<string, any>): void {
     const core = this.getBrandCore(workspaceId);
     if (!core) return;
     if (dna.identity) core.brandName = dna.identity;
@@ -3014,7 +3034,7 @@ export class Database {
     core.updatedAt = new Date().toISOString();
   }
 
-  public updateBrandCore(workspaceId: string, updates: Partial<BrandCoreRecord>): BrandCoreRecord {
+  public updateBrandCore(workspaceId: string, updates: Partial<BrandCoreRecord> & { brandVoice?: any }): BrandCoreRecord {
     const ws = this.getWorkspaceById(workspaceId);
     if (ws && ws.identityType === "artist") {
       throw new Error("Brand Core is restricted to Brand workspaces");
@@ -3023,7 +3043,20 @@ export class Database {
     if (!core) {
       throw new Error("Brand Core not found for workspace");
     }
-    Object.assign(core, stripImmutableFields(updates), { updatedAt: new Date().toISOString() });
+    const stripped = stripImmutableFields(updates);
+    if (updates.brandVoice) {
+      (core as any).brandVoice = updates.brandVoice;
+      if (Array.isArray(updates.brandVoice.thingsToAvoid)) {
+        core.voiceAndTone = {
+          traits: core.voiceAndTone?.traits || [],
+          doSay: core.voiceAndTone?.doSay || [],
+          dontSay: [...updates.brandVoice.thingsToAvoid],
+          vocabulary: Array.isArray(updates.brandVoice.preferredTerms) ? [...updates.brandVoice.preferredTerms] : (core.voiceAndTone?.vocabulary || []),
+          communicationPrinciples: core.voiceAndTone?.communicationPrinciples || [],
+        };
+      }
+    }
+    Object.assign(core, stripped, { updatedAt: new Date().toISOString() });
     this.syncBrandCoreToDNA(workspaceId, core);
     this.save();
     return core;

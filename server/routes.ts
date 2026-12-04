@@ -33,6 +33,21 @@ import {
   buildGroundedReleaseStrategyFallback,
   sanitizeJobForArtistClient,
 } from "./domain/artistReleaseOS.js";
+import {
+  BRAND_INDUSTRIES,
+  MOMENT_CATEGORIES,
+  buildBrandCreativePlan,
+  buildGroundedBrandRequestBrief,
+  buildGroundedBrandStrategyFallback,
+  extractBrandTokenSnapshot,
+  getIndustryDefinition,
+  isValidBrandMomentTransition,
+  normalizeBrandIndustry,
+  sanitizeJobForClient,
+  validateBrandMomentDate,
+  type BrandMomentCategory,
+  type BrandOpportunityDecisionAction,
+} from "./domain/brandCreativeOS.js";
 import { registerDomainAiRoutes } from "./ai/aiRoutes";
 import {
   canAcceptClientApproval,
@@ -909,16 +924,16 @@ apiRouter.post("/onboarding/interpret", requireAuth, requireOptionalWorkspaceAcc
       targetDate: new Date(Date.now() + 21 * 86400000).toISOString().split("T")[0],
     };
   } else {
-    if (p.includes("streetwear") || p.includes("clothing") || p.includes("fashion") || p.includes("apparel")) extractedGenreOrNiche = "Fashion & Apparel";
-    else if (p.includes("beauty") || p.includes("skincare") || p.includes("cosmetics")) extractedGenreOrNiche = "Beauty & Wellness";
-    else if (p.includes("fitness") || p.includes("gym") || p.includes("activewear")) extractedGenreOrNiche = "Fitness & Lifestyle";
-    else if (p.includes("saas") || p.includes("software") || p.includes("tech") || p.includes("app")) extractedGenreOrNiche = "Technology & SaaS";
-    else extractedGenreOrNiche = "Lifestyle & Consumer Brand";
+    const canonicalIndustry = normalizeBrandIndustry(p);
+    const industryDef = getIndustryDefinition(canonicalIndustry);
+    extractedGenreOrNiche = industryDef.label;
 
+    const firstMoment = industryDef.typicalMoments[0];
     extractedMilestone = {
-      title: "Flagship Campaign Launch",
+      title: firstMoment?.title || "Business Moment & Launch Readiness",
+      category: firstMoment?.category || "business_milestone",
       targetDate: new Date(Date.now() + 30 * 86400000).toISOString().split("T")[0],
-      goal: "Drive high brand awareness and initial conversion sprint",
+      goal: firstMoment?.rationale || "Align Brand DNA, core collateral, and promotional assets",
     };
   }
 
@@ -930,7 +945,7 @@ apiRouter.post("/onboarding/interpret", requireAuth, requireOptionalWorkspaceAcc
       suggestedMilestone: extractedMilestone,
       suggestedPlatforms: detectedIdentity === "artist" 
         ? ["spotify", "instagram", "tiktok", "youtube"] 
-        : ["instagram", "tiktok", "linkedin", "twitter"],
+        : ["instagram", "linkedin", "website", "google business"],
       reasoning: `Extracted ${detectedIdentity.toUpperCase()} operational framework from natural language context.`,
     },
   });
@@ -1198,14 +1213,28 @@ apiRouter.post("/workspaces/:workspaceId/milestones", requireAuth, requireWorksp
   if (!canEditWorkspaceContent(req.user!, req.params.workspaceId)) {
     return res.status(403).json({ error: "Forbidden: Insufficient permissions to create milestones" });
   }
-  const { title, targetDate, projectId, projectTitle, releaseId, status, deliverables, notes, completed } = req.body;
-  if (!title || !targetDate) {
+  const { title, targetDate, projectId, projectTitle, releaseId, status, deliverables, notes, completed, momentCategory, recurrence, linkedProductId } = req.body || {};
+  const titleCheck = validateBoundedString(title, "Milestone title", { required: true, maxLength: 200 });
+  if (!titleCheck.ok || !targetDate) {
     return res.status(400).json({ error: "Milestone title and target date are required" });
+  }
+  const ws = db.getWorkspaceById(req.params.workspaceId);
+  if (ws?.identityType === "brand" || momentCategory !== undefined) {
+    const dateCheck = validateBrandMomentDate(targetDate, { required: true });
+    if (!dateCheck.ok) {
+      return res.status(400).json({ error: (dateCheck as { ok: false; error: string }).error });
+    }
+  }
+  if (linkedProductId) {
+    const prod = db.getProductById(String(linkedProductId), req.params.workspaceId);
+    if (!prod) {
+      return res.status(404).json({ error: "Linked product not found in this workspace" });
+    }
   }
 
   const milestone = db.createMilestone(req.params.workspaceId, {
-    title,
-    targetDate,
+    title: titleCheck.value,
+    targetDate: String(targetDate).trim(),
     projectId,
     projectTitle,
     releaseId,
@@ -1213,6 +1242,9 @@ apiRouter.post("/workspaces/:workspaceId/milestones", requireAuth, requireWorksp
     deliverables: deliverables || [],
     notes: notes || "",
     completed: Boolean(completed),
+    momentCategory: momentCategory && MOMENT_CATEGORIES.includes(momentCategory) ? momentCategory : (ws?.identityType === "brand" && !releaseId ? "business_milestone" : undefined),
+    recurrence,
+    linkedProductId,
   });
 
   res.status(201).json({ milestone });
@@ -1222,8 +1254,27 @@ apiRouter.put("/workspaces/:workspaceId/milestones/:milestoneId", requireAuth, r
   if (!canEditWorkspaceContent(req.user!, req.params.workspaceId)) {
     return res.status(403).json({ error: "Forbidden: Insufficient permissions to update milestones" });
   }
+  const existing = db.getMilestones(req.params.workspaceId).find((m) => m.id === req.params.milestoneId);
+  if (!existing) {
+    return res.status(404).json({ error: "Milestone not found" });
+  }
+  const body = req.body || {};
+  const ws = db.getWorkspaceById(req.params.workspaceId);
+  if (body.targetDate !== undefined && (ws?.identityType === "brand" || existing.momentCategory)) {
+    const dateCheck = validateBrandMomentDate(body.targetDate, { required: true });
+    if (!dateCheck.ok) {
+      return res.status(400).json({ error: (dateCheck as { ok: false; error: string }).error });
+    }
+  }
+  if (body.status !== undefined && ws?.identityType === "brand" && !existing.releaseId) {
+    const hasNewTargetDate = Boolean(body.targetDate && body.targetDate !== existing.targetDate);
+    const transitionCheck = isValidBrandMomentTransition(existing.status, body.status, { hasNewTargetDate });
+    if (!transitionCheck.ok) {
+      return res.status(409).json({ error: (transitionCheck as { ok: false; error: string }).error });
+    }
+  }
   try {
-    const updated = db.updateMilestone(req.params.milestoneId, req.params.workspaceId, req.body);
+    const updated = db.updateMilestone(req.params.milestoneId, req.params.workspaceId, body);
     res.json({ milestone: updated });
   } catch (err: any) {
     res.status(400).json({ error: err.message || "Failed to update milestone" });
@@ -1661,21 +1712,36 @@ apiRouter.get("/workspaces/:workspaceId/brand-core", requireAuth, requireWorkspa
   res.json({ brandCore });
 });
 
-apiRouter.put("/workspaces/:workspaceId/brand-core", requireAuth, requireWorkspaceAccess, requireWorkspaceIdentity("brand"), (req: AuthenticatedRequest, res: Response) => {
+const handleUpdateBrandCore = (req: AuthenticatedRequest, res: Response) => {
   if (!canEditWorkspaceContent(req.user!, req.params.workspaceId)) {
     return res.status(403).json({ error: "Forbidden: Insufficient permissions to update Brand Core" });
   }
-  const primaryLogoCheck = validateAssetUrlField(req.body?.logoAssets?.primaryLogoUrl, "logoAssets.primaryLogoUrl");
-  if (!primaryLogoCheck.ok) return res.status(400).json({ error: primaryLogoCheck.error });
-  const secondaryLogoCheck = validateAssetUrlField(req.body?.logoAssets?.secondaryLogoUrl, "logoAssets.secondaryLogoUrl");
-  if (!secondaryLogoCheck.ok) return res.status(400).json({ error: secondaryLogoCheck.error });
+  const body = req.body || {};
+  if (body.identityType !== undefined && body.identityType !== "brand") {
+    return res.status(403).json({ error: "Forbidden: Workspace identityType cannot be modified via Brand Core" });
+  }
+  for (const logoKey of ["primaryLogoUrl", "secondaryLogoUrl", "darkLogoUrl", "iconMarkUrl", "faviconUrl"] as const) {
+    const logoCheck = validateAssetUrlField(body?.logoAssets?.[logoKey], `logoAssets.${logoKey}`);
+    if (!logoCheck.ok) return res.status(400).json({ error: logoCheck.error });
+  }
+  if (body?.visualTokens?.logoUrl) {
+    const vCheck = validateAssetUrlField(body.visualTokens.logoUrl, "visualTokens.logoUrl");
+    if (!vCheck.ok) return res.status(400).json({ error: vCheck.error });
+  }
+  if (body?.logoUrl) {
+    const lCheck = validateAssetUrlField(body.logoUrl, "logoUrl");
+    if (!lCheck.ok) return res.status(400).json({ error: lCheck.error });
+  }
   try {
-    const updated = db.updateBrandCore(req.params.workspaceId, req.body);
+    const updated = db.updateBrandCore(req.params.workspaceId, body);
     res.json({ brandCore: updated });
   } catch (err: any) {
     res.status(400).json({ error: err.message || "Failed to update brand core" });
   }
-});
+};
+
+apiRouter.put("/workspaces/:workspaceId/brand-core", requireAuth, requireWorkspaceAccess, requireWorkspaceIdentity("brand"), handleUpdateBrandCore);
+apiRouter.patch("/workspaces/:workspaceId/brand-core", requireAuth, requireWorkspaceAccess, requireWorkspaceIdentity("brand"), handleUpdateBrandCore);
 
 // --- Artist DNA Routes (Strictly Artist Workspaces) ---
 apiRouter.get("/workspaces/:workspaceId/artist-dna", requireAuth, requireWorkspaceAccess, requireWorkspaceIdentity("artist"), (req: AuthenticatedRequest, res: Response) => {
@@ -1734,17 +1800,512 @@ apiRouter.get("/workspaces/:workspaceId/brand-dna", requireAuth, requireWorkspac
   res.json({ brandDNA: dna });
 });
 
-apiRouter.put("/workspaces/:workspaceId/brand-dna", requireAuth, requireWorkspaceAccess, requireWorkspaceIdentity("brand"), (req: AuthenticatedRequest, res: Response) => {
+const handleUpdateBrandDna = (req: AuthenticatedRequest, res: Response) => {
   if (!canEditWorkspaceContent(req.user!, req.params.workspaceId)) {
     return res.status(403).json({ error: "Forbidden: Insufficient permissions to update Brand DNA" });
   }
+  const body = req.body || {};
+  if (body.identityType !== undefined && body.identityType !== "brand") {
+    return res.status(403).json({ error: "Forbidden: Workspace identityType cannot be modified via Brand DNA" });
+  }
+  const logoCheck = validateAssetUrlField(body.logoUrl, "logoUrl");
+  if (!logoCheck.ok) return res.status(400).json({ error: logoCheck.error });
+  const websiteCheck = validateAssetUrlField(body.website, "website");
+  if (!websiteCheck.ok) return res.status(400).json({ error: websiteCheck.error });
+  if (typeof body.refs === "string" && body.refs.trim()) {
+    for (const part of body.refs.split(/[\s,]+/).filter(Boolean)) {
+      if ((part.includes("://") || part.startsWith("data:") || part.startsWith("javascript:") || part.startsWith("//") || part.startsWith("/uploads")) && !isSafeAssetUrl(part)) {
+        return res.status(400).json({ error: "refs contains an unsafe URL scheme" });
+      }
+    }
+  }
+  for (const [field, maxLen] of [
+    ["identity", 160],
+    ["tagline", 280],
+    ["description", 3000],
+    ["positioning", 2000],
+    ["audience", 1200],
+    ["geographicMarket", 200],
+    ["subIndustry", 160],
+  ] as const) {
+    const check = validateBoundedString(body[field], field, { maxLength: maxLen });
+    if (!check.ok) return res.status(400).json({ error: check.error });
+  }
+
   try {
-    const updated = db.updateBrandDNA(req.params.workspaceId, req.body);
+    const updated = db.updateBrandDNA(req.params.workspaceId, body);
     res.json({ brandDNA: updated });
   } catch (err: any) {
     res.status(400).json({ error: err.message || "Failed to update Brand DNA" });
   }
+};
+
+apiRouter.put("/workspaces/:workspaceId/brand-dna", requireAuth, requireWorkspaceAccess, requireWorkspaceIdentity("brand"), handleUpdateBrandDna);
+apiRouter.patch("/workspaces/:workspaceId/brand-dna", requireAuth, requireWorkspaceAccess, requireWorkspaceIdentity("brand"), handleUpdateBrandDna);
+
+// ==========================================
+// PHASE 4: BRAND CREATIVE DEPARTMENT OS
+// ==========================================
+
+function computeWorkspaceBrandPlan(workspaceId: string) {
+  const ws = db.getWorkspaceById(workspaceId)!;
+  const planTier = resolveServerWorkspacePlan(ws);
+  const brandCore = db.getBrandCore(workspaceId);
+  const brandDNA = db.getBrandDNA(workspaceId);
+  const products = db.getProducts(workspaceId);
+  const milestones = db.getMilestones(workspaceId);
+  const requests = db.getCreativeRequests(workspaceId);
+  const jobs = db.getProductionJobs(workspaceId);
+  const assets = db.getAssets(workspaceId);
+  const creativeMemoryItems = db.getCreativeMemoryItems(workspaceId);
+  return buildBrandCreativePlan({
+    workspace: ws,
+    brandCore,
+    brandDNA,
+    products,
+    milestones,
+    requests,
+    jobs,
+    assets,
+    creativeMemoryItems,
+    planTier,
+    capabilities: [],
+  });
+}
+
+apiRouter.get("/workspaces/:workspaceId/brand-os/taxonomy", requireAuth, requireWorkspaceAccess, requireWorkspaceIdentity("brand"), (_req: AuthenticatedRequest, res: Response) => {
+  res.json({
+    totalIndustries: BRAND_INDUSTRIES.length,
+    industries: BRAND_INDUSTRIES,
+    momentCategories: MOMENT_CATEGORIES,
+  });
 });
+
+apiRouter.get("/workspaces/:workspaceId/brand-os/plan", requireAuth, requireWorkspaceAccess, requireWorkspaceIdentity("brand"), (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const plan = computeWorkspaceBrandPlan(req.params.workspaceId);
+    res.json({ plan });
+  } catch (err: any) {
+    res.status(500).json({ error: err?.message || "Failed to build Brand Creative OS plan" });
+  }
+});
+
+apiRouter.post("/workspaces/:workspaceId/brand-os/opportunities/:opportunityId/decision", requireAuth, requireWorkspaceAccess, requireWorkspaceIdentity("brand"), (req: AuthenticatedRequest, res: Response) => {
+  if (!canEditWorkspaceContent(req.user!, req.params.workspaceId)) {
+    return res.status(403).json({ error: "Forbidden: Insufficient permissions to manage Brand creative opportunities" });
+  }
+  const { workspaceId, opportunityId } = req.params;
+  const resolvedAction: BrandOpportunityDecisionAction = (req.body?.action || req.body?.decision) as BrandOpportunityDecisionAction;
+  const { deferredUntil, note, briefOverride, deadline, budget, assignedStudio, momentId } = req.body || {};
+  const validActions: BrandOpportunityDecisionAction[] = ["pursue", "plan", "defer", "dismiss", "restore"];
+  if (!validActions.includes(resolvedAction)) {
+    return res.status(400).json({ error: "action must be one of pursue, plan, defer, dismiss, or restore" });
+  }
+
+  const plan = computeWorkspaceBrandPlan(workspaceId);
+  const opp = plan.creativeOpportunities.find((o) => o.key === opportunityId || (o as any).id === opportunityId);
+  if (!opp) {
+    return res.status(404).json({ error: "Creative opportunity not found in this workspace" });
+  }
+
+  if (deferredUntil !== undefined && deferredUntil !== "") {
+    const dateCheck = validateBrandMomentDate(deferredUntil, { required: false });
+    if (!dateCheck.ok) {
+      return res.status(400).json({ error: (dateCheck as { ok: false; error: string }).error });
+    }
+  }
+  const noteCheck = validateBoundedString(note, "note", { maxLength: 1000 });
+  if (!noteCheck.ok) return res.status(400).json({ error: noteCheck.error });
+
+  const dna = db.getBrandDNA(workspaceId);
+  const existingStates = { ...((dna?.preferences?.opportunityStates as Record<string, any>) || {}) };
+
+  if (resolvedAction === "pursue") {
+    if (["requested", "in_production", "awaiting_review", "revision_requested"].includes(opp.status)) {
+      return res.status(409).json({
+        error: `Opportunity '${opp.title}' already has an active production request in progress.`,
+        code: "DUPLICATE_ACTIVE_OPPORTUNITY_REQUEST",
+      });
+    }
+    const momentIdToCheck = opp.linkedMomentId || momentId;
+    const linkedMoment = momentIdToCheck
+      ? db.getMilestones(workspaceId).find((m) => m.id === momentIdToCheck && !m.releaseId)
+      : undefined;
+    if (linkedMoment && linkedMoment.status === "cancelled") {
+      return res.status(400).json({
+        error: "Cannot commission creative production for a cancelled Business Moment.",
+        code: "CANCELLED_MOMENT_COMMISSION_BLOCKED",
+      });
+    }
+    const linkedProduct = opp.linkedProductId
+      ? db.getProductById(opp.linkedProductId, workspaceId)
+      : undefined;
+
+    const rawBrief =
+      typeof briefOverride === "string" && briefOverride.trim()
+        ? briefOverride.trim()
+        : `${opp.title}: ${opp.rationale}\nTarget Format: ${opp.format}\nPlatforms: ${opp.recommendedPlatforms.join(", ")}\n${opp.briefHint}`;
+
+    const tokens = extractBrandTokenSnapshot(db.getBrandCore(workspaceId), dna, db.getWorkspaceById(workspaceId));
+    const grounded = buildGroundedBrandRequestBrief({
+      rawBrief,
+      tokens,
+      product: linkedProduct,
+      moment: linkedMoment,
+    });
+
+    const ws = db.getWorkspaceById(workspaceId)!;
+    const serverEntitlement = resolveServerWorkspacePlan(ws);
+    const parsedBudget = Number(budget);
+    const safeBudget = Number.isFinite(parsedBudget) && parsedBudget >= 0 ? parsedBudget : 0;
+
+    const creativeRequest = db.createCreativeRequest(workspaceId, {
+      userId: req.user!.id,
+      serviceId: opp.serviceId,
+      serviceName: opp.serviceName,
+      budget: safeBudget,
+      currency: "USD",
+      deadline: deadline || linkedMoment?.targetDate || "Flexible",
+      briefDetails: grounded.enrichedBrief,
+      status: "pending",
+      title: opp.title,
+      description: grounded.enrichedBrief,
+      requestType: opp.requestType,
+      momentId: linkedMoment?.id,
+      productId: linkedProduct?.id,
+      brandOpportunityKey: opp.key,
+      brandTokenSnapshot: tokens,
+      metadata: {
+        ...grounded.metadata,
+        brandOpportunityKey: opp.key,
+        brandTokenSnapshot: tokens,
+      },
+      priority: "medium",
+      membershipEntitlement: serverEntitlement,
+      lifecycleStatus: "SUBMITTED",
+      assignedStudio: assignedStudio || opp.assignedStudio,
+      revisionCount: 0,
+      approvals: [],
+      deliverableIds: [],
+      updatedAt: new Date().toISOString(),
+    } as any);
+
+    const job = db.createProductionJob(workspaceId, {
+      requestId: creativeRequest.id,
+      userId: req.user!.id,
+      customerName: req.user!.fullName || "Customer",
+      customerEmail: req.user!.email,
+      identity: "brand",
+      momentId: linkedMoment?.id,
+      productId: linkedProduct?.id,
+      brandOpportunityKey: opp.key,
+      metadata: {
+        ...grounded.metadata,
+        brandOpportunityKey: opp.key,
+      },
+      serviceId: opp.serviceId,
+      serviceName: opp.serviceName,
+      deliverables: [],
+      assignedStudio: (assignedStudio || opp.assignedStudio || "content") as any,
+      assignedProducer: "Dare Balogun",
+      priority: "medium",
+      dueDate: deadline || linkedMoment?.targetDate || "Flexible",
+      status: "SUBMITTED",
+      internalNotes: "New studio request created from Brand Creative OS opportunity.",
+      clientVisibleNotes: "Your Brand Creative request has been received and queued for production.",
+      revisions: [],
+      approvals: [],
+    } as any);
+
+    delete existingStates[opp.key];
+    db.updateBrandDNA(workspaceId, {
+      preferences: {
+        ...(dna?.preferences || {}),
+        opportunityStates: existingStates,
+      },
+    });
+
+    db.logActivity(
+      workspaceId,
+      req.user!.id,
+      req.user!.email,
+      "PURSUE_BRAND_OPPORTUNITY",
+      "creative_request",
+      creativeRequest.id,
+      `Commissioned Brand opportunity '${opp.title}'`
+    );
+
+    const updatedPlan = computeWorkspaceBrandPlan(workspaceId);
+    const isAdmin = ["super_admin", "admin", "support"].includes((req.user!.systemRole as string) || "user");
+    return res.status(200).json({
+      plan: updatedPlan,
+      request: creativeRequest,
+      creativeRequest,
+      job: isAdmin ? job : sanitizeJobForClient(job),
+      productionJob: isAdmin ? job : sanitizeJobForClient(job),
+      opportunity: updatedPlan.creativeOpportunities.find((o) => o.key === opp.key) || { ...opp, status: "commissioned" },
+    });
+  }
+
+  if (resolvedAction === "restore") {
+    delete existingStates[opp.key];
+  } else {
+    const mappedStatus = resolvedAction === "plan" ? "planned" : resolvedAction === "defer" ? "deferred" : "dismissed";
+    existingStates[opp.key] = {
+      status: mappedStatus,
+      ...(deferredUntil ? { deferredUntil: String(deferredUntil).trim() } : {}),
+      ...(noteCheck.value ? { note: noteCheck.value } : {}),
+      updatedAt: new Date().toISOString(),
+    };
+  }
+
+  db.updateBrandDNA(workspaceId, {
+    preferences: {
+      ...(dna?.preferences || {}),
+      opportunityStates: existingStates,
+    },
+  });
+
+  const updatedPlan = computeWorkspaceBrandPlan(workspaceId);
+  const updatedOpp = updatedPlan.creativeOpportunities.find((o) => o.key === opp.key);
+  return res.json({
+    plan: updatedPlan,
+    opportunity: updatedOpp || {
+      ...opp,
+      status: resolvedAction === "restore" ? "open" : resolvedAction === "plan" ? "planned" : resolvedAction === "defer" ? "deferred" : "dismissed",
+    },
+  });
+});
+
+apiRouter.get("/workspaces/:workspaceId/brand-os/moments", requireAuth, requireWorkspaceAccess, requireWorkspaceIdentity("brand"), (req: AuthenticatedRequest, res: Response) => {
+  const plan = computeWorkspaceBrandPlan(req.params.workspaceId);
+  res.json({ moments: plan.moments });
+});
+
+apiRouter.post("/workspaces/:workspaceId/brand-os/moments", requireAuth, requireWorkspaceAccess, requireWorkspaceIdentity("brand"), (req: AuthenticatedRequest, res: Response) => {
+  if (!canEditWorkspaceContent(req.user!, req.params.workspaceId)) {
+    return res.status(403).json({ error: "Forbidden: Insufficient permissions to create Business Moments" });
+  }
+  const { workspaceId } = req.params;
+  const { title, targetDate, momentCategory, recurrence, linkedProductId, notes, deliverables, projectId } = req.body || {};
+
+  const titleCheck = validateBoundedString(title, "Business Moment title", { required: true, maxLength: 200 });
+  if (!titleCheck.ok) return res.status(400).json({ error: titleCheck.error });
+
+  const dateCheck = validateBrandMomentDate(targetDate, { required: true });
+  if (!dateCheck.ok) return res.status(400).json({ error: (dateCheck as { ok: false; error: string }).error });
+
+  const category: BrandMomentCategory =
+    momentCategory && MOMENT_CATEGORIES.includes(momentCategory) ? momentCategory : "business_milestone";
+
+  if (linkedProductId) {
+    const prod = db.getProductById(String(linkedProductId), workspaceId);
+    if (!prod) return res.status(404).json({ error: "Linked product not found in this workspace" });
+  }
+
+  const notesCheck = validateBoundedString(notes, "notes", { maxLength: 2000 });
+  if (!notesCheck.ok) return res.status(400).json({ error: notesCheck.error });
+
+  const milestone = db.createMilestone(workspaceId, {
+    title: titleCheck.value,
+    targetDate: dateCheck.value!,
+    projectId: typeof projectId === "string" ? projectId : undefined,
+    status: "pending",
+    deliverables: Array.isArray(deliverables) ? deliverables.slice(0, 20).map((d) => String(d).slice(0, 160)) : [],
+    notes: notesCheck.value || "",
+    completed: false,
+    momentCategory: category,
+    recurrence: recurrence || "one_time",
+    linkedProductId: linkedProductId || undefined,
+  });
+
+  db.logActivity(workspaceId, req.user!.id, req.user!.email, "CREATE_BRAND_MOMENT", "milestone", milestone.id, `Scheduled Business Moment '${milestone.title}' for ${milestone.targetDate}`);
+
+  const plan = computeWorkspaceBrandPlan(workspaceId);
+  res.status(201).json({ moment: plan.moments.find((m) => m.id === milestone.id) || milestone, plan });
+});
+
+apiRouter.patch("/workspaces/:workspaceId/brand-os/moments/:milestoneId", requireAuth, requireWorkspaceAccess, requireWorkspaceIdentity("brand"), (req: AuthenticatedRequest, res: Response) => {
+  if (!canEditWorkspaceContent(req.user!, req.params.workspaceId)) {
+    return res.status(403).json({ error: "Forbidden: Insufficient permissions to update Business Moments" });
+  }
+  const { workspaceId, milestoneId } = req.params;
+  const existing = db.getMilestones(workspaceId).find((m) => m.id === milestoneId && !m.releaseId);
+  if (!existing) {
+    return res.status(404).json({ error: "Business Moment not found in this workspace" });
+  }
+
+  const { title, targetDate, status, postponedReason, notes, momentCategory, recurrence, linkedProductId } = req.body || {};
+  const patch: Record<string, any> = {};
+
+  if (title !== undefined) {
+    const titleCheck = validateBoundedString(title, "Business Moment title", { required: true, maxLength: 200 });
+    if (!titleCheck.ok) return res.status(400).json({ error: titleCheck.error });
+    patch.title = titleCheck.value;
+  }
+
+  let hasNewTargetDate = false;
+  if (targetDate !== undefined) {
+    const dateCheck = validateBrandMomentDate(targetDate, { required: true });
+    if (!dateCheck.ok) return res.status(400).json({ error: (dateCheck as { ok: false; error: string }).error });
+    patch.targetDate = dateCheck.value;
+    hasNewTargetDate = dateCheck.value !== existing.targetDate;
+  }
+
+  if (status !== undefined) {
+    const transitionCheck = isValidBrandMomentTransition(existing.status, status, { hasNewTargetDate, targetDate: patch.targetDate, postponedReason });
+    if (!transitionCheck.ok) {
+      return res.status(400).json({
+        error: transitionCheck.error || transitionCheck.reason,
+        code: "ILLEGAL_STATUS_TRANSITION",
+      });
+    }
+    patch.status = status;
+    if (status === "postponed" || (hasNewTargetDate && existing.targetDate)) {
+      patch.previousTargetDate = existing.targetDate;
+    }
+    if (status === "achieved") {
+      patch.completed = true;
+    } else {
+      patch.completed = false;
+    }
+    if (status === "cancelled") {
+      patch.cancelledAt = new Date().toISOString();
+    }
+  } else if (hasNewTargetDate && existing.targetDate) {
+    patch.previousTargetDate = existing.targetDate;
+  }
+
+  if (postponedReason !== undefined) {
+    const reasonCheck = validateBoundedString(postponedReason, "postponedReason", { maxLength: 600 });
+    if (!reasonCheck.ok) return res.status(400).json({ error: reasonCheck.error });
+    patch.postponedReason = reasonCheck.value;
+  }
+
+  if (notes !== undefined) {
+    const notesCheck = validateBoundedString(notes, "notes", { maxLength: 2000 });
+    if (!notesCheck.ok) return res.status(400).json({ error: notesCheck.error });
+    patch.notes = notesCheck.value;
+  }
+
+  if (momentCategory !== undefined) {
+    if (!MOMENT_CATEGORIES.includes(momentCategory)) {
+      return res.status(400).json({ error: "Invalid momentCategory" });
+    }
+    patch.momentCategory = momentCategory;
+  }
+
+  if (recurrence !== undefined) patch.recurrence = recurrence;
+
+  if (linkedProductId !== undefined) {
+    if (linkedProductId) {
+      const prod = db.getProductById(String(linkedProductId), workspaceId);
+      if (!prod) return res.status(404).json({ error: "Linked product not found in this workspace" });
+      patch.linkedProductId = prod.id;
+    } else {
+      patch.linkedProductId = undefined;
+    }
+  }
+
+  const updated = db.updateMilestone(milestoneId, workspaceId, patch);
+  const plan = computeWorkspaceBrandPlan(workspaceId);
+  res.json({ moment: plan.moments.find((m) => m.id === updated.id) || updated, plan });
+});
+
+apiRouter.delete("/workspaces/:workspaceId/brand-os/moments/:milestoneId", requireAuth, requireWorkspaceAccess, requireWorkspaceIdentity("brand"), (req: AuthenticatedRequest, res: Response) => {
+  if (!canDeleteWorkspaceContent(req.user!, req.params.workspaceId)) {
+    return res.status(403).json({ error: "Forbidden: Insufficient permissions to delete Business Moments" });
+  }
+  const { workspaceId, milestoneId } = req.params;
+  const existing = db.getMilestones(workspaceId).find((m) => m.id === milestoneId && !m.releaseId);
+  if (!existing) {
+    return res.status(404).json({ error: "Business Moment not found in this workspace" });
+  }
+  db.deleteMilestone(milestoneId, workspaceId);
+  const plan = computeWorkspaceBrandPlan(workspaceId);
+  res.json({ success: true, deleted: true, plan });
+});
+
+const handleBrandAiRecommendations = async (req: AuthenticatedRequest, res: Response) => {
+  const { workspaceId } = req.params;
+  const focus = typeof (req.body?.focus ?? req.query?.focus) === "string"
+    ? String(req.body?.focus ?? req.query?.focus).slice(0, 300)
+    : undefined;
+
+  try {
+    const plan = computeWorkspaceBrandPlan(workspaceId);
+    const fallback = buildGroundedBrandStrategyFallback(plan, focus);
+    const buildReturnPayload = (rec: any) => ({
+      success: true,
+      recommendations: rec,
+      recommendation: {
+        ...rec,
+        statusSummary: rec.positioningStatement || rec.tagline || "Brand Creative Strategy",
+        topOpportunities: rec.recommendations || [],
+        immediateAction: rec.actionableSteps?.[0] || "Pursue your top recommended opportunity",
+        productionGuidelines: rec.actionableSteps || [],
+      },
+      industry: plan.brandProfile.industry,
+    });
+
+    const ai = getGemini();
+    if (!ai) {
+      return res.json(buildReturnPayload(fallback));
+    }
+
+    try {
+      const prompt = `You are KeedoHub's Brand Creative Director. Provide grounded, practical creative recommendations for this Brand workspace ONLY using the real workspace facts below. Do not invent fake products, metrics, or approvals.
+Brand: ${plan.brandProfile.brandName}
+Industry: ${plan.brandProfile.industryLabel} ${plan.brandProfile.subIndustry ? `(${plan.brandProfile.subIndustry})` : ""}
+Market: ${plan.brandProfile.geographicMarket || "Unspecified"}
+Audience: ${plan.brandProfile.audience || "Unspecified"}
+Voice: ${plan.brandProfile.voiceTraits.join(", ") || "Unspecified"}
+Avoid: ${plan.brandProfile.thingsToAvoid.join(", ") || "None"}
+Products: ${plan.products.map((p) => p.name).join(", ") || "None yet"}
+Upcoming Moments: ${plan.moments.filter((m) => m.status !== "cancelled" && m.status !== "achieved").map((m) => `${m.title} (${m.targetDate}, ${m.creativeCoverageStatus})`).join("; ") || "None scheduled"}
+Top Suggested Opportunities: ${plan.creativeOpportunities.slice(0, 4).map((o) => `${o.key}: ${o.title} [${o.status}]`).join("; ")}
+Readiness Missing: ${plan.readiness.missingItems.join(", ") || "None"}
+Focus: ${focus || "General Creative Operations"}
+
+Return strictly valid JSON:
+{
+  "tagline": "string",
+  "positioningStatement": "string",
+  "suggestedTraits": ["string"],
+  "recommendations": [{ "priority": "high" | "medium", "title": "string", "rationale": "string", "opportunityKey": "string?", "actionType": "string" }],
+  "actionableSteps": ["string"]
+}`;
+      const response = await ai.models.generateContent({
+        model: "gemini-4-hydrogen",
+        contents: [{ role: "user", parts: [{ text: prompt }] }],
+        config: {
+          responseMimeType: "application/json",
+          temperature: 0.4,
+          httpOptions: { headers: { "User-Agent": "aistudio-build" } },
+        } as any,
+      });
+      const parsed = JSON.parse(response.text || "{}");
+      return res.json(
+        buildReturnPayload({
+          ...fallback,
+          source: "gemini-brand-creative-os",
+          tagline: parsed.tagline || fallback.tagline,
+          positioningStatement: parsed.positioningStatement || fallback.positioningStatement,
+          suggestedTraits: Array.isArray(parsed.suggestedTraits) && parsed.suggestedTraits.length ? parsed.suggestedTraits : fallback.suggestedTraits,
+          recommendations: Array.isArray(parsed.recommendations) && parsed.recommendations.length ? parsed.recommendations : fallback.recommendations,
+          actionableSteps: Array.isArray(parsed.actionableSteps) && parsed.actionableSteps.length ? parsed.actionableSteps : fallback.actionableSteps,
+        })
+      );
+    } catch (_aiErr) {
+      return res.json(buildReturnPayload(fallback));
+    }
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || "Failed to generate Brand Creative recommendations" });
+  }
+};
+
+apiRouter.get("/workspaces/:workspaceId/brand-os/ai-recommendations", requireAuth, requireWorkspaceAccess, requireWorkspaceIdentity("brand"), aiRateLimit, handleBrandAiRecommendations);
+apiRouter.post("/workspaces/:workspaceId/brand-os/ai-recommendations", requireAuth, requireWorkspaceAccess, requireWorkspaceIdentity("brand"), aiRateLimit, handleBrandAiRecommendations);
 
 // --- Products & Services Routes (Strictly Brand Workspaces) ---
 apiRouter.get("/workspaces/:workspaceId/products", requireAuth, requireWorkspaceAccess, requireWorkspaceIdentity("brand"), (req: AuthenticatedRequest, res: Response) => {
@@ -3038,7 +3599,28 @@ apiRouter.post("/workspaces/:workspaceId/creative-requests", requireAuth, requir
   if (!canEditWorkspaceContent(req.user!, req.params.workspaceId)) {
     return res.status(403).json({ error: "Forbidden: Insufficient permissions to submit creative requests" });
   }
-  const { serviceId, serviceName, budget, currency, deadline, briefDetails, title, description, requestType, projectId, releaseId, releaseAssetKey, instructions, references, assetIds, priority, assignedStudio } = req.body || {};
+  const {
+    serviceId,
+    serviceName,
+    budget,
+    currency,
+    deadline,
+    briefDetails,
+    title,
+    description,
+    requestType,
+    projectId,
+    releaseId,
+    releaseAssetKey,
+    momentId,
+    productId,
+    brandOpportunityKey,
+    instructions,
+    references,
+    assetIds,
+    priority,
+    assignedStudio,
+  } = req.body || {};
   const label = serviceName || title || requestType;
   const details = briefDetails || description;
   const labelCheck = validateBoundedString(label, "serviceName", { required: true, maxLength: 200 });
@@ -3080,6 +3662,60 @@ apiRouter.post("/workspaces/:workspaceId/creative-requests", requireAuth, requir
       return res.status(409).json({ error: errCheck.reason, code: errCheck.code });
     }
   }
+
+  const resolvedOpportunityKey: string | undefined =
+    brandOpportunityKey || req.body?.metadata?.brandOpportunityKey || undefined;
+  const resolvedMomentId: string | undefined =
+    momentId || req.body?.metadata?.momentId || undefined;
+  const resolvedProductId: string | undefined =
+    productId || req.body?.metadata?.productId || undefined;
+
+  if (resolvedMomentId || resolvedOpportunityKey) {
+    if (ws && ws.identityType !== "brand") {
+      return res.status(403).json({ error: "Brand opportunity or moment creative requests are restricted to Brand workspaces" });
+    }
+  }
+
+  let linkedMoment: ReturnType<typeof db.getMilestones>[number] | undefined;
+  if (resolvedMomentId) {
+    linkedMoment = db.getMilestones(req.params.workspaceId).find((m) => m.id === resolvedMomentId && !m.releaseId);
+    if (!linkedMoment) {
+      return res.status(404).json({ error: "Business Moment not found in this workspace" });
+    }
+    if (linkedMoment.status === "cancelled") {
+      return res.status(409).json({
+        error: "Cannot commission new creative work for a cancelled Business Moment.",
+        code: "CANCELLED_MOMENT_COMMISSION_BLOCKED",
+      });
+    }
+  }
+
+  let linkedProduct: ReturnType<typeof db.getProductById> | undefined;
+  if (resolvedProductId) {
+    linkedProduct = db.getProductById(resolvedProductId, req.params.workspaceId);
+    if (!linkedProduct) {
+      return res.status(404).json({ error: "Product or service not found in this workspace" });
+    }
+  }
+
+  if (ws?.identityType === "brand" && resolvedOpportunityKey) {
+    const existingJobs = db.getProductionJobs(req.params.workspaceId);
+    const activeMatch = db.getCreativeRequests(req.params.workspaceId).find((r) => {
+      if (r.status === "cancelled") return false;
+      const rOpp = (r as any).brandOpportunityKey || (r as any).metadata?.brandOpportunityKey;
+      if (rOpp !== resolvedOpportunityKey) return false;
+      const job = existingJobs.find((j) => j.requestId === r.id);
+      if (job && (job.status === "DELIVERED" || job.status === "CANCELLED")) return false;
+      return true;
+    });
+    if (activeMatch) {
+      return res.status(409).json({
+        error: `An active studio request already exists for opportunity '${resolvedOpportunityKey}'.`,
+        code: "DUPLICATE_ACTIVE_OPPORTUNITY_REQUEST",
+      });
+    }
+  }
+
   if (Array.isArray(references)) {
     for (const refItem of references) {
       const candidate = typeof refItem === "string" ? refItem : refItem?.url;
@@ -3087,6 +3723,28 @@ apiRouter.post("/workspaces/:workspaceId/creative-requests", requireAuth, requir
         return res.status(400).json({ error: "Reference URL contains an unsupported or unsafe URL scheme" });
       }
     }
+  }
+
+  let finalBrief = detailsCheck.value;
+  let finalMetadata: Record<string, any> | undefined =
+    req.body?.metadata && typeof req.body.metadata === "object" ? { ...req.body.metadata } : undefined;
+
+  if (ws?.identityType === "brand") {
+    const brandCore = db.getBrandCore(req.params.workspaceId);
+    const brandDNA = db.getBrandDNA(req.params.workspaceId);
+    const tokens = extractBrandTokenSnapshot(brandCore, brandDNA, ws);
+    const grounded = buildGroundedBrandRequestBrief({
+      rawBrief: detailsCheck.value,
+      tokens,
+      product: linkedProduct,
+      moment: linkedMoment,
+    });
+    finalBrief = grounded.enrichedBrief;
+    finalMetadata = {
+      ...(finalMetadata || {}),
+      ...grounded.metadata,
+      ...(resolvedOpportunityKey ? { brandOpportunityKey: resolvedOpportunityKey } : {}),
+    };
   }
 
   const serverEntitlement = resolveServerWorkspacePlan(ws);
@@ -3099,15 +3757,19 @@ apiRouter.post("/workspaces/:workspaceId/creative-requests", requireAuth, requir
     serviceName: labelCheck.value,
     budget: safeBudget,
     currency: currency || "USD",
-    deadline: deadline || "Flexible",
-    briefDetails: detailsCheck.value,
+    deadline: deadline || linkedMoment?.targetDate || "Flexible",
+    briefDetails: finalBrief,
     status: "pending",
     title: title || labelCheck.value,
-    description: description || detailsCheck.value,
+    description: description ? finalBrief : finalBrief,
     requestType: requestType || serviceName || "custom",
     projectId,
     releaseId,
     releaseAssetKey: resolvedReleaseAssetKey,
+    momentId: linkedMoment?.id,
+    productId: linkedProduct?.id,
+    brandOpportunityKey: resolvedOpportunityKey,
+    metadata: finalMetadata,
     instructions,
     references,
     assetIds,
@@ -3123,7 +3785,7 @@ apiRouter.post("/workspaces/:workspaceId/creative-requests", requireAuth, requir
 
   // Sync to canonical Production Job engine
   const proj = projectId ? db.getProjects(req.params.workspaceId).find((p) => p.id === projectId) : undefined;
-  db.createProductionJob(req.params.workspaceId, {
+  const createdJob = db.createProductionJob(req.params.workspaceId, {
     requestId: creativeRequest.id,
     userId: req.user!.id,
     customerName: req.user!.fullName || "Customer",
@@ -3132,6 +3794,10 @@ apiRouter.post("/workspaces/:workspaceId/creative-requests", requireAuth, requir
     projectId,
     releaseId,
     releaseAssetKey: resolvedReleaseAssetKey,
+    momentId: linkedMoment?.id,
+    productId: linkedProduct?.id,
+    brandOpportunityKey: resolvedOpportunityKey,
+    metadata: finalMetadata,
     projectTitle: proj?.title,
     serviceId: serviceId || "custom-studio-request",
     serviceName: labelCheck.value,
@@ -3139,7 +3805,7 @@ apiRouter.post("/workspaces/:workspaceId/creative-requests", requireAuth, requir
     assignedStudio: (assignedStudio as any) || "artwork",
     assignedProducer: "Dare Balogun",
     priority: priority || "medium",
-    dueDate: deadline || "Flexible",
+    dueDate: deadline || linkedMoment?.targetDate || "Flexible",
     status: "SUBMITTED",
     internalNotes: "New studio request submitted. Pending triage.",
     clientVisibleNotes: "Your request has been received and added to the studio production queue.",
@@ -3169,7 +3835,11 @@ apiRouter.post("/workspaces/:workspaceId/creative-requests", requireAuth, requir
     `Submitted custom studio request for '${labelCheck.value}'`
   );
 
-  res.status(201).json({ request: creativeRequest });
+  const isAdmin = ["super_admin", "admin", "support"].includes((req.user!.systemRole as string) || "user");
+  res.status(201).json({
+    request: creativeRequest,
+    job: isAdmin ? createdJob : sanitizeJobForClient(createdJob),
+  });
 });
 
 // Phase 1: request lifecycle update (customer visible status + full-admin production routing).
@@ -3313,23 +3983,7 @@ apiRouter.get("/workspaces/:workspaceId/production-jobs", requireAuth, requireWo
   const { projectId } = req.query;
   const jobs = db.getProductionJobs(req.params.workspaceId, projectId as string | undefined);
   const isAdmin = ["super_admin", "admin", "support"].includes((req.user!.systemRole as string) || "user");
-
-  const sanitized = jobs.map((job) => {
-    const copy: any = { ...job };
-    if (!isAdmin) {
-      delete copy.internalNotes;
-      delete copy.assignedAdminId;
-      // Filter out internal-only versions from deliverables for clients
-      if (copy.deliverables) {
-        copy.deliverables = copy.deliverables.map((del: any) => ({
-          ...del,
-          versions: (del.versions || []).filter((v: any) => v.status !== "internal" && v.status !== "internal_review"),
-        }));
-      }
-    }
-    return copy;
-  });
-
+  const sanitized = jobs.map((job) => (isAdmin ? job : sanitizeJobForClient(job)));
   res.json({ jobs: sanitized });
 });
 
@@ -3338,21 +3992,8 @@ apiRouter.get("/workspaces/:workspaceId/production-jobs/:jobId", requireAuth, re
   if (!job || job.workspaceId !== req.params.workspaceId) {
     return res.status(404).json({ error: "Production job not found" });
   }
-
   const isAdmin = ["super_admin", "admin", "support"].includes((req.user!.systemRole as string) || "user");
-  const copy: any = { ...job };
-  if (!isAdmin) {
-    delete copy.internalNotes;
-    delete copy.assignedAdminId;
-    if (copy.deliverables) {
-      copy.deliverables = copy.deliverables.map((del: any) => ({
-        ...del,
-        versions: (del.versions || []).filter((v: any) => v.status !== "internal" && v.status !== "internal_review"),
-      }));
-    }
-  }
-
-  res.json({ job: copy });
+  res.json({ job: isAdmin ? job : sanitizeJobForClient(job) });
 });
 
 apiRouter.post(["/workspaces/:workspaceId/production-jobs/:jobId/revision", "/workspaces/:workspaceId/production-jobs/:jobId/revisions"], requireAuth, requireWorkspaceAccess, (req: AuthenticatedRequest, res: Response) => {
@@ -3420,7 +4061,7 @@ apiRouter.post(["/workspaces/:workspaceId/production-jobs/:jobId/revision", "/wo
   }
 
   const isAdmin = ["super_admin", "admin", "support"].includes((req.user!.systemRole as string) || "user");
-  res.status(201).json({ success: true, job: isAdmin ? result.job : sanitizeJobForArtistClient(result.job), revision: result.revision });
+  res.status(201).json({ success: true, job: isAdmin ? result.job : sanitizeJobForClient(result.job), revision: result.revision });
 });
 
 apiRouter.post("/workspaces/:workspaceId/production-jobs/:jobId/approve", requireAuth, requireWorkspaceAccess, (req: AuthenticatedRequest, res: Response) => {
@@ -3488,7 +4129,7 @@ apiRouter.post("/workspaces/:workspaceId/production-jobs/:jobId/approve", requir
   }
 
   const isAdmin = ["super_admin", "admin", "support"].includes((req.user!.systemRole as string) || "user");
-  res.json({ success: true, job: isAdmin ? result.job : sanitizeJobForArtistClient(result.job), createdAssets });
+  res.json({ success: true, job: isAdmin ? result.job : sanitizeJobForClient(result.job), createdAssets });
 });
 
 apiRouter.post("/workspaces/:workspaceId/production-jobs/:jobId/comments", requireAuth, requireWorkspaceAccess, (req: AuthenticatedRequest, res: Response) => {
@@ -3558,7 +4199,7 @@ apiRouter.post("/workspaces/:workspaceId/production-jobs/:jobId/finalize-deliver
     }
 
     const isAdmin = ["super_admin", "admin", "support"].includes((req.user!.systemRole as string) || "user");
-    res.json({ success: true, job: isAdmin ? updatedJob : sanitizeJobForArtistClient(updatedJob), createdAssets });
+    res.json({ success: true, job: isAdmin ? updatedJob : sanitizeJobForClient(updatedJob), createdAssets });
   } catch (err: any) {
     res.status(409).json({ error: err.message || "Cannot finalize delivery for this job" });
   }
@@ -5043,9 +5684,13 @@ Craft a comprehensive Brand Architecture for:
 Return ONLY valid JSON with keys: brandTagline, brandArchetype, voiceAndTone ({traits, doSay, dontSay}), colorPalette ([{name, hex, role}]), typographyPairing ({heading, body, monospace}), marketPositioningStatement, launchSprint ([{day, task}]).`;
 
       const response = await ai.models.generateContent({
-        model: "gemini-2.5-flash",
+        model: "gemini-4-hydrogen",
         contents: [{ role: "user", parts: [{ text: brandPrompt }] }],
-        config: { responseMimeType: "application/json", temperature: 0.7 },
+        config: {
+          responseMimeType: "application/json",
+          temperature: 0.7,
+          httpOptions: { headers: { "User-Agent": "aistudio-build" } },
+        } as any,
       });
 
       const parsed = JSON.parse(response.text || "{}");
@@ -5063,30 +5708,23 @@ Return ONLY valid JSON with keys: brandTagline, brandArchetype, voiceAndTone ({t
   const workspace = db.getWorkspaceById(workspaceId);
   const brandCore = db.getBrandCore(workspaceId);
   const products = db.getProducts(workspaceId);
+  const brandPlan = computeWorkspaceBrandPlan(workspaceId);
+  const groundedFallback = buildGroundedBrandStrategyFallback(brandPlan, promptCheck.value || focusCheck.value || undefined);
 
   const ai = getGemini();
   if (!ai) {
-    return res.json({
-      strategy: {
-        tagline: `${workspace?.name || "Keedohub Brand"} — Redefining Creative Precision`,
-        positioningStatement: `For discerning clients, ${workspace?.name || "our brand"} delivers consistent creative execution without operational friction.`,
-        suggestedTraits: ["Architectural", "Confident", "High-Impact", "Relentless"],
-        actionableSteps: [
-          "Codify your core ICP demographics and primary pain points in Brand Core",
-          "Link flagship product to your primary active project",
-          "Deploy a 4-week launch cadence with calibrated sprint deliverables"
-        ]
-      }
-    });
+    return res.json({ strategy: groundedFallback });
   }
 
   try {
-    const promptText = `You are the Keedohub Brand Strategy Engine. Formulate a precise, executive-grade brand positioning and strategy framework for:
-Brand Name: ${brandCore?.brandName || workspace?.name}
-Industry/Niche: ${brandCore?.industry || workspace?.genreOrNiche}
-Identity Type: ${brandCore?.identityType || workspace?.identityType}
-Existing Tagline: ${brandCore?.tagline || ""}
+    const promptText = `You are the Keedohub Brand Strategy Engine. Formulate a precise, grounded brand positioning and strategy framework for:
+Brand Name: ${brandPlan.brandProfile.brandName}
+Industry/Niche: ${brandPlan.brandProfile.industryLabel} ${brandPlan.brandProfile.subIndustry ? `(${brandPlan.brandProfile.subIndustry})` : ""}
+Market: ${brandPlan.brandProfile.geographicMarket || "Global"}
+Audience: ${brandPlan.brandProfile.audience || "General"}
+Existing Tagline: ${brandCore?.tagline || brandPlan.brandProfile.tagline || ""}
 Products in Catalog: ${products.map(p => p.name).join(", ") || "N/A"}
+Upcoming Business Moments: ${brandPlan.moments.filter(m => m.status !== "cancelled" && m.status !== "achieved").map(m => `${m.title} (${m.targetDate})`).join(", ") || "None"}
 User Request / Focus: ${promptCheck.value || focusCheck.value || "General Brand Optimization"}
 
 Provide a clean JSON response with:
@@ -5102,27 +5740,25 @@ Provide a clean JSON response with:
 }`;
 
     const response = await ai.models.generateContent({
-      model: "gemini-2.5-flash",
+      model: "gemini-4-hydrogen",
       contents: [{ role: "user", parts: [{ text: promptText }] }],
-      config: { responseMimeType: "application/json" }
+      config: {
+        responseMimeType: "application/json",
+        httpOptions: { headers: { "User-Agent": "aistudio-build" } },
+      } as any,
     });
 
     const parsed = JSON.parse(response.text || "{}");
-    res.json({ strategy: parsed });
-  } catch (err: any) {
-    console.error("[AI Brand Strategy Error]", err?.name || "AIError");
     res.json({
       strategy: {
-        tagline: `${workspace?.name} — Operating at the Edge of High Craft`,
-        positioningStatement: `For ambitious operators, ${workspace?.name} delivers focused creative quality.`,
-        suggestedTraits: ["Polished", "Decisive", "Authentic", "Rigorous"],
-        actionableSteps: [
-          "Review Brand Voice traits",
-          "Validate campaign objectives",
-          "Audit hero visual assets"
-        ]
-      }
+        ...groundedFallback,
+        ...parsed,
+        groundedFactsUsed: groundedFallback.groundedFactsUsed,
+      },
     });
+  } catch (err: any) {
+    console.error("[AI Brand Strategy Error]", err?.name || "AIError");
+    res.json({ strategy: groundedFallback });
   }
 });
 
@@ -5215,9 +5851,12 @@ Generate a complete, production-ready Campaign Plan JSON formatted as:
 }`;
 
     const response = await ai.models.generateContent({
-      model: "gemini-2.5-flash",
+      model: "gemini-4-hydrogen",
       contents: [{ role: "user", parts: [{ text: promptText }] }],
-      config: { responseMimeType: "application/json" }
+      config: {
+        responseMimeType: "application/json",
+        httpOptions: { headers: { "User-Agent": "aistudio-build" } },
+      } as any,
     });
 
     const parsed = JSON.parse(response.text || "{}");

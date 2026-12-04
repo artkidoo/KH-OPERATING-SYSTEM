@@ -24,6 +24,9 @@ import {
   ReleaseStage,
   BrandCore,
   ProductService,
+  BrandCreativePlan,
+  BrandMomentCategory,
+  BrandOpportunityDecisionAction,
 } from "../types";
 import { api } from "../services/api";
 import { useAuth } from "./AuthContext";
@@ -291,6 +294,42 @@ interface WorkspaceContextType {
   // Brand & Business Master Objects
   brandCore: BrandCore | null;
   products: ProductService[];
+  brandPlan: BrandCreativePlan | null;
+  refreshBrandPlan: () => Promise<BrandCreativePlan | null>;
+  decideBrandOpportunity: (
+    opportunityKey: string,
+    payload: {
+      action: BrandOpportunityDecisionAction;
+      deferredUntil?: string;
+      note?: string;
+      briefOverride?: string;
+      deadline?: string;
+      budget?: number;
+      assignedStudio?: string;
+    }
+  ) => Promise<{ plan: BrandCreativePlan; request?: CreativeRequest }>;
+  createBrandMoment: (payload: {
+    title: string;
+    targetDate: string;
+    momentCategory?: BrandMomentCategory;
+    recurrence?: string;
+    linkedProductId?: string;
+    notes?: string;
+  }) => Promise<BrandCreativePlan>;
+  updateBrandMoment: (
+    milestoneId: string,
+    payload: {
+      title?: string;
+      targetDate?: string;
+      status?: string;
+      postponedReason?: string;
+      notes?: string;
+      momentCategory?: BrandMomentCategory;
+      recurrence?: string;
+      linkedProductId?: string;
+    }
+  ) => Promise<BrandCreativePlan>;
+  deleteBrandMoment: (milestoneId: string) => Promise<BrandCreativePlan>;
 
   contentItems: ContentItem[];
   folders: Folder[];
@@ -415,6 +454,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
 
   const [brandCore, setBrandCore] = useState<BrandCore | null>(null);
   const [products, setProducts] = useState<ProductService[]>([]);
+  const [brandPlan, setBrandPlan] = useState<BrandCreativePlan | null>(null);
 
   const [contentItems, setContentItems] = useState<ContentItem[]>([]);
   const [contentPillars, setContentPillars] = useState<ContentPillar[]>([]);
@@ -473,6 +513,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       setBrandCore(null);
       setProducts([]);
       setBusinessDocuments([]);
+      setBrandPlan(null);
     } else {
       setReleases([]);
     }
@@ -495,7 +536,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         notifRes,
         activityRes,
         reqRes,
-        docsRes
+        docsRes,
+        brandPlanRes
       ] = await Promise.all([
         api.workspaces.getOverview(activeWorkspace.id).catch(() => null),
         api.projects.list(activeWorkspace.id).catch(() => ({ projects: [] })),
@@ -522,6 +564,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         !isArtist
           ? api.businessDocuments.list(activeWorkspace.id).catch(() => ({ documents: [] }))
           : Promise.resolve({ documents: [] }),
+        !isArtist
+          ? api.brandOS.getPlan(activeWorkspace.id).catch(() => ({ plan: null }))
+          : Promise.resolve({ plan: null }),
       ]);
 
       if (overviewRes) {
@@ -534,6 +579,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       setReleases(isArtist ? releasesRes.releases || [] : []);
       setBrandCore(!isArtist ? brandCoreRes.brandCore || null : null);
       setProducts(!isArtist ? productsRes.products || [] : []);
+      setBrandPlan(!isArtist ? brandPlanRes.plan || null : null);
       setContentItems(contentRes.contentItems || []);
       setContentPillars(pillarsRes.contentPillars || []);
       setContentGaps(gapsRes.gaps || []);
@@ -819,6 +865,88 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     return res.brandDNA;
   };
 
+  // Brand Creative OS helpers
+  const refreshBrandPlan = useCallback(async () => {
+    if (!activeWorkspace || activeWorkspace.identityType !== "brand") return null;
+    try {
+      const res = await api.brandOS.getPlan(activeWorkspace.id);
+      setBrandPlan(res.plan);
+      return res.plan;
+    } catch {
+      return null;
+    }
+  }, [activeWorkspace]);
+
+  const decideBrandOpportunity = async (
+    opportunityKey: string,
+    payload: {
+      action: BrandOpportunityDecisionAction;
+      deferredUntil?: string;
+      note?: string;
+      briefOverride?: string;
+      deadline?: string;
+      budget?: number;
+      assignedStudio?: string;
+    }
+  ) => {
+    if (!activeWorkspace || activeWorkspace.identityType !== "brand") {
+      throw new Error("Brand opportunities are only available in Brand workspaces.");
+    }
+    const res = await api.brandOS.decideOpportunity(activeWorkspace.id, opportunityKey, payload);
+    setBrandPlan(res.plan);
+    await fetchWorkspaceData();
+    return res;
+  };
+
+  const createBrandMoment = async (payload: {
+    title: string;
+    targetDate: string;
+    momentCategory?: BrandMomentCategory;
+    recurrence?: string;
+    linkedProductId?: string;
+    notes?: string;
+  }) => {
+    if (!activeWorkspace || activeWorkspace.identityType !== "brand") {
+      throw new Error("Business Moments are only available in Brand workspaces.");
+    }
+    const res = await api.brandOS.createMoment(activeWorkspace.id, payload);
+    setBrandPlan(res.plan);
+    await fetchWorkspaceData();
+    return res.plan;
+  };
+
+  const updateBrandMoment = async (
+    milestoneId: string,
+    payload: {
+      title?: string;
+      targetDate?: string;
+      status?: string;
+      postponedReason?: string;
+      notes?: string;
+      momentCategory?: BrandMomentCategory;
+      recurrence?: string;
+      linkedProductId?: string;
+    }
+  ) => {
+    if (!activeWorkspace || activeWorkspace.identityType !== "brand") {
+      throw new Error("Business Moments are only available in Brand workspaces.");
+    }
+    const res = await api.brandOS.updateMoment(activeWorkspace.id, milestoneId, payload);
+    setBrandPlan(res.plan);
+    await fetchWorkspaceData();
+    return res.plan;
+  };
+
+  const deleteBrandMoment = async (milestoneId: string) => {
+    if (!activeWorkspace || activeWorkspace.identityType !== "brand") {
+      throw new Error("Business Moments are only available in Brand workspaces.");
+    }
+    const res = await api.brandOS.deleteMoment(activeWorkspace.id, milestoneId);
+    setBrandPlan(res.plan);
+    await fetchWorkspaceData();
+    return res.plan;
+  };
+
   // Brand Core (Brand workspaces only)
   const updateBrandCore = async (updates: Partial<BrandCore>) => {
     if (!activeWorkspace) throw new Error("No active workspace");
@@ -1017,6 +1145,12 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         releaseReadiness,
         brandCore,
         products,
+        brandPlan,
+        refreshBrandPlan,
+        decideBrandOpportunity,
+        createBrandMoment,
+        updateBrandMoment,
+        deleteBrandMoment,
         contentItems,
         contentPillars,
         contentGaps,

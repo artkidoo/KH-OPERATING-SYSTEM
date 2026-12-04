@@ -34,6 +34,7 @@ export const ProductServiceSystem: React.FC<ProductServiceSystemProps> = ({ onNo
   const [editingProduct, setEditingProduct] = useState<Partial<ProductService> | null>(null);
   const [isCreating, setIsCreating] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   // New product form state
   const [formData, setFormData] = useState<Partial<ProductService>>({
@@ -121,13 +122,12 @@ export const ProductServiceSystem: React.FC<ProductServiceSystemProps> = ({ onNo
   };
 
   const handleDelete = async (id: string, name: string) => {
-    if (window.confirm(`Delete product "${name}" from catalog?`)) {
-      try {
-        await deleteProduct(id);
-        onNotify(`"${name}" removed from catalog`, 'info');
-      } catch (err: any) {
-        onNotify('Failed to delete product', 'error');
-      }
+    try {
+      await deleteProduct(id);
+      setConfirmDeleteId(null);
+      onNotify(`"${name}" removed from catalog`, 'info');
+    } catch (err: any) {
+      onNotify('Failed to delete product', 'error');
     }
   };
 
@@ -385,13 +385,32 @@ export const ProductServiceSystem: React.FC<ProductServiceSystemProps> = ({ onNo
                     >
                       <Edit3 className="w-3.5 h-3.5" />
                     </button>
-                    <button
-                      onClick={() => handleDelete(prod.id, prod.name)}
-                      className="p-1.5 rounded-lg bg-zinc-800/80 hover:bg-red-500/20 text-zinc-400 hover:text-red-400 transition-colors cursor-pointer"
-                      title="Delete Offering"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
+                    {confirmDeleteId === prod.id ? (
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => handleDelete(prod.id, prod.name)}
+                          className="px-2 py-1 rounded-lg bg-red-600 hover:bg-red-500 text-white text-[11px] font-semibold transition-colors cursor-pointer"
+                        >
+                          Confirm Delete
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteId(null)}
+                          className="px-2 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-[11px] font-semibold transition-colors cursor-pointer"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        onClick={() => setConfirmDeleteId(prod.id)}
+                        className="p-1.5 rounded-lg bg-zinc-800/80 hover:bg-red-500/20 text-zinc-400 hover:text-red-400 transition-colors cursor-pointer"
+                        title="Delete Offering"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
                   </div>
                 </div>
               </div>

@@ -6,6 +6,11 @@ import {
   Release,
   ArtistReleasePlan,
   ReleaseAiRecommendations,
+  BrandCreativePlan,
+  BrandBusinessMomentView,
+  BrandIndustryDefinition,
+  BrandMomentCategory,
+  BrandOpportunityDecisionAction,
   ProductionJob,
   Campaign,
   BrandCore,
@@ -525,6 +530,12 @@ export const api = {
         body: JSON.stringify(updates),
       });
     },
+    patch: async (workspaceId: string, updates: Partial<BrandCore>) => {
+      return request<{ brandCore: BrandCore }>(`/api/workspaces/${workspaceId}/brand-core`, {
+        method: "PATCH",
+        body: JSON.stringify(updates),
+      });
+    },
   },
 
   artistDNA: {
@@ -548,6 +559,109 @@ export const api = {
         method: "PUT",
         body: JSON.stringify(updates),
       });
+    },
+    patch: async (workspaceId: string, updates: any) => {
+      return request<{ brandDNA: any }>(`/api/workspaces/${workspaceId}/brand-dna`, {
+        method: "PATCH",
+        body: JSON.stringify(updates),
+      });
+    },
+  },
+
+  brandOS: {
+    getTaxonomy: async (workspaceId: string) => {
+      return request<{ industries: BrandIndustryDefinition[]; momentCategories: BrandMomentCategory[] }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/brand-os/taxonomy`
+      );
+    },
+    getPlan: async (workspaceId: string) => {
+      return request<{ plan: BrandCreativePlan }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/brand-os/plan`
+      );
+    },
+    decideOpportunity: async (
+      workspaceId: string,
+      opportunityKey: string,
+      payload: {
+        action: BrandOpportunityDecisionAction;
+        deferredUntil?: string;
+        note?: string;
+        briefOverride?: string;
+        deadline?: string;
+        budget?: number;
+        assignedStudio?: string;
+      }
+    ) => {
+      return request<{ plan: BrandCreativePlan; request?: CreativeRequest; job?: ProductionJob }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/brand-os/opportunities/${encodeURIComponent(opportunityKey)}/decision`,
+        {
+          method: "POST",
+          body: JSON.stringify(payload),
+        }
+      );
+    },
+    listMoments: async (workspaceId: string) => {
+      return request<{ moments: BrandBusinessMomentView[] }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/brand-os/moments`
+      );
+    },
+    createMoment: async (
+      workspaceId: string,
+      payload: {
+        title: string;
+        targetDate: string;
+        momentCategory?: BrandMomentCategory;
+        recurrence?: string;
+        linkedProductId?: string;
+        notes?: string;
+        deliverables?: string[];
+        projectId?: string;
+      }
+    ) => {
+      return request<{ moment: BrandBusinessMomentView; plan: BrandCreativePlan }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/brand-os/moments`,
+        {
+          method: "POST",
+          body: JSON.stringify(payload),
+        }
+      );
+    },
+    updateMoment: async (
+      workspaceId: string,
+      milestoneId: string,
+      payload: {
+        title?: string;
+        targetDate?: string;
+        status?: string;
+        postponedReason?: string;
+        notes?: string;
+        momentCategory?: BrandMomentCategory;
+        recurrence?: string;
+        linkedProductId?: string;
+      }
+    ) => {
+      return request<{ moment: BrandBusinessMomentView; plan: BrandCreativePlan }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/brand-os/moments/${encodeURIComponent(milestoneId)}`,
+        {
+          method: "PATCH",
+          body: JSON.stringify(payload),
+        }
+      );
+    },
+    deleteMoment: async (workspaceId: string, milestoneId: string) => {
+      return request<{ success: boolean; plan: BrandCreativePlan }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/brand-os/moments/${encodeURIComponent(milestoneId)}`,
+        { method: "DELETE" }
+      );
+    },
+    getAiRecommendations: async (workspaceId: string, focus?: string) => {
+      return request<{ recommendations: any }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/brand-os/ai-recommendations`,
+        {
+          method: "POST",
+          body: JSON.stringify({ focus }),
+        }
+      );
     },
   },
 

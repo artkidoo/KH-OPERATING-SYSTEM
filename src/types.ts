@@ -382,10 +382,18 @@ export interface Milestone {
   releaseId?: string;
   title: string;
   targetDate: string;
-  status: 'pending' | 'in-progress' | 'achieved';
+  status: 'pending' | 'in-progress' | 'achieved' | 'postponed' | 'cancelled';
   deliverables?: string[];
   notes?: string;
   completed: boolean;
+  momentCategory?: string;
+  recurrence?: string;
+  linkedProductId?: string;
+  previousTargetDate?: string;
+  postponedReason?: string;
+  rescheduledAt?: string;
+  cancelledAt?: string;
+  createdAt?: string;
 }
 
 export interface Folder {
@@ -918,6 +926,9 @@ export interface CreativeRequest {
   projectId?: string;
   releaseId?: string;
   releaseAssetKey?: string;
+  momentId?: string;
+  productId?: string;
+  brandOpportunityKey?: string;
   metadata?: Record<string, any>;
   requesterId?: string;
   requestType?: string;
@@ -1045,6 +1056,9 @@ export interface ProductionJob {
   projectTitle?: string;
   releaseId?: string;
   releaseAssetKey?: string;
+  momentId?: string;
+  productId?: string;
+  brandOpportunityKey?: string;
   metadata?: Record<string, any>;
   serviceId: string;
   serviceName: string;
@@ -1208,6 +1222,206 @@ export interface ReleaseAiRecommendations {
     platforms: string[];
     memorySignalsCount: number;
   };
+}
+
+// ============================================================
+// PHASE 4 — BRAND CREATIVE DEPARTMENT OS TYPES
+// ============================================================
+
+export type CanonicalBrandIndustry =
+  | "restaurant_hospitality"
+  | "fashion_retail"
+  | "beauty_wellness"
+  | "real_estate"
+  | "professional_services"
+  | "technology_saas"
+  | "education_coaching"
+  | "events_entertainment"
+  | "automotive"
+  | "creator_media"
+  | "general_business";
+
+export type BrandOpportunityStatus =
+  | "suggested_opportunity"
+  | "planned"
+  | "deferred"
+  | "dismissed"
+  | "requested"
+  | "in_production"
+  | "awaiting_review"
+  | "revision_requested"
+  | "approved"
+  | "delivered";
+
+export type BrandOpportunityDecisionAction = "pursue" | "plan" | "defer" | "dismiss" | "restore";
+
+export type BrandMomentCategory =
+  | "anniversary"
+  | "product_launch"
+  | "menu_collection"
+  | "seasonal"
+  | "holiday"
+  | "promotion"
+  | "event"
+  | "customer_appreciation"
+  | "recurring"
+  | "business_milestone";
+
+export type BrandMomentStatus = "pending" | "in-progress" | "achieved" | "postponed" | "cancelled";
+
+export interface BrandIndustryDefinition {
+  id: CanonicalBrandIndustry;
+  label: string;
+  shortLabel: string;
+  description: string;
+  typicalSubIndustries: string[];
+  priorityKitIds: string[];
+  recommendedServices: string[];
+  typicalMoments: {
+    title: string;
+    category: BrandMomentCategory;
+    recurrence: "one_time" | "monthly" | "quarterly" | "seasonal" | "annual";
+    rationale: string;
+  }[];
+}
+
+export interface BrandDesignTokenSnapshot {
+  brandName: string;
+  tagline: string;
+  industry: CanonicalBrandIndustry;
+  industryLabel: string;
+  subIndustry?: string;
+  geographicMarket?: string;
+  primaryColor: string;
+  secondaryColor: string;
+  accentColor: string;
+  headingFont: string;
+  bodyFont: string;
+  logoUrl: string;
+  logoVariants?: string;
+  voiceTraits: string[];
+  preferredTerms: string[];
+  thingsToAvoid: string[];
+  visualDirection: string;
+  audience: string;
+  positioning: string;
+}
+
+export interface BrandCreativeOpportunityItem {
+  id?: string;
+  key: string;
+  title: string;
+  category: string;
+  source: "industry_fit" | "product_spotlight" | "business_moment" | "brand_foundation";
+  status: BrandOpportunityStatus;
+  serviceId: string;
+  serviceName: string;
+  requestType: string;
+  assignedStudio: string;
+  format: string;
+  rationale: string;
+  briefHint: string;
+  recommendedPlatforms: string[];
+  proRecommended?: boolean;
+  linkedProductId?: string;
+  linkedProductName?: string;
+  linkedMomentId?: string;
+  linkedMomentTitle?: string;
+  targetDate?: string;
+  requestId?: string;
+  jobId?: string;
+  jobStatus?: string;
+  clientReviewCount?: number;
+  deliveredAssets: Asset[];
+  deferredUntil?: string;
+  decisionNote?: string;
+}
+
+export interface BrandKitPlanItem {
+  id: string;
+  name: string;
+  tagline: string;
+  description: string;
+  requestType: string;
+  deliverables: string[];
+  recommendedRank: number;
+  isIndustryPriority: boolean;
+  status: "Ready to Request" | "Requested" | "In Review" | "Approved" | "Delivered";
+  requestId?: string;
+  jobId?: string;
+  deliveredAssetsCount: number;
+}
+
+export interface BrandBusinessMomentView extends Milestone {
+  status: BrandMomentStatus;
+  momentCategory: BrandMomentCategory;
+  recurrence: string;
+  daysUntilTarget: number | null;
+  linkedProductId?: string;
+  linkedProductName?: string;
+  linkedRequestsCount: number;
+  linkedAssetsCount: number;
+  creativeCoverageStatus: "covered" | "in_progress" | "needs_creative" | "cancelled" | "completed";
+  previousTargetDate?: string;
+  postponedReason?: string;
+}
+
+export interface BrandCreativePlan {
+  workspaceId: string;
+  industry?: CanonicalBrandIndustry;
+  brandProfile: {
+    brandName: string;
+    tagline: string;
+    industry: CanonicalBrandIndustry;
+    industryLabel: string;
+    subIndustry: string;
+    geographicMarket: string;
+    businessModel: string;
+    audience: string;
+    positioning: string;
+    voiceTraits: string[];
+    preferredTerms: string[];
+    thingsToAvoid: string[];
+    businessObjectives: string[];
+    promotionalPriorities: string[];
+    platforms: string[];
+  };
+  designTokens: BrandDesignTokenSnapshot;
+  industryProfile: BrandIndustryDefinition;
+  readiness: {
+    score: number;
+    completedCount: number;
+    totalCount: number;
+    missingItems: string[];
+    readyForProduction: boolean;
+  };
+  creativeOpportunities: BrandCreativeOpportunityItem[];
+  opportunities?: BrandCreativeOpportunityItem[];
+  kits: BrandKitPlanItem[];
+  moments: BrandBusinessMomentView[];
+  products: Array<ProductService & { linkedRequestsCount: number; linkedAssetsCount: number }>;
+  activeJobs: ProductionJob[];
+  brandAssets: Asset[];
+  stats: {
+    suggested: number;
+    planned: number;
+    deferred: number;
+    dismissed: number;
+    requested: number;
+    inProduction: number;
+    awaitingReview: number;
+    revisionRequested: number;
+    approved: number;
+    delivered: number;
+    upcomingMoments: number;
+  };
+  entitlementContext: {
+    planTier: string;
+    isPro: boolean;
+    revisionLimit: number;
+    capabilities: string[];
+  };
+  warnings: string[];
 }
 
 export type WorkspaceNavKey =
