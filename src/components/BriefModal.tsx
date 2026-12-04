@@ -8,28 +8,37 @@ interface BriefModalProps {
   initialProjectType?: "artist" | "brand";
 }
 
+const PROJECT_OPTIONS = {
+  artist: ["Cover Artwork & Release Visuals", "Release Promotion & Social Assets", "Artist Identity & Press Materials"],
+  brand: ["Brand Identity & Guidelines", "Marketing & Promotional Materials", "Business Documents & Communication"],
+  other: ["Motion Graphics & Logo Animation", "Website & Digital Brand Design", "Custom Creative Request"],
+} as const;
+
+const PROJECT_LABELS = {
+  artist: "Artist Workspace",
+  brand: "Brand Workspace",
+  other: "Other / Custom",
+} as const;
+
 export const BriefModal: React.FC<BriefModalProps> = ({ isOpen, onClose, onNotify, initialProjectType = "artist" }) => {
   const [name, setName] = useState("");
   const [contact, setContact] = useState("");
   const [projectType, setProjectType] = useState<"artist" | "brand" | "other">(initialProjectType);
-  const [service, setService] = useState("Cover Artwork & Release Visuals");
+  const [service, setService] = useState<string>(PROJECT_OPTIONS[initialProjectType][0]);
   const [budget, setBudget] = useState("₦30,000 - ₦80,000 ($40 - $100)");
   const [timeline, setTimeline] = useState("Flexible");
   const [details, setDetails] = useState("");
 
-  if (!isOpen) return null;
-
-  const projectOptions = {
-    artist: ["Cover Artwork & Release Visuals", "Release Promotion & Social Assets", "Artist Identity & Press Materials"],
-    brand: ["Brand Identity & Guidelines", "Marketing & Promotional Materials", "Business Documents & Communication"],
-    other: ["Motion Graphics & Logo Animation", "Website & Digital Brand Design", "Custom Creative Request"],
-  };
-  const projectLabels = { artist: "Artist Workspace", brand: "Brand Workspace", other: "Other / Custom" };
   React.useEffect(() => {
     if (!isOpen) return;
     setProjectType(initialProjectType);
-    setService(projectOptions[initialProjectType][0]);
+    setService(PROJECT_OPTIONS[initialProjectType][0]);
   }, [initialProjectType, isOpen]);
+
+  if (!isOpen) return null;
+
+  const projectOptions = PROJECT_OPTIONS;
+  const projectLabels = PROJECT_LABELS;
 
   const handleProjectTypeChange = (type: "artist" | "brand" | "other") => {
     setProjectType(type);

@@ -104,12 +104,13 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setThemeMode(nextMode);
   };
 
-  // Sync with HTML root classes and data attributes
+  // Sync with HTML root classes, data attributes, and native color-scheme
   useEffect(() => {
     const root = document.documentElement;
     
     // Set data-theme attribute for CSS variable switching
     root.setAttribute("data-theme", colorTheme);
+    root.style.colorScheme = themeMode;
     
     // Update dark / light class
     if (themeMode === "dark") {
@@ -120,6 +121,24 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       root.classList.remove("dark");
     }
   }, [colorTheme, themeMode]);
+
+  // Respect runtime OS theme changes when user has not explicitly saved a preference
+  useEffect(() => {
+    if (typeof window === "undefined" || !window.matchMedia) return;
+    const mq = window.matchMedia("(prefers-color-scheme: dark)");
+    const handleChange = (e: MediaQueryListEvent) => {
+      try {
+        const saved = localStorage.getItem("keedohub_theme_mode");
+        if (saved !== "light" && saved !== "dark") {
+          setThemeModeState(e.matches ? "dark" : "light");
+        }
+      } catch {
+        // ignore
+      }
+    };
+    mq.addEventListener?.("change", handleChange);
+    return () => mq.removeEventListener?.("change", handleChange);
+  }, []);
 
   const currentThemeConfig = THEME_OPTIONS.find((t) => t.id === colorTheme) || THEME_OPTIONS[0];
 

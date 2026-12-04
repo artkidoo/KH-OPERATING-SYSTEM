@@ -12,7 +12,7 @@
 |---|---|
 | **Active / Closing Phase** | Phase 4 — Brand Creative Department (**Completed**) |
 | **Next Approved Phase** | **Phase 5 — Creative Intelligence & Art Direction** (Unblocked — Next) |
-| **Overall Codebase Baseline** | Vite + React + TypeScript + Express API (`server.ts`, `server/app.ts`, `server/routes.ts`); Phase 1 security baseline locked (`18/18`), Phase 2 consolidation verified (`7/7`), Phase 3 Artist Release OS verified (`8/8`), and Phase 4 Brand Creative Department OS verified (`16/16`, total `49/49` tests passing across 14 suites, `tsc --noEmit`, `npm run build`, live Playwright desktop/mobile E2E verified). |
+| **Overall Codebase Baseline** | Vite + React + TypeScript + Express API (`server.ts`, `server/app.ts`, `server/routes.ts`); Phase 1 security baseline locked (`18/18`), Phase 2 consolidation verified (`7/7`), Phase 3 Artist Release OS verified (`8/8`), Phase 4 Brand Creative Department OS verified (`16/16`), and Pre-Phase 5 Public Website Clarity & Conversion milestone finalized (`4/4` navigation checks; total `53/53` tests passing across 15 suites, `tsc --noEmit`, `npm run build`, live Playwright 375/390/768/1024/1280/1440 Light+Dark E2E verified). |
 
 ---
 
@@ -194,6 +194,30 @@
     - `tests/phase4.brandCreativeOS.test.ts`: **16/16 passed** (covering 11-industry taxonomy, Moment date/transition validation, Brand/Artist isolation, Moments CRUD + sync, Brand Token extraction & brief enrichment, Opportunity state machine, Cancelled-moment commission guard `409`, Client job sanitization, Grounded AI & deterministic fallback, Taxonomy API, Bidirectional BrandCore↔DNA sync & immutable field guard, RBAC viewer & cross-tenant isolation, Studio request cancelled-moment/identity guard, End-to-end delivery metadata propagation & product unlinking, Radar/Command Center/Creative Brain grounding, and Migration `v4` idempotency).
   - `compile_applet` (`npm run build`) and `lint_applet` (`tsc --noEmit`): **passed (0 errors)**.
   - Live Playwright Chromium E2E validation on `http://127.0.0.1:3000`: verified Brand UI signup, `BrandHome` initial truthful readiness & Artist-nav exclusion, `BrandProfileView` 8/8 Brand DNA save, `BrandMarketingView` opportunity planning, advisory-only AI Strategy Brief (zero silent requests), Business Moment creation, Brand Kits priority & honest status display, Opportunity commission to Studio Requests, hard-reload state persistence, zero HTTP `>=400` API responses, zero page/console errors, and `0px` horizontal overflow on mobile (`390x844`) across BrandHome, BrandProfile, and MyMarketing.
+
+---
+
+### Pre-Phase 5 Milestone — Public Website Clarity & Conversion Finalization
+- **Status:** `Implemented` (**Accepted**) — **Phase 5 remains `Planned` (not started).**
+- **Dependencies:** Completed Phases 0–4 foundation preserved without modifying backend domain/security boundaries.
+- **Implemented Refinements & Fixes:**
+  1. **Critical Runtime & Navigation Fixes (`Header.tsx`, `BriefModal.tsx`, `src/utils/navigation.ts`, `DocumentationPage.tsx`):**
+     - Eliminated infinite recursion crash in `Header.tsx` (`openAuthModal` calling itself on click of Sign in / Join) and fixed React Rules-of-Hooks crash in `BriefModal.tsx` (`useEffect` placed before `if (!isOpen) return null;`).
+     - Added missing `case "vision": return "/vision";` in `getPathFromTab` (`src/utils/navigation.ts`) and added `#brand-os` / `#creative-brain` section targets matching sidebar anchor navigation in `DocumentationPage.tsx`.
+  2. **Header, Navigation & Honest Utility Cluster (`Header.tsx`, `NotificationCenterModal.tsx`):**
+     - Changed desktop `<nav>` from `hidden 2xl:flex` to normal flow `hidden lg:flex` (`1024px+`) so desktop visitors see `Home`, `Artists`, `Businesses`, `How it works`, `Resources`, `Journal`, and `Contact` on `1024px`, `1280px`, and `1440px` without wrapping, clipping, or overlapping; tightened `< sm` mobile spacing so `375px` renders with `0px` overflow.
+     - Added restrained ghost icon triggers in the top-right utility cluster: auth-aware **Notification Bell** (`NotificationCenterModal` displays an honest guest sign-in prompt when unauthenticated with zero fabricated counts/alerts, and real workspace alerts when signed in) and persisted **Dark / Light Theme Toggle** (`Sun`/`Moon`, synced to `localStorage["keedohub_theme_mode"]`, OS preference listener when unset); moved Accent Palette into signed-in Account menu.
+  3. **Light & Dark Mode Contrast + UTF-8 Hygiene (`index.html`, `src/index.css`, `ThemeContext.tsx`, `ThemeSelectorModal.tsx`, `ContactPage.tsx`, `FAQPage.tsx`, `JournalPage.tsx`, `AuthGate.tsx`):**
+     - Replaced dark-only body classes in `index.html` with theme CSS tokens (`var(--bento-bg)` / `var(--bento-text)`), fixed `@custom-variant dark`, strengthened `html.light` contrast (preserving white text on `.bg-theme-accent` / semantic colored buttons and inside `.dark-surface-preserve` laptop showcase frames), fixed `var(--accent-btn-text)` -> `var(--accent-text)` in `ThemeSelectorModal.tsx`, migrated `JournalPage` & `AuthGate` to CSS tokens, and removed UTF-8 mojibake across `ContactPage` and `FAQPage`.
+  4. **Homepage Clarity & Footer Container Alignment (`HeroStudioOS.tsx`, `Footer.tsx`):**
+     - Removed redundant nested `max-w-7xl px-*` container inside `HeroStudioOS` so Header, Hero/Main sections, and Footer share identical horizontal margins (`16px` mobile, `24px` tablet, `32px` 1024/1280, `max-w-7xl` centered on 1440px).
+     - Refined `HeroStudioOS` copy around `"The Creative Infrastructure for Artists and Businesses"`, fixed `"Create an artist workspace"` grammar, and added direct `"Explore resources"` navigation to `/resources`.
+     - Rebalanced `Footer.tsx` grid (`grid-cols-1 lg:grid-cols-12`: 4-col Brand summary + 8-col `grid-cols-2 sm:grid-cols-4` evenly across Product, Company, Resources, and Legal), fixed `hidden xs:inline` on WhatsApp CTA text, and preserved all existing footer content and destinations.
+- **Verification Evidence:**
+  - `npm test`: **53/53 passed across 15 suites** (including expanded `tests/publicNavigation.test.ts` 4/4).
+  - `compile_applet` (`npm run build`) and `lint_applet` (`tsc --noEmit`): verified cleanly after final edits.
+  - Live Playwright Chromium verification across `375x812`, `390x844`, `768x1024`, `1024x768`, `1280x800`, and `1440x900` in both Light & Dark mode: verified `0px` horizontal overflow across homepage, mobile drawer, and all 17 public/AuthGate routes; symmetric container bounds; working `AuthModal`, `NotificationCenterModal`, `BriefModal`, role toggle, `/resources` & footer routing, theme reload persistence, and zero page/console errors.
+
 
 
 

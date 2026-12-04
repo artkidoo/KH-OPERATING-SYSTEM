@@ -29,6 +29,7 @@ interface NotificationCenterModalProps {
   onClose: () => void;
   workspaceId?: string;
   onNavigateTab: (tab: ActiveTab, entityId?: string) => void;
+  onOpenAuth?: (mode: "login" | "signup") => void;
 }
 
 export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = ({
@@ -36,6 +37,7 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
   onClose,
   workspaceId,
   onNavigateTab,
+  onOpenAuth,
 }) => {
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [isLoading, setIsLoading] = useState(false);
@@ -242,55 +244,104 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
     >
       <div
         id="notification-center-modal"
-        className="w-full max-w-3xl max-h-[90vh] flex flex-col rounded-3xl bg-[var(--bento-card)] border border-[var(--bento-border)] shadow-2xl shadow-black/80 overflow-hidden text-[var(--bento-text)]"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="notif-modal-title"
+        className="w-full max-w-3xl max-h-[90vh] flex flex-col rounded-3xl bg-[var(--bento-card)] border border-[var(--bento-border)] shadow-2xl overflow-hidden text-[var(--bento-text)] text-left"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="p-5 border-b border-[var(--bento-border)] flex items-center justify-between bg-zinc-950/60 shrink-0">
+        <div className="p-5 border-b border-[var(--bento-border)] flex items-center justify-between bg-[var(--bento-elevated)] shrink-0">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-red-500/10 border border-red-500/30 flex items-center justify-center text-red-400 shadow-inner">
+            <div className="w-10 h-10 rounded-2xl bg-[var(--accent-light)] border border-[var(--accent-border)] flex items-center justify-center text-[var(--accent-pill-text)]">
               <Bell className="w-5 h-5" />
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h2 className="text-base sm:text-lg font-bold tracking-tight text-white">
-                  Notifications & Operational Radar
+                <h2 id="notif-modal-title" className="text-base sm:text-lg font-bold tracking-tight text-[var(--bento-text)]">
+                  Workspace Notifications
                 </h2>
-                {unreadCount > 0 && (
-                  <span className="px-2 py-0.5 rounded-full text-xs font-mono font-bold bg-red-600 text-white">
+                {workspaceId && unreadCount > 0 && (
+                  <span className="px-2 py-0.5 rounded-full text-xs font-mono font-bold bg-theme-accent text-white">
                     {unreadCount} new
                   </span>
                 )}
               </div>
               <p className="text-xs text-[var(--bento-muted)] mt-0.5">
-                Proactive intelligence, deadline reminders, task reviews, and Studio approvals.
+                {workspaceId
+                  ? "Project updates, deadline reminders, creative reviews, and approvals."
+                  : "Notifications are scoped to your signed-in KeedoHub workspace."}
               </p>
             </div>
           </div>
 
           <div className="flex items-center gap-2">
-            <button
-              id="notif-refresh-btn"
-              onClick={loadNotifications}
-              disabled={isLoading}
-              className="p-2 rounded-xl bg-zinc-900/80 hover:bg-zinc-800 border border-zinc-800 text-zinc-400 hover:text-white transition-colors cursor-pointer"
-              title="Refresh Stream"
-            >
-              <RotateCcw className={`w-4 h-4 ${isLoading ? "animate-spin" : ""}`} />
-            </button>
+            {workspaceId && (
+              <button
+                id="notif-refresh-btn"
+                type="button"
+                onClick={loadNotifications}
+                disabled={isLoading}
+                className="p-2 rounded-xl bg-[var(--bento-card)] hover:bg-[var(--bento-card-hover)] border border-[var(--bento-border)] text-[var(--bento-muted)] hover:text-[var(--bento-text)] transition-colors cursor-pointer"
+                title="Refresh notifications"
+                aria-label="Refresh notifications"
+              >
+                <RotateCcw className={`w-4 h-4 ${isLoading ? "animate-spin" : ""}`} />
+              </button>
+            )}
             <button
               id="notif-close-btn"
+              type="button"
               onClick={onClose}
-              className="p-2 rounded-xl bg-zinc-900/80 hover:bg-zinc-800 border border-zinc-800 text-zinc-400 hover:text-white transition-colors cursor-pointer"
+              className="p-2 rounded-xl bg-[var(--bento-card)] hover:bg-[var(--bento-card-hover)] border border-[var(--bento-border)] text-[var(--bento-muted)] hover:text-[var(--bento-text)] transition-colors cursor-pointer"
               title="Close (Esc)"
+              aria-label="Close notifications"
             >
               <X className="w-4 h-4" />
             </button>
           </div>
         </div>
 
+        {!workspaceId ? (
+          <div className="p-8 sm:p-10 text-center space-y-4">
+            <div className="w-12 h-12 rounded-2xl bg-[var(--bento-elevated)] border border-[var(--bento-border)] flex items-center justify-center mx-auto text-[var(--accent-pill-text)]">
+              <Bell className="w-5 h-5" />
+            </div>
+            <div className="space-y-1.5 max-w-md mx-auto">
+              <h3 className="font-['Space_Grotesk'] text-base font-bold text-[var(--bento-text)]">
+                Sign in to view workspace notifications
+              </h3>
+              <p className="text-xs leading-relaxed text-[var(--bento-muted)]">
+                KeedoHub keeps production reviews, brief responses, and project reminders private to your artist or business workspace.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenAuth?.("login");
+                }}
+                className="px-4 py-2.5 rounded-xl bg-theme-accent text-white text-xs font-bold cursor-pointer"
+              >
+                Sign in
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenAuth?.("signup");
+                }}
+                className="px-4 py-2.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] text-[var(--bento-text)] text-xs font-semibold cursor-pointer"
+              >
+                Create workspace
+              </button>
+            </div>
+          </div>
+        ) : (
+          <>
         {/* Filter & Action Toolbar */}
-        <div className="px-5 py-3 border-b border-[var(--bento-border)] bg-zinc-950/40 flex flex-wrap items-center justify-between gap-3 shrink-0">
+        <div className="px-5 py-3 border-b border-[var(--bento-border)] bg-[var(--bento-bg)]/60 flex flex-wrap items-center justify-between gap-3 shrink-0">
           {/* Category Chips */}
           <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0 scrollbar-none text-xs">
             {[
@@ -456,21 +507,24 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
         </div>
 
         {/* Footer */}
-        <div className="p-3.5 border-t border-[var(--bento-border)] bg-zinc-950/80 flex items-center justify-between text-xs text-zinc-500 shrink-0">
+        <div className="p-3.5 border-t border-[var(--bento-border)] bg-[var(--bento-elevated)] flex items-center justify-between text-xs text-[var(--bento-muted)] shrink-0">
           <span>
-            Connected to <strong>Radar</strong>, <strong>Studio</strong>, <strong>Artist OS</strong> &amp; <strong>Workflow Engine</strong>
+            Synced with your workspace requests, projects, and deliverables
           </span>
           <button
+            type="button"
             onClick={() => {
               onClose();
               onNavigateTab("command-center", "projects" as any);
             }}
-            className="text-red-400 hover:text-red-300 font-bold flex items-center gap-1 cursor-pointer"
+            className="text-[var(--accent-pill-text)] hover:underline font-bold flex items-center gap-1 cursor-pointer"
           >
-            <span>Open Projects & Tasks</span>
+            <span>Open Projects</span>
             <ExternalLink className="w-3.5 h-3.5" />
           </button>
         </div>
+          </>
+        )}
       </div>
     </div>
   );

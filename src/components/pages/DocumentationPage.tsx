@@ -71,10 +71,10 @@ export const DocumentationPage: React.FC<PageProps> = ({ onNavigateTab, openBrie
               2. 7-Pillar Music Release Engine
             </a>
             <a href="#brand-os" className="block px-3 py-2 rounded-xl text-xs font-semibold text-[var(--bento-text)] hover:bg-[var(--bento-elevated)] transition-colors">
-              3. Brand Architecture OS
+              3. Brand Architecture & Kits
             </a>
             <a href="#creative-brain" className="block px-3 py-2 rounded-xl text-xs font-semibold text-[var(--bento-text)] hover:bg-[var(--bento-elevated)] transition-colors">
-              4. Creative Brain & Intelligence API
+              4. Managed Production & Approvals
             </a>
             <a href="#keyboard-shortcuts" className="block px-3 py-2 rounded-xl text-xs font-semibold text-[var(--bento-text)] hover:bg-[var(--bento-elevated)] transition-colors">
               5. Global Shortcuts & ⌘K Palette
@@ -103,8 +103,8 @@ export const DocumentationPage: React.FC<PageProps> = ({ onNavigateTab, openBrie
             <p className="text-xs sm:text-sm text-[var(--bento-muted)] leading-relaxed">
               Keedohub isolates data into sovereign workspaces. Each workspace holds persistent releases, brand kits, collaborative tasks, activity logs, and brand assets.
             </p>
-            <div className="p-4 rounded-xl bg-[var(--bento-bg)] border border-[var(--bento-border)] font-mono text-xs text-zinc-300 space-y-1">
-              <div className="text-zinc-500">// Workspace Identity Schema</div>
+            <div className="p-4 rounded-xl bg-[var(--bento-bg)] border border-[var(--bento-border)] font-mono text-xs text-[var(--bento-text)] space-y-1">
+              <div className="text-[var(--bento-subtle)]">// Workspace Identity Schema</div>
               <div>interface Workspace &#123;</div>
               <div className="pl-4">id: string;</div>
               <div className="pl-4">name: string;</div>
@@ -155,10 +155,30 @@ export const DocumentationPage: React.FC<PageProps> = ({ onNavigateTab, openBrie
             </div>
           </section>
 
-          {/* Section 3: Keyboard Navigation */}
+          {/* Section 3: Brand Architecture */}
+          <section id="brand-os" className="bento-card p-4 sm:p-6 rounded-2xl border border-[var(--bento-border)] space-y-3">
+            <h2 className="font-['Space_Grotesk'] text-xl sm:text-2xl font-bold">
+              3. Brand Architecture & Kits
+            </h2>
+            <p className="text-xs sm:text-sm text-[var(--bento-muted)] leading-relaxed">
+              Business workspaces store canonical Brand DNA tokens, product catalogs, business moments, and turnkey kit plans (`brand-foundation-kit`, `business-essentials-kit`, `social-media-kit`, `marketing-kit`, `presentation-kit`, and `digital-brand-kit`) inside one cohesive workspace.
+            </p>
+          </section>
+
+          {/* Section 4: Managed Production */}
+          <section id="creative-brain" className="bento-card p-4 sm:p-6 rounded-2xl border border-[var(--bento-border)] space-y-3">
+            <h2 className="font-['Space_Grotesk'] text-xl sm:text-2xl font-bold">
+              4. Managed Production & Approvals
+            </h2>
+            <p className="text-xs sm:text-sm text-[var(--bento-muted)] leading-relaxed">
+              Creative briefs transition through a 1:1 request-to-production lifecycle with revision review, client sign-off, and final asset delivery directly into your Workspace Library.
+            </p>
+          </section>
+
+          {/* Section 5: Keyboard Navigation */}
           <section id="keyboard-shortcuts" className="bento-card p-6 sm:p-8 rounded-2xl border border-[var(--bento-border)] space-y-4">
             <h2 className="font-['Space_Grotesk'] text-xl sm:text-2xl font-bold">
-              3. Global Shortcuts & Command Palette
+              5. Global Shortcuts & Command Palette
             </h2>
             <p className="text-xs sm:text-sm text-[var(--bento-muted)] leading-relaxed">
               Keedohub is engineered for keyboard-first navigation:

@@ -306,6 +306,8 @@ export function getPathFromTab(tab: ActiveTab | string, section?: string): strin
       return "/forum";
     case "about":
       return "/about";
+    case "vision":
+      return "/vision";
     case "story":
       return "/story";
     case "contact":

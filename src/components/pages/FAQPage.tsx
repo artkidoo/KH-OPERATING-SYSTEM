@@ -1,4 +1,4 @@
-﻿import React, { useState, useMemo } from "react";
+import React, { useState, useMemo } from "react";
 import { ActiveTab } from "../../types";
 import { 
   HelpCircle, 
@@ -65,7 +65,7 @@ const FAQ_DATA: FAQItem[] = [
     id: "faq-7",
     category: "workspace",
     question: "What is the Creative Brain and how does it work?",
-    answer: "The Creative Brain is an autonomous reasoning engine embedded in Keedohub. It continuously audits your workspace, identifying missing release assets or marketing gaps, and can execute tools on your behalfâ€”such as generating 30-day release playbooks, diagnosing LUFS mastering anomalies, or creating action tasks."
+    answer: "The Creative Brain is an autonomous reasoning engine embedded in Keedohub. It continuously audits your workspace, identifying missing release assets or marketing gaps, and can execute tools on your behalf—such as generating 30-day release playbooks, diagnosing LUFS mastering anomalies, or creating action tasks."
   },
   {
     id: "faq-8",

@@ -139,7 +139,7 @@ export const ThemeSelectorModal: React.FC<ThemeSelectorModalProps> = ({ isOpen, 
                     <div
                       className={`w-4 h-4 rounded-full flex items-center justify-center shrink-0 text-[9px] transition-colors ${
                         isSelected
-                          ? "bg-[var(--accent-color)] text-[var(--accent-btn-text)]"
+                          ? "bg-[var(--accent-color)] text-[var(--accent-text)]"
                           : "border border-[var(--bento-border)] text-transparent"
                       }`}
                     >
@@ -167,7 +167,7 @@ export const ThemeSelectorModal: React.FC<ThemeSelectorModalProps> = ({ isOpen, 
             id="apply-theme-done-btn"
             type="button"
             onClick={onClose}
-            className="px-3.5 py-1.5 rounded-lg bg-[var(--accent-color)] hover:opacity-90 text-[var(--accent-btn-text)] font-bold text-xs font-mono cursor-pointer transition-all shadow-xs"
+            className="px-3.5 py-1.5 rounded-lg bg-[var(--accent-color)] hover:opacity-90 text-[var(--accent-text)] font-bold text-xs font-mono cursor-pointer transition-all shadow-xs"
           >
             Done
           </button>

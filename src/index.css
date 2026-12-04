@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 @layer base {
   :root {
@@ -92,18 +93,25 @@
 
   /* Light Mode Overrides */
   html.light {
-    --bento-bg: #F4F4F5;
+    --bento-bg: #F6F6F7;
     --bento-card: #FFFFFF;
     --bento-card-hover: #F8FAFC;
-    --bento-elevated: #E4E4E7;
-    --bento-input: #FAFAFA;
-    --bento-border: #E4E4E7;
-    --bento-border-subtle: rgba(0, 0, 0, 0.08);
+    --bento-elevated: #ECECEF;
+    --bento-input: #FAFAFB;
+    --bento-border: #E2E2E6;
+    --bento-border-subtle: rgba(9, 9, 11, 0.08);
     --bento-text: #09090B;
     --bento-muted: #52525B;
-    --bento-subtle: #71717A;
+    --bento-subtle: #64748B;
     --bento-scrollbar-track: #F4F4F5;
     --bento-scrollbar-thumb: #D4D4D8;
+  }
+
+  html.light:not([data-theme]),
+  html.light[data-theme="keedohub-red"] {
+    --accent-pill-text: #B91C1C;
+    --accent-light: rgba(220, 38, 38, 0.09);
+    --accent-border: rgba(220, 38, 38, 0.28);
   }
 
   /* Dark Mode Overrides */
@@ -291,22 +299,27 @@ html.light .border-\[\#3f3f46\] {
   border-color: var(--bento-border) !important;
 }
 
-html.light .text-white,
-html.light .text-\[\#FAFAFA\],
-html.light .text-\[\#fafafa\] {
+html.light .text-white:not(.bg-theme-accent):not(.bg-red-600):not(.bg-emerald-600):not(.bg-blue-600):not(.bg-purple-600):not(.dark-surface-preserve):not(.dark-surface-preserve *),
+html.light .text-\[\#FAFAFA\]:not(.dark-surface-preserve):not(.dark-surface-preserve *),
+html.light .text-\[\#fafafa\]:not(.dark-surface-preserve):not(.dark-surface-preserve *) {
   color: var(--bento-text) !important;
 }
 
-html.light .text-\[\#A1A1AA\],
-html.light .text-\[\#a1a1aa\],
-html.light .text-zinc-300,
-html.light .text-zinc-400 {
+html.light .bg-theme-accent,
+html.light .bg-theme-accent.text-white {
+  color: var(--accent-text) !important;
+}
+
+html.light .text-\[\#A1A1AA\]:not(.dark-surface-preserve):not(.dark-surface-preserve *),
+html.light .text-\[\#a1a1aa\]:not(.dark-surface-preserve):not(.dark-surface-preserve *),
+html.light .text-zinc-300:not(.dark-surface-preserve):not(.dark-surface-preserve *),
+html.light .text-zinc-400:not(.dark-surface-preserve):not(.dark-surface-preserve *) {
   color: var(--bento-muted) !important;
 }
 
-html.light .text-\[\#71717A\],
-html.light .text-\[\#71717a\],
-html.light .text-zinc-500 {
+html.light .text-\[\#71717A\]:not(.dark-surface-preserve):not(.dark-surface-preserve *),
+html.light .text-\[\#71717a\]:not(.dark-surface-preserve):not(.dark-surface-preserve *),
+html.light .text-zinc-500:not(.dark-surface-preserve):not(.dark-surface-preserve *) {
   color: var(--bento-subtle) !important;
 }
 
