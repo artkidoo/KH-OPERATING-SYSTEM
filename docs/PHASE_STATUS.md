@@ -10,9 +10,9 @@
 
 | Metric | Value |
 |---|---|
-| **Active / Closing Phase** | Phase 2 — Domain & Workflow Consolidation (**Completed**) |
-| **Next Approved Phase** | **Phase 3 — Artist Release OS** (Unblocked — Not Started) |
-| **Overall Codebase Baseline** | Vite + React + TypeScript + Express API (`server.ts`, `server/app.ts`, `server/routes.ts`); Phase 1 security baseline locked (`18/18`) and Phase 2 domain/workflow consolidation verified (`25/25` total tests passing across Phase 1 & Phase 2, `tsc --noEmit`, `npm run build`). **Phase 3 has NOT started.** |
+| **Active / Closing Phase** | Phase 3 — Artist Release OS (**Completed**) |
+| **Next Approved Phase** | **Phase 4 — Brand Creative Department** (Unblocked — Next) |
+| **Overall Codebase Baseline** | Vite + React + TypeScript + Express API (`server.ts`, `server/app.ts`, `server/routes.ts`); Phase 1 security baseline locked (`18/18`), Phase 2 consolidation verified (`7/7`), and Phase 3 Artist Release OS verified (`8/8`, total `33/33` tests passing across 13 suites, `tsc --noEmit`, `npm run build`). |
 
 ---
 
@@ -23,8 +23,8 @@
 | **Phase 0** | Product Constitution & Documentation | **Completed** | None | Constitution & ADRs locked |
 | **Phase 1** | Security & Production Foundations | **Completed & Locked** | Phase 0 | Security baseline preserved & verified |
 | **Phase 2** | Core Architecture & Canonical Workflows | **Completed** | Phase 1 | Domain models, migrations, & lifecycle consolidated (`ADR-010`–`ADR-012`) |
-| **Phase 3** | Artist Release OS | **Planned (Not Started)** | Phase 2 | Cover-first release gate & rollout design |
-| **Phase 4** | Brand Creative Department | **Planned** | Phase 2 | Brand DNA token injection & planning model |
+| **Phase 3** | Artist Release OS | **Completed** | Phase 2 | Cover-first milestone gating (`ADR-006`) & release planning OS |
+| **Phase 4** | Brand Creative Department | **Planned (Next)** | Phase 2 | Brand DNA token injection & planning model |
 | **Phase 5** | Creative Intelligence & Art Direction | **Planned** | Phases 2, 3, 4 | Creative memory & anti-repetition architecture |
 | **Phase 6** | Studio Production Operations | **Planned** | Phases 1, 2, 3, 4 | Production queue, QA gates, & delivery hardening |
 | **Phase 7** | Membership & Customer Experience | **Planned** | Phases 1, 2, 6 | Server-authoritative tiers & verified billing |
@@ -113,7 +113,7 @@
 ---
 
 ### Phase 2 — Core Architecture & Canonical Workflows (Domain & Workflow Consolidation)
-- **Status:** `Implemented` (**Completed**) — **Phase 3 has NOT started.**
+- **Status:** `Implemented` (**Completed**)
 - **Dependencies:** Phase 1 Security & Production Foundations.
 - **Implemented Consolidations (`ADR-010`, `ADR-011`, `ADR-012`):**
   1. **Canonical 1:1 Request-to-Production Lifecycle (`server/domain/productionLifecycle.ts`, `server/db.ts`, `server/routes.ts`):**
@@ -133,5 +133,39 @@
   - `tests/security.phase1.test.ts` (unmodified): **18/18 tests passed**.
   - `tests/phase2.consolidation.test.ts`: **7/7 tests passed**.
   - Combined `npm test`: **25/25 tests passed (12 suites, 0 failed)**.
+
+---
+
+### Phase 3 — Artist Release OS
+- **Status:** `Implemented` (**Completed**) — **Phase 4 has NOT started.**
+- **Dependencies:** Phase 2 Core Architecture & Canonical Workflows (`ADR-005`, `ADR-006`, `ADR-010`–`ADR-012`).
+- **Implemented Capabilities:**
+  1. **Canonical Artist Identity & Progressive Context (`server/db.ts`, `server/routes.ts`, `src/components/workspace/ArtistProfileView.tsx`):**
+     - `artist_dna` serves as the single authoritative store for artist stage name, genre, subgenres, visual direction, visual references, preferred platforms, release preferences, and artistic goals; hydrated on signup/onboarding without creating a second profile table.
+     - Bidirectional `PATCH`/`PUT /api/workspaces/:workspaceId/artist-dna` normalization keeps artist profile fields synchronized and rejects unsafe URLs via `validateAssetUrlField`.
+     - `db.createTask` preserves `releaseId` so onboarding-seeded tasks link directly to the artist's initial release.
+  2. **Validated Release Lifecycle, Rescheduling & Postponement/Cancellation (`server/domain/artistReleaseOS.ts`, `server/db.ts`, `server/routes.ts`):**
+     - Supports `Single`, `EP`, `Album`, `Mixtape`, `Remix`, and `Deluxe` releases with strict ISO calendar-date validation (`validateReleaseDateInput`, `400` on invalid dates like `2027-02-30` and `400` on invalid statuses; past/catalog dates supported cleanly).
+     - Complete REST CRUD (`GET`/`POST` `/releases`, `GET`/`PUT`/`PATCH`/`DELETE` `/releases/:releaseId`), rejecting server-derived field spoofing (`coverStatus`, `assetKitStatus`, `cancelledAt`, `rescheduledAt`, `previousReleaseDate` -> `403`).
+     - `POST /api/workspaces/:workspaceId/releases/:releaseId/reschedule` (and `updateRelease`) shifts pending release phases, incomplete checklist items, pending release-linked `milestones`, and incomplete release-linked `tasks` by date delta while keeping completed/achieved milestones anchored cleanly to their completion dates.
+     - Graceful postponement (`status: "postponed"`, `postponedReason`, resumable to `"planning"`) and cancellation (`status: "cancelled"`, `cancelledAt`, blocking reschedules and new release commissions with `409 Conflict`), while filtering cancelled releases out of Command Center active/upcoming readouts.
+  3. **Cover-First Milestone Gating (`ADR-006`) Across All Commission Paths (`server/domain/artistReleaseOS.ts`, `server/routes.ts`, `server/db.ts`, `server/ai/creativeBrainService.ts`):**
+     - `resolveCoverMilestoneState` + `canRequestReleaseAsset` enforce Cover Artwork as Milestone 1 before downstream rollout/motion/social/promo/press requests across `POST /creative-requests`, `POST` & `PUT` `/studio/requests`, `POST /studio/quotes/:quoteId/status` (`APPROVED`), and Creative Brain `request_studio` (`POST /ai/creative-brain/action` & `/ai/creative-brain`), returning `409 Conflict` until verified Cover Artwork approval/delivery, and rejecting duplicate active cover commissions (`409 DUPLICATE_ACTIVE_COVER_REQUEST`).
+     - Keyword matching excludes downstream promo/reveal/social requests referencing `"cover art"` from impersonating Milestone 1 cover requests, and `ensureProductionJobs` propagates `releaseId` + `releaseAssetKey` onto Brain-created jobs.
+  4. **Artist-Safe Review & Delivery Integration (`server/domain/artistReleaseOS.ts`, `server/routes.ts`, `server/db.ts`):**
+     - `sanitizeJobForArtistClient` strips `internalNotes`, `assignedAdminId`, `internal`/`internal_review` draft versions, and `internal` comments across `/releases/:releaseId/plan`, `/production-jobs`, revision requests, approvals, and final delivery responses.
+     - `addJobApproval` and `finalizeJobDelivery` reject approval/delivery when only `internal`/`internal_review` drafts exist (`409`) and never copy internal draft versions into customer Library `AssetRecord`s.
+     - `finalizeJobDelivery` and admin `/deliver` propagate `releaseId` and `releaseAssetKey` onto delivered Library `AssetRecord`s and auto-update `release.coverStatus`, `release.coverUrl`, `release.coverAssetId`, and `release.assetKitStatus`.
+     - Free vs Pro revision limits (`2` vs `5` cycles, returning `429` when exceeded) remain server-enforced.
+  5. **Real Server-Driven Artist Workspace UI & Grounded AI Strategy (`src/components/workspace/*`, `server/db/migrations.ts`):**
+     - `GET /api/workspaces/:workspaceId/releases/:releaseId/plan` powers `ReleasesView.tsx`, `ArtistHome.tsx`, and `AssetKitsView.tsx` (removing hardcoded counts/statuses, enforcing Cover-First locks and cancelled-release guards) with inline Edit Details, Cover Milestone proof preview, `clientVisibleNotes`, Approve / Request Revision workflow, Reschedule / Postpone / Resume / Cancel release controls, and unlocked/locked deliverable stages.
+     - `GET /api/workspaces/:workspaceId/releases/:releaseId/ai-recommendations` returns release-grounded creative angles and facts (`groundedFactsUsed`), `LibraryView.tsx` supports filtering and labeling by release, `ReleaseBuilder.tsx` initializes releases cleanly in `"planning"` and links uploaded covers via `releaseId`, and `RequestCoverArtworkModal.tsx` commissions canonical cover briefs.
+     - Migration `v3` (`server/db/migrations.ts`) deterministically and idempotently normalizes release types, `coverStatus`, `releaseId`, and `releaseAssetKey` across legacy records.
+- **Verification Evidence:**
+  - `tests/security.phase1.test.ts` (unmodified): **18/18 tests passed**.
+  - `tests/phase2.consolidation.test.ts`: **7/7 tests passed**.
+  - `tests/phase3.artistReleaseOS.test.ts`: **8/8 tests passed** (covering Artist DNA, lifecycle/reschedule/postpone/cancel, Cover-First gating, internal leakage/delivery blocking, adversarial spoofing/phrase/duplicate bypasses, cross-workspace/identity/RBAC matrix, CRUD/catalog dates, AI Brain date validation, migration v3 idempotency, and production persistence fail-fast).
+  - Combined `npm test`: **33/33 tests passed (13 suites, 0 failed)**.
+  - `npm run build` (`vite build && esbuild server.ts`), `compile_applet`, and `lint_applet` (`tsc --noEmit`): **passed (exit 0)**.
 
 

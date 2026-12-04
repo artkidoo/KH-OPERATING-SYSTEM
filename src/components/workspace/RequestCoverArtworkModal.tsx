@@ -48,6 +48,12 @@ export function RequestCoverArtworkModal({
   const [notes, setNotes] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
 
+  React.useEffect(() => {
+    if (isOpen) {
+      setTitle(releaseTitle ? `Cover Artwork: ${releaseTitle}` : "Single / EP Cover Artwork");
+    }
+  }, [isOpen, releaseTitle]);
+
   if (!isOpen) return null;
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -70,14 +76,17 @@ export function RequestCoverArtworkModal({
 
       await submitStudioRequest({
         title: title.trim(),
-        serviceId: "srv_cover_artwork",
+        serviceId: "cover_design",
         serviceName: "Cover Artwork & Master Release Visuals",
-        category: "Cover Artwork",
+        requestType: "cover-artwork",
+        releaseId,
+        releaseAssetKey: "cover-artwork",
         briefDetails: fullBrief,
         priority: tier === "pro" || tier === "scale" ? "urgent" : "high",
         metadata: {
           releaseId,
           releaseTitle,
+          releaseAssetKey: "cover-artwork",
           requestedType: "cover-artwork",
           ideas,
           mood,
@@ -90,7 +99,7 @@ export function RequestCoverArtworkModal({
       } as any);
 
       onNotify(
-        "Cover artwork request submitted to KeedoHub Studio. Our designers will calibrate your artwork.",
+        "Cover artwork request submitted to KeedoHub Studio. Rollout assets unlock once approved.",
         "success"
       );
       onSuccess?.();

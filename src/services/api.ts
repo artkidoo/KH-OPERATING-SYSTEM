@@ -4,6 +4,9 @@ import {
   Project,
   Asset,
   Release,
+  ArtistReleasePlan,
+  ReleaseAiRecommendations,
+  ProductionJob,
   Campaign,
   BrandCore,
   ProductService,
@@ -452,6 +455,63 @@ export const api = {
       return request<{ message: string }>(`/api/workspaces/${workspaceId}/releases/${releaseId}`, {
         method: "DELETE",
       });
+    },
+
+    getPlan: async (workspaceId: string, releaseId: string) => {
+      return request<{ plan: ArtistReleasePlan }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/releases/${encodeURIComponent(releaseId)}/plan`
+      );
+    },
+
+    reschedule: async (workspaceId: string, releaseId: string, releaseDate: string) => {
+      return request<{ release: Release }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/releases/${encodeURIComponent(releaseId)}/reschedule`,
+        {
+          method: "POST",
+          body: JSON.stringify({ releaseDate }),
+        }
+      );
+    },
+
+    getAiRecommendations: async (workspaceId: string, releaseId: string) => {
+      return request<{ recommendations: ReleaseAiRecommendations }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/releases/${encodeURIComponent(releaseId)}/ai-recommendations`
+      );
+    },
+  },
+
+  productionJobs: {
+    list: async (workspaceId: string, projectId?: string) => {
+      const q = projectId ? `?projectId=${encodeURIComponent(projectId)}` : "";
+      return request<{ jobs: ProductionJob[] }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/production-jobs${q}`
+      );
+    },
+    approve: async (
+      workspaceId: string,
+      jobId: string,
+      payload?: { deliverableId?: string; versionNumber?: number; note?: string; finalizeNow?: boolean }
+    ) => {
+      return request<{ success: boolean; job: ProductionJob; createdAssets: Asset[] }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/production-jobs/${encodeURIComponent(jobId)}/approve`,
+        {
+          method: "POST",
+          body: JSON.stringify(payload || {}),
+        }
+      );
+    },
+    requestRevision: async (
+      workspaceId: string,
+      jobId: string,
+      payload: { deliverableId?: string; versionNumber?: number; reason: string; requestedChanges?: string; referenceUrl?: string }
+    ) => {
+      return request<{ success: boolean; job: ProductionJob; revision: any }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/production-jobs/${encodeURIComponent(jobId)}/revision`,
+        {
+          method: "POST",
+          body: JSON.stringify(payload),
+        }
+      );
     },
   },
 

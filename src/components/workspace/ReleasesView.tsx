@@ -1,7 +1,7 @@
-import React, { useState } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import { useWorkspace } from "../../context/WorkspaceContext";
 import { useAuth } from "../../context/AuthContext";
-import { useMembership } from "../../hooks/useMembership";
+import { api } from "../../services/api";
 import {
   Music,
   Plus,
@@ -12,55 +12,68 @@ import {
   Clock,
   CheckCircle2,
   AlertCircle,
-  ExternalLink,
-  ChevronRight,
   Download,
-  Share2,
-  FileText,
-  Eye,
   Disc3,
   Search,
-  Filter,
+  Lock,
+  Unlock,
+  PauseCircle,
+  XCircle,
+  RefreshCw,
+  ShieldCheck,
+  MessageSquare,
 } from "lucide-react";
-import { Release } from "../../types";
+import { ArtistReleasePlan, ReleaseAiRecommendations, ReleaseDeliverableStatus } from "../../types";
 import { RequestCoverArtworkModal } from "./RequestCoverArtworkModal";
-
-const STANDARD_ASSET_KIT_ITEMS = [
-  { key: "cover-artwork", label: "Cover Artwork", format: "3000x3000px Master" },
-  { key: "animated-cover", label: "Animated Cover", format: "1:1 MP4 / ProRes" },
-  { key: "spotify-canvas", label: "Spotify Canvas", format: "9:16 Vertical Video (3-8s)" },
-  { key: "lyric-visual", label: "Lyric Visual", format: "16:9 & 9:16 Video" },
-  { key: "lyric-cards", label: "Lyric Cards", format: "1:1 & 4:5 Carousel Stills" },
-  { key: "release-announcement", label: "Release Announcement", format: "1:1, 4:5 & 9:16 Graphic" },
-  { key: "countdown-graphics", label: "Countdown Graphics", format: "Story & Feed Countdown Stills" },
-  { key: "instagram-assets", label: "Instagram Assets", format: "Feed Carousel + Story Frames" },
-  { key: "tiktok-assets", label: "TikTok Assets", format: "9:16 Motion Teaser Package" },
-  { key: "youtube-assets", label: "YouTube Assets", format: "16:9 Banner & Thumbnail Stills" },
-  { key: "streaming-banners", label: "Streaming Banners", format: "Spotify & Apple Music Headers" },
-  { key: "press-onesheet", label: "Press One-Sheet", format: "PDF Media Summary" },
-  { key: "epk", label: "EPK", format: "Electronic Press Kit Dossier" },
-  { key: "release-motion-package", label: "Release Motion Package", format: "Looping Motion Teasers" },
-];
 
 export function ReleasesView({
   onNotify,
-  onNavigateTab,
   onNavigateSection,
 }: {
   onNotify: (m: string, t?: "success" | "info" | "error") => void;
   onNavigateTab?: (tab: any) => void;
   onNavigateSection?: (section: string) => void;
 }) {
-  const { releases, createRelease, updateRelease, submitStudioRequest, assets } = useWorkspace();
+  const {
+    releases,
+    createRelease,
+    updateRelease,
+    rescheduleRelease,
+    submitStudioRequest,
+    refreshWorkspace,
+  } = useWorkspace();
   const { activeWorkspace } = useAuth();
-  const { tier } = useMembership();
 
   const [selectedReleaseId, setSelectedReleaseId] = useState<string | null>(
     releases[0]?.id || null
   );
+  const [releasePlan, setReleasePlan] = useState<ArtistReleasePlan | null>(null);
+  const [aiRecommendations, setAiRecommendations] = useState<ReleaseAiRecommendations | null>(null);
+  const [isLoadingPlan, setIsLoadingPlan] = useState(false);
+
   const [isNewReleaseModalOpen, setIsNewReleaseModalOpen] = useState(false);
   const [isCoverArtworkModalOpen, setIsCoverArtworkModalOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
+  const [requestingKey, setRequestingKey] = useState<string | null>(null);
+
+  // Release Lifecycle Action States (inline — no window.prompt/confirm)
+  const [showRescheduleForm, setShowRescheduleForm] = useState(false);
+  const [rescheduleDate, setRescheduleDate] = useState("");
+  const [showPostponeForm, setShowPostponeForm] = useState(false);
+  const [postponeReason, setPostponeReason] = useState("");
+  const [confirmCancelOpen, setConfirmCancelOpen] = useState(false);
+  const [isUpdatingLifecycle, setIsUpdatingLifecycle] = useState(false);
+  const [showEditForm, setShowEditForm] = useState(false);
+  const [editTitle, setEditTitle] = useState("");
+  const [editGenre, setEditGenre] = useState("");
+  const [editReleaseType, setEditReleaseType] = useState("Single");
+  const [editSongStory, setEditSongStory] = useState("");
+  const [editCreativeNotes, setEditCreativeNotes] = useState("");
+
+  // Inline Cover Review Actions
+  const [showRevisionInput, setShowRevisionInput] = useState(false);
+  const [revisionReason, setRevisionReason] = useState("");
+  const [isReviewActionBusy, setIsReviewActionBusy] = useState(false);
 
   // New Release Form State
   const [newTitle, setNewTitle] = useState("");
@@ -79,7 +92,45 @@ export function ReleasesView({
   const [newCreativeNotes, setNewCreativeNotes] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const selectedRelease = releases.find((r) => r.id === selectedReleaseId) || releases[0];
+  const selectedRelease = releases.find((r) => r.id === selectedReleaseId) || releases[0] || null;
+
+  useEffect(() => {
+    if (!selectedReleaseId && releases.length > 0) {
+      setSelectedReleaseId(releases[0].id);
+    }
+  }, [releases, selectedReleaseId]);
+
+  const loadReleasePlanAndStrategy = useCallback(async () => {
+    if (!activeWorkspace?.id || !selectedRelease?.id) {
+      setReleasePlan(null);
+      setAiRecommendations(null);
+      return;
+    }
+    setIsLoadingPlan(true);
+    try {
+      const [planRes, recRes] = await Promise.all([
+        api.releases.getPlan(activeWorkspace.id, selectedRelease.id),
+        api.releases.getAiRecommendations(activeWorkspace.id, selectedRelease.id).catch(() => null),
+      ]);
+      setReleasePlan(planRes.plan);
+      if (recRes?.recommendations) {
+        setAiRecommendations(recRes.recommendations);
+      }
+    } catch {
+      setReleasePlan(null);
+    } finally {
+      setIsLoadingPlan(false);
+    }
+  }, [activeWorkspace?.id, selectedRelease?.id, selectedRelease?.updatedAt]);
+
+  useEffect(() => {
+    loadReleasePlanAndStrategy();
+    setShowRescheduleForm(false);
+    setShowPostponeForm(false);
+    setConfirmCancelOpen(false);
+    setShowEditForm(false);
+    setShowRevisionInput(false);
+  }, [loadReleasePlanAndStrategy]);
 
   const handleCreateRelease = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -90,20 +141,17 @@ export function ReleasesView({
 
     setIsSubmitting(true);
     try {
-      // Default initial asset kit status mapping
-      const defaultKitStatus: Record<string, "Requested" | "Briefing" | "In Production" | "Review" | "Approved" | "Delivered"> = {};
-      STANDARD_ASSET_KIT_ITEMS.forEach((item) => {
-        defaultKitStatus[item.key] = "Briefing";
-      });
-      defaultKitStatus["cover-artwork"] = "In Production";
+      const targetDate =
+        newReleaseDate || new Date(Date.now() + 30 * 86400000).toISOString().split("T")[0];
 
       const created = await createRelease({
         title: newTitle.trim(),
         artistName: newArtist.trim() || activeWorkspace?.name || "Artist",
         releaseType: newReleaseType,
-        releaseDate: newReleaseDate || new Date(Date.now() + 30 * 86400000).toISOString().split("T")[0],
+        releaseDate: targetDate,
         genre: newGenre.trim() || "Alternative",
-        status: "in_production",
+        status: "planning",
+        coverStatus: "not_requested",
         featuredArtists: newFeaturedArtists
           .split(",")
           .map((s) => s.trim())
@@ -121,12 +169,14 @@ export function ReleasesView({
         lyrics: {
           fullText: newLyrics.trim(),
         },
-        assetKitStatus: defaultKitStatus,
+        assetKitStatus: {},
       } as any);
 
-      onNotify(`Release "${newTitle}" created with turnkey Asset Kit.`, "success");
+      onNotify(
+        `Release "${newTitle}" created. Request Cover Artwork as Milestone 1 to unlock rollout assets.`,
+        "success"
+      );
       setIsNewReleaseModalOpen(false);
-      // Reset form
       setNewTitle("");
       setNewFeaturedArtists("");
       setNewProducer("");
@@ -145,42 +195,208 @@ export function ReleasesView({
     }
   };
 
-  const handleRequestAsset = async (itemKey: string, itemLabel: string) => {
+  const handleRequestDeliverable = async (item: ArtistReleasePlan["deliverables"][number]) => {
     if (!selectedRelease) return;
+    if (item.isCoverMilestone) {
+      setIsCoverArtworkModalOpen(true);
+      return;
+    }
+    if (!item.unlocked) {
+      onNotify(item.lockReason || "Approve Cover Artwork first to unlock rollout deliverables.", "error");
+      return;
+    }
+
+    setRequestingKey(item.key);
     try {
       await submitStudioRequest({
-        title: `${itemLabel}: ${selectedRelease.title}`,
-        serviceId: `srv_${itemKey}`,
-        serviceName: `${itemLabel} Production`,
-        category: "Release Asset Kit",
-        briefDetails: `Request for ${itemLabel} for release "${selectedRelease.title}" by ${selectedRelease.artistName}.\nGenre: ${selectedRelease.genre}.\nTarget Date: ${selectedRelease.releaseDate}`,
+        title: `${item.title}: ${selectedRelease.title}`,
+        serviceId: item.serviceId,
+        serviceName: item.serviceName,
+        requestType: item.key,
+        releaseId: selectedRelease.id,
+        releaseAssetKey: item.key,
+        deadline: item.targetDate || selectedRelease.releaseDate,
+        briefDetails: `${item.rationale}\n\nRelease: "${selectedRelease.title}" (${selectedRelease.releaseType})\nArtist: ${selectedRelease.artistName}\nFormat: ${item.format}\nBrief Guidance: ${item.briefHint}`,
         priority: "high",
         metadata: {
           releaseId: selectedRelease.id,
           releaseTitle: selectedRelease.title,
-          assetKey: itemKey,
+          releaseAssetKey: item.key,
         },
       } as any);
 
-      // Update release asset kit status
-      const updatedKit = {
-        ...(selectedRelease.assetKitStatus || {}),
-        [itemKey]: "In Production" as const,
-      };
-      await updateRelease(selectedRelease.id, {
-        assetKitStatus: updatedKit,
-      } as any);
-
-      onNotify(`Production requested for ${itemLabel} from KeedoHub Studio.`, "success");
+      onNotify(`Commissioned "${item.title}" with KeedoHub Studio.`, "success");
+      await loadReleasePlanAndStrategy();
     } catch (err: any) {
-      onNotify(err.message || "Failed to request asset", "error");
+      onNotify(err.message || "Failed to request deliverable", "error");
+    } finally {
+      setRequestingKey(null);
     }
   };
 
-  const filteredReleases = releases.filter((r) =>
-    r.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-    r.artistName.toLowerCase().includes(searchQuery.toLowerCase())
+  const handleRescheduleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedRelease || !rescheduleDate) return;
+    setIsUpdatingLifecycle(true);
+    try {
+      await rescheduleRelease(selectedRelease.id, rescheduleDate);
+      onNotify(
+        `Release date updated to ${rescheduleDate}. Upcoming rollout milestones shifted accordingly.`,
+        "success"
+      );
+      setShowRescheduleForm(false);
+      await loadReleasePlanAndStrategy();
+    } catch (err: any) {
+      onNotify(err.message || "Failed to reschedule release", "error");
+    } finally {
+      setIsUpdatingLifecycle(false);
+    }
+  };
+
+  const handlePostponeConfirm = async () => {
+    if (!selectedRelease) return;
+    setIsUpdatingLifecycle(true);
+    try {
+      await updateRelease(selectedRelease.id, {
+        status: "postponed",
+        postponedReason: postponeReason.trim() || "Schedule paused pending revised target date",
+      } as any);
+      onNotify(`Release "${selectedRelease.title}" marked as postponed.`, "info");
+      setShowPostponeForm(false);
+      setPostponeReason("");
+      await loadReleasePlanAndStrategy();
+    } catch (err: any) {
+      onNotify(err.message || "Failed to postpone release", "error");
+    } finally {
+      setIsUpdatingLifecycle(false);
+    }
+  };
+
+  const handleCancelRelease = async () => {
+    if (!selectedRelease) return;
+    setIsUpdatingLifecycle(true);
+    try {
+      await updateRelease(selectedRelease.id, { status: "cancelled" } as any);
+      onNotify(`Release "${selectedRelease.title}" cancelled.`, "info");
+      setConfirmCancelOpen(false);
+      await loadReleasePlanAndStrategy();
+    } catch (err: any) {
+      onNotify(err.message || "Failed to cancel release", "error");
+    } finally {
+      setIsUpdatingLifecycle(false);
+    }
+  };
+
+  const handleResumeRelease = async () => {
+    if (!selectedRelease) return;
+    setIsUpdatingLifecycle(true);
+    try {
+      await updateRelease(selectedRelease.id, { status: "planning", postponedReason: "" } as any);
+      onNotify(`Release "${selectedRelease.title}" resumed to active planning.`, "success");
+      await loadReleasePlanAndStrategy();
+    } catch (err: any) {
+      onNotify(err.message || "Failed to resume release", "error");
+    } finally {
+      setIsUpdatingLifecycle(false);
+    }
+  };
+
+  const handleEditSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedRelease || !editTitle.trim()) return;
+    setIsUpdatingLifecycle(true);
+    try {
+      await updateRelease(selectedRelease.id, {
+        title: editTitle.trim(),
+        genre: editGenre.trim() || selectedRelease.genre,
+        releaseType: editReleaseType,
+        songStory: editSongStory.trim(),
+        creativeNotes: editCreativeNotes.trim(),
+      } as any);
+      onNotify(`Release "${editTitle.trim()}" details updated.`, "success");
+      setShowEditForm(false);
+      await loadReleasePlanAndStrategy();
+    } catch (err: any) {
+      onNotify(err.message || "Failed to update release details", "error");
+    } finally {
+      setIsUpdatingLifecycle(false);
+    }
+  };
+
+  const coverJob = releasePlan?.activeJobs.find(
+    (j) => j.id === releasePlan?.coverMilestone?.latestJobId
   );
+
+  const handleApproveCover = async () => {
+    if (!activeWorkspace?.id || !coverJob?.id) return;
+    setIsReviewActionBusy(true);
+    try {
+      await api.productionJobs.approve(activeWorkspace.id, coverJob.id, {
+        note: "Cover artwork approved as Milestone 1 anchor.",
+      });
+      onNotify("Cover Artwork approved. Downstream rollout deliverables are now unlocked.", "success");
+      await refreshWorkspace();
+      await loadReleasePlanAndStrategy();
+    } catch (err: any) {
+      onNotify(err.message || "Failed to approve cover artwork", "error");
+    } finally {
+      setIsReviewActionBusy(false);
+    }
+  };
+
+  const handleRequestCoverRevision = async () => {
+    if (!activeWorkspace?.id || !coverJob?.id) return;
+    if (!revisionReason.trim()) {
+      onNotify("Please describe what adjustments you want on the cover artwork.", "error");
+      return;
+    }
+    setIsReviewActionBusy(true);
+    try {
+      await api.productionJobs.requestRevision(activeWorkspace.id, coverJob.id, {
+        reason: revisionReason.trim(),
+        requestedChanges: revisionReason.trim(),
+      });
+      onNotify("Cover revision feedback submitted to KeedoHub Studio.", "success");
+      setRevisionReason("");
+      setShowRevisionInput(false);
+      await refreshWorkspace();
+      await loadReleasePlanAndStrategy();
+    } catch (err: any) {
+      onNotify(err.message || "Failed to submit cover revision", "error");
+    } finally {
+      setIsReviewActionBusy(false);
+    }
+  };
+
+  const filteredReleases = releases.filter(
+    (r) =>
+      r.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      r.artistName.toLowerCase().includes(searchQuery.toLowerCase())
+  );
+
+  const formatDeliverableStatus = (st: ReleaseDeliverableStatus) => {
+    switch (st) {
+      case "delivered":
+        return { label: "Delivered", cls: "bg-emerald-500/20 text-emerald-300 border-emerald-500/30" };
+      case "approved":
+        return { label: "Approved", cls: "bg-blue-500/20 text-blue-300 border-blue-500/30" };
+      case "awaiting_review":
+        return { label: "Awaiting Review", cls: "bg-purple-500/20 text-purple-300 border-purple-500/30" };
+      case "revision_requested":
+        return { label: "Revision Requested", cls: "bg-rose-500/20 text-rose-300 border-rose-500/30" };
+      case "in_production":
+        return { label: "In Production", cls: "bg-amber-500/20 text-amber-300 border-amber-500/30" };
+      case "requested":
+        return { label: "Requested", cls: "bg-cyan-500/20 text-cyan-300 border-cyan-500/30" };
+      default:
+        return { label: "Suggested", cls: "bg-zinc-800 text-zinc-300 border-zinc-700" };
+    }
+  };
+
+  const coverUnlocked = releasePlan?.coverMilestone?.coverUnlocked ?? Boolean(selectedRelease?.coverUrl);
+  const completedCount = releasePlan ? releasePlan.stats.delivered + releasePlan.stats.approved : 0;
+  const totalCount = releasePlan?.stats.total || 0;
+  const pct = totalCount > 0 ? Math.round((completedCount / totalCount) * 100) : 0;
 
   return (
     <div className="workspace-page space-y-6 max-w-6xl mx-auto">
@@ -189,22 +405,24 @@ export function ReleasesView({
         <div>
           <div className="inline-flex items-center gap-2 rounded-full border border-red-500/30 bg-red-500/10 px-3 py-0.5 text-[10px] font-bold tracking-wider text-red-400 uppercase mb-1">
             <Disc3 className="w-3 h-3" />
-            <span>Turnkey Release Hub</span>
+            <span>Artist Release OS</span>
           </div>
           <h1 className="text-2xl md:text-3xl font-bold text-white">Releases & Asset Kits</h1>
           <p className="text-xs md:text-sm text-zinc-400">
-            Submit release dossiers and track delivered master artwork, canvases, and rollout assets.
+            Lock your Cover Artwork anchor first, then commission DNA-calibrated rollout deliverables with KeedoHub Studio.
           </p>
         </div>
 
         <div className="flex items-center gap-3">
-          <button
-            onClick={() => setIsCoverArtworkModalOpen(true)}
-            className="flex items-center gap-2 rounded-xl border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 px-4 py-2.5 text-xs font-bold text-zinc-200 transition-colors cursor-pointer"
-          >
-            <Sparkles className="w-4 h-4 text-red-400" />
-            <span>Request Cover Artwork</span>
-          </button>
+          {selectedRelease && selectedRelease.status !== "cancelled" && (
+            <button
+              onClick={() => setIsCoverArtworkModalOpen(true)}
+              className="flex items-center gap-2 rounded-xl border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 px-4 py-2.5 text-xs font-bold text-zinc-200 transition-colors cursor-pointer"
+            >
+              <Sparkles className="w-4 h-4 text-red-400" />
+              <span>Request Cover Artwork</span>
+            </button>
+          )}
           <button
             onClick={() => setIsNewReleaseModalOpen(true)}
             className="flex items-center gap-2 rounded-xl bg-red-600 hover:bg-red-500 px-4 py-2.5 text-xs font-bold text-white shadow-lg shadow-red-950/50 transition-all cursor-pointer"
@@ -215,7 +433,7 @@ export function ReleasesView({
         </div>
       </div>
 
-      {/* Main Layout: Release Selector / List & Detailed Asset Kit */}
+      {/* Main Layout */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Left Column: Releases List */}
         <div className="lg:col-span-1 space-y-4">
@@ -237,7 +455,7 @@ export function ReleasesView({
                 <p className="text-xs text-zinc-400">No releases registered yet.</p>
                 <button
                   onClick={() => setIsNewReleaseModalOpen(true)}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-red-600/20 border border-red-500/30 px-3 py-1 text-xs font-bold text-red-300 hover:bg-red-600/30"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-red-600/20 border border-red-500/30 px-3 py-1 text-xs font-bold text-red-300 hover:bg-red-600/30 cursor-pointer"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   <span>Create First Release</span>
@@ -246,7 +464,6 @@ export function ReleasesView({
             ) : (
               filteredReleases.map((release) => {
                 const isSelected = selectedRelease?.id === release.id;
-                const cover = release.coverUrl || "/placeholder-cover.jpg";
                 return (
                   <div
                     key={release.id}
@@ -261,7 +478,7 @@ export function ReleasesView({
                       <div className="relative w-14 h-14 rounded-xl bg-zinc-800 overflow-hidden shrink-0 border border-zinc-700/60">
                         {release.coverUrl ? (
                           <img
-                            src={cover}
+                            src={release.coverUrl}
                             alt={release.title}
                             className="w-full h-full object-cover"
                             referrerPolicy="no-referrer"
@@ -282,21 +499,23 @@ export function ReleasesView({
                             {release.title}
                           </h3>
                           <span
-                            className={`rounded-full px-2 py-0.2 text-[9px] font-bold shrink-0 capitalize ${
-                              release.status === "released" || (release.status as string) === "completed"
-                                ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/30"
-                                : "bg-amber-500/20 text-amber-300 border border-amber-500/30"
+                            className={`rounded-full px-2 py-0.2 text-[9px] font-bold shrink-0 capitalize border ${
+                              release.status === "cancelled"
+                                ? "bg-rose-500/20 text-rose-300 border-rose-500/30"
+                                : release.status === "postponed"
+                                ? "bg-amber-500/20 text-amber-300 border-amber-500/30"
+                                : release.status === "released"
+                                ? "bg-emerald-500/20 text-emerald-300 border-emerald-500/30"
+                                : "bg-zinc-800 text-zinc-300 border-zinc-700"
                             }`}
                           >
-                            {release.status === "in_progress" || release.status === "in-progress"
-                              ? "In Production"
-                              : release.status || "Scheduled"}
+                            {String(release.status || "planning").replace(/_/g, " ")}
                           </span>
                         </div>
                         <p className="text-[11px] text-zinc-400 truncate mt-0.5">
                           {release.artistName}
                         </p>
-                        <div className="flex items-center gap-3 text-[10px] text-zinc-500 mt-1">
+                        <div className="flex items-center gap-2 text-[10px] text-zinc-500 mt-1">
                           <span className="flex items-center gap-1">
                             <Calendar className="w-3 h-3" />
                             {release.releaseDate || "TBA"}
@@ -313,17 +532,29 @@ export function ReleasesView({
           </div>
         </div>
 
-        {/* Right 2 Columns: Release Asset Kit & Dossier */}
+        {/* Right 2 Columns: Release Plan, Cover Milestone 1 & Lifecycle */}
         <div className="lg:col-span-2 space-y-6">
           {selectedRelease ? (
             <div className="space-y-6">
+              {/* Warnings Banner */}
+              {releasePlan && releasePlan.warnings.length > 0 && (
+                <div className="rounded-2xl border border-amber-500/30 bg-amber-950/20 p-4 space-y-1">
+                  {releasePlan.warnings.map((w, i) => (
+                    <div key={i} className="flex items-start gap-2 text-xs text-amber-200">
+                      <AlertCircle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+                      <span>{w}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+
               {/* Release Header Dossier */}
               <div className="rounded-3xl border border-zinc-800 bg-zinc-950 p-6 md:p-8 relative overflow-hidden">
                 <div className="flex flex-col md:flex-row gap-6 items-start">
                   <div className="w-32 h-32 md:w-36 md:h-36 rounded-2xl bg-zinc-900 border border-zinc-800 overflow-hidden shrink-0 relative group shadow-xl">
-                    {selectedRelease.coverUrl ? (
+                    {releasePlan?.coverMilestone?.coverUrl || selectedRelease.coverUrl ? (
                       <img
-                        src={selectedRelease.coverUrl}
+                        src={releasePlan?.coverMilestone?.coverUrl || selectedRelease.coverUrl}
                         alt={selectedRelease.title}
                         className="w-full h-full object-cover"
                         referrerPolicy="no-referrer"
@@ -331,7 +562,9 @@ export function ReleasesView({
                     ) : (
                       <div className="w-full h-full flex flex-col items-center justify-center p-3 text-center bg-zinc-900 text-zinc-500">
                         <Disc3 className="w-8 h-8 mb-1 text-zinc-600" />
-                        <span className="text-[10px]">Artwork In Production</span>
+                        <span className="text-[10px]">
+                          {releasePlan?.coverMilestone?.label || "Cover Pending"}
+                        </span>
                       </div>
                     )}
                   </div>
@@ -346,7 +579,15 @@ export function ReleasesView({
                       </span>
                       <span className="rounded-full bg-emerald-500/10 border border-emerald-500/30 px-2.5 py-0.5 text-[10px] font-bold text-emerald-400">
                         Release Date: {selectedRelease.releaseDate || "TBA"}
+                        {releasePlan?.daysUntilRelease !== null && releasePlan?.daysUntilRelease !== undefined
+                          ? ` (${releasePlan.daysUntilRelease >= 0 ? `T-${releasePlan.daysUntilRelease}d` : `T+${Math.abs(releasePlan.daysUntilRelease)}d`})`
+                          : ""}
                       </span>
+                      {selectedRelease.previousReleaseDate && (
+                        <span className="rounded-full bg-zinc-900 border border-zinc-800 px-2 py-0.5 text-[10px] text-zinc-500">
+                          Moved from {selectedRelease.previousReleaseDate}
+                        </span>
+                      )}
                     </div>
 
                     <h2 className="text-xl md:text-2xl font-bold text-white">
@@ -359,31 +600,203 @@ export function ReleasesView({
                       )}
                     </p>
 
-                    {/* Quick Metadata badges */}
-                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-[11px] text-zinc-400 pt-2 border-t border-zinc-800/80">
-                      <div>
-                        <span className="text-zinc-500 block text-[9px] uppercase">Producer</span>
-                        <span className="text-zinc-300 font-medium">
-                          {selectedRelease.producer || "In-house"}
-                        </span>
+                    {/* Schedule / Lifecycle Action Row */}
+                    {selectedRelease.status !== "cancelled" && (
+                      <div className="flex flex-wrap items-center gap-2 pt-1">
+                        <button
+                          onClick={() => {
+                            setEditTitle(selectedRelease.title || "");
+                            setEditGenre(selectedRelease.genre || "");
+                            setEditReleaseType(selectedRelease.releaseType || "Single");
+                            setEditSongStory(selectedRelease.songStory || "");
+                            setEditCreativeNotes(selectedRelease.creativeNotes || "");
+                            setShowEditForm((v) => !v);
+                            setShowRescheduleForm(false);
+                            setShowPostponeForm(false);
+                            setConfirmCancelOpen(false);
+                          }}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 px-2.5 py-1 text-[11px] font-semibold text-zinc-200 cursor-pointer"
+                        >
+                          <span>Edit Details</span>
+                        </button>
+                        <button
+                          onClick={() => {
+                            setRescheduleDate(selectedRelease.releaseDate || "");
+                            setShowRescheduleForm((v) => !v);
+                            setShowEditForm(false);
+                            setShowPostponeForm(false);
+                            setConfirmCancelOpen(false);
+                          }}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 px-2.5 py-1 text-[11px] font-semibold text-zinc-200 cursor-pointer"
+                        >
+                          <RefreshCw className="w-3 h-3" />
+                          <span>Reschedule Date</span>
+                        </button>
+                        {selectedRelease.status === "postponed" ? (
+                          <button
+                            onClick={handleResumeRelease}
+                            disabled={isUpdatingLifecycle}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 hover:bg-emerald-500/20 px-2.5 py-1 text-[11px] font-semibold text-emerald-300 cursor-pointer disabled:opacity-50"
+                          >
+                            <CheckCircle2 className="w-3 h-3" />
+                            <span>Resume Planning</span>
+                          </button>
+                        ) : (
+                          <button
+                            onClick={() => {
+                              setShowPostponeForm((v) => !v);
+                              setShowEditForm(false);
+                              setShowRescheduleForm(false);
+                              setConfirmCancelOpen(false);
+                            }}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/30 bg-amber-500/10 hover:bg-amber-500/20 px-2.5 py-1 text-[11px] font-semibold text-amber-300 cursor-pointer"
+                          >
+                            <PauseCircle className="w-3 h-3" />
+                            <span>Postpone</span>
+                          </button>
+                        )}
+                        <button
+                          onClick={() => {
+                            setConfirmCancelOpen((v) => !v);
+                            setShowEditForm(false);
+                            setShowRescheduleForm(false);
+                            setShowPostponeForm(false);
+                          }}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/30 bg-rose-500/10 hover:bg-rose-500/20 px-2.5 py-1 text-[11px] font-semibold text-rose-300 cursor-pointer"
+                        >
+                          <XCircle className="w-3 h-3" />
+                          <span>Cancel Release</span>
+                        </button>
                       </div>
-                      <div>
-                        <span className="text-zinc-500 block text-[9px] uppercase">Songwriter</span>
-                        <span className="text-zinc-300 font-medium">
-                          {selectedRelease.songwriter || selectedRelease.artistName}
-                        </span>
+                    )}
+
+                    {/* Inline Edit Release Form */}
+                    {showEditForm && (
+                      <form onSubmit={handleEditSubmit} className="rounded-xl border border-zinc-800 bg-zinc-900/60 p-3 space-y-2.5 pt-3">
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                          <input
+                            type="text"
+                            required
+                            value={editTitle}
+                            onChange={(e) => setEditTitle(e.target.value)}
+                            placeholder="Release title"
+                            className="rounded-lg bg-zinc-950 border border-zinc-700 px-3 py-1.5 text-xs text-white"
+                          />
+                          <select
+                            value={editReleaseType}
+                            onChange={(e) => setEditReleaseType(e.target.value)}
+                            className="rounded-lg bg-zinc-950 border border-zinc-700 px-3 py-1.5 text-xs text-white"
+                          >
+                            <option value="Single">Single</option>
+                            <option value="EP">EP</option>
+                            <option value="Album">Album</option>
+                            <option value="Mixtape">Mixtape</option>
+                            <option value="Remix">Remix</option>
+                            <option value="Deluxe">Deluxe</option>
+                          </select>
+                          <input
+                            type="text"
+                            value={editGenre}
+                            onChange={(e) => setEditGenre(e.target.value)}
+                            placeholder="Genre"
+                            className="rounded-lg bg-zinc-950 border border-zinc-700 px-3 py-1.5 text-xs text-white"
+                          />
+                        </div>
+                        <textarea
+                          rows={2}
+                          value={editSongStory}
+                          onChange={(e) => setEditSongStory(e.target.value)}
+                          placeholder="Song narrative & creative story"
+                          className="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-3 py-1.5 text-xs text-white"
+                        />
+                        <div className="flex items-center justify-end gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setShowEditForm(false)}
+                            className="rounded-lg bg-zinc-800 px-3 py-1.5 text-xs text-zinc-300 cursor-pointer"
+                          >
+                            Cancel
+                          </button>
+                          <button
+                            type="submit"
+                            disabled={isUpdatingLifecycle}
+                            className="rounded-lg bg-red-600 hover:bg-red-500 px-3 py-1.5 text-xs font-bold text-white cursor-pointer disabled:opacity-50"
+                          >
+                            {isUpdatingLifecycle ? "Saving..." : "Save Changes"}
+                          </button>
+                        </div>
+                      </form>
+                    )}
+
+                    {/* Inline Reschedule Form */}
+                    {showRescheduleForm && (
+                      <form onSubmit={handleRescheduleSubmit} className="flex flex-wrap items-center gap-2 pt-2">
+                        <input
+                          type="date"
+                          required
+                          value={rescheduleDate}
+                          onChange={(e) => setRescheduleDate(e.target.value)}
+                          className="rounded-lg bg-zinc-900 border border-zinc-700 px-3 py-1.5 text-xs text-white"
+                        />
+                        <button
+                          type="submit"
+                          disabled={isUpdatingLifecycle}
+                          className="rounded-lg bg-red-600 hover:bg-red-500 px-3 py-1.5 text-xs font-bold text-white cursor-pointer disabled:opacity-50"
+                        >
+                          {isUpdatingLifecycle ? "Saving..." : "Apply New Date"}
+                        </button>
+                      </form>
+                    )}
+
+                    {/* Inline Postpone Form */}
+                    {showPostponeForm && (
+                      <div className="flex flex-wrap items-center gap-2 pt-2">
+                        <input
+                          type="text"
+                          value={postponeReason}
+                          onChange={(e) => setPostponeReason(e.target.value)}
+                          placeholder="Optional reason (e.g. awaiting sample clearance)"
+                          className="flex-1 min-w-[200px] rounded-lg bg-zinc-900 border border-zinc-700 px-3 py-1.5 text-xs text-white"
+                        />
+                        <button
+                          type="button"
+                          onClick={handlePostponeConfirm}
+                          disabled={isUpdatingLifecycle}
+                          className="rounded-lg bg-amber-600 hover:bg-amber-500 px-3 py-1.5 text-xs font-bold text-white cursor-pointer disabled:opacity-50"
+                        >
+                          Confirm Postpone
+                        </button>
                       </div>
-                      <div>
-                        <span className="text-zinc-500 block text-[9px] uppercase">Presave Status</span>
-                        <span className="text-emerald-400 font-medium">
-                          {selectedRelease.preSaveLink ? "Configured" : "Queued with Kit"}
+                    )}
+
+                    {/* Inline Cancel Confirmation */}
+                    {confirmCancelOpen && (
+                      <div className="rounded-xl border border-rose-500/30 bg-rose-950/30 p-3 flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-xs text-rose-200">
+                          Cancelling blocks new studio commissions while preserving delivered assets. Confirm?
                         </span>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setConfirmCancelOpen(false)}
+                            className="rounded-lg bg-zinc-800 px-2.5 py-1 text-xs text-zinc-300 cursor-pointer"
+                          >
+                            Keep Release
+                          </button>
+                          <button
+                            type="button"
+                            onClick={handleCancelRelease}
+                            disabled={isUpdatingLifecycle}
+                            className="rounded-lg bg-rose-600 hover:bg-rose-500 px-3 py-1 text-xs font-bold text-white cursor-pointer disabled:opacity-50"
+                          >
+                            Confirm Cancel
+                          </button>
+                        </div>
                       </div>
-                    </div>
+                    )}
                   </div>
                 </div>
 
-                {/* Song Story excerpt if exists */}
                 {selectedRelease.songStory && (
                   <div className="mt-4 rounded-xl bg-zinc-900/60 border border-zinc-800/80 p-3 text-xs text-zinc-300">
                     <span className="text-[10px] font-bold text-zinc-500 uppercase block mb-1">
@@ -396,172 +809,280 @@ export function ReleasesView({
                 )}
               </div>
 
-              {/* Release Asset Kit */}
-              <div className="rounded-3xl border border-zinc-800 bg-zinc-950 p-6 md:p-8 space-y-4">
+              {/* Cover Artwork Milestone 1 Gate Card */}
+              <div
+                className={`rounded-3xl border p-6 space-y-4 ${
+                  coverUnlocked
+                    ? "border-emerald-500/30 bg-emerald-950/15"
+                    : "border-red-500/30 bg-zinc-950"
+                }`}
+              >
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2">
+                      {coverUnlocked ? (
+                        <Unlock className="w-4 h-4 text-emerald-400" />
+                      ) : (
+                        <Lock className="w-4 h-4 text-red-400" />
+                      )}
+                      <span className="text-[10px] font-bold tracking-wider uppercase text-zinc-400">
+                        Milestone 1 • Cover Artwork Anchor
+                      </span>
+                    </div>
+                    <h3 className="text-base font-bold text-white">
+                      {releasePlan?.coverMilestone?.label || (coverUnlocked ? "Cover Artwork Unlocked" : "Cover Artwork Required First")}
+                    </h3>
+                    <p className="text-xs text-zinc-400">
+                      {releasePlan?.coverMilestone?.summary ||
+                        "Cover artwork anchors the visual direction for all downstream motion, social, and press deliverables."}
+                    </p>
+                  </div>
+
+                  {!coverUnlocked && selectedRelease.status !== "cancelled" && (
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      {releasePlan?.coverMilestone?.status === "awaiting_review" && coverJob ? (
+                        <>
+                          <button
+                            onClick={handleApproveCover}
+                            disabled={isReviewActionBusy}
+                            className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 px-4 py-2 text-xs font-bold text-white cursor-pointer disabled:opacity-50"
+                          >
+                            <ShieldCheck className="w-4 h-4" />
+                            <span>Approve Cover</span>
+                          </button>
+                          <button
+                            onClick={() => setShowRevisionInput((v) => !v)}
+                            disabled={isReviewActionBusy}
+                            className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 px-3 py-2 text-xs font-bold text-zinc-200 cursor-pointer"
+                          >
+                            <MessageSquare className="w-3.5 h-3.5" />
+                            <span>Request Revision</span>
+                          </button>
+                        </>
+                      ) : releasePlan?.coverMilestone?.status === "not_requested" ? (
+                        <button
+                          onClick={() => setIsCoverArtworkModalOpen(true)}
+                          className="inline-flex items-center gap-2 rounded-xl bg-red-600 hover:bg-red-500 px-4 py-2 text-xs font-bold text-white cursor-pointer"
+                        >
+                          <Sparkles className="w-4 h-4" />
+                          <span>Commission Cover Artwork</span>
+                        </button>
+                      ) : (
+                        <span className="rounded-full bg-amber-500/20 border border-amber-500/30 px-3 py-1 text-[11px] font-bold text-amber-300">
+                          Studio Working • {releasePlan?.coverMilestone?.status?.replace(/_/g, " ")}
+                        </span>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {/* Client Review Preview & Revision Box */}
+                {coverJob && (releasePlan?.coverMilestone?.status === "awaiting_review" || releasePlan?.coverMilestone?.status === "revision_requested") && (
+                  <div className="rounded-2xl border border-zinc-800 bg-zinc-900/60 p-4 space-y-3">
+                    {coverJob.clientVisibleNotes && (
+                      <p className="text-xs text-zinc-300 bg-zinc-950/70 border border-zinc-800 rounded-xl px-3 py-2">
+                        Studio Note: {coverJob.clientVisibleNotes}
+                      </p>
+                    )}
+                    <p className="text-[11px] font-bold text-zinc-300 uppercase tracking-wider">
+                      Client Review Proofs ({releasePlan.coverMilestone.clientReviewVersionsCount})
+                    </p>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      {coverJob.deliverables.flatMap((d) =>
+                        (d.versions || []).map((v) => (
+                          <div key={v.id} className="rounded-xl border border-zinc-800 bg-zinc-950 p-3 flex items-center gap-3">
+                            {v.previewUrl && (
+                              <img
+                                src={v.previewUrl}
+                                alt={v.title}
+                                className="w-14 h-14 rounded-lg object-cover border border-zinc-800"
+                                referrerPolicy="no-referrer"
+                              />
+                            )}
+                            <div className="min-w-0 flex-1">
+                              <p className="text-xs font-bold text-white truncate">{v.title}</p>
+                              <p className="text-[10px] text-zinc-400">
+                                Version v{v.versionNumber} •{" "}
+                                {releasePlan.coverMilestone.status === "revision_requested"
+                                  ? "Revision requested with Studio"
+                                  : "Ready for review"}
+                              </p>
+                            </div>
+                          </div>
+                        ))
+                      )}
+                    </div>
+
+                    {showRevisionInput && releasePlan.coverMilestone.status === "awaiting_review" && (
+                      <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-zinc-800">
+                        <input
+                          type="text"
+                          value={revisionReason}
+                          onChange={(e) => setRevisionReason(e.target.value)}
+                          placeholder="Describe revisions (e.g. brighter title contrast, remove border)..."
+                          className="flex-1 min-w-[220px] rounded-lg bg-zinc-950 border border-zinc-700 px-3 py-2 text-xs text-white"
+                        />
+                        <button
+                          onClick={handleRequestCoverRevision}
+                          disabled={isReviewActionBusy}
+                          className="rounded-lg bg-rose-600 hover:bg-rose-500 px-4 py-2 text-xs font-bold text-white cursor-pointer disabled:opacity-50"
+                        >
+                          Submit Revision
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* Release Asset Kit / Rollout Timeline */}
+              <div className="rounded-3xl border border-zinc-800 bg-zinc-950 p-6 md:p-8 space-y-5">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <div>
                     <h3 className="text-lg font-bold text-white flex items-center gap-2">
                       <Layers className="w-5 h-5 text-red-500" />
-                      <span>Creative Production: Release Asset Kit</span>
+                      <span>Release Rollout Deliverables</span>
                     </h3>
                     <p className="text-xs text-zinc-400">
-                      KeedoHub Studio prepares, formats, and delivers every asset required for your rollout.
+                      {releasePlan
+                        ? `Calibrated to ${releasePlan.personalizationContext.genre} • Plan allowance: ${releasePlan.entitlementContext.revisionLimit} revision cycles/request`
+                        : "Loading server release plan..."}
                     </p>
                   </div>
 
-                  <button
-                    onClick={() => setIsCoverArtworkModalOpen(true)}
-                    className="flex items-center gap-2 rounded-xl bg-red-600 hover:bg-red-500 px-4 py-2 text-xs font-bold text-white shadow-lg shadow-red-950/40 transition-all cursor-pointer"
-                  >
-                    <Sparkles className="w-3.5 h-3.5" />
-                    <span>Request Artwork / Asset</span>
-                  </button>
+                  <div className="flex items-center gap-2 text-xs text-zinc-400">
+                    <span className="font-mono font-bold text-white">{completedCount}/{totalCount}</span>
+                    <span>Approved or Delivered ({pct}%)</span>
+                  </div>
                 </div>
 
-                {/* Release Readiness "Good to Go" Banner */}
-                {(() => {
-                  const deliveredCount = STANDARD_ASSET_KIT_ITEMS.filter((item) => {
-                    const st =
-                      (selectedRelease.assetKitStatus && selectedRelease.assetKitStatus[item.key]) ||
-                      (item.key === "cover-artwork" && selectedRelease.coverUrl ? "Delivered" : "In Production");
-                    return st === "Delivered" || st === "Approved";
-                  }).length;
-                  const totalCount = STANDARD_ASSET_KIT_ITEMS.length;
-                  const pct = Math.round((deliveredCount / totalCount) * 100);
-                  const isGoodToGo = deliveredCount >= 5 || (Boolean(selectedRelease.coverUrl) && deliveredCount >= 4);
+                {/* Progress Bar */}
+                <div className="w-full h-2 rounded-full bg-zinc-800 overflow-hidden">
+                  <div
+                    className={`h-full rounded-full transition-all duration-500 ${
+                      coverUnlocked ? "bg-emerald-500" : "bg-amber-500"
+                    }`}
+                    style={{ width: `${pct}%` }}
+                  />
+                </div>
 
-                  return (
-                    <div
-                      className={`rounded-2xl border p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 transition-all ${
-                        isGoodToGo
-                          ? "border-emerald-500/30 bg-emerald-950/20 text-emerald-300"
-                          : "border-amber-500/30 bg-amber-950/20 text-amber-300"
-                      }`}
-                    >
-                      <div className="space-y-1">
-                        <div className="flex items-center gap-2">
-                          <span
-                            className={`rounded-full px-2.5 py-0.5 text-[10px] font-mono font-bold uppercase tracking-wider border ${
-                              isGoodToGo
-                                ? "bg-emerald-500/20 border-emerald-500/40 text-emerald-300"
-                                : "bg-amber-500/20 border-amber-500/40 text-amber-300"
-                            }`}
-                          >
-                            {isGoodToGo ? "✓ GOOD TO GO" : "IN PRODUCTION"}
-                          </span>
-                          <span className="text-xs font-bold text-white">
-                            {isGoodToGo
-                              ? "Release Assets Ready for Global Rollout"
-                              : "Assets Being Crafted by KeedoHub Studio"}
-                          </span>
-                        </div>
-                        <p className="text-[11px] text-zinc-400">
-                          {deliveredCount} of {totalCount} assets delivered ({pct}% complete).{" "}
-                          {isGoodToGo
-                            ? "Essential artwork, motion, and press assets are signed off."
-                            : "Submit requests for missing items to complete your rollout kit."}
-                        </p>
-                      </div>
+                {isLoadingPlan && !releasePlan ? (
+                  <div className="py-8 text-center text-xs text-zinc-400">
+                    Syncing canonical release plan...
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
+                    {(releasePlan?.deliverables || []).map((item) => {
+                      const badge = formatDeliverableStatus(item.status);
+                      const isLocked = !item.unlocked;
+                      const isDone = item.status === "delivered" || item.status === "approved";
+                      const isBusy = requestingKey === item.key;
 
-                      <div className="w-full sm:w-48 space-y-1.5">
-                        <div className="flex items-center justify-between text-[10px] font-mono text-zinc-400">
-                          <span>Kit Readiness</span>
-                          <span className="font-bold text-white">{pct}%</span>
-                        </div>
-                        <div className="w-full h-2 rounded-full bg-zinc-800 overflow-hidden">
-                          <div
-                            className={`h-full rounded-full transition-all duration-500 ${
-                              isGoodToGo ? "bg-emerald-500" : "bg-amber-500"
-                            }`}
-                            style={{ width: `${pct}%` }}
-                          />
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })()}
-
-                {/* Asset Kit Grid */}
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2">
-                  {STANDARD_ASSET_KIT_ITEMS.map((item) => {
-                    const status =
-                      (selectedRelease.assetKitStatus && selectedRelease.assetKitStatus[item.key]) ||
-                      (item.key === "cover-artwork" && selectedRelease.coverUrl ? "Delivered" : "In Production");
-
-                    const getStatusBadge = (st: string) => {
-                      switch (st) {
-                        case "Delivered":
-                          return "bg-emerald-500/20 text-emerald-300 border-emerald-500/30";
-                        case "Approved":
-                          return "bg-blue-500/20 text-blue-300 border-blue-500/30";
-                        case "Review":
-                          return "bg-purple-500/20 text-purple-300 border-purple-500/30";
-                        case "In Production":
-                          return "bg-amber-500/20 text-amber-300 border-amber-500/30";
-                        case "Briefing":
-                          return "bg-zinc-800 text-zinc-300 border-zinc-700";
-                        default:
-                          return "bg-zinc-900 text-zinc-400 border-zinc-800";
-                      }
-                    };
-
-                    return (
-                      <div
-                        key={item.key}
-                        className="rounded-2xl border border-zinc-800/80 bg-zinc-900/50 p-3.5 flex items-center justify-between gap-3 hover:border-zinc-700 transition-colors"
-                      >
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-2">
-                            <h4 className="text-xs font-bold text-white truncate">
-                              {item.label}
-                            </h4>
+                      return (
+                        <div
+                          key={item.key}
+                          className={`rounded-2xl border p-4 flex flex-col justify-between gap-3 transition-colors ${
+                            isLocked
+                              ? "border-zinc-800/60 bg-zinc-900/25 opacity-80"
+                              : "border-zinc-800/80 bg-zinc-900/50 hover:border-zinc-700"
+                          }`}
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5">
+                                {isLocked && <Lock className="w-3 h-3 text-zinc-500 shrink-0" />}
+                                <h4 className="text-xs font-bold text-white truncate">
+                                  {item.title}
+                                </h4>
+                              </div>
+                              <p className="text-[10px] text-zinc-500 mt-0.5">
+                                {item.offsetLabel} {item.targetDate ? `• ${item.targetDate}` : ""} • {item.format}
+                              </p>
+                            </div>
+                            <span
+                              className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold border shrink-0 ${badge.cls}`}
+                            >
+                              {badge.label}
+                            </span>
                           </div>
-                          <p className="text-[10px] text-zinc-500 mt-0.5">
-                            {item.format}
+
+                          <p className="text-[11px] text-zinc-400 line-clamp-2">
+                            {isLocked && item.lockReason ? item.lockReason : item.rationale}
                           </p>
-                        </div>
 
-                        <div className="flex items-center gap-2 shrink-0">
-                          <span
-                            className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold border ${getStatusBadge(
-                              status
-                            )}`}
-                          >
-                            {status}
-                          </span>
+                          <div className="flex items-center justify-between pt-2 border-t border-zinc-800/60">
+                            <span className="text-[10px] text-zinc-500 truncate">
+                              {item.entitlementNote}
+                            </span>
 
-                          {status === "Delivered" ? (
-                            <button
-                              onClick={() => {
-                                onNotify(`Navigating to Library for ${item.label}`, "info");
-                                onNavigateSection?.("library");
-                              }}
-                              className="rounded-lg bg-zinc-800 p-1.5 text-zinc-300 hover:text-white hover:bg-zinc-700 transition-colors cursor-pointer"
-                              title="View in Library"
-                            >
-                              <Download className="w-3.5 h-3.5" />
-                            </button>
-                          ) : (
-                            <button
-                              onClick={() => handleRequestAsset(item.key, item.label)}
-                              className="rounded-lg bg-zinc-800/80 hover:bg-red-500/20 border border-zinc-700/60 hover:border-red-500/40 px-2 py-1 text-[10px] font-bold text-zinc-300 hover:text-red-300 transition-colors cursor-pointer"
-                            >
-                              Request
-                            </button>
-                          )}
+                            {item.status === "delivered" ? (
+                              <button
+                                onClick={() => onNavigateSection?.("library")}
+                                className="inline-flex items-center gap-1 rounded-lg bg-zinc-800 px-2.5 py-1 text-[10px] font-bold text-emerald-300 hover:bg-zinc-700 cursor-pointer shrink-0"
+                              >
+                                <Download className="w-3 h-3" />
+                                <span>Library</span>
+                              </button>
+                            ) : isDone || item.status === "in_production" || item.status === "requested" || item.status === "awaiting_review" || item.status === "revision_requested" ? (
+                              <button
+                                onClick={() => onNavigateSection?.("requests")}
+                                className="rounded-lg bg-zinc-800/80 px-2.5 py-1 text-[10px] font-bold text-zinc-300 hover:text-white cursor-pointer shrink-0"
+                              >
+                                Track Job
+                              </button>
+                            ) : (
+                              <button
+                                onClick={() => handleRequestDeliverable(item)}
+                                disabled={isLocked || isBusy}
+                                title={item.lockReason}
+                                className={`rounded-lg px-2.5 py-1 text-[10px] font-bold border transition-colors shrink-0 ${
+                                  isLocked
+                                    ? "bg-zinc-900 border-zinc-800 text-zinc-500 cursor-not-allowed"
+                                    : "bg-zinc-800/80 hover:bg-red-500/20 border-zinc-700/60 hover:border-red-500/40 text-zinc-200 hover:text-red-300 cursor-pointer"
+                                }`}
+                              >
+                                {isBusy ? "Requesting..." : isLocked ? "Locked" : "Request"}
+                              </button>
+                            )}
+                          </div>
                         </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {/* Grounded AI Strategy Guidance */}
+                {aiRecommendations && (
+                  <div className="rounded-2xl border border-zinc-800 bg-zinc-900/40 p-4 space-y-3">
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2">
+                        <Sparkles className="w-4 h-4 text-red-400" />
+                        <span className="text-xs font-bold text-white">
+                          Grounded Release Strategy
+                        </span>
                       </div>
-                    );
-                  })}
-                </div>
+                      <span className="text-[10px] text-zinc-500">
+                        {aiRecommendations.groundedFactsUsed.platforms.join(" • ")}
+                      </span>
+                    </div>
+                    <p className="text-xs text-zinc-300">{aiRecommendations.focusPriority}</p>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                      {aiRecommendations.creativeAngles.map((ang, idx) => (
+                        <div key={idx} className="rounded-xl border border-zinc-800 bg-zinc-950/70 p-3 space-y-1">
+                          <span className="text-[10px] font-bold text-red-400 uppercase">{ang.stage}</span>
+                          <p className="text-[11px] text-zinc-300">{ang.angle}</p>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
 
-                {/* Studio Reassurance Note */}
-                <div className="mt-4 rounded-2xl border border-zinc-800 bg-zinc-900/40 p-4 flex items-center justify-between">
+                <div className="rounded-2xl border border-zinc-800 bg-zinc-900/40 p-4 flex items-center justify-between">
                   <div className="flex items-center gap-3">
                     <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" />
                     <p className="text-xs text-zinc-300">
-                      Assets are continuously designed and calibrated against your{" "}
-                      <span className="font-bold text-white">Artist Profile & DNA</span>.
+                      Delivered release masters are organized automatically inside{" "}
+                      <span className="font-bold text-white">Library</span> under this release.
                     </p>
                   </div>
                   <button
@@ -579,11 +1100,11 @@ export function ReleasesView({
               <Disc3 className="w-12 h-12 text-zinc-600 mx-auto" />
               <h3 className="text-lg font-bold text-white">Select or Create a Release</h3>
               <p className="text-xs text-zinc-400 max-w-md mx-auto">
-                Track your active music releases and access custom-designed Asset Kits crafted by KeedoHub Studio.
+                Register your upcoming Single, EP, Album, or Mixtape and begin with Cover Artwork Milestone 1.
               </p>
               <button
                 onClick={() => setIsNewReleaseModalOpen(true)}
-                className="inline-flex items-center gap-2 rounded-xl bg-red-600 px-5 py-2.5 text-xs font-bold text-white"
+                className="inline-flex items-center gap-2 rounded-xl bg-red-600 px-5 py-2.5 text-xs font-bold text-white cursor-pointer"
               >
                 <Plus className="w-4 h-4" />
                 <span>Create New Release</span>
@@ -605,12 +1126,12 @@ export function ReleasesView({
                 </div>
                 <h2 className="text-xl md:text-2xl font-bold text-white">Create New Release</h2>
                 <p className="text-xs text-zinc-400">
-                  Submit track information. KeedoHub Studio automatically provisions your complete Release Asset Kit.
+                  Register release details and target date. Cover Artwork unlocks downstream rollout kits.
                 </p>
               </div>
               <button
                 onClick={() => setIsNewReleaseModalOpen(false)}
-                className="rounded-full p-2 text-zinc-400 hover:bg-zinc-800 hover:text-white"
+                className="rounded-full p-2 text-zinc-400 hover:bg-zinc-800 hover:text-white cursor-pointer"
               >
                 ✕
               </button>
@@ -660,7 +1181,9 @@ export function ReleasesView({
                     <option value="Single">Single</option>
                     <option value="EP">EP</option>
                     <option value="Album">Album</option>
+                    <option value="Mixtape">Mixtape</option>
                     <option value="Remix">Remix</option>
+                    <option value="Deluxe">Deluxe</option>
                   </select>
                 </div>
 
@@ -770,7 +1293,7 @@ export function ReleasesView({
                     type="text"
                     value={newStreamingLink}
                     onChange={(e) => setNewStreamingLink(e.target.value)}
-                    placeholder="Spotify, Apple Music, or SoundCloud link"
+                    placeholder="https://open.spotify.com/..."
                     className="w-full rounded-xl bg-zinc-900 border border-zinc-800 px-3 py-2 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-red-500"
                   />
                 </div>
@@ -783,7 +1306,7 @@ export function ReleasesView({
                     type="text"
                     value={newPreSaveLink}
                     onChange={(e) => setNewPreSaveLink(e.target.value)}
-                    placeholder="Feature.fm, ToneDen, or DistroKid pre-save link"
+                    placeholder="https://..."
                     className="w-full rounded-xl bg-zinc-900 border border-zinc-800 px-3 py-2 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-red-500"
                   />
                 </div>
@@ -792,13 +1315,13 @@ export function ReleasesView({
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-bold text-zinc-300 mb-1">
-                    Reference Images & Moodboard Links
+                    Reference Image URLs
                   </label>
                   <textarea
                     rows={2}
                     value={newReferenceImages}
                     onChange={(e) => setNewReferenceImages(e.target.value)}
-                    placeholder="Paste links to moodboards, photography, or cover inspirations"
+                    placeholder="https://... (one URL per line)"
                     className="w-full rounded-xl bg-zinc-900 border border-zinc-800 px-3 py-2 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-red-500"
                   />
                 </div>
@@ -811,7 +1334,7 @@ export function ReleasesView({
                     rows={2}
                     value={newCreativeNotes}
                     onChange={(e) => setNewCreativeNotes(e.target.value)}
-                    placeholder="Specific ideas, typography requirements, or rollout dates"
+                    placeholder="Specific ideas, typography requirements, or rollout notes"
                     className="w-full rounded-xl bg-zinc-900 border border-zinc-800 px-3 py-2 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-red-500"
                   />
                 </div>
@@ -821,7 +1344,7 @@ export function ReleasesView({
                 <button
                   type="button"
                   onClick={() => setIsNewReleaseModalOpen(false)}
-                  className="rounded-xl px-4 py-2.5 text-xs font-bold text-zinc-400 hover:bg-zinc-800"
+                  className="rounded-xl px-4 py-2.5 text-xs font-bold text-zinc-400 hover:bg-zinc-800 cursor-pointer"
                 >
                   Cancel
                 </button>
@@ -830,7 +1353,7 @@ export function ReleasesView({
                   disabled={isSubmitting}
                   className="flex items-center gap-2 rounded-xl bg-red-600 hover:bg-red-500 px-6 py-2.5 text-xs font-bold text-white shadow-lg shadow-red-950/50 cursor-pointer disabled:opacity-50"
                 >
-                  {isSubmitting ? "Creating..." : "Create Release & Ingest Kit"}
+                  {isSubmitting ? "Creating..." : "Create Release"}
                 </button>
               </div>
             </form>
@@ -845,6 +1368,7 @@ export function ReleasesView({
         releaseId={selectedRelease?.id}
         releaseTitle={selectedRelease?.title}
         onNotify={onNotify}
+        onSuccess={loadReleasePlanAndStrategy}
       />
     </div>
   );

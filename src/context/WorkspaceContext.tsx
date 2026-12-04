@@ -346,6 +346,7 @@ interface WorkspaceContextType {
   // Releases (Artist OS Central Hub)
   createRelease: (release: Partial<Release>) => Promise<Release>;
   updateRelease: (releaseId: string, updates: Partial<Release>) => Promise<Release>;
+  rescheduleRelease: (releaseId: string, releaseDate: string) => Promise<Release>;
   saveActiveRelease: (updates: Partial<Release>) => Promise<Release>;
   deleteRelease: (releaseId: string) => Promise<void>;
   
@@ -748,6 +749,17 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     return res.release;
   };
 
+  const rescheduleRelease = async (releaseId: string, releaseDate: string) => {
+    if (!activeWorkspace) throw new Error("No active workspace");
+    if (activeWorkspace.identityType !== "artist") {
+      throw new Error("Releases are only supported in Artist workspaces.");
+    }
+    const res = await api.releases.reschedule(activeWorkspace.id, releaseId, releaseDate);
+    setReleases((prev) => prev.map((r) => (r.id === releaseId ? res.release : r)));
+    await fetchWorkspaceData();
+    return res.release;
+  };
+
   const saveActiveRelease = async (updates: Partial<Release>) => {
     if (!activeWorkspace) throw new Error("No active workspace");
     if (!activeRelease) throw new Error("No active release selected");
@@ -1053,6 +1065,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         deleteAsset,
         createRelease,
         updateRelease,
+        rescheduleRelease,
         saveActiveRelease,
         deleteRelease,
         loadArtistDNA,

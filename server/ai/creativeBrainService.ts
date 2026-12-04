@@ -1,6 +1,7 @@
 import { GoogleGenAI, Type, FunctionDeclaration } from "@google/genai";
 import { db, IdentityType, ProjectRecord, ReleaseRecord, CampaignRecord, ProductServiceRecord, TaskItem, CreativeMemoryRecord, CreativeMemoryItemRecord, AssetRecord, ContentItemRecord } from "../db.js";
 import { MemoryRetrievalService, MemoryRetrievalResponse } from "./memoryRetrievalService.js";
+import { canRequestReleaseAsset, extractReleaseAssetKeyFromInput, validateReleaseDateInput } from "../domain/artistReleaseOS.js";
 
 // --- Readiness Calculators (Server-Side Source of Truth) ---
 
@@ -424,6 +425,9 @@ export interface BrainActionReceipt {
   payload?: any;
   status: 'executed' | 'failed';
   error?: string;
+  statusCode?: number;
+  code?: string;
+  coverMilestone?: any;
   timestamp: string;
 }
 
@@ -932,41 +936,58 @@ export function executeBrainTool(params: ExecuteToolParams): BrainActionReceipt 
       case 'create_release': {
         const ws = db.getWorkspaceById(workspaceId);
         if (ws?.identityType !== 'artist') {
-          throw new Error('Releases are only available in Artist workspaces');
+          const err: any = new Error('Releases are only available in Artist workspaces');
+          err.statusCode = 403;
+          throw err;
         }
         const title = args.title || 'Untitled Master Single';
         const artistName = args.artistName || 'Workspace Artist';
         const genre = args.genre || 'Afro-Fusion / Global';
         const releaseType = args.releaseType || 'Single';
+        if (args.releaseDate !== undefined) {
+          const dateCheck = validateReleaseDateInput(args.releaseDate);
+          if (dateCheck.ok === false && 'error' in dateCheck) {
+            const err: any = new Error(dateCheck.error);
+            err.statusCode = 400;
+            throw err;
+          }
+        }
         const releaseDate = args.releaseDate || new Date(Date.now() + 21 * 86400000).toISOString().split('T')[0];
         const narrative = args.narrative || 'Release scheduled via Creative Brain intelligence.';
 
-        const release = db.createRelease(workspaceId, {
-          title,
-          artistName,
-          genre,
-          releaseType,
-          releaseDate,
-          status: 'planning',
-          narrative,
-          phases: [
-            {
-              phaseName: "Phase 1: Pre-Release Blueprint",
-              focus: "Teaser sound hooks, pre-saves, and visual rollout",
-              timeframe: "T-14 to T-1 Days",
-              actions: [
-                { day: "Day -14", platform: "TikTok & Reels", contentType: "Sound Hook Snippet", concept: "Studio vocal memo snippet", captionHook: "The moment this came together...", priority: "CRITICAL" },
-                { day: "Day -7", platform: "Spotify Pre-Save", contentType: "3D Artwork Reveal", concept: "Official cover reveal", captionHook: "Pre-save now locked in bio.", priority: "HIGH" },
-              ]
-            }
-          ],
-          checklist: [
-            { id: "chk_wav", task: "Master Audio 24-bit 44.1kHz WAV uploaded", category: "METADATA", deadline: "T-21", completed: false },
-            { id: "chk_cov", task: "3000x3000px Cover Artwork rendered", category: "CREATIVE", deadline: "T-14", completed: false },
-            { id: "chk_dsp", task: "Spotify for Artists editorial pitch submitted", category: "EDITORIAL", deadline: "T-7", completed: false },
-            { id: "chk_spl", task: "Royalty split sheet verified & signed", category: "EDITORIAL", deadline: "T-7", completed: false },
-          ]
-        });
+        let release: ReleaseRecord;
+        try {
+          release = db.createRelease(workspaceId, {
+            title,
+            artistName,
+            genre,
+            releaseType,
+            releaseDate,
+            status: 'planning',
+            narrative,
+            phases: [
+              {
+                phaseName: "Phase 1: Pre-Release Blueprint",
+                focus: "Teaser sound hooks, pre-saves, and visual rollout",
+                timeframe: "T-14 to T-1 Days",
+                actions: [
+                  { day: "Day -14", platform: "TikTok & Reels", contentType: "Sound Hook Snippet", concept: "Studio vocal memo snippet", captionHook: "The moment this came together...", priority: "CRITICAL" },
+                  { day: "Day -7", platform: "Spotify Pre-Save", contentType: "3D Artwork Reveal", concept: "Official cover reveal", captionHook: "Pre-save now locked in bio.", priority: "HIGH" },
+                ]
+              }
+            ],
+            checklist: [
+              { id: "chk_wav", task: "Master Audio 24-bit 44.1kHz WAV uploaded", category: "METADATA", deadline: "T-21", completed: false },
+              { id: "chk_cov", task: "3000x3000px Cover Artwork rendered", category: "CREATIVE", deadline: "T-14", completed: false },
+              { id: "chk_dsp", task: "Spotify for Artists editorial pitch submitted", category: "EDITORIAL", deadline: "T-7", completed: false },
+              { id: "chk_spl", task: "Royalty split sheet verified & signed", category: "EDITORIAL", deadline: "T-7", completed: false },
+            ]
+          });
+        } catch (createErr: any) {
+          const err: any = new Error(createErr?.message || 'Invalid release details');
+          err.statusCode = 400;
+          throw err;
+        }
 
         db.logActivity(
           workspaceId,
@@ -1004,7 +1025,9 @@ export function executeBrainTool(params: ExecuteToolParams): BrainActionReceipt 
       case 'create_campaign': {
         const ws = db.getWorkspaceById(workspaceId);
         if (ws?.identityType !== 'brand') {
-          throw new Error('Brand campaigns are only available in Brand workspaces');
+          const err: any = new Error('Brand campaigns are only available in Brand workspaces');
+          err.statusCode = 403;
+          throw err;
         }
         const title = args.title || 'New Growth Campaign';
         const goal = args.goal || 'Drive market awareness and acquisition';
@@ -1240,16 +1263,55 @@ export function executeBrainTool(params: ExecuteToolParams): BrainActionReceipt 
         const budget = Number(args.budget) || 500;
         const deadline = args.deadline || new Date(Date.now() + 14 * 86400000).toISOString().split('T')[0];
         const briefDetails = args.briefDetails || 'Brief created through Keedohub Creative Brain consultation.';
+        const releaseId = args.releaseId;
+
+        let releaseAssetKey: string | undefined = undefined;
+        if (releaseId) {
+          const ws = db.getWorkspaceById(workspaceId);
+          if (ws && ws.identityType !== 'artist') {
+            const err: any = new Error('Release-linked studio briefs are restricted to Artist workspaces');
+            err.statusCode = 403;
+            throw err;
+          }
+          const rel = db.getReleases(workspaceId).find((r) => r.id === releaseId);
+          if (!rel) {
+            const err: any = new Error('Release not found in workspace');
+            err.statusCode = 404;
+            throw err;
+          }
+          releaseAssetKey = extractReleaseAssetKeyFromInput({
+            serviceId: args.serviceId,
+            serviceName,
+            releaseAssetKey: args.releaseAssetKey,
+          });
+          const gateCheck = canRequestReleaseAsset(
+            rel,
+            { serviceId: args.serviceId || "custom", serviceName, requestType: serviceName, releaseAssetKey },
+            db.getCreativeRequests(workspaceId),
+            db.getProductionJobs(workspaceId),
+            db.getAssets(workspaceId)
+          );
+          if (!gateCheck.allowed) {
+            const errCheck = gateCheck as any;
+            const err: any = new Error(errCheck.reason || 'Cannot request release asset: Cover artwork milestone must be approved first.');
+            err.statusCode = 409;
+            err.code = errCheck.code;
+            err.coverMilestone = errCheck.coverMilestone;
+            throw err;
+          }
+        }
 
         const req = db.createCreativeRequest(workspaceId, {
           userId,
-          serviceId: 'srv_' + Math.random().toString(36).substring(2, 7),
+          serviceId: args.serviceId || 'srv_' + Math.random().toString(36).substring(2, 7),
           serviceName,
           budget,
           currency: 'USD',
           deadline,
           briefDetails,
           status: 'pending',
+          releaseId,
+          releaseAssetKey,
         });
 
         const pairedJob = db.getProductionJobs(workspaceId).find((j) => j.requestId === req.id);
@@ -1296,6 +1358,9 @@ export function executeBrainTool(params: ExecuteToolParams): BrainActionReceipt 
       actionLabel: 'View Console',
       status: 'failed',
       error: err.message,
+      statusCode: err.statusCode,
+      code: err.code,
+      coverMilestone: err.coverMilestone,
       timestamp: new Date().toISOString(),
     };
   }

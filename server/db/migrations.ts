@@ -11,6 +11,11 @@ import {
   normalizeJobStatusToLegacyRequestStatus,
   normalizeRequestStageToJobStatus,
 } from "../domain/productionLifecycle";
+import {
+  extractReleaseAssetKeyFromInput,
+  isCoverArtworkRequest,
+  normalizeReleaseType,
+} from "../domain/artistReleaseOS";
 
 export interface MigrationReport {
   version: number;
@@ -24,6 +29,7 @@ export interface MigrationReport {
     relinkedCampaignChildren: number;
     syncedBrandRecords: number;
     backfilledMemoryItems: number;
+    reconciledReleases: number;
   };
 }
 
@@ -89,6 +95,7 @@ export function runDomainMigrations(data: DatabaseSchema): MigrationReport {
     relinkedCampaignChildren: 0,
     syncedBrandRecords: 0,
     backfilledMemoryItems: 0,
+    reconciledReleases: 0,
   };
   let changed = false;
 
@@ -525,8 +532,90 @@ export function runDomainMigrations(data: DatabaseSchema): MigrationReport {
     appliedSteps.push("backfill_structured_creative_memory");
   }
 
+  // 7. Phase 3: Deterministic Release normalization & releaseId/releaseAssetKey link reconciliation
+  for (const rel of data.releases || []) {
+    let relChanged = false;
+    const normType = normalizeReleaseType(rel.releaseType);
+    if (rel.releaseType !== normType) {
+      rel.releaseType = normType;
+      relChanged = true;
+    }
+    if (!Array.isArray(rel.featuredArtists)) {
+      rel.featuredArtists = [];
+      relChanged = true;
+    }
+    if (!Array.isArray(rel.subgenres)) {
+      rel.subgenres = [];
+      relChanged = true;
+    }
+    if (!Array.isArray(rel.targetPlatforms)) {
+      rel.targetPlatforms = [];
+      relChanged = true;
+    }
+    if (!Array.isArray(rel.referenceImages)) {
+      rel.referenceImages = [];
+      relChanged = true;
+    }
+    if (!rel.assetKitStatus || typeof rel.assetKitStatus !== "object") {
+      rel.assetKitStatus = {};
+      relChanged = true;
+    }
+    if (!rel.coverStatus) {
+      rel.coverStatus = rel.coverUrl ? "approved" : "not_requested";
+      relChanged = true;
+    }
+    if (relChanged) {
+      stats.reconciledReleases += 1;
+      changed = true;
+    }
+  }
+
+  for (const job of data.production_jobs || []) {
+    const linkedReq = job.requestId ? (data.creative_requests || []).find((r) => r.id === job.requestId) : undefined;
+    const relId = job.releaseId || linkedReq?.releaseId;
+    if (relId && job.releaseId !== relId) {
+      job.releaseId = relId;
+      stats.reconciledReleases += 1;
+      changed = true;
+    }
+    const assetKey =
+      job.releaseAssetKey ||
+      linkedReq?.releaseAssetKey ||
+      extractReleaseAssetKeyFromInput({
+        serviceId: job.serviceId,
+        serviceName: job.serviceName,
+        requestType: linkedReq?.requestType,
+      });
+    if (relId && assetKey && job.releaseAssetKey !== assetKey) {
+      job.releaseAssetKey = assetKey;
+      stats.reconciledReleases += 1;
+      changed = true;
+    }
+    if (relId && job.finalDelivery?.createdAssetIds?.length) {
+      for (const aid of job.finalDelivery.createdAssetIds) {
+        const asset = (data.assets || []).find((a) => a.id === aid && a.workspaceId === job.workspaceId);
+        if (asset && !asset.releaseId) {
+          asset.releaseId = relId;
+          stats.reconciledReleases += 1;
+          changed = true;
+        }
+      }
+    }
+    if (relId && job.status === "DELIVERED" && isCoverArtworkRequest({ serviceId: job.serviceId, serviceName: job.serviceName, releaseAssetKey: assetKey })) {
+      const rel = (data.releases || []).find((r) => r.id === relId && r.workspaceId === job.workspaceId);
+      if (rel && rel.coverStatus !== "delivered") {
+        rel.coverStatus = "delivered";
+        stats.reconciledReleases += 1;
+        changed = true;
+      }
+    }
+  }
+  if (stats.reconciledReleases > 0) {
+    appliedSteps.push("reconcile_artist_release_links");
+  }
+
   return {
-    version: 2,
+    version: 3,
     appliedSteps,
     changed,
     stats,

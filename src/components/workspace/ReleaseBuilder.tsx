@@ -80,16 +80,18 @@ export function ReleaseBuilder({
       const projectId = (project as { id: string }).id;
 
       // 2. Create Release record
-      await createRelease({
+      const createdRelease = await createRelease({
         title: draft.releaseTitle.trim(),
         artistName: draft.artistName.trim(),
         releaseType: draft.releaseType,
         releaseDate: draft.releaseDate || new Date().toISOString().slice(0, 10),
-        status: "ready",
+        status: "planning",
+        coverUrl: draft.artwork || undefined,
         projectId: projectId,
         upc: draft.upc || undefined,
         isrc: draft.isrc || undefined,
-      } as never);
+        songStory: draft.story?.trim() || undefined,
+      } as never) as { id?: string } | undefined;
 
       // 3. Attach artwork if provided
       if (draft.artwork) {
@@ -97,11 +99,12 @@ export function ReleaseBuilder({
           await createAsset({
             title: `${draft.releaseTitle} — Master Artwork`,
             projectId: projectId,
+            releaseId: createdRelease?.id,
             type: "image",
-            category: "artwork",
+            category: "cover",
             url: draft.artwork,
             status: "approved",
-            tags: [draft.releaseTitle, draft.artistName, "Artwork"],
+            tags: [draft.releaseTitle, draft.artistName, "Artwork", "Cover"],
           } as never);
         } catch (_) {
           // non-blocking

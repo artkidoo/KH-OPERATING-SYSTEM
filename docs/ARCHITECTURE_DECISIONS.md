@@ -45,10 +45,10 @@
 - **Consequences:** Eliminates split state between request, project, and studio job queues before building Phases 3–6.
 
 ## ADR-006: Cover-Artwork-First Gating for Artist Releases
-- **Status:** Accepted (Implementation Scheduled in Phase 3)
+- **Status:** Accepted & Enforced (Implemented in Phase 3)
 - **Context:** Visually cohesive release rollouts depend on finalized cover art direction.
-- **Decision:** In the target Artist Release OS (Phase 3), Cover Artwork is the mandatory first milestone of a release (`Single`, `EP`, or `Album`). Downstream release-cycle planning and promotional/motion deliverables unlock only after required cover artwork approval gates are satisfied.
-- **Consequences:** Ensures visual consistency across teasers, countdowns, Spotify Canvas/motion, social kits, and EPKs.
+- **Decision:** In the Artist Release OS (`server/domain/artistReleaseOS.ts`), Cover Artwork is the mandatory Milestone 1 of a release (`Single`, `EP`, `Album`, `Mixtape`, `Remix`, or `Deluxe`). Downstream release-cycle planning and promotional/motion deliverables unlock only after backed Cover Artwork approval or delivery gates are satisfied (`canRequestReleaseAsset` returning `409 Conflict` across `POST /creative-requests`, `POST`/`PUT /studio/requests`, `POST /studio/quotes/:quoteId/status` approval, and Creative Brain `request_studio`), rejecting duplicate active cover commissions (`409`), downstream phrasing bypasses, server-derived `coverStatus` spoofing (`403`), internal-only draft approval/delivery (`409`), and mutations on cancelled releases (`409`).
+- **Consequences:** Ensures visual consistency across announcement graphics, teasers, countdowns, Spotify Canvas/motion, social kits, and EPKs while synchronizing delivered assets to `AssetRecord.releaseId`.
 
 ## ADR-007: Brand DNA Token Integration & Anti-Template-Sameness Quality Principle
 - **Status:** Accepted (Implementation Scheduled in Phases 4 & 5)

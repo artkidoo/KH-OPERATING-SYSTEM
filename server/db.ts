@@ -10,6 +10,13 @@ import {
   normalizeJobStatusToLegacyRequestStatus,
   normalizeRequestStageToJobStatus,
 } from "./domain/productionLifecycle";
+import {
+  addDaysToIsoDate,
+  extractReleaseAssetKeyFromInput,
+  isCoverArtworkRequest,
+  normalizeReleaseType,
+  validateReleaseDateInput,
+} from "./domain/artistReleaseOS";
 
 dotenv.config();
 
@@ -89,7 +96,9 @@ export type ReleaseStatus =
   | 'released' 
   | 'post-release' 
   | 'scheduled' 
-  | 'in-progress';
+  | 'in-progress'
+  | 'cancelled'
+  | 'postponed';
 export type TaskPriority = 'urgent' | 'high' | 'medium' | 'low';
 export type TaskStatus = 'todo' | 'in-progress' | 'in_progress' | 'pending' | 'review' | 'approved' | 'completed' | 'blocked' | 'cancelled';
 export type SystemAdminRole = 'super_admin' | 'admin' | 'support' | 'user';
@@ -364,6 +373,22 @@ export interface ReleaseRecord {
   splits?: any;
   epkData?: any;
   masterAudioDetails?: any;
+  featuredArtists?: string[];
+  producer?: string;
+  songwriter?: string;
+  songStory?: string;
+  goals?: string;
+  targetPlatforms?: string[];
+  streamingLink?: string;
+  preSaveLink?: string;
+  referenceImages?: string[];
+  creativeNotes?: string;
+  coverStatus?: 'not_requested' | 'requested' | 'in_production' | 'awaiting_review' | 'revision_requested' | 'approved' | 'delivered';
+  assetKitStatus?: Record<string, string>;
+  postponedReason?: string;
+  previousReleaseDate?: string;
+  rescheduledAt?: string;
+  cancelledAt?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -955,6 +980,8 @@ export interface CreativeRequestRecord {
   createdAt: string;
   // ---- Phase 1 foundation (workspace-scoped creative requests) ----
   projectId?: string;
+  releaseId?: string;
+  releaseAssetKey?: string;
   requesterId?: string;
   requestType?: string;
   title?: string;
@@ -1110,6 +1137,8 @@ export interface ProductionJobRecord {
   customerEmail?: string;
   identity: 'artist' | 'brand';
   projectId?: string;
+  releaseId?: string;
+  releaseAssetKey?: string;
   projectTitle?: string;
   serviceId: string;
   serviceName: string;
@@ -2183,36 +2212,63 @@ export class Database {
 
     // 2. Identity-Specific Master Entity Creation
     if (resolvedIdentity === "artist") {
+      const existingDna = this.getArtistDNA(workspaceId);
+      const artistPlatforms = Array.isArray(data.platforms) && data.platforms.length > 0 ? data.platforms.slice(0, 20) : ["Spotify", "Apple Music", "Instagram", "TikTok"];
+      const dnaPatch: Partial<ArtistDNARecord> & Record<string, any> = {
+        artistIdentity: data.name || existingDna?.artistIdentity || ws.name,
+        artistName: data.name || existingDna?.artistIdentity || ws.name,
+        genre: data.genreOrNiche || existingDna?.genre || "Contemporary",
+        audienceDemographics: data.targetAudience || existingDna?.audienceDemographics || "",
+        positioning: data.positioning || existingDna?.positioning || "",
+        goals: data.primaryGoal || existingDna?.goals || "",
+        platforms: artistPlatforms,
+        targetPlatforms: artistPlatforms,
+        story: data.rawDescription || data.positioning || existingDna?.story || "",
+        preferences: {
+          ...(existingDna?.preferences || {}),
+          stage: data.stage || existingDna?.preferences?.stage,
+          primaryGoal: data.primaryGoal || existingDna?.preferences?.primaryGoal,
+          preferredReleaseStyle: data.upcomingRelease?.format
+            ? `${normalizeReleaseType(data.upcomingRelease.format)}-focused rollout`
+            : existingDna?.preferences?.preferredReleaseStyle,
+        },
+      };
+      this.updateArtistDNA(workspaceId, dnaPatch);
+
       if (data.upcomingRelease?.title) {
         const targetDate = data.upcomingRelease.releaseDate || new Date(Date.now() + 45 * 86400000).toISOString().split("T")[0];
         const release = this.createRelease(workspaceId, {
           title: data.upcomingRelease.title,
           artistName: data.name || "Artist",
-          releaseType: data.upcomingRelease.format || "Single",
+          releaseType: normalizeReleaseType(data.upcomingRelease.format || "Single"),
           genre: data.genreOrNiche || "Music",
           releaseDate: targetDate,
           status: "planning",
+          targetPlatforms: artistPlatforms,
           phases: [],
           checklist: [],
           narrative: data.primaryGoal || "Strategic single release rollout targeting flagship DSP editorial placement.",
         });
         initialCounts.releases++;
 
-        // Add initial release preparation tasks
+        // Add initial release preparation tasks linked to the release
         this.createTask(workspaceId, {
           text: `Finalize master audio for "${release.title}" & check LUFS`,
           priority: "high",
           category: "audio",
+          releaseId: release.id,
         });
         this.createTask(workspaceId, {
           text: `Request 3000x3000px master cover artwork from KeedoHub Studio`,
           priority: "high",
           category: "studio-request",
+          releaseId: release.id,
         });
         this.createTask(workspaceId, {
           text: `Prepare KeedoHub Studio production request for "${release.title}"`,
           priority: "medium",
           category: "studio-request",
+          releaseId: release.id,
         });
       }
     } else {
@@ -2584,10 +2640,49 @@ export class Database {
   }
 
   public createRelease(workspaceId: string, releaseData: Omit<ReleaseRecord, "id" | "workspaceId" | "createdAt" | "updatedAt">): ReleaseRecord {
+    const allowedStatuses = new Set(["planning", "scheduled", "ready", "postponed", "released", "cancelled"]);
+    if (releaseData.status && !allowedStatuses.has(releaseData.status)) {
+      throw new Error(`Invalid release status: ${releaseData.status}`);
+    }
+    const validatedDate = validateReleaseDateInput(releaseData.releaseDate);
+    if (validatedDate.ok === false && "error" in validatedDate) {
+      throw new Error(validatedDate.error);
+    }
+    const safeReleaseDate =
+      validatedDate.value || new Date(Date.now() + 30 * 86400000).toISOString().split("T")[0];
+    const normalizedType = normalizeReleaseType(releaseData.releaseType);
+
+    let verifiedCoverUrl = releaseData.coverUrl;
+    let verifiedCoverAssetId = releaseData.coverAssetId;
+    if (verifiedCoverAssetId && !verifiedCoverUrl) {
+      const linkedAsset = (this.data.assets || []).find(
+        (a) =>
+          a.id === verifiedCoverAssetId &&
+          a.workspaceId === workspaceId &&
+          (a as any).status !== "needs_revision" &&
+          (a as any).status !== "in_review"
+      );
+      if (linkedAsset?.url) {
+        verifiedCoverUrl = linkedAsset.url;
+      } else {
+        verifiedCoverAssetId = undefined;
+      }
+    }
+
     const release: ReleaseRecord = {
       id: "rel_" + crypto.randomUUID().substring(0, 8),
       workspaceId,
       ...releaseData,
+      releaseType: normalizedType,
+      releaseDate: safeReleaseDate,
+      coverUrl: verifiedCoverUrl,
+      coverAssetId: verifiedCoverAssetId,
+      featuredArtists: Array.isArray(releaseData.featuredArtists) ? releaseData.featuredArtists : [],
+      subgenres: Array.isArray(releaseData.subgenres) ? releaseData.subgenres : [],
+      targetPlatforms: Array.isArray(releaseData.targetPlatforms) ? releaseData.targetPlatforms : [],
+      referenceImages: Array.isArray(releaseData.referenceImages) ? releaseData.referenceImages : [],
+      coverStatus: verifiedCoverUrl ? "approved" : "not_requested",
+      assetKitStatus: {},
       phases: releaseData.phases || [],
       checklist: releaseData.checklist || [],
       createdAt: new Date().toISOString(),
@@ -2601,7 +2696,111 @@ export class Database {
   public updateRelease(releaseId: string, workspaceId: string, updates: Partial<ReleaseRecord>): ReleaseRecord {
     const release = this.data.releases.find((r) => r.id === releaseId && r.workspaceId === workspaceId);
     if (!release) throw new Error("Release not found");
-    Object.assign(release, stripImmutableFields(updates), { updatedAt: new Date().toISOString() });
+    const safeUpdates: Record<string, any> = stripImmutableFields(updates, ["coverStatus", "assetKitStatus", "previousReleaseDate", "rescheduledAt", "cancelledAt"]);
+    const now = new Date().toISOString();
+
+    const allowedStatuses = new Set(["planning", "scheduled", "ready", "postponed", "released", "cancelled"]);
+    if (safeUpdates.status !== undefined && !allowedStatuses.has(safeUpdates.status)) {
+      throw new Error(`Invalid release status: ${safeUpdates.status}`);
+    }
+
+    if (release.status === "cancelled" && safeUpdates.releaseDate !== undefined) {
+      throw new Error("Cannot reschedule a cancelled release");
+    }
+
+    if (safeUpdates.releaseType !== undefined) {
+      safeUpdates.releaseType = normalizeReleaseType(safeUpdates.releaseType);
+    }
+
+    if (safeUpdates.coverAssetId && !safeUpdates.coverUrl) {
+      const linkedAsset = (this.data.assets || []).find(
+        (a) =>
+          a.id === safeUpdates.coverAssetId &&
+          a.workspaceId === workspaceId &&
+          (a as any).status !== "needs_revision" &&
+          (a as any).status !== "in_review"
+      );
+      if (!linkedAsset) {
+        throw new Error("Referenced cover asset not found or not yet approved in this workspace");
+      }
+      safeUpdates.coverUrl = linkedAsset.url;
+    }
+
+    if (safeUpdates.releaseDate !== undefined) {
+      const dateCheck = validateReleaseDateInput(safeUpdates.releaseDate, { required: true });
+      if (dateCheck.ok === false && "error" in dateCheck) {
+        throw new Error(dateCheck.error);
+      }
+      const nextDate = dateCheck.value!;
+      if (nextDate !== release.releaseDate) {
+        const oldDate = release.releaseDate;
+        safeUpdates.previousReleaseDate = oldDate;
+        safeUpdates.rescheduledAt = now;
+        const oldMs = oldDate ? Date.parse(`${oldDate}T00:00:00Z`) : NaN;
+        const newMs = Date.parse(`${nextDate}T00:00:00Z`);
+        const deltaDays =
+          !Number.isNaN(oldMs) && !Number.isNaN(newMs)
+            ? Math.round((newMs - oldMs) / 86400000)
+            : 0;
+
+        if (deltaDays !== 0 && Array.isArray(release.phases) && release.phases.length > 0) {
+          safeUpdates.phases = release.phases.map((p: any) => {
+            const isCompleted = p?.status === "completed" || p?.completed === true;
+            if (isCompleted || !p?.targetDate) return p;
+            return {
+              ...p,
+              targetDate: addDaysToIsoDate(p.targetDate, deltaDays) || p.targetDate,
+            };
+          });
+        }
+        if (deltaDays !== 0 && Array.isArray(release.checklist) && release.checklist.length > 0) {
+          safeUpdates.checklist = release.checklist.map((item: any) => {
+            if (item?.completed || item?.done || !item?.dueDate) return item;
+            return {
+              ...item,
+              dueDate: addDaysToIsoDate(item.dueDate, deltaDays) || item.dueDate,
+            };
+          });
+        }
+        if (deltaDays !== 0 && Array.isArray(this.data.milestones)) {
+          this.data.milestones.forEach((m: any) => {
+            if (m.workspaceId !== workspaceId || m.releaseId !== releaseId) return;
+            const isDone = m.completed === true || m.status === "achieved";
+            if (isDone || !m.targetDate) return;
+            const shifted = addDaysToIsoDate(m.targetDate, deltaDays);
+            if (shifted) m.targetDate = shifted;
+          });
+        }
+        if (deltaDays !== 0) {
+          for (const proj of this.data.projects) {
+            if (proj.workspaceId !== workspaceId || !Array.isArray(proj.tasks)) continue;
+            for (const t of proj.tasks) {
+              if (t.releaseId !== releaseId) continue;
+              const isDone = t.completed === true || t.status === "completed";
+              if (isDone) continue;
+              if (t.deadline) {
+                const shifted = addDaysToIsoDate(t.deadline, deltaDays);
+                if (shifted) t.deadline = shifted;
+              }
+            }
+          }
+        }
+        if (release.status === "postponed" && !safeUpdates.status) {
+          safeUpdates.status = "planning";
+        }
+      }
+      safeUpdates.releaseDate = nextDate;
+    }
+
+    if (safeUpdates.status === "cancelled" && release.status !== "cancelled") {
+      safeUpdates.cancelledAt = now;
+    }
+
+    if (safeUpdates.coverUrl && (!release.coverStatus || release.coverStatus === "not_requested")) {
+      safeUpdates.coverStatus = "approved";
+    }
+
+    Object.assign(release, safeUpdates, { updatedAt: now });
     this.save();
     return release;
   }
@@ -2831,58 +3030,61 @@ export class Database {
   }
 
   // --- Artist DNA (Strictly Artist Workspaces) ---
-  public getArtistDNA(workspaceId: string): ArtistDNARecord | null {
+  public getArtistDNA(workspaceId: string): (ArtistDNARecord & Record<string, any>) | null {
     const ws = this.getWorkspaceById(workspaceId);
     if (ws && ws.identityType === "brand") {
       return null;
     }
-    return this.data.artist_dna.find((d) => d.workspaceId === workspaceId) || null;
+    const existing = this.data.artist_dna.find((d) => d.workspaceId === workspaceId);
+    return existing ? normalizeArtistDnaRecord(existing, ws) : null;
   }
 
-  public createArtistDNA(workspaceId: string, data: Partial<ArtistDNARecord>): ArtistDNARecord {
+  public createArtistDNA(workspaceId: string, data: Partial<ArtistDNARecord> & Record<string, any>): ArtistDNARecord & Record<string, any> {
     const ws = this.getWorkspaceById(workspaceId);
     if (ws && ws.identityType === "brand") {
       throw new Error("Artist DNA is restricted to Artist workspaces");
     }
     const now = new Date().toISOString();
-    const dna: ArtistDNARecord = {
+    const base: ArtistDNARecord = {
       id: "adna_" + crypto.randomUUID().substring(0, 8),
       workspaceId,
-      artistIdentity: data.artistIdentity || "",
-      story: data.story || "",
+      artistIdentity: data.artistIdentity || data.artistName || data.stageName || ws?.name || "",
+      story: data.story || data.bio || "",
       genre: data.genre || "",
-      soundDescription: data.soundDescription || "",
+      soundDescription: data.soundDescription || data.subgenre || "",
       audienceDemographics: data.audienceDemographics || "",
       voiceAndLanguage: data.voiceAndLanguage || "",
-      visualDirection: data.visualDirection || "",
+      visualDirection: data.visualDirection || data.preferredVisualDirection || data.visualPersonality || "",
       contentPillars: data.contentPillars || [],
       recurringThemes: data.recurringThemes || [],
       goals: data.goals || "",
-      positioning: data.positioning || "",
-      platforms: data.platforms || [],
+      positioning: data.positioning || data.designDirection || "",
+      platforms: data.platforms || data.targetPlatforms || [],
       preferences: data.preferences || {},
-      thingsToAvoid: data.thingsToAvoid || [],
+      thingsToAvoid: data.thingsToAvoid || data.contentTone?.donts || [],
       createdAt: now,
       updatedAt: now,
     };
-    this.data.artist_dna.push(dna);
+    const merged = applyArtistDnaProfilePatch(base, data);
+    this.data.artist_dna.push(merged);
     this.save();
-    return dna;
+    return normalizeArtistDnaRecord(merged, ws);
   }
 
-  public updateArtistDNA(workspaceId: string, updates: Partial<ArtistDNARecord>): ArtistDNARecord {
+  public updateArtistDNA(workspaceId: string, updates: Partial<ArtistDNARecord> & Record<string, any>): ArtistDNARecord & Record<string, any> {
     const ws = this.getWorkspaceById(workspaceId);
     if (ws && ws.identityType === "brand") {
       throw new Error("Artist DNA is restricted to Artist workspaces");
     }
-    let dna = this.getArtistDNA(workspaceId);
+    let dna = this.data.artist_dna.find((d) => d.workspaceId === workspaceId) || null;
     if (!dna) {
-      dna = this.createArtistDNA(workspaceId, updates);
-    } else {
-      Object.assign(dna, stripImmutableFields(updates), { updatedAt: new Date().toISOString() });
-      this.save();
+      return this.createArtistDNA(workspaceId, updates);
     }
-    return dna;
+    const safeUpdates = stripImmutableFields(updates);
+    applyArtistDnaProfilePatch(dna, safeUpdates);
+    dna.updatedAt = new Date().toISOString();
+    this.save();
+    return normalizeArtistDnaRecord(dna, ws);
   }
 
   // --- Brand DNA (Strictly Brand Workspaces) ---
@@ -4576,7 +4778,7 @@ export class Database {
     return tasks;
   }
 
-  public createTask(workspaceId: string, taskData: { text: string; projectId?: string; priority?: TaskPriority; deadline?: string; category?: string; assignedTo?: string }): TaskItem {
+  public createTask(workspaceId: string, taskData: { text: string; projectId?: string; releaseId?: string; campaignId?: string; priority?: TaskPriority; deadline?: string; category?: string; assignedTo?: string }): TaskItem {
     let project = taskData.projectId
       ? this.data.projects.find((p) => p.id === taskData.projectId && p.workspaceId === workspaceId)
       : this.data.projects.find((p) => p.workspaceId === workspaceId);
@@ -4602,6 +4804,8 @@ export class Database {
       workspaceId,
       projectId: project.id,
       projectTitle: project.title,
+      releaseId: taskData.releaseId,
+      campaignId: taskData.campaignId,
       text: taskData.text,
       completed: false,
       priority: taskData.priority || "medium",
@@ -6750,6 +6954,16 @@ export class Database {
           });
         }
 
+        const resolvedReleaseId = (req as any).releaseId || (req as any).metadata?.releaseId;
+        const resolvedReleaseAssetKey =
+          (req as any).releaseAssetKey ||
+          (req as any).metadata?.releaseAssetKey ||
+          extractReleaseAssetKeyFromInput({
+            serviceId: safeServiceId,
+            serviceName: req.serviceName || req.title,
+            requestType: req.requestType,
+          });
+
         const newJob: ProductionJobRecord = {
           id: pjobId,
           requestId: req.id,
@@ -6759,6 +6973,8 @@ export class Database {
           customerEmail: user?.email,
           identity: ws?.identityType === "brand" ? "brand" : ws?.identityType === "artist" ? "artist" : safeServiceId.startsWith("brand") ? "brand" : "artist",
           projectId: req.projectId,
+          releaseId: resolvedReleaseId,
+          releaseAssetKey: resolvedReleaseAssetKey,
           projectTitle: proj?.title,
           serviceId: safeServiceId,
           serviceName: req.serviceName || req.title || "Studio Service",
@@ -6785,6 +7001,21 @@ export class Database {
             note: "Production completed and final assets dispatched to your Project and Library.",
             createdAssetIds: req.deliverableIds || [],
           };
+        }
+
+        if (resolvedReleaseId) {
+          const rel = (this.data.releases || []).find((r) => r.id === resolvedReleaseId && r.workspaceId === req.workspaceId);
+          if (rel) {
+            if (
+              isCoverArtworkRequest({ serviceId: safeServiceId, serviceName: newJob.serviceName, releaseAssetKey: resolvedReleaseAssetKey }) &&
+              (!rel.coverStatus || rel.coverStatus === "not_requested")
+            ) {
+              rel.coverStatus = "requested";
+            }
+            if (resolvedReleaseAssetKey && !(rel.assetKitStatus || {})[resolvedReleaseAssetKey]) {
+              rel.assetKitStatus = { ...(rel.assetKitStatus || {}), [resolvedReleaseAssetKey]: "Requested" };
+            }
+          }
         }
 
         this.data.production_jobs.push(newJob);
@@ -6838,10 +7069,23 @@ export class Database {
       d.jobId = id;
     });
 
+    const linkedReq = data.requestId ? this.getCreativeRequestById(data.requestId) : undefined;
+    const resolvedReleaseId = data.releaseId || linkedReq?.releaseId;
+    const resolvedReleaseAssetKey =
+      data.releaseAssetKey ||
+      linkedReq?.releaseAssetKey ||
+      extractReleaseAssetKeyFromInput({
+        serviceId: safeServiceId,
+        serviceName: safeServiceName,
+        requestType: linkedReq?.requestType,
+      });
+
     const newJob: ProductionJobRecord = {
       ...data,
       id,
       workspaceId,
+      releaseId: resolvedReleaseId,
+      releaseAssetKey: resolvedReleaseAssetKey,
       serviceId: safeServiceId,
       serviceName: safeServiceName,
       deliverables,
@@ -6852,6 +7096,22 @@ export class Database {
     };
 
     this.data.production_jobs.unshift(newJob);
+
+    if (resolvedReleaseId) {
+      const rel = this.data.releases.find((r) => r.id === resolvedReleaseId && r.workspaceId === workspaceId);
+      if (rel) {
+        if (isCoverArtworkRequest({ serviceId: safeServiceId, serviceName: safeServiceName, releaseAssetKey: resolvedReleaseAssetKey })) {
+          if (!rel.coverStatus || rel.coverStatus === "not_requested") {
+            rel.coverStatus = "requested";
+          }
+        }
+        if (resolvedReleaseAssetKey) {
+          rel.assetKitStatus = { ...(rel.assetKitStatus || {}), [resolvedReleaseAssetKey]: "Requested" };
+        }
+        rel.updatedAt = now;
+      }
+    }
+
     this.save();
     return newJob;
   }
@@ -7053,6 +7313,37 @@ export class Database {
       throw new Error(`Cannot approve a production job in status ${job.status}`);
     }
 
+    const isClientVisibleVersion = (v: ProductionDeliverableVersionRecord) =>
+      (v.status as string) !== "internal" && v.status !== "internal_review";
+
+    if (approvalData.deliverableId) {
+      const del = job.deliverables.find((d) => d.id === approvalData.deliverableId);
+      if (del) {
+        const clientVersions = (del.versions || []).filter(isClientVisibleVersion);
+        if ((del.versions || []).length > 0 && clientVersions.length === 0) {
+          throw new Error("Cannot approve an internal-only draft deliverable");
+        }
+        del.status = "approved";
+        const latestClientVer = clientVersions[clientVersions.length - 1];
+        if (latestClientVer) latestClientVer.status = "approved";
+      }
+    } else {
+      const hasAnyVersions = job.deliverables.some((d) => (d.versions || []).length > 0);
+      const hasAnyClientVisibleVersion = job.deliverables.some((d) => (d.versions || []).some(isClientVisibleVersion));
+      if (hasAnyVersions && !hasAnyClientVisibleVersion) {
+        throw new Error("Cannot approve job when only internal draft versions exist");
+      }
+      // Mark deliverables with client-visible versions (or zero versions) approved
+      job.deliverables.forEach((d) => {
+        const clientVersions = (d.versions || []).filter(isClientVisibleVersion);
+        if ((d.versions || []).length === 0 || clientVersions.length > 0) {
+          d.status = "approved";
+          const latestClientVer = clientVersions[clientVersions.length - 1];
+          if (latestClientVer) latestClientVer.status = "approved";
+        }
+      });
+    }
+
     const now = new Date().toISOString();
     const apprv: ProductionApprovalRecord = {
       id: "papp_" + crypto.randomUUID().substring(0, 8),
@@ -7068,24 +7359,10 @@ export class Database {
     job.approvals = job.approvals || [];
     job.approvals.unshift(apprv);
 
-    if (approvalData.deliverableId) {
-      const del = job.deliverables.find((d) => d.id === approvalData.deliverableId);
-      if (del) {
-        del.status = "approved";
-        const latest = del.versions[del.versions.length - 1];
-        if (latest) latest.status = "approved";
-      }
-    } else {
-      // Mark all deliverables approved
-      job.deliverables.forEach((d) => {
-        d.status = "approved";
-        const latest = d.versions[d.versions.length - 1];
-        if (latest) latest.status = "approved";
-      });
-    }
-
-    const allApproved = job.deliverables.every((d) => d.status === "approved" || d.versions.length === 0);
-    if (allApproved || !approvalData.deliverableId) {
+    const allApproved =
+      job.deliverables.length > 0 &&
+      job.deliverables.every((d) => d.status === "approved" || d.versions.length === 0);
+    if (allApproved) {
       job.status = "APPROVED";
       if (job.requestId) {
         const req = this.getCreativeRequestById(job.requestId);
@@ -7093,6 +7370,31 @@ export class Database {
           req.lifecycleStatus = "APPROVED";
           req.status = normalizeJobStatusToLegacyRequestStatus("APPROVED");
           req.updatedAt = now;
+        }
+      }
+      const linkedReq = job.requestId ? this.getCreativeRequestById(job.requestId) : undefined;
+      const resolvedReleaseId = job.releaseId || linkedReq?.releaseId;
+      const assetKey =
+        job.releaseAssetKey ||
+        linkedReq?.releaseAssetKey ||
+        extractReleaseAssetKeyFromInput({ serviceId: job.serviceId, serviceName: job.serviceName, requestType: linkedReq?.requestType });
+      if (resolvedReleaseId) {
+        const rel = this.data.releases.find((r) => r.id === resolvedReleaseId && r.workspaceId === job.workspaceId);
+        if (rel) {
+          if (isCoverArtworkRequest({ serviceId: job.serviceId, serviceName: job.serviceName, releaseAssetKey: assetKey })) {
+            rel.coverStatus = "approved";
+            const approvedVerUrl = (job.deliverables || [])
+              .flatMap((d) => d.versions || [])
+              .filter((v) => isClientVisibleVersion(v) && (v.status === "approved" || v.status === "client_review"))
+              .map((v) => v.fileUrl || v.previewUrl)[0];
+            if (!rel.coverUrl && approvedVerUrl) {
+              rel.coverUrl = approvedVerUrl;
+            }
+          }
+          if (assetKey) {
+            rel.assetKitStatus = { ...(rel.assetKitStatus || {}), [assetKey]: "Approved" };
+          }
+          rel.updatedAt = now;
         }
       }
     }
@@ -7167,46 +7469,62 @@ export class Database {
     const now = new Date().toISOString();
     const createdAssets: AssetRecord[] = [];
     const createdAssetIds: string[] = [];
+    const req = job.requestId ? this.getCreativeRequestById(job.requestId) : undefined;
+    const resolvedReleaseId = (job as any).releaseId || (req as any)?.releaseId;
 
-    // Create real assets in Workspace Project & Library for each deliverable with a version (deduplicated)
+    const isClientVisibleVersion = (v: ProductionDeliverableVersionRecord) =>
+      (v.status as string) !== "internal" && v.status !== "internal_review";
+    const hasAnyVersions = job.deliverables.some((d) => (d.versions || []).length > 0);
+    const hasClientVisibleVersions = job.deliverables.some((d) => (d.versions || []).some(isClientVisibleVersion));
+    if (hasAnyVersions && !hasClientVisibleVersions) {
+      throw new Error("Cannot finalize delivery: only internal draft versions exist; upload a client_review proof first.");
+    }
+
+    // Create real assets in Workspace Project & Library exclusively for client-visible deliverable versions (deduplicated)
     for (const del of job.deliverables) {
-      del.status = "delivered";
-      const latestVer = del.versions[del.versions.length - 1];
-      if (latestVer) {
-        latestVer.status = "delivered";
-        const existingAsset = (this.data.assets || []).find(
-          (a) =>
-            a.workspaceId === job.workspaceId &&
-            a.metadata?.deliveryFromJobId === job.id &&
-            a.metadata?.deliverableId === del.id &&
-            a.metadata?.versionNumber === latestVer.versionNumber
-        );
-        if (existingAsset) {
-          createdAssets.push(existingAsset);
-          createdAssetIds.push(existingAsset.id);
-          continue;
+      const clientVersions = (del.versions || []).filter(isClientVisibleVersion);
+      const latestVer = clientVersions[clientVersions.length - 1];
+      if (!latestVer) {
+        if ((del.versions || []).length === 0) {
+          del.status = "delivered";
         }
-        const asset = this.createAsset(job.workspaceId, {
-          name: del.title,
-          category: (del.category as any) || "artwork",
-          url: latestVer.fileUrl || latestVer.previewUrl,
-          mimeType: latestVer.fileType || (del.category === "video" ? "video/mp4" : del.category === "document" ? "application/pdf" : "image/png"),
-          size: 3200000,
-          folderName: "Deliveries",
-          projectId: job.projectId,
-          tags: ["delivery", "studio", job.serviceId, `v${latestVer.versionNumber}`],
-          metadata: {
-            approved: true,
-            deliveryFromJobId: job.id,
-            deliverableId: del.id,
-            versionNumber: latestVer.versionNumber,
-            serviceName: job.serviceName,
-            deliveredAt: now,
-          },
-        });
-        createdAssets.push(asset);
-        createdAssetIds.push(asset.id);
+        continue;
       }
+      del.status = "delivered";
+      latestVer.status = "delivered";
+      const existingAsset = (this.data.assets || []).find(
+        (a) =>
+          a.workspaceId === job.workspaceId &&
+          a.metadata?.deliveryFromJobId === job.id &&
+          a.metadata?.deliverableId === del.id &&
+          a.metadata?.versionNumber === latestVer.versionNumber
+      );
+      if (existingAsset) {
+        createdAssets.push(existingAsset);
+        createdAssetIds.push(existingAsset.id);
+        continue;
+      }
+      const asset = this.createAsset(job.workspaceId, {
+        name: del.title,
+        category: (del.category as any) || "artwork",
+        url: latestVer.fileUrl || latestVer.previewUrl,
+        mimeType: latestVer.fileType || (del.category === "video" ? "video/mp4" : del.category === "document" ? "application/pdf" : "image/png"),
+        size: 3200000,
+        folderName: "Deliveries",
+        projectId: job.projectId,
+        releaseId: resolvedReleaseId,
+        tags: ["delivery", "studio", job.serviceId, `v${latestVer.versionNumber}`],
+        metadata: {
+          approved: true,
+          deliveryFromJobId: job.id,
+          deliverableId: del.id,
+          versionNumber: latestVer.versionNumber,
+          serviceName: job.serviceName,
+          deliveredAt: now,
+        },
+      });
+      createdAssets.push(asset);
+      createdAssetIds.push(asset.id);
     }
 
     job.status = "DELIVERED";
@@ -7219,20 +7537,160 @@ export class Database {
     };
     job.updatedAt = now;
 
-    // Sync back to creative_request
-    if (job.requestId) {
-      const req = this.getCreativeRequestById(job.requestId);
-      if (req) {
-        req.lifecycleStatus = "DELIVERED";
-        req.status = "completed";
-        req.deliverableIds = createdAssetIds;
-        req.updatedAt = now;
+    // Sync back to creative_request & linked Release
+    const resolvedAssetKey =
+      job.releaseAssetKey ||
+      req?.releaseAssetKey ||
+      extractReleaseAssetKeyFromInput({
+        serviceId: job.serviceId,
+        serviceName: job.serviceName,
+        requestType: req?.requestType,
+      });
+
+    if (req) {
+      req.lifecycleStatus = "DELIVERED";
+      req.status = "completed";
+      req.deliverableIds = createdAssetIds;
+      req.updatedAt = now;
+    }
+
+    if (resolvedReleaseId) {
+      const rel = this.data.releases.find((r) => r.id === resolvedReleaseId && r.workspaceId === job.workspaceId);
+      if (rel) {
+        const isCover = isCoverArtworkRequest({
+          serviceId: job.serviceId,
+          serviceName: job.serviceName,
+          releaseAssetKey: resolvedAssetKey,
+        });
+        if (isCover) {
+          rel.coverStatus = "delivered";
+          const primaryCoverAsset = createdAssets[0];
+          if (primaryCoverAsset) {
+            rel.coverUrl = primaryCoverAsset.url || rel.coverUrl;
+            rel.coverAssetId = primaryCoverAsset.id || rel.coverAssetId;
+          }
+        }
+        if (resolvedAssetKey) {
+          rel.assetKitStatus = { ...(rel.assetKitStatus || {}), [resolvedAssetKey]: "Delivered" };
+        }
+        rel.updatedAt = now;
       }
     }
 
     this.save();
     return { job, createdAssets };
   }
+}
+
+function applyArtistDnaProfilePatch(dna: ArtistDNARecord, patch: Record<string, any>): ArtistDNARecord {
+  const prefs = { ...(dna.preferences || {}), ...(patch.preferences || {}) };
+  if (patch.artistName !== undefined) {
+    prefs.artistName = patch.artistName;
+    if (!patch.artistIdentity && patch.artistName) dna.artistIdentity = patch.artistName;
+  }
+  if (patch.artistIdentity !== undefined) dna.artistIdentity = patch.artistIdentity;
+  if (patch.stageName !== undefined) prefs.stageName = patch.stageName;
+  if (patch.bio !== undefined) {
+    prefs.bio = patch.bio;
+    if (!patch.story) dna.story = patch.bio;
+  }
+  if (patch.story !== undefined) dna.story = patch.story;
+  if (patch.genre !== undefined) dna.genre = patch.genre;
+  if (patch.subgenre !== undefined) {
+    prefs.subgenre = patch.subgenre;
+    if (!patch.soundDescription) dna.soundDescription = patch.subgenre;
+  }
+  if (Array.isArray(patch.subgenres)) {
+    prefs.subgenres = patch.subgenres;
+    if (!prefs.subgenre && patch.subgenres.length > 0) prefs.subgenre = patch.subgenres.join(", ");
+  }
+  if (patch.soundDescription !== undefined) dna.soundDescription = patch.soundDescription;
+  if (patch.audienceDemographics !== undefined) dna.audienceDemographics = patch.audienceDemographics;
+  if (patch.voiceAndLanguage !== undefined) dna.voiceAndLanguage = patch.voiceAndLanguage;
+  if (patch.visualDirection !== undefined) {
+    dna.visualDirection = patch.visualDirection;
+    prefs.preferredVisualDirection = prefs.preferredVisualDirection || patch.visualDirection;
+  }
+  if (patch.preferredVisualDirection !== undefined) {
+    prefs.preferredVisualDirection = patch.preferredVisualDirection;
+    if (!patch.visualDirection) dna.visualDirection = patch.preferredVisualDirection;
+  }
+  if (patch.visualPersonality !== undefined) prefs.visualPersonality = patch.visualPersonality;
+  if (patch.location !== undefined) prefs.location = patch.location;
+  if (patch.website !== undefined) prefs.website = patch.website;
+  if (patch.socialLinks !== undefined) prefs.socialLinks = patch.socialLinks;
+  if (patch.streamingLinks !== undefined) prefs.streamingLinks = patch.streamingLinks;
+  if (patch.preferredColours !== undefined) prefs.preferredColours = patch.preferredColours;
+  if (patch.typographyPreferences !== undefined) prefs.typographyPreferences = patch.typographyPreferences;
+  if (patch.visualReferences !== undefined) prefs.visualReferences = patch.visualReferences;
+  if (patch.moodReferences !== undefined) prefs.moodReferences = patch.moodReferences;
+  if (patch.photography !== undefined) prefs.photography = patch.photography;
+  if (patch.logoUrl !== undefined) prefs.logoUrl = patch.logoUrl;
+  if (patch.designDirection !== undefined) {
+    prefs.designDirection = patch.designDirection;
+    if (!patch.positioning) dna.positioning = patch.designDirection;
+  }
+  if (patch.positioning !== undefined) dna.positioning = patch.positioning;
+  if (patch.contentTone !== undefined) {
+    prefs.contentTone = patch.contentTone;
+    if (Array.isArray(patch.contentTone?.donts)) dna.thingsToAvoid = patch.contentTone.donts;
+  }
+  if (patch.preferredReleaseStyle !== undefined) prefs.preferredReleaseStyle = patch.preferredReleaseStyle;
+  if (patch.recurringCreativePreferences !== undefined) prefs.recurringCreativePreferences = patch.recurringCreativePreferences;
+  if (Array.isArray(patch.contentPillars)) dna.contentPillars = patch.contentPillars;
+  if (Array.isArray(patch.recurringThemes)) dna.recurringThemes = patch.recurringThemes;
+  if (patch.goals !== undefined) dna.goals = patch.goals;
+  if (Array.isArray(patch.platforms)) dna.platforms = patch.platforms;
+  if (Array.isArray(patch.targetPlatforms)) {
+    prefs.targetPlatforms = patch.targetPlatforms;
+    dna.platforms = patch.targetPlatforms;
+  }
+  if (Array.isArray(patch.thingsToAvoid)) dna.thingsToAvoid = patch.thingsToAvoid;
+  dna.preferences = prefs;
+  return dna;
+}
+
+function normalizeArtistDnaRecord(dna: ArtistDNARecord, ws?: WorkspaceRecord): ArtistDNARecord & Record<string, any> {
+  const prefs = dna.preferences || {};
+  const subgenres =
+    Array.isArray(prefs.subgenres) && prefs.subgenres.length > 0
+      ? prefs.subgenres
+      : typeof prefs.subgenre === "string" && prefs.subgenre.trim()
+      ? prefs.subgenre.split(",").map((s: string) => s.trim()).filter(Boolean)
+      : [];
+  const targetPlatforms =
+    Array.isArray(prefs.targetPlatforms) && prefs.targetPlatforms.length > 0
+      ? prefs.targetPlatforms
+      : dna.platforms || [];
+  return {
+    ...dna,
+    artistName: prefs.artistName || dna.artistIdentity || ws?.name || "",
+    stageName: prefs.stageName || "",
+    bio: prefs.bio || dna.story || "",
+    subgenre: prefs.subgenre || dna.soundDescription || "",
+    subgenres,
+    targetPlatforms,
+    location: prefs.location || "",
+    website: prefs.website || "",
+    socialLinks: prefs.socialLinks || {},
+    streamingLinks: prefs.streamingLinks || {},
+    visualPersonality: prefs.visualPersonality || dna.visualDirection || "",
+    preferredColours: prefs.preferredColours || {},
+    typographyPreferences: prefs.typographyPreferences || {},
+    visualReferences: prefs.visualReferences || [],
+    moodReferences: prefs.moodReferences || [],
+    photography: prefs.photography || [],
+    logoUrl: prefs.logoUrl || "",
+    designDirection: prefs.designDirection || dna.positioning || "",
+    contentTone: prefs.contentTone || {
+      traits: [],
+      dos: [],
+      donts: dna.thingsToAvoid || [],
+    },
+    preferredReleaseStyle: prefs.preferredReleaseStyle || "",
+    preferredVisualDirection: prefs.preferredVisualDirection || dna.visualDirection || "",
+    recurringCreativePreferences: prefs.recurringCreativePreferences || (dna.recurringThemes || []).join("\n"),
+  };
 }
 
 function buildDefaultDeliverables(serviceId: string, serviceName?: string): ProductionDeliverableRecord[] {

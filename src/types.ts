@@ -101,12 +101,20 @@ export type AssetCategory = 'cover' | 'audio' | 'image' | 'video' | 'document' |
 export type ReleaseStatus = 
   | 'draft' 
   | 'planning' 
+  | 'cover_in_progress'
+  | 'cover_approved'
   | 'preparing' 
   | 'ready' 
+  | 'in_production'
+  | 'in-production'
+  | 'rollout_active'
+  | 'scheduled'
+  | 'postponed'
+  | 'cancelled'
   | 'launching' 
   | 'released' 
   | 'post-release'
-  | 'scheduled'
+  | 'archived'
   | 'in-progress'
   | 'in_progress'
   | 'ready-to-distribute';
@@ -492,6 +500,7 @@ export interface Release {
   stage?: ReleaseStage;
   coverAssetId?: string;
   coverUrl?: string;
+  coverStatus?: CoverMilestoneStatus;
   audioAssetId?: string;
   audioUrl?: string;
   upc?: string;
@@ -544,11 +553,17 @@ export interface Release {
   producer?: string;
   songwriter?: string;
   songStory?: string;
+  goals?: string;
+  targetPlatforms?: string[];
   streamingLink?: string;
   preSaveLink?: string;
   referenceImages?: string[];
   creativeNotes?: string;
-  assetKitStatus?: Record<string, "Requested" | "Briefing" | "In Production" | "Review" | "Approved" | "Delivered">;
+  assetKitStatus?: Record<string, "Requested" | "Briefing" | "In Production" | "Review" | "Approved" | "Delivered" | string>;
+  postponedReason?: string;
+  previousReleaseDate?: string;
+  rescheduledAt?: string;
+  cancelledAt?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -605,6 +620,19 @@ export interface ArtistDNA {
   preferredReleaseStyle?: string;
   preferredVisualDirection?: string;
   recurringCreativePreferences?: string;
+  // Canonical Phase 2/3 fields
+  artistIdentity?: string;
+  soundDescription?: string;
+  audienceDemographics?: string;
+  voiceAndLanguage?: string;
+  visualDirection?: string;
+  contentPillars?: string[];
+  recurringThemes?: string[];
+  goals?: string;
+  positioning?: string;
+  platforms?: string[];
+  preferences?: Record<string, any>;
+  thingsToAvoid?: string[];
   createdAt?: string;
   updatedAt?: string;
 }
@@ -888,6 +916,9 @@ export interface CreativeRequest {
   status: 'pending' | 'quoted' | 'in-production' | 'review' | 'revision' | 'completed' | 'cancelled';
   // ---- Phase 1 foundation (all optional for backward compatibility) ----
   projectId?: string;
+  releaseId?: string;
+  releaseAssetKey?: string;
+  metadata?: Record<string, any>;
   requesterId?: string;
   requestType?: string;
   title?: string;
@@ -1012,6 +1043,9 @@ export interface ProductionJob {
   identity: 'artist' | 'brand';
   projectId?: string;
   projectTitle?: string;
+  releaseId?: string;
+  releaseAssetKey?: string;
+  metadata?: Record<string, any>;
   serviceId: string;
   serviceName: string;
   deliverables: ProductionDeliverable[];
@@ -1028,6 +1062,152 @@ export interface ProductionJob {
   finalDelivery?: ProductionFinalDelivery;
   createdAt: string;
   updatedAt: string;
+}
+
+// ============================================================
+// PHASE 3 — ARTIST RELEASE OS TYPES
+// ============================================================
+
+export type CanonicalReleaseType = "Single" | "EP" | "Album" | "Mixtape" | "Remix" | "Deluxe";
+
+export type ReleaseDeliverableStage =
+  | "cover_milestone"
+  | "announcement"
+  | "pre_release"
+  | "teasers"
+  | "countdown"
+  | "release_day"
+  | "post_release";
+
+export type ReleaseDeliverableStatus =
+  | "suggested_opportunity"
+  | "requested"
+  | "in_production"
+  | "awaiting_review"
+  | "revision_requested"
+  | "approved"
+  | "delivered";
+
+export type CoverMilestoneStatus =
+  | "not_requested"
+  | "requested"
+  | "in_production"
+  | "awaiting_review"
+  | "revision_requested"
+  | "approved"
+  | "delivered";
+
+export interface CoverMilestoneState {
+  status: CoverMilestoneStatus;
+  coverUnlocked: boolean;
+  label: string;
+  summary: string;
+  latestRequestId?: string;
+  latestJobId?: string;
+  clientReviewVersionsCount: number;
+  deliveredAssets: Asset[];
+  coverUrl?: string;
+}
+
+export interface ReleasePlanDeliverableItem {
+  key: string;
+  title: string;
+  stage: ReleaseDeliverableStage;
+  stageLabel: string;
+  dayOffset: number;
+  offsetLabel: string;
+  targetDate: string | null;
+  status: ReleaseDeliverableStatus;
+  completedAt?: string;
+  isCoverMilestone: boolean;
+  unlocked: boolean;
+  lockReason?: string;
+  serviceId: string;
+  serviceName: string;
+  assignedStudio: string;
+  format: string;
+  recommendedPlatforms: string[];
+  rationale: string;
+  briefHint: string;
+  entitlementNote: string;
+  proRecommended?: boolean;
+  requestId?: string;
+  jobId?: string;
+  jobStatus?: string;
+  clientReviewCount?: number;
+  deliveredAssets: Asset[];
+}
+
+export interface ReleaseTimelinePhaseSummary {
+  stage: ReleaseDeliverableStage;
+  label: string;
+  description: string;
+  windowLabel: string;
+  targetDate: string | null;
+  unlocked: boolean;
+  status: "locked" | "cancelled" | "paused" | "completed" | "in_progress" | "awaiting_review" | "upcoming";
+  items: ReleasePlanDeliverableItem[];
+}
+
+export interface ArtistReleasePlan {
+  releaseId: string;
+  releaseTitle: string;
+  releaseType: string;
+  releaseStatus: ReleaseStatus;
+  releaseDate: string;
+  previousReleaseDate?: string;
+  postponedReason?: string;
+  daysUntilRelease: number | null;
+  coverMilestone: CoverMilestoneState;
+  timelinePhases: ReleaseTimelinePhaseSummary[];
+  deliverables: ReleasePlanDeliverableItem[];
+  releaseAssets: Asset[];
+  activeJobs: ProductionJob[];
+  stats: {
+    suggested: number;
+    requested: number;
+    inProduction: number;
+    awaitingReview: number;
+    revisionRequested: number;
+    approved: number;
+    delivered: number;
+    total: number;
+  };
+  personalizationContext: {
+    artistName: string;
+    genre: string;
+    subgenre?: string;
+    visualDirection?: string;
+    preferredReleaseStyle?: string;
+    platforms: string[];
+    memorySignalsUsed: string[];
+  };
+  entitlementContext: {
+    planTier: string;
+    isPro: boolean;
+    revisionLimit: number;
+    capabilities: string[];
+  };
+  warnings: string[];
+}
+
+export interface ReleaseAiRecommendations {
+  source: string;
+  focusPriority: string;
+  creativeAngles: {
+    stage: string;
+    angle: string;
+    deliverableSuggestion: string;
+  }[];
+  recommendedNextStep: string;
+  groundedFactsUsed: {
+    releaseTitle: string;
+    releaseType: string;
+    releaseDate: string;
+    coverStatus: CoverMilestoneStatus;
+    platforms: string[];
+    memorySignalsCount: number;
+  };
 }
 
 export type WorkspaceNavKey =

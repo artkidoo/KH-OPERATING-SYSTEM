@@ -39,11 +39,12 @@ export function LibraryView({
 }: {
   onNotify: (m: string, t?: "success" | "info" | "error") => void;
 }) {
-  const { assets, projects, saveAsset, updateAsset } = useWorkspace();
+  const { assets, projects, releases, saveAsset } = useWorkspace();
   const { identity } = useMembership();
   const [activeTab, setActiveTab] = useState<ViewTab>("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedType, setSelectedType] = useState<string>("all");
+  const [selectedReleaseFilter, setSelectedReleaseFilter] = useState<string>("all");
   const [busy, setBusy] = useState(false);
   const [selectedAsset, setSelectedAsset] = useState<any | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -63,13 +64,23 @@ export function LibraryView({
       if (!cat.includes(selectedType.toLowerCase())) return false;
     }
 
+    // Release filter (Artist workspaces)
+    if (selectedReleaseFilter !== "all") {
+      if (selectedReleaseFilter === "unassigned") {
+        if (a.releaseId) return false;
+      } else if (a.releaseId !== selectedReleaseFilter) {
+        return false;
+      }
+    }
+
     // Search query
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase();
       const nameMatch = (a.name || a.title || "").toLowerCase().includes(q);
       const tagMatch = (a.tags || []).some((t: string) => t.toLowerCase().includes(q));
       const projMatch = projects.find((p) => p.id === a.projectId)?.title.toLowerCase().includes(q);
-      if (!nameMatch && !tagMatch && !projMatch) return false;
+      const relMatch = releases.find((r) => r.id === a.releaseId)?.title.toLowerCase().includes(q);
+      if (!nameMatch && !tagMatch && !projMatch && !relMatch) return false;
     }
 
     return true;
@@ -230,6 +241,22 @@ export function LibraryView({
               </>
             )}
           </select>
+
+          {identity === "artist" && releases.length > 0 && (
+            <select
+              value={selectedReleaseFilter}
+              onChange={(e) => setSelectedReleaseFilter(e.target.value)}
+              className="w-full sm:w-auto rounded-xl bg-zinc-900 border border-zinc-700/80 px-3 py-2 text-xs font-semibold text-white focus:outline-none focus:border-red-500 cursor-pointer"
+            >
+              <option value="all">All Releases</option>
+              {releases.map((rel) => (
+                <option key={rel.id} value={rel.id}>
+                  {rel.title} ({rel.releaseType})
+                </option>
+              ))}
+              <option value="unassigned">General Workspace</option>
+            </select>
+          )}
         </div>
 
         {/* View Tabs */}
@@ -258,11 +285,13 @@ export function LibraryView({
         <div className="grid gap-3 grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
           {filteredAssets.map((asset) => {
             const project = projects.find((p) => p.id === asset.projectId);
+            const linkedRelease = releases.find((r) => r.id === asset.releaseId);
             const isImage =
               asset.url?.startsWith("data:image") ||
               asset.url?.includes("http") ||
               asset.type === "image" ||
-              asset.category === "artwork";
+              asset.category === "artwork" ||
+              asset.category === "cover";
 
             return (
               <div
@@ -296,7 +325,7 @@ export function LibraryView({
                     {asset.title || asset.name}
                   </h4>
                   <p className="text-[10px] text-zinc-500 truncate mt-0.5">
-                    {project ? project.title : "Studio Master"}
+                    {linkedRelease ? `Release: ${linkedRelease.title}` : project ? project.title : "Studio Master"}
                   </p>
                 </div>
               </div>
@@ -362,9 +391,13 @@ export function LibraryView({
                 </span>
               </div>
               <div className="rounded-xl bg-zinc-900 border border-zinc-800 p-3">
-                <span className="text-[10px] text-zinc-500 uppercase font-bold block">Project</span>
+                <span className="text-[10px] text-zinc-500 uppercase font-bold block">
+                  {selectedAsset.releaseId ? "Release" : "Project"}
+                </span>
                 <span className="text-white font-semibold truncate mt-0.5 block">
-                  {projects.find((p) => p.id === selectedAsset.projectId)?.title || "Independent"}
+                  {releases.find((r) => r.id === selectedAsset.releaseId)?.title ||
+                    projects.find((p) => p.id === selectedAsset.projectId)?.title ||
+                    "Independent"}
                 </span>
               </div>
               <div className="rounded-xl bg-zinc-900 border border-zinc-800 p-3">

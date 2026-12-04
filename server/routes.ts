@@ -25,6 +25,14 @@ import {
   isPrivilegedSystemRole,
   isFullSystemAdmin,
 } from "./security/guards";
+import {
+  canRequestReleaseAsset,
+  isCoverArtworkRequest,
+  extractReleaseAssetKeyFromInput,
+  buildArtistReleasePlan,
+  buildGroundedReleaseStrategyFallback,
+  sanitizeJobForArtistClient,
+} from "./domain/artistReleaseOS.js";
 import { registerDomainAiRoutes } from "./ai/aiRoutes";
 import {
   canAcceptClientApproval,
@@ -1082,6 +1090,7 @@ apiRouter.get("/workspaces/:workspaceId/overview", requireAuth, requireWorkspace
     milestones: milestones.slice(0, 5),
     pendingTasks: tasks.filter((t) => !t.completed).slice(0, 8),
     folders: folders.slice(0, 6),
+    artistDna: isArtist ? db.getArtistDNA(workspaceId) : undefined,
   });
 });
 
@@ -1189,7 +1198,7 @@ apiRouter.post("/workspaces/:workspaceId/milestones", requireAuth, requireWorksp
   if (!canEditWorkspaceContent(req.user!, req.params.workspaceId)) {
     return res.status(403).json({ error: "Forbidden: Insufficient permissions to create milestones" });
   }
-  const { title, targetDate, projectId, projectTitle, status, deliverables, notes, completed } = req.body;
+  const { title, targetDate, projectId, projectTitle, releaseId, status, deliverables, notes, completed } = req.body;
   if (!title || !targetDate) {
     return res.status(400).json({ error: "Milestone title and target date are required" });
   }
@@ -1199,6 +1208,7 @@ apiRouter.post("/workspaces/:workspaceId/milestones", requireAuth, requireWorksp
     targetDate,
     projectId,
     projectTitle,
+    releaseId,
     status: status || "pending",
     deliverables: deliverables || [],
     notes: notes || "",
@@ -1404,11 +1414,20 @@ apiRouter.post("/workspaces/:workspaceId/releases", requireAuth, requireWorkspac
     title, artistName, genre, subgenres, releaseType, releaseDate, status, 
     coverUrl, coverAssetId, audioUrl, audioAssetId, phases, checklist, 
     dspPitch, presaveSlug, presaveData, lyrics, splits, epkData, 
-    masterAudioDetails, upc, isrc, narrative, marketingBudget, currency, projectId 
+    masterAudioDetails, upc, isrc, narrative, marketingBudget, currency, projectId,
+    featuredArtists, producer, songwriter, songStory, goals, targetPlatforms,
+    streamingLink, preSaveLink, referenceImages, creativeNotes, postponedReason,
+    coverStatus, assetKitStatus
   } = req.body || {};
   
   if (!title || !artistName) {
     return res.status(400).json({ error: "Track title and artist name are required" });
+  }
+  if (coverStatus !== undefined && coverStatus !== "not_requested") {
+    return res.status(403).json({ error: "Forbidden: coverStatus is server-derived from Milestone 1 cover review and cannot be spoofed" });
+  }
+  if (assetKitStatus !== undefined && typeof assetKitStatus === "object" && assetKitStatus !== null && Object.keys(assetKitStatus).length > 0) {
+    return res.status(403).json({ error: "Forbidden: assetKitStatus is server-derived and cannot be spoofed" });
   }
   const coverCheck = validateAssetUrlField(coverUrl, "coverUrl");
   if (!coverCheck.ok) return res.status(400).json({ error: coverCheck.error });
@@ -1416,61 +1435,102 @@ apiRouter.post("/workspaces/:workspaceId/releases", requireAuth, requireWorkspac
   if (!audioCheck.ok) return res.status(400).json({ error: audioCheck.error });
   const epkCoverCheck = validateAssetUrlField(epkData?.coverUrl, "epkData.coverUrl");
   if (!epkCoverCheck.ok) return res.status(400).json({ error: epkCoverCheck.error });
+  const streamCheck = validateAssetUrlField(streamingLink, "streamingLink");
+  if (!streamCheck.ok) return res.status(400).json({ error: streamCheck.error });
+  const preSaveCheck = validateAssetUrlField(preSaveLink, "preSaveLink");
+  if (!preSaveCheck.ok) return res.status(400).json({ error: preSaveCheck.error });
+  if (Array.isArray(referenceImages)) {
+    for (const refImg of referenceImages) {
+      if (refImg && !isSafeAssetUrl(refImg)) {
+        return res.status(400).json({ error: "Reference image URL contains an unsafe URL scheme" });
+      }
+    }
+  }
 
-  const release = db.createRelease(req.params.workspaceId, {
-    title,
-    artistName,
-    genre: genre || "Afro-Fusion",
-    subgenres: subgenres || [],
-    releaseType: releaseType || "Single",
-    releaseDate: releaseDate || new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString().split("T")[0],
-    status: status || "planning",
-    coverUrl: coverCheck.value,
-    coverAssetId,
-    audioUrl: audioCheck.value,
-    audioAssetId,
-    phases: phases || [],
-    checklist: checklist || [],
-    dspPitch,
-    presaveSlug,
-    presaveData,
-    lyrics,
-    splits,
-    epkData,
-    masterAudioDetails,
-    upc,
-    isrc,
-    narrative,
-    marketingBudget,
-    currency,
-    projectId,
-  });
+  try {
+    const release = db.createRelease(req.params.workspaceId, {
+      title,
+      artistName,
+      genre: genre || "Afro-Fusion",
+      subgenres: Array.isArray(subgenres) ? subgenres : [],
+      releaseType: releaseType || "Single",
+      releaseDate: releaseDate || new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().split("T")[0],
+      status: status || "planning",
+      coverUrl: coverCheck.value,
+      coverAssetId,
+      audioUrl: audioCheck.value,
+      audioAssetId,
+      phases: phases || [],
+      checklist: checklist || [],
+      dspPitch,
+      presaveSlug,
+      presaveData,
+      lyrics,
+      splits,
+      epkData,
+      masterAudioDetails,
+      upc,
+      isrc,
+      narrative,
+      marketingBudget,
+      currency,
+      projectId,
+      featuredArtists: Array.isArray(featuredArtists) ? featuredArtists : [],
+      producer,
+      songwriter,
+      songStory,
+      goals,
+      targetPlatforms: Array.isArray(targetPlatforms) ? targetPlatforms : [],
+      streamingLink: streamCheck.value,
+      preSaveLink: preSaveCheck.value,
+      referenceImages: Array.isArray(referenceImages) ? referenceImages : [],
+      creativeNotes,
+      postponedReason,
+    });
 
-  db.logActivity(
-    req.params.workspaceId,
-    req.user!.id,
-    req.user!.email,
-    "CREATE_RELEASE",
-    "release",
-    release.id,
-    `Created release '${release.title}' by ${release.artistName}`
-  );
+    db.logActivity(
+      req.params.workspaceId,
+      req.user!.id,
+      req.user!.email,
+      "CREATE_RELEASE",
+      "release",
+      release.id,
+      `Created release '${release.title}' by ${release.artistName}`
+    );
 
-  db.addNotification(
-    req.params.workspaceId,
-    `New Release Scheduled: ${release.title}`,
-    `Artist OS Workspace configured. Target drop date: ${release.releaseDate}`,
-    "success",
-    "command-center",
-    req.user!.id
-  );
+    db.addNotification(
+      req.params.workspaceId,
+      `New Release Scheduled: ${release.title}`,
+      `Artist OS Workspace configured. Target drop date: ${release.releaseDate}`,
+      "success",
+      "command-center",
+      req.user!.id
+    );
 
-  res.status(201).json({ release });
+    res.status(201).json({ release });
+  } catch (err: any) {
+    res.status(400).json({ error: err.message || "Failed to create release" });
+  }
 });
 
-apiRouter.put("/workspaces/:workspaceId/releases/:releaseId", requireAuth, requireWorkspaceAccess, requireWorkspaceIdentity("artist"), (req: AuthenticatedRequest, res: Response) => {
+apiRouter.route("/workspaces/:workspaceId/releases/:releaseId")
+  .get(requireAuth, requireWorkspaceAccess, requireWorkspaceIdentity("artist"), (req: AuthenticatedRequest, res: Response) => {
+    const release = db.getReleases(req.params.workspaceId).find((r) => r.id === req.params.releaseId);
+    if (!release) return res.status(404).json({ error: "Release not found" });
+    res.json({ release });
+  })
+  .put(requireAuth, requireWorkspaceAccess, requireWorkspaceIdentity("artist"), handleUpdateRelease)
+  .patch(requireAuth, requireWorkspaceAccess, requireWorkspaceIdentity("artist"), handleUpdateRelease);
+
+function handleUpdateRelease(req: AuthenticatedRequest, res: Response) {
   if (!canEditWorkspaceContent(req.user!, req.params.workspaceId)) {
     return res.status(403).json({ error: "Forbidden: Insufficient permissions to update releases" });
+  }
+  const serverDerivedFields = ["coverStatus", "assetKitStatus", "previousReleaseDate", "rescheduledAt", "cancelledAt"];
+  for (const field of serverDerivedFields) {
+    if (req.body && field in req.body) {
+      return res.status(403).json({ error: `Forbidden: '${field}' is server-derived and cannot be modified directly` });
+    }
   }
   const coverCheck = validateAssetUrlField(req.body?.coverUrl, "coverUrl");
   if (!coverCheck.ok) return res.status(400).json({ error: coverCheck.error });
@@ -1478,14 +1538,31 @@ apiRouter.put("/workspaces/:workspaceId/releases/:releaseId", requireAuth, requi
   if (!audioCheck.ok) return res.status(400).json({ error: audioCheck.error });
   const epkCoverCheck = validateAssetUrlField(req.body?.epkData?.coverUrl, "epkData.coverUrl");
   if (!epkCoverCheck.ok) return res.status(400).json({ error: epkCoverCheck.error });
+  const streamCheck = validateAssetUrlField(req.body?.streamingLink, "streamingLink");
+  if (!streamCheck.ok) return res.status(400).json({ error: streamCheck.error });
+  const preSaveCheck = validateAssetUrlField(req.body?.preSaveLink, "preSaveLink");
+  if (!preSaveCheck.ok) return res.status(400).json({ error: preSaveCheck.error });
+  if (Array.isArray(req.body?.referenceImages)) {
+    for (const refImg of req.body.referenceImages) {
+      if (refImg && !isSafeAssetUrl(refImg)) {
+        return res.status(400).json({ error: "Reference image URL contains an unsafe URL scheme" });
+      }
+    }
+  }
 
   try {
     const updated = db.updateRelease(req.params.releaseId, req.params.workspaceId, req.body);
     res.json({ release: updated });
   } catch (err: any) {
-    res.status(400).json({ error: err.message || "Failed to update release" });
+    const status =
+      err?.message === "Release not found"
+        ? 404
+        : err?.message?.includes("Cannot reschedule a cancelled release")
+        ? 409
+        : 400;
+    res.status(status).json({ error: err.message || "Failed to update release" });
   }
-});
+}
 
 apiRouter.delete("/workspaces/:workspaceId/releases/:releaseId", requireAuth, requireWorkspaceAccess, requireWorkspaceIdentity("artist"), (req: AuthenticatedRequest, res: Response) => {
   if (!canDeleteWorkspaceContent(req.user!, req.params.workspaceId)) {
@@ -1495,6 +1572,88 @@ apiRouter.delete("/workspaces/:workspaceId/releases/:releaseId", requireAuth, re
   if (!success) return res.status(404).json({ error: "Release not found" });
   res.json({ message: "Release deleted successfully" });
 });
+
+apiRouter.get("/workspaces/:workspaceId/releases/:releaseId/plan", requireAuth, requireWorkspaceAccess, requireWorkspaceIdentity("artist"), (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const { workspaceId, releaseId } = req.params;
+    const release = db.getReleases(workspaceId).find((r) => r.id === releaseId);
+    if (!release) return res.status(404).json({ error: "Release not found" });
+    const artistDNA = db.getArtistDNA(workspaceId);
+    const memoryItems = db.getCreativeMemoryItems(workspaceId);
+    const requests = db.getCreativeRequests(workspaceId);
+    const jobs = db.getProductionJobs(workspaceId);
+    const assets = db.getAssets(workspaceId);
+    const ws = db.getWorkspaceById(workspaceId);
+    const planTier = resolveServerWorkspacePlan(ws);
+    const plan = buildArtistReleasePlan({
+      release,
+      artistDNA,
+      creativeMemoryItems: memoryItems,
+      requests,
+      jobs,
+      assets,
+      planTier,
+    });
+    res.json({ plan });
+  } catch (err: any) {
+    console.error("RELEASE PLAN ERROR:", err);
+    res.status(500).json({ error: err.message || "Failed to build release plan" });
+  }
+});
+
+apiRouter.post("/workspaces/:workspaceId/releases/:releaseId/reschedule", requireAuth, requireWorkspaceAccess, requireWorkspaceIdentity("artist"), (req: AuthenticatedRequest, res: Response) => {
+  if (!canEditWorkspaceContent(req.user!, req.params.workspaceId)) {
+    return res.status(403).json({ error: "Forbidden: Insufficient permissions to reschedule release" });
+  }
+  const { workspaceId, releaseId } = req.params;
+  const { releaseDate } = req.body || {};
+  if (!releaseDate) {
+    return res.status(400).json({ error: "releaseDate is required" });
+  }
+  const release = db.getReleases(workspaceId).find((r) => r.id === releaseId);
+  if (!release) return res.status(404).json({ error: "Release not found" });
+  if (release.status === "cancelled") {
+    return res.status(409).json({ error: "Cannot reschedule a cancelled release" });
+  }
+
+  try {
+    const updated = db.updateRelease(releaseId, workspaceId, { releaseDate });
+    res.json({ release: updated });
+  } catch (err: any) {
+    res.status(400).json({ error: err.message || "Failed to reschedule release" });
+  }
+});
+
+const handleReleaseAiRecommendations = (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const { workspaceId, releaseId } = req.params;
+    const release = db.getReleases(workspaceId).find((r) => r.id === releaseId);
+    if (!release) return res.status(404).json({ error: "Release not found" });
+    const artistDNA = db.getArtistDNA(workspaceId);
+    const memoryItems = db.getCreativeMemoryItems(workspaceId);
+    const requests = db.getCreativeRequests(workspaceId);
+    const jobs = db.getProductionJobs(workspaceId);
+    const assets = db.getAssets(workspaceId);
+    const ws = db.getWorkspaceById(workspaceId);
+    const planTier = resolveServerWorkspacePlan(ws);
+    const plan = buildArtistReleasePlan({
+      release,
+      artistDNA,
+      creativeMemoryItems: memoryItems,
+      requests,
+      jobs,
+      assets,
+      planTier,
+    });
+    const recommendations = buildGroundedReleaseStrategyFallback(plan, release);
+    res.json({ recommendations });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message || "Failed to build AI recommendations" });
+  }
+};
+
+apiRouter.get("/workspaces/:workspaceId/releases/:releaseId/ai-recommendations", requireAuth, requireWorkspaceAccess, requireWorkspaceIdentity("artist"), handleReleaseAiRecommendations);
+apiRouter.post("/workspaces/:workspaceId/releases/:releaseId/ai-recommendations", requireAuth, requireWorkspaceAccess, requireWorkspaceIdentity("artist"), handleReleaseAiRecommendations);
 
 // --- Brand Core Routes (Strictly Brand Workspaces) ---
 apiRouter.get("/workspaces/:workspaceId/brand-core", requireAuth, requireWorkspaceAccess, requireWorkspaceIdentity("brand"), (req: AuthenticatedRequest, res: Response) => {
@@ -1524,17 +1683,50 @@ apiRouter.get("/workspaces/:workspaceId/artist-dna", requireAuth, requireWorkspa
   res.json({ artistDNA: dna });
 });
 
-apiRouter.put("/workspaces/:workspaceId/artist-dna", requireAuth, requireWorkspaceAccess, requireWorkspaceIdentity("artist"), (req: AuthenticatedRequest, res: Response) => {
+const handleUpdateArtistDna = (req: AuthenticatedRequest, res: Response) => {
   if (!canEditWorkspaceContent(req.user!, req.params.workspaceId)) {
     return res.status(403).json({ error: "Forbidden: Insufficient permissions to update Artist DNA" });
   }
+  const body = req.body || {};
+  const logoCheck = validateAssetUrlField(body.logoUrl, "logoUrl");
+  if (!logoCheck.ok) return res.status(400).json({ error: logoCheck.error });
+  const websiteCheck = validateAssetUrlField(body.website, "website");
+  if (!websiteCheck.ok) return res.status(400).json({ error: websiteCheck.error });
+
+  for (const listKey of ["visualReferences", "moodReferences", "photography"] as const) {
+    if (Array.isArray(body[listKey])) {
+      for (const item of body[listKey]) {
+        if (item && typeof item === "string" && (item.includes("://") || item.startsWith("data:") || item.startsWith("javascript:") || item.startsWith("//") || item.startsWith("/uploads"))) {
+          if (!isSafeAssetUrl(item)) {
+            return res.status(400).json({ error: `${listKey} contains an unsafe URL scheme` });
+          }
+        }
+      }
+    }
+  }
+
+  for (const mapKey of ["streamingLinks", "socialLinks"] as const) {
+    if (body[mapKey] && typeof body[mapKey] === "object") {
+      for (const [k, v] of Object.entries(body[mapKey])) {
+        if (typeof v === "string" && v.trim() && (v.includes("://") || v.includes(":") || v.startsWith("//"))) {
+          if (!isSafeAssetUrl(v.trim())) {
+            return res.status(400).json({ error: `${mapKey}.${k} contains an unsafe URL scheme` });
+          }
+        }
+      }
+    }
+  }
+
   try {
-    const updated = db.updateArtistDNA(req.params.workspaceId, req.body);
+    const updated = db.updateArtistDNA(req.params.workspaceId, body);
     res.json({ artistDNA: updated });
   } catch (err: any) {
     res.status(400).json({ error: err.message || "Failed to update Artist DNA" });
   }
-});
+};
+
+apiRouter.put("/workspaces/:workspaceId/artist-dna", requireAuth, requireWorkspaceAccess, requireWorkspaceIdentity("artist"), handleUpdateArtistDna);
+apiRouter.patch("/workspaces/:workspaceId/artist-dna", requireAuth, requireWorkspaceAccess, requireWorkspaceIdentity("artist"), handleUpdateArtistDna);
 
 // --- Brand DNA Routes (Strictly Brand Workspaces) ---
 apiRouter.get("/workspaces/:workspaceId/brand-dna", requireAuth, requireWorkspaceAccess, requireWorkspaceIdentity("brand"), (req: AuthenticatedRequest, res: Response) => {
@@ -2846,7 +3038,7 @@ apiRouter.post("/workspaces/:workspaceId/creative-requests", requireAuth, requir
   if (!canEditWorkspaceContent(req.user!, req.params.workspaceId)) {
     return res.status(403).json({ error: "Forbidden: Insufficient permissions to submit creative requests" });
   }
-  const { serviceId, serviceName, budget, currency, deadline, briefDetails, title, description, requestType, projectId, instructions, references, assetIds, priority, assignedStudio } = req.body || {};
+  const { serviceId, serviceName, budget, currency, deadline, briefDetails, title, description, requestType, projectId, releaseId, releaseAssetKey, instructions, references, assetIds, priority, assignedStudio } = req.body || {};
   const label = serviceName || title || requestType;
   const details = briefDetails || description;
   const labelCheck = validateBoundedString(label, "serviceName", { required: true, maxLength: 200 });
@@ -2857,6 +3049,37 @@ apiRouter.post("/workspaces/:workspaceId/creative-requests", requireAuth, requir
   if (!detailsCheck.ok) {
     return res.status(400).json({ error: "Service name and brief details are required" });
   }
+
+  const ws = db.getWorkspaceById(req.params.workspaceId);
+  let resolvedReleaseAssetKey = releaseAssetKey;
+  if (releaseId) {
+    if (ws && ws.identityType !== "artist") {
+      return res.status(403).json({ error: "Release-linked creative requests are restricted to Artist workspaces" });
+    }
+    const release = db.getReleases(req.params.workspaceId).find((r) => r.id === releaseId);
+    if (!release) {
+      return res.status(404).json({ error: "Release not found in this workspace" });
+    }
+    resolvedReleaseAssetKey =
+      releaseAssetKey ||
+      extractReleaseAssetKeyFromInput({
+        serviceId,
+        serviceName: labelCheck.value,
+        requestType,
+        metadata: req.body.metadata,
+      });
+    const gateCheck = canRequestReleaseAsset(
+      release,
+      { serviceId, serviceName: labelCheck.value, requestType, releaseAssetKey: resolvedReleaseAssetKey, metadata: req.body.metadata },
+      db.getCreativeRequests(req.params.workspaceId),
+      db.getProductionJobs(req.params.workspaceId),
+      db.getAssets(req.params.workspaceId)
+    );
+    if (!gateCheck.allowed) {
+      const errCheck = gateCheck as { allowed: false; code: string; reason: string };
+      return res.status(409).json({ error: errCheck.reason, code: errCheck.code });
+    }
+  }
   if (Array.isArray(references)) {
     for (const refItem of references) {
       const candidate = typeof refItem === "string" ? refItem : refItem?.url;
@@ -2866,7 +3089,6 @@ apiRouter.post("/workspaces/:workspaceId/creative-requests", requireAuth, requir
     }
   }
 
-  const ws = db.getWorkspaceById(req.params.workspaceId);
   const serverEntitlement = resolveServerWorkspacePlan(ws);
   const parsedBudget = Number(budget);
   const safeBudget = Number.isFinite(parsedBudget) && parsedBudget >= 0 ? parsedBudget : 0;
@@ -2884,6 +3106,8 @@ apiRouter.post("/workspaces/:workspaceId/creative-requests", requireAuth, requir
     description: description || detailsCheck.value,
     requestType: requestType || serviceName || "custom",
     projectId,
+    releaseId,
+    releaseAssetKey: resolvedReleaseAssetKey,
     instructions,
     references,
     assetIds,
@@ -2906,6 +3130,8 @@ apiRouter.post("/workspaces/:workspaceId/creative-requests", requireAuth, requir
     customerEmail: req.user!.email,
     identity: (ws?.identityType as any) || (serviceId?.startsWith("brand") ? "brand" : "artist"),
     projectId,
+    releaseId,
+    releaseAssetKey: resolvedReleaseAssetKey,
     projectTitle: proj?.title,
     serviceId: serviceId || "custom-studio-request",
     serviceName: labelCheck.value,
@@ -2919,7 +3145,7 @@ apiRouter.post("/workspaces/:workspaceId/creative-requests", requireAuth, requir
     clientVisibleNotes: "Your request has been received and added to the studio production queue.",
     revisions: [],
     approvals: [],
-  });
+  } as any);
 
   try {
     db.addNotification(
@@ -3193,7 +3419,8 @@ apiRouter.post(["/workspaces/:workspaceId/production-jobs/:jobId/revision", "/wo
     // Non-fatal
   }
 
-  res.status(201).json({ success: true, job: result.job, revision: result.revision });
+  const isAdmin = ["super_admin", "admin", "support"].includes((req.user!.systemRole as string) || "user");
+  res.status(201).json({ success: true, job: isAdmin ? result.job : sanitizeJobForArtistClient(result.job), revision: result.revision });
 });
 
 apiRouter.post("/workspaces/:workspaceId/production-jobs/:jobId/approve", requireAuth, requireWorkspaceAccess, (req: AuthenticatedRequest, res: Response) => {
@@ -3213,24 +3440,29 @@ apiRouter.post("/workspaces/:workspaceId/production-jobs/:jobId/approve", requir
     return res.status(409).json({ error: `Production job in status '${job.status}' cannot be approved` });
   }
 
-  const result = db.addJobApproval(job.id, {
-    deliverableId,
-    versionNumber: Number(versionNumber) || undefined,
-    approvedBy: req.user!.id,
-    approvedByName: req.user!.fullName || "Client",
-    note,
-  });
-
+  let result: ReturnType<typeof db.addJobApproval>;
   let createdAssets: any[] = [];
-  // Only managers/owners may explicitly auto-finalize, or auto-deliver once all deliverables are approved by an authorized approver
-  if ((finalizeNow && canManageWorkspace(req.user!, req.params.workspaceId)) || result.job.status === "APPROVED") {
-    const finalResult = db.finalizeJobDelivery(job.id, {
-      deliveredBy: req.user!.id,
-      deliveredByName: req.user!.fullName || "Client Approved",
-      note: note || "Client approved deliverables. Assets created and dispatched to Project & Library.",
+  try {
+    result = db.addJobApproval(job.id, {
+      deliverableId,
+      versionNumber: Number(versionNumber) || undefined,
+      approvedBy: req.user!.id,
+      approvedByName: req.user!.fullName || "Client",
+      note,
     });
-    createdAssets = finalResult.createdAssets;
-    result.job = finalResult.job;
+
+    // Only managers/owners may explicitly auto-finalize, or auto-deliver once all deliverables are approved by an authorized approver
+    if ((finalizeNow && canManageWorkspace(req.user!, req.params.workspaceId)) || result.job.status === "APPROVED") {
+      const finalResult = db.finalizeJobDelivery(job.id, {
+        deliveredBy: req.user!.id,
+        deliveredByName: req.user!.fullName || "Client Approved",
+        note: note || "Client approved deliverables. Assets created and dispatched to Project & Library.",
+      });
+      createdAssets = finalResult.createdAssets;
+      result.job = finalResult.job;
+    }
+  } catch (err: any) {
+    return res.status(409).json({ error: err.message || "Cannot approve production deliverable" });
   }
 
   db.logActivity(
@@ -3255,7 +3487,8 @@ apiRouter.post("/workspaces/:workspaceId/production-jobs/:jobId/approve", requir
     // Non-fatal
   }
 
-  res.json({ success: true, job: result.job, createdAssets });
+  const isAdmin = ["super_admin", "admin", "support"].includes((req.user!.systemRole as string) || "user");
+  res.json({ success: true, job: isAdmin ? result.job : sanitizeJobForArtistClient(result.job), createdAssets });
 });
 
 apiRouter.post("/workspaces/:workspaceId/production-jobs/:jobId/comments", requireAuth, requireWorkspaceAccess, (req: AuthenticatedRequest, res: Response) => {
@@ -3324,7 +3557,8 @@ apiRouter.post("/workspaces/:workspaceId/production-jobs/:jobId/finalize-deliver
       // Non-fatal
     }
 
-    res.json({ success: true, job: updatedJob, createdAssets });
+    const isAdmin = ["super_admin", "admin", "support"].includes((req.user!.systemRole as string) || "user");
+    res.json({ success: true, job: isAdmin ? updatedJob : sanitizeJobForArtistClient(updatedJob), createdAssets });
   } catch (err: any) {
     res.status(409).json({ error: err.message || "Cannot finalize delivery for this job" });
   }
@@ -3697,6 +3931,7 @@ apiRouter.post("/admin/production/requests/:requestId/deliver", requireAuth, req
     if (!a.name || !a.url) continue;
     const asset = db.createAsset(found.workspaceId, {
       projectId: found.projectId,
+      releaseId: found.releaseId,
       name: a.name,
       category: (a.category as any) || "artwork",
       url: String(a.url).trim(),
@@ -3706,6 +3941,8 @@ apiRouter.post("/admin/production/requests/:requestId/deliver", requireAuth, req
       folderName: "Deliveries",
       metadata: {
         deliveryFromRequestId: found.id,
+        releaseId: found.releaseId,
+        releaseAssetKey: found.releaseAssetKey,
         approved: true,
         ...(a.metadata || {}),
       },
@@ -3722,6 +3959,26 @@ apiRouter.post("/admin/production/requests/:requestId/deliver", requireAuth, req
     deliveredByName: req.user!.fullName,
   });
   const updated = db.updateCreativeRequestById(found.id, { lifecycleStatus: "DELIVERED", status: "completed" });
+  if (found.releaseId) {
+    const rel = db.getReleases(found.workspaceId).find((r) => r.id === found.releaseId);
+    if (rel) {
+      const assetKey =
+        found.releaseAssetKey ||
+        extractReleaseAssetKeyFromInput({ serviceId: found.serviceId, serviceName: found.serviceName, requestType: found.requestType });
+      const patch: Record<string, any> = {};
+      if (isCoverArtworkRequest({ serviceId: found.serviceId, serviceName: found.serviceName, releaseAssetKey: assetKey })) {
+        patch.coverStatus = "delivered";
+        if (created[0]?.url) patch.coverUrl = created[0].url;
+        if (created[0]?.id) patch.coverAssetId = created[0].id;
+      }
+      if (assetKey) {
+        patch.assetKitStatus = { ...(rel.assetKitStatus || {}), [assetKey]: "Delivered" };
+      }
+      if (Object.keys(patch).length > 0) {
+        db.updateRelease(rel.id, found.workspaceId, patch);
+      }
+    }
+  }
   const pairedJob = db.getProductionJobByRequestId(found.id);
   if (pairedJob && pairedJob.status !== "DELIVERED") {
     db.updateProductionJob(pairedJob.id, {
@@ -3881,10 +4138,35 @@ apiRouter.post("/workspaces/:workspaceId/studio/requests", requireAuth, requireW
   if (!canEditWorkspaceContent(req.user!, req.params.workspaceId)) {
     return res.status(403).json({ error: "Forbidden: Insufficient permissions to create studio requests" });
   }
-  const { serviceId, serviceName, title, brief, origin, releaseId, releaseTitle, campaignId, campaignTitle } = req.body || {};
+  const { serviceId, serviceName, title, brief, origin, releaseId, releaseAssetKey, releaseTitle, campaignId, campaignTitle } = req.body || {};
   
   if (!serviceId || !serviceName || !title || !brief) {
     return res.status(400).json({ error: "serviceId, serviceName, title, and brief are required" });
+  }
+
+  let resolvedStudioReleaseAssetKey = releaseAssetKey;
+  if (releaseId) {
+    const ws = db.getWorkspaceById(req.params.workspaceId);
+    if (ws && ws.identityType !== "artist") {
+      return res.status(403).json({ error: "Release-linked studio requests are restricted to Artist workspaces" });
+    }
+    const release = db.getReleases(req.params.workspaceId).find((r) => r.id === releaseId);
+    if (!release) {
+      return res.status(404).json({ error: "Release not found in this workspace" });
+    }
+    resolvedStudioReleaseAssetKey =
+      releaseAssetKey || extractReleaseAssetKeyFromInput({ serviceId, serviceName });
+    const gateCheck = canRequestReleaseAsset(
+      release,
+      { serviceId, serviceName, releaseAssetKey: resolvedStudioReleaseAssetKey },
+      db.getCreativeRequests(req.params.workspaceId),
+      db.getProductionJobs(req.params.workspaceId),
+      db.getAssets(req.params.workspaceId)
+    );
+    if (!gateCheck.allowed) {
+      const errCheck = gateCheck as { allowed: false; code: string; reason: string };
+      return res.status(409).json({ error: errCheck.reason, code: errCheck.code });
+    }
   }
   if (Array.isArray(brief?.referenceLinks)) {
     for (const refLink of brief.referenceLinks) {
@@ -3966,6 +4248,49 @@ apiRouter.put("/workspaces/:workspaceId/studio/requests/:requestId", requireAuth
   if (!canEditWorkspaceContent(req.user!, req.params.workspaceId)) {
     return res.status(403).json({ error: "Forbidden: Insufficient permissions to update studio requests" });
   }
+  const existingReq = db.getStudioRequestById(req.params.requestId);
+  if (!existingReq || existingReq.workspaceId !== req.params.workspaceId) {
+    return res.status(404).json({ error: "Studio request not found" });
+  }
+  if (Array.isArray(req.body?.brief?.referenceLinks)) {
+    for (const refLink of req.body.brief.referenceLinks) {
+      if (refLink && !isSafeAssetUrl(refLink)) {
+        return res.status(400).json({ error: "Invalid reference link URL in studio brief" });
+      }
+    }
+  }
+  const targetReleaseId = req.body && "releaseId" in req.body ? req.body.releaseId : existingReq.releaseId;
+  if (targetReleaseId) {
+    const ws = db.getWorkspaceById(req.params.workspaceId);
+    if (ws && ws.identityType !== "artist") {
+      return res.status(403).json({ error: "Release-linked studio requests are restricted to Artist workspaces" });
+    }
+    const release = db.getReleases(req.params.workspaceId).find((r) => r.id === targetReleaseId);
+    if (!release) {
+      return res.status(404).json({ error: "Release not found in this workspace" });
+    }
+    if (req.body && "releaseId" in req.body && req.body.releaseId !== existingReq.releaseId) {
+      const gateCheck = canRequestReleaseAsset(
+        release,
+        {
+          serviceId: existingReq.serviceId,
+          serviceName: existingReq.serviceName,
+          releaseAssetKey: extractReleaseAssetKeyFromInput({
+            serviceId: existingReq.serviceId,
+            serviceName: existingReq.serviceName,
+          }),
+        },
+        db.getCreativeRequests(req.params.workspaceId),
+        db.getProductionJobs(req.params.workspaceId),
+        db.getAssets(req.params.workspaceId)
+      );
+      if (!gateCheck.allowed) {
+        const errCheck = gateCheck as { allowed: false; code: string; reason: string };
+        return res.status(409).json({ error: errCheck.reason, code: errCheck.code });
+      }
+    }
+  }
+
   try {
     const allowedPatch: Record<string, unknown> = {};
     for (const k of ["title", "brief", "releaseId", "releaseTitle", "campaignId", "campaignTitle"]) {
@@ -4009,6 +4334,34 @@ apiRouter.post("/workspaces/:workspaceId/studio/quotes/:quoteId/status", require
   const { status, declinedReason, clarificationNotes } = req.body || {};
   if (!status) return res.status(400).json({ error: "Status is required" });
 
+  const preQuote = db.getStudioQuoteById(req.params.quoteId);
+  const preReq = preQuote ? db.getStudioRequestById(preQuote.requestId) : undefined;
+  const preAssetKey = preReq
+    ? extractReleaseAssetKeyFromInput({ serviceId: preReq.serviceId, serviceName: preReq.serviceName })
+    : undefined;
+
+  if (status === "APPROVED" && preReq?.releaseId) {
+    const ws = db.getWorkspaceById(req.params.workspaceId);
+    if (ws && ws.identityType !== "artist") {
+      return res.status(403).json({ error: "Release-linked quotes are restricted to Artist workspaces" });
+    }
+    const rel = db.getReleases(req.params.workspaceId).find((r) => r.id === preReq.releaseId);
+    if (!rel) {
+      return res.status(404).json({ error: "Linked release not found" });
+    }
+    const gateCheck = canRequestReleaseAsset(
+      rel,
+      { serviceId: preReq.serviceId, serviceName: preReq.serviceName, releaseAssetKey: preAssetKey },
+      db.getCreativeRequests(req.params.workspaceId),
+      db.getProductionJobs(req.params.workspaceId),
+      db.getAssets(req.params.workspaceId)
+    );
+    if (!gateCheck.allowed) {
+      const errCheck = gateCheck as { allowed: false; code: string; reason: string };
+      return res.status(409).json({ error: errCheck.reason, code: errCheck.code });
+    }
+  }
+
   try {
     const result = db.updateStudioQuoteStatus(req.params.workspaceId, req.params.quoteId, status, {
       approvedBy: req.user!.fullName || req.user!.email,
@@ -4025,6 +4378,8 @@ apiRouter.post("/workspaces/:workspaceId/studio/quotes/:quoteId/status", require
         db.createCreativeRequest(req.params.workspaceId, {
           userId: req.user!.id,
           projectId: result.project?.id,
+          releaseId: sReq?.releaseId,
+          releaseAssetKey: sReq?.releaseId ? extractReleaseAssetKeyFromInput({ serviceId: sReq.serviceId, serviceName: sReq.serviceName }) : undefined,
           serviceId: sReq?.serviceId || "custom-studio-request",
           serviceName: result.quote.serviceName,
           budget: result.quote.price,
@@ -4457,6 +4812,12 @@ apiRouter.post("/ai/creative-brain", requireAuth, requireWorkspaceAccess, aiRate
 
     res.json(result);
   } catch (err: any) {
+    if (err?.statusCode === 409 || err?.code === "COVER_APPROVAL_REQUIRED" || err?.code === "RELEASE_CANCELLED") {
+      return res.status(409).json({ error: err.message, code: err.code, coverMilestone: err.coverMilestone });
+    }
+    if (err?.statusCode === 400 || err?.statusCode === 403 || err?.statusCode === 404) {
+      return res.status(err.statusCode).json({ error: err.message });
+    }
     console.error("[CreativeBrain Route Error]", err?.name || "BrainError");
     res.status(500).json({ error: "Failed to process Creative Brain request" });
   }
@@ -4494,8 +4855,31 @@ apiRouter.post("/ai/creative-brain/action", requireAuth, requireWorkspaceAccess,
       args: (args as Record<string, any>) || {},
     });
 
+    if (
+      receipt.status === "failed" &&
+      (receipt.statusCode === 409 ||
+        receipt.code === "COVER_APPROVAL_REQUIRED" ||
+        receipt.code === "RELEASE_CANCELLED")
+    ) {
+      return res.status(409).json({
+        error: receipt.error || "Action blocked by release milestone gating",
+        code: receipt.code,
+        coverMilestone: receipt.coverMilestone,
+        receipt,
+      });
+    }
+    if (receipt.status === "failed" && (receipt.statusCode === 403 || receipt.statusCode === 404 || receipt.statusCode === 400)) {
+      return res.status(receipt.statusCode).json({ error: receipt.error || "Failed to execute Brain action", receipt });
+    }
+
     res.json({ receipt });
   } catch (err: any) {
+    if (err?.statusCode === 409 || err?.code === "COVER_APPROVAL_REQUIRED" || err?.code === "RELEASE_CANCELLED") {
+      return res.status(409).json({ error: err.message, code: err.code, coverMilestone: err.coverMilestone });
+    }
+    if (err?.statusCode === 400 || err?.statusCode === 403 || err?.statusCode === 404) {
+      return res.status(err.statusCode).json({ error: err.message });
+    }
     console.error("[CreativeBrain Action Error]", err?.name || "BrainActionError");
     res.status(500).json({ error: "Failed to execute Brain action" });
   }

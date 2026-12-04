@@ -102,8 +102,11 @@ export class CommandCenterService {
 
     const now = Date.now();
 
-    // 1. Resolve Active Primary Release & Campaign
-    const activeRelease = releases.find((r) => r.status !== "released") || releases[0] || undefined;
+    // 1. Resolve Active Primary Release & Campaign (never surface cancelled releases as active)
+    const activeRelease =
+      releases.find((r) => r.status !== "released" && r.status !== "cancelled") ||
+      releases.find((r) => r.status !== "cancelled") ||
+      undefined;
     const activeCampaign = campaigns.find((c) => c.status !== "completed") || campaigns[0] || undefined;
 
     // 2. Compute Release Readiness Breakdown
@@ -116,7 +119,13 @@ export class CommandCenterService {
       const hasArtwork = Boolean(
         activeRelease.coverUrl ||
         activeRelease.coverAssetId ||
-        assets.some((a) => a.releaseId === activeRelease.id && a.category === "cover")
+        assets.some(
+          (a) =>
+            a.releaseId === activeRelease.id &&
+            a.category === "cover" &&
+            (a as any).status !== "needs_revision" &&
+            (a as any).status !== "in_review"
+        )
       );
       const hasAudio = Boolean(
         activeRelease.audioUrl ||
@@ -415,7 +424,7 @@ export class CommandCenterService {
     }
 
     // Populate Upcoming Items (Releases, Campaigns, Milestones, Scheduled Content)
-    for (const rel of releases.filter((r) => r.status !== "released" && r.releaseDate)) {
+    for (const rel of releases.filter((r) => r.status !== "released" && r.status !== "cancelled" && r.releaseDate)) {
       const days = Math.ceil((new Date(rel.releaseDate).getTime() - now) / (1000 * 60 * 60 * 24));
       if (days >= 0 && days <= 30) {
         todayUpcoming.push({

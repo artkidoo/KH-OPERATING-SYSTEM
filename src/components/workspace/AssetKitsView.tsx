@@ -1,6 +1,8 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { useWorkspace } from "../../context/WorkspaceContext";
 import { useAuth } from "../../context/AuthContext";
+import { api } from "../../services/api";
+import { ArtistReleasePlan } from "../../types";
 import {
   Package,
   Sparkles,
@@ -16,6 +18,7 @@ import {
   Palette,
   Share2,
   ExternalLink,
+  Lock,
 } from "lucide-react";
 
 interface AssetKitItem {
@@ -140,22 +143,98 @@ export function AssetKitsView({
   onNotify: (m: string, t?: "success" | "info" | "error") => void;
   onNavigateSection?: (section: string) => void;
 }) {
-  const { submitStudioRequest, assets } = useWorkspace();
+  const { submitStudioRequest, assets, creativeRequests, activeRelease } = useWorkspace();
   const { activeWorkspace } = useAuth();
   const [selectedKitId, setSelectedKitId] = useState<string>("release-kit");
   const [isRequesting, setIsRequesting] = useState(false);
+  const [activePlan, setActivePlan] = useState<ArtistReleasePlan | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!activeWorkspace?.id || !activeRelease?.id) {
+      setActivePlan(null);
+      return;
+    }
+    api.releases
+      .getPlan(activeWorkspace.id, activeRelease.id)
+      .then((res) => {
+        if (!cancelled) setActivePlan(res.plan);
+      })
+      .catch(() => {
+        if (!cancelled) setActivePlan(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeWorkspace?.id, activeRelease?.id, activeRelease?.updatedAt, creativeRequests.length]);
+
+  const RELEASE_SCOPED_KIT_IDS = new Set(["release-kit", "social-kit", "motion-kit", "lyric-kit"]);
+
+  const kitsWithLiveStatus = REUSABLE_KITS.map((kit) => {
+    const isReleaseScoped = RELEASE_SCOPED_KIT_IDS.has(kit.id);
+    const matchingReq = creativeRequests.find((r) => {
+      if (r.status === "cancelled") return false;
+      if (isReleaseScoped && activeRelease?.id && r.releaseId !== activeRelease.id) {
+        return false;
+      }
+      return (
+        r.serviceId === `srv_${kit.id}` ||
+        (r as any).metadata?.kitId === kit.id ||
+        r.releaseAssetKey === kit.id
+      );
+    });
+    const matchingAssets = assets.filter((a) => {
+      if (isReleaseScoped && activeRelease?.id && a.releaseId !== activeRelease.id) {
+        return false;
+      }
+      return (
+        a.metadata?.kitId === kit.id ||
+        a.metadata?.releaseAssetKey === kit.id
+      );
+    });
+    let liveStatus: AssetKitItem["status"] = "Ready to Request";
+    if (matchingAssets.length > 0 || matchingReq?.lifecycleStatus === "DELIVERED" || matchingReq?.status === "completed") {
+      liveStatus = "Delivered";
+    } else if (matchingReq?.lifecycleStatus === "CLIENT_REVIEW" || matchingReq?.status === "review") {
+      liveStatus = "Review";
+    } else if (matchingReq) {
+      liveStatus = "In Production";
+    }
+
+    const coverLocked =
+      isReleaseScoped &&
+      Boolean(activeRelease) &&
+      activeRelease?.status !== "cancelled" &&
+      Boolean(activePlan) &&
+      !activePlan!.coverMilestone.coverUnlocked;
+
+    const cancelledReleaseLocked = isReleaseScoped && activeRelease?.status === "cancelled";
+
+    return {
+      ...kit,
+      status: liveStatus,
+      assetCount: matchingAssets.length > 0 ? matchingAssets.length : kit.deliverables.length,
+      coverLocked,
+      cancelledReleaseLocked,
+    };
+  });
 
   const selectedKit =
-    REUSABLE_KITS.find((k) => k.id === selectedKitId) || REUSABLE_KITS[0];
+    kitsWithLiveStatus.find((k) => k.id === selectedKitId) || kitsWithLiveStatus[0];
 
   const handleRequestKit = async (kit: AssetKitItem) => {
     setIsRequesting(true);
     try {
+      const targetReleaseId =
+        kit.id === "release-kit" || kit.id === "motion-kit" || kit.id === "social-kit" || kit.id === "lyric-kit"
+          ? activeRelease?.id
+          : undefined;
       await submitStudioRequest({
-        title: `Request Asset Kit: ${kit.name}`,
+        title: activeRelease && targetReleaseId ? `${kit.name}: ${activeRelease.title}` : `Request Asset Kit: ${kit.name}`,
         serviceId: `srv_${kit.id}`,
         serviceName: `${kit.name} Production`,
-        category: "Artist Asset Kits",
+        releaseId: targetReleaseId,
+        releaseAssetKey: targetReleaseId ? kit.id : undefined,
         briefDetails: `Artist requested complete production of ${kit.name}.\nIncludes:\n${kit.deliverables.join(
           "\n- "
         )}\n\nDeliver to artist Library upon completion.`,
@@ -163,6 +242,8 @@ export function AssetKitsView({
         metadata: {
           kitId: kit.id,
           kitName: kit.name,
+          releaseId: targetReleaseId,
+          releaseAssetKey: targetReleaseId ? kit.id : undefined,
           deliverablesCount: kit.deliverables.length,
         },
       } as any);
@@ -231,7 +312,7 @@ export function AssetKitsView({
             Production Kits
           </h3>
           <div className="space-y-2.5">
-            {REUSABLE_KITS.map((kit) => {
+            {kitsWithLiveStatus.map((kit) => {
               const isSelected = kit.id === selectedKitId;
               return (
                 <div
@@ -295,19 +376,53 @@ export function AssetKitsView({
 
               <button
                 onClick={() => handleRequestKit(selectedKit)}
-                disabled={isRequesting}
-                className="flex items-center gap-2 rounded-xl bg-red-600 hover:bg-red-500 px-5 py-2.5 text-xs font-bold text-white shadow-lg shadow-red-950/50 transition-all cursor-pointer shrink-0 disabled:opacity-50"
+                disabled={isRequesting || selectedKit.coverLocked || selectedKit.cancelledReleaseLocked}
+                title={
+                  selectedKit.cancelledReleaseLocked
+                    ? "Cannot request kits for a cancelled release"
+                    : selectedKit.coverLocked
+                    ? "Approve Cover Artwork Milestone 1 first to unlock this kit"
+                    : undefined
+                }
+                className={`flex items-center gap-2 rounded-xl px-5 py-2.5 text-xs font-bold transition-all shrink-0 ${
+                  selectedKit.coverLocked || selectedKit.cancelledReleaseLocked
+                    ? "border border-zinc-700 bg-zinc-900 text-zinc-400 cursor-not-allowed"
+                    : "bg-red-600 hover:bg-red-500 text-white shadow-lg shadow-red-950/50 cursor-pointer disabled:opacity-50"
+                }`}
               >
-                <Sparkles className="w-4 h-4" />
+                {selectedKit.coverLocked || selectedKit.cancelledReleaseLocked ? (
+                  <Lock className="w-4 h-4 text-amber-400" />
+                ) : (
+                  <Sparkles className="w-4 h-4" />
+                )}
                 <span>
                   {isRequesting
                     ? "Submitting..."
+                    : selectedKit.cancelledReleaseLocked
+                    ? "Release Cancelled"
+                    : selectedKit.coverLocked
+                    ? "Approve Cover Artwork First"
                     : selectedKit.status === "Delivered"
                     ? "Request Updated Kit"
                     : "Request This Kit from Studio"}
                 </span>
               </button>
             </div>
+            {(selectedKit.coverLocked || selectedKit.cancelledReleaseLocked) && (
+              <div className="rounded-2xl border border-amber-500/30 bg-amber-950/20 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+                <p className="text-xs text-amber-200">
+                  {selectedKit.cancelledReleaseLocked
+                    ? `Active release "${activeRelease?.title}" is cancelled. Select or create an active release before requesting release-scoped kits.`
+                    : `Milestone 1 Cover Artwork must be approved for "${activeRelease?.title}" before downstream rollout kits can be commissioned.`}
+                </p>
+                <button
+                  onClick={() => onNavigateSection?.("releases")}
+                  className="text-xs font-bold text-amber-300 hover:text-amber-200 underline cursor-pointer shrink-0"
+                >
+                  Open Releases Hub
+                </button>
+              </div>
+            )}
 
             {/* Deliverables Checklist */}
             <div className="space-y-3">
