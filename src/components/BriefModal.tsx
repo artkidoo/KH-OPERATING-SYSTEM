@@ -1,30 +1,36 @@
 import React, { useState } from "react";
 import { X, Send, ShieldCheck, Music2, BriefcaseBusiness, Sparkles } from "lucide-react";
-import confetti from "canvas-confetti";
 
 interface BriefModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onNotify: (msg: string, type?: "success" | "info") => void;
+  onNotify: (msg: string, type?: "success" | "info" | "error") => void;
+  initialProjectType?: "artist" | "brand";
 }
 
-export const BriefModal: React.FC<BriefModalProps> = ({ isOpen, onClose, onNotify }) => {
+export const BriefModal: React.FC<BriefModalProps> = ({ isOpen, onClose, onNotify, initialProjectType = "artist" }) => {
   const [name, setName] = useState("");
   const [contact, setContact] = useState("");
-  const [projectType, setProjectType] = useState<"artist" | "brand" | "other">("artist");
-  const [service, setService] = useState("Music Cover Art & Release Suite");
-  const [budget, setBudget] = useState("₦50,000 - ₦150,000 ($60 - $200)");
-  const [timeline, setTimeline] = useState("48-72 Hours");
+  const [projectType, setProjectType] = useState<"artist" | "brand" | "other">(initialProjectType);
+  const [service, setService] = useState("Cover Artwork & Release Visuals");
+  const [budget, setBudget] = useState("₦30,000 - ₦80,000 ($40 - $100)");
+  const [timeline, setTimeline] = useState("Flexible");
   const [details, setDetails] = useState("");
 
   if (!isOpen) return null;
 
   const projectOptions = {
-    artist: ["Music Cover Art & Release Suite", "Release Rollout & Content Production", "EPK, Studio Production & Release Readiness"],
-    brand: ["Full Brand Identity & Vector System", "Brand Workspace Strategy & Creative System", "Web Application & Landing Page"],
-    other: ["Motion Graphics & Lyric Visualizer", "Web Application & Landing Page", "Custom Creative Direction"],
+    artist: ["Cover Artwork & Release Visuals", "Release Promotion & Social Assets", "Artist Identity & Press Materials"],
+    brand: ["Brand Identity & Guidelines", "Marketing & Promotional Materials", "Business Documents & Communication"],
+    other: ["Motion Graphics & Logo Animation", "Website & Digital Brand Design", "Custom Creative Request"],
   };
   const projectLabels = { artist: "Artist Workspace", brand: "Brand Workspace", other: "Other / Custom" };
+  React.useEffect(() => {
+    if (!isOpen) return;
+    setProjectType(initialProjectType);
+    setService(projectOptions[initialProjectType][0]);
+  }, [initialProjectType, isOpen]);
+
   const handleProjectTypeChange = (type: "artist" | "brand" | "other") => {
     setProjectType(type);
     setService(projectOptions[type][0]);
@@ -51,12 +57,14 @@ ${details || "Standard high-priority production request."}
 
 — Sent via Keedohub OS Quick Brief Portal`;
 
-    window.open(`https://wa.me/2348104465924?text=${encodeURIComponent(message)}`, "_blank");
-    onNotify("Dispatched project brief to WhatsApp!", "success");
+    const whatsappWindow = window.open(`https://wa.me/2348104465924?text=${encodeURIComponent(message)}`, "_blank");
+    if (!whatsappWindow) {
+      onNotify("Your browser blocked WhatsApp. Allow pop-ups to continue, or contact official_keedohub@gmail.com.", "error");
+      return;
+    }
+    whatsappWindow.opener = null;
+    onNotify("WhatsApp opened with your brief. Review it there and press Send to contact KeedoHub.", "info");
     onClose();
-    try {
-      confetti({ particleCount: 70, spread: 60, origin: { y: 0.6 } });
-    } catch (err) {}
   };
 
   return (
@@ -68,21 +76,25 @@ ${details || "Standard high-priority production request."}
       <div 
         id="brief-modal-container"
         className="w-full max-w-xl bg-[var(--bento-card)] border border-[var(--bento-border)] rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh] animate-in zoom-in-95 duration-150 text-left"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="brief-modal-title"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
         <div className="p-5 sm:p-6 border-b border-[var(--bento-border)] bg-[var(--bento-card)] flex items-center justify-between">
           <div>
             <div className="bento-pill mb-1">
-              PROJECT CONSOLE • DIRECT PIPELINE
+              CREATIVE REQUEST • TEAM FOLLOW-UP
             </div>
-            <h2 className="font-['Space_Grotesk'] text-xl font-bold text-[var(--bento-text)] mt-1">
-              Start Your Creative Empire
+            <h2 id="brief-modal-title" className="font-['Space_Grotesk'] text-xl font-bold text-[var(--bento-text)] mt-1">
+              Tell us what you need
             </h2>
           </div>
           <button
             id="close-brief-modal-btn"
             onClick={onClose}
+            aria-label="Close project brief"
             className="w-8 h-8 rounded-full bg-[var(--bento-elevated)] hover:bg-[var(--bento-border)] text-[var(--bento-muted)] hover:text-[var(--bento-text)] flex items-center justify-center cursor-pointer transition-colors"
           >
             <X className="w-4 h-4" />
@@ -97,6 +109,7 @@ ${details || "Standard high-priority production request."}
               id="brief-input-name"
               type="text"
               required
+              autoFocus
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="e.g. Zack Khalifa / NexaPay"
@@ -150,7 +163,7 @@ ${details || "Standard high-priority production request."}
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block text-[var(--bento-text)] font-semibold mb-1">Estimated Budget Tier</label>
+              <label className="block text-[var(--bento-text)] font-semibold mb-1">Estimated Budget</label>
               <select
                 id="brief-select-budget"
                 value={budget}
@@ -164,14 +177,14 @@ ${details || "Standard high-priority production request."}
               </select>
             </div>
             <div>
-              <label className="block text-[var(--bento-text)] font-semibold mb-1">Delivery Timeline</label>
+              <label className="block text-[var(--bento-text)] font-semibold mb-1">Preferred Timeline</label>
               <select
                 id="brief-select-timeline"
                 value={timeline}
                 onChange={(e) => setTimeline(e.target.value)}
                 className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] text-[var(--bento-text)] font-medium cursor-pointer"
               >
-                <option value="24-48 Hours (Fast-Track)">24-48 Hours (Fast-Track)</option>
+                <option value="24-48 Hours (subject to confirmation)">24-48 Hours (subject to confirmation)</option>
                 <option value="1 Week">1 Week</option>
                 <option value="2-3 Weeks">2-3 Weeks</option>
                 <option value="Flexible">Flexible</option>
@@ -200,13 +213,13 @@ ${details || "Standard high-priority production request."}
               className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-theme-accent px-3 py-3 text-center text-[10px] font-bold leading-tight tracking-wide text-white shadow-lg transition-all hover:-translate-y-0.5 cursor-pointer sm:rounded-2xl sm:px-4 sm:py-3.5 sm:text-sm sm:tracking-wider"
             >
               <Send className="h-4 w-4 shrink-0" />
-              <span className="min-w-0">Dispatch Brief to WhatsApp <span className="whitespace-nowrap">(+234 810 446 5924)</span></span>
+              <span className="min-w-0">Continue in WhatsApp <span className="whitespace-nowrap">(+234 810 446 5924)</span></span>
             </button>
           </div>
 
           <div className="text-[10px] font-mono text-[var(--bento-muted)] text-center flex items-center justify-center gap-1.5 pt-1">
             <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
-            <span>100% Confidential • Official Keedohub Creative Pipeline</span>
+            <span>Review your brief in WhatsApp, then send it to start the conversation.</span>
           </div>
         </form>
       </div>

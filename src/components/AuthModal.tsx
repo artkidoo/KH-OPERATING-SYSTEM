@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useAuth } from "../context/AuthContext";
 import { IdentityType } from "../types";
 import { X, Sparkles, LogIn, UserPlus, Music, Video, Building2, Rocket, Briefcase, CheckCircle2, ShieldCheck } from "lucide-react";
@@ -8,10 +8,11 @@ interface AuthModalProps {
   onClose: () => void;
   onSuccess?: () => void;
   initialMode?: "login" | "signup";
+  initialIdentity?: "artist" | "brand";
   adminContext?: boolean;
 }
 
-export function AuthModal({ isOpen, onClose, onSuccess, initialMode = "login", adminContext = false }: AuthModalProps) {
+export function AuthModal({ isOpen, onClose, onSuccess, initialMode = "login", initialIdentity = "artist", adminContext = false }: AuthModalProps) {
   const { login, demoLogin, signup, isLoading } = useAuth();
   const [mode, setMode] = useState<"login" | "signup">(initialMode);
   
@@ -19,10 +20,52 @@ export function AuthModal({ isOpen, onClose, onSuccess, initialMode = "login", a
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [fullName, setFullName] = useState("");
-  const [identityType, setIdentityType] = useState<IdentityType>("artist");
+  const [identityType, setIdentityType] = useState<IdentityType>(initialIdentity);
   const [workspaceName, setWorkspaceName] = useState("");
   const [genreOrNiche, setGenreOrNiche] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    setMode(initialMode);
+    setIdentityType(initialIdentity);
+  }, [initialIdentity, initialMode, isOpen]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    previousFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const firstField = dialogRef.current?.querySelector<HTMLElement>("input:not([type='hidden'])");
+    firstField?.focus();
+    return () => previousFocusRef.current?.focus();
+  }, [isOpen]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !isLoading) {
+        onClose();
+        return;
+      }
+      if (event.key !== "Tab" || !dialogRef.current) return;
+      const focusable = Array.from(dialogRef.current.querySelectorAll<HTMLElement>(
+        "button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href]"
+      ));
+      if (focusable.length === 0) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [isLoading, isOpen, onClose]);
 
   if (!isOpen) return null;
 
@@ -62,14 +105,18 @@ export function AuthModal({ isOpen, onClose, onSuccess, initialMode = "login", a
   };
 
   const identities: { id: IdentityType; label: string; icon: any; desc: string }[] = [
-    { id: "artist", label: "Music Artist", icon: Music, desc: "Release asset kits, cover art, mastering & Studio production" },
-    { id: "brand", label: "Brand & Business", icon: Building2, desc: "Brand identity, business documents & creative infrastructure" },
+    { id: "artist", label: "Music Artist", icon: Music, desc: "Release artwork, promotion, press materials & project resources" },
+    { id: "brand", label: "Brand & Business", icon: Building2, desc: "Brand identity, marketing materials, documents & creative resources" },
   ];
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-fade-in">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-fade-in" onClick={onClose}>
       <div
+        ref={dialogRef}
         className="relative w-full max-w-lg bg-zinc-950 border border-zinc-800/80 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="auth-modal-title"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -79,7 +126,7 @@ export function AuthModal({ isOpen, onClose, onSuccess, initialMode = "login", a
               K
             </div>
             <div>
-              <h3 className="text-base font-bold text-white tracking-tight flex items-center gap-2">
+              <h3 id="auth-modal-title" className="text-base font-bold text-white tracking-tight flex items-center gap-2">
                 {mode === "login" ? (adminContext ? "Sign In to Admin Control Center" : "Sign In to Keedohub OS") : "Initialize Workspace Account"}
               </h3>
               <p className="text-xs text-zinc-400">
@@ -89,6 +136,7 @@ export function AuthModal({ isOpen, onClose, onSuccess, initialMode = "login", a
           </div>
           <button
             onClick={onClose}
+            aria-label="Close sign-in dialog"
             className="p-1.5 text-zinc-400 hover:text-white rounded-lg hover:bg-zinc-800 transition-colors cursor-pointer"
           >
             <X className="w-4 h-4" />
@@ -113,6 +161,7 @@ export function AuthModal({ isOpen, onClose, onSuccess, initialMode = "login", a
                 <input
                   type="text"
                   required
+                  autoFocus
                   value={fullName}
                   onChange={(e) => setFullName(e.target.value)}
                   placeholder="e.g. Tems, Burna, Vector, or Acme Studio"
@@ -194,6 +243,7 @@ export function AuthModal({ isOpen, onClose, onSuccess, initialMode = "login", a
             <input
               type="email"
               required
+              autoFocus={mode === "login"}
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="creator@yourbrand.com"
@@ -265,7 +315,7 @@ export function AuthModal({ isOpen, onClose, onSuccess, initialMode = "login", a
                     <span className="font-bold text-white">Artist Demo</span>
                     <Sparkles className="w-4 h-4 text-amber-400 opacity-0 group-hover:opacity-100 transition-opacity" />
                   </div>
-                  <p className="text-xs text-zinc-400 mt-0.5">Music releases, cover art, DSP pitching, content rollout</p>
+                  <p className="text-xs text-zinc-400 mt-0.5">Music releases, artwork, press materials and project resources</p>
                   <p className="text-[10px] text-amber-500/70 mt-1.5 font-medium">Includes sample project, release & assets</p>
                 </div>
               </button>
@@ -283,7 +333,7 @@ export function AuthModal({ isOpen, onClose, onSuccess, initialMode = "login", a
                     <span className="font-bold text-white">Brand Demo</span>
                     <Sparkles className="w-4 h-4 text-amber-400 opacity-0 group-hover:opacity-100 transition-opacity" />
                   </div>
-                  <p className="text-xs text-zinc-400 mt-0.5">Brand identity, business documents, creative work, library</p>
+                  <p className="text-xs text-zinc-400 mt-0.5">Brand identity, marketing materials, business documents and assets</p>
                   <p className="text-[10px] text-amber-500/70 mt-1.5 font-medium">Includes sample project, brand core & documents</p>
                 </div>
               </button>

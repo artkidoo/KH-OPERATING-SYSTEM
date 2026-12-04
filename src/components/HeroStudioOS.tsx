@@ -3,72 +3,66 @@ import { ActiveTab } from "../types";
 import { useTheme } from "../context/ThemeContext";
 import { useAuth } from "../context/AuthContext";
 import { 
-  Disc3, 
-  Layers, 
-  Sparkles, 
-  Video, 
   ArrowRight, 
-  Play, 
-  Pause,
-  Zap, 
-  Cpu,
-  Globe2,
-  Palette,
-  Rocket,
-  Radio,
-  Package,
+  Check,
+  Music2,
+  Building2,
+  Send,
 } from "lucide-react";
 
 interface HeroStudioOSProps {
   setActiveTab: (tab: ActiveTab, section?: string) => void;
-  openBriefModal: () => void;
+  openBriefModal: (identity: "artist" | "brand") => void;
+  openSignup: (identity: "artist" | "brand", destination?: "membership") => void;
 }
 
 export const HeroStudioOS: React.FC<HeroStudioOSProps> = ({
   setActiveTab,
   openBriefModal,
+  openSignup,
 }) => {
   const { currentThemeConfig } = useTheme();
-  const { workspaces, switchWorkspace } = useAuth();
-  const [isPlayingPreview, setIsPlayingPreview] = useState(false);
+  const { user, workspaces, activeWorkspace, switchWorkspace } = useAuth();
   const [activeRole, setActiveRole] = useState<'artist' | 'brand'>('artist');
 
   const roleConfigs = {
     artist: {
-      tag: "ARTIST WORKSPACE",
-      title: "Release music with a complete creative system",
-      description: "Plan your release, create artwork and content, prepare DSP materials, and move from recorded song to a professional rollout.",
-      ctaTab: "command-center" as ActiveTab,
-      ctaText: "Enter Artist Workspace",
-      metrics: [
-        { label: "Release planning", val: "30-day" },
-        { label: "Artwork standard", val: "3000px" },
-        { label: "Core workflow", val: "4 steps" }
-      ]
+      tag: "FOR ARTISTS",
+      title: "Creative support for every release and career move.",
+      description: "Find curated release resources and request professional artwork, promotional visuals, artist identity and press materials—all organized around your music and career.",
     },
     brand: {
-      tag: "BRAND WORKSPACE",
-      title: "Build a brand your business can grow with",
-      description: "Understand what your business needs, organize your brand identity, create essential documents, and build a clearer path to visibility and sales.",
-      ctaTab: "command-center" as ActiveTab,
-      ctaText: "Enter Brand Workspace",
-      metrics: [
-        { label: "Business needs", val: "6 areas" },
-        { label: "Brand essentials", val: "7 items" },
-        { label: "Growth path", val: "1 next move" }
-      ]
+      tag: "FOR BUSINESSES",
+      title: "Keep your business looking ready to grow.",
+      description: "Build a consistent brand identity, prepare everyday business documents and marketing materials, and request promotional creative that fits your industry.",
     }
   };
 
-  const handleEnterWorkspace = () => {
-    const targetWs = workspaces.find((w) => w.identityType === activeRole);
+  const handleOpenWorkspace = (identity: "artist" | "brand") => {
+    if (!user) {
+      openSignup(identity);
+      return;
+    }
+    const targetWs = workspaces.find((w) => w.identityType === identity);
+    if (!targetWs && activeWorkspace && activeWorkspace.identityType !== identity) {
+      openBriefModal(identity);
+      return;
+    }
     if (targetWs) {
       switchWorkspace(targetWs.id);
     }
     setActiveTab("command-center");
   };
 
+  const handleEnterWorkspace = () => handleOpenWorkspace(activeRole);
+
   const currentRole = roleConfigs[activeRole];
+  const workspaceForRole = workspaces.some((workspace) => workspace.identityType === activeRole);
+  const primaryCtaText = !user
+    ? `Create a ${activeRole === "artist" ? "artist" : "business"} workspace`
+    : workspaceForRole
+      ? `Open your ${activeRole === "artist" ? "artist" : "business"} workspace`
+      : `Discuss ${activeRole === "artist" ? "artist" : "business"} creative support`;
 
   return (
     <div className="relative overflow-hidden pt-2 sm:pt-4 pb-8 sm:pb-12">
@@ -80,29 +74,15 @@ export const HeroStudioOS: React.FC<HeroStudioOSProps> = ({
       ></div>
 
       <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 relative z-10 space-y-5 sm:space-y-8">
-        {/* System Status Ticker Strip */}
+        {/* Positioning Strip */}
         <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 sm:p-3.5 px-3 sm:px-5 rounded-xl sm:rounded-2xl bg-[var(--bento-card)] border border-[var(--bento-border)] shadow-sm backdrop-blur-md">
           <div className="flex items-center gap-2 text-[11px] sm:text-xs font-mono text-[var(--bento-text)]">
-            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-ping"></span>
-            <span className="w-2 h-2 rounded-full bg-emerald-500 -ml-4"></span>
-            <span className="text-[var(--bento-muted)] font-semibold uppercase tracking-wider hidden xs:inline">ENGINE:</span>
-            <span className="text-emerald-500 font-bold">ONLINE (OS)</span>
+            <span className="w-2 h-2 rounded-full bg-red-500"></span>
+            <span className="text-[var(--bento-muted)] font-semibold uppercase tracking-wider">KEEDOHUB</span>
+            <span className="text-[var(--bento-text)] font-bold">Creative infrastructure for artists and businesses</span>
           </div>
 
-          <div className="flex items-center gap-3 sm:gap-5 text-[10px] sm:text-[11px] font-mono text-[var(--bento-muted)]">
-            <div className="flex items-center gap-1">
-              <Cpu className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-[var(--accent-pill-text)]" />
-              <span className="text-[var(--bento-text)] font-medium">12 Studios</span>
-            </div>
-            <div className="hidden xs:flex items-center gap-1">
-              <Globe2 className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-amber-500" />
-              <span>Remote</span>
-            </div>
-            <div className="flex items-center gap-1 text-[var(--accent-pill-text)] font-bold">
-              <Zap className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
-              <span>48h SLA</span>
-            </div>
-          </div>
+          <span className="text-[10px] sm:text-[11px] font-mono text-[var(--bento-muted)]">Curated resources · Managed creative production</span>
         </div>
 
         {/* Hero Bento Matrix Layout */}
@@ -121,6 +101,9 @@ export const HeroStudioOS: React.FC<HeroStudioOSProps> = ({
                 {(['artist', 'brand'] as const).map((r) => (
                   <button
                     key={r}
+                    type="button"
+                    aria-pressed={activeRole === r}
+                    aria-controls="homepage-visitor-path"
                     onClick={() => setActiveRole(r)}
                     className={`flex-1 px-3 sm:px-4 py-2 rounded-lg sm:rounded-xl text-xs font-mono font-semibold transition-all cursor-pointer uppercase text-center truncate ${
                       activeRole === r
@@ -128,7 +111,7 @@ export const HeroStudioOS: React.FC<HeroStudioOSProps> = ({
                         : "text-[var(--bento-muted)] hover:text-[var(--bento-text)] hover:bg-[var(--bento-card)]"
                     }`}
                   >
-                    {r === 'artist' ? '🎵 Music Artist OS' : '💼 Brand OS'}
+                    {r === 'artist' ? 'For Artists' : 'For Businesses'}
                   </button>
                 ))}
               </div>
@@ -154,32 +137,23 @@ export const HeroStudioOS: React.FC<HeroStudioOSProps> = ({
                   onClick={handleEnterWorkspace}
                   className="flex min-w-0 flex-1 items-center justify-center gap-1.5 px-2.5 sm:px-4.5 py-2 sm:py-2.5 rounded-xl bg-theme-accent font-bold text-xs font-['Space_Grotesk'] text-white shadow-md transition-all transform hover:scale-[1.02] active:scale-[0.98] cursor-pointer border border-[var(--accent-border)]"
                 >
-                  <span className="truncate">{currentRole.ctaText}</span>
+                  <span className="truncate">{primaryCtaText}</span>
                   <ArrowRight className="w-3.5 h-3.5" />
                 </button>
 
                 <button
                   id="hero-request-brief-btn"
-                  onClick={openBriefModal}
+                  onClick={() => openBriefModal(activeRole)}
                   className="flex min-w-0 flex-1 items-center justify-center gap-1.5 px-2.5 sm:px-4 py-2 sm:py-2.5 rounded-xl bg-[var(--bento-elevated)] hover:bg-[var(--bento-border)] text-[var(--bento-text)] font-semibold text-xs border border-[var(--bento-border)] transition-all transform hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
                 >
-                  <span className="truncate">Request Custom Brief</span>
+                  <span className="truncate">Request a brief</span>
                 </button>
               </div>
             </div>
 
-            {/* Role Specific Live Metrics Bento Row */}
-            <div className="grid grid-cols-3 gap-1.5 sm:gap-3 pt-4 sm:pt-6 border-t border-[var(--bento-border)] relative z-10">
-              {currentRole.metrics.map((m, idx) => (
-                <div key={idx} className="p-2 sm:p-3 rounded-xl bg-[var(--bento-elevated)] border border-[var(--bento-border)] space-y-0.5 text-center sm:text-left">
-                  <div className="font-['Space_Grotesk'] text-sm sm:text-lg font-bold text-[var(--bento-text)] tracking-tight">
-                    {m.val}
-                  </div>
-                  <div className="text-[8px] sm:text-[10px] font-mono text-[var(--bento-muted)] uppercase tracking-wider truncate">
-                    {m.label}
-                  </div>
-                </div>
-              ))}
+            <div className="flex items-start gap-2 border-t border-[var(--bento-border)] pt-4 text-xs leading-relaxed text-[var(--bento-muted)] relative z-10">
+              <Check className="mt-0.5 h-4 w-4 shrink-0 text-[var(--accent-pill-text)]" />
+              <span>One place to find relevant resources, request expert creative work, and keep project files and feedback together.</span>
             </div>
           </div>
 
@@ -193,15 +167,15 @@ export const HeroStudioOS: React.FC<HeroStudioOSProps> = ({
                     <div className="flex h-full text-left">
                       <aside className="hidden sm:flex w-[24%] flex-col justify-between border-r border-white/10 bg-[#19191f] p-2.5">
                         <div><div className="mb-4 flex items-center gap-1.5 text-[8px] font-bold text-white"><span className="h-2 w-2 rounded-sm bg-red-500"></span>KEEDOHUB</div><div className="space-y-2 text-[7px] font-mono text-zinc-500"><div className="text-zinc-200">Workspace</div><div>Assets</div><div>Guidelines</div><div>Timeline</div></div></div>
-                        <div className="text-[7px] font-mono text-emerald-400">● AUTOSAVED</div>
+                        <div className="text-[7px] font-mono text-zinc-500">PROJECT FILES</div>
                       </aside>
                       <div className="flex min-w-0 flex-1 flex-col p-2.5 sm:p-4">
-                        <div className="flex items-center justify-between border-b border-white/10 pb-2"><div><div className="text-[7px] font-mono uppercase tracking-widest text-red-400">{activeRole === "artist" ? "Artist workspace" : "Brand workspace"}</div><div className="mt-0.5 truncate text-[11px] sm:text-sm font-bold text-white">{activeRole === "artist" ? 'Victoria — cover direction' : "Keedohub — identity system"}</div></div><div className="flex items-center gap-1 text-[7px] font-mono text-emerald-400"><span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-400"></span>LIVE</div></div>
+                        <div className="flex items-center justify-between border-b border-white/10 pb-2"><div><div className="text-[7px] font-mono uppercase tracking-widest text-red-400">A TYPICAL PROJECT</div><div className="mt-0.5 truncate text-[11px] sm:text-sm font-bold text-white">{activeRole === "artist" ? "Release creative support" : "Business creative support"}</div></div><span className="rounded border border-white/10 px-1.5 py-1 text-[6px] font-mono text-zinc-400">ILLUSTRATIVE</span></div>
                         <div className="grid min-h-0 flex-1 grid-cols-[1.4fr_1fr] gap-2.5 pt-3">
-                          <div className="relative overflow-hidden rounded-md border border-white/10 bg-gradient-to-br from-red-950 via-zinc-900 to-black p-2.5"><div className="absolute -right-5 -top-5 h-24 w-24 rounded-full border-[12px] border-red-500/20"></div><div className="relative flex h-full flex-col justify-between"><span className="w-fit rounded bg-black/60 px-1 py-0.5 text-[6px] font-mono uppercase tracking-wider text-zinc-300">{activeRole === "artist" ? "Cover art v03" : "Brand board v02"}</span><div><div className="text-[7px] font-mono uppercase tracking-widest text-red-300">{activeRole === "artist" ? "Afro-fusion single" : "Visual direction"}</div><div className="mt-1 text-base sm:text-xl font-bold leading-none text-white">{activeRole === "artist" ? "VICTORIA" : <>MAKE IT<br />RECOGNISABLE</>}</div></div></div></div>
-                          <div className="space-y-2"><div className="rounded-md border border-white/10 bg-white/[0.04] p-2"><div className="mb-1 flex justify-between text-[7px] font-mono text-zinc-500"><span>{activeRole === "artist" ? "ROLLOUT PROGRESS" : "IDENTITY PROGRESS"}</span><span className="text-white">{activeRole === "artist" ? "68%" : "42%"}</span></div><div className="h-1 rounded-full bg-zinc-800"><div className="h-1 rounded-full bg-red-500" style={{ width: activeRole === "artist" ? "68%" : "42%" }}></div></div></div><div className="rounded-md border border-white/10 bg-white/[0.04] p-2 text-[7px] font-mono text-zinc-400"><div className="mb-1 text-zinc-200">IN PROGRESS</div><div className="space-y-1"><div>✓ Direction locked</div><div className="text-red-300">◐ {activeRole === "artist" ? "Artwork exploration" : "Tone of voice"}</div><div>○ Final review</div></div></div></div>
+                          <div className="relative overflow-hidden rounded-md border border-white/10 bg-gradient-to-br from-red-950 via-zinc-900 to-black p-2.5"><div className="absolute -right-5 -top-5 h-24 w-24 rounded-full border-[12px] border-red-500/20"></div><div className="relative flex h-full flex-col justify-between"><span className="w-fit rounded bg-black/60 px-1 py-0.5 text-[6px] font-mono uppercase tracking-wider text-zinc-300">CREATIVE DIRECTION</span><div><div className="text-[7px] font-mono uppercase tracking-widest text-red-300">{activeRole === "artist" ? "ARTIST RELEASE" : "BUSINESS IDENTITY"}</div><div className="mt-1 text-base sm:text-xl font-bold leading-none text-white">{activeRole === "artist" ? <>ARTWORK<br />& PRESS</> : <>IDENTITY<br />& PROMOTION</>}</div></div></div></div>
+                          <div className="space-y-2"><div className="rounded-md border border-white/10 bg-white/[0.04] p-2 text-[7px] font-mono text-zinc-400"><div className="mb-1 text-zinc-200">HOW SUPPORT WORKS</div><div className="space-y-1"><div>01 · Share your brief</div><div>02 · Confirm direction</div><div>03 · Review the work</div><div>04 · Keep approved files</div></div></div></div>
                         </div>
-                        <div className="mt-2 flex items-center justify-between text-[7px] font-mono text-zinc-500"><span>{activeRole === "artist" ? "3 collaborators editing" : "2 collaborators editing"}</span>{activeRole === "artist" && <button onClick={() => setIsPlayingPreview(!isPlayingPreview)} className="flex items-center gap-1 text-red-300 cursor-pointer">{isPlayingPreview ? <Pause className="h-2.5 w-2.5" /> : <Play className="h-2.5 w-2.5 fill-current" />} PREVIEW</button>}</div>
+                        <div className="mt-2 text-[7px] font-mono text-zinc-500">Resources, managed requests and approved project files</div>
                       </div>
                     </div>
                   </div>
@@ -213,267 +187,72 @@ export const HeroStudioOS: React.FC<HeroStudioOSProps> = ({
           </div>
         </div>
 
-        {/* Operating Systems Workstation Suite Bento Grid (Forced 2-Column Mobile Grid) */}
-        <div className="space-y-4 sm:space-y-6">
-          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-1.5 text-left">
-            <div>
-              <div className="bento-pill text-[10px] sm:text-xs mb-1 sm:mb-2">
-                02 / WORKSTATION MODULES
+        <div id="homepage-visitor-path" className="space-y-5 sm:space-y-8">
+          <section className="grid gap-3 sm:gap-5 lg:grid-cols-2">
+            <article id="artists" className="bento-card scroll-mt-28 p-5 text-left sm:p-7">
+              <div className="mb-4 flex items-center gap-3">
+                <span className="flex h-10 w-10 items-center justify-center rounded-xl border border-red-500/30 bg-red-500/10 text-red-400"><Music2 className="h-5 w-5" /></span>
+                <div><p className="font-mono text-[10px] font-bold uppercase tracking-wider text-red-400">For artists</p><h2 className="font-['Space_Grotesk'] text-xl font-bold text-[var(--bento-text)] sm:text-2xl">Make every release feel considered.</h2></div>
               </div>
-              <h2 className="font-['Space_Grotesk'] text-xl sm:text-3xl font-bold text-[var(--bento-text)] tracking-tight">
-                Creative Operating System Modules
-              </h2>
-            </div>
-            <p className="text-xs sm:text-sm text-[var(--bento-muted)] max-w-md">
-              Tap any module to enter dedicated creative engines.
-            </p>
-          </div>
+              <p className="mb-4 max-w-xl text-sm leading-relaxed text-[var(--bento-muted)]">Get the creative support around the music—not just a file from a one-off transaction. Use artist resources, shape your release identity, and request work that stays organized with your projects.</p>
+              <ul className="grid gap-2 text-xs text-[var(--bento-text)] sm:grid-cols-2">
+                {["Release and cover artwork", "Promotional and social visuals", "Artist identity and press materials", "Release resources and project files"].map((item) => <li key={item} className="flex items-start gap-2"><Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-red-400" />{item}</li>)}
+              </ul>
+              <button onClick={() => handleOpenWorkspace("artist")} className="mt-5 inline-flex min-h-11 items-center gap-2 rounded-xl bg-theme-accent px-4 py-2.5 text-xs font-bold text-white transition-colors hover:bg-theme-accent/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-pill-text)]">
+                Create an artist workspace <ArrowRight className="h-4 w-4" />
+              </button>
+            </article>
 
-          {/* Forced 2-Column Grid on Mobile! */}
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4">
-            {/* Module 0A: Unified Command Center */}
-            <div
-              onClick={() => setActiveTab("command-center")}
-              className="bento-card p-3.5 sm:p-5 transition-all group cursor-pointer text-left flex flex-col justify-between relative overflow-hidden shadow-sm border-red-500/50 hover:border-red-500 bg-red-950/20 hover:bg-red-950/30"
-            >
-              <div className="space-y-2.5 sm:space-y-3.5">
-                <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-red-500/20 border border-red-500/40 text-red-400 flex items-center justify-center group-hover:scale-105 transition-transform">
-                  <Rocket className="w-4 h-4 sm:w-5 sm:h-5" />
-                </div>
-                <div>
-                  <span className="text-[8px] sm:text-[9px] font-mono text-red-400 font-bold uppercase tracking-wider">
-                    PHASE 10 · UNIFIED
-                  </span>
-                  <h3 className="font-['Space_Grotesk'] text-xs sm:text-base font-bold text-white group-hover:text-red-400 transition-colors mt-0.5">
-                    Command Center
-                  </h3>
-                  <p className="text-[10px] sm:text-xs text-[var(--bento-muted)] mt-1 line-clamp-2 sm:line-clamp-none leading-relaxed">
-                    Single workspace pulse, today triage, deterministic next actions & relationship graph.
-                  </p>
-                </div>
+            <article id="businesses" className="bento-card scroll-mt-28 p-5 text-left sm:p-7">
+              <div className="mb-4 flex items-center gap-3">
+                <span className="flex h-10 w-10 items-center justify-center rounded-xl border border-amber-500/30 bg-amber-500/10 text-amber-400"><Building2 className="h-5 w-5" /></span>
+                <div><p className="font-mono text-[10px] font-bold uppercase tracking-wider text-amber-400">For businesses</p><h2 className="font-['Space_Grotesk'] text-xl font-bold text-[var(--bento-text)] sm:text-2xl">Show up consistently, at every stage.</h2></div>
               </div>
-              <div className="pt-3 sm:pt-4 flex items-center justify-between text-[10px] sm:text-xs font-mono text-red-400 font-bold">
-                <span>Open Command</span>
-                <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-1 transition-transform" />
-              </div>
-            </div>
+              <p className="mb-4 max-w-xl text-sm leading-relaxed text-[var(--bento-muted)]">Bring your brand foundations and everyday creative needs into one working relationship. Find relevant business resources, request design support, and keep approved materials and projects together.</p>
+              <ul className="grid gap-2 text-xs text-[var(--bento-text)] sm:grid-cols-2">
+                {["Brand identity and guidelines", "Marketing and promotional materials", "Menus, packaging and business documents", "Industry-relevant creative resources"].map((item) => <li key={item} className="flex items-start gap-2"><Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-400" />{item}</li>)}
+              </ul>
+              <button onClick={() => handleOpenWorkspace("brand")} className="mt-5 inline-flex min-h-11 items-center gap-2 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-4 py-2.5 text-xs font-bold text-[var(--bento-text)] transition-colors hover:bg-[var(--bento-card-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-pill-text)]">
+                Create a business workspace <ArrowRight className="h-4 w-4" />
+              </button>
+            </article>
+          </section>
 
-            {/* Module 0B: Creative Radar */}
-            <div
-              onClick={() => setActiveTab("removed")}
-              className="bento-card p-3.5 sm:p-5 transition-all group cursor-pointer text-left flex flex-col justify-between relative overflow-hidden shadow-sm border-amber-500/40 hover:border-amber-500 bg-amber-950/10 hover:bg-amber-950/20"
-            >
-              <div className="space-y-2.5 sm:space-y-3.5">
-                <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-amber-500/20 border border-amber-500/40 text-amber-400 flex items-center justify-center group-hover:scale-105 transition-transform">
-                  <Radio className="w-4 h-4 sm:w-5 sm:h-5" />
-                </div>
-                <div>
-                  <span className="text-[8px] sm:text-[9px] font-mono text-amber-400 font-bold uppercase tracking-wider">
-                    PHASE 9 · RADAR
-                  </span>
-                  <h3 className="font-['Space_Grotesk'] text-xs sm:text-base font-bold text-white group-hover:text-amber-400 transition-colors mt-0.5">
-                    Creative Radar
-                  </h3>
-                  <p className="text-[10px] sm:text-xs text-[var(--bento-muted)] mt-1 line-clamp-2 sm:line-clamp-none leading-relaxed">
-                    Proactive bottleneck detection, release radar gaps & deterministic action feed.
-                  </p>
-                </div>
-              </div>
-              <div className="pt-3 sm:pt-4 flex items-center justify-between text-[10px] sm:text-xs font-mono text-amber-400 font-bold">
-                <span>Scan Radar</span>
-                <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-1 transition-transform" />
-              </div>
+          <section id="how-it-works" className="scroll-mt-28 rounded-3xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-5 text-left sm:p-7">
+            <div className="max-w-2xl">
+              <p className="bento-pill mb-2 text-[10px]">A CLEARER WAY TO GET CREATIVE WORK DONE</p>
+              <h2 className="font-['Space_Grotesk'] text-xl font-bold text-[var(--bento-text)] sm:text-3xl">From a real need to work you can keep using.</h2>
+              <p className="mt-2 text-sm leading-relaxed text-[var(--bento-muted)]">Unlike downloading a mismatched template or coordinating disconnected freelancers, KeedoHub connects relevant resources, managed creative requests and your project workspace.</p>
             </div>
+            <ol className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              {[
+                ["01", "Choose your path", "Create an artist or business workspace to organize your needs."],
+                ["02", "Find or brief", "Use available resources, or describe the creative work you need."],
+                ["03", "Work with KeedoHub", "For a managed request, the team reviews your brief and confirms the next steps."],
+                ["04", "Review and organize", "Follow project updates and keep approved deliverables with your workspace."],
+              ].map(([number, title, description]) => <li key={number} className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-4">
+                <span className="font-mono text-xs font-bold text-[var(--accent-pill-text)]">{number}</span>
+                <h3 className="mt-2 font-['Space_Grotesk'] text-sm font-bold text-[var(--bento-text)]">{title}</h3>
+                <p className="mt-1 text-xs leading-relaxed text-[var(--bento-muted)]">{description}</p>
+              </li>)}
+            </ol>
+          </section>
 
-            {/* Module 0: Keedohub Studio Production Layer */}
-            <div
-              onClick={() => setActiveTab("studio")}
-              className="bento-card p-3.5 sm:p-5 transition-all group cursor-pointer text-left flex flex-col justify-between relative overflow-hidden shadow-sm border-pink-500/40 hover:border-pink-500 bg-pink-950/10 hover:bg-pink-950/20"
-            >
-              <div className="space-y-2.5 sm:space-y-3.5">
-                <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-pink-500/20 border border-pink-500/40 text-pink-400 flex items-center justify-center group-hover:scale-105 transition-transform">
-                  <Palette className="w-4 h-4 sm:w-5 sm:h-5" />
-                </div>
-                <div>
-                  <span className="text-[8px] sm:text-[9px] font-mono text-pink-400 font-bold uppercase tracking-wider">
-                    PHASE 7 · STUDIO
-                  </span>
-                  <h3 className="font-['Space_Grotesk'] text-xs sm:text-base font-bold text-white group-hover:text-pink-400 transition-colors mt-0.5">
-                    Keedohub Studio
-                  </h3>
-                  <p className="text-[10px] sm:text-xs text-[var(--bento-muted)] mt-1 line-clamp-2 sm:line-clamp-none leading-relaxed">
-                    Commission human creative production, cover art, motion graphics, branding & UI.
-                  </p>
-                </div>
-              </div>
-              <div className="pt-3 sm:pt-4 flex items-center justify-between text-[10px] sm:text-xs font-mono text-pink-400 font-bold">
-                <span>Enter Studio</span>
-                <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-1 transition-transform" />
-              </div>
+          <section id="membership" className="flex flex-col gap-4 rounded-3xl border border-[var(--accent-border)] bg-[var(--accent-light)] p-5 text-left sm:flex-row sm:items-center sm:justify-between sm:p-7">
+            <div className="max-w-2xl">
+              <p className="font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--accent-pill-text)]">Your next step</p>
+              <h2 className="mt-1 font-['Space_Grotesk'] text-xl font-bold text-[var(--bento-text)] sm:text-2xl">Start with the workspace. Bring in the right support when you need it.</h2>
+              <p className="mt-2 text-sm leading-relaxed text-[var(--bento-muted)]">Artist and business workspaces include Free and Pro membership tiers. Membership is managed through KeedoHub—not an instant checkout. For custom production, send a brief and the team will follow up.</p>
             </div>
-
-            {/* Module 1: Release Asset Kits */}
-            <div
-              onClick={() => setActiveTab("command-center", "releases")}
-              className="bento-card p-3.5 sm:p-5 transition-all group cursor-pointer text-left flex flex-col justify-between relative overflow-hidden shadow-sm hover:border-[var(--accent-border)]"
-            >
-              <div className="space-y-2.5 sm:space-y-3.5">
-                <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-[var(--accent-light)] border border-[var(--accent-border)] text-[var(--accent-pill-text)] flex items-center justify-center group-hover:scale-105 transition-transform">
-                  <Disc3 className="w-4 h-4 sm:w-5 sm:h-5" />
-                </div>
-                <div>
-                  <span className="text-[8px] sm:text-[9px] font-mono text-[var(--accent-pill-text)] font-bold uppercase tracking-wider">
-                    ARTIST FLAGSHIP
-                  </span>
-                  <h3 className="font-['Space_Grotesk'] text-xs sm:text-base font-bold text-[var(--bento-text)] group-hover:text-[var(--accent-pill-text)] transition-colors mt-0.5">
-                    Release Asset Kits
-                  </h3>
-                  <p className="text-[10px] sm:text-xs text-[var(--bento-muted)] mt-1 line-clamp-2 sm:line-clamp-none leading-relaxed">
-                    Turnkey 3000x3000px artwork, animated Spotify Canvases, 9:16 motion teasers, and press EPK kits.
-                  </p>
-                </div>
-              </div>
-              <div className="pt-3 sm:pt-4 flex items-center justify-between text-[10px] sm:text-xs font-mono text-[var(--accent-pill-text)] font-bold">
-                <span>View Releases</span>
-                <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-1 transition-transform" />
-              </div>
+            <div className="flex shrink-0 flex-col gap-2 sm:w-auto">
+              <button onClick={() => user ? setActiveTab("membership") : openSignup(activeRole, "membership")} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-theme-accent px-4 py-2.5 text-xs font-bold text-white transition-colors hover:bg-theme-accent/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-pill-text)]">
+                {user ? "Explore membership" : "Join to explore membership"} <ArrowRight className="h-4 w-4" />
+              </button>
+              <button onClick={() => openBriefModal(activeRole)} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-card)] px-4 py-2.5 text-xs font-bold text-[var(--bento-text)] transition-colors hover:bg-[var(--bento-card-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-pill-text)]">
+                <Send className="h-3.5 w-3.5" /> Discuss managed creative work
+              </button>
             </div>
-
-            {/* Module 2: Brand Identity Systems */}
-            <div
-              onClick={() => setActiveTab("command-center", "profile")}
-              className="bento-card p-3.5 sm:p-5 transition-all group cursor-pointer text-left flex flex-col justify-between relative overflow-hidden shadow-sm hover:border-red-500/50"
-            >
-              <div className="space-y-2.5 sm:space-y-3.5">
-                <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-red-500/10 border border-red-500/30 text-red-500 flex items-center justify-center group-hover:scale-105 transition-transform">
-                  <Sparkles className="w-4 h-4 sm:w-5 sm:h-5" />
-                </div>
-                <div>
-                  <span className="text-[8px] sm:text-[9px] font-mono text-red-400 font-bold uppercase tracking-wider">
-                    BRAND IDENTITY
-                  </span>
-                  <h3 className="font-['Space_Grotesk'] text-xs sm:text-base font-bold text-[var(--bento-text)] group-hover:text-red-400 transition-colors mt-0.5">
-                    Brand Identity & DNA
-                  </h3>
-                  <p className="text-[10px] sm:text-xs text-[var(--bento-muted)] mt-1 line-clamp-2 sm:line-clamp-none leading-relaxed">
-                    Master vector marks, typography pairings, color systems, and comprehensive brand guidelines.
-                  </p>
-                </div>
-              </div>
-              <div className="pt-3 sm:pt-4 flex items-center justify-between text-[10px] sm:text-xs font-mono text-red-400 font-bold">
-                <span>View Identity</span>
-                <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-1 transition-transform" />
-              </div>
-            </div>
-
-            {/* Module 3: Finished Business Documents */}
-            <div
-              onClick={() => setActiveTab("command-center", "documents")}
-              className="bento-card p-3.5 sm:p-5 transition-all group cursor-pointer text-left flex flex-col justify-between relative overflow-hidden shadow-sm hover:border-emerald-500/50"
-            >
-              <div className="space-y-2.5 sm:space-y-3.5">
-                <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 flex items-center justify-center group-hover:scale-105 transition-transform">
-                  <Package className="w-4 h-4 sm:w-5 sm:h-5" />
-                </div>
-                <div>
-                  <span className="text-[8px] sm:text-[9px] font-mono text-emerald-400 font-bold uppercase tracking-wider">
-                    BUSINESS ASSETS
-                  </span>
-                  <h3 className="font-['Space_Grotesk'] text-xs sm:text-base font-bold text-[var(--bento-text)] group-hover:text-emerald-400 transition-colors mt-0.5">
-                    Finished Business Documents
-                  </h3>
-                  <p className="text-[10px] sm:text-xs text-[var(--bento-muted)] mt-1 line-clamp-2 sm:line-clamp-none leading-relaxed">
-                    Company profiles, proposals, quotes, commercial invoices, letterheads, and capability statements.
-                  </p>
-                </div>
-              </div>
-              <div className="pt-3 sm:pt-4 flex items-center justify-between text-[10px] sm:text-xs font-mono text-emerald-400 font-bold">
-                <span>Open Documents</span>
-                <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-1 transition-transform" />
-              </div>
-            </div>
-
-            {/* Module 4: Turnkey Marketing Suites */}
-            <div
-              onClick={() => setActiveTab("command-center", "marketing")}
-              className="bento-card p-3.5 sm:p-5 transition-all group cursor-pointer text-left flex flex-col justify-between relative overflow-hidden shadow-sm hover:border-amber-500/50"
-            >
-              <div className="space-y-2.5 sm:space-y-3.5">
-                <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-400 flex items-center justify-center group-hover:scale-105 transition-transform">
-                  <Globe2 className="w-4 h-4 sm:w-5 sm:h-5" />
-                </div>
-                <div>
-                  <span className="text-[8px] sm:text-[9px] font-mono text-amber-400 font-bold uppercase tracking-wider">
-                    MARKETING & ROLLOUT
-                  </span>
-                  <h3 className="font-['Space_Grotesk'] text-xs sm:text-base font-bold text-[var(--bento-text)] group-hover:text-amber-400 transition-colors mt-0.5">
-                    Marketing & Social Kits
-                  </h3>
-                  <p className="text-[10px] sm:text-xs text-[var(--bento-muted)] mt-1 line-clamp-2 sm:line-clamp-none leading-relaxed">
-                    Ready-to-post feed graphics, story teasers, high-impact carousels, and promotional banner packages.
-                  </p>
-                </div>
-              </div>
-              <div className="pt-3 sm:pt-4 flex items-center justify-between text-[10px] sm:text-xs font-mono text-amber-400 font-bold">
-                <span>View Marketing</span>
-                <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-1 transition-transform" />
-              </div>
-            </div>
-
-            {/* Module 5: Studio Creative Requests */}
-            <div
-              onClick={() => setActiveTab("command-center", "requests")}
-              className="bento-card p-3.5 sm:p-5 transition-all group cursor-pointer text-left flex flex-col justify-between relative overflow-hidden shadow-sm hover:border-purple-500/50"
-            >
-              <div className="space-y-2.5 sm:space-y-3.5">
-                <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-purple-500/10 border border-purple-500/30 text-purple-400 flex items-center justify-center group-hover:scale-105 transition-transform">
-                  <Palette className="w-4 h-4 sm:w-5 sm:h-5" />
-                </div>
-                <div>
-                  <span className="text-[8px] sm:text-[9px] font-mono text-purple-400 font-bold uppercase tracking-wider">
-                    COMMISSION WORK
-                  </span>
-                  <h3 className="font-['Space_Grotesk'] text-xs sm:text-base font-bold text-[var(--bento-text)] group-hover:text-purple-400 transition-colors mt-0.5">
-                    Studio Creative Requests
-                  </h3>
-                  <p className="text-[10px] sm:text-xs text-[var(--bento-muted)] mt-1 line-clamp-2 sm:line-clamp-none leading-relaxed">
-                    Directly commission professional artwork, animations, branding, and presentations from KeedoHub Studio.
-                  </p>
-                </div>
-              </div>
-              <div className="pt-3 sm:pt-4 flex items-center justify-between text-[10px] sm:text-xs font-mono text-purple-400 font-bold">
-                <span>New Request</span>
-                <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-1 transition-transform" />
-              </div>
-            </div>
-
-            {/* Module 6: Creative Asset Vault */}
-            <div
-              onClick={() => setActiveTab("command-center", "library")}
-              className="bento-card p-3.5 sm:p-5 transition-all group cursor-pointer text-left flex flex-col justify-between relative overflow-hidden shadow-sm hover:border-cyan-500/50"
-            >
-              <div className="space-y-2.5 sm:space-y-3.5">
-                <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-cyan-500/10 border border-cyan-500/30 text-cyan-400 flex items-center justify-center group-hover:scale-105 transition-transform">
-                  <Layers className="w-4 h-4 sm:w-5 sm:h-5" />
-                </div>
-                <div>
-                  <span className="text-[8px] sm:text-[9px] font-mono text-cyan-400 font-bold uppercase tracking-wider">
-                    ASSET VAULT
-                  </span>
-                  <h3 className="font-['Space_Grotesk'] text-xs sm:text-base font-bold text-[var(--bento-text)] group-hover:text-cyan-400 transition-colors mt-0.5">
-                    My Assets & Library
-                  </h3>
-                  <p className="text-[10px] sm:text-xs text-[var(--bento-muted)] mt-1 line-clamp-2 sm:line-clamp-none leading-relaxed">
-                    All delivered broadcast-ready master artwork, animations, vectors, and documents stored securely.
-                  </p>
-                </div>
-              </div>
-              <div className="pt-3 sm:pt-4 flex items-center justify-between text-[10px] sm:text-xs font-mono text-cyan-400 font-bold">
-                <span>Open Library</span>
-                <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-1 transition-transform" />
-              </div>
-            </div>
-          </div>
+          </section>
         </div>
       </div>
     </div>

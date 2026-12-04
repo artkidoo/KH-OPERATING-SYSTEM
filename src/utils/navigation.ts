@@ -7,6 +7,28 @@
 
 import { ActiveTab } from "../types";
 
+export const PUBLIC_TABS: ActiveTab[] = [
+  "overview",
+  "journal",
+  "about",
+  "vision",
+  "story",
+  "contact",
+  "faq",
+  "help",
+  "docs",
+  "resources",
+  "privacy",
+  "terms",
+  "security",
+  "trending",
+  "forum",
+];
+
+export function isPublicTab(tab: string | ActiveTab): boolean {
+  return (PUBLIC_TABS as string[]).includes(tab);
+}
+
 export const ARTIST_WORKSPACE_NAV: { key: string; label: string; tab: ActiveTab }[] = [
   { key: "home", label: "Home", tab: "command-center" },
   { key: "profile", label: "My Artist Profile", tab: "command-center" },

@@ -1,4 +1,4 @@
-import React, { useState, Suspense, lazy } from "react";
+import React, { useState, useRef, Suspense, lazy } from "react";
 import { ActiveTab, StudioServiceCategory } from "./types";
 import { ThemeProvider } from "./context/ThemeContext";
 import { AuthProvider, useAuth } from "./context/AuthContext";
@@ -31,20 +31,16 @@ import { AuthModal } from "./components/AuthModal";
 import type { ShellSection } from "./components/workspace/WorkspaceShell";
 import {
   Search,
-  Rocket,
-  Disc3,
-  Sparkles,
+  Send,
   Layers,
-  Palette,
-  HardDrive,
-  Home
+  Crown,
+  Home,
 } from "lucide-react";
 import {
   getTabFromPath,
   getPathFromTab,
   getSectionFromPath,
-  isWorkspaceTab,
-  isStudioTab
+  isPublicTab,
 } from "./utils/navigation";
 import { hasAdminAccess } from "./utils/adminAccess";
 
@@ -71,24 +67,6 @@ const LazyFallback = (
   </div>
 );
 
-const PUBLIC_TABS: ActiveTab[] = [
-  "overview",
-  "journal",
-  "about",
-  "vision",
-  "story",
-  "contact",
-  "faq",
-  "help",
-  "docs",
-  "resources",
-  "privacy",
-  "terms",
-  "security",
-  "trending",
-  "forum",
-];
-
 function MainAppContent() {
   const [activeTab, setActiveTabState] = useState<ActiveTab>(() => {
     if (typeof window !== "undefined") {
@@ -104,8 +82,13 @@ function MainAppContent() {
   });
   const [isCommandOpen, setIsCommandOpen] = useState(false);
   const [isBriefOpen, setIsBriefOpen] = useState(false);
+  const [briefProjectType, setBriefProjectType] = useState<"artist" | "brand">("artist");
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [authModalMode, setAuthModalMode] = useState<"login" | "signup">("login");
+  const [authIdentity, setAuthIdentity] = useState<"artist" | "brand">("artist");
+  const [authSuccessDestination, setAuthSuccessDestination] = useState<"membership" | null>(null);
+  const authEntryActive = useRef(false);
+  const authEntryRedirect = useRef<string | null>(null);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [studioServiceCategory, setStudioServiceCategory] = useState<StudioServiceCategory | undefined>();
 
@@ -192,6 +175,20 @@ function MainAppContent() {
     });
   };
 
+  React.useEffect(() => {
+    const pathname = window.location.pathname.replace(/\/$/, "").toLowerCase();
+    if (pathname !== "/login" && pathname !== "/signup") return;
+
+    authEntryActive.current = true;
+    const redirect = new URLSearchParams(window.location.search).get("redirect");
+    authEntryRedirect.current =
+      redirect?.startsWith("/") && !redirect.startsWith("//") && !redirect.includes("\\")
+        ? redirect
+        : null;
+    setAuthModalMode(pathname === "/signup" ? "signup" : "login");
+    setIsAuthModalOpen(true);
+  }, []);
+
   // Sync with browser back/forward buttons
   React.useEffect(() => {
     const handlePopState = (e: PopStateEvent) => {
@@ -219,7 +216,7 @@ function MainAppContent() {
     setToasts((prev) => prev.filter((t) => t.id !== id));
   };
 
-  const isPublicRoute = PUBLIC_TABS.includes(activeTab);
+  const isPublicRoute = isPublicTab(activeTab);
   const isAdminRoute = activeTab === "admin";
   const isAuthorizedAdmin = hasAdminAccess(user?.systemRole);
 
@@ -241,7 +238,7 @@ function MainAppContent() {
   }, [isAdminRoute, isAuthLoading, user]);
 
   return (
-    <div className="min-h-screen bg-[var(--bento-bg)] text-[var(--bento-text)] flex flex-col font-['Plus_Jakarta_Sans'] selection:bg-[var(--accent-color)] selection:text-[var(--accent-text)] transition-colors duration-200 pb-16 sm:pb-0">
+    <div className={`min-h-screen bg-[var(--bento-bg)] text-[var(--bento-text)] flex flex-col font-['Plus_Jakarta_Sans'] selection:bg-[var(--accent-color)] selection:text-[var(--accent-text)] transition-colors duration-200 ${!isPublicRoute && user ? "pb-16 sm:pb-0" : ""}`}>
       {/* Global Command Palette */}
       <CommandPalette
         isOpen={isCommandOpen}
@@ -255,6 +252,7 @@ function MainAppContent() {
         isOpen={isBriefOpen}
         onClose={() => setIsBriefOpen(false)}
         onNotify={addNotification}
+        initialProjectType={briefProjectType}
       />
 
       {/* Progressive Onboarding & Activation Layer */}
@@ -263,9 +261,38 @@ function MainAppContent() {
       {/* Global Auth Modal */}
       <AuthModal
         isOpen={isAuthModalOpen}
-        onClose={() => setIsAuthModalOpen(false)}
+        onClose={() => {
+          setIsAuthModalOpen(false);
+          setAuthSuccessDestination(null);
+          if (authEntryActive.current) {
+            authEntryActive.current = false;
+            authEntryRedirect.current = null;
+            setActiveTab("overview");
+          }
+        }}
         initialMode={authModalMode}
+        initialIdentity={authIdentity}
         adminContext={isAdminRoute}
+        onSuccess={() => {
+          if (authEntryActive.current) {
+            const target = authEntryRedirect.current || "/workspace";
+            authEntryActive.current = false;
+            authEntryRedirect.current = null;
+            const targetUrl = new URL(target, window.location.origin);
+            if (targetUrl.origin !== window.location.origin) {
+              setActiveTab("command-center");
+              return;
+            }
+            setActiveTab(getTabFromPath(targetUrl.pathname), getSectionFromPath(targetUrl.pathname) as ShellSection);
+            return;
+          }
+          if (authSuccessDestination) {
+            setAuthSuccessDestination(null);
+            setActiveTab(authSuccessDestination);
+            return;
+          }
+          if (isPublicRoute) setActiveTab("command-center");
+        }}
       />
 
       {/* Toast Notifications */}
@@ -276,7 +303,6 @@ function MainAppContent() {
         activeTab={activeTab}
         setActiveTab={setActiveTab}
         openCommandPalette={() => setIsCommandOpen(true)}
-        openBriefModal={() => setIsBriefOpen(true)}
       />
 
       {/* Main Content Viewport */}
@@ -302,7 +328,16 @@ function MainAppContent() {
             {activeTab === "overview" && (
               <HeroStudioOS
                 setActiveTab={setActiveTab}
-                openBriefModal={() => setIsBriefOpen(true)}
+                openBriefModal={(identity) => {
+                  setBriefProjectType(identity);
+                  setIsBriefOpen(true);
+                }}
+                openSignup={(identity, destination) => {
+                  setAuthIdentity(identity);
+                  setAuthModalMode("signup");
+                  setAuthSuccessDestination(destination || null);
+                  setIsAuthModalOpen(true);
+                }}
               />
             )}
 
@@ -424,74 +459,78 @@ function MainAppContent() {
       </main>
 
       {/* Mobile Sticky Bottom Navigation Bar */}
-      <nav 
+      {!isPublicRoute && user && <nav
         id="mobile-bottom-navigation-bar"
         aria-label="Mobile Navigation"
         className="sm:hidden fixed bottom-0 left-0 right-0 z-40 bg-[var(--bento-card)]/95 border-t border-[var(--bento-border)] px-2 py-1.5 flex items-center justify-around backdrop-blur-xl shadow-2xl safe-area-bottom"
       >
         <button
           id="mobile-bottom-nav-home"
-          onClick={() => setActiveTab("overview")}
+          onClick={() => setActiveTab("command-center", "home")}
           className={`flex flex-col items-center gap-1 p-1.5 rounded-xl cursor-pointer min-w-[50px] min-h-[44px] justify-center transition-all ${
-            activeTab === "overview" ? "text-red-500 font-bold" : "text-zinc-400 hover:text-zinc-200"
+            activeTab === "command-center" && workspaceSection === "home" ? "text-red-500 font-bold" : "text-zinc-400 hover:text-zinc-200"
           }`}
-          aria-current={activeTab === "overview" ? "page" : undefined}
+          aria-current={activeTab === "command-center" && workspaceSection === "home" ? "page" : undefined}
         >
           <Home className="w-4 h-4" />
           <span className="text-[10px]">Home</span>
         </button>
 
         <button
-          id="mobile-bottom-nav-workspace"
-          onClick={() => setActiveTab("command-center")}
+          id="mobile-bottom-nav-requests"
+          onClick={() => setActiveTab("command-center", "requests")}
           className={`flex flex-col items-center gap-1 p-1.5 rounded-xl cursor-pointer min-w-[50px] min-h-[44px] justify-center transition-all ${
-            isWorkspaceTab(activeTab) ? "text-red-500 font-bold" : "text-zinc-400 hover:text-zinc-200"
+            workspaceSection === "requests" ? "text-red-500 font-bold" : "text-zinc-400 hover:text-zinc-200"
           }`}
-          aria-current={isWorkspaceTab(activeTab) ? "page" : undefined}
+          aria-current={workspaceSection === "requests" ? "page" : undefined}
         >
-          <HardDrive className="w-4 h-4" />
-          <span className="text-[10px]">Workspace</span>
+          <Send className="w-4 h-4" />
+          <span className="text-[10px]">Requests</span>
         </button>
 
         <button
-          id="mobile-bottom-nav-studio"
-          onClick={() => setActiveTab("studio")}
+          id="mobile-bottom-nav-library"
+          onClick={() => setActiveTab("command-center", "library")}
           className={`flex flex-col items-center gap-1 p-1.5 rounded-xl cursor-pointer min-w-[50px] min-h-[44px] justify-center transition-all ${
-            isStudioTab(activeTab) ? "text-pink-400 font-bold" : "text-zinc-400 hover:text-zinc-200"
+            workspaceSection === "library" ? "text-red-500 font-bold" : "text-zinc-400 hover:text-zinc-200"
           }`}
-          aria-current={isStudioTab(activeTab) ? "page" : undefined}
+          aria-current={workspaceSection === "library" ? "page" : undefined}
         >
-          <Palette className="w-4 h-4" />
-          <span className="text-[10px]">Studio</span>
+          <Layers className="w-4 h-4" />
+          <span className="text-[10px]">Library</span>
         </button>
 
         <button
-          id="mobile-bottom-nav-admin"
-          onClick={() => setActiveTab("admin")}
+          id="mobile-bottom-nav-membership"
+          onClick={() => setActiveTab("membership")}
           className={`flex flex-col items-center gap-1 p-1.5 rounded-xl cursor-pointer min-w-[50px] min-h-[44px] justify-center transition-all ${
-            activeTab === "admin" ? "text-amber-400 font-bold" : "text-zinc-400 hover:text-zinc-200"
+            workspaceSection === "membership" ? "text-red-500 font-bold" : "text-zinc-400 hover:text-zinc-200"
           }`}
-          aria-current={activeTab === "admin" ? "page" : undefined}
+          aria-current={workspaceSection === "membership" ? "page" : undefined}
         >
-          <Sparkles className="w-4 h-4" />
-          <span className="text-[10px]">Ops</span>
+          <Crown className="w-4 h-4" />
+          <span className="text-[10px]">Member</span>
         </button>
 
         <button
           id="mobile-bottom-nav-command"
           onClick={() => setIsCommandOpen(true)}
           className="flex flex-col items-center gap-1 p-1.5 rounded-xl cursor-pointer min-w-[50px] min-h-[44px] justify-center text-zinc-400 hover:text-zinc-200 transition-all"
-          title="Open Command Palette"
+          title="Search KeedoHub"
+          aria-label="Search KeedoHub"
         >
-          <Rocket className="w-4 h-4" />
-          <span className="text-[10px]">Command</span>
+          <Search className="w-4 h-4" />
+          <span className="text-[10px]">Search</span>
         </button>
-      </nav>
+      </nav>}
 
       {/* Footer */}
       <Footer
         setActiveTab={setActiveTab}
-        openBriefModal={() => setIsBriefOpen(true)}
+        openBriefModal={() => {
+          setBriefProjectType("artist");
+          setIsBriefOpen(true);
+        }}
       />
     </div>
   );

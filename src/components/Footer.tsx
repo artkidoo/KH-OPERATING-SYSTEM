@@ -15,12 +15,19 @@ interface FooterProps {
 }
 
 export const Footer: React.FC<FooterProps> = ({ setActiveTab, openBriefModal }) => {
-  const handleNavigate = (tab: ActiveTab, path: string) => {
-    if (typeof window !== "undefined") {
-      window.history.pushState({}, "", path);
-    }
+  const handleNavigate = (tab: ActiveTab) => {
     setActiveTab(tab);
     window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  const handleHomeSection = (sectionId: string) => {
+    const scrollToSection = () => document.getElementById(sectionId)?.scrollIntoView({ behavior: "smooth", block: "start" });
+    if (document.getElementById(sectionId)) {
+      scrollToSection();
+      return;
+    }
+    setActiveTab("overview");
+    window.requestAnimationFrame(() => window.requestAnimationFrame(scrollToSection));
   };
 
   return (
@@ -32,11 +39,11 @@ export const Footer: React.FC<FooterProps> = ({ setActiveTab, openBriefModal }) 
             <div className="flex items-center gap-2">
               <span className="w-1.5 h-1.5 rounded-full bg-red-500 animate-pulse" />
               <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-[var(--accent-pill-text)]">
-                Creative Operating System
+                Creative infrastructure for artists and businesses
               </span>
             </div>
             <p className="font-['Space_Grotesk'] text-sm sm:text-base font-bold text-[var(--bento-text)]">
-              Build something <span className="italic font-normal text-[var(--accent-pill-text)]">worth</span> remembering.
+              Curated resources. Managed creative support. Work you can build on.
             </p>
           </div>
 
@@ -46,7 +53,7 @@ export const Footer: React.FC<FooterProps> = ({ setActiveTab, openBriefModal }) 
               className="flex-1 sm:flex-none px-3.5 py-2 rounded-xl bg-theme-accent text-white font-bold text-xs font-['Space_Grotesk'] flex items-center justify-center gap-1.5 shadow-sm hover:scale-[1.02] active:scale-[0.98] transition-all cursor-pointer"
             >
               <Send className="w-3 h-3" />
-              <span>Start a Project</span>
+              <span>Share a project brief</span>
             </button>
             <a
               href="https://wa.me/2348104465924"
@@ -69,7 +76,7 @@ export const Footer: React.FC<FooterProps> = ({ setActiveTab, openBriefModal }) 
               <KeedohubLogo size="sm" showText={true} badge="OS" />
             </div>
             <p className="text-xs text-[var(--bento-muted)] max-w-sm leading-relaxed font-normal">
-              Creative operating system for artists and businesses.
+              A creative ecosystem for artists and businesses: professionally curated resources and managed production, organized around your work.
             </p>
             <div className="space-y-1 pt-1 text-[11px] font-mono text-[var(--bento-muted)]">
               <div>HQ: Lagos, Nigeria • Serving Global Creators</div>
@@ -96,7 +103,7 @@ export const Footer: React.FC<FooterProps> = ({ setActiveTab, openBriefModal }) 
               <li>
                 <button
                   id="footer-link-home"
-                  onClick={() => handleNavigate("overview", "/home")}
+                  onClick={() => handleNavigate("overview")}
                   className="hover:text-[var(--accent-pill-text)] transition-colors cursor-pointer text-left inline-block"
                 >
                   Home
@@ -104,29 +111,38 @@ export const Footer: React.FC<FooterProps> = ({ setActiveTab, openBriefModal }) 
               </li>
               <li>
                 <button
-                  id="footer-link-workspace"
-                  onClick={() => handleNavigate("command-center", "/workspace")}
+                  id="footer-link-artists"
+                  onClick={() => handleHomeSection("artists")}
                   className="hover:text-[var(--accent-pill-text)] transition-colors cursor-pointer text-left inline-block"
                 >
-                  Workspace
+                  For Artists
                 </button>
               </li>
               <li>
                 <button
-                  id="footer-link-studios"
-                  onClick={() => handleNavigate("studio", "/studios")}
+                  id="footer-link-businesses"
+                  onClick={() => handleHomeSection("businesses")}
                   className="hover:text-[var(--accent-pill-text)] transition-colors cursor-pointer text-left inline-block"
                 >
-                  Studios
+                  For Businesses
                 </button>
               </li>
               <li>
                 <button
-                  id="footer-link-intelligence"
-                  onClick={() => handleNavigate("command-center", "/command-center")}
+                  id="footer-link-membership"
+                  onClick={() => handleNavigate("membership")}
                   className="hover:text-[var(--accent-pill-text)] transition-colors cursor-pointer text-left inline-block"
                 >
-                  Intelligence
+                  Membership
+                </button>
+              </li>
+              <li>
+                <button
+                  id="footer-link-resources"
+                  onClick={() => handleNavigate("resources")}
+                  className="hover:text-[var(--accent-pill-text)] transition-colors cursor-pointer text-left inline-block"
+                >
+                  Resources
                 </button>
               </li>
             </ul>
@@ -143,7 +159,7 @@ export const Footer: React.FC<FooterProps> = ({ setActiveTab, openBriefModal }) 
               <li>
                 <button
                   id="footer-link-about"
-                  onClick={() => handleNavigate("about", "/about")}
+                  onClick={() => handleNavigate("about")}
                   className="hover:text-[var(--accent-pill-text)] transition-colors cursor-pointer text-left inline-block"
                 >
                   About Us
@@ -152,7 +168,7 @@ export const Footer: React.FC<FooterProps> = ({ setActiveTab, openBriefModal }) 
               <li>
                 <button
                   id="footer-link-vision"
-                  onClick={() => handleNavigate("vision", "/vision")}
+                  onClick={() => handleNavigate("vision")}
                   className="hover:text-[var(--accent-pill-text)] transition-colors cursor-pointer text-left inline-block"
                 >
                   Our Vision
@@ -161,7 +177,7 @@ export const Footer: React.FC<FooterProps> = ({ setActiveTab, openBriefModal }) 
               <li>
                 <button
                   id="footer-link-story"
-                  onClick={() => handleNavigate("story", "/story")}
+                  onClick={() => handleNavigate("story")}
                   className="hover:text-[var(--accent-pill-text)] transition-colors cursor-pointer text-left inline-block"
                 >
                   Our Story
@@ -170,7 +186,7 @@ export const Footer: React.FC<FooterProps> = ({ setActiveTab, openBriefModal }) 
               <li>
                 <button
                   id="footer-link-contact"
-                  onClick={() => handleNavigate("contact", "/contact")}
+                  onClick={() => handleNavigate("contact")}
                   className="hover:text-[var(--accent-pill-text)] transition-colors cursor-pointer text-left inline-block"
                 >
                   Contact
@@ -190,7 +206,7 @@ export const Footer: React.FC<FooterProps> = ({ setActiveTab, openBriefModal }) 
               <li>
                 <button
                   id="footer-link-faq"
-                  onClick={() => handleNavigate("faq", "/faq")}
+                  onClick={() => handleNavigate("faq")}
                   className="hover:text-[var(--accent-pill-text)] transition-colors cursor-pointer text-left inline-block"
                 >
                   FAQ
@@ -199,7 +215,7 @@ export const Footer: React.FC<FooterProps> = ({ setActiveTab, openBriefModal }) 
               <li>
                 <button
                   id="footer-link-help"
-                  onClick={() => handleNavigate("help", "/help")}
+                  onClick={() => handleNavigate("help")}
                   className="hover:text-[var(--accent-pill-text)] transition-colors cursor-pointer text-left inline-block"
                 >
                   Help Center
@@ -208,19 +224,10 @@ export const Footer: React.FC<FooterProps> = ({ setActiveTab, openBriefModal }) 
               <li>
                 <button
                   id="footer-link-docs"
-                  onClick={() => handleNavigate("docs", "/docs")}
+                  onClick={() => handleNavigate("docs")}
                   className="hover:text-[var(--accent-pill-text)] transition-colors cursor-pointer text-left inline-block"
                 >
                   Documentation
-                </button>
-              </li>
-              <li>
-                <button
-                  id="footer-link-resources"
-                  onClick={() => handleNavigate("resources", "/resources")}
-                  className="hover:text-[var(--accent-pill-text)] transition-colors cursor-pointer text-left inline-block"
-                >
-                  Resources
                 </button>
               </li>
             </ul>
@@ -237,7 +244,7 @@ export const Footer: React.FC<FooterProps> = ({ setActiveTab, openBriefModal }) 
               <li>
                 <button
                   id="footer-link-privacy"
-                  onClick={() => handleNavigate("privacy", "/privacy")}
+                  onClick={() => handleNavigate("privacy")}
                   className="hover:text-[var(--accent-pill-text)] transition-colors cursor-pointer text-left inline-block"
                 >
                   Privacy Policy
@@ -246,7 +253,7 @@ export const Footer: React.FC<FooterProps> = ({ setActiveTab, openBriefModal }) 
               <li>
                 <button
                   id="footer-link-terms"
-                  onClick={() => handleNavigate("terms", "/terms")}
+                  onClick={() => handleNavigate("terms")}
                   className="hover:text-[var(--accent-pill-text)] transition-colors cursor-pointer text-left inline-block"
                 >
                   Terms of Service
@@ -255,7 +262,7 @@ export const Footer: React.FC<FooterProps> = ({ setActiveTab, openBriefModal }) 
               <li>
                 <button
                   id="footer-link-security"
-                  onClick={() => handleNavigate("security", "/security")}
+                  onClick={() => handleNavigate("security")}
                   className="hover:text-[var(--accent-pill-text)] transition-colors cursor-pointer text-left inline-block"
                 >
                   Security
@@ -273,12 +280,12 @@ export const Footer: React.FC<FooterProps> = ({ setActiveTab, openBriefModal }) 
           <div className="flex items-center gap-4">
             <span className="flex items-center gap-1 text-[var(--bento-text)] font-semibold">
               <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
-              <span>100% Commercial Rights Protected</span>
+              <span>Managed creative production</span>
             </span>
             <span>•</span>
             <button
               onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
-              className="hover:text-[var(--bento-text)] cursor-pointer"
+              className="min-h-11 rounded px-2 text-[var(--bento-muted)] transition-colors hover:text-[var(--bento-text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-pill-text)]"
             >
               Back to Top ↑
             </button>

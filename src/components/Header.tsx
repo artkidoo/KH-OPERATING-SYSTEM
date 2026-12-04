@@ -2,71 +2,50 @@ import React, { useState, useEffect, useRef } from "react";
 import { ActiveTab, IdentityType } from "../types";
 import { useTheme } from "../context/ThemeContext";
 import { useAuth } from "../context/AuthContext";
-import { useWorkspace } from "../context/WorkspaceContext";
 import { ThemeSelectorModal } from "./ThemeSelectorModal";
 import { AuthModal } from "./AuthModal";
 import { NotificationCenterModal } from "./NotificationCenterModal";
 import { KeedohubLogo } from "./KeedohubLogo";
 import { api } from "../services/api";
 import { 
-  Disc3, 
   Sparkles, 
-  Layers, 
-  Briefcase, 
-  Video, 
-  FileText, 
   BookOpen, 
   Search, 
-  Send, 
   Menu, 
   X, 
-  Activity,
-  ShieldCheck,
   Palette,
-  Music,
-  Sliders,
-  Percent,
-  TrendingUp,
-  Target,
   ChevronDown,
   User as UserIcon,
   LogOut,
   Plus,
-  Building2,
-  Rocket,
   CheckCircle2,
-  CheckSquare,
   Bell,
   HardDrive,
-  Users,
   ShieldAlert,
   Radio,
-  Zap,
-  Home
 } from "lucide-react";
-import { isWorkspaceTab, isStudioTab, workspaceNavFor } from "../utils/navigation";
+import { isPublicTab, isWorkspaceTab } from "../utils/navigation";
 import { hasAdminAccess } from "../utils/adminAccess";
 
 interface HeaderProps {
   activeTab: ActiveTab;
   setActiveTab: (tab: ActiveTab) => void;
   openCommandPalette: () => void;
-  openBriefModal: () => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
   activeTab,
   setActiveTab,
   openCommandPalette,
-  openBriefModal,
 }) => {
-  const { colorTheme, currentThemeConfig } = useTheme();
+  const { currentThemeConfig } = useTheme();
   const { user, workspaces, activeWorkspace, switchWorkspace, logout, openOnboarding, isDemo } = useAuth();
   
   const [isScrolled, setIsScrolled] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [isThemeModalOpen, setIsThemeModalOpen] = useState(false);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
+  const [authModalMode, setAuthModalMode] = useState<"login" | "signup">("login");
   const [isNotificationModalOpen, setIsNotificationModalOpen] = useState(false);
   const [unreadNotifCount, setUnreadNotifCount] = useState(0);
   const [isWorkspaceDropdownOpen, setIsWorkspaceDropdownOpen] = useState(false);
@@ -74,6 +53,23 @@ export const Header: React.FC<HeaderProps> = ({
 
   const workspaceDropdownRef = useRef<HTMLDivElement>(null);
   const userMenuRef = useRef<HTMLDivElement>(null);
+  const isPublicPage = isPublicTab(activeTab);
+
+  const openAuthModal = (mode: "login" | "signup" = "login") => {
+    setAuthModalMode(mode);
+    openAuthModal("login");
+  };
+
+  const navigateToSection = (sectionId: string) => {
+    setMobileMenuOpen(false);
+    const scrollToSection = () => document.getElementById(sectionId)?.scrollIntoView({ behavior: "smooth", block: "start" });
+    if (document.getElementById(sectionId)) {
+      scrollToSection();
+      return;
+    }
+    setActiveTab("overview");
+    window.requestAnimationFrame(() => window.requestAnimationFrame(scrollToSection));
+  };
 
   // Poll / fetch unread notifications count
   useEffect(() => {
@@ -85,7 +81,7 @@ export const Header: React.FC<HeaderProps> = ({
           setUnreadNotifCount(res.notifications.length);
         }
       } catch (err) {
-        // silent
+        console.error("[Header] Failed to fetch unread notifications:", err);
       }
     };
     fetchUnread();
@@ -115,6 +111,17 @@ export const Header: React.FC<HeaderProps> = ({
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
 
+  useEffect(() => {
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      setMobileMenuOpen(false);
+      setIsWorkspaceDropdownOpen(false);
+      setIsUserMenuOpen(false);
+    };
+    window.addEventListener("keydown", handleEscape);
+    return () => window.removeEventListener("keydown", handleEscape);
+  }, []);
+
   const getIdentityBadge = (type?: IdentityType) => {
     switch (type) {
       case "artist":
@@ -124,11 +131,6 @@ export const Header: React.FC<HeaderProps> = ({
         return <span className="px-1.5 py-0.5 rounded text-[9px] font-mono font-bold bg-blue-500/20 text-blue-400">BRAND</span>;
     }
   };
-
-  // Phase 2: customer nav is workspace-oriented (MY WORKSPACE / PROJECTS /
-  // LIBRARY / REQUESTS). Internal engine names stay out of the header.
-  const wsNav = workspaceNavFor(activeWorkspace?.identityType);
-  void wsNav;
 
   return (
     <>
@@ -140,6 +142,11 @@ export const Header: React.FC<HeaderProps> = ({
       <AuthModal
         isOpen={isAuthModalOpen}
         onClose={() => setIsAuthModalOpen(false)}
+        initialMode={authModalMode}
+        onSuccess={() => {
+          setIsAuthModalOpen(false);
+          if (isPublicPage) setActiveTab("command-center");
+        }}
       />
 
       <NotificationCenterModal
@@ -160,12 +167,13 @@ export const Header: React.FC<HeaderProps> = ({
         <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8">
           <div className="relative flex items-center justify-between h-14 sm:h-16 gap-2 sm:gap-3">
             {/* Left: Logo & Workspace Switcher */}
-            <div className="flex items-center gap-3">
+            <div className="flex min-w-0 items-center gap-2 sm:gap-3">
               <button
                 id="header-brand-logo-btn"
                 onClick={() => setActiveTab("overview")}
-                className="flex items-center gap-1.5 sm:gap-2 group cursor-pointer focus:outline-none shrink-0"
-                title="Keedohub Creative Operating System"
+                className="flex items-center gap-1.5 sm:gap-2 group cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-pill-text)] rounded-lg"
+                aria-label="KeedoHub home"
+                title="KeedoHub home"
               >
                 <KeedohubLogo size="sm" showText={false} />
                 <div className="flex flex-col text-left">
@@ -186,10 +194,13 @@ export const Header: React.FC<HeaderProps> = ({
               </button>
 
               {/* Workspace Switcher Pill */}
-              <div className="relative hidden sm:block" ref={workspaceDropdownRef}>
+              {user && <div className="relative hidden sm:block" ref={workspaceDropdownRef}>
                 <button
                   onClick={() => setIsWorkspaceDropdownOpen(!isWorkspaceDropdownOpen)}
                   className="flex items-center gap-2 px-2.5 py-1.5 rounded-xl bg-zinc-900/80 hover:bg-zinc-800 border border-zinc-800 hover:border-zinc-700 text-xs text-zinc-200 transition-all cursor-pointer shadow-xs max-w-[180px]"
+                  aria-expanded={isWorkspaceDropdownOpen}
+                  aria-controls="header-workspace-menu"
+                  aria-label={`Switch workspace, current workspace ${activeWorkspace?.name || "My Workspace"}`}
                 >
                   <div className="w-2 h-2 rounded-full bg-red-500 shrink-0" />
                   <span className="truncate font-semibold text-white">
@@ -200,7 +211,7 @@ export const Header: React.FC<HeaderProps> = ({
 
                 {/* Workspace Dropdown Menu */}
                 {isWorkspaceDropdownOpen && (
-                  <div className="absolute left-0 mt-2 w-64 bg-zinc-950 border border-zinc-800 rounded-2xl shadow-2xl p-2 z-50 animate-fade-in space-y-1">
+                  <div id="header-workspace-menu" aria-label="Workspaces" className="absolute left-0 mt-2 w-64 bg-zinc-950 border border-zinc-800 rounded-2xl shadow-2xl p-2 z-50 animate-fade-in space-y-1">
                     <div className="px-2.5 py-1.5 text-[10px] font-mono font-bold text-zinc-400 uppercase tracking-wider">
                       Active Workspaces ({workspaces.length})
                     </div>
@@ -249,26 +260,24 @@ export const Header: React.FC<HeaderProps> = ({
                       <button
                         onClick={() => {
                           setIsWorkspaceDropdownOpen(false);
-                          setIsAuthModalOpen(true);
+                          openAuthModal("login");
                         }}
                         className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-xl text-xs text-red-400 hover:text-red-300 hover:bg-zinc-900 transition-colors font-semibold cursor-pointer"
                       >
                         <Plus className="w-3.5 h-3.5" />
-                        <span>Create / Switch Workspace</span>
+                        <span>Switch account</span>
                       </button>
                     </div>
                   </div>
                 )}
-              </div>
+              </div>}
             </div>
 
-            {/* Desktop Public Navigation Links */}
-            <nav className="hidden lg:flex absolute left-1/2 -translate-x-1/2 items-center gap-1 bg-[var(--bento-card)] border border-[var(--bento-border)] p-1 rounded-full shadow-inner">
+            <nav aria-label="Public navigation" className="hidden 2xl:flex absolute left-1/2 -translate-x-1/2 items-center gap-1 bg-[var(--bento-card)] border border-[var(--bento-border)] p-1 rounded-full shadow-inner">
               <button
                 id="header-nav-home"
-                onClick={() => {
-                  setActiveTab("overview");
-                }}
+                onClick={() => setActiveTab("overview")}
+                aria-current={activeTab === "overview" ? "page" : undefined}
                 className={`px-3.5 py-1.5 rounded-full text-xs transition-all duration-200 cursor-pointer whitespace-nowrap ${
                   activeTab === "overview"
                     ? "bg-theme-accent text-white font-bold shadow-sm"
@@ -279,55 +288,17 @@ export const Header: React.FC<HeaderProps> = ({
               </button>
 
 
-              <button
-                id="header-nav-journal"
-                onClick={() => {
-                  setActiveTab("journal" as any);
-                }}
-                className={`px-3.5 py-1.5 rounded-full text-xs transition-all duration-200 cursor-pointer whitespace-nowrap flex items-center gap-1.5 ${
-                  (activeTab as string) === "journal"
-                    ? "bg-theme-accent text-white font-bold shadow-sm"
-                    : "text-[var(--bento-muted)] hover:text-[var(--bento-text)] hover:bg-[var(--bento-elevated)]"
-                }`}
-              >
-                <BookOpen className="w-3 h-3 text-red-400" />
-                <span>Journal</span>
-              </button>
-
-              <button
-                id="header-nav-trending"
-                onClick={() => {
-                  setActiveTab("trending");
-                }}
-                className={`px-3.5 py-1.5 rounded-full text-xs transition-all duration-200 cursor-pointer whitespace-nowrap ${
-                  activeTab === "trending"
-                    ? "bg-theme-accent text-white font-bold shadow-sm"
-                    : "text-[var(--bento-muted)] hover:text-[var(--bento-text)] hover:bg-[var(--bento-elevated)]"
-                }`}
-              >
-                KH Trending
-              </button>
-
-              <button
-                id="header-nav-integrations"
-                onClick={() => {
-                  setActiveTab("integrations");
-                }}
-                className={`px-3.5 py-1.5 rounded-full text-xs transition-all duration-200 cursor-pointer whitespace-nowrap flex items-center gap-1.5 ${
-                  activeTab === "integrations"
-                    ? "bg-theme-accent text-white font-bold shadow-sm"
-                    : "text-[var(--bento-muted)] hover:text-[var(--bento-text)] hover:bg-[var(--bento-elevated)]"
-                }`}
-              >
-                <Radio className="w-3 h-3 text-emerald-400" />
-                <span>Integrations</span>
+              <button id="header-nav-artists" onClick={() => navigateToSection("artists")} className="px-3.5 py-1.5 rounded-full text-xs text-[var(--bento-muted)] transition-all duration-200 cursor-pointer whitespace-nowrap hover:text-[var(--bento-text)] hover:bg-[var(--bento-elevated)]">Artists</button>
+              <button id="header-nav-businesses" onClick={() => navigateToSection("businesses")} className="px-3.5 py-1.5 rounded-full text-xs text-[var(--bento-muted)] transition-all duration-200 cursor-pointer whitespace-nowrap hover:text-[var(--bento-text)] hover:bg-[var(--bento-elevated)]">Businesses</button>
+              <button id="header-nav-how-it-works" onClick={() => navigateToSection("how-it-works")} className="px-3.5 py-1.5 rounded-full text-xs text-[var(--bento-muted)] transition-all duration-200 cursor-pointer whitespace-nowrap hover:text-[var(--bento-text)] hover:bg-[var(--bento-elevated)]">How it works</button>
+              <button id="header-nav-journal" onClick={() => setActiveTab("journal")} aria-current={activeTab === "journal" ? "page" : undefined} className={`px-3.5 py-1.5 rounded-full text-xs transition-all duration-200 cursor-pointer whitespace-nowrap flex items-center gap-1.5 ${activeTab === "journal" ? "bg-theme-accent text-white font-bold shadow-sm" : "text-[var(--bento-muted)] hover:text-[var(--bento-text)] hover:bg-[var(--bento-elevated)]"}`}>
+                <BookOpen className="w-3 h-3 text-red-400" /><span>Journal</span>
               </button>
 
               <button
                 id="header-nav-contact"
-                onClick={() => {
-                  setActiveTab("contact");
-                }}
+                onClick={() => setActiveTab("contact")}
+                aria-current={activeTab === "contact" ? "page" : undefined}
                 className={`px-3.5 py-1.5 rounded-full text-xs transition-all duration-200 cursor-pointer whitespace-nowrap ${
                   activeTab === "contact"
                     ? "bg-theme-accent text-white font-bold shadow-sm"
@@ -339,9 +310,9 @@ export const Header: React.FC<HeaderProps> = ({
             </nav>
 
             {/* Right Action Controls */}
-            <div className="flex items-center gap-1.5 sm:gap-2">
+            <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
               {/* Notification Center Bell Trigger */}
-              <button
+              {user && <button
                 id="header-notification-center-btn"
                 onClick={() => setIsNotificationModalOpen(true)}
                 className="relative p-1.5 sm:p-2 rounded-xl bg-[var(--bento-card)] hover:bg-[var(--bento-elevated)] border border-[var(--bento-border)] hover:border-red-500/40 text-[var(--bento-muted)] hover:text-white transition-all cursor-pointer shadow-sm group flex items-center justify-center"
@@ -354,10 +325,10 @@ export const Header: React.FC<HeaderProps> = ({
                     {unreadNotifCount > 9 ? "9+" : unreadNotifCount}
                   </span>
                 )}
-              </button>
+              </button>}
 
               {/* Theme Selector Trigger */}
-              <button
+              {user && <button
                 id="header-theme-selector-btn"
                 onClick={() => setIsThemeModalOpen(true)}
                 className="relative p-1.5 sm:p-2 rounded-xl bg-[var(--bento-card)] hover:bg-[var(--bento-elevated)] border border-[var(--bento-border)] hover:border-[var(--accent-border)] text-[var(--bento-muted)] hover:text-[var(--bento-text)] transition-all cursor-pointer shadow-sm group flex items-center justify-center"
@@ -369,10 +340,10 @@ export const Header: React.FC<HeaderProps> = ({
                   className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full ring-1 ring-[var(--bento-bg)]"
                   style={{ backgroundColor: currentThemeConfig.primaryColor }}
                 />
-              </button>
+              </button>}
 
               {/* Global Command Palette Trigger */}
-              <button
+              {user && <button
                 id="header-command-palette-btn"
                 onClick={openCommandPalette}
                 className="hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-[var(--bento-card)] hover:bg-[var(--bento-elevated)] border border-[var(--bento-border)] hover:border-[var(--accent-border)] text-xs text-[var(--bento-muted)] hover:text-[var(--bento-text)] transition-all cursor-pointer shadow-sm group"
@@ -380,18 +351,21 @@ export const Header: React.FC<HeaderProps> = ({
               >
                 <Search className="w-3.5 h-3.5 text-[var(--accent-pill-text)] group-hover:scale-110 transition-transform" />
                 <span className="font-mono text-[11px]">⌘K</span>
-              </button>
+              </button>}
 
               {/* User / Auth Avatar Menu */}
-              <div className="relative" ref={userMenuRef}>
+              {user && <div className="relative" ref={userMenuRef}>
                 <button
                   onClick={() => setIsUserMenuOpen(!isUserMenuOpen)}
                   className="flex items-center gap-1.5 p-1 rounded-xl bg-zinc-900 border border-zinc-800 hover:border-zinc-700 transition-colors cursor-pointer"
-                  title="Account Profile"
+                  title="Account menu"
+                  aria-label="Open account menu"
+                  aria-expanded={isUserMenuOpen}
+                  aria-controls="header-account-menu"
                 >
                   <img
-                    src={user?.avatarUrl || "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&auto=format&fit=crop&q=80"}
-                    alt={user?.fullName || "User"}
+                    src={user.avatarUrl || "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&auto=format&fit=crop&q=80"}
+                    alt=""
                     className="w-6 h-6 sm:w-7 sm:h-7 rounded-lg object-cover"
                   />
                   <ChevronDown className="w-3 h-3 text-zinc-400 mr-1 hidden sm:inline" />
@@ -399,7 +373,7 @@ export const Header: React.FC<HeaderProps> = ({
 
                 {/* User Dropdown */}
                 {isUserMenuOpen && (
-                  <div className="absolute right-0 mt-2 w-56 bg-zinc-950 border border-zinc-800 rounded-2xl shadow-2xl p-2.5 z-50 animate-fade-in space-y-2">
+                  <div id="header-account-menu" aria-label="Account options" className="absolute right-0 mt-2 w-56 bg-zinc-950 border border-zinc-800 rounded-2xl shadow-2xl p-2.5 z-50 animate-fade-in space-y-2">
                     <div className="px-2 py-1">
                       <div className="text-xs font-bold text-white truncate">{user?.fullName || "Not signed in"}</div>
                       <div className="text-[10px] text-zinc-400 truncate">{user?.email || "Not signed in"}</div>
@@ -457,12 +431,12 @@ export const Header: React.FC<HeaderProps> = ({
                       <button
                         onClick={() => {
                           setIsUserMenuOpen(false);
-                          setIsAuthModalOpen(true);
+                          openAuthModal("login");
                         }}
                         className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-xl text-xs text-zinc-300 hover:text-white hover:bg-zinc-900 transition-colors cursor-pointer"
                       >
                         <UserIcon className="w-3.5 h-3.5 text-blue-400" />
-                        <span>Switch User / Register</span>
+                        <span>Switch account</span>
                       </button>
 
                       <button
@@ -478,39 +452,48 @@ export const Header: React.FC<HeaderProps> = ({
                     </div>
                   </div>
                 )}
-              </div>
+              </div>}
 
-              {/* Sign In & Get Started public buttons */}
-              <button
-                id="header-sign-in-btn"
-                onClick={() => setIsAuthModalOpen(true)}
-                className="hidden md:inline-flex items-center px-3 py-1.5 rounded-xl text-xs font-semibold text-[var(--bento-text)] hover:bg-[var(--bento-elevated)] border border-[var(--bento-border)] transition-colors cursor-pointer"
-              >
-                Sign In
-              </button>
-
-              <button
-                id="header-get-started-btn"
-                onClick={() => {
-                  setActiveTab("command-center");
-                }}
-                className={`flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 rounded-xl text-xs font-bold font-['Space_Grotesk'] transition-all shadow-md hover:scale-105 active:scale-95 cursor-pointer border shrink-0 ${
-                  isWorkspaceTab(activeTab)
-                    ? "bg-red-600 text-white border-red-500 ring-2 ring-red-500/30 shadow-red-950/50"
-                    : "bg-theme-accent text-white border-[var(--accent-border)]"
-                }`}
-              >
-                <Rocket className="w-3.5 h-3.5" />
-                <span className="whitespace-nowrap sm:hidden">{isWorkspaceTab(activeTab) ? "Active" : "Start"}</span>
-                <span className="whitespace-nowrap hidden sm:inline">{isWorkspaceTab(activeTab) ? "In Workspace" : "Start"}</span>
-              </button>
+              {user ? (
+                <button
+                  id="header-get-started-btn"
+                  onClick={() => setActiveTab("command-center")}
+                  className={`hidden sm:flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 rounded-xl text-xs font-bold font-['Space_Grotesk'] transition-all cursor-pointer border shrink-0 ${
+                    isWorkspaceTab(activeTab)
+                      ? "bg-red-600 text-white border-red-500"
+                      : "bg-theme-accent text-white border-[var(--accent-border)]"
+                  }`}
+                >
+                  <HardDrive className="w-3.5 h-3.5" />
+                  <span>{isWorkspaceTab(activeTab) ? "Workspace" : "My workspace"}</span>
+                </button>
+              ) : (
+                <>
+                  <button
+                    id="header-sign-in-btn"
+                    onClick={() => openAuthModal("login")}
+                    className="inline-flex items-center rounded-xl border border-[var(--bento-border)] px-2.5 py-1.5 text-xs font-semibold text-[var(--bento-text)] transition-colors hover:bg-[var(--bento-elevated)] sm:px-3"
+                  >
+                    Sign in
+                  </button>
+                  <button
+                    id="header-get-started-btn"
+                    onClick={() => openAuthModal("signup")}
+                    className="inline-flex items-center rounded-xl border border-[var(--accent-border)] bg-theme-accent px-2.5 py-1.5 text-xs font-bold text-white transition-colors hover:bg-theme-accent/90 sm:px-3"
+                  >
+                    Join
+                  </button>
+                </>
+              )}
 
               {/* Mobile Hamburger Menu Toggle */}
               <button
                 id="header-mobile-menu-toggle-btn"
                 onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-                className="lg:hidden p-1.5 sm:p-2 rounded-xl bg-[var(--bento-card)] border border-[var(--bento-border)] text-[var(--bento-muted)] hover:text-[var(--bento-text)] cursor-pointer"
-                aria-label="Toggle Navigation"
+                className="2xl:hidden p-1.5 sm:p-2 rounded-xl bg-[var(--bento-card)] border border-[var(--bento-border)] text-[var(--bento-muted)] hover:text-[var(--bento-text)] cursor-pointer"
+                aria-label={mobileMenuOpen ? "Close navigation" : "Open navigation"}
+                aria-expanded={mobileMenuOpen}
+                aria-controls="header-mobile-navigation"
               >
                 {mobileMenuOpen ? <X className="w-4 h-4 sm:w-5 sm:h-5" /> : <Menu className="w-4 h-4 sm:w-5 sm:h-5" />}
               </button>
@@ -518,209 +501,26 @@ export const Header: React.FC<HeaderProps> = ({
           </div>
         </div>
 
-        {/* Mobile Horizontal Quick-Scroll Navigation */}
-        <div 
-          id="mobile-header-quick-nav"
-          className="lg:hidden overflow-x-auto scrollbar-none py-1.5 px-3 border-t border-[var(--bento-border)]/60 bg-[var(--bento-bg)] flex items-center justify-start sm:justify-center gap-1.5"
-        >
-          <button
-            id="mobile-header-nav-home"
-            onClick={() => setActiveTab("overview")}
-            className={`px-3 py-1 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition-all ${
-              activeTab === "overview"
-                ? "bg-theme-accent text-white shadow-sm font-bold"
-                : "bg-[var(--bento-card)] text-[var(--bento-muted)] border border-[var(--bento-border)] hover:text-[var(--bento-text)]"
-            }`}
-          >
-            Home
-          </button>
-          <button
-            id="mobile-header-nav-studios"
-            onClick={() => setActiveTab("studio")}
-            className={`px-3 py-1 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition-all flex items-center gap-1 ${
-              isStudioTab(activeTab)
-                ? "bg-theme-accent text-white shadow-sm font-bold"
-                : "bg-[var(--bento-card)] text-[var(--bento-muted)] border border-[var(--bento-border)] hover:text-[var(--bento-text)]"
-            }`}
-          >
-            <Palette className="w-3 h-3" />
-            <span>Studio Services</span>
-          </button>
-          <button
-            onClick={() => setActiveTab("forum")}
-            className={`px-3 py-1 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition-all ${
-              activeTab === "forum"
-                ? "bg-theme-accent text-white shadow-sm font-bold"
-                : "bg-[var(--bento-card)] text-[var(--bento-muted)] border border-[var(--bento-border)] hover:text-[var(--bento-text)]"
-            }`}
-          >
-            Forum
-          </button>
-          <button
-            onClick={() => setActiveTab("trending")}
-            className={`px-3 py-1 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition-all ${
-              activeTab === "trending"
-                ? "bg-theme-accent text-white shadow-sm font-bold"
-                : "bg-[var(--bento-card)] text-[var(--bento-muted)] border border-[var(--bento-border)] hover:text-[var(--bento-text)]"
-            }`}
-          >
-            KH Trending
-          </button>
-          <button
-            onClick={() => setActiveTab("contact")}
-            className={`px-3 py-1 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition-all ${
-              activeTab === "contact"
-                ? "bg-theme-accent text-white shadow-sm font-bold"
-                : "bg-[var(--bento-card)] text-[var(--bento-muted)] border border-[var(--bento-border)] hover:text-[var(--bento-text)]"
-            }`}
-          >
-            Contact
-          </button>
-        </div>
-
-        {/* Mobile Dropdown Drawer Menu */}
+        {/* Single responsive navigation menu */}
         {mobileMenuOpen && (
-          <div className="lg:hidden border-t border-[var(--bento-border)] bg-[var(--bento-bg)] px-4 py-4 space-y-3 animate-fade-in shadow-xl max-h-[75vh] overflow-y-auto">
-            <div className="text-[10px] font-mono font-bold uppercase tracking-wider text-[var(--bento-muted)] mb-1">
-              Navigation
-            </div>
+          <nav id="header-mobile-navigation" aria-label="Mobile navigation" className="2xl:hidden border-t border-[var(--bento-border)] bg-[var(--bento-bg)] px-4 py-4 shadow-xl">
             <div className="grid grid-cols-2 gap-2">
-              <button
-                id="mobile-nav-home"
-                onClick={() => {
-                  setActiveTab("overview");
-                  setMobileMenuOpen(false);
-                }}
-                className={`p-2.5 rounded-xl border text-xs font-semibold transition-all text-center cursor-pointer ${
-                  activeTab === "overview"
-                    ? "bg-theme-accent text-white font-bold"
-                    : "bg-[var(--bento-card)] border-[var(--bento-border)] text-[var(--bento-text)]"
-                }`}
-              >
-                Home
-              </button>
-
-              <button
-                id="mobile-nav-workspace"
-                onClick={() => {
-                  setActiveTab("command-center");
-                  setMobileMenuOpen(false);
-                }}
-                className={`p-2.5 rounded-xl border text-xs font-semibold transition-all text-center cursor-pointer flex items-center justify-center gap-1.5 ${
-                  isWorkspaceTab(activeTab)
-                    ? "bg-theme-accent text-white font-bold"
-                    : "bg-[var(--bento-card)] border-[var(--bento-border)] text-[var(--bento-text)]"
-                }`}
-              >
-                <HardDrive className="w-3.5 h-3.5" />
-                <span>Workspace</span>
-              </button>
-
-              <button
-                id="mobile-nav-studios"
-                onClick={() => {
-                  setActiveTab("studio");
-                  setMobileMenuOpen(false);
-                }}
-                className={`p-2.5 rounded-xl border text-xs font-semibold transition-all text-center cursor-pointer flex items-center justify-center gap-1.5 ${
-                  isStudioTab(activeTab)
-                    ? "bg-theme-accent text-white font-bold"
-                    : "bg-[var(--bento-card)] border-[var(--bento-border)] text-[var(--bento-text)]"
-                }`}
-              >
-                <Palette className="w-3.5 h-3.5" />
-                <span>Studio Services</span>
-              </button>
-
-              <button
-                id="mobile-nav-forum"
-                onClick={() => {
-                  setActiveTab("forum");
-                  setMobileMenuOpen(false);
-                }}
-                className={`p-2.5 rounded-xl border text-xs font-semibold transition-all text-center cursor-pointer ${
-                  activeTab === "forum"
-                    ? "bg-theme-accent text-white font-bold"
-                    : "bg-[var(--bento-card)] border-[var(--bento-border)] text-[var(--bento-text)]"
-                }`}
-              >
-                Forum
-              </button>
-
-              <button
-                id="mobile-nav-trending"
-                onClick={() => {
-                  setActiveTab("trending");
-                  setMobileMenuOpen(false);
-                }}
-                className={`p-2.5 rounded-xl border text-xs font-semibold transition-all text-center cursor-pointer ${
-                  activeTab === "trending"
-                    ? "bg-theme-accent text-white font-bold"
-                    : "bg-[var(--bento-card)] border-[var(--bento-border)] text-[var(--bento-text)]"
-                }`}
-              >
-                KH Trending
-              </button>
-
-              <button
-                id="mobile-nav-integrations"
-                onClick={() => {
-                  setActiveTab("integrations");
-                  setMobileMenuOpen(false);
-                }}
-                className={`p-2.5 rounded-xl border text-xs font-semibold transition-all text-center cursor-pointer ${
-                  activeTab === "integrations"
-                    ? "bg-theme-accent text-white font-bold"
-                    : "bg-[var(--bento-card)] border-[var(--bento-border)] text-[var(--bento-text)]"
-                }`}
-              >
-                Integrations
-              </button>
-
-              <button
-                id="mobile-nav-contact"
-                onClick={() => {
-                  setActiveTab("contact");
-                  setMobileMenuOpen(false);
-                }}
-                className={`p-2.5 rounded-xl border text-xs font-semibold transition-all text-center cursor-pointer col-span-2 ${
-                  activeTab === "contact"
-                    ? "bg-theme-accent text-white font-bold"
-                    : "bg-[var(--bento-card)] border-[var(--bento-border)] text-[var(--bento-text)]"
-                }`}
-              >
-                Contact Team
-              </button>
+              <button onClick={() => { setActiveTab("overview"); setMobileMenuOpen(false); }} className="min-h-11 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-2.5 text-xs font-semibold text-[var(--bento-text)]">Home</button>
+              <button onClick={() => navigateToSection("artists")} className="min-h-11 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-2.5 text-xs font-semibold text-[var(--bento-text)]">For artists</button>
+              <button onClick={() => navigateToSection("businesses")} className="min-h-11 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-2.5 text-xs font-semibold text-[var(--bento-text)]">For businesses</button>
+              <button onClick={() => navigateToSection("how-it-works")} className="min-h-11 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-2.5 text-xs font-semibold text-[var(--bento-text)]">How it works</button>
+              <button onClick={() => { setActiveTab("journal"); setMobileMenuOpen(false); }} className="min-h-11 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-2.5 text-xs font-semibold text-[var(--bento-text)]">Journal</button>
+              <button onClick={() => { setActiveTab("contact"); setMobileMenuOpen(false); }} className="min-h-11 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-2.5 text-xs font-semibold text-[var(--bento-text)]">Contact</button>
+              {user && <>
+                <button onClick={() => { setActiveTab("command-center"); setMobileMenuOpen(false); }} className="min-h-11 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-2.5 text-xs font-semibold text-[var(--bento-text)]">My workspace</button>
+                <button onClick={() => { setActiveTab("membership"); setMobileMenuOpen(false); }} className="min-h-11 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-2.5 text-xs font-semibold text-[var(--bento-text)]">Membership</button>
+              </>}
             </div>
-
-            <div className="pt-2 border-t border-[var(--bento-border)] space-y-2">
-              <button
-                id="mobile-drawer-enter-workspace"
-                onClick={() => {
-                  setActiveTab("command-center");
-                  setMobileMenuOpen(false);
-                }}
-                className={`w-full py-2.5 px-3 rounded-xl font-bold text-xs font-['Space_Grotesk'] flex items-center justify-center gap-2 transition-all cursor-pointer ${
-                  isWorkspaceTab(activeTab)
-                    ? "bg-red-600 text-white shadow-lg ring-2 ring-red-500/40"
-                    : "bg-theme-accent text-white hover:bg-theme-accent/90"
-                }`}
-              >
-                <Rocket className="w-3.5 h-3.5" />
-                <span>{isWorkspaceTab(activeTab) ? "In Workspace" : "Enter Workspace"}</span>
-              </button>
-
-              <button
-                onClick={() => {
-                  setIsAuthModalOpen(true);
-                  setMobileMenuOpen(false);
-                }}
-                className="w-full py-2 px-3 rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] text-xs text-[var(--bento-text)] font-semibold"
-              >
-                Sign In / Switch Account
-              </button>
-            </div>
-          </div>
+            {!user && <div className="mt-3 grid grid-cols-2 gap-2 border-t border-[var(--bento-border)] pt-3">
+              <button onClick={() => { openAuthModal("login"); setMobileMenuOpen(false); }} className="min-h-11 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-3 py-2 text-xs font-semibold text-[var(--bento-text)]">Sign in</button>
+              <button onClick={() => { openAuthModal("signup"); setMobileMenuOpen(false); }} className="min-h-11 rounded-xl bg-theme-accent px-3 py-2 text-xs font-bold text-white">Create account</button>
+            </div>}
+          </nav>
         )}
       </header>
     </>

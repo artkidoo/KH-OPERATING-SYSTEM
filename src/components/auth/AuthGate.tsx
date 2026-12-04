@@ -72,7 +72,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
             <span>Home</span>
           </button>
           <button
-            onClick={() => onNavigatePublic("journal" as any)}
+            onClick={() => onNavigatePublic("journal")}
             className="hover:text-red-400 transition-colors cursor-pointer flex items-center gap-1"
           >
             <BookOpen className="w-3.5 h-3.5 text-red-400" />
