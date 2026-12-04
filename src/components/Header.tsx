@@ -206,7 +206,7 @@ export const Header: React.FC<HeaderProps> = ({
                   <span className="font-['Space_Grotesk'] text-sm sm:text-base font-bold tracking-tight text-[var(--bento-text)] group-hover:text-[var(--accent-pill-text)] transition-colors">
                     KEEDOHUB
                   </span>
-                  <span className="hidden sm:inline-flex text-[9px] font-mono px-1.5 py-0.5 rounded-full bg-[var(--accent-light)] text-[var(--accent-pill-text)] border border-[var(--accent-border)] font-bold tracking-wider leading-none">
+                  <span className="hidden sm:inline-flex lg:hidden xl:inline-flex text-[9px] font-mono px-1.5 py-0.5 rounded-full bg-[var(--accent-light)] text-[var(--accent-pill-text)] border border-[var(--accent-border)] font-bold tracking-wider leading-none">
                     OS
                   </span>
                   {isDemo && (
@@ -217,9 +217,9 @@ export const Header: React.FC<HeaderProps> = ({
                 </div>
               </button>
 
-              {/* Workspace Switcher Pill (Signed-in only) */}
+              {/* Workspace Switcher Pill (Signed-in only; yields at 1024px lg so desktop nav stays single-row) */}
               {user && (
-                <div className="relative hidden sm:block" ref={workspaceDropdownRef}>
+                <div className="relative hidden sm:block lg:hidden xl:block" ref={workspaceDropdownRef}>
                   <button
                     type="button"
                     onClick={() => setIsWorkspaceDropdownOpen(!isWorkspaceDropdownOpen)}
@@ -319,7 +319,7 @@ export const Header: React.FC<HeaderProps> = ({
                 type="button"
                 onClick={() => setActiveTab("overview")}
                 aria-current={activeTab === "overview" ? "page" : undefined}
-                className={`px-3 py-1.5 rounded-full text-xs transition-all duration-200 cursor-pointer whitespace-nowrap ${
+                className={`px-2.5 xl:px-3 py-1.5 rounded-full text-xs transition-all duration-200 cursor-pointer whitespace-nowrap ${
                   activeTab === "overview"
                     ? "bg-theme-accent text-white font-bold shadow-xs"
                     : "text-[var(--bento-muted)] hover:text-[var(--bento-text)] hover:bg-[var(--bento-elevated)]"
@@ -332,7 +332,7 @@ export const Header: React.FC<HeaderProps> = ({
                 id="header-nav-artists"
                 type="button"
                 onClick={() => navigateToSection("artists")}
-                className="px-3 py-1.5 rounded-full text-xs text-[var(--bento-muted)] transition-all duration-200 cursor-pointer whitespace-nowrap hover:text-[var(--bento-text)] hover:bg-[var(--bento-elevated)]"
+                className="px-2.5 xl:px-3 py-1.5 rounded-full text-xs text-[var(--bento-muted)] transition-all duration-200 cursor-pointer whitespace-nowrap hover:text-[var(--bento-text)] hover:bg-[var(--bento-elevated)]"
               >
                 Artists
               </button>
@@ -341,7 +341,7 @@ export const Header: React.FC<HeaderProps> = ({
                 id="header-nav-businesses"
                 type="button"
                 onClick={() => navigateToSection("businesses")}
-                className="px-3 py-1.5 rounded-full text-xs text-[var(--bento-muted)] transition-all duration-200 cursor-pointer whitespace-nowrap hover:text-[var(--bento-text)] hover:bg-[var(--bento-elevated)]"
+                className="px-2.5 xl:px-3 py-1.5 rounded-full text-xs text-[var(--bento-muted)] transition-all duration-200 cursor-pointer whitespace-nowrap hover:text-[var(--bento-text)] hover:bg-[var(--bento-elevated)]"
               >
                 Businesses
               </button>
@@ -350,7 +350,7 @@ export const Header: React.FC<HeaderProps> = ({
                 id="header-nav-how-it-works"
                 type="button"
                 onClick={() => navigateToSection("how-it-works")}
-                className="px-3 py-1.5 rounded-full text-xs text-[var(--bento-muted)] transition-all duration-200 cursor-pointer whitespace-nowrap hover:text-[var(--bento-text)] hover:bg-[var(--bento-elevated)]"
+                className="px-2.5 xl:px-3 py-1.5 rounded-full text-xs text-[var(--bento-muted)] transition-all duration-200 cursor-pointer whitespace-nowrap hover:text-[var(--bento-text)] hover:bg-[var(--bento-elevated)]"
               >
                 How it works
               </button>
@@ -360,7 +360,7 @@ export const Header: React.FC<HeaderProps> = ({
                 type="button"
                 onClick={() => setActiveTab("resources")}
                 aria-current={activeTab === "resources" ? "page" : undefined}
-                className={`px-3 py-1.5 rounded-full text-xs transition-all duration-200 cursor-pointer whitespace-nowrap ${
+                className={`px-2.5 xl:px-3 py-1.5 rounded-full text-xs transition-all duration-200 cursor-pointer whitespace-nowrap ${
                   activeTab === "resources"
                     ? "bg-theme-accent text-white font-bold shadow-xs"
                     : "text-[var(--bento-muted)] hover:text-[var(--bento-text)] hover:bg-[var(--bento-elevated)]"
@@ -374,13 +374,13 @@ export const Header: React.FC<HeaderProps> = ({
                 type="button"
                 onClick={() => setActiveTab("journal")}
                 aria-current={activeTab === "journal" ? "page" : undefined}
-                className={`px-3 py-1.5 rounded-full text-xs transition-all duration-200 cursor-pointer whitespace-nowrap flex items-center gap-1.5 ${
+                className={`px-2.5 xl:px-3 py-1.5 rounded-full text-xs transition-all duration-200 cursor-pointer whitespace-nowrap flex items-center gap-1.5 ${
                   activeTab === "journal"
                     ? "bg-theme-accent text-white font-bold shadow-xs"
                     : "text-[var(--bento-muted)] hover:text-[var(--bento-text)] hover:bg-[var(--bento-elevated)]"
                 }`}
               >
-                <BookOpen className="w-3 h-3 shrink-0 opacity-85" />
+                <BookOpen className="hidden xl:inline w-3 h-3 shrink-0 opacity-85" />
                 <span>Journal</span>
               </button>
 
@@ -389,7 +389,7 @@ export const Header: React.FC<HeaderProps> = ({
                 type="button"
                 onClick={() => setActiveTab("contact")}
                 aria-current={activeTab === "contact" ? "page" : undefined}
-                className={`px-3 py-1.5 rounded-full text-xs transition-all duration-200 cursor-pointer whitespace-nowrap ${
+                className={`px-2.5 xl:px-3 py-1.5 rounded-full text-xs transition-all duration-200 cursor-pointer whitespace-nowrap ${
                   activeTab === "contact"
                     ? "bg-theme-accent text-white font-bold shadow-xs"
                     : "text-[var(--bento-muted)] hover:text-[var(--bento-text)] hover:bg-[var(--bento-elevated)]"

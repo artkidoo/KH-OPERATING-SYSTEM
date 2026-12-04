@@ -208,8 +208,8 @@ export function BrandProfileView({
 
   const readiness = w.brandPlan?.readiness;
   const input =
-    "w-full rounded-xl bg-zinc-900 border border-zinc-800 px-3 py-2 text-xs text-white focus:outline-none focus:border-red-500";
-  const label = "block text-xs font-bold text-zinc-300 mb-1";
+    "w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)] placeholder-[var(--bento-subtle)] focus:outline-none focus:border-[var(--accent-color)]";
+  const label = "block text-xs font-bold text-[var(--bento-text)] mb-1";
   const tabs: { id: Tab; name: string; icon: React.ReactNode }[] = [
     { id: "business", name: "Business Identity", icon: <Building2 className="w-3.5 h-3.5" /> },
     { id: "visual", name: "Visual Identity", icon: <Palette className="w-3.5 h-3.5" /> },
@@ -253,7 +253,7 @@ export function BrandProfileView({
       <div>
         <label className={label}>{lab}</label>
         <div className="flex gap-2">
-          <input type="color" value={pickerHex} onChange={(e) => set(k, e.target.value)} className="h-9 w-12 rounded cursor-pointer" />
+          <input type="color" value={pickerHex} onChange={(e) => set(k, e.target.value)} className="h-9 w-12 rounded cursor-pointer border border-[var(--bento-border)]" />
           <input value={rawVal} onChange={(e) => set(k, e.target.value)} className={input} />
         </div>
       </div>
@@ -261,21 +261,21 @@ export function BrandProfileView({
   };
 
   return (
-    <div className="space-y-4">
-      <div className="rounded-3xl border border-zinc-800 bg-zinc-950/70 p-5 space-y-3">
+    <div className="workspace-page space-y-4 max-w-5xl mx-auto">
+      <div className="bento-card-highlight rounded-3xl p-5 space-y-3">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
-            <p className="text-[11px] font-bold tracking-[0.2em] text-red-400">CANONICAL BRAND CREATIVE DNA</p>
-            <h1 className="text-xl font-bold text-white">Brand Profile</h1>
-            <p className="text-xs text-zinc-400 mt-1">
+            <p className="text-[11px] font-bold tracking-[0.2em] text-[var(--accent-pill-text)]">CANONICAL BRAND CREATIVE DNA</p>
+            <h1 className="font-['Space_Grotesk'] text-xl font-bold text-[var(--bento-text)]">Brand Profile</h1>
+            <p className="text-xs text-[var(--bento-muted)] mt-1">
               KeedoHub synchronizes these tokens across every Studio commission, opportunity ranking, and business document.
             </p>
           </div>
           {readiness && (
-            <div className="rounded-2xl border border-zinc-800 bg-zinc-900/70 px-4 py-2.5 text-right">
-              <p className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">DNA Readiness</p>
-              <p className="text-lg font-black text-white">{readiness.score}%</p>
-              <p className="text-[11px] text-zinc-500">
+            <div className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] px-4 py-2.5 text-right">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--bento-muted)]">DNA Readiness</p>
+              <p className="text-lg font-black text-[var(--bento-text)] tabular-nums">{readiness.score}%</p>
+              <p className="text-[11px] text-[var(--bento-subtle)] tabular-nums">
                 {readiness.completedCount}/{readiness.totalCount} core signals
               </p>
             </div>
@@ -288,8 +288,10 @@ export function BrandProfileView({
               <button
                 key={t.id}
                 onClick={() => setTab(t.id)}
-                className={`flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold cursor-pointer ${
-                  tab === t.id ? "bg-red-600 text-white" : "bg-zinc-900 text-zinc-400 hover:text-white"
+                className={`flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold cursor-pointer transition-colors ${
+                  tab === t.id
+                    ? "bg-theme-accent shadow-xs"
+                    : "bg-[var(--bento-elevated)] border border-[var(--bento-border)] text-[var(--bento-muted)] hover:text-[var(--bento-text)]"
                 }`}
               >
                 {t.icon}
@@ -298,16 +300,16 @@ export function BrandProfileView({
             ))}
           </div>
           <button
-            onClick={() => onNavigateSection("marketing")}
-            className="flex items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900/60 px-3 py-2 text-xs font-bold text-zinc-300 hover:text-white cursor-pointer"
+            onClick={() => onNavigateSection("creative-department")}
+            className="flex items-center gap-1.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-card)] px-3 py-2 text-xs font-bold text-[var(--bento-text)] hover:border-[var(--accent-border)] cursor-pointer transition-colors"
           >
-            <Sparkles className="w-3.5 h-3.5 text-red-400" />
+            <Sparkles className="w-3.5 h-3.5 text-[var(--accent-pill-text)]" />
             <span>Open Creative Department</span>
           </button>
         </div>
       </div>
 
-      <div className="rounded-2xl border border-zinc-800 bg-zinc-950/70 p-5 grid gap-3 sm:grid-cols-2">
+      <div className="bento-card rounded-2xl p-5 grid gap-3 sm:grid-cols-2">
         {tab === "business" && (
           <>
             <F k="name" lab="Company / Brand name" ph="e.g. Ember & Oak Hospitality" />
@@ -378,7 +380,7 @@ export function BrandProfileView({
         <button
           onClick={save}
           disabled={saving}
-          className="flex items-center gap-2 rounded-xl bg-red-600 px-5 py-2.5 text-xs font-bold text-white disabled:opacity-50 cursor-pointer hover:bg-red-500"
+          className="flex items-center gap-2 rounded-xl bg-theme-accent px-5 py-2.5 text-xs font-bold disabled:opacity-50 cursor-pointer shadow-sm"
         >
           <Save className="w-4 h-4" />
           {saving ? "Saving..." : "Save Brand DNA"}

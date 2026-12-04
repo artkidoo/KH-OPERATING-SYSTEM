@@ -37,7 +37,7 @@ export const TrendingPage: React.FC<PageProps> = ({ onNavigateTab, openBriefModa
               onClick={() => onNavigateTab("command-center")}
               className="px-5 py-2.5 rounded-xl bg-theme-accent text-white font-bold text-xs sm:text-sm font-['Space_Grotesk'] flex items-center gap-2 shadow-md hover:scale-[1.02] active:scale-[0.98] transition-all cursor-pointer"
             >
-              <span>Launch Live Radar</span>
+              <span>Explore Creative Workspace</span>
               <ArrowRight className="w-4 h-4" />
             </button>
           </div>
@@ -45,27 +45,27 @@ export const TrendingPage: React.FC<PageProps> = ({ onNavigateTab, openBriefModa
       </section>
 
       {/* Trending Matrices */}
-      <div className="grid grid-cols-2 gap-2.5 sm:gap-4 lg:grid-cols-3">
-        <div className="bento-card p-3.5 sm:p-5 rounded-2xl border border-[var(--bento-border)] space-y-2.5 sm:space-y-3 transition-all hover:border-red-500/40">
-          <div className="flex items-center justify-between">
-            <span className="text-[10px] font-mono uppercase text-red-400 font-bold">Sonic Subgenre</span>
-            <span className="text-xs font-mono text-emerald-400 font-bold">+184% MoM</span>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 lg:grid-cols-3">
+        <div className="bento-card p-4 sm:p-5 rounded-2xl border border-[var(--bento-border)] space-y-2.5 sm:space-y-3 transition-all hover:border-red-500/40">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[10px] font-mono uppercase text-red-600 dark:text-red-400 font-bold">Sonic Subgenre</span>
+            <span className="text-[11px] font-mono text-emerald-700 dark:text-emerald-400 font-semibold">Audio Format</span>
           </div>
           <h3 className="font-['Space_Grotesk'] font-bold text-sm sm:text-base text-[var(--bento-text)]">
             Amapiano-Gqom Fusion
           </h3>
           <p className="text-xs text-[var(--bento-muted)] leading-relaxed">
-            Fast syncopated basslines with dark atmospheric pads dominating London and Lagos underground club rotations.
+            Fast syncopated basslines with dark atmospheric pads shaping club and late-night diaspora rotations.
           </p>
           <div className="pt-2 border-t border-[var(--bento-border)] text-xs font-mono text-[var(--bento-muted)]">
-            DSP Target: African Heat, Alte Cruise
+            DSP Target: African Heat, Alté Cruise
           </div>
         </div>
 
-        <div className="bento-card p-3.5 sm:p-5 rounded-2xl border border-[var(--bento-border)] space-y-2.5 sm:space-y-3 transition-all hover:border-blue-500/40">
-          <div className="flex items-center justify-between">
-            <span className="text-[10px] font-mono uppercase text-blue-400 font-bold">Visual Aesthetic</span>
-            <span className="text-xs font-mono text-emerald-400 font-bold">+92% MoM</span>
+        <div className="bento-card p-4 sm:p-5 rounded-2xl border border-[var(--bento-border)] space-y-2.5 sm:space-y-3 transition-all hover:border-blue-500/40">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[10px] font-mono uppercase text-blue-600 dark:text-blue-400 font-bold">Visual Aesthetic</span>
+            <span className="text-[11px] font-mono text-blue-700 dark:text-blue-300 font-semibold">Design System</span>
           </div>
           <h3 className="font-['Space_Grotesk'] font-bold text-sm sm:text-base text-[var(--bento-text)]">
             Neo-Brutalist Chrome Vector
@@ -78,10 +78,10 @@ export const TrendingPage: React.FC<PageProps> = ({ onNavigateTab, openBriefModa
           </div>
         </div>
 
-        <div className="bento-card p-3.5 sm:p-5 rounded-2xl border border-[var(--bento-border)] space-y-2.5 sm:space-y-3 transition-all hover:border-purple-500/40">
-          <div className="flex items-center justify-between">
-            <span className="text-[10px] font-mono uppercase text-purple-400 font-bold">Marketing Hook</span>
-            <span className="text-xs font-mono text-emerald-400 font-bold">+240% MoM</span>
+        <div className="bento-card p-4 sm:p-5 rounded-2xl border border-[var(--bento-border)] space-y-2.5 sm:space-y-3 transition-all hover:border-purple-500/40">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[10px] font-mono uppercase text-purple-600 dark:text-purple-400 font-bold">Marketing Hook</span>
+            <span className="text-[11px] font-mono text-purple-700 dark:text-purple-300 font-semibold">Short-Form Format</span>
           </div>
           <h3 className="font-['Space_Grotesk'] font-bold text-sm sm:text-base text-[var(--bento-text)]">
             Studio POV Micro-Dockets

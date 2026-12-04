@@ -14,22 +14,22 @@ export function SmartSearch({ onOpenProject }: { onOpenProject?: (id: string) =>
   ], [projects, assets, releases, creativeRequests, businessDocuments]);
   const hits = q.trim().length > 1 ? smartSearch(q, docs, 12) : [];
   return (
-    <div className="rounded-3xl border border-zinc-800 bg-zinc-950/70 p-4">
-      <div className="flex items-center gap-2 rounded-xl bg-zinc-900 border border-zinc-700 px-3">
-        <Search className="w-4 h-4 text-zinc-500" />
-        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder='Search: "LIGHT artwork", "approved logo", "January invoice"…' className="w-full bg-transparent py-2.5 text-sm text-white placeholder:text-zinc-600 focus:outline-none" aria-label="Search library" />
+    <div className="bento-card p-4">
+      <div className="flex items-center gap-2 rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3">
+        <Search className="w-4 h-4 text-[var(--bento-subtle)]" />
+        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder='Search: "LIGHT artwork", "approved logo", "proposal"…' className="w-full bg-transparent py-2.5 text-sm text-[var(--bento-text)] placeholder:text-[var(--bento-subtle)] focus:outline-none" aria-label="Search library" />
       </div>
       {hits.length > 0 && (
         <div className="mt-2 space-y-1">
           {hits.map((h) => (
-            <button key={`${h.kind}:${h.id}`} onClick={() => { if (h.kind === "project" && onOpenProject) onOpenProject(h.id); }} className="w-full text-left rounded-xl px-3 py-2 hover:bg-zinc-900 cursor-pointer">
-              <p className="text-xs font-bold text-white">{h.title} <span className="ml-1 rounded bg-zinc-800 px-1.5 py-0.5 text-[10px] font-semibold text-zinc-400">{h.kind}</span></p>
-              <p className="text-[11px] text-zinc-500">{h.why.slice(0, 3).join(" · ")}</p>
+            <button key={`${h.kind}:${h.id}`} onClick={() => { if (h.kind === "project" && onOpenProject) onOpenProject(h.id); }} className="w-full text-left rounded-xl px-3 py-2 hover:bg-[var(--bento-elevated)] cursor-pointer">
+              <p className="text-xs font-bold text-[var(--bento-text)]">{h.title} <span className="ml-1 rounded border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--bento-muted)]">{h.kind}</span></p>
+              <p className="text-[11px] text-[var(--bento-subtle)]">{h.why.slice(0, 3).join(" · ")}</p>
             </button>
           ))}
         </div>
       )}
-      {q.trim().length > 1 && hits.length === 0 && (<p className="mt-2 text-[11px] text-zinc-500">No matches — try "artwork", "invoice", "approved" or a project name.</p>)}
+      {q.trim().length > 1 && hits.length === 0 && (<p className="mt-2 text-[11px] text-[var(--bento-muted)]">No matches — try "artwork", "invoice", "approved" or a project name.</p>)}
     </div>
   );
 }

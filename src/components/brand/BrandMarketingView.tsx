@@ -47,25 +47,25 @@ const MOMENT_CATEGORY_OPTIONS: Array<{ id: BrandMomentCategory; label: string }>
 function oppStatusBadge(status: BrandOpportunityStatus): { label: string; cls: string } {
   switch (status) {
     case "delivered":
-      return { label: "Delivered", cls: "border-emerald-500/30 bg-emerald-500/15 text-emerald-300" };
+      return { label: "Delivered", cls: "border-emerald-500/30 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300" };
     case "approved":
-      return { label: "Approved", cls: "border-emerald-500/30 bg-emerald-500/10 text-emerald-300" };
+      return { label: "Approved", cls: "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300" };
     case "awaiting_review":
-      return { label: "Client Review", cls: "border-purple-500/30 bg-purple-500/10 text-purple-300" };
+      return { label: "Client Review", cls: "border-purple-500/30 bg-purple-500/10 text-purple-700 dark:text-purple-300" };
     case "revision_requested":
-      return { label: "Revision Requested", cls: "border-orange-500/30 bg-orange-500/10 text-orange-300" };
+      return { label: "Revision Requested", cls: "border-orange-500/30 bg-orange-500/10 text-orange-700 dark:text-orange-300" };
     case "in_production":
-      return { label: "In Production", cls: "border-cyan-500/30 bg-cyan-500/10 text-cyan-300" };
+      return { label: "In Production", cls: "border-cyan-500/30 bg-cyan-500/10 text-cyan-700 dark:text-cyan-300" };
     case "requested":
-      return { label: "Requested", cls: "border-amber-500/30 bg-amber-500/10 text-amber-300" };
+      return { label: "Requested", cls: "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300" };
     case "planned":
-      return { label: "Planned", cls: "border-blue-500/30 bg-blue-500/10 text-blue-300" };
+      return { label: "Planned", cls: "border-blue-500/30 bg-blue-500/10 text-blue-700 dark:text-blue-300" };
     case "deferred":
-      return { label: "Deferred", cls: "border-zinc-700 bg-zinc-800/80 text-zinc-400" };
+      return { label: "Deferred", cls: "border-[var(--bento-border)] bg-[var(--bento-elevated)] text-[var(--bento-muted)]" };
     case "dismissed":
-      return { label: "Dismissed", cls: "border-zinc-800 bg-zinc-900 text-zinc-500" };
+      return { label: "Dismissed", cls: "border-[var(--bento-border)] bg-[var(--bento-card)] text-[var(--bento-subtle)]" };
     default:
-      return { label: "Suggested", cls: "border-red-500/30 bg-red-500/10 text-red-300" };
+      return { label: "Suggested", cls: "border-red-500/30 bg-red-500/10 text-[var(--accent-pill-text)]" };
   }
 }
 
@@ -241,19 +241,19 @@ export function BrandMarketingView({
   };
 
   return (
-    <div className="space-y-6 max-w-6xl mx-auto">
+    <div className="workspace-page space-y-6 max-w-6xl mx-auto">
       {/* Header Banner */}
-      <div className="rounded-3xl border border-zinc-800 bg-gradient-to-br from-zinc-950 via-zinc-900 to-red-950/30 p-6 md:p-8">
+      <div className="bento-card-highlight rounded-3xl p-6 md:p-8">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
           <div className="space-y-2">
-            <div className="inline-flex items-center gap-2 rounded-full border border-red-500/30 bg-red-500/10 px-3 py-0.5 text-[10px] font-bold tracking-wider text-red-400 uppercase">
+            <div className="bento-pill">
               <Sparkles className="w-3 h-3" />
               <span>{plan?.industryProfile?.label || "BRAND CREATIVE DEPARTMENT"}</span>
             </div>
-            <h1 className="text-2xl md:text-3xl font-bold text-white tracking-tight">
+            <h1 className="font-['Space_Grotesk'] text-2xl md:text-3xl font-bold text-[var(--bento-text)] tracking-tight">
               My Marketing &amp; Creative Planning
             </h1>
-            <p className="text-sm text-zinc-400 max-w-xl">
+            <p className="text-sm text-[var(--bento-muted)] max-w-xl">
               Industry-aware opportunities, seasonal Business Moments, turnkey Brand Kits, and product offers — all wired directly into KeedoHub Studio with your Brand DNA.
             </p>
           </div>
@@ -261,14 +261,14 @@ export function BrandMarketingView({
           <div className="flex flex-wrap items-center gap-2.5 shrink-0">
             <button
               onClick={() => onRequest("social_content_pack", "Social Media Content Kit", { kitId: "social-media-kit" })}
-              className="flex items-center gap-2 rounded-xl border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 px-3.5 py-2.5 text-xs font-bold text-zinc-200 transition-colors cursor-pointer"
+              className="flex items-center gap-2 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-card)] hover:border-[var(--accent-border)] px-3.5 py-2.5 text-xs font-bold text-[var(--bento-text)] transition-colors cursor-pointer"
             >
-              <Layers className="w-4 h-4 text-red-400" />
+              <Layers className="w-4 h-4 text-[var(--accent-pill-text)]" />
               <span>Request Social Kit</span>
             </button>
             <button
               onClick={() => onRequest("presentation", "Company / Pitch Deck", { kitId: "presentation-kit" })}
-              className="flex items-center gap-2 rounded-xl bg-red-600 hover:bg-red-500 px-3.5 py-2.5 text-xs font-bold text-white shadow-lg shadow-red-950/60 transition-all cursor-pointer"
+              className="flex items-center gap-2 rounded-xl bg-theme-accent px-3.5 py-2.5 text-xs font-bold shadow-sm transition-all cursor-pointer"
             >
               <Presentation className="w-4 h-4" />
               <span>Request Presentation</span>
@@ -277,7 +277,7 @@ export function BrandMarketingView({
         </div>
 
         {/* Sub-tab Navigation */}
-        <div className="mt-6 pt-4 border-t border-zinc-800/80 flex items-center gap-2 overflow-x-auto pb-1">
+        <div className="mt-6 pt-4 border-t border-[var(--bento-border)] flex items-center gap-2 overflow-x-auto pb-1">
           {[
             { id: "opportunities", label: "Opportunities & Strategy", count: activeOpportunities.length },
             { id: "moments", label: "Business Moments", count: moments.length },
@@ -290,14 +290,14 @@ export function BrandMarketingView({
               onClick={() => setActiveTab(tab.id as MarketingTab)}
               className={`flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-bold cursor-pointer transition-all whitespace-nowrap ${
                 activeTab === tab.id
-                  ? "bg-red-600 text-white shadow-sm"
-                  : "bg-zinc-900/60 text-zinc-400 hover:bg-zinc-800 hover:text-white"
+                  ? "bg-theme-accent shadow-sm"
+                  : "bg-[var(--bento-card)] border border-[var(--bento-border)] text-[var(--bento-muted)] hover:text-[var(--bento-text)]"
               }`}
             >
               <span>{tab.label}</span>
               <span
-                className={`text-[10px] px-1.5 py-0.5 rounded-full ${
-                  activeTab === tab.id ? "bg-white/20 text-white" : "bg-zinc-800 text-zinc-400"
+                className={`text-[10px] px-1.5 py-0.5 rounded-full tabular-nums ${
+                  activeTab === tab.id ? "bg-black/20 text-white" : "bg-[var(--bento-elevated)] text-[var(--bento-subtle)]"
                 }`}
               >
                 {tab.count}
@@ -313,23 +313,23 @@ export function BrandMarketingView({
           {/* Status Summary Strip */}
           {plan?.stats && (
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-              <div className="rounded-2xl border border-zinc-800 bg-zinc-950/70 p-4">
-                <p className="text-[11px] text-zinc-400">Suggested</p>
-                <p className="text-xl font-bold text-white mt-0.5">{plan.stats.suggested}</p>
+              <div className="bento-card rounded-2xl p-4">
+                <p className="text-[11px] text-[var(--bento-muted)]">Suggested</p>
+                <p className="text-xl font-bold text-[var(--bento-text)] mt-0.5 tabular-nums">{plan.stats.suggested}</p>
               </div>
-              <div className="rounded-2xl border border-zinc-800 bg-zinc-950/70 p-4">
-                <p className="text-[11px] text-zinc-400">Planned by You</p>
-                <p className="text-xl font-bold text-blue-300 mt-0.5">{plan.stats.planned}</p>
+              <div className="bento-card rounded-2xl p-4">
+                <p className="text-[11px] text-[var(--bento-muted)]">Planned by You</p>
+                <p className="text-xl font-bold text-blue-600 dark:text-blue-300 mt-0.5 tabular-nums">{plan.stats.planned}</p>
               </div>
-              <div className="rounded-2xl border border-zinc-800 bg-zinc-950/70 p-4">
-                <p className="text-[11px] text-zinc-400">In Production / Review</p>
-                <p className="text-xl font-bold text-amber-300 mt-0.5">
+              <div className="bento-card rounded-2xl p-4">
+                <p className="text-[11px] text-[var(--bento-muted)]">In Production / Review</p>
+                <p className="text-xl font-bold text-amber-600 dark:text-amber-300 mt-0.5 tabular-nums">
                   {plan.stats.requested + plan.stats.inProduction + plan.stats.awaitingReview + plan.stats.revisionRequested}
                 </p>
               </div>
-              <div className="rounded-2xl border border-zinc-800 bg-zinc-950/70 p-4">
-                <p className="text-[11px] text-zinc-400">Approved &amp; Delivered</p>
-                <p className="text-xl font-bold text-emerald-400 mt-0.5">
+              <div className="bento-card rounded-2xl p-4">
+                <p className="text-[11px] text-[var(--bento-muted)]">Approved &amp; Delivered</p>
+                <p className="text-xl font-bold text-emerald-600 dark:text-emerald-400 mt-0.5 tabular-nums">
                   {plan.stats.approved + plan.stats.delivered}
                 </p>
               </div>
@@ -337,17 +337,17 @@ export function BrandMarketingView({
           )}
 
           {/* Grounded AI Strategy Brief (Advisory Only) */}
-          <div className="rounded-3xl border border-zinc-800 bg-zinc-950/70 p-6 space-y-4">
+          <div className="bento-card rounded-3xl p-6 space-y-4">
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
               <div>
-                <div className="flex items-center gap-2">
-                  <Wand2 className="w-4 h-4 text-red-400" />
-                  <h2 className="text-sm font-bold text-white">AI Brand Creative Strategy Brief</h2>
-                  <span className="rounded-full border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-[10px] font-semibold text-zinc-400">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Wand2 className="w-4 h-4 text-[var(--accent-pill-text)]" />
+                  <h2 className="text-sm font-bold text-[var(--bento-text)]">AI Brand Creative Strategy Brief</h2>
+                  <span className="rounded-full border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-2 py-0.5 text-[10px] font-semibold text-[var(--bento-muted)]">
                     Advisory Only · Grounded in Brand DNA
                   </span>
                 </div>
-                <p className="text-xs text-zinc-400 mt-1">
+                <p className="text-xs text-[var(--bento-muted)] mt-1">
                   Generates concrete creative priorities from your Brand DNA, offers, and scheduled moments. Nothing is commissioned without your click.
                 </p>
               </div>
@@ -356,12 +356,12 @@ export function BrandMarketingView({
                   value={aiFocus}
                   onChange={(e) => setAiFocus(e.target.value)}
                   placeholder="Optional focus (e.g. Q3 launch, retail footfall)..."
-                  className="rounded-xl bg-zinc-900 border border-zinc-800 px-3 py-2 text-xs text-white focus:outline-none focus:border-red-500 min-w-[220px]"
+                  className="rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)] placeholder-[var(--bento-subtle)] focus:outline-none focus:border-[var(--accent-color)] min-w-[220px]"
                 />
                 <button
                   onClick={handleGenerateAiStrategy}
                   disabled={aiLoading}
-                  className="flex items-center gap-1.5 rounded-xl bg-red-600 hover:bg-red-500 disabled:opacity-50 px-4 py-2 text-xs font-bold text-white cursor-pointer"
+                  className="flex items-center gap-1.5 rounded-xl bg-theme-accent disabled:opacity-50 px-4 py-2 text-xs font-bold cursor-pointer"
                 >
                   <Sparkles className="w-3.5 h-3.5" />
                   <span>{aiLoading ? "Analyzing Brand..." : "Generate Strategy Brief"}</span>
@@ -370,19 +370,19 @@ export function BrandMarketingView({
             </div>
 
             {aiRec && (
-              <div className="rounded-2xl border border-zinc-800 bg-zinc-900/60 p-4 space-y-3">
+              <div className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] p-4 space-y-3">
                 {aiRec.statusSummary && (
-                  <p className="text-xs font-semibold text-zinc-200">{aiRec.statusSummary}</p>
+                  <p className="text-xs font-semibold text-[var(--bento-text)]">{aiRec.statusSummary}</p>
                 )}
                 {aiRec.positioningStatement && (
-                  <p className="text-xs text-zinc-400">{aiRec.positioningStatement}</p>
+                  <p className="text-xs text-[var(--bento-muted)]">{aiRec.positioningStatement}</p>
                 )}
                 {Array.isArray(aiRec.topOpportunities) && aiRec.topOpportunities.length > 0 && (
                   <div className="grid gap-2 sm:grid-cols-2">
                     {aiRec.topOpportunities.slice(0, 4).map((item: any, idx: number) => (
-                      <div key={item.opportunityKey || item.title || idx} className="rounded-xl border border-zinc-800 bg-zinc-950/70 p-3 space-y-1">
-                        <p className="text-xs font-bold text-white">{item.title}</p>
-                        <p className="text-[11px] text-zinc-400">{item.rationale}</p>
+                      <div key={item.opportunityKey || item.title || idx} className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-3 space-y-1">
+                        <p className="text-xs font-bold text-[var(--bento-text)]">{item.title}</p>
+                        <p className="text-[11px] text-[var(--bento-muted)]">{item.rationale}</p>
                       </div>
                     ))}
                   </div>
@@ -390,16 +390,16 @@ export function BrandMarketingView({
                 {Array.isArray(aiRec.recommendations) && aiRec.recommendations.length > 0 && !aiRec.topOpportunities?.length && (
                   <div className="grid gap-2 sm:grid-cols-2">
                     {aiRec.recommendations.map((item: any, idx: number) => (
-                      <div key={item.title || idx} className="rounded-xl border border-zinc-800 bg-zinc-950/70 p-3 space-y-1">
-                        <p className="text-xs font-bold text-white">{item.title}</p>
-                        <p className="text-[11px] text-zinc-400">{item.rationale}</p>
+                      <div key={item.title || idx} className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-3 space-y-1">
+                        <p className="text-xs font-bold text-[var(--bento-text)]">{item.title}</p>
+                        <p className="text-[11px] text-[var(--bento-muted)]">{item.rationale}</p>
                       </div>
                     ))}
                   </div>
                 )}
                 {Array.isArray(aiRec.productionGuidelines) && aiRec.productionGuidelines.length > 0 && (
-                  <div className="text-[11px] text-zinc-400 pt-1">
-                    <span className="font-bold text-zinc-300">Studio Guardrails: </span>
+                  <div className="text-[11px] text-[var(--bento-muted)] pt-1">
+                    <span className="font-bold text-[var(--bento-text)]">Studio Guardrails: </span>
                     {aiRec.productionGuidelines.join(" · ")}
                   </div>
                 )}
@@ -408,18 +408,18 @@ export function BrandMarketingView({
           </div>
 
           {/* Opportunity Cards */}
-          <div className="rounded-3xl border border-zinc-800 bg-zinc-950/70 p-6 space-y-4">
+          <div className="bento-card rounded-3xl p-6 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <h2 className="text-base font-bold text-white">Industry, Offer &amp; Moment Opportunities</h2>
-                <p className="text-xs text-zinc-400">
+                <h2 className="text-base font-bold text-[var(--bento-text)]">Industry, Offer &amp; Moment Opportunities</h2>
+                <p className="text-xs text-[var(--bento-muted)]">
                   Suggested work stays distinct from planned, commissioned, in-review, and delivered production.
                 </p>
               </div>
               {archivedOpportunities.length > 0 && (
                 <button
                   onClick={() => setShowArchivedOpps((prev) => !prev)}
-                  className="text-xs font-bold text-zinc-400 hover:text-white cursor-pointer"
+                  className="text-xs font-bold text-[var(--bento-muted)] hover:text-[var(--bento-text)] cursor-pointer"
                 >
                   {showArchivedOpps ? "Hide Deferred / Dismissed" : `Show Deferred / Dismissed (${archivedOpportunities.length})`}
                 </button>
@@ -427,10 +427,10 @@ export function BrandMarketingView({
             </div>
 
             {activeOpportunities.length === 0 ? (
-              <div className="rounded-2xl border border-dashed border-zinc-800 p-8 text-center space-y-2">
-                <CheckCircle2 className="w-7 h-7 mx-auto text-emerald-400" />
-                <p className="text-sm font-bold text-white">All current creative opportunities are handled</p>
-                <p className="text-xs text-zinc-500">
+              <div className="rounded-2xl border border-dashed border-[var(--bento-border)] p-8 text-center space-y-2">
+                <CheckCircle2 className="w-7 h-7 mx-auto text-emerald-600 dark:text-emerald-400" />
+                <p className="text-sm font-bold text-[var(--bento-text)]">All current creative opportunities are handled</p>
+                <p className="text-xs text-[var(--bento-subtle)]">
                   Add a new Business Moment or Product/Offer to surface new tailored recommendations.
                 </p>
               </div>
@@ -444,39 +444,39 @@ export function BrandMarketingView({
                   return (
                     <div
                       key={opp.key}
-                      className="rounded-2xl border border-zinc-800 bg-zinc-900/50 p-5 flex flex-col justify-between space-y-4 hover:border-zinc-700 transition-colors"
+                      className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] p-5 flex flex-col justify-between space-y-4 hover:border-[var(--accent-border)] transition-colors"
                     >
                       <div className="space-y-2">
                         <div className="flex items-start justify-between gap-2">
                           <div>
-                            <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-500">
+                            <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--bento-subtle)]">
                               {opp.category}
                             </span>
-                            <h3 className="text-sm font-bold text-white mt-0.5">{opp.title}</h3>
+                            <h3 className="text-sm font-bold text-[var(--bento-text)] mt-0.5">{opp.title}</h3>
                           </div>
                           <span className={`shrink-0 rounded-full border px-2.5 py-0.5 text-[10px] font-bold ${badge.cls}`}>
                             {badge.label}
                           </span>
                         </div>
-                        <p className="text-xs text-zinc-300">{opp.rationale}</p>
-                        <p className="text-[11px] text-zinc-500">Format: {opp.format}</p>
+                        <p className="text-xs text-[var(--bento-muted)]">{opp.rationale}</p>
+                        <p className="text-[11px] text-[var(--bento-subtle)]">Format: {opp.format}</p>
                         {opp.linkedProductName && (
-                          <p className="text-[11px] text-amber-300/90">Offer: {opp.linkedProductName}</p>
+                          <p className="text-[11px] text-amber-700 dark:text-amber-300">Offer: {opp.linkedProductName}</p>
                         )}
                         {opp.linkedMomentTitle && (
-                          <p className="text-[11px] text-red-300/90">
+                          <p className="text-[11px] text-[var(--accent-pill-text)]">
                             Moment: {opp.linkedMomentTitle} ({opp.targetDate})
                           </p>
                         )}
                       </div>
 
-                      <div className="pt-3 border-t border-zinc-800/80 flex flex-wrap items-center justify-between gap-2">
+                      <div className="pt-3 border-t border-[var(--bento-border)] flex flex-wrap items-center justify-between gap-2">
                         <div className="flex flex-wrap items-center gap-2">
                           {canCommission && (
                             <button
                               disabled={isBusy}
                               onClick={() => void handleOppDecision(opp, "pursue")}
-                              className="flex items-center gap-1 rounded-lg bg-red-600 hover:bg-red-500 px-3 py-1.5 text-xs font-bold text-white disabled:opacity-50 cursor-pointer"
+                              className="flex items-center gap-1 rounded-lg bg-theme-accent px-3 py-1.5 text-xs font-bold disabled:opacity-50 cursor-pointer"
                             >
                               <Send className="w-3 h-3" />
                               <span>{isBusy ? "Submitting..." : "Commission"}</span>
@@ -486,9 +486,9 @@ export function BrandMarketingView({
                             <button
                               disabled={isBusy}
                               onClick={() => void handleOppDecision(opp, "plan")}
-                              className="flex items-center gap-1 rounded-lg border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 px-2.5 py-1.5 text-xs font-bold text-zinc-200 disabled:opacity-50 cursor-pointer"
+                              className="flex items-center gap-1 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-card)] hover:border-[var(--accent-border)] px-2.5 py-1.5 text-xs font-bold text-[var(--bento-text)] disabled:opacity-50 cursor-pointer"
                             >
-                              <BookmarkCheck className="w-3 h-3 text-blue-400" />
+                              <BookmarkCheck className="w-3 h-3 text-blue-500" />
                               <span>Plan</span>
                             </button>
                           )}
@@ -498,14 +498,14 @@ export function BrandMarketingView({
                             <button
                               disabled={isBusy}
                               onClick={() => void handleOppDecision(opp, "defer")}
-                              className="text-[11px] font-semibold text-zinc-400 hover:text-zinc-200 cursor-pointer"
+                              className="text-[11px] font-semibold text-[var(--bento-muted)] hover:text-[var(--bento-text)] cursor-pointer"
                             >
                               Defer
                             </button>
                             <button
                               disabled={isBusy}
                               onClick={() => void handleOppDecision(opp, "dismiss")}
-                              className="text-[11px] font-semibold text-zinc-500 hover:text-zinc-300 cursor-pointer"
+                              className="text-[11px] font-semibold text-[var(--bento-subtle)] hover:text-[var(--bento-text)] cursor-pointer"
                             >
                               Dismiss
                             </button>
@@ -514,7 +514,7 @@ export function BrandMarketingView({
                         {!canCommission && (
                           <button
                             onClick={() => onNavigateSection?.("requests")}
-                            className="text-[11px] font-bold text-red-400 hover:text-red-300 cursor-pointer"
+                            className="text-[11px] font-bold text-[var(--accent-pill-text)] hover:underline cursor-pointer"
                           >
                             View Status in Requests →
                           </button>
@@ -527,19 +527,19 @@ export function BrandMarketingView({
             )}
 
             {showArchivedOpps && archivedOpportunities.length > 0 && (
-              <div className="pt-4 border-t border-zinc-800 space-y-3">
-                <h3 className="text-xs font-bold text-zinc-400 uppercase tracking-wider">Deferred &amp; Dismissed Opportunities</h3>
+              <div className="pt-4 border-t border-[var(--bento-border)] space-y-3">
+                <h3 className="text-xs font-bold text-[var(--bento-muted)] uppercase tracking-wider">Deferred &amp; Dismissed Opportunities</h3>
                 <div className="grid gap-3 sm:grid-cols-2">
                   {archivedOpportunities.map((opp) => (
-                    <div key={opp.key} className="rounded-xl border border-zinc-800 bg-zinc-900/40 p-3 flex items-center justify-between gap-3">
+                    <div key={opp.key} className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] p-3 flex items-center justify-between gap-3">
                       <div className="min-w-0">
-                        <p className="text-xs font-bold text-zinc-300 truncate">{opp.title}</p>
-                        <p className="text-[11px] text-zinc-500 capitalize">{opp.status}</p>
+                        <p className="text-xs font-bold text-[var(--bento-text)] truncate">{opp.title}</p>
+                        <p className="text-[11px] text-[var(--bento-subtle)] capitalize">{opp.status}</p>
                       </div>
                       <button
                         disabled={busyOppKey === opp.key}
                         onClick={() => void handleOppDecision(opp, "restore")}
-                        className="flex items-center gap-1 rounded-lg border border-zinc-700 bg-zinc-900 px-2.5 py-1 text-[11px] font-bold text-zinc-200 hover:bg-zinc-800 cursor-pointer shrink-0"
+                        className="flex items-center gap-1 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-card)] px-2.5 py-1 text-[11px] font-bold text-[var(--bento-text)] hover:border-[var(--accent-border)] cursor-pointer shrink-0"
                       >
                         <RotateCcw className="w-3 h-3" /> Restore
                       </button>
@@ -554,17 +554,17 @@ export function BrandMarketingView({
 
       {/* TAB 2: BUSINESS MOMENTS CALENDAR */}
       {activeTab === "moments" && (
-        <div className="rounded-3xl border border-zinc-800 bg-zinc-950/70 p-6 space-y-5">
+        <div className="bento-card rounded-3xl p-6 space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h2 className="text-base font-bold text-white">Business Moments &amp; Launch Calendar</h2>
-              <p className="text-xs text-zinc-400">
+              <h2 className="text-base font-bold text-[var(--bento-text)]">Business Moments &amp; Launch Calendar</h2>
+              <p className="text-xs text-[var(--bento-muted)]">
                 Schedule product launches, seasonal promotions, events, and anniversaries so KeedoHub prepares collateral on time.
               </p>
             </div>
             <button
               onClick={() => setShowMomentForm((v) => !v)}
-              className="flex items-center gap-1.5 rounded-xl bg-red-600 hover:bg-red-500 px-4 py-2 text-xs font-bold text-white cursor-pointer"
+              className="flex items-center gap-1.5 rounded-xl bg-theme-accent px-4 py-2 text-xs font-bold cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5" />
               <span>{showMomentForm ? "Close Form" : "Schedule Moment"}</span>
@@ -572,23 +572,23 @@ export function BrandMarketingView({
           </div>
 
           {showMomentForm && (
-            <form onSubmit={handleCreateMoment} className="rounded-2xl border border-zinc-800 bg-zinc-900/60 p-4 grid gap-3 sm:grid-cols-2">
+            <form onSubmit={handleCreateMoment} className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] p-4 grid gap-3 sm:grid-cols-2">
               <div className="sm:col-span-2">
-                <label className="block text-xs font-bold text-zinc-300 mb-1">Moment Title</label>
+                <label className="block text-xs font-bold text-[var(--bento-text)] mb-1">Moment Title</label>
                 <input
                   value={momentForm.title}
                   onChange={(e) => setMomentForm((p) => ({ ...p, title: e.target.value }))}
                   placeholder="e.g. Autumn Capsule Launch or Annual Customer Appreciation Week"
-                  className="w-full rounded-xl bg-zinc-950 border border-zinc-800 px-3 py-2 text-xs text-white focus:outline-none focus:border-red-500"
+                  className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)] placeholder-[var(--bento-subtle)] focus:outline-none focus:border-[var(--accent-color)]"
                   required
                 />
               </div>
               <div>
-                <label className="block text-xs font-bold text-zinc-300 mb-1">Category</label>
+                <label className="block text-xs font-bold text-[var(--bento-text)] mb-1">Category</label>
                 <select
                   value={momentForm.momentCategory}
                   onChange={(e) => setMomentForm((p) => ({ ...p, momentCategory: e.target.value as BrandMomentCategory }))}
-                  className="w-full rounded-xl bg-zinc-950 border border-zinc-800 px-3 py-2 text-xs text-white focus:outline-none focus:border-red-500"
+                  className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)] focus:outline-none focus:border-[var(--accent-color)]"
                 >
                   {MOMENT_CATEGORY_OPTIONS.map((c) => (
                     <option key={c.id} value={c.id}>
@@ -598,21 +598,21 @@ export function BrandMarketingView({
                 </select>
               </div>
               <div>
-                <label className="block text-xs font-bold text-zinc-300 mb-1">Target Date</label>
+                <label className="block text-xs font-bold text-[var(--bento-text)] mb-1">Target Date</label>
                 <input
                   type="date"
                   value={momentForm.targetDate}
                   onChange={(e) => setMomentForm((p) => ({ ...p, targetDate: e.target.value }))}
-                  className="w-full rounded-xl bg-zinc-950 border border-zinc-800 px-3 py-2 text-xs text-white focus:outline-none focus:border-red-500"
+                  className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)] focus:outline-none focus:border-[var(--accent-color)]"
                   required
                 />
               </div>
               <div>
-                <label className="block text-xs font-bold text-zinc-300 mb-1">Recurrence</label>
+                <label className="block text-xs font-bold text-[var(--bento-text)] mb-1">Recurrence</label>
                 <select
                   value={momentForm.recurrence}
                   onChange={(e) => setMomentForm((p) => ({ ...p, recurrence: e.target.value }))}
-                  className="w-full rounded-xl bg-zinc-950 border border-zinc-800 px-3 py-2 text-xs text-white focus:outline-none focus:border-red-500"
+                  className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)] focus:outline-none focus:border-[var(--accent-color)]"
                 >
                   <option value="one_time">One-time</option>
                   <option value="monthly">Monthly</option>
@@ -622,11 +622,11 @@ export function BrandMarketingView({
                 </select>
               </div>
               <div>
-                <label className="block text-xs font-bold text-zinc-300 mb-1">Linked Product / Offer (optional)</label>
+                <label className="block text-xs font-bold text-[var(--bento-text)] mb-1">Linked Product / Offer (optional)</label>
                 <select
                   value={momentForm.linkedProductId}
                   onChange={(e) => setMomentForm((p) => ({ ...p, linkedProductId: e.target.value }))}
-                  className="w-full rounded-xl bg-zinc-950 border border-zinc-800 px-3 py-2 text-xs text-white focus:outline-none focus:border-red-500"
+                  className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)] focus:outline-none focus:border-[var(--accent-color)]"
                 >
                   <option value="">No linked product</option>
                   {products.map((prod) => (
@@ -637,19 +637,19 @@ export function BrandMarketingView({
                 </select>
               </div>
               <div className="sm:col-span-2">
-                <label className="block text-xs font-bold text-zinc-300 mb-1">Creative Notes (optional)</label>
+                <label className="block text-xs font-bold text-[var(--bento-text)] mb-1">Creative Notes (optional)</label>
                 <input
                   value={momentForm.notes}
                   onChange={(e) => setMomentForm((p) => ({ ...p, notes: e.target.value }))}
                   placeholder="Key offer details, headline angle, or target channels"
-                  className="w-full rounded-xl bg-zinc-950 border border-zinc-800 px-3 py-2 text-xs text-white focus:outline-none focus:border-red-500"
+                  className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)] placeholder-[var(--bento-subtle)] focus:outline-none focus:border-[var(--accent-color)]"
                 />
               </div>
               <div className="sm:col-span-2 flex justify-end">
                 <button
                   type="submit"
                   disabled={momentBusy}
-                  className="rounded-xl bg-red-600 hover:bg-red-500 px-4 py-2 text-xs font-bold text-white disabled:opacity-50 cursor-pointer"
+                  className="rounded-xl bg-theme-accent px-4 py-2 text-xs font-bold disabled:opacity-50 cursor-pointer"
                 >
                   {momentBusy ? "Saving..." : "Save Business Moment"}
                 </button>
@@ -658,10 +658,10 @@ export function BrandMarketingView({
           )}
 
           {moments.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-zinc-800 p-8 text-center space-y-2">
-              <Calendar className="w-7 h-7 mx-auto text-zinc-600" />
-              <p className="text-sm font-bold text-zinc-300">No Business Moments scheduled yet</p>
-              <p className="text-xs text-zinc-500 max-w-md mx-auto">
+            <div className="rounded-2xl border border-dashed border-[var(--bento-border)] p-8 text-center space-y-2">
+              <Calendar className="w-7 h-7 mx-auto text-[var(--bento-subtle)]" />
+              <p className="text-sm font-bold text-[var(--bento-text)]">No Business Moments scheduled yet</p>
+              <p className="text-xs text-[var(--bento-muted)] max-w-md mx-auto">
                 Add your next launch, seasonal menu drop, or sales promotion above to connect it directly to Studio deliverables.
               </p>
             </div>
@@ -670,33 +670,33 @@ export function BrandMarketingView({
               {moments.map((m) => (
                 <div
                   key={m.id}
-                  className="rounded-2xl border border-zinc-800 bg-zinc-900/50 p-4 flex flex-col md:flex-row md:items-center justify-between gap-4"
+                  className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] p-4 flex flex-col md:flex-row md:items-center justify-between gap-4"
                 >
                   <div className="space-y-1 min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
-                      <h3 className="text-sm font-bold text-white">{m.title}</h3>
+                      <h3 className="text-sm font-bold text-[var(--bento-text)]">{m.title}</h3>
                       <span
                         className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${
                           m.creativeCoverageStatus === "covered" || m.creativeCoverageStatus === "completed"
-                            ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-300"
+                            ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
                             : m.creativeCoverageStatus === "in_progress"
-                            ? "border-amber-500/30 bg-amber-500/10 text-amber-300"
+                            ? "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300"
                             : m.creativeCoverageStatus === "cancelled"
-                            ? "border-zinc-700 bg-zinc-800 text-zinc-400"
-                            : "border-red-500/30 bg-red-500/10 text-red-300"
+                            ? "border-[var(--bento-border)] bg-[var(--bento-card)] text-[var(--bento-muted)]"
+                            : "border-red-500/30 bg-red-500/10 text-[var(--accent-pill-text)]"
                         }`}
                       >
                         {m.creativeCoverageStatus.replace(/_/g, " ")}
                       </span>
                     </div>
-                    <p className="text-xs text-zinc-400">
+                    <p className="text-xs text-[var(--bento-muted)]">
                       {m.targetDate} · {m.momentCategory.replace(/_/g, " ")} · {m.recurrence}
                       {typeof m.daysUntilTarget === "number" && m.daysUntilTarget >= 0 ? ` (${m.daysUntilTarget}d away)` : ""}
                     </p>
                     {m.linkedProductName && (
-                      <p className="text-[11px] text-amber-300">Linked offer: {m.linkedProductName}</p>
+                      <p className="text-[11px] text-amber-700 dark:text-amber-300">Linked offer: {m.linkedProductName}</p>
                     )}
-                    <p className="text-[11px] text-zinc-500">
+                    <p className="text-[11px] text-[var(--bento-subtle)]">
                       Requests: {m.linkedRequestsCount} · Delivered assets: {m.linkedAssetsCount}
                     </p>
                   </div>
@@ -712,19 +712,19 @@ export function BrandMarketingView({
                               brandOpportunityKey: `moment-promo-${m.id}`,
                             })
                           }
-                          className="flex items-center gap-1 rounded-lg bg-red-600 hover:bg-red-500 px-3 py-1.5 text-xs font-bold text-white cursor-pointer"
+                          className="flex items-center gap-1 rounded-lg bg-theme-accent px-3 py-1.5 text-xs font-bold cursor-pointer"
                         >
                           <Send className="w-3 h-3" /> Commission Creative
                         </button>
                         <button
                           onClick={() => void handleMomentStatus(m.id, "achieved")}
-                          className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1.5 text-[11px] font-bold text-emerald-300 hover:bg-emerald-500/20 cursor-pointer"
+                          className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1.5 text-[11px] font-bold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20 cursor-pointer"
                         >
                           Mark Achieved
                         </button>
                         <button
                           onClick={() => void handleMomentStatus(m.id, "cancelled")}
-                          className="rounded-lg border border-zinc-700 bg-zinc-900 px-2.5 py-1.5 text-[11px] font-semibold text-zinc-400 hover:text-white cursor-pointer"
+                          className="rounded-lg border border-[var(--bento-border)] bg-[var(--bento-card)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--bento-muted)] hover:text-[var(--bento-text)] cursor-pointer"
                         >
                           Cancel
                         </button>
@@ -732,7 +732,7 @@ export function BrandMarketingView({
                     )}
                     <button
                       onClick={() => void handleDeleteMoment(m.id)}
-                      className="rounded-lg border border-zinc-800 bg-zinc-950 p-1.5 text-zinc-500 hover:text-red-400 cursor-pointer"
+                      className="rounded-lg border border-[var(--bento-border)] bg-[var(--bento-card)] p-1.5 text-[var(--bento-subtle)] hover:text-red-500 cursor-pointer"
                       title="Delete Business Moment"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
@@ -750,7 +750,7 @@ export function BrandMarketingView({
 
       {/* TAB 4: PRODUCTS & SERVICES */}
       {activeTab === "products" && (
-        <div className="rounded-3xl border border-zinc-800 bg-zinc-950/70 p-6">
+        <div className="bento-card rounded-3xl p-6">
           <ProductServiceSystem onNotify={onNotify} />
         </div>
       )}
@@ -758,29 +758,29 @@ export function BrandMarketingView({
       {/* TAB 5: DELIVERED COLLATERAL & DECKS */}
       {activeTab === "collateral" && (
         <div className="space-y-6">
-          <div className="rounded-3xl border border-zinc-800 bg-zinc-950/70 p-6 space-y-4">
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="text-base font-bold text-white">Delivered Marketing Collateral ({marketingAssets.length})</h2>
+          <div className="bento-card rounded-3xl p-6 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-base font-bold text-[var(--bento-text)]">Delivered Marketing Collateral ({marketingAssets.length})</h2>
               <button
                 onClick={() => onRequest("marketing_materials", "Promotional Collateral Suite", { kitId: "marketing-kit" })}
-                className="flex items-center gap-1.5 rounded-xl bg-red-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-red-500 cursor-pointer"
+                className="flex items-center gap-1.5 rounded-xl bg-theme-accent px-3.5 py-2 text-xs font-bold cursor-pointer"
               >
                 <Send className="w-3.5 h-3.5" /> Request Collateral
               </button>
             </div>
             {marketingAssets.length === 0 ? (
-              <div className="rounded-2xl border border-dashed border-zinc-800 p-8 text-center space-y-2">
-                <Layers className="w-8 h-8 mx-auto text-zinc-600" />
-                <p className="text-sm font-bold text-zinc-300">No delivered Brand collateral yet</p>
-                <p className="text-xs text-zinc-500 max-w-md mx-auto">
+              <div className="rounded-2xl border border-dashed border-[var(--bento-border)] p-8 text-center space-y-2">
+                <Layers className="w-8 h-8 mx-auto text-[var(--bento-subtle)]" />
+                <p className="text-sm font-bold text-[var(--bento-text)]">No delivered Brand collateral yet</p>
+                <p className="text-xs text-[var(--bento-muted)] max-w-md mx-auto">
                   Delivered Studio kits, social graphics, packaging proofs, and promotional packs appear here once approved and finalized.
                 </p>
               </div>
             ) : (
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                 {marketingAssets.map((asset) => (
-                  <div key={asset.id} className="rounded-2xl border border-zinc-800 bg-zinc-900/60 p-4 space-y-3">
-                    <div className="aspect-video w-full rounded-xl bg-zinc-950 overflow-hidden relative flex items-center justify-center border border-zinc-800">
+                  <div key={asset.id} className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] p-4 space-y-3">
+                    <div className="aspect-video w-full rounded-xl bg-zinc-950 overflow-hidden relative flex items-center justify-center border border-[var(--bento-border)]">
                       {asset.url &&
                       (asset.category === "image" ||
                         asset.category === "cover" ||
@@ -792,19 +792,19 @@ export function BrandMarketingView({
                         asset.url.startsWith("data:image")) ? (
                         <img src={asset.url} alt={asset.name} className="w-full h-full object-cover" />
                       ) : (
-                        <ImageIcon className="w-8 h-8 text-zinc-700" />
+                        <ImageIcon className="w-8 h-8 text-zinc-500" />
                       )}
                     </div>
                     <div>
-                      <h4 className="text-xs font-bold text-white truncate">{asset.name || asset.title}</h4>
-                      <p className="text-[11px] text-zinc-400 capitalize">{asset.category || "Brand deliverable"}</p>
+                      <h4 className="text-xs font-bold text-[var(--bento-text)] truncate">{asset.name || asset.title}</h4>
+                      <p className="text-[11px] text-[var(--bento-muted)] capitalize">{asset.category || "Brand deliverable"}</p>
                     </div>
                     {asset.url && (
                       <a
                         href={asset.url}
                         target="_blank"
                         rel="noreferrer"
-                        className="inline-flex items-center gap-1.5 text-xs font-bold text-red-400 hover:text-red-300"
+                        className="inline-flex items-center gap-1.5 text-xs font-bold text-[var(--accent-pill-text)] hover:underline"
                       >
                         <Download className="w-3.5 h-3.5" /> Open Deliverable
                       </a>
@@ -815,27 +815,27 @@ export function BrandMarketingView({
             )}
           </div>
 
-          <div className="rounded-3xl border border-zinc-800 bg-zinc-950/70 p-6 space-y-4">
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="text-base font-bold text-white">Presentations &amp; Pitch Decks ({presentationDocs.length})</h2>
+          <div className="bento-card rounded-3xl p-6 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-base font-bold text-[var(--bento-text)]">Presentations &amp; Pitch Decks ({presentationDocs.length})</h2>
               <button
                 onClick={() => onRequest("presentation", "Pitch & Company Deck", { kitId: "presentation-kit" })}
-                className="flex items-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-900 px-3.5 py-2 text-xs font-bold text-white hover:bg-zinc-800 cursor-pointer"
+                className="flex items-center gap-1.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-3.5 py-2 text-xs font-bold text-[var(--bento-text)] hover:border-[var(--accent-border)] cursor-pointer"
               >
-                <Presentation className="w-3.5 h-3.5 text-red-400" /> Request Deck
+                <Presentation className="w-3.5 h-3.5 text-[var(--accent-pill-text)]" /> Request Deck
               </button>
             </div>
             {presentationDocs.length === 0 ? (
-              <p className="text-xs text-zinc-500">No presentation decks commissioned or delivered yet.</p>
+              <p className="text-xs text-[var(--bento-muted)]">No presentation decks commissioned or delivered yet.</p>
             ) : (
               <div className="grid gap-2 sm:grid-cols-2">
                 {presentationDocs.map((doc: any) => (
-                  <div key={doc.id} className="rounded-xl border border-zinc-800 bg-zinc-900/40 p-3 flex items-center justify-between">
+                  <div key={doc.id} className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] p-3 flex items-center justify-between">
                     <div>
-                      <span className="text-xs font-bold text-white block">{doc.title}</span>
-                      <span className="text-[10px] text-zinc-500 capitalize">{doc.status || "ready"}</span>
+                      <span className="text-xs font-bold text-[var(--bento-text)] block">{doc.title}</span>
+                      <span className="text-[10px] text-[var(--bento-subtle)] capitalize">{doc.status || "ready"}</span>
                     </div>
-                    <span className="text-[10px] font-bold text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded-full">
+                    <span className="text-[10px] font-bold text-emerald-700 dark:text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded-full">
                       {doc.status || "Ready"}
                     </span>
                   </div>

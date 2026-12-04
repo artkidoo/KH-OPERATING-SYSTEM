@@ -10,6 +10,10 @@ import {
   Send,
   Layers,
 } from "lucide-react";
+import coverArtSpecimen from "../assets/images/cover_art_direction_1796392256034.jpg";
+import releaseCampaignSpecimen from "../assets/images/release_campaign_system_1796392257820.jpg";
+import brandIdentitySpecimen from "../assets/images/brand_identity_system_1796392258397.jpg";
+import executiveDossierSpecimen from "../assets/images/executive_dossier_system_1796392258545.jpg";
 
 interface HeroStudioOSProps {
   setActiveTab: (tab: ActiveTab, section?: string) => void;
@@ -390,6 +394,117 @@ export const HeroStudioOS: React.FC<HeroStudioOSProps> = ({
                 </button>
               </div>
             </article>
+          </section>
+
+          {/* Studio Direction & Format Specimens */}
+          <section
+            id="studio-specimens"
+            className="scroll-mt-28 rounded-3xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-5 text-left sm:p-7 space-y-5"
+          >
+            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+              <div className="max-w-2xl">
+                <p className="bento-pill mb-2 text-[10px]">
+                  ILLUSTRATIVE FORMAT SPECIMENS · KEEDOHUB STUDIO OUTPUT BENCHMARKS
+                </p>
+                <h2 className="font-['Space_Grotesk'] text-xl font-bold text-[var(--bento-text)] sm:text-3xl">
+                  Selected Studio Direction &amp; Format Specimens
+                </h2>
+                <p className="mt-2 text-xs sm:text-sm leading-relaxed text-[var(--bento-muted)]">
+                  Reference output formats produced inside KeedoHub Studio for{" "}
+                  {activeRole === "artist"
+                    ? "upcoming music releases and artist campaigns"
+                    : "business identities, executive decks, and brand launches"}
+                  .
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => openBriefModal(activeRole)}
+                className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-3.5 py-2 text-xs font-bold text-[var(--bento-text)] hover:border-red-500/40 transition-colors cursor-pointer self-start sm:self-auto"
+              >
+                <Send className="w-3.5 h-3.5 text-[var(--accent-pill-text)]" />
+                <span>Request similar direction</span>
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-4">
+              {[
+                {
+                  id: "cover-art",
+                  track: "artist" as const,
+                  tag: "Artist Release · 3000×3000",
+                  title: "Master Cover Artwork Direction",
+                  subtitle: "DSP-ready single & EP sleeve architecture with clean typographic lockups.",
+                  image: coverArtSpecimen,
+                  alt: "Illustrative cover artwork direction specimen for single or EP release",
+                },
+                {
+                  id: "release-campaign",
+                  track: "artist" as const,
+                  tag: "Artist Rollout · Multi-Format",
+                  title: "Release Campaign Asset Suite",
+                  subtitle: "Coordinated countdown posts, canvas loops, and press story visuals.",
+                  image: releaseCampaignSpecimen,
+                  alt: "Illustrative release campaign visual kit specimen across social formats",
+                },
+                {
+                  id: "brand-identity",
+                  track: "brand" as const,
+                  tag: "Business Identity · Vector System",
+                  title: "Brand Identity & Style System",
+                  subtitle: "Primary marks, color calibration tokens, typography rules, and packaging.",
+                  image: brandIdentitySpecimen,
+                  alt: "Illustrative brand identity system specimen with color tokens and stationery",
+                },
+                {
+                  id: "executive-dossier",
+                  track: "brand" as const,
+                  tag: "Business Documents · Executive Deck",
+                  title: "Executive Dossier & Pitch Kit",
+                  subtitle: "Editorial company profiles, proposals, and investor presentation layouts.",
+                  image: executiveDossierSpecimen,
+                  alt: "Illustrative executive dossier and presentation specimen layout",
+                },
+              ]
+                .sort((a, b) => (a.track === activeRole ? -1 : b.track === activeRole ? 1 : 0))
+                .map((item) => {
+                  const isHighlightedTrack = item.track === activeRole;
+                  return (
+                    <article
+                      key={item.id}
+                      className={`group rounded-2xl border overflow-hidden flex flex-col justify-between bg-[var(--bento-bg)] transition-colors ${
+                        isHighlightedTrack
+                          ? "border-[var(--accent-border)]"
+                          : "border-[var(--bento-border)] opacity-90 hover:opacity-100"
+                      }`}
+                    >
+                      <div className="aspect-[4/3] w-full overflow-hidden bg-zinc-950 border-b border-[var(--bento-border)]">
+                        <img
+                          src={item.image}
+                          alt={item.alt}
+                          className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
+                        />
+                      </div>
+                      <div className="p-3.5 sm:p-4 space-y-1.5 flex-1 flex flex-col justify-between">
+                        <div className="space-y-1">
+                          <span className="inline-block font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--accent-pill-text)]">
+                            {item.tag}
+                          </span>
+                          <h3 className="font-['Space_Grotesk'] text-sm font-bold text-[var(--bento-text)]">
+                            {item.title}
+                          </h3>
+                          <p className="text-xs leading-relaxed text-[var(--bento-muted)]">
+                            {item.subtitle}
+                          </p>
+                        </div>
+                        <div className="pt-2 text-[10px] font-mono text-[var(--bento-subtle)] uppercase">
+                          Illustrative Specimen
+                        </div>
+                      </div>
+                    </article>
+                  );
+                })}
+            </div>
           </section>
 
           {/* How Managed Creative Production Works */}

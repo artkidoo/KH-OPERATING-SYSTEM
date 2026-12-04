@@ -40,7 +40,7 @@ export const Footer: React.FC<FooterProps> = ({ setActiveTab, openBriefModal }) 
         <div className="p-4 sm:p-5 rounded-2xl bento-card border border-[var(--bento-border)] bg-gradient-to-r from-[var(--bento-card)] via-[var(--bento-card)] to-[var(--bento-elevated)] flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 sm:gap-6 shadow-sm">
           <div className="space-y-0.5 max-w-xl">
             <div className="flex items-center gap-2">
-              <span className="w-1.5 h-1.5 rounded-full bg-red-500 animate-pulse" />
+              <span className="w-1.5 h-1.5 rounded-full bg-red-500" />
               <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-[var(--accent-pill-text)]">
                 Creative infrastructure for artists and businesses
               </span>

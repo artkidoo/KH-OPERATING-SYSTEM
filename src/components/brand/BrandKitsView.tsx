@@ -2,7 +2,7 @@
 import React, { useMemo } from "react";
 import { useWorkspace } from "../../context/WorkspaceContext";
 import { CheckCircle2, Send, Sparkles } from "lucide-react";
-import { BRAND_KITS, deriveKitStatus, kitStatusColor } from "../../domain/brandKits";
+import { BRAND_KITS, deriveKitStatus } from "../../domain/brandKits";
 
 export function BrandKitsView({
   onNotify,
@@ -76,16 +76,16 @@ export function BrandKitsView({
 
   return (
     <div className="space-y-4">
-      <div className="rounded-3xl border border-zinc-800 bg-zinc-950/70 p-5">
+      <div className="bento-card rounded-3xl p-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <p className="text-[11px] font-bold tracking-[0.2em] text-red-400">
+            <p className="text-[11px] font-bold tracking-[0.2em] text-[var(--accent-pill-text)]">
               {w.brandPlan?.industryProfile?.label ? `${w.brandPlan.industryProfile.label.toUpperCase()} KITS` : "BRAND ASSET KITS"}
             </p>
-            <h1 className="text-xl font-bold text-white">Brand Kits</h1>
+            <h1 className="font-['Space_Grotesk'] text-xl font-bold text-[var(--bento-text)]">Brand Kits</h1>
           </div>
           {w.brandPlan?.industryProfile && (
-            <span className="inline-flex items-center gap-1 rounded-full border border-red-500/30 bg-red-500/10 px-3 py-1 text-[11px] font-bold text-red-300">
+            <span className="bento-pill">
               <Sparkles className="w-3 h-3" /> Prioritized for {w.brandPlan.industryProfile.shortLabel}
             </span>
           )}
@@ -95,19 +95,31 @@ export function BrandKitsView({
             <button
               key={kit.id}
               onClick={() => setSel(kit.id)}
-              className={`rounded-xl border p-3 text-left cursor-pointer ${
-                sel === kit.id ? "border-red-500 bg-red-500/10" : "border-zinc-800 bg-zinc-900/60"
+              className={`rounded-xl border p-3 text-left cursor-pointer transition-colors ${
+                sel === kit.id
+                  ? "border-[var(--accent-color)] bg-red-500/10"
+                  : "border-[var(--bento-border)] bg-[var(--bento-elevated)] hover:border-[var(--accent-border)]"
               }`}
             >
               <span className="flex items-center justify-between gap-2">
-                <span className="text-xs font-bold text-white truncate">{kit.name}</span>
-                <span className={`rounded-full border px-2 py-0.5 text-[10px] font-bold shrink-0 ${kitStatusColor(status as any)}`}>
+                <span className="text-xs font-bold text-[var(--bento-text)] truncate">{kit.name}</span>
+                <span
+                  className={`rounded-full border px-2 py-0.5 text-[10px] font-bold shrink-0 ${
+                    status === "Delivered" || status === "Approved"
+                      ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/30"
+                      : status === "Review"
+                      ? "bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/30"
+                      : status === "In Progress"
+                      ? "bg-blue-500/10 text-blue-700 dark:text-blue-300 border-blue-500/30"
+                      : "bg-[var(--bento-card)] text-[var(--bento-muted)] border-[var(--bento-border)]"
+                  }`}
+                >
                   {status}
                 </span>
               </span>
-              <span className="mt-0.5 block text-[11px] text-zinc-500">{kit.tagline}</span>
+              <span className="mt-0.5 block text-[11px] text-[var(--bento-muted)]">{kit.tagline}</span>
               {isPriority && (
-                <span className="mt-1 inline-block text-[10px] font-bold text-amber-300">Recommended for your industry</span>
+                <span className="mt-1 inline-block text-[10px] font-bold text-amber-700 dark:text-amber-300">Recommended for your industry</span>
               )}
             </button>
           ))}
@@ -115,14 +127,14 @@ export function BrandKitsView({
       </div>
 
       {current && (
-        <div className="rounded-2xl border border-zinc-800 bg-zinc-950/70 p-5">
-          <h2 className="text-sm font-bold text-white">{current.kit.name}</h2>
-          <p className="mt-1 text-xs text-zinc-400">{current.kit.description}</p>
+        <div className="bento-card rounded-2xl p-5">
+          <h2 className="text-sm font-bold text-[var(--bento-text)]">{current.kit.name}</h2>
+          <p className="mt-1 text-xs text-[var(--bento-muted)]">{current.kit.description}</p>
           <div className="mt-3 grid gap-2 sm:grid-cols-2">
             {current.kit.deliverables.map((d) => (
-              <div key={d} className="flex items-center gap-2 rounded-xl border border-zinc-800 bg-zinc-900/60 p-2.5">
-                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                <span className="text-xs text-zinc-200">{d}</span>
+              <div key={d} className="flex items-center gap-2 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] p-2.5">
+                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                <span className="text-xs text-[var(--bento-text)]">{d}</span>
               </div>
             ))}
           </div>
@@ -133,7 +145,7 @@ export function BrandKitsView({
                 brandOpportunityKey: current.kit.id,
               })
             }
-            className="mt-4 flex items-center gap-1.5 rounded-xl bg-red-600 px-4 py-2 text-xs font-bold text-white hover:bg-red-500 cursor-pointer"
+            className="mt-4 flex items-center gap-1.5 rounded-xl bg-theme-accent px-4 py-2 text-xs font-bold cursor-pointer shadow-sm"
           >
             <Send className="w-3.5 h-3.5" /> Request {current.kit.name}
           </button>

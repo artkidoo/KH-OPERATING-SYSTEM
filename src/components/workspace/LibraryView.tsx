@@ -127,26 +127,26 @@ export function LibraryView({
     switch (status) {
       case "approved":
         return (
-          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/20 px-2 py-0.5 text-[9px] font-bold text-emerald-300 border border-emerald-500/30">
+          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-950/85 px-2 py-0.5 text-[9px] font-bold text-emerald-300 border border-emerald-500/40">
             <CheckCircle className="w-2.5 h-2.5" /> Approved
           </span>
         );
       case "in_review":
       case "review":
         return (
-          <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/20 px-2 py-0.5 text-[9px] font-bold text-amber-300 border border-amber-500/30">
+          <span className="inline-flex items-center gap-1 rounded-full bg-amber-950/85 px-2 py-0.5 text-[9px] font-bold text-amber-300 border border-amber-500/40">
             <Clock className="w-2.5 h-2.5" /> In Review
           </span>
         );
       case "needs_revision":
         return (
-          <span className="inline-flex items-center gap-1 rounded-full bg-red-500/20 px-2 py-0.5 text-[9px] font-bold text-red-300 border border-red-500/30">
+          <span className="inline-flex items-center gap-1 rounded-full bg-red-950/85 px-2 py-0.5 text-[9px] font-bold text-red-300 border border-red-500/40">
             <AlertCircle className="w-2.5 h-2.5" /> Needs Revision
           </span>
         );
       default:
         return (
-          <span className="inline-flex items-center gap-1 rounded-full bg-zinc-800 px-2 py-0.5 text-[9px] font-bold text-zinc-400">
+          <span className="inline-flex items-center gap-1 rounded-full bg-zinc-900/90 px-2 py-0.5 text-[9px] font-bold text-zinc-200 border border-white/15">
             Final Deliverable
           </span>
         );
@@ -165,16 +165,16 @@ export function LibraryView({
   return (
     <div className="workspace-page space-y-6">
       {/* Library Banner */}
-      <div className="rounded-3xl border border-zinc-800 bg-zinc-950/80 p-6 backdrop-blur-md shadow-xl">
+      <div className="bento-card-highlight p-6 shadow-sm">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
-            <span className="text-[10px] font-bold tracking-[0.2em] text-red-500 uppercase">
+            <span className="text-[10px] font-bold tracking-[0.2em] text-[var(--accent-pill-text)] uppercase">
               DELIVERED CREATIVE ASSETS
             </span>
-            <h1 className="mt-1 text-2xl md:text-3xl font-bold text-white tracking-tight">
+            <h1 className="mt-1 text-2xl md:text-3xl font-bold text-[var(--bento-text)] tracking-tight">
               My Assets
             </h1>
-            <p className="mt-1 text-xs text-zinc-400">
+            <p className="mt-1 text-xs text-[var(--bento-muted)]">
               All finished creative deliverables produced by KeedoHub Studio for your brand and releases. High-resolution masters, artwork, videos, documents, and launch packages.
             </p>
           </div>
@@ -183,7 +183,7 @@ export function LibraryView({
             <button
               onClick={() => fileRef.current?.click()}
               disabled={busy}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-red-600 px-4 py-2 text-xs font-bold text-white hover:bg-red-500 disabled:opacity-50 transition-colors cursor-pointer shadow-md"
+              className="bg-theme-accent inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold disabled:opacity-50 transition-colors cursor-pointer shadow-sm"
             >
               <Upload className="w-3.5 h-3.5" />
               {busy ? "Uploading..." : "Upload Asset"}
@@ -203,22 +203,22 @@ export function LibraryView({
         </div>
 
         {/* Search & Category Filter Bar */}
-        <div className="mt-6 flex flex-col sm:flex-row items-center gap-3 border-t border-zinc-800/80 pt-4">
+        <div className="mt-6 flex flex-col sm:flex-row items-center gap-3 border-t border-[var(--bento-border)] pt-4">
           <div className="relative flex-1 w-full">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-500" />
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--bento-subtle)]" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search assets, projects, format, tags..."
-              className="w-full rounded-xl bg-zinc-900/90 border border-zinc-700/80 pl-9 pr-4 py-2 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-red-500"
+              className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] pl-9 pr-4 py-2 text-xs text-[var(--bento-text)] placeholder-[var(--bento-subtle)] focus:outline-none focus:border-[var(--accent-color)]"
             />
           </div>
 
           <select
             value={selectedType}
             onChange={(e) => setSelectedType(e.target.value)}
-            className="w-full sm:w-auto rounded-xl bg-zinc-900 border border-zinc-700/80 px-3 py-2 text-xs font-semibold text-white focus:outline-none focus:border-red-500 cursor-pointer"
+            className="w-full sm:w-auto rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs font-semibold text-[var(--bento-text)] focus:outline-none focus:border-[var(--accent-color)] cursor-pointer"
           >
             <option value="all">All File Types</option>
             {identity === "brand" ? (
@@ -246,7 +246,7 @@ export function LibraryView({
             <select
               value={selectedReleaseFilter}
               onChange={(e) => setSelectedReleaseFilter(e.target.value)}
-              className="w-full sm:w-auto rounded-xl bg-zinc-900 border border-zinc-700/80 px-3 py-2 text-xs font-semibold text-white focus:outline-none focus:border-red-500 cursor-pointer"
+              className="w-full sm:w-auto rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs font-semibold text-[var(--bento-text)] focus:outline-none focus:border-[var(--accent-color)] cursor-pointer"
             >
               <option value="all">All Releases</option>
               {releases.map((rel) => (
@@ -269,8 +269,8 @@ export function LibraryView({
                 onClick={() => setActiveTab(tab.key)}
                 className={`rounded-xl px-3 py-1.5 text-xs font-bold transition-all cursor-pointer ${
                   active
-                    ? "bg-red-600 text-white shadow-sm"
-                    : "bg-zinc-900/60 text-zinc-400 hover:bg-zinc-800 hover:text-white"
+                    ? "bg-theme-accent shadow-sm"
+                    : "bg-[var(--bento-card)] border border-[var(--bento-border)] text-[var(--bento-muted)] hover:bg-[var(--bento-elevated)] hover:text-[var(--bento-text)]"
                 }`}
               >
                 {tab.label}
@@ -297,9 +297,9 @@ export function LibraryView({
               <div
                 key={asset.id}
                 onClick={() => setSelectedAsset(asset)}
-                className="group flex flex-col justify-between overflow-hidden rounded-2xl border border-zinc-800 bg-zinc-950/70 hover:border-zinc-700 transition-all duration-200 cursor-pointer shadow-sm"
+                className="group bento-card flex flex-col justify-between overflow-hidden transition-all duration-200 cursor-pointer shadow-sm"
               >
-                <div className="relative aspect-square w-full bg-zinc-900 overflow-hidden flex items-center justify-center">
+                <div className="relative aspect-square w-full bg-[var(--bento-elevated)] overflow-hidden flex items-center justify-center">
                   {isImage && asset.url ? (
                     <img
                       src={asset.url}
@@ -308,11 +308,11 @@ export function LibraryView({
                       className="h-full w-full object-cover group-hover:scale-105 transition-transform duration-300"
                     />
                   ) : asset.category === "motion" ? (
-                    <Film className="w-8 h-8 text-zinc-600" />
+                    <Film className="w-8 h-8 text-[var(--bento-subtle)]" />
                   ) : asset.category === "audio" ? (
-                    <Music className="w-8 h-8 text-zinc-600" />
+                    <Music className="w-8 h-8 text-[var(--bento-subtle)]" />
                   ) : (
-                    <FileText className="w-8 h-8 text-zinc-600" />
+                    <FileText className="w-8 h-8 text-[var(--bento-subtle)]" />
                   )}
 
                   <div className="absolute top-2 left-2">
@@ -321,10 +321,10 @@ export function LibraryView({
                 </div>
 
                 <div className="p-3">
-                  <h4 className="text-xs font-bold text-white truncate group-hover:text-red-400 transition-colors">
+                  <h4 className="text-xs font-bold text-[var(--bento-text)] truncate group-hover:text-[var(--accent-pill-text)] transition-colors">
                     {asset.title || asset.name}
                   </h4>
-                  <p className="text-[10px] text-zinc-500 truncate mt-0.5">
+                  <p className="text-[10px] text-[var(--bento-subtle)] truncate mt-0.5">
                     {linkedRelease ? `Release: ${linkedRelease.title}` : project ? project.title : "Studio Master"}
                   </p>
                 </div>
@@ -333,10 +333,10 @@ export function LibraryView({
           })}
         </div>
       ) : (
-        <div className="rounded-3xl border border-dashed border-zinc-800 bg-zinc-950/40 p-12 text-center space-y-3">
-          <Layers className="mx-auto w-10 h-10 text-zinc-600" />
-          <h3 className="text-base font-bold text-white">No assets match your criteria</h3>
-          <p className="text-xs text-zinc-500 max-w-sm mx-auto">
+        <div className="bento-card p-12 text-center space-y-3">
+          <Layers className="mx-auto w-10 h-10 text-[var(--bento-subtle)]" />
+          <h3 className="text-base font-bold text-[var(--bento-text)]">No assets match your criteria</h3>
+          <p className="text-xs text-[var(--bento-muted)] max-w-sm mx-auto">
             Upload files directly or switch your view filter to locate archived deliverables.
           </p>
         </div>
@@ -344,27 +344,27 @@ export function LibraryView({
 
       {/* Asset Detail Modal */}
       {selectedAsset && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
-          <div className="relative w-full max-w-2xl rounded-3xl border border-zinc-800 bg-zinc-950 p-6 shadow-2xl space-y-5 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between border-b border-zinc-800 pb-3">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
+          <div className="relative w-full max-w-2xl rounded-3xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-6 shadow-2xl space-y-5 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between border-b border-[var(--bento-border)] pb-3">
               <div>
-                <span className="text-[10px] font-bold text-red-500 uppercase tracking-widest">
+                <span className="text-[10px] font-bold text-[var(--accent-pill-text)] uppercase tracking-widest">
                   Asset Detail & Specs
                 </span>
-                <h3 className="text-lg font-bold text-white">
+                <h3 className="text-lg font-bold text-[var(--bento-text)]">
                   {selectedAsset.title || selectedAsset.name}
                 </h3>
               </div>
               <button
                 onClick={() => setSelectedAsset(null)}
-                className="rounded-xl border border-zinc-800 p-1.5 text-zinc-400 hover:text-white cursor-pointer"
+                className="rounded-xl border border-[var(--bento-border)] p-1.5 text-[var(--bento-muted)] hover:text-[var(--bento-text)] cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
             {/* Preview Box */}
-            <div className="relative aspect-video w-full rounded-2xl bg-zinc-900 border border-zinc-800 overflow-hidden flex items-center justify-center">
+            <div className="relative aspect-video w-full rounded-2xl bg-[var(--bento-bg)] border border-[var(--bento-border)] overflow-hidden flex items-center justify-center">
               {selectedAsset.url ? (
                 <img
                   src={selectedAsset.url}
@@ -372,51 +372,51 @@ export function LibraryView({
                   className="h-full w-full object-contain"
                 />
               ) : (
-                <FileCode className="w-12 h-12 text-zinc-600" />
+                <FileCode className="w-12 h-12 text-[var(--bento-subtle)]" />
               )}
             </div>
 
             {/* Metadata Grid */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-              <div className="rounded-xl bg-zinc-900 border border-zinc-800 p-3">
-                <span className="text-[10px] text-zinc-500 uppercase font-bold block">Status</span>
-                <span className="text-white font-semibold capitalize mt-0.5 block">
+              <div className="rounded-xl bg-[var(--bento-bg)] border border-[var(--bento-border)] p-3">
+                <span className="text-[10px] text-[var(--bento-subtle)] uppercase font-bold block">Status</span>
+                <span className="text-[var(--bento-text)] font-semibold capitalize mt-0.5 block">
                   {selectedAsset.status || "Approved"}
                 </span>
               </div>
-              <div className="rounded-xl bg-zinc-900 border border-zinc-800 p-3">
-                <span className="text-[10px] text-zinc-500 uppercase font-bold block">Category</span>
-                <span className="text-white font-semibold capitalize mt-0.5 block">
+              <div className="rounded-xl bg-[var(--bento-bg)] border border-[var(--bento-border)] p-3">
+                <span className="text-[10px] text-[var(--bento-subtle)] uppercase font-bold block">Category</span>
+                <span className="text-[var(--bento-text)] font-semibold capitalize mt-0.5 block">
                   {selectedAsset.category || "Artwork"}
                 </span>
               </div>
-              <div className="rounded-xl bg-zinc-900 border border-zinc-800 p-3">
-                <span className="text-[10px] text-zinc-500 uppercase font-bold block">
+              <div className="rounded-xl bg-[var(--bento-bg)] border border-[var(--bento-border)] p-3">
+                <span className="text-[10px] text-[var(--bento-subtle)] uppercase font-bold block">
                   {selectedAsset.releaseId ? "Release" : "Project"}
                 </span>
-                <span className="text-white font-semibold truncate mt-0.5 block">
+                <span className="text-[var(--bento-text)] font-semibold truncate mt-0.5 block">
                   {releases.find((r) => r.id === selectedAsset.releaseId)?.title ||
                     projects.find((p) => p.id === selectedAsset.projectId)?.title ||
                     "Independent"}
                 </span>
               </div>
-              <div className="rounded-xl bg-zinc-900 border border-zinc-800 p-3">
-                <span className="text-[10px] text-zinc-500 uppercase font-bold block">Format</span>
-                <span className="text-white font-semibold uppercase mt-0.5 block">
+              <div className="rounded-xl bg-[var(--bento-bg)] border border-[var(--bento-border)] p-3">
+                <span className="text-[10px] text-[var(--bento-subtle)] uppercase font-bold block">Format</span>
+                <span className="text-[var(--bento-text)] font-semibold uppercase mt-0.5 block">
                   {selectedAsset.mimeType || "PNG / High-Res"}
                 </span>
               </div>
             </div>
 
             {/* Action Buttons */}
-            <div className="flex items-center justify-between border-t border-zinc-800 pt-4">
+            <div className="flex items-center justify-between border-t border-[var(--bento-border)] pt-4">
               <div className="flex items-center gap-2">
                 <button
                   onClick={() => {
                     navigator.clipboard.writeText(selectedAsset.url || "");
                     onNotify("Share link copied to clipboard", "success");
                   }}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-900 px-3 py-2 text-xs font-bold text-zinc-300 hover:text-white cursor-pointer"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-3 py-2 text-xs font-bold text-[var(--bento-text)] hover:opacity-85 cursor-pointer"
                 >
                   <Share2 className="w-3.5 h-3.5" /> Share Link
                 </button>
@@ -428,7 +428,7 @@ export function LibraryView({
                   download={selectedAsset.name || "master-asset.png"}
                   target="_blank"
                   rel="noreferrer"
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-red-600 px-4 py-2 text-xs font-bold text-white hover:bg-red-500 cursor-pointer shadow-md"
+                  className="bg-theme-accent inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold cursor-pointer shadow-sm"
                 >
                   <Download className="w-3.5 h-3.5" /> Download Master File
                 </a>

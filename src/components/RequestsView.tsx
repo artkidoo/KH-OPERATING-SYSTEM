@@ -67,27 +67,27 @@ function mapStageToStep(stage?: string): string {
 }
 
 const STATUS_LABELS: Record<string, { label: string; color: string }> = {
-  SUBMITTED: { label: "Submitted", color: "text-zinc-400 bg-zinc-800 border-zinc-700" },
-  TRIAGED: { label: "Triaged", color: "text-purple-400 bg-purple-500/10 border-purple-500/20" },
-  REVIEWING: { label: "Reviewing", color: "text-purple-400 bg-purple-500/10 border-purple-500/20" },
-  ACCEPTED: { label: "Accepted", color: "text-blue-400 bg-blue-500/10 border-blue-500/20" },
-  ASSIGNED: { label: "Assigned", color: "text-blue-400 bg-blue-500/10 border-blue-500/20" },
-  APPROVED_FOR_PRODUCTION: { label: "In Production", color: "text-cyan-400 bg-cyan-500/10 border-cyan-500/20" },
-  IN_PRODUCTION: { label: "In Production", color: "text-cyan-400 bg-cyan-500/10 border-cyan-500/20" },
-  INTERNAL_QC: { label: "Internal Review", color: "text-indigo-400 bg-indigo-500/10 border-indigo-500/20" },
-  INTERNAL_REVIEW: { label: "Internal Review", color: "text-indigo-400 bg-indigo-500/10 border-indigo-500/20" },
-  CLIENT_REVIEW: { label: "Client Review", color: "text-amber-400 bg-amber-500/10 border-amber-500/20" },
-  IN_REVIEW: { label: "Client Review", color: "text-amber-400 bg-amber-500/10 border-amber-500/20" },
-  REVISION: { label: "Revision Requested", color: "text-orange-400 bg-orange-500/10 border-orange-500/20" },
-  REVISION_REQUESTED: { label: "Revision Requested", color: "text-orange-400 bg-orange-500/10 border-orange-500/20" },
-  FINAL_APPROVAL: { label: "Approved", color: "text-emerald-400 bg-emerald-500/10 border-emerald-500/20" },
-  READY_FOR_DELIVERY: { label: "Approved", color: "text-emerald-400 bg-emerald-500/10 border-emerald-500/20" },
-  APPROVED: { label: "Approved", color: "text-emerald-400 bg-emerald-500/10 border-emerald-500/20" },
-  DELIVERY: { label: "Delivered", color: "text-emerald-300 bg-emerald-500/20 border-emerald-500/30" },
-  LIBRARY: { label: "Delivered", color: "text-emerald-300 bg-emerald-500/20 border-emerald-500/30" },
-  COMPLETED: { label: "Completed", color: "text-emerald-400 bg-emerald-500/10 border-emerald-500/20" },
-  DELIVERED: { label: "Delivered", color: "text-emerald-300 bg-emerald-500/20 border-emerald-500/30" },
-  CANCELLED: { label: "Cancelled", color: "text-red-400 bg-red-500/10 border-red-500/30" },
+  SUBMITTED: { label: "Submitted", color: "text-[var(--bento-muted)] bg-[var(--bento-elevated)] border-[var(--bento-border)]" },
+  TRIAGED: { label: "Triaged", color: "text-purple-700 dark:text-purple-400 bg-purple-500/10 border-purple-500/20" },
+  REVIEWING: { label: "Reviewing", color: "text-purple-700 dark:text-purple-400 bg-purple-500/10 border-purple-500/20" },
+  ACCEPTED: { label: "Accepted", color: "text-blue-700 dark:text-blue-400 bg-blue-500/10 border-blue-500/20" },
+  ASSIGNED: { label: "Assigned", color: "text-blue-700 dark:text-blue-400 bg-blue-500/10 border-blue-500/20" },
+  APPROVED_FOR_PRODUCTION: { label: "In Production", color: "text-cyan-700 dark:text-cyan-400 bg-cyan-500/10 border-cyan-500/20" },
+  IN_PRODUCTION: { label: "In Production", color: "text-cyan-700 dark:text-cyan-400 bg-cyan-500/10 border-cyan-500/20" },
+  INTERNAL_QC: { label: "Internal Review", color: "text-indigo-700 dark:text-indigo-400 bg-indigo-500/10 border-indigo-500/20" },
+  INTERNAL_REVIEW: { label: "Internal Review", color: "text-indigo-700 dark:text-indigo-400 bg-indigo-500/10 border-indigo-500/20" },
+  CLIENT_REVIEW: { label: "Client Review", color: "text-amber-700 dark:text-amber-400 bg-amber-500/10 border-amber-500/20" },
+  IN_REVIEW: { label: "Client Review", color: "text-amber-700 dark:text-amber-400 bg-amber-500/10 border-amber-500/20" },
+  REVISION: { label: "Revision Requested", color: "text-orange-700 dark:text-orange-400 bg-orange-500/10 border-orange-500/20" },
+  REVISION_REQUESTED: { label: "Revision Requested", color: "text-orange-700 dark:text-orange-400 bg-orange-500/10 border-orange-500/20" },
+  FINAL_APPROVAL: { label: "Approved", color: "text-emerald-700 dark:text-emerald-400 bg-emerald-500/10 border-emerald-500/20" },
+  READY_FOR_DELIVERY: { label: "Approved", color: "text-emerald-700 dark:text-emerald-400 bg-emerald-500/10 border-emerald-500/20" },
+  APPROVED: { label: "Approved", color: "text-emerald-700 dark:text-emerald-400 bg-emerald-500/10 border-emerald-500/20" },
+  DELIVERY: { label: "Delivered", color: "text-emerald-700 dark:text-emerald-300 bg-emerald-500/15 border-emerald-500/30" },
+  LIBRARY: { label: "Delivered", color: "text-emerald-700 dark:text-emerald-300 bg-emerald-500/15 border-emerald-500/30" },
+  COMPLETED: { label: "Completed", color: "text-emerald-700 dark:text-emerald-400 bg-emerald-500/10 border-emerald-500/20" },
+  DELIVERED: { label: "Delivered", color: "text-emerald-700 dark:text-emerald-300 bg-emerald-500/15 border-emerald-500/30" },
+  CANCELLED: { label: "Cancelled", color: "text-red-700 dark:text-red-400 bg-red-500/10 border-red-500/30" },
 };
 
 export function RequestsView({
@@ -193,18 +193,18 @@ export function RequestsView({
   };
 
   return (
-    <div className="mx-auto max-w-7xl px-4 py-6 space-y-6">
+    <div className="workspace-page space-y-6">
       {/* Header Banner */}
-      <div className="rounded-3xl border border-zinc-800 bg-zinc-950/80 p-6 backdrop-blur-md shadow-xl">
+      <div className="bento-card-highlight p-6 shadow-sm">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
-            <span className="text-[10px] font-bold tracking-[0.2em] text-red-500 uppercase">
+            <span className="text-[10px] font-bold tracking-[0.2em] text-[var(--accent-pill-text)] uppercase">
               KeedoHub Production Services
             </span>
-            <h1 className="mt-1 text-2xl md:text-3xl font-bold text-white tracking-tight">
+            <h1 className="mt-1 text-2xl md:text-3xl font-bold text-[var(--bento-text)] tracking-tight">
               Creative Request Desk
             </h1>
-            <p className="mt-1 text-xs text-zinc-400">
+            <p className="mt-1 text-xs text-[var(--bento-muted)]">
               Request bespoke agency deliverables, track real-time production lifecycle, and review staging assets before final approval.
             </p>
           </div>
@@ -212,14 +212,14 @@ export function RequestsView({
           <div className="flex items-center gap-2">
             <button
               onClick={() => setShowNewModal(true)}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-red-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-red-500 transition-colors cursor-pointer shadow-md"
+              className="bg-theme-accent inline-flex items-center gap-1.5 rounded-xl px-4 py-2.5 text-xs font-bold transition-colors cursor-pointer shadow-sm"
             >
               <Plus className="w-4 h-4" />
               Request New Work
             </button>
             <button
               onClick={loadRequests}
-              className="rounded-xl border border-zinc-800 bg-zinc-900 p-2.5 text-zinc-400 hover:text-white transition-colors cursor-pointer"
+              className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-2.5 text-[var(--bento-muted)] hover:text-[var(--bento-text)] transition-colors cursor-pointer"
               title="Refresh requests"
             >
               <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
@@ -235,18 +235,18 @@ export function RequestsView({
           const statusInfo =
             STATUS_LABELS[req.lifecycleStatus || "SUBMITTED"] || {
               label: req.lifecycleStatus || "Submitted",
-              color: "text-zinc-400 bg-zinc-800",
+              color: "text-[var(--bento-muted)] bg-[var(--bento-elevated)] border-[var(--bento-border)]",
             };
           const project = projects.find((p) => p.id === req.projectId);
 
           return (
             <div
               key={req.id}
-              className="rounded-3xl border border-zinc-800 bg-zinc-950/80 overflow-hidden shadow-sm transition-all"
+              className="bento-card overflow-hidden shadow-sm transition-all"
             >
               <div
                 onClick={() => setExpandedRequestId(isExpanded ? null : req.id)}
-                className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 cursor-pointer hover:bg-zinc-900/40"
+                className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 cursor-pointer hover:bg-[var(--bento-card-hover)]"
               >
                 <div className="space-y-1">
                   <div className="flex items-center gap-2">
@@ -256,39 +256,39 @@ export function RequestsView({
                       {statusInfo.label}
                     </span>
                     {project && (
-                      <span className="text-[11px] font-semibold text-zinc-400">
+                      <span className="text-[11px] font-semibold text-[var(--bento-muted)]">
                         Project: {project.title}
                       </span>
                     )}
                   </div>
-                  <h3 className="text-base font-bold text-white">{req.title}</h3>
-                  <p className="text-xs text-zinc-400 line-clamp-1">
+                  <h3 className="text-base font-bold text-[var(--bento-text)]">{req.title}</h3>
+                  <p className="text-xs text-[var(--bento-muted)] line-clamp-1">
                     {req.description?.split("\n")[0] || "Agency production request"}
                   </p>
                 </div>
 
                 <div className="flex items-center gap-3 self-end sm:self-center">
-                  <span className="text-[11px] font-mono text-zinc-500">
+                  <span className="text-[11px] font-mono text-[var(--bento-subtle)] tabular-nums">
                     {new Date(req.createdAt || Date.now()).toLocaleDateString()}
                   </span>
                   {isExpanded ? (
-                    <ChevronUp className="w-4 h-4 text-zinc-400" />
+                    <ChevronUp className="w-4 h-4 text-[var(--bento-muted)]" />
                   ) : (
-                    <ChevronDown className="w-4 h-4 text-zinc-400" />
+                    <ChevronDown className="w-4 h-4 text-[var(--bento-muted)]" />
                   )}
                 </div>
               </div>
 
               {/* Expanded Production Timeline & Review Panel */}
               {isExpanded && (
-                <div className="border-t border-zinc-800/80 bg-zinc-900/30 p-5 space-y-5">
+                <div className="border-t border-[var(--bento-border)] bg-[var(--bento-bg)] p-5 space-y-5">
                   {/* Visual Production Timeline Bar */}
                   <div>
-                    <span className="text-[10px] font-bold text-zinc-500 uppercase tracking-wider block mb-2">
+                    <span className="text-[10px] font-bold text-[var(--bento-subtle)] uppercase tracking-wider block mb-2">
                       Production Pipeline
                     </span>
                     {(req.lifecycleStatus || "").toUpperCase() === "CANCELLED" ? (
-                      <div className="rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-xs font-bold text-red-400">
+                      <div className="rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-xs font-bold text-red-600 dark:text-red-400">
                         This creative request was cancelled.
                       </div>
                     ) : (
@@ -303,10 +303,10 @@ export function RequestsView({
                               key={s}
                               className={`rounded-lg p-2 text-center border text-[10px] font-bold uppercase transition-all ${
                                 isCurrent
-                                  ? "bg-red-500/20 border-red-500 text-red-300"
+                                  ? "bg-[var(--accent-light)] border-[var(--accent-border)] text-[var(--accent-pill-text)]"
                                   : isDone
-                                  ? "bg-zinc-900 border-emerald-500/30 text-emerald-400"
-                                  : "bg-zinc-950/60 border-zinc-800 text-zinc-600"
+                                  ? "bg-[var(--bento-card)] border-emerald-500/30 text-emerald-600 dark:text-emerald-400"
+                                  : "bg-[var(--bento-card)] border-[var(--bento-border)] text-[var(--bento-subtle)]"
                               }`}
                             >
                               <span className="block truncate">{s.replace("_", " ")}</span>
@@ -318,11 +318,11 @@ export function RequestsView({
                   </div>
 
                   {/* Creative Scope Detail */}
-                  <div className="rounded-2xl bg-zinc-950 border border-zinc-800/80 p-4">
-                    <span className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider block mb-1">
+                  <div className="rounded-2xl bg-[var(--bento-card)] border border-[var(--bento-border)] p-4">
+                    <span className="text-[10px] font-bold text-[var(--bento-subtle)] uppercase tracking-wider block mb-1">
                       Brief & Directives
                     </span>
-                    <p className="text-xs text-zinc-300 whitespace-pre-wrap leading-relaxed">
+                    <p className="text-xs text-[var(--bento-text)] whitespace-pre-wrap leading-relaxed">
                       {req.description}
                     </p>
                   </div>
@@ -331,9 +331,9 @@ export function RequestsView({
                   {["IN_PRODUCTION", "INTERNAL_REVIEW", "INTERNAL_QC", "CLIENT_REVIEW", "IN_REVIEW", "APPROVED", "FINAL_APPROVAL"].includes(
                     (req.lifecycleStatus || "").toUpperCase()
                   ) && (
-                    <div className="rounded-2xl bg-zinc-950 border border-zinc-800/80 p-4 space-y-3">
-                      <span className="text-xs font-bold text-white flex items-center gap-1.5">
-                        <Send className="w-3.5 h-3.5 text-red-400" />
+                    <div className="rounded-2xl bg-[var(--bento-card)] border border-[var(--bento-border)] p-4 space-y-3">
+                      <span className="text-xs font-bold text-[var(--bento-text)] flex items-center gap-1.5">
+                        <Send className="w-3.5 h-3.5 text-[var(--accent-pill-text)]" />
                         Request Revision / Feedback to Production
                       </span>
                       <textarea
@@ -341,12 +341,12 @@ export function RequestsView({
                         onChange={(e) => setRevisionNote(e.target.value)}
                         placeholder="Specify font modifications, color balancing, or asset variant requests..."
                         rows={2}
-                        className="w-full rounded-xl bg-zinc-900 border border-zinc-700/80 px-3 py-2 text-xs text-white focus:outline-none focus:border-red-500"
+                        className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)] focus:outline-none focus:border-[var(--accent-color)]"
                       />
                       <div className="flex justify-end">
                         <button
                           onClick={() => handleRequestRevision(req)}
-                          className="rounded-xl bg-red-600 px-4 py-1.5 text-xs font-bold text-white hover:bg-red-500 transition-colors cursor-pointer shadow-sm"
+                          className="bg-theme-accent rounded-xl px-4 py-1.5 text-xs font-bold transition-colors cursor-pointer shadow-sm"
                         >
                           Submit Revision
                         </button>
@@ -360,15 +360,15 @@ export function RequestsView({
         })}
 
         {items.length === 0 && !loading && (
-          <div className="rounded-3xl border border-dashed border-zinc-800 bg-zinc-950/40 p-12 text-center space-y-3">
-            <Inbox className="mx-auto w-10 h-10 text-zinc-600" />
-            <h3 className="text-base font-bold text-white">No active creative requests</h3>
-            <p className="text-xs text-zinc-500 max-w-sm mx-auto">
+          <div className="rounded-3xl border border-dashed border-[var(--bento-border)] bg-[var(--bento-card)] p-12 text-center space-y-3">
+            <Inbox className="mx-auto w-10 h-10 text-[var(--bento-subtle)]" />
+            <h3 className="text-base font-bold text-[var(--bento-text)]">No active creative requests</h3>
+            <p className="text-xs text-[var(--bento-muted)] max-w-sm mx-auto">
               Need custom cover art, motion visualizers, branding, or marketing suites? Dispatch a request directly to KeedoHub.
             </p>
             <button
               onClick={() => setShowNewModal(true)}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-red-600 px-4 py-2 text-xs font-bold text-white hover:bg-red-500 transition-colors cursor-pointer"
+              className="bg-theme-accent inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold transition-colors cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5" /> Submit First Request
             </button>
@@ -378,18 +378,18 @@ export function RequestsView({
 
       {/* New Request Modal */}
       {showNewModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
-          <div className="relative w-full max-w-2xl rounded-3xl border border-zinc-800 bg-zinc-950 p-6 md:p-8 shadow-2xl space-y-5 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between border-b border-zinc-800 pb-3">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
+          <div className="relative w-full max-w-2xl rounded-3xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-6 md:p-8 shadow-2xl space-y-5 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between border-b border-[var(--bento-border)] pb-3">
               <div>
-                <span className="text-[10px] font-bold text-red-500 uppercase tracking-widest">
+                <span className="text-[10px] font-bold text-[var(--accent-pill-text)] uppercase tracking-widest">
                   KeedoHub Production Desk
                 </span>
-                <h3 className="text-lg font-bold text-white">Request Creative Work</h3>
+                <h3 className="text-lg font-bold text-[var(--bento-text)]">Request Creative Work</h3>
               </div>
               <button
                 onClick={() => setShowNewModal(false)}
-                className="rounded-xl border border-zinc-800 p-1.5 text-zinc-400 hover:text-white cursor-pointer"
+                className="rounded-xl border border-[var(--bento-border)] p-1.5 text-[var(--bento-muted)] hover:text-[var(--bento-text)] cursor-pointer"
               >
                 ✕
               </button>
@@ -397,7 +397,7 @@ export function RequestsView({
 
             {/* Step 1: Select Type */}
             <div>
-              <label className="block text-xs font-semibold text-zinc-300 mb-2">
+              <label className="block text-xs font-semibold text-[var(--bento-text)] mb-2">
                 1. Select Request Type
               </label>
               <div className="grid gap-2 sm:grid-cols-2">
@@ -411,16 +411,16 @@ export function RequestsView({
                       onClick={() => setSelectedType(rt.id)}
                       className={`flex items-start gap-2.5 rounded-2xl p-3 text-left border transition-all cursor-pointer ${
                         active
-                          ? "bg-red-500/15 border-red-500 shadow-sm"
-                          : "bg-zinc-900/60 border-zinc-800 hover:border-zinc-700"
+                          ? "bg-[var(--accent-light)] border-[var(--accent-border)] shadow-sm"
+                          : "bg-[var(--bento-bg)] border-[var(--bento-border)] hover:border-[var(--accent-border)]"
                       }`}
                     >
-                      <div className="rounded-xl bg-zinc-800 p-2 text-zinc-300">
+                      <div className="rounded-xl bg-[var(--bento-elevated)] p-2 text-[var(--bento-text)]">
                         <Icon className="w-4 h-4" />
                       </div>
                       <div>
-                        <p className="text-xs font-bold text-white">{rt.label}</p>
-                        <p className="text-[10px] text-zinc-400">{rt.desc}</p>
+                        <p className="text-xs font-bold text-[var(--bento-text)]">{rt.label}</p>
+                        <p className="text-[10px] text-[var(--bento-muted)]">{rt.desc}</p>
                       </div>
                     </button>
                   );
@@ -431,13 +431,13 @@ export function RequestsView({
             {/* Step 2: Project Association */}
             <div className="grid gap-4 sm:grid-cols-2">
               <div>
-                <label className="block text-xs font-semibold text-zinc-300 mb-1">
+                <label className="block text-xs font-semibold text-[var(--bento-text)] mb-1">
                   2. Associate Project
                 </label>
                 <select
                   value={selectedProjectId}
                   onChange={(e) => setSelectedProjectId(e.target.value)}
-                  className="w-full rounded-xl bg-zinc-900 border border-zinc-700/80 px-3 py-2 text-xs font-semibold text-white focus:outline-none focus:border-red-500 cursor-pointer"
+                  className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs font-semibold text-[var(--bento-text)] focus:outline-none focus:border-[var(--accent-color)] cursor-pointer"
                 >
                   <option value="">General (No specific project)</option>
                   {projects.map((p) => (
@@ -449,13 +449,13 @@ export function RequestsView({
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-zinc-300 mb-1">
+                <label className="block text-xs font-semibold text-[var(--bento-text)] mb-1">
                   Required Timeline
                 </label>
                 <select
                   value={timeline}
                   onChange={(e) => setTimeline(e.target.value)}
-                  className="w-full rounded-xl bg-zinc-900 border border-zinc-700/80 px-3 py-2 text-xs font-semibold text-white focus:outline-none focus:border-red-500 cursor-pointer"
+                  className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs font-semibold text-[var(--bento-text)] focus:outline-none focus:border-[var(--accent-color)] cursor-pointer"
                 >
                   {TIMELINES.map((t) => (
                     <option key={t.id} value={t.id}>
@@ -469,20 +469,20 @@ export function RequestsView({
             {/* Step 3: Title & Creative Direction */}
             <div className="space-y-3">
               <div>
-                <label className="block text-xs font-semibold text-zinc-300 mb-1">
-                  Request Title <span className="text-red-400">*</span>
+                <label className="block text-xs font-semibold text-[var(--bento-text)] mb-1">
+                  Request Title <span className="text-[var(--accent-pill-text)]">*</span>
                 </label>
                 <input
                   type="text"
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
                   placeholder="e.g. Single Artwork & 3D Typography for LIGHT"
-                  className="w-full rounded-xl bg-zinc-900 border border-zinc-700/80 px-3 py-2 text-xs text-white focus:outline-none focus:border-red-500"
+                  className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)] focus:outline-none focus:border-[var(--accent-color)]"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-zinc-300 mb-1">
+                <label className="block text-xs font-semibold text-[var(--bento-text)] mb-1">
                   Creative Direction & Notes
                 </label>
                 <textarea
@@ -490,12 +490,12 @@ export function RequestsView({
                   onChange={(e) => setCreativeDirection(e.target.value)}
                   placeholder="Detail mood, key visual elements, color desires, and delivery requirements..."
                   rows={3}
-                  className="w-full rounded-xl bg-zinc-900 border border-zinc-700/80 px-3 py-2 text-xs text-white focus:outline-none focus:border-red-500"
+                  className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)] focus:outline-none focus:border-[var(--accent-color)]"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-zinc-300 mb-1">
+                <label className="block text-xs font-semibold text-[var(--bento-text)] mb-1">
                   Reference Links / Moodboard URLs (Pinterest, Dropbox, Behance)
                 </label>
                 <input
@@ -503,17 +503,17 @@ export function RequestsView({
                   value={referenceLinks}
                   onChange={(e) => setReferenceLinks(e.target.value)}
                   placeholder="https://pinterest.com/..., https://drive.google.com/..."
-                  className="w-full rounded-xl bg-zinc-900 border border-zinc-700/80 px-3 py-2 text-xs text-white focus:outline-none focus:border-red-500"
+                  className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)] focus:outline-none focus:border-[var(--accent-color)]"
                 />
               </div>
             </div>
 
             {/* Footer */}
-            <div className="flex justify-end gap-2 pt-3 border-t border-zinc-800">
+            <div className="flex justify-end gap-2 pt-3 border-t border-[var(--bento-border)]">
               <button
                 type="button"
                 onClick={() => setShowNewModal(false)}
-                className="rounded-xl bg-zinc-900 px-4 py-2 text-xs font-semibold text-zinc-400 hover:text-white cursor-pointer"
+                className="rounded-xl bg-[var(--bento-elevated)] px-4 py-2 text-xs font-semibold text-[var(--bento-muted)] hover:text-[var(--bento-text)] cursor-pointer"
               >
                 Cancel
               </button>
@@ -521,7 +521,7 @@ export function RequestsView({
                 type="button"
                 disabled={isSubmitting}
                 onClick={handleSubmit}
-                className="rounded-xl bg-red-600 px-5 py-2 text-xs font-bold text-white hover:bg-red-500 disabled:opacity-50 transition-colors cursor-pointer shadow-md"
+                className="bg-theme-accent rounded-xl px-5 py-2 text-xs font-bold disabled:opacity-50 transition-colors cursor-pointer shadow-sm"
               >
                 {isSubmitting ? "Submitting..." : "Submit to KeedoHub"}
               </button>

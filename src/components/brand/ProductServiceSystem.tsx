@@ -188,18 +188,18 @@ export const ProductServiceSystem: React.FC<ProductServiceSystemProps> = ({ onNo
   return (
     <div id="product-service-system" className="space-y-6">
       {/* Header & Metrics Bar */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-zinc-800 pb-5">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-[var(--bento-border)] pb-5">
         <div>
-          <div className="flex items-center gap-2">
-            <span className="p-2 rounded-lg bg-red-500/10 border border-red-500/20 text-red-500">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="p-2 rounded-lg bg-red-500/10 border border-red-500/20 text-[var(--accent-pill-text)]">
               <Package className="w-5 h-5" />
             </span>
-            <h2 className="text-xl font-bold text-zinc-100 tracking-tight">Products & Services Catalog</h2>
-            <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-zinc-800 text-zinc-300 border border-zinc-700">
+            <h2 className="text-xl font-bold text-[var(--bento-text)] tracking-tight">Products &amp; Services Catalog</h2>
+            <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-[var(--bento-elevated)] text-[var(--bento-text)] border border-[var(--bento-border)] tabular-nums">
               {totalOfferings} Items
             </span>
           </div>
-          <p className="text-sm text-zinc-400 mt-1">
+          <p className="text-sm text-[var(--bento-muted)] mt-1">
             Central repository of products, services, SaaS tiers, and offers powering your brand catalog.
           </p>
         </div>
@@ -208,7 +208,7 @@ export const ProductServiceSystem: React.FC<ProductServiceSystemProps> = ({ onNo
           <button
             id="btn-add-product"
             onClick={handleOpenCreate}
-            className="flex items-center gap-2 px-4 py-2 bg-red-600 hover:bg-red-500 text-white text-sm font-semibold rounded-lg shadow-lg shadow-red-600/20 transition-all cursor-pointer"
+            className="flex items-center gap-2 px-4 py-2 bg-theme-accent text-sm font-semibold rounded-lg shadow-sm transition-all cursor-pointer"
           >
             <Plus className="w-4 h-4" />
             New Offering
@@ -218,36 +218,36 @@ export const ProductServiceSystem: React.FC<ProductServiceSystemProps> = ({ onNo
 
       {/* Catalog Quick Stats */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-        <div className="bg-zinc-900/60 border border-zinc-800/80 rounded-xl p-3.5">
-          <div className="text-xs text-zinc-400 font-medium">Active Catalog</div>
-          <div className="text-xl font-bold text-zinc-100 mt-1">{activeOfferings} <span className="text-xs text-emerald-400 font-normal">Live</span></div>
+        <div className="bg-[var(--bento-elevated)] border border-[var(--bento-border)] rounded-xl p-3.5">
+          <div className="text-xs text-[var(--bento-muted)] font-medium">Active Catalog</div>
+          <div className="text-xl font-bold text-[var(--bento-text)] mt-1 tabular-nums">{activeOfferings} <span className="text-xs text-emerald-600 dark:text-emerald-400 font-normal">Live</span></div>
         </div>
-        <div className="bg-zinc-900/60 border border-zinc-800/80 rounded-xl p-3.5">
-          <div className="text-xs text-zinc-400 font-medium">Average Price Point</div>
-          <div className="text-xl font-bold text-zinc-100 mt-1">${avgPrice} <span className="text-xs text-zinc-500 font-normal">USD</span></div>
+        <div className="bg-[var(--bento-elevated)] border border-[var(--bento-border)] rounded-xl p-3.5">
+          <div className="text-xs text-[var(--bento-muted)] font-medium">Average Price Point</div>
+          <div className="text-xl font-bold text-[var(--bento-text)] mt-1 tabular-nums">${avgPrice} <span className="text-xs text-[var(--bento-subtle)] font-normal">USD</span></div>
         </div>
-        <div className="bg-zinc-900/60 border border-zinc-800/80 rounded-xl p-3.5">
-          <div className="text-xs text-zinc-400 font-medium">Featured Tier</div>
-          <div className="text-xl font-bold text-zinc-100 mt-1">
+        <div className="bg-[var(--bento-elevated)] border border-[var(--bento-border)] rounded-xl p-3.5">
+          <div className="text-xs text-[var(--bento-muted)] font-medium">Featured Tier</div>
+          <div className="text-xl font-bold text-[var(--bento-text)] mt-1">
             {products.find((p) => p.pricing?.tierName)?.pricing?.tierName || 'None'}
           </div>
         </div>
-        <div className="bg-zinc-900/60 border border-zinc-800/80 rounded-xl p-3.5">
-          <div className="text-xs text-zinc-400 font-medium">Catalog Readiness</div>
-          <div className="text-xl font-bold text-emerald-400 mt-1">{totalOfferings > 0 ? '100%' : '0%'} <span className="text-xs text-zinc-500 font-normal">Operational</span></div>
+        <div className="bg-[var(--bento-elevated)] border border-[var(--bento-border)] rounded-xl p-3.5">
+          <div className="text-xs text-[var(--bento-muted)] font-medium">Catalog Readiness</div>
+          <div className="text-xl font-bold text-emerald-600 dark:text-emerald-400 mt-1 tabular-nums">{totalOfferings > 0 ? '100%' : '0%'} <span className="text-xs text-[var(--bento-subtle)] font-normal">Operational</span></div>
         </div>
       </div>
 
       {/* Search and Filters */}
-      <div className="flex flex-col sm:flex-row items-center justify-between gap-3 bg-zinc-900/40 p-3 rounded-xl border border-zinc-800/60">
+      <div className="flex flex-col sm:flex-row items-center justify-between gap-3 bg-[var(--bento-elevated)] p-3 rounded-xl border border-[var(--bento-border)]">
         <div className="relative w-full sm:w-80">
-          <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400" />
+          <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-[var(--bento-subtle)]" />
           <input
             type="text"
             placeholder="Search offerings by name, tagline, category..."
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
-            className="w-full bg-zinc-900 border border-zinc-700/80 rounded-lg pl-9 pr-3 py-1.5 text-sm text-zinc-200 placeholder-zinc-500 focus:outline-none focus:border-red-500"
+            className="w-full bg-[var(--bento-input)] border border-[var(--bento-border)] rounded-lg pl-9 pr-3 py-1.5 text-sm text-[var(--bento-text)] placeholder-[var(--bento-subtle)] focus:outline-none focus:border-[var(--accent-color)]"
           />
         </div>
 
@@ -256,10 +256,10 @@ export const ProductServiceSystem: React.FC<ProductServiceSystemProps> = ({ onNo
             <button
               key={type}
               onClick={() => setFilterType(type)}
-              className={`px-3 py-1 text-xs font-medium rounded-lg capitalize whitespace-nowrap transition-all ${
+              className={`px-3 py-1 text-xs font-medium rounded-lg capitalize whitespace-nowrap transition-all cursor-pointer ${
                 filterType === type
-                  ? 'bg-zinc-800 text-zinc-100 border border-zinc-700 shadow-sm'
-                  : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800/40'
+                  ? 'bg-theme-accent shadow-sm'
+                  : 'text-[var(--bento-muted)] hover:text-[var(--bento-text)] hover:bg-[var(--bento-card)]'
               }`}
             >
               {type === 'digital_good' ? 'Digital Good' : type}
@@ -270,17 +270,17 @@ export const ProductServiceSystem: React.FC<ProductServiceSystemProps> = ({ onNo
 
       {/* Product List Grid */}
       {filteredProducts.length === 0 ? (
-        <div className="text-center py-16 border border-dashed border-zinc-800 rounded-2xl bg-zinc-950/40">
-          <Package className="w-12 h-12 text-zinc-600 mx-auto mb-3 opacity-60" />
-          <h3 className="text-base font-semibold text-zinc-300">No offerings found</h3>
-          <p className="text-sm text-zinc-500 max-w-md mx-auto mt-1 mb-4">
+        <div className="text-center py-16 border border-dashed border-[var(--bento-border)] rounded-2xl bg-[var(--bento-elevated)]">
+          <Package className="w-12 h-12 text-[var(--bento-subtle)] mx-auto mb-3 opacity-60" />
+          <h3 className="text-base font-semibold text-[var(--bento-text)]">No offerings found</h3>
+          <p className="text-sm text-[var(--bento-muted)] max-w-md mx-auto mt-1 mb-4">
             {searchTerm || filterType !== 'all'
               ? 'No products or services match your search filter criteria.'
-                : 'Add your first product, service, subscription, or digital offering to power your brand catalog.'}
+              : 'Add your first product, service, subscription, or digital offering to power your brand catalog.'}
           </p>
           <button
             onClick={handleOpenCreate}
-            className="inline-flex items-center gap-2 px-4 py-2 bg-red-600 hover:bg-red-500 text-white text-sm font-semibold rounded-lg transition-all"
+            className="inline-flex items-center gap-2 px-4 py-2 bg-theme-accent text-sm font-semibold rounded-lg transition-all cursor-pointer"
           >
             <Plus className="w-4 h-4" />
             Create First Offering
@@ -293,42 +293,42 @@ export const ProductServiceSystem: React.FC<ProductServiceSystemProps> = ({ onNo
               <div
                 key={prod.id}
                 id={`product-card-${prod.id}`}
-                className="relative group bg-zinc-900/70 border border-zinc-800/80 rounded-2xl p-5 flex flex-col justify-between transition-all duration-200 hover:border-zinc-700"
+                className="relative group bg-[var(--bento-elevated)] border border-[var(--bento-border)] rounded-2xl p-5 flex flex-col justify-between transition-all duration-200 hover:border-[var(--accent-border)]"
               >
                 <div>
                   {/* Card Header & Badge */}
                   <div className="flex items-start justify-between gap-2 mb-3">
                     <div className="flex items-center gap-2">
-                      <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold capitalize bg-zinc-800 text-zinc-300 border border-zinc-700">
+                      <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold capitalize bg-[var(--bento-card)] text-[var(--bento-text)] border border-[var(--bento-border)]">
                         {prod.type.replace('_', ' ')}
                       </span>
-                      <span className="text-xs text-zinc-400 font-medium">{prod.category}</span>
+                      <span className="text-xs text-[var(--bento-muted)] font-medium">{prod.category}</span>
                     </div>
                   </div>
 
                   {/* Title & Tagline */}
-                  <h3 className="text-base font-bold text-zinc-100 group-hover:text-red-400 transition-colors">
+                  <h3 className="text-base font-bold text-[var(--bento-text)] group-hover:text-[var(--accent-pill-text)] transition-colors">
                     {prod.name}
                   </h3>
                   {prod.tagline && (
-                    <p className="text-xs text-zinc-400 font-medium mt-1 line-clamp-1">
+                    <p className="text-xs text-[var(--bento-muted)] font-medium mt-1 line-clamp-1">
                       {prod.tagline}
                     </p>
                   )}
 
                   {/* Pricing Box */}
-                  <div className="mt-3.5 p-3 rounded-xl bg-zinc-950/60 border border-zinc-800/60 flex items-baseline justify-between">
+                  <div className="mt-3.5 p-3 rounded-xl bg-[var(--bento-card)] border border-[var(--bento-border)] flex items-baseline justify-between">
                     <div>
-                      <span className="text-xs text-zinc-500 block">Price / Investment</span>
+                      <span className="text-xs text-[var(--bento-subtle)] block">Price / Investment</span>
                       <div className="flex items-baseline gap-1 mt-0.5">
-                        <span className="text-lg font-bold text-zinc-100">
+                        <span className="text-lg font-bold text-[var(--bento-text)] tabular-nums">
                           ${prod.pricing?.amount ?? 0}
                         </span>
-                        <span className="text-xs text-zinc-400 font-medium">
+                        <span className="text-xs text-[var(--bento-muted)] font-medium">
                           {prod.pricing?.currency || 'USD'}
                         </span>
                         {prod.pricing?.billingInterval && prod.pricing.billingInterval !== 'one_time' && (
-                          <span className="text-xs text-zinc-500">
+                          <span className="text-xs text-[var(--bento-subtle)]">
                             /{prod.pricing.billingInterval === 'monthly' ? 'mo' : 'yr'}
                           </span>
                         )}
@@ -336,7 +336,7 @@ export const ProductServiceSystem: React.FC<ProductServiceSystemProps> = ({ onNo
                     </div>
 
                     {prod.pricing?.tierName && (
-                      <span className="text-xs font-semibold px-2 py-0.5 rounded bg-zinc-800 text-zinc-300 border border-zinc-700">
+                      <span className="text-xs font-semibold px-2 py-0.5 rounded bg-[var(--bento-elevated)] text-[var(--bento-text)] border border-[var(--bento-border)]">
                         {prod.pricing.tierName}
                       </span>
                     )}
@@ -344,7 +344,7 @@ export const ProductServiceSystem: React.FC<ProductServiceSystemProps> = ({ onNo
 
                   {/* Description */}
                   {prod.description && (
-                    <p className="text-xs text-zinc-400 mt-3 line-clamp-2 leading-relaxed">
+                    <p className="text-xs text-[var(--bento-muted)] mt-3 line-clamp-2 leading-relaxed">
                       {prod.description}
                     </p>
                   )}
@@ -352,21 +352,21 @@ export const ProductServiceSystem: React.FC<ProductServiceSystemProps> = ({ onNo
                   {/* Key Features Pill Tags */}
                   {prod.keyFeatures && prod.keyFeatures.length > 0 && (
                     <div className="mt-3.5 space-y-1.5">
-                      <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+                      <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--bento-subtle)]">
                         Core Capabilities
                       </span>
                       <div className="flex flex-wrap gap-1.5">
                         {prod.keyFeatures.slice(0, 3).map((f, i) => (
                           <span
                             key={i}
-                            className="inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-md bg-zinc-800/60 text-zinc-300 border border-zinc-700/40"
+                            className="inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-md bg-[var(--bento-card)] text-[var(--bento-text)] border border-[var(--bento-border)]"
                           >
-                            <CheckCircle2 className="w-2.5 h-2.5 text-emerald-400" />
+                            <CheckCircle2 className="w-2.5 h-2.5 text-emerald-600 dark:text-emerald-400" />
                             {f}
                           </span>
                         ))}
                         {prod.keyFeatures.length > 3 && (
-                          <span className="text-[10px] text-zinc-500 self-center">
+                          <span className="text-[10px] text-[var(--bento-subtle)] self-center">
                             +{prod.keyFeatures.length - 3} more
                           </span>
                         )}
@@ -376,11 +376,11 @@ export const ProductServiceSystem: React.FC<ProductServiceSystemProps> = ({ onNo
                 </div>
 
                 {/* Card Action Footer */}
-                <div className="mt-5 pt-3.5 border-t border-zinc-800/80 flex items-center justify-between gap-2">
+                <div className="mt-5 pt-3.5 border-t border-[var(--bento-border)] flex items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5">
                     <button
                       onClick={() => handleOpenEdit(prod)}
-                      className="p-1.5 rounded-lg bg-zinc-800/80 hover:bg-zinc-700 text-zinc-300 hover:text-white transition-colors cursor-pointer"
+                      className="p-1.5 rounded-lg bg-[var(--bento-card)] border border-[var(--bento-border)] hover:border-[var(--accent-border)] text-[var(--bento-muted)] hover:text-[var(--bento-text)] transition-colors cursor-pointer"
                       title="Edit Offering"
                     >
                       <Edit3 className="w-3.5 h-3.5" />
@@ -397,7 +397,7 @@ export const ProductServiceSystem: React.FC<ProductServiceSystemProps> = ({ onNo
                         <button
                           type="button"
                           onClick={() => setConfirmDeleteId(null)}
-                          className="px-2 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-[11px] font-semibold transition-colors cursor-pointer"
+                          className="px-2 py-1 rounded-lg bg-[var(--bento-card)] border border-[var(--bento-border)] text-[var(--bento-muted)] text-[11px] font-semibold transition-colors cursor-pointer"
                         >
                           Cancel
                         </button>
@@ -405,7 +405,7 @@ export const ProductServiceSystem: React.FC<ProductServiceSystemProps> = ({ onNo
                     ) : (
                       <button
                         onClick={() => setConfirmDeleteId(prod.id)}
-                        className="p-1.5 rounded-lg bg-zinc-800/80 hover:bg-red-500/20 text-zinc-400 hover:text-red-400 transition-colors cursor-pointer"
+                        className="p-1.5 rounded-lg bg-[var(--bento-card)] border border-[var(--bento-border)] hover:bg-red-500/15 text-[var(--bento-muted)] hover:text-red-500 transition-colors cursor-pointer"
                         title="Delete Offering"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
@@ -421,20 +421,20 @@ export const ProductServiceSystem: React.FC<ProductServiceSystemProps> = ({ onNo
 
       {/* Create / Edit Modal */}
       {isCreating && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm overflow-y-auto">
-          <div className="relative w-full max-w-2xl bg-zinc-900 border border-zinc-800 rounded-2xl shadow-2xl p-6 my-8 space-y-5">
-            <div className="flex items-center justify-between border-b border-zinc-800 pb-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm overflow-y-auto">
+          <div className="relative w-full max-w-2xl bg-[var(--bento-card)] border border-[var(--bento-border)] rounded-2xl shadow-2xl p-6 my-8 space-y-5">
+            <div className="flex items-center justify-between border-b border-[var(--bento-border)] pb-4">
               <div>
-                <h3 className="text-lg font-bold text-zinc-100">
+                <h3 className="text-lg font-bold text-[var(--bento-text)]">
                   {editingProduct ? 'Edit Catalog Offering' : 'New Product / Service Offering'}
                 </h3>
-                <p className="text-xs text-zinc-400">
+                <p className="text-xs text-[var(--bento-muted)]">
                   Define your offering specs, pricing economics, and core value proposition.
                 </p>
               </div>
               <button
                 onClick={() => setIsCreating(false)}
-                className="text-zinc-400 hover:text-zinc-100 text-sm font-semibold p-1"
+                className="text-[var(--bento-muted)] hover:text-[var(--bento-text)] text-sm font-semibold p-1 cursor-pointer"
               >
                 ✕
               </button>
@@ -444,22 +444,22 @@ export const ProductServiceSystem: React.FC<ProductServiceSystemProps> = ({ onNo
               {/* Name & Type */}
               <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                 <div className="md:col-span-2 space-y-1">
-                  <label className="text-xs font-semibold text-zinc-300">Offering Name *</label>
+                  <label className="text-xs font-semibold text-[var(--bento-text)]">Offering Name *</label>
                   <input
                     type="text"
                     value={formData.name || ''}
                     onChange={(e) => setFormData({ ...formData, name: e.target.value })}
                     placeholder="e.g. Sovereign Vault Pro"
-                    className="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-sm text-zinc-200 focus:outline-none focus:border-red-500"
+                    className="w-full bg-[var(--bento-input)] border border-[var(--bento-border)] rounded-lg px-3 py-2 text-sm text-[var(--bento-text)] placeholder-[var(--bento-subtle)] focus:outline-none focus:border-[var(--accent-color)]"
                   />
                 </div>
 
                 <div className="space-y-1">
-                  <label className="text-xs font-semibold text-zinc-300">Offering Type</label>
+                  <label className="text-xs font-semibold text-[var(--bento-text)]">Offering Type</label>
                   <select
                     value={formData.type || 'product'}
                     onChange={(e) => setFormData({ ...formData, type: e.target.value as any })}
-                    className="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-sm text-zinc-200 focus:outline-none focus:border-red-500"
+                    className="w-full bg-[var(--bento-input)] border border-[var(--bento-border)] rounded-lg px-3 py-2 text-sm text-[var(--bento-text)] focus:outline-none focus:border-[var(--accent-color)]"
                   >
                     <option value="product">Product</option>
                     <option value="service">Service / Agency</option>
@@ -474,36 +474,36 @@ export const ProductServiceSystem: React.FC<ProductServiceSystemProps> = ({ onNo
               {/* Tagline & Category */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 <div className="space-y-1">
-                  <label className="text-xs font-semibold text-zinc-300">Tagline / Headline</label>
+                  <label className="text-xs font-semibold text-[var(--bento-text)]">Tagline / Headline</label>
                   <input
                     type="text"
                     value={formData.tagline || ''}
                     onChange={(e) => setFormData({ ...formData, tagline: e.target.value })}
                     placeholder="e.g. Enterprise-grade asset sovereign security"
-                    className="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-sm text-zinc-200 focus:outline-none focus:border-red-500"
+                    className="w-full bg-[var(--bento-input)] border border-[var(--bento-border)] rounded-lg px-3 py-2 text-sm text-[var(--bento-text)] placeholder-[var(--bento-subtle)] focus:outline-none focus:border-[var(--accent-color)]"
                   />
                 </div>
 
                 <div className="space-y-1">
-                  <label className="text-xs font-semibold text-zinc-300">Category</label>
+                  <label className="text-xs font-semibold text-[var(--bento-text)]">Category</label>
                   <input
                     type="text"
                     value={formData.category || ''}
                     onChange={(e) => setFormData({ ...formData, category: e.target.value })}
                     placeholder="e.g. Financial Software, Consulting, Creative"
-                    className="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-sm text-zinc-200 focus:outline-none focus:border-red-500"
+                    className="w-full bg-[var(--bento-input)] border border-[var(--bento-border)] rounded-lg px-3 py-2 text-sm text-[var(--bento-text)] placeholder-[var(--bento-subtle)] focus:outline-none focus:border-[var(--accent-color)]"
                   />
                 </div>
               </div>
 
               {/* Pricing Economics */}
-              <div className="p-4 rounded-xl bg-zinc-950/80 border border-zinc-800 space-y-3">
-                <span className="text-xs font-bold uppercase tracking-wider text-red-400">
-                  Pricing & Monetization Architecture
+              <div className="p-4 rounded-xl bg-[var(--bento-elevated)] border border-[var(--bento-border)] space-y-3">
+                <span className="text-xs font-bold uppercase tracking-wider text-[var(--accent-pill-text)]">
+                  Pricing &amp; Monetization Architecture
                 </span>
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                   <div className="space-y-1">
-                    <label className="text-xs text-zinc-400">Price Amount ($)</label>
+                    <label className="text-xs text-[var(--bento-muted)]">Price Amount ($)</label>
                     <input
                       type="number"
                       value={formData.pricing?.amount ?? 0}
@@ -513,12 +513,12 @@ export const ProductServiceSystem: React.FC<ProductServiceSystemProps> = ({ onNo
                           pricing: { ...formData.pricing, amount: Number(e.target.value) || 0, currency: formData.pricing?.currency || 'USD' },
                         })
                       }
-                      className="w-full bg-zinc-900 border border-zinc-700 rounded-lg px-3 py-1.5 text-sm text-zinc-200 focus:outline-none focus:border-red-500"
+                      className="w-full bg-[var(--bento-input)] border border-[var(--bento-border)] rounded-lg px-3 py-1.5 text-sm text-[var(--bento-text)] focus:outline-none focus:border-[var(--accent-color)]"
                     />
                   </div>
 
                   <div className="space-y-1">
-                    <label className="text-xs text-zinc-400">Billing Interval</label>
+                    <label className="text-xs text-[var(--bento-muted)]">Billing Interval</label>
                     <select
                       value={formData.pricing?.billingInterval || 'one_time'}
                       onChange={(e) =>
@@ -527,7 +527,7 @@ export const ProductServiceSystem: React.FC<ProductServiceSystemProps> = ({ onNo
                           pricing: { ...formData.pricing, billingInterval: e.target.value as any, amount: formData.pricing?.amount || 0, currency: formData.pricing?.currency || 'USD' },
                         })
                       }
-                      className="w-full bg-zinc-900 border border-zinc-700 rounded-lg px-3 py-1.5 text-sm text-zinc-200 focus:outline-none focus:border-red-500"
+                      className="w-full bg-[var(--bento-input)] border border-[var(--bento-border)] rounded-lg px-3 py-1.5 text-sm text-[var(--bento-text)] focus:outline-none focus:border-[var(--accent-color)]"
                     >
                       <option value="one_time">One-time Purchase</option>
                       <option value="monthly">Monthly Recurring (MRR)</option>
@@ -537,7 +537,7 @@ export const ProductServiceSystem: React.FC<ProductServiceSystemProps> = ({ onNo
                   </div>
 
                   <div className="space-y-1">
-                    <label className="text-xs text-zinc-400">Tier Name</label>
+                    <label className="text-xs text-[var(--bento-muted)]">Tier Name</label>
                     <input
                       type="text"
                       value={formData.pricing?.tierName || ''}
@@ -548,7 +548,7 @@ export const ProductServiceSystem: React.FC<ProductServiceSystemProps> = ({ onNo
                         })
                       }
                       placeholder="e.g. Pro, Growth, Enterprise"
-                      className="w-full bg-zinc-900 border border-zinc-700 rounded-lg px-3 py-1.5 text-sm text-zinc-200 focus:outline-none focus:border-red-500"
+                      className="w-full bg-[var(--bento-input)] border border-[var(--bento-border)] rounded-lg px-3 py-1.5 text-sm text-[var(--bento-text)] placeholder-[var(--bento-subtle)] focus:outline-none focus:border-[var(--accent-color)]"
                     />
                   </div>
                 </div>
@@ -557,33 +557,33 @@ export const ProductServiceSystem: React.FC<ProductServiceSystemProps> = ({ onNo
               {/* Target Audience & Description */}
               <div className="space-y-3">
                 <div className="space-y-1">
-                  <label className="text-xs font-semibold text-zinc-300">Target Ideal Customer Profile (ICP)</label>
+                  <label className="text-xs font-semibold text-[var(--bento-text)]">Target Ideal Customer Profile (ICP)</label>
                   <input
                     type="text"
                     value={formData.targetAudience || ''}
                     onChange={(e) => setFormData({ ...formData, targetAudience: e.target.value })}
                     placeholder="e.g. Founders raising Seed/Series A, high-income creators, mid-market SaaS"
-                    className="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-sm text-zinc-200 focus:outline-none focus:border-red-500"
+                    className="w-full bg-[var(--bento-input)] border border-[var(--bento-border)] rounded-lg px-3 py-2 text-sm text-[var(--bento-text)] placeholder-[var(--bento-subtle)] focus:outline-none focus:border-[var(--accent-color)]"
                   />
                 </div>
 
                 <div className="space-y-1">
-                  <label className="text-xs font-semibold text-zinc-300">Description & Value Proposition</label>
+                  <label className="text-xs font-semibold text-[var(--bento-text)]">Description &amp; Value Proposition</label>
                   <textarea
                     rows={2}
                     value={formData.description || ''}
                     onChange={(e) => setFormData({ ...formData, description: e.target.value })}
                     placeholder="Comprehensive description of how this product or service solves customer pain points..."
-                    className="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-sm text-zinc-200 focus:outline-none focus:border-red-500"
+                    className="w-full bg-[var(--bento-input)] border border-[var(--bento-border)] rounded-lg px-3 py-2 text-sm text-[var(--bento-text)] placeholder-[var(--bento-subtle)] focus:outline-none focus:border-[var(--accent-color)]"
                   />
                 </div>
               </div>
 
               {/* Key Features List Builder */}
               <div className="space-y-2">
-                <label className="text-xs font-semibold text-zinc-300 flex items-center justify-between">
-                  <span>Key Features & Deliverables</span>
-                  <span className="text-[11px] text-zinc-500">{formData.keyFeatures?.length || 0} features</span>
+                <label className="text-xs font-semibold text-[var(--bento-text)] flex items-center justify-between">
+                  <span>Key Features &amp; Deliverables</span>
+                  <span className="text-[11px] text-[var(--bento-subtle)] tabular-nums">{formData.keyFeatures?.length || 0} features</span>
                 </label>
                 <div className="flex gap-2">
                   <input
@@ -592,12 +592,12 @@ export const ProductServiceSystem: React.FC<ProductServiceSystemProps> = ({ onNo
                     onChange={(e) => setFeatureInput(e.target.value)}
                     onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), addFeature())}
                     placeholder="Add feature and press Enter..."
-                    className="flex-1 bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-1.5 text-xs text-zinc-200 focus:outline-none focus:border-red-500"
+                    className="flex-1 bg-[var(--bento-input)] border border-[var(--bento-border)] rounded-lg px-3 py-1.5 text-xs text-[var(--bento-text)] placeholder-[var(--bento-subtle)] focus:outline-none focus:border-[var(--accent-color)]"
                   />
                   <button
                     type="button"
                     onClick={addFeature}
-                    className="px-3 py-1.5 bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-semibold rounded-lg"
+                    className="px-3 py-1.5 bg-[var(--bento-elevated)] border border-[var(--bento-border)] hover:border-[var(--accent-border)] text-[var(--bento-text)] text-xs font-semibold rounded-lg cursor-pointer"
                   >
                     Add
                   </button>
@@ -606,13 +606,13 @@ export const ProductServiceSystem: React.FC<ProductServiceSystemProps> = ({ onNo
                   {(formData.keyFeatures || []).map((feat, i) => (
                     <span
                       key={i}
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-zinc-800 text-zinc-200 text-xs border border-zinc-700"
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[var(--bento-elevated)] text-[var(--bento-text)] text-xs border border-[var(--bento-border)]"
                     >
                       {feat}
                       <button
                         type="button"
                         onClick={() => removeFeature(i)}
-                        className="text-zinc-400 hover:text-red-400"
+                        className="text-[var(--bento-muted)] hover:text-red-500 cursor-pointer"
                       >
                         ✕
                       </button>
@@ -623,7 +623,7 @@ export const ProductServiceSystem: React.FC<ProductServiceSystemProps> = ({ onNo
 
               {/* Unique Selling Points (USPs) */}
               <div className="space-y-2">
-                <label className="text-xs font-semibold text-zinc-300 flex items-center justify-between">
+                <label className="text-xs font-semibold text-[var(--bento-text)] flex items-center justify-between">
                   <span>Unique Selling Points (Differentiators)</span>
                 </label>
                 <div className="flex gap-2">
@@ -633,12 +633,12 @@ export const ProductServiceSystem: React.FC<ProductServiceSystemProps> = ({ onNo
                     onChange={(e) => setUspInput(e.target.value)}
                     onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), addUsp())}
                     placeholder="Add differentiator and press Enter..."
-                    className="flex-1 bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-1.5 text-xs text-zinc-200 focus:outline-none focus:border-red-500"
+                    className="flex-1 bg-[var(--bento-input)] border border-[var(--bento-border)] rounded-lg px-3 py-1.5 text-xs text-[var(--bento-text)] placeholder-[var(--bento-subtle)] focus:outline-none focus:border-[var(--accent-color)]"
                   />
                   <button
                     type="button"
                     onClick={addUsp}
-                    className="px-3 py-1.5 bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-semibold rounded-lg"
+                    className="px-3 py-1.5 bg-[var(--bento-elevated)] border border-[var(--bento-border)] hover:border-[var(--accent-border)] text-[var(--bento-text)] text-xs font-semibold rounded-lg cursor-pointer"
                   >
                     Add
                   </button>
@@ -647,13 +647,13 @@ export const ProductServiceSystem: React.FC<ProductServiceSystemProps> = ({ onNo
                   {(formData.uniqueSellingPoints || []).map((usp, i) => (
                     <span
                       key={i}
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-red-950/40 text-red-300 text-xs border border-red-900/50"
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-red-500/10 text-[var(--accent-pill-text)] text-xs border border-red-500/20"
                     >
                       {usp}
                       <button
                         type="button"
                         onClick={() => removeUsp(i)}
-                        className="text-red-400 hover:text-red-200"
+                        className="text-[var(--accent-pill-text)] hover:opacity-75 cursor-pointer"
                       >
                         ✕
                       </button>
@@ -664,11 +664,11 @@ export const ProductServiceSystem: React.FC<ProductServiceSystemProps> = ({ onNo
             </div>
 
             {/* Modal Actions */}
-            <div className="border-t border-zinc-800 pt-4 flex items-center justify-end gap-3">
+            <div className="border-t border-[var(--bento-border)] pt-4 flex items-center justify-end gap-3">
               <button
                 type="button"
                 onClick={() => setIsCreating(false)}
-                className="px-4 py-2 bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-sm font-semibold rounded-lg transition-colors cursor-pointer"
+                className="px-4 py-2 bg-[var(--bento-elevated)] border border-[var(--bento-border)] text-[var(--bento-muted)] hover:text-[var(--bento-text)] text-sm font-semibold rounded-lg transition-colors cursor-pointer"
               >
                 Cancel
               </button>
@@ -676,7 +676,7 @@ export const ProductServiceSystem: React.FC<ProductServiceSystemProps> = ({ onNo
                 type="button"
                 onClick={handleSave}
                 disabled={isSaving}
-                className="flex items-center gap-2 px-5 py-2 bg-red-600 hover:bg-red-500 text-white text-sm font-semibold rounded-lg shadow-lg shadow-red-600/20 transition-all cursor-pointer disabled:opacity-50"
+                className="flex items-center gap-2 px-5 py-2 bg-theme-accent text-sm font-semibold rounded-lg shadow-sm transition-all cursor-pointer disabled:opacity-50"
               >
                 {isSaving ? 'Saving...' : editingProduct ? 'Update Offering' : 'Create Offering'}
               </button>

@@ -377,19 +377,19 @@ export function ReleasesView({
   const formatDeliverableStatus = (st: ReleaseDeliverableStatus) => {
     switch (st) {
       case "delivered":
-        return { label: "Delivered", cls: "bg-emerald-500/20 text-emerald-300 border-emerald-500/30" };
+        return { label: "Delivered", cls: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30" };
       case "approved":
-        return { label: "Approved", cls: "bg-blue-500/20 text-blue-300 border-blue-500/30" };
+        return { label: "Approved", cls: "bg-blue-500/15 text-blue-700 dark:text-blue-300 border-blue-500/30" };
       case "awaiting_review":
-        return { label: "Awaiting Review", cls: "bg-purple-500/20 text-purple-300 border-purple-500/30" };
+        return { label: "Awaiting Review", cls: "bg-purple-500/15 text-purple-700 dark:text-purple-300 border-purple-500/30" };
       case "revision_requested":
-        return { label: "Revision Requested", cls: "bg-rose-500/20 text-rose-300 border-rose-500/30" };
+        return { label: "Revision Requested", cls: "bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-500/30" };
       case "in_production":
-        return { label: "In Production", cls: "bg-amber-500/20 text-amber-300 border-amber-500/30" };
+        return { label: "In Production", cls: "bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30" };
       case "requested":
-        return { label: "Requested", cls: "bg-cyan-500/20 text-cyan-300 border-cyan-500/30" };
+        return { label: "Requested", cls: "bg-cyan-500/15 text-cyan-700 dark:text-cyan-300 border-cyan-500/30" };
       default:
-        return { label: "Suggested", cls: "bg-zinc-800 text-zinc-300 border-zinc-700" };
+        return { label: "Suggested", cls: "bg-[var(--bento-elevated)] text-[var(--bento-muted)] border-[var(--bento-border)]" };
     }
   };
 
@@ -403,12 +403,12 @@ export function ReleasesView({
       {/* Top Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <div className="inline-flex items-center gap-2 rounded-full border border-red-500/30 bg-red-500/10 px-3 py-0.5 text-[10px] font-bold tracking-wider text-red-400 uppercase mb-1">
+          <div className="inline-flex items-center gap-2 rounded-full border border-[var(--accent-border)] bg-[var(--accent-light)] px-3 py-0.5 text-[10px] font-bold tracking-wider text-[var(--accent-pill-text)] uppercase mb-1">
             <Disc3 className="w-3 h-3" />
             <span>Artist Release OS</span>
           </div>
-          <h1 className="text-2xl md:text-3xl font-bold text-white">Releases & Asset Kits</h1>
-          <p className="text-xs md:text-sm text-zinc-400">
+          <h1 className="text-2xl md:text-3xl font-bold text-[var(--bento-text)]">Releases & Asset Kits</h1>
+          <p className="text-xs md:text-sm text-[var(--bento-muted)]">
             Lock your Cover Artwork anchor first, then commission DNA-calibrated rollout deliverables with KeedoHub Studio.
           </p>
         </div>
@@ -417,15 +417,15 @@ export function ReleasesView({
           {selectedRelease && selectedRelease.status !== "cancelled" && (
             <button
               onClick={() => setIsCoverArtworkModalOpen(true)}
-              className="flex items-center gap-2 rounded-xl border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 px-4 py-2.5 text-xs font-bold text-zinc-200 transition-colors cursor-pointer"
+              className="flex items-center gap-2 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-card)] hover:bg-[var(--bento-elevated)] px-4 py-2.5 text-xs font-bold text-[var(--bento-text)] transition-colors cursor-pointer"
             >
-              <Sparkles className="w-4 h-4 text-red-400" />
+              <Sparkles className="w-4 h-4 text-[var(--accent-pill-text)]" />
               <span>Request Cover Artwork</span>
             </button>
           )}
           <button
             onClick={() => setIsNewReleaseModalOpen(true)}
-            className="flex items-center gap-2 rounded-xl bg-red-600 hover:bg-red-500 px-4 py-2.5 text-xs font-bold text-white shadow-lg shadow-red-950/50 transition-all cursor-pointer"
+            className="bg-theme-accent flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold shadow-sm transition-all cursor-pointer"
           >
             <Plus className="w-4 h-4" />
             <span>New Release</span>
@@ -438,24 +438,24 @@ export function ReleasesView({
         {/* Left Column: Releases List */}
         <div className="lg:col-span-1 space-y-4">
           <div className="relative">
-            <Search className="w-4 h-4 absolute left-3 top-2.5 text-zinc-500" />
+            <Search className="w-4 h-4 absolute left-3 top-2.5 text-[var(--bento-subtle)]" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search releases..."
-              className="w-full rounded-xl bg-zinc-900 border border-zinc-800 pl-9 pr-4 py-2 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-red-500"
+              className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] pl-9 pr-4 py-2 text-xs text-[var(--bento-text)] placeholder-[var(--bento-subtle)] focus:outline-none focus:border-[var(--accent-color)]"
             />
           </div>
 
           <div className="space-y-2.5">
             {filteredReleases.length === 0 ? (
-              <div className="rounded-2xl border border-dashed border-zinc-800 p-8 text-center space-y-3">
-                <Music className="w-8 h-8 text-zinc-600 mx-auto" />
-                <p className="text-xs text-zinc-400">No releases registered yet.</p>
+              <div className="bento-card border-dashed p-8 text-center space-y-3">
+                <Music className="w-8 h-8 text-[var(--bento-subtle)] mx-auto" />
+                <p className="text-xs text-[var(--bento-muted)]">No releases registered yet.</p>
                 <button
                   onClick={() => setIsNewReleaseModalOpen(true)}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-red-600/20 border border-red-500/30 px-3 py-1 text-xs font-bold text-red-300 hover:bg-red-600/30 cursor-pointer"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent-light)] border border-[var(--accent-border)] px-3 py-1 text-xs font-bold text-[var(--accent-pill-text)] hover:opacity-85 cursor-pointer"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   <span>Create First Release</span>
@@ -470,12 +470,12 @@ export function ReleasesView({
                     onClick={() => setSelectedReleaseId(release.id)}
                     className={`group relative rounded-2xl border p-3.5 transition-all cursor-pointer ${
                       isSelected
-                        ? "border-red-500/60 bg-red-950/10 shadow-lg shadow-red-950/20"
-                        : "border-zinc-800/80 bg-zinc-900/40 hover:bg-zinc-900/80 hover:border-zinc-700"
+                        ? "border-[var(--accent-border)] bg-[var(--accent-light)] shadow-sm"
+                        : "border-[var(--bento-border)] bg-[var(--bento-card)] hover:bg-[var(--bento-card-hover)]"
                     }`}
                   >
                     <div className="flex items-center gap-3">
-                      <div className="relative w-14 h-14 rounded-xl bg-zinc-800 overflow-hidden shrink-0 border border-zinc-700/60">
+                      <div className="relative w-14 h-14 rounded-xl bg-[var(--bento-elevated)] overflow-hidden shrink-0 border border-[var(--bento-border)]">
                         {release.coverUrl ? (
                           <img
                             src={release.coverUrl}
@@ -484,43 +484,43 @@ export function ReleasesView({
                             referrerPolicy="no-referrer"
                           />
                         ) : (
-                          <div className="w-full h-full flex items-center justify-center bg-zinc-900 text-zinc-600">
+                          <div className="w-full h-full flex items-center justify-center bg-[var(--bento-elevated)] text-[var(--bento-subtle)]">
                             <Disc3 className="w-6 h-6" />
                           </div>
                         )}
-                        <span className="absolute bottom-1 right-1 rounded bg-black/80 px-1 py-0.2 text-[9px] font-bold text-zinc-300 uppercase">
+                        <span className="absolute bottom-1 right-1 rounded bg-black/80 px-1 py-0.5 text-[9px] font-bold text-white uppercase">
                           {release.releaseType || "Single"}
                         </span>
                       </div>
 
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center justify-between gap-1">
-                          <h3 className="text-xs font-bold text-white truncate">
+                          <h3 className="text-xs font-bold text-[var(--bento-text)] truncate">
                             {release.title}
                           </h3>
                           <span
-                            className={`rounded-full px-2 py-0.2 text-[9px] font-bold shrink-0 capitalize border ${
+                            className={`rounded-full px-2 py-0.5 text-[9px] font-bold shrink-0 capitalize border ${
                               release.status === "cancelled"
-                                ? "bg-rose-500/20 text-rose-300 border-rose-500/30"
+                                ? "bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-500/30"
                                 : release.status === "postponed"
-                                ? "bg-amber-500/20 text-amber-300 border-amber-500/30"
+                                ? "bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30"
                                 : release.status === "released"
-                                ? "bg-emerald-500/20 text-emerald-300 border-emerald-500/30"
-                                : "bg-zinc-800 text-zinc-300 border-zinc-700"
+                                ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30"
+                                : "bg-[var(--bento-elevated)] text-[var(--bento-muted)] border-[var(--bento-border)]"
                             }`}
                           >
                             {String(release.status || "planning").replace(/_/g, " ")}
                           </span>
                         </div>
-                        <p className="text-[11px] text-zinc-400 truncate mt-0.5">
+                        <p className="text-[11px] text-[var(--bento-muted)] truncate mt-0.5">
                           {release.artistName}
                         </p>
-                        <div className="flex items-center gap-2 text-[10px] text-zinc-500 mt-1">
+                        <div className="flex items-center gap-2 text-[10px] text-[var(--bento-subtle)] mt-1">
                           <span className="flex items-center gap-1">
                             <Calendar className="w-3 h-3" />
                             {release.releaseDate || "TBA"}
                           </span>
-                          <span>•</span>
+                          <span>·</span>
                           <span>{release.genre || "Music"}</span>
                         </div>
                       </div>
@@ -538,10 +538,10 @@ export function ReleasesView({
             <div className="space-y-6">
               {/* Warnings Banner */}
               {releasePlan && releasePlan.warnings.length > 0 && (
-                <div className="rounded-2xl border border-amber-500/30 bg-amber-950/20 p-4 space-y-1">
+                <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-4 space-y-1">
                   {releasePlan.warnings.map((w, i) => (
-                    <div key={i} className="flex items-start gap-2 text-xs text-amber-200">
-                      <AlertCircle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+                    <div key={i} className="flex items-start gap-2 text-xs text-amber-800 dark:text-amber-200">
+                      <AlertCircle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
                       <span>{w}</span>
                     </div>
                   ))}
@@ -549,9 +549,9 @@ export function ReleasesView({
               )}
 
               {/* Release Header Dossier */}
-              <div className="rounded-3xl border border-zinc-800 bg-zinc-950 p-6 md:p-8 relative overflow-hidden">
+              <div className="bento-card p-6 md:p-8 relative overflow-hidden">
                 <div className="flex flex-col md:flex-row gap-6 items-start">
-                  <div className="w-32 h-32 md:w-36 md:h-36 rounded-2xl bg-zinc-900 border border-zinc-800 overflow-hidden shrink-0 relative group shadow-xl">
+                  <div className="w-32 h-32 md:w-36 md:h-36 rounded-2xl bg-[var(--bento-elevated)] border border-[var(--bento-border)] overflow-hidden shrink-0 relative group shadow-sm">
                     {releasePlan?.coverMilestone?.coverUrl || selectedRelease.coverUrl ? (
                       <img
                         src={releasePlan?.coverMilestone?.coverUrl || selectedRelease.coverUrl}
@@ -560,8 +560,8 @@ export function ReleasesView({
                         referrerPolicy="no-referrer"
                       />
                     ) : (
-                      <div className="w-full h-full flex flex-col items-center justify-center p-3 text-center bg-zinc-900 text-zinc-500">
-                        <Disc3 className="w-8 h-8 mb-1 text-zinc-600" />
+                      <div className="w-full h-full flex flex-col items-center justify-center p-3 text-center bg-[var(--bento-elevated)] text-[var(--bento-subtle)]">
+                        <Disc3 className="w-8 h-8 mb-1" />
                         <span className="text-[10px]">
                           {releasePlan?.coverMilestone?.label || "Cover Pending"}
                         </span>
@@ -571,30 +571,30 @@ export function ReleasesView({
 
                   <div className="min-w-0 flex-1 space-y-3">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="rounded-full bg-red-500/10 border border-red-500/30 px-2.5 py-0.5 text-[10px] font-bold text-red-400 uppercase">
+                      <span className="rounded-full bg-[var(--accent-light)] border border-[var(--accent-border)] px-2.5 py-0.5 text-[10px] font-bold text-[var(--accent-pill-text)] uppercase">
                         {selectedRelease.releaseType || "Single"}
                       </span>
-                      <span className="rounded-full bg-zinc-800 border border-zinc-700 px-2.5 py-0.5 text-[10px] font-bold text-zinc-300">
+                      <span className="rounded-full bg-[var(--bento-elevated)] border border-[var(--bento-border)] px-2.5 py-0.5 text-[10px] font-bold text-[var(--bento-muted)]">
                         {selectedRelease.genre || "Genre Not Set"}
                       </span>
-                      <span className="rounded-full bg-emerald-500/10 border border-emerald-500/30 px-2.5 py-0.5 text-[10px] font-bold text-emerald-400">
+                      <span className="rounded-full bg-emerald-500/10 border border-emerald-500/30 px-2.5 py-0.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-400 tabular-nums">
                         Release Date: {selectedRelease.releaseDate || "TBA"}
                         {releasePlan?.daysUntilRelease !== null && releasePlan?.daysUntilRelease !== undefined
                           ? ` (${releasePlan.daysUntilRelease >= 0 ? `T-${releasePlan.daysUntilRelease}d` : `T+${Math.abs(releasePlan.daysUntilRelease)}d`})`
                           : ""}
                       </span>
                       {selectedRelease.previousReleaseDate && (
-                        <span className="rounded-full bg-zinc-900 border border-zinc-800 px-2 py-0.5 text-[10px] text-zinc-500">
+                        <span className="rounded-full bg-[var(--bento-bg)] border border-[var(--bento-border)] px-2 py-0.5 text-[10px] text-[var(--bento-subtle)]">
                           Moved from {selectedRelease.previousReleaseDate}
                         </span>
                       )}
                     </div>
 
-                    <h2 className="text-xl md:text-2xl font-bold text-white">
+                    <h2 className="text-xl md:text-2xl font-bold text-[var(--bento-text)]">
                       {selectedRelease.title}
                     </h2>
-                    <p className="text-xs text-zinc-400">
-                      By <span className="text-white font-medium">{selectedRelease.artistName}</span>
+                    <p className="text-xs text-[var(--bento-muted)]">
+                      By <span className="text-[var(--bento-text)] font-medium">{selectedRelease.artistName}</span>
                       {selectedRelease.featuredArtists && selectedRelease.featuredArtists.length > 0 && (
                         <span> ft. {selectedRelease.featuredArtists.join(", ")}</span>
                       )}
@@ -615,7 +615,7 @@ export function ReleasesView({
                             setShowPostponeForm(false);
                             setConfirmCancelOpen(false);
                           }}
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 px-2.5 py-1 text-[11px] font-semibold text-zinc-200 cursor-pointer"
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] hover:bg-[var(--bento-elevated)] px-2.5 py-1 text-[11px] font-semibold text-[var(--bento-text)] cursor-pointer"
                         >
                           <span>Edit Details</span>
                         </button>
@@ -627,7 +627,7 @@ export function ReleasesView({
                             setShowPostponeForm(false);
                             setConfirmCancelOpen(false);
                           }}
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 px-2.5 py-1 text-[11px] font-semibold text-zinc-200 cursor-pointer"
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] hover:bg-[var(--bento-elevated)] px-2.5 py-1 text-[11px] font-semibold text-[var(--bento-text)] cursor-pointer"
                         >
                           <RefreshCw className="w-3 h-3" />
                           <span>Reschedule Date</span>
@@ -636,7 +636,7 @@ export function ReleasesView({
                           <button
                             onClick={handleResumeRelease}
                             disabled={isUpdatingLifecycle}
-                            className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 hover:bg-emerald-500/20 px-2.5 py-1 text-[11px] font-semibold text-emerald-300 cursor-pointer disabled:opacity-50"
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 hover:bg-emerald-500/20 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 cursor-pointer disabled:opacity-50"
                           >
                             <CheckCircle2 className="w-3 h-3" />
                             <span>Resume Planning</span>
@@ -649,7 +649,7 @@ export function ReleasesView({
                               setShowRescheduleForm(false);
                               setConfirmCancelOpen(false);
                             }}
-                            className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/30 bg-amber-500/10 hover:bg-amber-500/20 px-2.5 py-1 text-[11px] font-semibold text-amber-300 cursor-pointer"
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/30 bg-amber-500/10 hover:bg-amber-500/20 px-2.5 py-1 text-[11px] font-semibold text-amber-700 dark:text-amber-300 cursor-pointer"
                           >
                             <PauseCircle className="w-3 h-3" />
                             <span>Postpone</span>
@@ -662,7 +662,7 @@ export function ReleasesView({
                             setShowRescheduleForm(false);
                             setShowPostponeForm(false);
                           }}
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/30 bg-rose-500/10 hover:bg-rose-500/20 px-2.5 py-1 text-[11px] font-semibold text-rose-300 cursor-pointer"
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/30 bg-rose-500/10 hover:bg-rose-500/20 px-2.5 py-1 text-[11px] font-semibold text-rose-700 dark:text-rose-300 cursor-pointer"
                         >
                           <XCircle className="w-3 h-3" />
                           <span>Cancel Release</span>
@@ -672,7 +672,7 @@ export function ReleasesView({
 
                     {/* Inline Edit Release Form */}
                     {showEditForm && (
-                      <form onSubmit={handleEditSubmit} className="rounded-xl border border-zinc-800 bg-zinc-900/60 p-3 space-y-2.5 pt-3">
+                      <form onSubmit={handleEditSubmit} className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-3 space-y-2.5 pt-3">
                         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                           <input
                             type="text"
@@ -680,12 +680,12 @@ export function ReleasesView({
                             value={editTitle}
                             onChange={(e) => setEditTitle(e.target.value)}
                             placeholder="Release title"
-                            className="rounded-lg bg-zinc-950 border border-zinc-700 px-3 py-1.5 text-xs text-white"
+                            className="rounded-lg bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-1.5 text-xs text-[var(--bento-text)]"
                           />
                           <select
                             value={editReleaseType}
                             onChange={(e) => setEditReleaseType(e.target.value)}
-                            className="rounded-lg bg-zinc-950 border border-zinc-700 px-3 py-1.5 text-xs text-white"
+                            className="rounded-lg bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-1.5 text-xs text-[var(--bento-text)]"
                           >
                             <option value="Single">Single</option>
                             <option value="EP">EP</option>
@@ -699,7 +699,7 @@ export function ReleasesView({
                             value={editGenre}
                             onChange={(e) => setEditGenre(e.target.value)}
                             placeholder="Genre"
-                            className="rounded-lg bg-zinc-950 border border-zinc-700 px-3 py-1.5 text-xs text-white"
+                            className="rounded-lg bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-1.5 text-xs text-[var(--bento-text)]"
                           />
                         </div>
                         <textarea
@@ -707,20 +707,20 @@ export function ReleasesView({
                           value={editSongStory}
                           onChange={(e) => setEditSongStory(e.target.value)}
                           placeholder="Song narrative & creative story"
-                          className="w-full rounded-lg bg-zinc-950 border border-zinc-700 px-3 py-1.5 text-xs text-white"
+                          className="w-full rounded-lg bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-1.5 text-xs text-[var(--bento-text)]"
                         />
                         <div className="flex items-center justify-end gap-2">
                           <button
                             type="button"
                             onClick={() => setShowEditForm(false)}
-                            className="rounded-lg bg-zinc-800 px-3 py-1.5 text-xs text-zinc-300 cursor-pointer"
+                            className="rounded-lg bg-[var(--bento-elevated)] px-3 py-1.5 text-xs text-[var(--bento-muted)] cursor-pointer"
                           >
                             Cancel
                           </button>
                           <button
                             type="submit"
                             disabled={isUpdatingLifecycle}
-                            className="rounded-lg bg-red-600 hover:bg-red-500 px-3 py-1.5 text-xs font-bold text-white cursor-pointer disabled:opacity-50"
+                            className="bg-theme-accent rounded-lg px-3 py-1.5 text-xs font-bold cursor-pointer disabled:opacity-50"
                           >
                             {isUpdatingLifecycle ? "Saving..." : "Save Changes"}
                           </button>
@@ -736,12 +736,12 @@ export function ReleasesView({
                           required
                           value={rescheduleDate}
                           onChange={(e) => setRescheduleDate(e.target.value)}
-                          className="rounded-lg bg-zinc-900 border border-zinc-700 px-3 py-1.5 text-xs text-white"
+                          className="rounded-lg bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-1.5 text-xs text-[var(--bento-text)]"
                         />
                         <button
                           type="submit"
                           disabled={isUpdatingLifecycle}
-                          className="rounded-lg bg-red-600 hover:bg-red-500 px-3 py-1.5 text-xs font-bold text-white cursor-pointer disabled:opacity-50"
+                          className="bg-theme-accent rounded-lg px-3 py-1.5 text-xs font-bold cursor-pointer disabled:opacity-50"
                         >
                           {isUpdatingLifecycle ? "Saving..." : "Apply New Date"}
                         </button>
@@ -756,7 +756,7 @@ export function ReleasesView({
                           value={postponeReason}
                           onChange={(e) => setPostponeReason(e.target.value)}
                           placeholder="Optional reason (e.g. awaiting sample clearance)"
-                          className="flex-1 min-w-[200px] rounded-lg bg-zinc-900 border border-zinc-700 px-3 py-1.5 text-xs text-white"
+                          className="flex-1 min-w-[200px] rounded-lg bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-1.5 text-xs text-[var(--bento-text)]"
                         />
                         <button
                           type="button"
@@ -771,15 +771,15 @@ export function ReleasesView({
 
                     {/* Inline Cancel Confirmation */}
                     {confirmCancelOpen && (
-                      <div className="rounded-xl border border-rose-500/30 bg-rose-950/30 p-3 flex flex-wrap items-center justify-between gap-2">
-                        <span className="text-xs text-rose-200">
+                      <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-xs text-rose-800 dark:text-rose-200">
                           Cancelling blocks new studio commissions while preserving delivered assets. Confirm?
                         </span>
                         <div className="flex items-center gap-2">
                           <button
                             type="button"
                             onClick={() => setConfirmCancelOpen(false)}
-                            className="rounded-lg bg-zinc-800 px-2.5 py-1 text-xs text-zinc-300 cursor-pointer"
+                            className="rounded-lg bg-[var(--bento-elevated)] px-2.5 py-1 text-xs text-[var(--bento-text)] cursor-pointer"
                           >
                             Keep Release
                           </button>
@@ -798,11 +798,11 @@ export function ReleasesView({
                 </div>
 
                 {selectedRelease.songStory && (
-                  <div className="mt-4 rounded-xl bg-zinc-900/60 border border-zinc-800/80 p-3 text-xs text-zinc-300">
-                    <span className="text-[10px] font-bold text-zinc-500 uppercase block mb-1">
+                  <div className="mt-4 rounded-xl bg-[var(--bento-bg)] border border-[var(--bento-border)] p-3 text-xs text-[var(--bento-text)]">
+                    <span className="text-[10px] font-bold text-[var(--bento-subtle)] uppercase block mb-1">
                       Song Narrative & Context
                     </span>
-                    <p className="line-clamp-2 italic text-zinc-400">
+                    <p className="line-clamp-2 italic text-[var(--bento-muted)]">
                       "{selectedRelease.songStory}"
                     </p>
                   </div>
@@ -813,26 +813,26 @@ export function ReleasesView({
               <div
                 className={`rounded-3xl border p-6 space-y-4 ${
                   coverUnlocked
-                    ? "border-emerald-500/30 bg-emerald-950/15"
-                    : "border-red-500/30 bg-zinc-950"
+                    ? "border-emerald-500/30 bg-emerald-500/10"
+                    : "border-[var(--accent-border)] bg-[var(--bento-card)]"
                 }`}
               >
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                   <div className="space-y-1">
                     <div className="flex items-center gap-2">
                       {coverUnlocked ? (
-                        <Unlock className="w-4 h-4 text-emerald-400" />
+                        <Unlock className="w-4 h-4 text-emerald-500 dark:text-emerald-400" />
                       ) : (
-                        <Lock className="w-4 h-4 text-red-400" />
+                        <Lock className="w-4 h-4 text-[var(--accent-pill-text)]" />
                       )}
-                      <span className="text-[10px] font-bold tracking-wider uppercase text-zinc-400">
-                        Milestone 1 • Cover Artwork Anchor
+                      <span className="text-[10px] font-bold tracking-wider uppercase text-[var(--bento-muted)]">
+                        Milestone 1 · Cover Artwork Anchor
                       </span>
                     </div>
-                    <h3 className="text-base font-bold text-white">
+                    <h3 className="text-base font-bold text-[var(--bento-text)]">
                       {releasePlan?.coverMilestone?.label || (coverUnlocked ? "Cover Artwork Unlocked" : "Cover Artwork Required First")}
                     </h3>
-                    <p className="text-xs text-zinc-400">
+                    <p className="text-xs text-[var(--bento-muted)]">
                       {releasePlan?.coverMilestone?.summary ||
                         "Cover artwork anchors the visual direction for all downstream motion, social, and press deliverables."}
                     </p>
@@ -853,7 +853,7 @@ export function ReleasesView({
                           <button
                             onClick={() => setShowRevisionInput((v) => !v)}
                             disabled={isReviewActionBusy}
-                            className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 px-3 py-2 text-xs font-bold text-zinc-200 cursor-pointer"
+                            className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] hover:bg-[var(--bento-elevated)] px-3 py-2 text-xs font-bold text-[var(--bento-text)] cursor-pointer"
                           >
                             <MessageSquare className="w-3.5 h-3.5" />
                             <span>Request Revision</span>
@@ -862,14 +862,14 @@ export function ReleasesView({
                       ) : releasePlan?.coverMilestone?.status === "not_requested" ? (
                         <button
                           onClick={() => setIsCoverArtworkModalOpen(true)}
-                          className="inline-flex items-center gap-2 rounded-xl bg-red-600 hover:bg-red-500 px-4 py-2 text-xs font-bold text-white cursor-pointer"
+                          className="bg-theme-accent inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold cursor-pointer"
                         >
                           <Sparkles className="w-4 h-4" />
                           <span>Commission Cover Artwork</span>
                         </button>
                       ) : (
-                        <span className="rounded-full bg-amber-500/20 border border-amber-500/30 px-3 py-1 text-[11px] font-bold text-amber-300">
-                          Studio Working • {releasePlan?.coverMilestone?.status?.replace(/_/g, " ")}
+                        <span className="rounded-full bg-amber-500/15 border border-amber-500/30 px-3 py-1 text-[11px] font-bold text-amber-700 dark:text-amber-300">
+                          Studio Working · {releasePlan?.coverMilestone?.status?.replace(/_/g, " ")}
                         </span>
                       )}
                     </div>
@@ -878,31 +878,31 @@ export function ReleasesView({
 
                 {/* Client Review Preview & Revision Box */}
                 {coverJob && (releasePlan?.coverMilestone?.status === "awaiting_review" || releasePlan?.coverMilestone?.status === "revision_requested") && (
-                  <div className="rounded-2xl border border-zinc-800 bg-zinc-900/60 p-4 space-y-3">
+                  <div className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-4 space-y-3">
                     {coverJob.clientVisibleNotes && (
-                      <p className="text-xs text-zinc-300 bg-zinc-950/70 border border-zinc-800 rounded-xl px-3 py-2">
+                      <p className="text-xs text-[var(--bento-text)] bg-[var(--bento-card)] border border-[var(--bento-border)] rounded-xl px-3 py-2">
                         Studio Note: {coverJob.clientVisibleNotes}
                       </p>
                     )}
-                    <p className="text-[11px] font-bold text-zinc-300 uppercase tracking-wider">
+                    <p className="text-[11px] font-bold text-[var(--bento-muted)] uppercase tracking-wider">
                       Client Review Proofs ({releasePlan.coverMilestone.clientReviewVersionsCount})
                     </p>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       {coverJob.deliverables.flatMap((d) =>
                         (d.versions || []).map((v) => (
-                          <div key={v.id} className="rounded-xl border border-zinc-800 bg-zinc-950 p-3 flex items-center gap-3">
+                          <div key={v.id} className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-3 flex items-center gap-3">
                             {v.previewUrl && (
                               <img
                                 src={v.previewUrl}
                                 alt={v.title}
-                                className="w-14 h-14 rounded-lg object-cover border border-zinc-800"
+                                className="w-14 h-14 rounded-lg object-cover border border-[var(--bento-border)]"
                                 referrerPolicy="no-referrer"
                               />
                             )}
                             <div className="min-w-0 flex-1">
-                              <p className="text-xs font-bold text-white truncate">{v.title}</p>
-                              <p className="text-[10px] text-zinc-400">
-                                Version v{v.versionNumber} •{" "}
+                              <p className="text-xs font-bold text-[var(--bento-text)] truncate">{v.title}</p>
+                              <p className="text-[10px] text-[var(--bento-muted)]">
+                                Version v{v.versionNumber} ·{" "}
                                 {releasePlan.coverMilestone.status === "revision_requested"
                                   ? "Revision requested with Studio"
                                   : "Ready for review"}
@@ -914,13 +914,13 @@ export function ReleasesView({
                     </div>
 
                     {showRevisionInput && releasePlan.coverMilestone.status === "awaiting_review" && (
-                      <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-zinc-800">
+                      <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[var(--bento-border)]">
                         <input
                           type="text"
                           value={revisionReason}
                           onChange={(e) => setRevisionReason(e.target.value)}
                           placeholder="Describe revisions (e.g. brighter title contrast, remove border)..."
-                          className="flex-1 min-w-[220px] rounded-lg bg-zinc-950 border border-zinc-700 px-3 py-2 text-xs text-white"
+                          className="flex-1 min-w-[220px] rounded-lg bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)]"
                         />
                         <button
                           onClick={handleRequestCoverRevision}
@@ -936,28 +936,28 @@ export function ReleasesView({
               </div>
 
               {/* Release Asset Kit / Rollout Timeline */}
-              <div className="rounded-3xl border border-zinc-800 bg-zinc-950 p-6 md:p-8 space-y-5">
+              <div className="bento-card p-6 md:p-8 space-y-5">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <div>
-                    <h3 className="text-lg font-bold text-white flex items-center gap-2">
-                      <Layers className="w-5 h-5 text-red-500" />
+                    <h3 className="text-lg font-bold text-[var(--bento-text)] flex items-center gap-2">
+                      <Layers className="w-5 h-5 text-[var(--accent-pill-text)]" />
                       <span>Release Rollout Deliverables</span>
                     </h3>
-                    <p className="text-xs text-zinc-400">
+                    <p className="text-xs text-[var(--bento-muted)]">
                       {releasePlan
-                        ? `Calibrated to ${releasePlan.personalizationContext.genre} • Plan allowance: ${releasePlan.entitlementContext.revisionLimit} revision cycles/request`
+                        ? `Calibrated to ${releasePlan.personalizationContext.genre} · Plan allowance: ${releasePlan.entitlementContext.revisionLimit} revision cycles/request`
                         : "Loading server release plan..."}
                     </p>
                   </div>
 
-                  <div className="flex items-center gap-2 text-xs text-zinc-400">
-                    <span className="font-mono font-bold text-white">{completedCount}/{totalCount}</span>
+                  <div className="flex items-center gap-2 text-xs text-[var(--bento-muted)] tabular-nums">
+                    <span className="font-mono font-bold text-[var(--bento-text)]">{completedCount}/{totalCount}</span>
                     <span>Approved or Delivered ({pct}%)</span>
                   </div>
                 </div>
 
                 {/* Progress Bar */}
-                <div className="w-full h-2 rounded-full bg-zinc-800 overflow-hidden">
+                <div className="w-full h-2 rounded-full bg-[var(--bento-elevated)] overflow-hidden">
                   <div
                     className={`h-full rounded-full transition-all duration-500 ${
                       coverUnlocked ? "bg-emerald-500" : "bg-amber-500"
@@ -967,7 +967,7 @@ export function ReleasesView({
                 </div>
 
                 {isLoadingPlan && !releasePlan ? (
-                  <div className="py-8 text-center text-xs text-zinc-400">
+                  <div className="py-8 text-center text-xs text-[var(--bento-muted)]">
                     Syncing canonical release plan...
                   </div>
                 ) : (
@@ -983,20 +983,20 @@ export function ReleasesView({
                           key={item.key}
                           className={`rounded-2xl border p-4 flex flex-col justify-between gap-3 transition-colors ${
                             isLocked
-                              ? "border-zinc-800/60 bg-zinc-900/25 opacity-80"
-                              : "border-zinc-800/80 bg-zinc-900/50 hover:border-zinc-700"
+                              ? "border-[var(--bento-border)] bg-[var(--bento-bg)] opacity-80"
+                              : "border-[var(--bento-border)] bg-[var(--bento-bg)] hover:border-[var(--accent-border)]"
                           }`}
                         >
                           <div className="flex items-start justify-between gap-2">
                             <div className="min-w-0">
                               <div className="flex items-center gap-1.5">
-                                {isLocked && <Lock className="w-3 h-3 text-zinc-500 shrink-0" />}
-                                <h4 className="text-xs font-bold text-white truncate">
+                                {isLocked && <Lock className="w-3 h-3 text-[var(--bento-subtle)] shrink-0" />}
+                                <h4 className="text-xs font-bold text-[var(--bento-text)] truncate">
                                   {item.title}
                                 </h4>
                               </div>
-                              <p className="text-[10px] text-zinc-500 mt-0.5">
-                                {item.offsetLabel} {item.targetDate ? `• ${item.targetDate}` : ""} • {item.format}
+                              <p className="text-[10px] text-[var(--bento-subtle)] mt-0.5">
+                                {item.offsetLabel} {item.targetDate ? `· ${item.targetDate}` : ""} · {item.format}
                               </p>
                             </div>
                             <span
@@ -1006,19 +1006,19 @@ export function ReleasesView({
                             </span>
                           </div>
 
-                          <p className="text-[11px] text-zinc-400 line-clamp-2">
+                          <p className="text-[11px] text-[var(--bento-muted)] line-clamp-2">
                             {isLocked && item.lockReason ? item.lockReason : item.rationale}
                           </p>
 
-                          <div className="flex items-center justify-between pt-2 border-t border-zinc-800/60">
-                            <span className="text-[10px] text-zinc-500 truncate">
+                          <div className="flex items-center justify-between pt-2 border-t border-[var(--bento-border)]">
+                            <span className="text-[10px] text-[var(--bento-subtle)] truncate">
                               {item.entitlementNote}
                             </span>
 
                             {item.status === "delivered" ? (
                               <button
                                 onClick={() => onNavigateSection?.("library")}
-                                className="inline-flex items-center gap-1 rounded-lg bg-zinc-800 px-2.5 py-1 text-[10px] font-bold text-emerald-300 hover:bg-zinc-700 cursor-pointer shrink-0"
+                                className="inline-flex items-center gap-1 rounded-lg bg-[var(--bento-elevated)] px-2.5 py-1 text-[10px] font-bold text-emerald-700 dark:text-emerald-300 hover:opacity-85 cursor-pointer shrink-0"
                               >
                                 <Download className="w-3 h-3" />
                                 <span>Library</span>
@@ -1026,7 +1026,7 @@ export function ReleasesView({
                             ) : isDone || item.status === "in_production" || item.status === "requested" || item.status === "awaiting_review" || item.status === "revision_requested" ? (
                               <button
                                 onClick={() => onNavigateSection?.("requests")}
-                                className="rounded-lg bg-zinc-800/80 px-2.5 py-1 text-[10px] font-bold text-zinc-300 hover:text-white cursor-pointer shrink-0"
+                                className="rounded-lg bg-[var(--bento-elevated)] px-2.5 py-1 text-[10px] font-bold text-[var(--bento-text)] hover:opacity-85 cursor-pointer shrink-0"
                               >
                                 Track Job
                               </button>
@@ -1037,8 +1037,8 @@ export function ReleasesView({
                                 title={item.lockReason}
                                 className={`rounded-lg px-2.5 py-1 text-[10px] font-bold border transition-colors shrink-0 ${
                                   isLocked
-                                    ? "bg-zinc-900 border-zinc-800 text-zinc-500 cursor-not-allowed"
-                                    : "bg-zinc-800/80 hover:bg-red-500/20 border-zinc-700/60 hover:border-red-500/40 text-zinc-200 hover:text-red-300 cursor-pointer"
+                                    ? "bg-[var(--bento-card)] border-[var(--bento-border)] text-[var(--bento-subtle)] cursor-not-allowed"
+                                    : "bg-[var(--bento-card)] hover:bg-[var(--accent-light)] border-[var(--bento-border)] hover:border-[var(--accent-border)] text-[var(--bento-text)] hover:text-[var(--accent-pill-text)] cursor-pointer"
                                 }`}
                               >
                                 {isBusy ? "Requesting..." : isLocked ? "Locked" : "Request"}
@@ -1053,41 +1053,41 @@ export function ReleasesView({
 
                 {/* Grounded AI Strategy Guidance */}
                 {aiRecommendations && (
-                  <div className="rounded-2xl border border-zinc-800 bg-zinc-900/40 p-4 space-y-3">
+                  <div className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-4 space-y-3">
                     <div className="flex items-center justify-between">
                       <div className="flex items-center gap-2">
-                        <Sparkles className="w-4 h-4 text-red-400" />
-                        <span className="text-xs font-bold text-white">
+                        <Sparkles className="w-4 h-4 text-[var(--accent-pill-text)]" />
+                        <span className="text-xs font-bold text-[var(--bento-text)]">
                           Grounded Release Strategy
                         </span>
                       </div>
-                      <span className="text-[10px] text-zinc-500">
-                        {aiRecommendations.groundedFactsUsed.platforms.join(" • ")}
+                      <span className="text-[10px] text-[var(--bento-subtle)]">
+                        {aiRecommendations.groundedFactsUsed.platforms.join(" · ")}
                       </span>
                     </div>
-                    <p className="text-xs text-zinc-300">{aiRecommendations.focusPriority}</p>
+                    <p className="text-xs text-[var(--bento-muted)]">{aiRecommendations.focusPriority}</p>
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                       {aiRecommendations.creativeAngles.map((ang, idx) => (
-                        <div key={idx} className="rounded-xl border border-zinc-800 bg-zinc-950/70 p-3 space-y-1">
-                          <span className="text-[10px] font-bold text-red-400 uppercase">{ang.stage}</span>
-                          <p className="text-[11px] text-zinc-300">{ang.angle}</p>
+                        <div key={idx} className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-3 space-y-1">
+                          <span className="text-[10px] font-bold text-[var(--accent-pill-text)] uppercase">{ang.stage}</span>
+                          <p className="text-[11px] text-[var(--bento-text)]">{ang.angle}</p>
                         </div>
                       ))}
                     </div>
                   </div>
                 )}
 
-                <div className="rounded-2xl border border-zinc-800 bg-zinc-900/40 p-4 flex items-center justify-between">
+                <div className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-4 flex items-center justify-between gap-3">
                   <div className="flex items-center gap-3">
-                    <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" />
-                    <p className="text-xs text-zinc-300">
+                    <CheckCircle2 className="w-5 h-5 text-emerald-500 shrink-0" />
+                    <p className="text-xs text-[var(--bento-muted)]">
                       Delivered release masters are organized automatically inside{" "}
-                      <span className="font-bold text-white">Library</span> under this release.
+                      <span className="font-bold text-[var(--bento-text)]">Library</span> under this release.
                     </p>
                   </div>
                   <button
                     onClick={() => onNavigateSection?.("library")}
-                    className="flex items-center gap-1 text-xs font-bold text-red-400 hover:text-red-300 cursor-pointer"
+                    className="flex items-center gap-1 text-xs font-bold text-[var(--accent-pill-text)] hover:opacity-80 cursor-pointer shrink-0"
                   >
                     <span>View in Library</span>
                     <ArrowRight className="w-3.5 h-3.5" />
@@ -1096,15 +1096,15 @@ export function ReleasesView({
               </div>
             </div>
           ) : (
-            <div className="rounded-3xl border border-zinc-800 bg-zinc-950 p-12 text-center space-y-4">
-              <Disc3 className="w-12 h-12 text-zinc-600 mx-auto" />
-              <h3 className="text-lg font-bold text-white">Select or Create a Release</h3>
-              <p className="text-xs text-zinc-400 max-w-md mx-auto">
+            <div className="bento-card p-12 text-center space-y-4">
+              <Disc3 className="w-12 h-12 text-[var(--bento-subtle)] mx-auto" />
+              <h3 className="text-lg font-bold text-[var(--bento-text)]">Select or Create a Release</h3>
+              <p className="text-xs text-[var(--bento-muted)] max-w-md mx-auto">
                 Register your upcoming Single, EP, Album, or Mixtape and begin with Cover Artwork Milestone 1.
               </p>
               <button
                 onClick={() => setIsNewReleaseModalOpen(true)}
-                className="inline-flex items-center gap-2 rounded-xl bg-red-600 px-5 py-2.5 text-xs font-bold text-white cursor-pointer"
+                className="bg-theme-accent inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-xs font-bold cursor-pointer"
               >
                 <Plus className="w-4 h-4" />
                 <span>Create New Release</span>
@@ -1116,22 +1116,22 @@ export function ReleasesView({
 
       {/* New Release Modal */}
       {isNewReleaseModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm overflow-y-auto">
-          <div className="relative w-full max-w-3xl rounded-3xl border border-zinc-800 bg-zinc-950 p-6 md:p-8 shadow-2xl space-y-6 my-8">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm overflow-y-auto">
+          <div className="relative w-full max-w-3xl rounded-3xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-6 md:p-8 shadow-2xl space-y-6 my-8">
             <div className="flex items-start justify-between">
               <div className="space-y-1">
-                <div className="inline-flex items-center gap-2 rounded-full border border-red-500/30 bg-red-500/10 px-3 py-0.5 text-[10px] font-bold text-red-400">
+                <div className="inline-flex items-center gap-2 rounded-full border border-[var(--accent-border)] bg-[var(--accent-light)] px-3 py-0.5 text-[10px] font-bold text-[var(--accent-pill-text)]">
                   <Sparkles className="w-3 h-3" />
                   <span>NEW RELEASE DOSSIER</span>
                 </div>
-                <h2 className="text-xl md:text-2xl font-bold text-white">Create New Release</h2>
-                <p className="text-xs text-zinc-400">
+                <h2 className="text-xl md:text-2xl font-bold text-[var(--bento-text)]">Create New Release</h2>
+                <p className="text-xs text-[var(--bento-muted)]">
                   Register release details and target date. Cover Artwork unlocks downstream rollout kits.
                 </p>
               </div>
               <button
                 onClick={() => setIsNewReleaseModalOpen(false)}
-                className="rounded-full p-2 text-zinc-400 hover:bg-zinc-800 hover:text-white cursor-pointer"
+                className="rounded-full p-2 text-[var(--bento-muted)] hover:bg-[var(--bento-elevated)] hover:text-[var(--bento-text)] cursor-pointer"
               >
                 ✕
               </button>
@@ -1140,7 +1140,7 @@ export function ReleasesView({
             <form onSubmit={handleCreateRelease} className="space-y-4">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-xs font-bold text-zinc-300 mb-1">
+                  <label className="block text-xs font-bold text-[var(--bento-text)] mb-1">
                     Release Title *
                   </label>
                   <input
@@ -1149,12 +1149,12 @@ export function ReleasesView({
                     value={newTitle}
                     onChange={(e) => setNewTitle(e.target.value)}
                     placeholder="e.g. Midnight Waves"
-                    className="w-full rounded-xl bg-zinc-900 border border-zinc-800 px-4 py-2.5 text-sm text-white focus:outline-none focus:border-red-500"
+                    className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-4 py-2.5 text-sm text-[var(--bento-text)] focus:outline-none focus:border-[var(--accent-color)]"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold text-zinc-300 mb-1">
+                  <label className="block text-xs font-bold text-[var(--bento-text)] mb-1">
                     Primary Artist Name *
                   </label>
                   <input
@@ -1163,20 +1163,20 @@ export function ReleasesView({
                     value={newArtist}
                     onChange={(e) => setNewArtist(e.target.value)}
                     placeholder="e.g. KAYDO"
-                    className="w-full rounded-xl bg-zinc-900 border border-zinc-800 px-4 py-2.5 text-sm text-white focus:outline-none focus:border-red-500"
+                    className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-4 py-2.5 text-sm text-[var(--bento-text)] focus:outline-none focus:border-[var(--accent-color)]"
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div>
-                  <label className="block text-xs font-bold text-zinc-300 mb-1">
+                  <label className="block text-xs font-bold text-[var(--bento-text)] mb-1">
                     Release Type *
                   </label>
                   <select
                     value={newReleaseType}
                     onChange={(e) => setNewReleaseType(e.target.value)}
-                    className="w-full rounded-xl bg-zinc-900 border border-zinc-800 px-3 py-2.5 text-xs text-white focus:outline-none focus:border-red-500"
+                    className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2.5 text-xs text-[var(--bento-text)] focus:outline-none focus:border-[var(--accent-color)]"
                   >
                     <option value="Single">Single</option>
                     <option value="EP">EP</option>
@@ -1188,7 +1188,7 @@ export function ReleasesView({
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold text-zinc-300 mb-1">
+                  <label className="block text-xs font-bold text-[var(--bento-text)] mb-1">
                     Target Release Date *
                   </label>
                   <input
@@ -1196,12 +1196,12 @@ export function ReleasesView({
                     required
                     value={newReleaseDate}
                     onChange={(e) => setNewReleaseDate(e.target.value)}
-                    className="w-full rounded-xl bg-zinc-900 border border-zinc-800 px-3 py-2.5 text-xs text-white focus:outline-none focus:border-red-500"
+                    className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2.5 text-xs text-[var(--bento-text)] focus:outline-none focus:border-[var(--accent-color)]"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold text-zinc-300 mb-1">
+                  <label className="block text-xs font-bold text-[var(--bento-text)] mb-1">
                     Genre *
                   </label>
                   <input
@@ -1210,14 +1210,14 @@ export function ReleasesView({
                     value={newGenre}
                     onChange={(e) => setNewGenre(e.target.value)}
                     placeholder="e.g. Afrobeats, Alté"
-                    className="w-full rounded-xl bg-zinc-900 border border-zinc-800 px-3 py-2.5 text-xs text-white focus:outline-none focus:border-red-500"
+                    className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2.5 text-xs text-[var(--bento-text)] focus:outline-none focus:border-[var(--accent-color)]"
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                 <div>
-                  <label className="block text-xs font-bold text-zinc-300 mb-1">
+                  <label className="block text-xs font-bold text-[var(--bento-text)] mb-1">
                     Featured Artists (Optional)
                   </label>
                   <input
@@ -1225,40 +1225,40 @@ export function ReleasesView({
                     value={newFeaturedArtists}
                     onChange={(e) => setNewFeaturedArtists(e.target.value)}
                     placeholder="Comma-separated"
-                    className="w-full rounded-xl bg-zinc-900 border border-zinc-800 px-3 py-2 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-red-500"
+                    className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)] placeholder-[var(--bento-subtle)] focus:outline-none focus:border-[var(--accent-color)]"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold text-zinc-300 mb-1">
+                  <label className="block text-xs font-bold text-[var(--bento-text)] mb-1">
                     Producer
                   </label>
                   <input
                     type="text"
                     value={newProducer}
                     onChange={(e) => setNewProducer(e.target.value)}
-                    placeholder="e.g. BeatsByKel"
-                    className="w-full rounded-xl bg-zinc-900 border border-zinc-800 px-3 py-2 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-red-500"
+                    placeholder="e.g. Studio Producer"
+                    className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)] placeholder-[var(--bento-subtle)] focus:outline-none focus:border-[var(--accent-color)]"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold text-zinc-300 mb-1">
+                  <label className="block text-xs font-bold text-[var(--bento-text)] mb-1">
                     Songwriter(s)
                   </label>
                   <input
                     type="text"
                     value={newSongwriter}
                     onChange={(e) => setNewSongwriter(e.target.value)}
-                    placeholder="e.g. Samuel Adeyemi"
-                    className="w-full rounded-xl bg-zinc-900 border border-zinc-800 px-3 py-2 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-red-500"
+                    placeholder="e.g. Primary Songwriter"
+                    className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)] placeholder-[var(--bento-subtle)] focus:outline-none focus:border-[var(--accent-color)]"
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-xs font-bold text-zinc-300 mb-1">
+                  <label className="block text-xs font-bold text-[var(--bento-text)] mb-1">
                     Song Story & Narrative
                   </label>
                   <textarea
@@ -1266,12 +1266,12 @@ export function ReleasesView({
                     value={newSongStory}
                     onChange={(e) => setNewSongStory(e.target.value)}
                     placeholder="What inspired the track? What story does it communicate?"
-                    className="w-full rounded-xl bg-zinc-900 border border-zinc-800 px-3 py-2 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-red-500"
+                    className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)] placeholder-[var(--bento-subtle)] focus:outline-none focus:border-[var(--accent-color)]"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold text-zinc-300 mb-1">
+                  <label className="block text-xs font-bold text-[var(--bento-text)] mb-1">
                     Lyrics / Hook Excerpt
                   </label>
                   <textarea
@@ -1279,14 +1279,14 @@ export function ReleasesView({
                     value={newLyrics}
                     onChange={(e) => setNewLyrics(e.target.value)}
                     placeholder="Key lyrics to feature in lyric visuals, canvas, and quote cards"
-                    className="w-full rounded-xl bg-zinc-900 border border-zinc-800 px-3 py-2 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-red-500"
+                    className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)] placeholder-[var(--bento-subtle)] focus:outline-none focus:border-[var(--accent-color)]"
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-xs font-bold text-zinc-300 mb-1">
+                  <label className="block text-xs font-bold text-[var(--bento-text)] mb-1">
                     Streaming Link (if already uploaded)
                   </label>
                   <input
@@ -1294,12 +1294,12 @@ export function ReleasesView({
                     value={newStreamingLink}
                     onChange={(e) => setNewStreamingLink(e.target.value)}
                     placeholder="https://open.spotify.com/..."
-                    className="w-full rounded-xl bg-zinc-900 border border-zinc-800 px-3 py-2 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-red-500"
+                    className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)] placeholder-[var(--bento-subtle)] focus:outline-none focus:border-[var(--accent-color)]"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold text-zinc-300 mb-1">
+                  <label className="block text-xs font-bold text-[var(--bento-text)] mb-1">
                     Pre-Save Link
                   </label>
                   <input
@@ -1307,14 +1307,14 @@ export function ReleasesView({
                     value={newPreSaveLink}
                     onChange={(e) => setNewPreSaveLink(e.target.value)}
                     placeholder="https://..."
-                    className="w-full rounded-xl bg-zinc-900 border border-zinc-800 px-3 py-2 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-red-500"
+                    className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)] placeholder-[var(--bento-subtle)] focus:outline-none focus:border-[var(--accent-color)]"
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-xs font-bold text-zinc-300 mb-1">
+                  <label className="block text-xs font-bold text-[var(--bento-text)] mb-1">
                     Reference Image URLs
                   </label>
                   <textarea
@@ -1322,12 +1322,12 @@ export function ReleasesView({
                     value={newReferenceImages}
                     onChange={(e) => setNewReferenceImages(e.target.value)}
                     placeholder="https://... (one URL per line)"
-                    className="w-full rounded-xl bg-zinc-900 border border-zinc-800 px-3 py-2 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-red-500"
+                    className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)] placeholder-[var(--bento-subtle)] focus:outline-none focus:border-[var(--accent-color)]"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold text-zinc-300 mb-1">
+                  <label className="block text-xs font-bold text-[var(--bento-text)] mb-1">
                     Creative Notes for KeedoHub Designers
                   </label>
                   <textarea
@@ -1335,23 +1335,23 @@ export function ReleasesView({
                     value={newCreativeNotes}
                     onChange={(e) => setNewCreativeNotes(e.target.value)}
                     placeholder="Specific ideas, typography requirements, or rollout notes"
-                    className="w-full rounded-xl bg-zinc-900 border border-zinc-800 px-3 py-2 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-red-500"
+                    className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)] placeholder-[var(--bento-subtle)] focus:outline-none focus:border-[var(--accent-color)]"
                   />
                 </div>
               </div>
 
-              <div className="flex items-center justify-end gap-3 pt-4 border-t border-zinc-800">
+              <div className="flex items-center justify-end gap-3 pt-4 border-t border-[var(--bento-border)]">
                 <button
                   type="button"
                   onClick={() => setIsNewReleaseModalOpen(false)}
-                  className="rounded-xl px-4 py-2.5 text-xs font-bold text-zinc-400 hover:bg-zinc-800 cursor-pointer"
+                  className="rounded-xl px-4 py-2.5 text-xs font-bold text-[var(--bento-muted)] hover:bg-[var(--bento-elevated)] cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={isSubmitting}
-                  className="flex items-center gap-2 rounded-xl bg-red-600 hover:bg-red-500 px-6 py-2.5 text-xs font-bold text-white shadow-lg shadow-red-950/50 cursor-pointer disabled:opacity-50"
+                  className="bg-theme-accent flex items-center gap-2 rounded-xl px-6 py-2.5 text-xs font-bold shadow-sm cursor-pointer disabled:opacity-50"
                 >
                   {isSubmitting ? "Creating..." : "Create Release"}
                 </button>

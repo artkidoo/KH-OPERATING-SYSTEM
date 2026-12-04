@@ -123,19 +123,19 @@ export function ArtistHome({
   return (
     <div className="workspace-page space-y-6 max-w-6xl mx-auto">
       {/* Hero Banner */}
-      <div className="relative overflow-hidden rounded-3xl border border-zinc-800 bg-gradient-to-br from-zinc-950 via-zinc-900 to-red-950/30 p-6 md:p-8">
+      <div className="bento-card-highlight relative overflow-hidden p-6 md:p-8">
         <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
           <div className="space-y-2">
-            <div className="inline-flex items-center gap-2 rounded-full border border-red-500/30 bg-red-500/10 px-3 py-0.5 text-[10px] font-bold tracking-wider text-red-400 uppercase">
+            <div className="inline-flex items-center gap-2 rounded-full border border-[var(--accent-border)] bg-[var(--accent-light)] px-3 py-0.5 text-[10px] font-bold tracking-wider text-[var(--accent-pill-text)] uppercase">
               <Sparkles className="w-3 h-3" />
               <span>KEEDOHUB ARTIST RELEASE OS</span>
             </div>
-            <h1 className="text-2xl md:text-3xl font-bold text-white tracking-tight">
+            <h1 className="text-2xl md:text-3xl font-bold text-[var(--bento-text)] tracking-tight">
               {stageName ? `${stageName} (${artistName})` : artistName}
             </h1>
-            <p className="text-xs text-zinc-400 max-w-xl">
+            <p className="text-xs text-[var(--bento-muted)] max-w-xl">
               {activePlan
-                ? `Active release "${activePlan.releaseTitle}" • ${activePlan.coverMilestone.label}`
+                ? `Active release "${activePlan.releaseTitle}" · ${activePlan.coverMilestone.label}`
                 : "Register your next release, complete Artist DNA preferences, and commission your Milestone 1 Cover Artwork with KeedoHub Studio."}
             </p>
           </div>
@@ -145,24 +145,24 @@ export function ArtistHome({
               activePlan?.coverMilestone?.status === "awaiting_review" ? (
                 <button
                   onClick={() => onNavigateSection("releases")}
-                  className="flex items-center gap-2 rounded-xl border border-purple-500/40 bg-purple-500/15 hover:bg-purple-500/25 px-4 py-2.5 text-xs font-bold text-purple-200 transition-colors cursor-pointer"
+                  className="flex items-center gap-2 rounded-xl border border-purple-500/40 bg-purple-500/15 hover:bg-purple-500/25 px-4 py-2.5 text-xs font-bold text-purple-600 dark:text-purple-200 transition-colors cursor-pointer"
                 >
-                  <Sparkles className="w-4 h-4 text-purple-400" />
+                  <Sparkles className="w-4 h-4 text-purple-500 dark:text-purple-400" />
                   <span>Review Cover Artwork</span>
                 </button>
               ) : (!activePlan || activePlan.coverMilestone.status === "not_requested") ? (
                 <button
                   onClick={() => setIsCoverArtworkModalOpen(true)}
-                  className="flex items-center gap-2 rounded-xl border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 px-4 py-2.5 text-xs font-bold text-zinc-200 transition-colors cursor-pointer"
+                  className="flex items-center gap-2 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-card)] hover:bg-[var(--bento-elevated)] px-4 py-2.5 text-xs font-bold text-[var(--bento-text)] transition-colors cursor-pointer"
                 >
-                  <Palette className="w-4 h-4 text-red-400" />
+                  <Palette className="w-4 h-4 text-[var(--accent-pill-text)]" />
                   <span>Request Cover Artwork</span>
                 </button>
               ) : null
             )}
             <button
               onClick={() => onNavigateSection("releases")}
-              className="flex items-center gap-2 rounded-xl bg-red-600 hover:bg-red-500 px-5 py-2.5 text-xs font-bold text-white shadow-lg shadow-red-950/60 transition-all cursor-pointer"
+              className="bg-theme-accent flex items-center gap-2 rounded-xl px-5 py-2.5 text-xs font-bold shadow-sm transition-all cursor-pointer"
             >
               <Plus className="w-4 h-4" />
               <span>{currentRelease ? "Manage Releases" : "New Release"}</span>
@@ -171,31 +171,31 @@ export function ArtistHome({
         </div>
 
         {/* Identity & Profile Readiness Bar */}
-        <div className="mt-6 pt-5 border-t border-zinc-800/80 grid grid-cols-1 md:grid-cols-4 gap-4">
+        <div className="mt-6 pt-5 border-t border-[var(--bento-border)] grid grid-cols-1 md:grid-cols-4 gap-4">
           <div className="md:col-span-1 space-y-1">
-            <span className="text-[10px] font-bold tracking-wider text-zinc-500 uppercase">
+            <span className="text-[10px] font-bold tracking-wider text-[var(--bento-subtle)] uppercase">
               Sonic Identity
             </span>
-            <p className="text-xs font-bold text-zinc-200">
-              {genre} {subgenre ? `• ${subgenre}` : ""}
+            <p className="text-xs font-bold text-[var(--bento-text)]">
+              {genre} {subgenre ? `· ${subgenre}` : ""}
             </p>
-            {location && <p className="text-[11px] text-zinc-400">{location}</p>}
+            {location && <p className="text-[11px] text-[var(--bento-muted)]">{location}</p>}
           </div>
 
           <div className="md:col-span-3 space-y-1.5">
             <div className="flex items-center justify-between text-xs">
-              <span className="font-bold text-zinc-300">
+              <span className="font-bold text-[var(--bento-text)]">
                 Artist Profile Completion (Artist DNA)
               </span>
               <button
                 onClick={() => onNavigateSection("profile")}
-                className="text-[11px] font-bold text-red-400 hover:text-red-300 flex items-center gap-1 cursor-pointer"
+                className="text-[11px] font-bold text-[var(--accent-pill-text)] hover:opacity-80 flex items-center gap-1 cursor-pointer"
               >
                 <span>Edit Profile</span>
                 <ArrowRight className="w-3 h-3" />
               </button>
             </div>
-            <div className="h-2 w-full rounded-full bg-zinc-800 overflow-hidden">
+            <div className="h-2 w-full rounded-full bg-[var(--bento-elevated)] overflow-hidden">
               <div
                 className={`h-full transition-all duration-500 ${
                   completionPct >= 80
@@ -207,10 +207,10 @@ export function ArtistHome({
                 style={{ width: `${completionPct}%` }}
               />
             </div>
-            <div className="flex items-center justify-between text-[11px] text-zinc-400">
+            <div className="flex items-center justify-between text-[11px] text-[var(--bento-muted)] tabular-nums">
               <span>{completionPct}% Ready for Studio Calibration</span>
               {completionPct < 100 && (
-                <span className="text-zinc-500">
+                <span className="text-[var(--bento-subtle)]">
                   Add {profileFields.find((f) => !f.filled)?.name || "details"} in Profile
                 </span>
               )}
@@ -222,14 +222,14 @@ export function ArtistHome({
       {/* Grid: Current Release & Rollout Gate */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         {/* Current Release Card */}
-        <div className="rounded-3xl border border-zinc-800 bg-zinc-950 p-6 space-y-4">
+        <div className="bento-card p-6 space-y-4">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <Disc3 className="w-4 h-4 text-red-500" />
-              <h3 className="text-sm font-bold text-white">Current Active Release</h3>
+              <Disc3 className="w-4 h-4 text-[var(--accent-pill-text)]" />
+              <h3 className="text-sm font-bold text-[var(--bento-text)]">Current Active Release</h3>
             </div>
             {currentRelease && (
-              <span className="rounded-full bg-red-500/10 border border-red-500/30 px-2.5 py-0.5 text-[10px] font-bold text-red-400 uppercase">
+              <span className="rounded-full bg-[var(--accent-light)] border border-[var(--accent-border)] px-2.5 py-0.5 text-[10px] font-bold text-[var(--accent-pill-text)] uppercase">
                 {String(currentRelease.status || "planning").replace(/_/g, " ")}
               </span>
             )}
@@ -237,7 +237,7 @@ export function ArtistHome({
 
           {currentRelease ? (
             <div className="flex gap-4 items-start">
-              <div className="w-24 h-24 rounded-2xl bg-zinc-900 border border-zinc-800 overflow-hidden shrink-0 relative">
+              <div className="w-24 h-24 rounded-2xl bg-[var(--bento-elevated)] border border-[var(--bento-border)] overflow-hidden shrink-0 relative">
                 {activePlan?.coverMilestone?.coverUrl || currentRelease.coverUrl ? (
                   <img
                     src={activePlan?.coverMilestone?.coverUrl || currentRelease.coverUrl}
@@ -246,29 +246,29 @@ export function ArtistHome({
                     referrerPolicy="no-referrer"
                   />
                 ) : (
-                  <div className="w-full h-full flex items-center justify-center text-zinc-600 bg-zinc-900">
+                  <div className="w-full h-full flex items-center justify-center text-[var(--bento-subtle)] bg-[var(--bento-elevated)]">
                     <Disc3 className="w-8 h-8" />
                   </div>
                 )}
               </div>
 
               <div className="min-w-0 flex-1 space-y-1">
-                <span className="rounded-md bg-zinc-800 px-2 py-0.5 text-[9px] font-bold text-zinc-300 uppercase">
+                <span className="rounded-md bg-[var(--bento-elevated)] px-2 py-0.5 text-[9px] font-bold text-[var(--bento-muted)] uppercase">
                   {currentRelease.releaseType || "Single"}
                 </span>
-                <h4 className="text-base font-bold text-white truncate">
+                <h4 className="text-base font-bold text-[var(--bento-text)] truncate">
                   {currentRelease.title}
                 </h4>
-                <p className="text-xs text-zinc-400">
+                <p className="text-xs text-[var(--bento-muted)]">
                   Target Date:{" "}
-                  <span className="text-zinc-200 font-medium">
+                  <span className="text-[var(--bento-text)] font-medium">
                     {currentRelease.releaseDate || "Not set"}
                   </span>
                 </p>
                 <div className="pt-2 flex items-center gap-2">
                   <button
                     onClick={() => onNavigateSection("releases")}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-red-600/20 border border-red-500/30 px-3 py-1 text-xs font-bold text-red-300 hover:bg-red-600/30 cursor-pointer"
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent-light)] border border-[var(--accent-border)] px-3 py-1 text-xs font-bold text-[var(--accent-pill-text)] hover:opacity-90 cursor-pointer"
                   >
                     <span>Open Release Plan</span>
                     <ArrowRight className="w-3.5 h-3.5" />
@@ -277,11 +277,11 @@ export function ArtistHome({
               </div>
             </div>
           ) : (
-            <div className="rounded-2xl border border-dashed border-zinc-800 p-6 text-center space-y-2">
-              <p className="text-xs text-zinc-400">No active release registered yet.</p>
+            <div className="rounded-2xl border border-dashed border-[var(--bento-border)] p-6 text-center space-y-2">
+              <p className="text-xs text-[var(--bento-muted)]">No active release registered yet.</p>
               <button
                 onClick={() => onNavigateSection("releases")}
-                className="text-xs font-bold text-red-400 hover:text-red-300 cursor-pointer"
+                className="text-xs font-bold text-[var(--accent-pill-text)] hover:opacity-80 cursor-pointer"
               >
                 + Register First Release
               </button>
@@ -290,18 +290,18 @@ export function ArtistHome({
         </div>
 
         {/* Upcoming Rollout & Cover Gate Card */}
-        <div className="rounded-3xl border border-zinc-800 bg-zinc-950 p-6 space-y-4">
+        <div className="bento-card p-6 space-y-4">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
               <Calendar className="w-4 h-4 text-amber-500" />
-              <h3 className="text-sm font-bold text-white">Rollout Gate & Schedule</h3>
+              <h3 className="text-sm font-bold text-[var(--bento-text)]">Rollout Gate & Schedule</h3>
             </div>
             {activePlan && (
               <span
                 className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-bold border ${
                   activePlan.coverMilestone.coverUnlocked
-                    ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-400"
-                    : "bg-amber-500/10 border-amber-500/30 text-amber-400"
+                    ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-600 dark:text-emerald-400"
+                    : "bg-amber-500/10 border-amber-500/30 text-amber-600 dark:text-amber-400"
                 }`}
               >
                 {activePlan.coverMilestone.coverUnlocked ? (
@@ -317,33 +317,33 @@ export function ArtistHome({
             )}
           </div>
 
-          <div className="rounded-2xl bg-zinc-900/50 border border-zinc-800/80 p-4 space-y-3">
+          <div className="rounded-2xl bg-[var(--bento-bg)] border border-[var(--bento-border)] p-4 space-y-3">
             <div className="flex items-center justify-between">
-              <span className="text-xs text-zinc-400">Next Release Date:</span>
-              <span className="text-xs font-bold text-white">
+              <span className="text-xs text-[var(--bento-muted)]">Next Release Date:</span>
+              <span className="text-xs font-bold text-[var(--bento-text)]">
                 {upcomingRelease?.releaseDate || "No release scheduled"}
               </span>
             </div>
             <div className="flex items-center justify-between">
-              <span className="text-xs text-zinc-400">Cover Milestone Status:</span>
-              <span className="text-xs font-bold text-emerald-400">
+              <span className="text-xs text-[var(--bento-muted)]">Cover Milestone Status:</span>
+              <span className="text-xs font-bold text-emerald-600 dark:text-emerald-400">
                 {activePlan ? activePlan.coverMilestone.label : "Pending Release"}
               </span>
             </div>
             <div className="flex items-center justify-between">
-              <span className="text-xs text-zinc-400">Plan Revision Allowance:</span>
-              <span className="text-xs font-bold text-zinc-300">
+              <span className="text-xs text-[var(--bento-muted)]">Plan Revision Allowance:</span>
+              <span className="text-xs font-bold text-[var(--bento-text)] tabular-nums">
                 {activePlan ? `${activePlan.entitlementContext.revisionLimit} cycles / request` : "2–5 cycles"}
               </span>
             </div>
 
-            <div className="pt-2 border-t border-zinc-800/60 flex items-center justify-between">
-              <span className="text-[11px] text-zinc-500">
+            <div className="pt-2 border-t border-[var(--bento-border)] flex items-center justify-between">
+              <span className="text-[11px] text-[var(--bento-subtle)]">
                 Need artwork review or rollout assets?
               </span>
               <button
                 onClick={() => onNavigateSection("requests")}
-                className="text-[11px] font-bold text-red-400 hover:text-red-300 cursor-pointer"
+                className="text-[11px] font-bold text-[var(--accent-pill-text)] hover:opacity-80 cursor-pointer"
               >
                 Open Studio Requests
               </button>
@@ -354,38 +354,38 @@ export function ArtistHome({
 
       {/* Asset Kit Status, Active Projects, Outstanding Requests */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <div className="rounded-3xl border border-zinc-800 bg-zinc-950 p-6 space-y-4">
+        <div className="bento-card p-6 space-y-4">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <Layers className="w-4 h-4 text-red-500" />
-              <h3 className="text-sm font-bold text-white">Release Deliverable Status</h3>
+              <Layers className="w-4 h-4 text-[var(--accent-pill-text)]" />
+              <h3 className="text-sm font-bold text-[var(--bento-text)]">Release Deliverable Status</h3>
             </div>
             <button
               onClick={() => onNavigateSection("releases")}
-              className="text-xs font-bold text-red-400 hover:text-red-300 flex items-center gap-1 cursor-pointer"
+              className="text-xs font-bold text-[var(--accent-pill-text)] hover:opacity-80 flex items-center gap-1 cursor-pointer"
             >
               <span>Release Plan</span>
               <ArrowRight className="w-3 h-3" />
             </button>
           </div>
 
-          <div className="grid grid-cols-3 gap-2 text-center">
+          <div className="grid grid-cols-3 gap-2 text-center tabular-nums">
             <div className="rounded-2xl border border-emerald-500/20 bg-emerald-500/10 p-3">
-              <p className="text-xl font-bold text-emerald-400">{deliveredCount}</p>
-              <p className="text-[10px] font-bold text-zinc-400 uppercase mt-0.5">Ready</p>
+              <p className="text-xl font-bold text-emerald-600 dark:text-emerald-400">{deliveredCount}</p>
+              <p className="text-[10px] font-bold text-[var(--bento-muted)] uppercase mt-0.5">Ready</p>
             </div>
             <div className="rounded-2xl border border-amber-500/20 bg-amber-500/10 p-3">
-              <p className="text-xl font-bold text-amber-400">{inProductionCount}</p>
-              <p className="text-[10px] font-bold text-zinc-400 uppercase mt-0.5">Active</p>
+              <p className="text-xl font-bold text-amber-600 dark:text-amber-400">{inProductionCount}</p>
+              <p className="text-[10px] font-bold text-[var(--bento-muted)] uppercase mt-0.5">Active</p>
             </div>
-            <div className="rounded-2xl border border-zinc-800 bg-zinc-900/60 p-3">
-              <p className="text-xl font-bold text-zinc-300">{requestedOrSuggestedCount}</p>
-              <p className="text-[10px] font-bold text-zinc-400 uppercase mt-0.5">Planned</p>
+            <div className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-3">
+              <p className="text-xl font-bold text-[var(--bento-text)]">{requestedOrSuggestedCount}</p>
+              <p className="text-[10px] font-bold text-[var(--bento-muted)] uppercase mt-0.5">Planned</p>
             </div>
           </div>
 
           {keyDeliverables.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-zinc-800 p-4 text-center text-xs text-zinc-500">
+            <div className="rounded-2xl border border-dashed border-[var(--bento-border)] p-4 text-center text-xs text-[var(--bento-subtle)]">
               Create a release to track cover and rollout deliverables here.
             </div>
           ) : (
@@ -393,16 +393,16 @@ export function ArtistHome({
               {keyDeliverables.map((item) => (
                 <div
                   key={item.key}
-                  className="flex items-center justify-between text-xs py-1.5 border-b border-zinc-800/60 last:border-0"
+                  className="flex items-center justify-between text-xs py-1.5 border-b border-[var(--bento-border)] last:border-0"
                 >
-                  <span className="text-zinc-300 truncate pr-2">{item.title}</span>
+                  <span className="text-[var(--bento-text)] truncate pr-2">{item.title}</span>
                   <span
                     className={`text-[11px] font-bold capitalize shrink-0 ${
                       item.status === "delivered" || item.status === "approved"
-                        ? "text-emerald-400"
+                        ? "text-emerald-600 dark:text-emerald-400"
                         : item.status === "awaiting_review" || item.status === "in_production"
-                        ? "text-amber-400"
-                        : "text-zinc-400"
+                        ? "text-amber-600 dark:text-amber-400"
+                        : "text-[var(--bento-muted)]"
                     }`}
                   >
                     {item.status.replace(/_/g, " ")}
@@ -414,15 +414,15 @@ export function ArtistHome({
         </div>
 
         {/* Active Projects */}
-        <div className="rounded-3xl border border-zinc-800 bg-zinc-950 p-6 space-y-4">
+        <div className="bento-card p-6 space-y-4">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <FolderKanban className="w-4 h-4 text-blue-400" />
-              <h3 className="text-sm font-bold text-white">Active Projects</h3>
+              <FolderKanban className="w-4 h-4 text-blue-500 dark:text-blue-400" />
+              <h3 className="text-sm font-bold text-[var(--bento-text)]">Active Projects</h3>
             </div>
             <button
               onClick={() => onNavigateSection("projects")}
-              className="text-xs font-bold text-red-400 hover:text-red-300 flex items-center gap-1 cursor-pointer"
+              className="text-xs font-bold text-[var(--accent-pill-text)] hover:opacity-80 flex items-center gap-1 cursor-pointer"
             >
               <span>All Projects</span>
               <ArrowRight className="w-3 h-3" />
@@ -430,7 +430,7 @@ export function ArtistHome({
           </div>
 
           {activeProjects.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-zinc-800 p-6 text-center text-xs text-zinc-400">
+            <div className="rounded-2xl border border-dashed border-[var(--bento-border)] p-6 text-center text-xs text-[var(--bento-muted)]">
               No active projects in progress.
             </div>
           ) : (
@@ -442,23 +442,23 @@ export function ArtistHome({
                 return (
                   <div
                     key={project.id}
-                    className="rounded-2xl border border-zinc-800/80 bg-zinc-900/40 p-3 space-y-2"
+                    className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-3 space-y-2"
                   >
-                    <div className="flex items-center justify-between">
-                      <h4 className="text-xs font-bold text-white truncate">
+                    <div className="flex items-center justify-between gap-2">
+                      <h4 className="text-xs font-bold text-[var(--bento-text)] truncate">
                         {project.name || project.title}
                       </h4>
-                      <span className="rounded-full bg-blue-500/10 border border-blue-500/30 px-2 py-0.2 text-[9px] font-bold text-blue-300 capitalize">
+                      <span className="rounded-full bg-blue-500/10 border border-blue-500/30 px-2 py-0.5 text-[9px] font-bold text-blue-600 dark:text-blue-300 capitalize shrink-0">
                         {project.status.replace("_", " ")}
                       </span>
                     </div>
-                    <div className="h-1.5 w-full rounded-full bg-zinc-800 overflow-hidden">
+                    <div className="h-1.5 w-full rounded-full bg-[var(--bento-elevated)] overflow-hidden">
                       <div
                         className="h-full bg-blue-500 rounded-full"
                         style={{ width: `${calcPct}%` }}
                       />
                     </div>
-                    <div className="flex items-center justify-between text-[10px] text-zinc-500">
+                    <div className="flex items-center justify-between text-[10px] text-[var(--bento-subtle)] tabular-nums">
                       <span>Target: {project.deadline || "TBA"}</span>
                       <span>{doneTasks}/{totalTasks} Tasks</span>
                     </div>
@@ -470,15 +470,15 @@ export function ArtistHome({
         </div>
 
         {/* Outstanding Requests */}
-        <div className="rounded-3xl border border-zinc-800 bg-zinc-950 p-6 space-y-4">
+        <div className="bento-card p-6 space-y-4">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <FileText className="w-4 h-4 text-purple-400" />
-              <h3 className="text-sm font-bold text-white">Outstanding Requests</h3>
+              <FileText className="w-4 h-4 text-purple-500 dark:text-purple-400" />
+              <h3 className="text-sm font-bold text-[var(--bento-text)]">Outstanding Requests</h3>
             </div>
             <button
               onClick={() => onNavigateSection("requests")}
-              className="text-xs font-bold text-red-400 hover:text-red-300 flex items-center gap-1 cursor-pointer"
+              className="text-xs font-bold text-[var(--accent-pill-text)] hover:opacity-80 flex items-center gap-1 cursor-pointer"
             >
               <span>View All</span>
               <ArrowRight className="w-3 h-3" />
@@ -486,15 +486,15 @@ export function ArtistHome({
           </div>
 
           {outstandingRequests.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-zinc-800 p-6 text-center space-y-2">
+            <div className="rounded-2xl border border-dashed border-[var(--bento-border)] p-6 text-center space-y-2">
               <CheckCircle2 className="w-6 h-6 text-emerald-500 mx-auto" />
-              <p className="text-xs text-zinc-400">No open studio requests.</p>
+              <p className="text-xs text-[var(--bento-muted)]">No open studio requests.</p>
               {currentRelease &&
                 currentRelease.status !== "cancelled" &&
                 (!activePlan || activePlan.coverMilestone.status === "not_requested") && (
                   <button
                     onClick={() => setIsCoverArtworkModalOpen(true)}
-                    className="text-xs font-bold text-red-400 hover:text-red-300 cursor-pointer"
+                    className="text-xs font-bold text-[var(--accent-pill-text)] hover:opacity-80 cursor-pointer"
                   >
                     + Request Cover Artwork
                   </button>
@@ -505,17 +505,17 @@ export function ArtistHome({
               {outstandingRequests.slice(0, 3).map((req) => (
                 <div
                   key={req.id}
-                  className="rounded-2xl border border-zinc-800/80 bg-zinc-900/40 p-3 space-y-1"
+                  className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-3 space-y-1"
                 >
-                  <div className="flex items-center justify-between">
-                    <h4 className="text-xs font-bold text-white truncate">
+                  <div className="flex items-center justify-between gap-2">
+                    <h4 className="text-xs font-bold text-[var(--bento-text)] truncate">
                       {req.title || req.serviceName}
                     </h4>
-                    <span className="text-[10px] font-bold text-amber-400 capitalize">
+                    <span className="text-[10px] font-bold text-amber-600 dark:text-amber-400 capitalize shrink-0">
                       {req.lifecycleStatus ? req.lifecycleStatus.replace(/_/g, " ") : req.status}
                     </span>
                   </div>
-                  <p className="text-[10px] text-zinc-500">
+                  <p className="text-[10px] text-[var(--bento-subtle)]">
                     Service: {req.serviceName || "Creative Production"}
                   </p>
                 </div>
@@ -526,17 +526,17 @@ export function ArtistHome({
       </div>
 
       {/* Recent Deliveries */}
-      <div className="rounded-3xl border border-zinc-800 bg-zinc-950 p-6 space-y-4">
+      <div className="bento-card p-6 space-y-4">
         <div className="flex items-center justify-between">
           <div>
-            <h3 className="text-sm font-bold text-white">Recent Studio Deliveries</h3>
-            <p className="text-xs text-zinc-400">
+            <h3 className="text-sm font-bold text-[var(--bento-text)]">Recent Studio Deliveries</h3>
+            <p className="text-xs text-[var(--bento-muted)]">
               Completed master assets uploaded directly to your workspace Library.
             </p>
           </div>
           <button
             onClick={() => onNavigateSection("library")}
-            className="flex items-center gap-1 text-xs font-bold text-red-400 hover:text-red-300 cursor-pointer"
+            className="flex items-center gap-1 text-xs font-bold text-[var(--accent-pill-text)] hover:opacity-80 cursor-pointer"
           >
             <span>Browse Library</span>
             <ArrowRight className="w-3.5 h-3.5" />
@@ -544,7 +544,7 @@ export function ArtistHome({
         </div>
 
         {recentDeliveries.length === 0 ? (
-          <div className="rounded-2xl border border-dashed border-zinc-800 p-8 text-center text-xs text-zinc-400">
+          <div className="rounded-2xl border border-dashed border-[var(--bento-border)] p-8 text-center text-xs text-[var(--bento-muted)]">
             Completed artwork and visual assets will appear here once delivered by KeedoHub Studio.
           </div>
         ) : (
@@ -552,9 +552,9 @@ export function ArtistHome({
             {recentDeliveries.map((asset) => (
               <div
                 key={asset.id}
-                className="group rounded-2xl border border-zinc-800/80 bg-zinc-900/40 p-3 space-y-2 hover:border-zinc-700 transition-colors"
+                className="group rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-3 space-y-2 hover:border-[var(--accent-border)] transition-colors"
               >
-                <div className="w-full aspect-square rounded-xl bg-zinc-800 overflow-hidden relative">
+                <div className="w-full aspect-square rounded-xl bg-[var(--bento-elevated)] overflow-hidden relative">
                   {asset.url ? (
                     <img
                       src={asset.url}
@@ -563,14 +563,14 @@ export function ArtistHome({
                       referrerPolicy="no-referrer"
                     />
                   ) : (
-                    <div className="w-full h-full flex items-center justify-center text-zinc-600">
+                    <div className="w-full h-full flex items-center justify-center text-[var(--bento-subtle)]">
                       <Music className="w-8 h-8" />
                     </div>
                   )}
                 </div>
                 <div className="min-w-0">
-                  <h4 className="text-xs font-bold text-white truncate">{asset.name}</h4>
-                  <p className="text-[10px] text-zinc-500 capitalize">
+                  <h4 className="text-xs font-bold text-[var(--bento-text)] truncate">{asset.name}</h4>
+                  <p className="text-[10px] text-[var(--bento-subtle)] capitalize">
                     {asset.category || "Master Asset"}
                   </p>
                 </div>

@@ -1,203 +1,161 @@
-import React, { useState } from "react";
+import React from "react";
 import { useWorkspace } from "../../context/WorkspaceContext";
-import { useAuth } from "../../context/AuthContext";
 import { useMembership } from "../../hooks/useMembership";
 import {
-  Sparkles,
-  MessageSquare,
-  CheckCircle2,
+  Briefcase,
+  ArrowRight,
   Clock,
+  CheckCircle2,
   Send,
-  Bell,
   Layers,
-  ArrowUpRight,
-  ThumbsUp,
-  RotateCcw,
+  ShieldCheck,
 } from "lucide-react";
-
-interface AgencyNote {
-  id: string;
-  sender: string;
-  avatar: string;
-  role: string;
-  message: string;
-  timestamp: string;
-  tag: string;
-}
 
 export function StudioBoard({
   onNotify,
+  onNavigateSection,
 }: {
-  onNotify: (m: string, t?: "success" | "info" | "error") => void;
+  onNotify?: (m: string, t?: "success" | "info" | "error") => void;
+  onNavigateSection?: (section: string) => void;
 }) {
-  const { assets, projects, releases, creativeRequests } = useWorkspace();
-  const { user } = useAuth();
+  const { assets, releases, creativeRequests, brandPlan, projects } = useWorkspace();
   const { identity } = useMembership();
 
-  const [activeTab, setActiveTab] = useState<"activity" | "notes">("notes");
-  const [commentInput, setCommentInput] = useState("");
+  const awaitingReviewCount = creativeRequests.filter((r) =>
+    ["IN_REVIEW", "CLIENT_REVIEW", "REVIEWING"].includes(
+      String(r.lifecycleStatus || r.status || "").toUpperCase()
+    )
+  ).length;
 
-  const brandNotes: AgencyNote[] = [
-    {
-      id: "note-b1",
-      sender: "Dare Balogun (Brand Design Director)",
-      avatar:
-        "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&auto=format&fit=crop&q=80",
-      role: "Brand Identity Lead",
-      message:
-        "Brand typography pairings and vector logomark approved for production. Master SVG kit rendered in obsidian & crimson.",
-      timestamp: "Today at 10:45 AM",
-      tag: "Brand Review",
-    },
-    {
-      id: "note-b2",
-      sender: "Amina K. (Marketing & Collateral Lead)",
-      avatar:
-        "https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=100&auto=format&fit=crop&q=80",
-      role: "Marketing Design",
-      message:
-        "Social media content kit, corporate letterhead, and presentation templates staged in Documents Hub. WCAG AAA verified.",
-      timestamp: "Yesterday",
-      tag: "Kits Ready",
-    },
-  ];
+  const activeRequestCount = creativeRequests.filter(
+    (r) =>
+      !["DELIVERED", "COMPLETED", "CANCELLED"].includes(
+        String(r.lifecycleStatus || r.status || "").toUpperCase()
+      )
+  ).length;
 
-  const artistNotes: AgencyNote[] = [
-    {
-      id: "note-a1",
-      sender: "Keedo (Creative Director)",
-      avatar:
-        "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&auto=format&fit=crop&q=80",
-      role: "KeedoHub Lead",
-      message:
-        "Master artwork typography rendered with high-contrast amber foil accents. Color profile calibrated for Spotify & Apple Music.",
-      timestamp: "Today at 10:45 AM",
-      tag: "Design Review",
-    },
-    {
-      id: "note-a2",
-      sender: "Sarah O. (Production Lead)",
-      avatar:
-        "https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=100&auto=format&fit=crop&q=80",
-      role: "Motion Design",
-      message:
-        "Vertical 9:16 motion teasers ready for TikTok & Reels staging. Check the Creative Package tab for downloads.",
-      timestamp: "Yesterday",
-      tag: "Assets Ready",
-    },
-  ];
+  const deliveredCount = assets.length;
+  const activeFocusLabel =
+    identity === "brand"
+      ? brandPlan?.readiness
+        ? `Brand DNA ${brandPlan.readiness.score}% ready`
+        : "Configure Brand DNA"
+      : releases.length > 0
+      ? `${releases.filter((r) => r.status !== "cancelled").length} active release${
+          releases.filter((r) => r.status !== "cancelled").length === 1 ? "" : "s"
+        }`
+      : "No release registered yet";
 
-  const [notes, setNotes] = useState<AgencyNote[]>(
-    identity === "brand" ? brandNotes : artistNotes
-  );
-
-  const handlePostComment = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!commentInput.trim()) return;
-
-    const newNote: AgencyNote = {
-      id: `note-${Date.now()}`,
-      sender: user?.name || "Client Feedback",
-      avatar: "https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=100&auto=format&fit=crop&q=80",
-      role: "Client",
-      message: commentInput.trim(),
-      timestamp: "Just now",
-      tag: "Feedback",
-    };
-
-    setNotes([newNote, ...notes]);
-    setCommentInput("");
-    onNotify("Feedback logged to Studio collaboration board.", "success");
+  const go = (sec: string, msg?: string) => {
+    if (onNavigateSection) {
+      onNavigateSection(sec);
+    } else if (msg) {
+      onNotify?.(msg, "info");
+    }
   };
 
-  const pendingApprovals = assets.filter((a) => a.status === "review" || a.status === "in_review").length;
-  const activeRequests = creativeRequests.filter((r) => r.lifecycleStatus !== "DELIVERED").length;
-
   return (
-    <div className="rounded-3xl border border-zinc-800 bg-zinc-950/80 p-4 space-y-4 shadow-lg backdrop-blur-md">
-      {/* Header */}
-      <div className="flex items-center justify-between border-b border-zinc-800/80 pb-3">
-        <div className="flex items-center gap-2">
-          <div className="flex h-7 w-7 items-center justify-center rounded-xl bg-red-500/10 text-red-400 border border-red-500/20">
-            <MessageSquare className="w-4 h-4" />
+    <div className="bento-card rounded-3xl p-4 space-y-4">
+      <div className="flex items-center justify-between border-b border-[var(--bento-border)] pb-3">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-light)] text-[var(--accent-pill-text)] border border-[var(--accent-border)]">
+            <Briefcase className="w-4 h-4" />
           </div>
-          <div>
-            <h3 className="text-xs font-bold text-white">Studio Collaboration</h3>
-            <p className="text-[10px] text-zinc-500">Agency Notes & Feedback</p>
+          <div className="min-w-0">
+            <h3 className="text-xs font-bold text-[var(--bento-text)] truncate">
+              Production Pulse
+            </h3>
+            <p className="text-[10px] text-[var(--bento-subtle)] truncate">
+              Managed Studio queue
+            </p>
           </div>
         </div>
-
-        <span className="flex items-center gap-1 rounded-full bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 text-[9px] font-bold text-emerald-400">
-          <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
-          Studio Online
+        <span className="rounded-full border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-2 py-0.5 text-[10px] font-semibold text-[var(--bento-muted)]">
+          {identity === "brand" ? "Brand" : "Artist"}
         </span>
       </div>
 
-      {/* Production Quick Tracker */}
       <div className="grid grid-cols-2 gap-2 text-center">
-        <div className="rounded-2xl border border-zinc-800 bg-zinc-900/60 p-2.5">
-          <span className="text-[10px] font-bold text-zinc-500 uppercase block">Pending Review</span>
-          <span className="text-sm font-bold text-amber-400 mt-0.5 block">
-            {pendingApprovals} Assets
+        <button
+          type="button"
+          onClick={() => go("my-work", "Open My Work to inspect awaiting approvals.")}
+          className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-2.5 text-center transition-colors hover:border-[var(--accent-border)] cursor-pointer"
+        >
+          <span className="text-[10px] font-bold text-[var(--bento-subtle)] uppercase block">
+            Awaiting Review
+          </span>
+          <span className="text-sm font-black font-mono tabular-nums text-[var(--bento-text)] mt-0.5 block">
+            {awaitingReviewCount}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => go("requests", "Open My Work to track active requests.")}
+          className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-2.5 text-center transition-colors hover:border-[var(--accent-border)] cursor-pointer"
+        >
+          <span className="text-[10px] font-bold text-[var(--bento-subtle)] uppercase block">
+            Active Jobs
+          </span>
+          <span className="text-sm font-black font-mono tabular-nums text-[var(--bento-text)] mt-0.5 block">
+            {activeRequestCount}
+          </span>
+        </button>
+      </div>
+
+      <div className="space-y-2 text-xs">
+        <div className="flex items-center justify-between rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] px-3 py-2">
+          <span className="flex items-center gap-2 text-[var(--bento-muted)]">
+            <Layers className="w-3.5 h-3.5 text-[var(--accent-pill-text)]" />
+            <span>Delivered Library</span>
+          </span>
+          <span className="font-mono font-bold tabular-nums text-[var(--bento-text)]">
+            {deliveredCount}
           </span>
         </div>
-        <div className="rounded-2xl border border-zinc-800 bg-zinc-900/60 p-2.5">
-          <span className="text-[10px] font-bold text-zinc-500 uppercase block">In Production</span>
-          <span className="text-sm font-bold text-white mt-0.5 block">
-            {activeRequests} Requests
+
+        <div className="flex items-center justify-between rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] px-3 py-2">
+          <span className="flex items-center gap-2 text-[var(--bento-muted)]">
+            <Clock className="w-3.5 h-3.5 text-[var(--bento-subtle)]" />
+            <span>Projects</span>
+          </span>
+          <span className="font-mono font-bold tabular-nums text-[var(--bento-text)]">
+            {projects.length}
+          </span>
+        </div>
+
+        <div className="flex items-center justify-between rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] px-3 py-2">
+          <span className="flex items-center gap-2 text-[var(--bento-muted)]">
+            <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
+            <span className="truncate">{activeFocusLabel}</span>
           </span>
         </div>
       </div>
 
-      {/* Notes Stream */}
-      <div className="space-y-2.5 max-h-[280px] overflow-y-auto pr-1">
-        {notes.map((n) => (
-          <div
-            key={n.id}
-            className="rounded-2xl border border-zinc-800/80 bg-zinc-900/40 p-3 space-y-1.5 transition-all hover:border-zinc-700"
-          >
-            <div className="flex items-center justify-between gap-1">
-              <div className="flex items-center gap-2">
-                <img
-                  src={n.avatar}
-                  alt={n.sender}
-                  className="h-5 w-5 rounded-full object-cover border border-white/10"
-                />
-                <span className="text-[11px] font-bold text-zinc-200 truncate max-w-[120px]">
-                  {n.sender}
-                </span>
-              </div>
-              <span className="text-[9px] font-bold uppercase rounded-md bg-red-500/10 text-red-400 px-1.5 py-0.5">
-                {n.tag}
-              </span>
-            </div>
-
-            <p className="text-[11px] text-zinc-300 leading-relaxed">{n.message}</p>
-            <span className="text-[9px] font-mono text-zinc-500 block text-right">
-              {n.timestamp}
-            </span>
-          </div>
-        ))}
+      <div className="pt-1 flex flex-col gap-2">
+        <button
+          type="button"
+          onClick={() => go("requests", "Submit or review a studio request inside My Work.")}
+          className="w-full flex items-center justify-center gap-1.5 rounded-xl bg-theme-accent px-3 py-2 text-xs font-bold transition-all cursor-pointer shadow-sm"
+        >
+          <Send className="w-3.5 h-3.5" />
+          <span>New Studio Brief</span>
+          <ArrowRight className="w-3.5 h-3.5" />
+        </button>
+        <button
+          type="button"
+          onClick={() =>
+            go(
+              identity === "brand" ? "brand-profile" : "profile",
+              "Open Identity & DNA settings."
+            )
+          }
+          className="w-full flex items-center justify-center gap-1.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] hover:bg-[var(--bento-elevated)] px-3 py-2 text-xs font-semibold text-[var(--bento-text)] transition-colors cursor-pointer"
+        >
+          <CheckCircle2 className="w-3.5 h-3.5 text-[var(--accent-pill-text)]" />
+          <span>{identity === "brand" ? "Edit Brand DNA" : "Edit Artist DNA"}</span>
+        </button>
       </div>
-
-      {/* Direct Feedback Input */}
-      <form onSubmit={handlePostComment} className="pt-1 space-y-2">
-        <div className="relative">
-          <input
-            type="text"
-            value={commentInput}
-            onChange={(e) => setCommentInput(e.target.value)}
-            placeholder="Send note to KeedoHub production team..."
-            className="w-full rounded-xl bg-zinc-900 border border-zinc-700/80 pl-3 pr-8 py-2 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-red-500"
-          />
-          <button
-            type="submit"
-            className="absolute right-2 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-white transition-colors cursor-pointer"
-          >
-            <Send className="w-3.5 h-3.5" />
-          </button>
-        </div>
-      </form>
     </div>
   );
 }

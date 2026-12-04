@@ -32,7 +32,7 @@ export interface JournalArticle {
   author: {
     name: string;
     role: string;
-    avatarUrl: string;
+    initials: string;
   };
   tags: string[];
   excerpt: string;
@@ -55,7 +55,7 @@ export const JOURNAL_ARTICLES: JournalArticle[] = [
     author: {
       name: "Dami Vanguard",
       role: "Lead Artist Architect, Keedohub",
-      avatarUrl: "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80"
+      initials: "DV"
     },
     tags: ["Release Strategy", "Music Marketing", "Post-Release Growth", "DSP Strategy"],
     excerpt: "Most artists exhaust their energy, budget, and creative capacity on the 48 hours surrounding release day, leaving their master catalog stranded. Learn how to sequence Week 1 to 6 post-release assets.",
@@ -85,7 +85,7 @@ export const JOURNAL_ARTICLES: JournalArticle[] = [
     author: {
       name: "Marcus Cole",
       role: "Editorial & Music Curator",
-      avatarUrl: "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=150&auto=format&fit=crop&q=80"
+      initials: "MC"
     },
     tags: ["DSP Pitch", "Spotify for Artists", "Metadata", "Music Marketing"],
     excerpt: "Editorial curators read hundreds of pitches every day. Generic marketing claims get skipped. Specific sound palettes, cultural hooks, and planned promo budgets get placed.",
@@ -115,7 +115,7 @@ export const JOURNAL_ARTICLES: JournalArticle[] = [
     author: {
       name: "Elena Rostova",
       role: "Brand Strategy Director",
-      avatarUrl: "https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?w=150&auto=format&fit=crop&q=80"
+      initials: "ER"
     },
     tags: ["Branding", "Positioning", "Business Systems", "Operations"],
     excerpt: "Most creative agencies and modern brands juggle 7 different tools: Notion for notes, Google Docs for proposals, Stripe for billing, and Slack for chat. Here is why unifying your Brand DNA transforms delivery.",
@@ -145,7 +145,7 @@ export const JOURNAL_ARTICLES: JournalArticle[] = [
     author: {
       name: "Kaelen Vance",
       role: "AI & Creative Technology Lead",
-      avatarUrl: "https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=150&auto=format&fit=crop&q=80"
+      initials: "KV"
     },
     tags: ["Creative Intelligence", "AI Architecture", "Culture & Trends", "Creative Brain"],
     excerpt: "Every generic ChatGPT prompt yields the same corporate jargon. How Keedohub's Creative Brain fuses DNA, upcoming deadlines, and existing catalog to output high-conviction creative direction.",
@@ -348,11 +348,12 @@ export const JournalPage: React.FC<JournalPageProps> = ({ onOpenAuth, onNavigate
                 {/* Footer & Read Link */}
                 <div className="pt-6 mt-6 border-t border-[var(--bento-border)] flex items-center justify-between">
                   <div className="flex items-center gap-2.5">
-                    <img
-                      src={article.author.avatarUrl}
-                      alt={article.author.name}
-                      className="w-7 h-7 rounded-full object-cover border border-[var(--bento-border)]"
-                    />
+                    <span
+                      aria-hidden="true"
+                      className="w-7 h-7 rounded-full border border-[var(--bento-border)] bg-[var(--bento-elevated)] text-[var(--bento-text)] flex items-center justify-center text-[10px] font-mono font-bold shrink-0"
+                    >
+                      {article.author.initials}
+                    </span>
                     <div>
                       <p className="text-xs font-semibold text-[var(--bento-text)]">{article.author.name}</p>
                       <p className="text-[10px] text-[var(--bento-subtle)]">{article.publishedAt}</p>
@@ -437,11 +438,12 @@ export const JournalPage: React.FC<JournalPageProps> = ({ onOpenAuth, onNavigate
             </div>
 
             <div className="flex items-center gap-3 p-3 rounded-2xl bg-[var(--bento-bg)] border border-[var(--bento-border)]">
-              <img
-                src={activeArticle.author.avatarUrl}
-                alt={activeArticle.author.name}
-                className="w-10 h-10 rounded-full object-cover border border-[var(--bento-border)]"
-              />
+              <span
+                aria-hidden="true"
+                className="w-10 h-10 rounded-full border border-[var(--bento-border)] bg-[var(--bento-elevated)] text-[var(--bento-text)] flex items-center justify-center text-xs font-mono font-bold shrink-0"
+              >
+                {activeArticle.author.initials}
+              </span>
               <div>
                 <p className="text-xs font-bold text-[var(--bento-text)]">{activeArticle.author.name}</p>
                 <p className="text-[11px] text-[var(--bento-muted)]">{activeArticle.author.role}</p>

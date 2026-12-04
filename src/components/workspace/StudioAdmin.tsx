@@ -111,7 +111,7 @@ export function StudioAdmin({
         status: "REVIEW",
         priority: "normal",
         createdAt: "2026-09-08T11:00:00Z",
-        assignedDesigner: "Dare Balogun",
+        assignedDesigner: "KeedoHub Studio",
         projectId: "proj-003",
       },
       {
@@ -153,13 +153,13 @@ export function StudioAdmin({
 
   const getStatusColor = (status: string) => {
     switch (status) {
-      case "IN_PRODUCTION": return "text-cyan-400 bg-cyan-500/10 border-cyan-500/20";
-      case "BRIEFING": return "text-purple-400 bg-purple-500/10 border-purple-500/20";
-      case "ASSIGNED": return "text-blue-400 bg-blue-500/10 border-blue-500/20";
-      case "REVIEW": return "text-amber-400 bg-amber-500/10 border-amber-500/20";
-      case "READY": return "text-emerald-400 bg-emerald-500/10 border-emerald-500/20";
-      case "DELIVERED": return "text-emerald-300 bg-emerald-600/20 border-emerald-500/40";
-      default: return "text-zinc-400 bg-zinc-800 border-zinc-700";
+      case "IN_PRODUCTION": return "text-cyan-700 dark:text-cyan-400 bg-cyan-500/10 border-cyan-500/20";
+      case "BRIEFING": return "text-purple-700 dark:text-purple-400 bg-purple-500/10 border-purple-500/20";
+      case "ASSIGNED": return "text-blue-700 dark:text-blue-400 bg-blue-500/10 border-blue-500/20";
+      case "REVIEW": return "text-amber-700 dark:text-amber-400 bg-amber-500/10 border-amber-500/20";
+      case "READY": return "text-emerald-700 dark:text-emerald-400 bg-emerald-500/10 border-emerald-500/20";
+      case "DELIVERED": return "text-emerald-800 dark:text-emerald-300 bg-emerald-500/20 border-emerald-500/40";
+      default: return "text-[var(--bento-muted)] bg-[var(--bento-elevated)] border-[var(--bento-border)]";
     }
   };
 
@@ -185,31 +185,31 @@ export function StudioAdmin({
   });
 
   return (
-    <div className="min-h-screen bg-theme-main text-theme-main">
-      <header className="border-b border-border/40 bg-card/50 backdrop-blur-sm sticky top-0 z-50">
-        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-3 flex items-center justify-between">
+    <div className="min-h-screen bg-[var(--bento-bg)] text-[var(--bento-text)]">
+      <header className="border-b border-[var(--bento-border)] bg-[var(--bento-card)]/90 backdrop-blur-sm sticky top-0 z-50">
+        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-3 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <div className="flex items-center gap-2">
               <ShieldCheck className="w-5 h-5 text-red-500" />
-              <span className="text-lg font-bold text-white font-['Space_Grotesk']">Studio Control Center</span>
+              <span className="text-lg font-bold text-[var(--bento-text)] font-['Space_Grotesk']">Studio Control Center</span>
             </div>
-            <span className="hidden sm:inline-flex items-center gap-1 rounded-full bg-red-500/10 border border-red-500/20 px-2 py-0.5 text-[10px] font-mono font-bold text-red-400">
-              <span className="h-1.5 w-1.5 rounded-full bg-red-400 animate-pulse" />
+            <span className="hidden sm:inline-flex items-center gap-1 rounded-full bg-red-500/10 border border-red-500/20 px-2 py-0.5 text-[10px] font-mono font-bold text-red-600 dark:text-red-400">
+              <span className="h-1.5 w-1.5 rounded-full bg-red-500" />
               Admin
             </span>
           </div>
           <div className="flex items-center gap-3">
             <div className="relative">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-500" />
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--bento-subtle)]" />
               <input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Search requests..."
-                className="w-64 pl-9 pr-4 py-2 rounded-xl bg-zinc-900 border border-zinc-700/80 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-red-500"
+                className="w-48 sm:w-64 pl-9 pr-4 py-2 rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] text-xs text-[var(--bento-text)] placeholder-[var(--bento-subtle)] focus:outline-none focus:border-red-500"
               />
             </div>
-            <button className="flex items-center gap-2 px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold transition-colors cursor-pointer">
+            <button className="flex items-center gap-2 px-4 py-2 rounded-xl bg-theme-accent hover:brightness-110 text-xs font-bold transition-all cursor-pointer">
               <Plus className="w-3.5 h-3.5" />
               New Request
             </button>
@@ -219,68 +219,68 @@ export function StudioAdmin({
 
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-6">
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4 mb-8">
-          <div onClick={() => setStatusFilter("INCOMING")} className="rounded-2xl border border-zinc-800 bg-card/60 p-4 cursor-pointer transition-all hover:border-red-500/50">
+          <div onClick={() => setStatusFilter("INCOMING")} className="bento-card p-4 cursor-pointer transition-all hover:border-red-500/50">
             <div className="flex items-center justify-between mb-2">
-              <span className="text-[10px] font-bold text-zinc-500 uppercase">Incoming</span>
-              <Inbox className="w-4 h-4 text-zinc-500" />
+              <span className="text-[10px] font-bold text-[var(--bento-subtle)] uppercase">Incoming</span>
+              <Inbox className="w-4 h-4 text-[var(--bento-subtle)]" />
             </div>
-            <span className="text-2xl font-bold text-white">{stats.incoming}</span>
-            <span className="text-[10px] text-zinc-500 mt-1 block">New requests</span>
+            <span className="text-2xl font-bold text-[var(--bento-text)]">{stats.incoming}</span>
+            <span className="text-[10px] text-[var(--bento-muted)] mt-1 block">New requests</span>
           </div>
-          <div onClick={() => setStatusFilter("BRIEFING")} className="rounded-2xl border border-zinc-800 bg-card/60 p-4 cursor-pointer transition-all hover:border-purple-500/50">
+          <div onClick={() => setStatusFilter("BRIEFING")} className="bento-card p-4 cursor-pointer transition-all hover:border-purple-500/50">
             <div className="flex items-center justify-between mb-2">
-              <span className="text-[10px] font-bold text-zinc-500 uppercase">Briefing</span>
-              <FileText className="w-4 h-4 text-purple-400" />
+              <span className="text-[10px] font-bold text-[var(--bento-subtle)] uppercase">Briefing</span>
+              <FileText className="w-4 h-4 text-purple-500" />
             </div>
-            <span className="text-2xl font-bold text-white">{stats.briefing}</span>
-            <span className="text-[10px] text-zinc-500 mt-1 block">In briefing phase</span>
+            <span className="text-2xl font-bold text-[var(--bento-text)]">{stats.briefing}</span>
+            <span className="text-[10px] text-[var(--bento-muted)] mt-1 block">In briefing phase</span>
           </div>
-          <div onClick={() => setStatusFilter("IN_PRODUCTION")} className="rounded-2xl border border-zinc-800 bg-card/60 p-4 cursor-pointer transition-all hover:border-cyan-500/50">
+          <div onClick={() => setStatusFilter("IN_PRODUCTION")} className="bento-card p-4 cursor-pointer transition-all hover:border-cyan-500/50">
             <div className="flex items-center justify-between mb-2">
-              <span className="text-[10px] font-bold text-zinc-500 uppercase">In Production</span>
-              <Factory className="w-4 h-4 text-cyan-400" />
+              <span className="text-[10px] font-bold text-[var(--bento-subtle)] uppercase">In Production</span>
+              <Factory className="w-4 h-4 text-cyan-500" />
             </div>
-            <span className="text-2xl font-bold text-white">{stats.inProduction}</span>
-            <span className="text-[10px] text-zinc-500 mt-1 block">Being created</span>
+            <span className="text-2xl font-bold text-[var(--bento-text)]">{stats.inProduction}</span>
+            <span className="text-[10px] text-[var(--bento-muted)] mt-1 block">Being created</span>
           </div>
-          <div onClick={() => setStatusFilter("REVIEW")} className="rounded-2xl border border-zinc-800 bg-card/60 p-4 cursor-pointer transition-all hover:border-amber-500/50">
+          <div onClick={() => setStatusFilter("REVIEW")} className="bento-card p-4 cursor-pointer transition-all hover:border-amber-500/50">
             <div className="flex items-center justify-between mb-2">
-              <span className="text-[10px] font-bold text-zinc-500 uppercase">Review</span>
-              <Eye className="w-4 h-4 text-amber-400" />
+              <span className="text-[10px] font-bold text-[var(--bento-subtle)] uppercase">Review</span>
+              <Eye className="w-4 h-4 text-amber-500" />
             </div>
-            <span className="text-2xl font-bold text-white">{stats.review}</span>
-            <span className="text-[10px] text-zinc-500 mt-1 block">Under review</span>
+            <span className="text-2xl font-bold text-[var(--bento-text)]">{stats.review}</span>
+            <span className="text-[10px] text-[var(--bento-muted)] mt-1 block">Under review</span>
           </div>
-          <div onClick={() => setStatusFilter("READY")} className="rounded-2xl border border-zinc-800 bg-card/60 p-4 cursor-pointer transition-all hover:border-emerald-500/50">
+          <div onClick={() => setStatusFilter("READY")} className="bento-card p-4 cursor-pointer transition-all hover:border-emerald-500/50">
             <div className="flex items-center justify-between mb-2">
-              <span className="text-[10px] font-bold text-zinc-500 uppercase">Ready</span>
-              <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+              <span className="text-[10px] font-bold text-[var(--bento-subtle)] uppercase">Ready</span>
+              <CheckCircle2 className="w-4 h-4 text-emerald-500" />
             </div>
-            <span className="text-2xl font-bold text-white">{stats.ready}</span>
-            <span className="text-[10px] text-zinc-500 mt-1 block">Ready for delivery</span>
+            <span className="text-2xl font-bold text-[var(--bento-text)]">{stats.ready}</span>
+            <span className="text-[10px] text-[var(--bento-muted)] mt-1 block">Ready for delivery</span>
           </div>
-          <div onClick={() => setStatusFilter("DELIVERED")} className="rounded-2xl border border-zinc-800 bg-card/60 p-4 cursor-pointer transition-all hover:border-emerald-500/50">
+          <div onClick={() => setStatusFilter("DELIVERED")} className="bento-card p-4 cursor-pointer transition-all hover:border-emerald-500/50">
             <div className="flex items-center justify-between mb-2">
-              <span className="text-[10px] font-bold text-zinc-500 uppercase">Delivered</span>
-              <Truck className="w-4 h-4 text-emerald-300" />
+              <span className="text-[10px] font-bold text-[var(--bento-subtle)] uppercase">Delivered</span>
+              <Truck className="w-4 h-4 text-emerald-500" />
             </div>
-            <span className="text-2xl font-bold text-white">{stats.delivered}</span>
-            <span className="text-[10px] text-zinc-500 mt-1 block">Completed</span>
+            <span className="text-2xl font-bold text-[var(--bento-text)]">{stats.delivered}</span>
+            <span className="text-[10px] text-[var(--bento-muted)] mt-1 block">Completed</span>
           </div>
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
           <div className="lg:col-span-3">
-            <div className="rounded-2xl border border-zinc-800 bg-card/40 overflow-hidden">
-              <div className="px-5 py-4 border-b border-zinc-800 flex items-center justify-between">
-                <h2 className="text-sm font-bold text-white flex items-center gap-2">
-                  <FileText className="w-4 h-4 text-red-400" />
+            <div className="bento-card overflow-hidden">
+              <div className="px-5 py-4 border-b border-[var(--bento-border)] flex items-center justify-between">
+                <h2 className="text-sm font-bold text-[var(--bento-text)] flex items-center gap-2">
+                  <FileText className="w-4 h-4 text-red-500" />
                   Production Queue
                 </h2>
                 <select
                   value={statusFilter}
                   onChange={(e) => setStatusFilter(e.target.value)}
-                  className="rounded-lg bg-zinc-900 border border-zinc-700 px-3 py-1.5 text-xs text-zinc-300 focus:outline-none focus:border-red-500 cursor-pointer"
+                  className="rounded-lg bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-1.5 text-xs text-[var(--bento-text)] focus:outline-none focus:border-red-500 cursor-pointer"
                 >
                   <option value="ALL">All Statuses</option>
                   <option value="INCOMING">Incoming</option>
@@ -292,49 +292,49 @@ export function StudioAdmin({
                   <option value="DELIVERED">Delivered</option>
                 </select>
               </div>
-              <div className="divide-y divide-zinc-800/60">
+              <div className="divide-y divide-[var(--bento-border)]">
                 {loading ? (
                   <div className="p-8 flex items-center justify-center">
-                    <Clock className="w-6 h-6 animate-spin text-zinc-500" />
+                    <Clock className="w-6 h-6 animate-spin text-[var(--bento-subtle)]" />
                   </div>
                 ) : filteredRequests.length === 0 ? (
                   <div className="p-8 text-center">
-                    <p className="text-sm text-zinc-500">No requests match the filter.</p>
+                    <p className="text-sm text-[var(--bento-muted)]">No requests match the filter.</p>
                   </div>
                 ) : (
                   filteredRequests.map((request) => (
                     <div
                       key={request.id}
                       onClick={() => setSelectedRequestId(request.id)}
-                      className={`px-5 py-4 cursor-pointer transition-all hover:bg-zinc-800/30 ${selectedRequestId === request.id ? "bg-zinc-800/40 border-l-2 border-red-500" : "border-l-2 border-transparent"}`}
+                      className={`px-5 py-4 cursor-pointer transition-all hover:bg-[var(--bento-elevated)] ${selectedRequestId === request.id ? "bg-[var(--bento-elevated)] border-l-2 border-red-500" : "border-l-2 border-transparent"}`}
                     >
                       <div className="flex items-start justify-between gap-4">
                         <div className="flex-1 min-w-0">
                           <div className="flex items-center gap-2 mb-1">
-                            <span className="text-xs font-bold text-white truncate">{request.requestTitle}</span>
+                            <span className="text-xs font-bold text-[var(--bento-text)] truncate">{request.requestTitle}</span>
                             <span className={`rounded-full px-2 py-0.5 text-[9px] font-bold uppercase border ${getStatusColor(request.status)}`}>
                               {getStatusLabel(request.status)}
                             </span>
                             {request.priority === "urgent" && (
-                              <span className="flex items-center gap-1 rounded-full bg-red-500/10 border border-red-500/20 px-1.5 py-0.5 text-[9px] font-bold text-red-400">
+                              <span className="flex items-center gap-1 rounded-full bg-red-500/10 border border-red-500/20 px-1.5 py-0.5 text-[9px] font-bold text-red-600 dark:text-red-400">
                                 <AlertCircle className="w-2.5 h-2.5" />
                                 RUSH
                               </span>
                             )}
                           </div>
-                          <div className="flex items-center gap-3 text-[10px] text-zinc-500 mt-1">
+                          <div className="flex items-center gap-3 text-[10px] text-[var(--bento-muted)] mt-1">
                             <span className="flex items-center gap-1"><User className="w-3 h-3" />{request.customerName}</span>
                             <span className="flex items-center gap-1"><Layers className="w-3 h-3" />{request.identityType}</span>
                             <span className="flex items-center gap-1"><Clock className="w-3 h-3" />{new Date(request.createdAt).toLocaleDateString()}</span>
                           </div>
                           {request.assignedDesigner && (
                             <div className="flex items-center gap-2 mt-2 text-[10px]">
-                              <span className="text-zinc-500">Assigned:</span>
-                              <span className="text-zinc-300 font-medium">{request.assignedDesigner}</span>
+                              <span className="text-[var(--bento-subtle)]">Assigned:</span>
+                              <span className="text-[var(--bento-text)] font-medium">{request.assignedDesigner}</span>
                             </div>
                           )}
                         </div>
-                        <ChevronRight className="w-4 h-4 text-zinc-600 flex-shrink-0 mt-1" />
+                        <ChevronRight className="w-4 h-4 text-[var(--bento-subtle)] flex-shrink-0 mt-1" />
                       </div>
                     </div>
                   ))
@@ -345,47 +345,47 @@ export function StudioAdmin({
 
           <div className="lg:col-span-1">
             {selectedRequest ? (
-              <div className="rounded-2xl border border-zinc-800 bg-card/60 overflow-hidden">
-                <div className="px-5 py-4 border-b border-zinc-800">
-                  <h3 className="text-sm font-bold text-white">Request Details</h3>
+              <div className="bento-card overflow-hidden">
+                <div className="px-5 py-4 border-b border-[var(--bento-border)]">
+                  <h3 className="text-sm font-bold text-[var(--bento-text)]">Request Details</h3>
                 </div>
                 <div className="p-5 space-y-4">
                   <div className="space-y-2">
                     <div className="flex items-center justify-between text-xs">
-                      <span className="text-zinc-500">Customer</span>
-                      <span className="text-white font-medium truncate ml-2">{selectedRequest.customerName}</span>
+                      <span className="text-[var(--bento-muted)]">Customer</span>
+                      <span className="text-[var(--bento-text)] font-medium truncate ml-2">{selectedRequest.customerName}</span>
                     </div>
                     <div className="flex items-center justify-between text-xs">
-                      <span className="text-zinc-500">Workspace</span>
-                      <span className="text-white font-medium truncate ml-2">{selectedRequest.workspaceName}</span>
+                      <span className="text-[var(--bento-muted)]">Workspace</span>
+                      <span className="text-[var(--bento-text)] font-medium truncate ml-2">{selectedRequest.workspaceName}</span>
                     </div>
                     <div className="flex items-center justify-between text-xs">
-                      <span className="text-zinc-500">Service</span>
-                      <span className="text-white font-medium">{selectedRequest.serviceName}</span>
+                      <span className="text-[var(--bento-muted)]">Service</span>
+                      <span className="text-[var(--bento-text)] font-medium">{selectedRequest.serviceName}</span>
                     </div>
                     <div className="flex items-center justify-between text-xs">
-                      <span className="text-zinc-500">Status</span>
-                      <span className={`text-white font-medium ${getStatusColor(selectedRequest.status)} rounded-full px-2 py-0.5 text-[10px]`}>
+                      <span className="text-[var(--bento-muted)]">Status</span>
+                      <span className={`font-medium border ${getStatusColor(selectedRequest.status)} rounded-full px-2 py-0.5 text-[10px]`}>
                         {getStatusLabel(selectedRequest.status)}
                       </span>
                     </div>
                     {selectedRequest.assignedDesigner && (
                       <div className="flex items-center justify-between text-xs">
-                        <span className="text-zinc-500">Designer</span>
-                        <span className="text-white font-medium">{selectedRequest.assignedDesigner}</span>
+                        <span className="text-[var(--bento-muted)]">Designer</span>
+                        <span className="text-[var(--bento-text)] font-medium">{selectedRequest.assignedDesigner}</span>
                       </div>
                     )}
                   </div>
-                  <div className="pt-3 border-t border-zinc-800 space-y-2">
-                    <button className="w-full flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold transition-colors cursor-pointer">
+                  <div className="pt-3 border-t border-[var(--bento-border)] space-y-2">
+                    <button className="w-full flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-theme-accent hover:brightness-110 text-xs font-bold transition-all cursor-pointer">
                       <Eye className="w-3.5 h-3.5" />
                       Open Project
                     </button>
-                    <button className="w-full flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-xs font-bold transition-colors cursor-pointer">
+                    <button className="w-full flex items-center justify-center gap-2 px-4 py-2 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] hover:border-red-500/40 text-[var(--bento-text)] text-xs font-bold transition-colors cursor-pointer">
                       <MessageSquare className="w-3.5 h-3.5" />
                       Add Comment
                     </button>
-                    <button className="w-full flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-xs font-bold transition-colors cursor-pointer">
+                    <button className="w-full flex items-center justify-center gap-2 px-4 py-2 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] hover:border-red-500/40 text-[var(--bento-text)] text-xs font-bold transition-colors cursor-pointer">
                       <Download className="w-3.5 h-3.5" />
                       Export Brief
                     </button>
@@ -393,31 +393,31 @@ export function StudioAdmin({
                 </div>
               </div>
             ) : (
-              <div className="rounded-2xl border border-zinc-800 bg-card/60 p-8 text-center">
-                <FileText className="w-8 h-8 text-zinc-600 mx-auto mb-3" />
-                <p className="text-sm text-zinc-500">Select a request to view details</p>
+              <div className="bento-card p-8 text-center">
+                <FileText className="w-8 h-8 text-[var(--bento-subtle)] mx-auto mb-3" />
+                <p className="text-sm text-[var(--bento-muted)]">Select a request to view details</p>
               </div>
             )}
           </div>
         </div>
 
-        <div className="mt-6 rounded-2xl border border-zinc-800 bg-card/40 p-4">
+        <div className="mt-6 bento-card p-4">
           <div className="flex flex-wrap items-center gap-4">
-            <span className="text-xs font-bold text-zinc-500 uppercase">Quick Actions:</span>
-            <button className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-xs font-medium transition-colors cursor-pointer">
-              <Sparkles className="w-3.5 h-3.5 text-red-400" />
+            <span className="text-xs font-bold text-[var(--bento-subtle)] uppercase">Quick Actions:</span>
+            <button className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-elevated)] hover:border-red-500/40 text-[var(--bento-text)] text-xs font-medium transition-colors cursor-pointer">
+              <Sparkles className="w-3.5 h-3.5 text-red-500" />
               Use Creative Engine
             </button>
-            <button className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-xs font-medium transition-colors cursor-pointer">
-              <Upload className="w-3.5 h-3.5 text-cyan-400" />
+            <button className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-elevated)] hover:border-red-500/40 text-[var(--bento-text)] text-xs font-medium transition-colors cursor-pointer">
+              <Upload className="w-3.5 h-3.5 text-cyan-500" />
               Upload Working File
             </button>
-            <button className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-xs font-medium transition-colors cursor-pointer">
-              <BarChart3 className="w-3.5 h-3.5 text-purple-400" />
+            <button className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-elevated)] hover:border-red-500/40 text-[var(--bento-text)] text-xs font-medium transition-colors cursor-pointer">
+              <BarChart3 className="w-3.5 h-3.5 text-purple-500" />
               View Analytics
             </button>
-            <button className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-xs font-medium transition-colors cursor-pointer">
-              <Smile className="w-3.5 h-3.5 text-amber-400" />
+            <button className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-elevated)] hover:border-red-500/40 text-[var(--bento-text)] text-xs font-medium transition-colors cursor-pointer">
+              <Smile className="w-3.5 h-3.5 text-amber-500" />
               Request Revision
             </button>
           </div>

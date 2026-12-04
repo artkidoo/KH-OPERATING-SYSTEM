@@ -1,0 +1,304 @@
+import React, { useEffect, useState } from "react";
+import { useMembership } from "../../hooks/useMembership";
+import { useWorkspace } from "../../context/WorkspaceContext";
+import { ActiveTab } from "../../types";
+import { ReleasesView } from "./ReleasesView";
+import { AssetKitsView } from "./AssetKitsView";
+import { BrandMarketingView } from "../brand/BrandMarketingView";
+import { BrandNeedsOverview } from "../brand/BrandNeedsOverview";
+import {
+  Disc3,
+  Package,
+  BookOpen,
+  Sparkles,
+  CheckSquare,
+  Fingerprint,
+  ArrowRight,
+  Send,
+  Layers,
+} from "lucide-react";
+
+type ArtistSubTab = "releases" | "asset-kits" | "resources";
+type BrandSubTab = "strategy" | "foundations";
+
+export function CreativeDepartmentView({
+  initialSection,
+  onNotify,
+  onNavigateSection,
+  onNavigateTab,
+  onBrandRequest,
+}: {
+  initialSection: string;
+  onNotify: (m: string, t?: "success" | "info" | "error") => void;
+  onNavigateSection: (sec: string) => void;
+  onNavigateTab: (t: ActiveTab, sec?: any) => void;
+  onBrandRequest: (reqType: string, title: string, metadata?: Record<string, any>) => void;
+}) {
+  const { identity } = useMembership();
+  const { activeRelease } = useWorkspace();
+
+  const [artistTab, setArtistTab] = useState<ArtistSubTab>(() =>
+    initialSection === "asset-kits" || initialSection === "content" || initialSection === "creative"
+      ? "asset-kits"
+      : "releases"
+  );
+  const [brandTab, setBrandTab] = useState<BrandSubTab>("strategy");
+
+  useEffect(() => {
+    if (identity === "artist") {
+      if (
+        initialSection === "asset-kits" ||
+        initialSection === "content" ||
+        initialSection === "creative"
+      ) {
+        setArtistTab("asset-kits");
+      } else if (initialSection === "releases" || initialSection === "music") {
+        setArtistTab("releases");
+      }
+    } else if (identity === "brand") {
+      if (
+        initialSection === "marketing" ||
+        initialSection === "brand-kits" ||
+        initialSection === "presentations" ||
+        initialSection === "creative"
+      ) {
+        setBrandTab("strategy");
+      }
+    }
+  }, [initialSection, identity]);
+
+  if (identity === "brand") {
+    const marketingInitialTab =
+      initialSection === "brand-kits"
+        ? "kits"
+        : initialSection === "presentations"
+        ? "collateral"
+        : "opportunities";
+
+    return (
+      <div className="space-y-5">
+        {/* Unified Brand Creative Department Header Tabs */}
+        <div className="bento-card rounded-2xl p-3 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setBrandTab("strategy")}
+              className={`flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition-colors cursor-pointer ${
+                brandTab === "strategy"
+                  ? "bg-theme-accent shadow-xs"
+                  : "bg-[var(--bento-bg)] text-[var(--bento-muted)] hover:text-[var(--bento-text)] border border-[var(--bento-border)]"
+              }`}
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>Strategy, Moments &amp; Kits</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setBrandTab("foundations")}
+              className={`flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition-colors cursor-pointer ${
+                brandTab === "foundations"
+                  ? "bg-theme-accent shadow-xs"
+                  : "bg-[var(--bento-bg)] text-[var(--bento-muted)] hover:text-[var(--bento-text)] border border-[var(--bento-border)]"
+              }`}
+            >
+              <CheckSquare className="w-3.5 h-3.5" />
+              <span>Brand Foundations</span>
+            </button>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => onNavigateSection("brand-profile")}
+            className="flex items-center gap-1.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] px-3 py-2 text-xs font-semibold text-[var(--bento-text)] hover:border-[var(--accent-border)] transition-colors cursor-pointer"
+          >
+            <Fingerprint className="w-3.5 h-3.5 text-[var(--accent-pill-text)]" />
+            <span>Brand DNA</span>
+          </button>
+        </div>
+
+        {brandTab === "strategy" ? (
+          <BrandMarketingView
+            onNotify={onNotify}
+            initialTab={marketingInitialTab}
+            onNavigateSection={onNavigateSection}
+            onRequest={onBrandRequest}
+          />
+        ) : (
+          <BrandNeedsOverview
+            brandMode
+            onNotify={onNotify}
+            onNavigateTab={(tab) => onNavigateSection(tab)}
+          />
+        )}
+      </div>
+    );
+  }
+
+  // ARTIST TRACK — Releases & Rollout | Asset Kits | Release Prep Resources
+  const artistResourcePlaybooks = [
+    {
+      id: "cover-spec",
+      title: "Cover Artwork Milestone 1 Brief",
+      category: "Visual Direction",
+      description:
+        "Square 3000x3000px master cover art calibrated to your Artist DNA palette, genre mood, and DSP crop safety margins.",
+      actionLabel: "Open Release Plan",
+      onAction: () => setArtistTab("releases"),
+    },
+    {
+      id: "epk-spec",
+      title: "Press One-Sheet & EPK Readiness",
+      category: "Press & Media",
+      description:
+        "Prepare your official bio, press angles, and photo direction so KeedoHub Studio can assemble your release press kit.",
+      actionLabel: "Open Documents",
+      onAction: () => onNavigateSection("documents"),
+    },
+    {
+      id: "kit-spec",
+      title: "Turnkey Rollout & Motion Kits",
+      category: "Social & DSP Rollout",
+      description:
+        "Once your cover artwork is approved, commission coordinated vertical Canvas loops, lyric cards, and launch graphics.",
+      actionLabel: "Explore Asset Kits",
+      onAction: () => setArtistTab("asset-kits"),
+    },
+    {
+      id: "guides-spec",
+      title: "KeedoHub Artist Resource Guides",
+      category: "Editorial Guides",
+      description:
+        "Read curated release timing checklists, split-sheet standards, and metadata preparation notes.",
+      actionLabel: "Browse Public Guides",
+      onAction: () => onNavigateTab("resources"),
+    },
+  ];
+
+  return (
+    <div className="space-y-5">
+      {/* Unified Artist Creative Department Header Tabs */}
+      <div className="bento-card rounded-2xl p-3 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setArtistTab("releases")}
+            className={`flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition-colors cursor-pointer ${
+              artistTab === "releases"
+                ? "bg-theme-accent shadow-xs"
+                : "bg-[var(--bento-bg)] text-[var(--bento-muted)] hover:text-[var(--bento-text)] border border-[var(--bento-border)]"
+            }`}
+          >
+            <Disc3 className="w-3.5 h-3.5" />
+            <span>Releases &amp; Rollout</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setArtistTab("asset-kits")}
+            className={`flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition-colors cursor-pointer ${
+              artistTab === "asset-kits"
+                ? "bg-theme-accent shadow-xs"
+                : "bg-[var(--bento-bg)] text-[var(--bento-muted)] hover:text-[var(--bento-text)] border border-[var(--bento-border)]"
+            }`}
+          >
+            <Package className="w-3.5 h-3.5" />
+            <span>Asset Kits</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setArtistTab("resources")}
+            className={`flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition-colors cursor-pointer ${
+              artistTab === "resources"
+                ? "bg-theme-accent shadow-xs"
+                : "bg-[var(--bento-bg)] text-[var(--bento-muted)] hover:text-[var(--bento-text)] border border-[var(--bento-border)]"
+            }`}
+          >
+            <BookOpen className="w-3.5 h-3.5" />
+            <span>Release Resources</span>
+          </button>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => onNavigateSection("profile")}
+          className="flex items-center gap-1.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] px-3 py-2 text-xs font-semibold text-[var(--bento-text)] hover:border-[var(--accent-border)] transition-colors cursor-pointer"
+        >
+          <Fingerprint className="w-3.5 h-3.5 text-[var(--accent-pill-text)]" />
+          <span>Artist DNA</span>
+        </button>
+      </div>
+
+      {artistTab === "releases" && (
+        <ReleasesView
+          onNotify={onNotify}
+          onNavigateSection={onNavigateSection}
+          onNavigateTab={onNavigateTab}
+        />
+      )}
+
+      {artistTab === "asset-kits" && (
+        <AssetKitsView
+          onNotify={onNotify}
+          onNavigateSection={onNavigateSection}
+        />
+      )}
+
+      {artistTab === "resources" && (
+        <div className="space-y-5 max-w-6xl mx-auto">
+          <div className="bento-card rounded-3xl p-6 md:p-8 flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div className="space-y-1.5">
+              <span className="bento-pill">
+                <Layers className="w-3 h-3" /> Curated Release Resources
+              </span>
+              <h2 className="font-['Space_Grotesk'] text-xl md:text-2xl font-bold text-[var(--bento-text)]">
+                Prepare Briefs &amp; Release Assets Without Guesswork
+              </h2>
+              <p className="text-xs sm:text-sm text-[var(--bento-muted)] max-w-2xl">
+                {activeRelease
+                  ? `Curated workflow entry points calibrated for "${activeRelease.title}" and your Artist DNA.`
+                  : "Guided release preparation standards connected directly to KeedoHub Studio requests."}
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => onNavigateSection("requests")}
+              className="inline-flex items-center gap-2 rounded-xl bg-theme-accent px-4 py-2.5 text-xs font-bold shrink-0 cursor-pointer shadow-sm"
+            >
+              <Send className="w-3.5 h-3.5" />
+              <span>Open Studio Requests</span>
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {artistResourcePlaybooks.map((item) => (
+              <div
+                key={item.id}
+                className="bento-card rounded-2xl p-5 flex flex-col justify-between gap-4"
+              >
+                <div className="space-y-2">
+                  <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-[var(--accent-pill-text)]">
+                    {item.category}
+                  </span>
+                  <h3 className="font-['Space_Grotesk'] text-base font-bold text-[var(--bento-text)]">
+                    {item.title}
+                  </h3>
+                  <p className="text-xs leading-relaxed text-[var(--bento-muted)]">
+                    {item.description}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={item.onAction}
+                  className="inline-flex items-center gap-1.5 text-xs font-bold text-[var(--accent-pill-text)] hover:underline cursor-pointer w-fit"
+                >
+                  <span>{item.actionLabel}</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

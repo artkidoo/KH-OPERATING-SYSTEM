@@ -29,25 +29,23 @@ export function isPublicTab(tab: string | ActiveTab): boolean {
   return (PUBLIC_TABS as string[]).includes(tab);
 }
 
+// Consolidated 5-destination workspace architecture:
+// Home / Creative Dept / My Work / Documents / Membership
+// (Identity & Account settings remain accessible from the sidebar account footer & workspace toolbar.)
 export const ARTIST_WORKSPACE_NAV: { key: string; label: string; tab: ActiveTab }[] = [
   { key: "home", label: "Home", tab: "command-center" },
-  { key: "profile", label: "My Artist Profile", tab: "command-center" },
-  { key: "releases", label: "My Releases", tab: "command-center" },
-  { key: "library", label: "My Assets", tab: "command-center" },
-  { key: "projects", label: "My Projects", tab: "command-center" },
-  { key: "requests", label: "My Requests", tab: "command-center" },
+  { key: "creative-department", label: "Creative Dept", tab: "command-center" },
+  { key: "my-work", label: "My Work", tab: "command-center" },
+  { key: "documents", label: "Documents", tab: "command-center" },
+  { key: "membership", label: "Membership", tab: "command-center" },
 ];
 
-// BRAND NAVIGATION — exact Section 35 Phase 2 spec:
-// Home / My Brand / My Documents / My Marketing / My Assets / My Projects / My Requests
 export const BRAND_WORKSPACE_NAV: { key: string; label: string; tab: ActiveTab }[] = [
   { key: "home", label: "Home", tab: "command-center" },
-  { key: "brand-profile", label: "My Brand", tab: "command-center" },
-  { key: "documents", label: "My Documents", tab: "command-center" },
-  { key: "marketing", label: "My Marketing", tab: "command-center" },
-  { key: "library", label: "My Assets", tab: "command-center" },
-  { key: "projects", label: "My Projects", tab: "command-center" },
-  { key: "requests", label: "My Requests", tab: "command-center" },
+  { key: "creative-department", label: "Creative Dept", tab: "command-center" },
+  { key: "my-work", label: "My Work", tab: "command-center" },
+  { key: "documents", label: "Documents", tab: "command-center" },
+  { key: "membership", label: "Membership", tab: "command-center" },
 ];
 
 // Artist-only tools — Brand workspaces must never see these.
@@ -193,9 +191,13 @@ export function getTabFromPath(path: string): ActiveTab {
       // Workspace-landable paths → command-center (single workspace shell).
       if (
         normalized.startsWith("/workspace") ||
+        normalized.startsWith("/creative-department") ||
+        normalized.startsWith("/my-work") ||
         normalized.startsWith("/music") ||
         normalized.startsWith("/releases") ||
+        normalized.startsWith("/asset-kits") ||
         normalized.startsWith("/brand") ||
+        normalized.startsWith("/marketing") ||
         normalized.startsWith("/projects") ||
         normalized.startsWith("/library") ||
         normalized.startsWith("/documents") ||
@@ -262,11 +264,15 @@ export function getPathFromTab(tab: ActiveTab | string, section?: string): strin
     case "overview":
       return "/home";
     case "command-center": {
+      if (section === "creative-department") return "/creative-department";
+      if (section === "my-work") return "/my-work";
       if (section === "projects") return "/projects";
       if (section === "library") return "/library";
       if (section === "music" || section === "releases") return "/releases";
       if (section === "asset-kits" || section === "content" || section === "creative") return "/asset-kits";
+      if (section === "marketing" || section === "brand-kits" || section === "presentations") return "/marketing";
       if (section === "brand") return "/brand";
+      if (section === "brand-profile") return "/brand-profile";
       if (section === "documents" || section === "business") return "/documents";
       if (section === "create") return "/create";
       if (section === "requests") return "/requests";
@@ -334,6 +340,10 @@ export function getPathFromTab(tab: ActiveTab | string, section?: string): strin
 export function getSectionFromPath(path: string): string {
   const normalized = path.toLowerCase().replace(/\/$/, "");
   switch (normalized) {
+    case "/creative-department":
+      return "creative-department";
+    case "/my-work":
+      return "my-work";
     case "/projects":
     case "/project-console":
       return "projects";
@@ -346,7 +356,7 @@ export function getSectionFromPath(path: string): string {
     case "/artist-os":
       return "releases";
     case "/asset-kits":
-      return "releases";
+      return "asset-kits";
     case "/brand":
       // /brand alias consolidated into /brand-profile.
       return "brand-profile";
@@ -355,15 +365,16 @@ export function getSectionFromPath(path: string): string {
     case "/marketing":
       return "marketing";
     case "/brand-kits":
+      return "brand-kits";
     case "/creative":
     case "/presentations":
-      return "marketing";
+      return "presentations";
     case "/documents":
     case "/business-documents":
       return "documents";
     case "/create":
-      // Create alias consolidated into releases/documents.
-      return "home";
+      // Create alias consolidated into creative-department.
+      return "creative-department";
     case "/requests":
       return "requests";
     case "/membership":

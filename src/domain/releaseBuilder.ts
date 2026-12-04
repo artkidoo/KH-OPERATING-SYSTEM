@@ -97,7 +97,7 @@ export function emptyReleaseDraft(): ReleaseBuilderDraft {
 export function demoReleaseDraft(): ReleaseBuilderDraft {
   return {
     artistName: "KAYDO",
-    profileImage: "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=500&auto=format&fit=crop&q=80",
+    profileImage: "",
     bio: "Lagos-born storyteller and vocalist blending street poetry, acoustic soul, and global Afro-fusion melodies.",
     genre: "Afro-Fusion",
     socialLinks: ["https://instagram.com/kaydomusic", "https://tiktok.com/@kaydo_official"],
@@ -131,10 +131,8 @@ export function demoReleaseDraft(): ReleaseBuilderDraft {
       other: "https://tiktok.com/music/light",
     },
 
-    photos: [
-      "https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=800&auto=format&fit=crop&q=80",
-    ],
-    artwork: "https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=800&auto=format&fit=crop&q=80",
+    photos: [],
+    artwork: "",
     visualDirection: "Cinematic warm amber dawn against Lagos urban silhouettes. Editorial serif titling with technical release badge metadata.",
     palette: "cinematic-dark",
     typography: "Space Grotesk (Display) + Plus Jakarta Sans (Body)",

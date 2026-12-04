@@ -805,7 +805,7 @@ export function ProductionCenter({
                               type="text"
                               value={newVerPreviewUrl}
                               onChange={(e) => setNewVerPreviewUrl(e.target.value)}
-                              placeholder="https://images.unsplash.com/... or cloud storage URL"
+                              placeholder="https://... or cloud storage URL"
                               className="w-full rounded-xl bg-zinc-900 border border-zinc-700 px-3 py-1.5 text-xs text-white focus:outline-none focus:border-red-500"
                             />
                           </div>

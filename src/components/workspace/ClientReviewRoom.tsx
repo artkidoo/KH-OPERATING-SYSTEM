@@ -274,21 +274,21 @@ export function ClientReviewRoom({
 
   if (loading && jobs.length === 0) {
     return (
-      <div className="rounded-3xl border border-zinc-800/80 bg-zinc-950/60 p-8 text-center backdrop-blur-md">
-        <RefreshCw className="mx-auto h-6 w-6 animate-spin text-zinc-500 mb-2" />
-        <p className="text-xs font-semibold text-zinc-400">Loading Studio Review Room...</p>
+      <div className="bento-card rounded-3xl p-8 text-center">
+        <RefreshCw className="mx-auto h-6 w-6 animate-spin text-[var(--bento-subtle)] mb-2" />
+        <p className="text-xs font-semibold text-[var(--bento-muted)]">Loading Studio Review Room...</p>
       </div>
     );
   }
 
   if (jobs.length === 0) {
     return (
-      <div className="rounded-3xl border border-dashed border-zinc-800 bg-zinc-950/40 p-6 text-center">
-        <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-2xl bg-zinc-900 text-zinc-500 mb-3">
+      <div className="bento-card rounded-3xl border-dashed p-6 text-center">
+        <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-2xl bg-[var(--bento-elevated)] text-[var(--bento-subtle)] mb-3">
           <ShieldCheck className="h-5 w-5" />
         </div>
-        <h4 className="text-sm font-bold text-white">Client Review Room</h4>
-        <p className="mt-1 text-xs text-zinc-400 max-w-md mx-auto">
+        <h4 className="text-sm font-bold text-[var(--bento-text)]">Client Review Room</h4>
+        <p className="mt-1 text-xs text-[var(--bento-muted)] max-w-md mx-auto">
           When you request creative services (cover art, EPK, lyric video, brand kit) for this
           project, you will review, request revisions, and approve final master files here.
         </p>
@@ -310,24 +310,24 @@ export function ClientReviewRoom({
   return (
     <div className="space-y-6">
       {/* Header Banner */}
-      <div className="relative overflow-hidden rounded-3xl border border-zinc-800 bg-gradient-to-r from-zinc-950 via-zinc-900/90 to-zinc-950 p-6 backdrop-blur-md shadow-xl">
+      <div className="bento-card-highlight relative overflow-hidden rounded-3xl p-6 shadow-sm">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
-            <div className="flex items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-red-500/10 border border-red-500/20 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-red-400">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="bento-pill">
                 <Sparkles className="w-3 h-3" />
-                Client Review & Approval Room
+                Client Review &amp; Approval Room
               </span>
               {pendingReviewCount > 0 && (
-                <span className="rounded-full bg-amber-500/10 border border-amber-500/20 px-2.5 py-0.5 text-[10px] font-bold text-amber-400 animate-pulse">
+                <span className="rounded-full bg-amber-500/10 border border-amber-500/30 px-2.5 py-0.5 text-[10px] font-bold text-amber-700 dark:text-amber-300">
                   {pendingReviewCount} Deliverable{pendingReviewCount > 1 ? "s" : ""} Awaiting Review
                 </span>
               )}
             </div>
-            <h2 className="mt-2 text-xl md:text-2xl font-bold text-white tracking-tight">
-              Production Deliverables & Master Approvals
+            <h2 className="mt-2 font-['Space_Grotesk'] text-xl md:text-2xl font-bold text-[var(--bento-text)] tracking-tight">
+              Production Deliverables &amp; Master Approvals
             </h2>
-            <p className="mt-1 text-xs text-zinc-400 max-w-2xl">
+            <p className="mt-1 text-xs text-[var(--bento-muted)] max-w-2xl">
               Inspect creative deliverables from the studio, review full-resolution versions, request
               iterative revisions, and finalize master assets directly into this project.
             </p>
@@ -344,8 +344,8 @@ export function ClientReviewRoom({
                     onClick={() => setActiveJobId(job.id)}
                     className={`rounded-xl px-3 py-1.5 text-xs font-bold transition-all cursor-pointer ${
                       isSelected
-                        ? "bg-red-600 text-white shadow-sm"
-                        : "bg-zinc-900 border border-zinc-800 text-zinc-400 hover:text-white"
+                        ? "bg-theme-accent shadow-sm"
+                        : "bg-[var(--bento-elevated)] border border-[var(--bento-border)] text-[var(--bento-muted)] hover:text-[var(--bento-text)]"
                     }`}
                   >
                     {job.serviceName}
@@ -358,43 +358,41 @@ export function ClientReviewRoom({
 
         {/* Job Status Bar */}
         {activeJob && (
-          <div className="mt-5 pt-4 border-t border-zinc-800/80 flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div className="mt-5 pt-4 border-t border-[var(--bento-border)] flex flex-wrap items-center justify-between gap-3 text-xs">
             <div className="flex flex-wrap items-center gap-3">
-              <span className="font-semibold text-white">{activeJob.serviceName}</span>
-              <span className="text-zinc-600">·</span>
-              <span className="text-zinc-400">
+              <span className="font-semibold text-[var(--bento-text)]">{activeJob.serviceName}</span>
+              <span className="text-[var(--bento-subtle)]">·</span>
+              <span className="text-[var(--bento-muted)]">
                 Studio:{" "}
-                <span className="font-bold text-zinc-200 capitalize">
+                <span className="font-bold text-[var(--bento-text)] capitalize">
                   {activeJob.assignedStudio || "Creative Production"}
                 </span>
               </span>
-              <span className="text-zinc-600">·</span>
-              <span className="text-zinc-400">
+              <span className="text-[var(--bento-subtle)]">·</span>
+              <span className="text-[var(--bento-muted)]">
                 Lead:{" "}
-                <span className="font-bold text-zinc-200">
-                  {activeJob.assignedProducer || "Dare Balogun"}
+                <span className="font-bold text-[var(--bento-text)]">
+                  {activeJob.assignedProducer || "KeedoHub Studio Lead"}
                 </span>
               </span>
-              <span className="text-zinc-600">·</span>
-              <span className="text-zinc-400">
-                Due: <span className="font-bold text-zinc-200">{activeJob.dueDate}</span>
+              <span className="text-[var(--bento-subtle)]">·</span>
+              <span className="text-[var(--bento-muted)]">
+                Due: <span className="font-bold text-[var(--bento-text)]">{activeJob.dueDate}</span>
               </span>
             </div>
 
             <div className="flex items-center gap-2">
               <span
                 className={`rounded-full px-3 py-1 text-[10px] font-bold uppercase tracking-wider border ${
-                  activeJob.status === "DELIVERED"
-                    ? "bg-emerald-500/10 text-emerald-400 border-emerald-500/30"
-                    : activeJob.status === "APPROVED"
-                    ? "bg-emerald-500/10 text-emerald-400 border-emerald-500/30"
+                  activeJob.status === "DELIVERED" || activeJob.status === "APPROVED"
+                    ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/30"
                     : activeJob.status === "CLIENT_REVIEW"
-                    ? "bg-amber-500/10 text-amber-400 border-amber-500/30"
+                    ? "bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/30"
                     : activeJob.status === "REVISION_REQUESTED"
-                    ? "bg-orange-500/10 text-orange-400 border-orange-500/30"
+                    ? "bg-orange-500/10 text-orange-700 dark:text-orange-300 border-orange-500/30"
                     : activeJob.status === "CANCELLED"
-                    ? "bg-red-500/10 text-red-400 border-red-500/30"
-                    : "bg-blue-500/10 text-blue-400 border-blue-500/30"
+                    ? "bg-red-500/10 text-red-700 dark:text-red-300 border-red-500/30"
+                    : "bg-blue-500/10 text-blue-700 dark:text-blue-300 border-blue-500/30"
                 }`}
               >
                 Status: {activeJob.status.replaceAll("_", " ")}
@@ -424,11 +422,11 @@ export function ClientReviewRoom({
 
       {/* Client Visible Studio Message */}
       {activeJob?.clientVisibleNotes && (
-        <div className="rounded-2xl border border-zinc-800 bg-zinc-900/40 p-4 flex items-start gap-3">
-          <MessageSquare className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+        <div className="bento-card rounded-2xl p-4 flex items-start gap-3">
+          <MessageSquare className="w-4 h-4 text-[var(--accent-pill-text)] shrink-0 mt-0.5" />
           <div className="text-xs">
-            <p className="font-bold text-zinc-300">Studio Production Note:</p>
-            <p className="text-zinc-400 mt-0.5">{activeJob.clientVisibleNotes}</p>
+            <p className="font-bold text-[var(--bento-text)]">Studio Production Note:</p>
+            <p className="text-[var(--bento-muted)] mt-0.5">{activeJob.clientVisibleNotes}</p>
           </div>
         </div>
       )}
@@ -436,12 +434,12 @@ export function ClientReviewRoom({
       {/* Deliverables Grid */}
       {activeJob && (
         <div className="space-y-6">
-          <div className="flex items-center justify-between">
-            <h3 className="text-base font-bold text-white flex items-center gap-2">
-              <ShieldCheck className="w-4 h-4 text-red-500" />
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-base font-bold text-[var(--bento-text)] flex items-center gap-2">
+              <ShieldCheck className="w-4 h-4 text-[var(--accent-pill-text)]" />
               <span>Deliverable Packages ({activeJob.deliverables.length})</span>
             </h3>
-            <span className="text-xs text-zinc-500">
+            <span className="text-xs text-[var(--bento-subtle)]">
               Each package maintains independent version history and approval sign-off
             </span>
           </div>
@@ -474,14 +472,14 @@ export function ClientReviewRoom({
               return (
                 <div
                   key={del.id}
-                  className={`rounded-3xl border transition-all overflow-hidden flex flex-col justify-between shadow-md ${
+                  className={`bento-card rounded-3xl transition-all overflow-hidden flex flex-col justify-between shadow-sm ${
                     isApproved
-                      ? "border-emerald-500/30 bg-zinc-950/90"
+                      ? "border-emerald-500/40"
                       : isUnderRevision
-                      ? "border-orange-500/30 bg-zinc-950/90"
+                      ? "border-orange-500/40"
                       : del.status === "client_review"
-                      ? "border-amber-500/40 bg-zinc-950"
-                      : "border-zinc-800 bg-zinc-950/70"
+                      ? "border-amber-500/45"
+                      : ""
                   }`}
                 >
                   {/* Top Bar */}
@@ -489,15 +487,15 @@ export function ClientReviewRoom({
                     <div className="flex items-start justify-between gap-3">
                       <div>
                         <div className="flex items-center gap-2">
-                          <span className="text-[10px] font-bold uppercase tracking-wider text-red-400">
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--accent-pill-text)]">
                             {del.category || "Creative Deliverable"}
                           </span>
-                          <span className="text-zinc-600">·</span>
-                          <span className="text-[10px] text-zinc-400 font-mono">
+                          <span className="text-[var(--bento-subtle)]">·</span>
+                          <span className="text-[10px] text-[var(--bento-muted)] font-mono">
                             {del.specs || del.format}
                           </span>
                         </div>
-                        <h4 className="mt-1 text-base font-bold text-white tracking-tight">
+                        <h4 className="mt-1 text-base font-bold text-[var(--bento-text)] tracking-tight">
                           {del.title}
                         </h4>
                       </div>
@@ -505,14 +503,14 @@ export function ClientReviewRoom({
                       <span
                         className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider border shrink-0 ${
                           isDelivered
-                            ? "bg-blue-500/10 text-blue-400 border-blue-500/30"
+                            ? "bg-blue-500/10 text-blue-700 dark:text-blue-300 border-blue-500/30"
                             : isApproved
-                            ? "bg-emerald-500/10 text-emerald-400 border-emerald-500/30"
+                            ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/30"
                             : isUnderRevision
-                            ? "bg-orange-500/10 text-orange-400 border-orange-500/30"
+                            ? "bg-orange-500/10 text-orange-700 dark:text-orange-300 border-orange-500/30"
                             : del.status === "client_review"
-                            ? "bg-amber-500/10 text-amber-400 border-amber-500/30"
-                            : "bg-zinc-800 text-zinc-400 border-zinc-700"
+                            ? "bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/30"
+                            : "bg-[var(--bento-elevated)] text-[var(--bento-muted)] border-[var(--bento-border)]"
                         }`}
                       >
                         {isDelivered
@@ -530,7 +528,7 @@ export function ClientReviewRoom({
                     {/* Version Pills Switcher */}
                     {totalVersions > 0 && (
                       <div className="mt-3 flex items-center gap-2">
-                        <span className="text-[11px] font-semibold text-zinc-400">Versions:</span>
+                        <span className="text-[11px] font-semibold text-[var(--bento-muted)]">Versions:</span>
                         <div className="flex flex-wrap gap-1.5">
                           {del.versions.map((ver, idx) => {
                             const isVerActive = selectedIdx === idx;
@@ -545,8 +543,8 @@ export function ClientReviewRoom({
                                 }
                                 className={`rounded-lg px-2.5 py-0.5 text-xs font-bold font-mono transition-all cursor-pointer ${
                                   isVerActive
-                                    ? "bg-red-600 text-white shadow-xs scale-105"
-                                    : "bg-zinc-900 border border-zinc-800 text-zinc-400 hover:text-white"
+                                    ? "bg-theme-accent shadow-xs"
+                                    : "bg-[var(--bento-elevated)] border border-[var(--bento-border)] text-[var(--bento-muted)] hover:text-[var(--bento-text)]"
                                 }`}
                               >
                                 v{ver.versionNumber}
@@ -562,7 +560,7 @@ export function ClientReviewRoom({
                   {/* Media Preview Container */}
                   <div className="px-5 py-2">
                     {currentVersion ? (
-                      <div className="relative overflow-hidden rounded-2xl border border-zinc-800 bg-zinc-900/90 group">
+                      <div className="relative overflow-hidden rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] group">
                         {isVideo ? (
                           <div className="aspect-video w-full bg-black flex items-center justify-center">
                             <video
@@ -574,31 +572,31 @@ export function ClientReviewRoom({
                             />
                           </div>
                         ) : isDoc ? (
-                          <div className="p-8 text-center bg-zinc-900/60 flex flex-col items-center justify-center min-h-[220px]">
-                            <FileText className="w-12 h-12 text-red-400 mb-2" />
-                            <p className="text-xs font-bold text-white max-w-xs truncate">
+                          <div className="p-8 text-center bg-[var(--bento-elevated)] flex flex-col items-center justify-center min-h-[220px]">
+                            <FileText className="w-12 h-12 text-[var(--accent-pill-text)] mb-2" />
+                            <p className="text-xs font-bold text-[var(--bento-text)] max-w-xs truncate">
                               {currentVersion.title}
                             </p>
-                            <p className="text-[10px] text-zinc-400 mt-1 font-mono">
+                            <p className="text-[10px] text-[var(--bento-muted)] mt-1 font-mono">
                               {del.format} · {currentVersion.fileSize || "PDF Master Document"}
                             </p>
                             <a
                               href={currentVersion.fileUrl || currentVersion.previewUrl}
                               target="_blank"
                               rel="noreferrer"
-                              className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 px-3 py-1.5 text-xs font-bold text-white transition-colors"
+                              className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-[var(--bento-card)] border border-[var(--bento-border)] hover:border-[var(--accent-border)] px-3 py-1.5 text-xs font-bold text-[var(--bento-text)] transition-colors"
                             >
                               <ExternalLink className="w-3.5 h-3.5" /> Open Document
                             </a>
                           </div>
                         ) : (
-                          <div className="relative aspect-video w-full overflow-hidden bg-zinc-900 flex items-center justify-center">
+                          <div className="relative aspect-video w-full overflow-hidden bg-zinc-950/90 flex items-center justify-center">
                             <img
                               src={currentVersion.previewUrl || currentVersion.fileUrl}
                               alt={currentVersion.title}
                               className="h-full w-full object-contain transition-transform duration-300 group-hover:scale-105"
                             />
-                            <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-2 backdrop-blur-xs">
+                            <div className="absolute inset-0 bg-black/45 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-2 backdrop-blur-xs">
                               <button
                                 onClick={() =>
                                   setPreviewModal({
@@ -628,7 +626,7 @@ export function ClientReviewRoom({
                         )}
 
                         {/* Version info footer */}
-                        <div className="p-3 bg-zinc-950/80 border-t border-zinc-800/80 flex items-center justify-between text-[11px] text-zinc-400 font-mono">
+                        <div className="p-3 bg-[var(--bento-card)] border-t border-[var(--bento-border)] flex items-center justify-between text-[11px] text-[var(--bento-muted)] font-mono">
                           <span>
                             v{currentVersion.versionNumber} uploaded by {currentVersion.uploadedBy}
                           </span>
@@ -636,12 +634,12 @@ export function ClientReviewRoom({
                         </div>
                       </div>
                     ) : (
-                      <div className="rounded-2xl border border-dashed border-zinc-800 bg-zinc-900/40 p-8 text-center">
-                        <Clock className="mx-auto w-6 h-6 text-zinc-600 mb-1" />
-                        <p className="text-xs font-semibold text-zinc-400">
+                      <div className="rounded-2xl border border-dashed border-[var(--bento-border)] bg-[var(--bento-elevated)] p-8 text-center">
+                        <Clock className="mx-auto w-6 h-6 text-[var(--bento-subtle)] mb-1" />
+                        <p className="text-xs font-semibold text-[var(--bento-muted)]">
                           Initial version being crafted by studio
                         </p>
-                        <p className="text-[10px] text-zinc-500 mt-1 font-mono">
+                        <p className="text-[10px] text-[var(--bento-subtle)] mt-1 font-mono">
                           Spec: {del.specs}
                         </p>
                       </div>
@@ -651,8 +649,8 @@ export function ClientReviewRoom({
                   {/* Version Notes / Instructions */}
                   {currentVersion?.notes && (
                     <div className="px-5 py-2">
-                      <p className="text-xs text-zinc-400 italic bg-zinc-900/40 rounded-xl p-2.5 border border-zinc-800/50">
-                        "{currentVersion.notes}"
+                      <p className="text-xs text-[var(--bento-muted)] italic bg-[var(--bento-elevated)] rounded-xl p-2.5 border border-[var(--bento-border)]">
+                        &ldquo;{currentVersion.notes}&rdquo;
                       </p>
                     </div>
                   )}
@@ -667,17 +665,17 @@ export function ClientReviewRoom({
                               key={comm.id}
                               className={`rounded-xl p-2 text-xs ${
                                 comm.authorRole === "client"
-                                  ? "bg-red-500/10 border border-red-500/20 text-zinc-300 ml-4"
-                                  : "bg-zinc-900 border border-zinc-800 text-zinc-300 mr-4"
+                                  ? "bg-red-500/10 border border-red-500/20 text-[var(--bento-text)] ml-4"
+                                  : "bg-[var(--bento-elevated)] border border-[var(--bento-border)] text-[var(--bento-text)] mr-4"
                               }`}
                             >
-                              <div className="flex items-center justify-between text-[10px] font-bold text-zinc-400 mb-0.5">
+                              <div className="flex items-center justify-between text-[10px] font-bold text-[var(--bento-muted)] mb-0.5">
                                 <span>{comm.authorName}</span>
-                                <span className="uppercase text-[9px] text-zinc-500">
+                                <span className="uppercase text-[9px] text-[var(--bento-subtle)]">
                                   {comm.authorRole}
                                 </span>
                               </div>
-                              <p className="text-zinc-200 text-xs">{comm.content}</p>
+                              <p className="text-[var(--bento-text)] text-xs">{comm.content}</p>
                             </div>
                           ))}
                         </div>
@@ -700,12 +698,12 @@ export function ClientReviewRoom({
                             }
                           }}
                           placeholder={`Comment on v${currentVersion.versionNumber}...`}
-                          className="flex-1 rounded-xl bg-zinc-900 border border-zinc-800 px-3 py-1.5 text-xs text-white focus:outline-none focus:border-red-500"
+                          className="flex-1 rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-1.5 text-xs text-[var(--bento-text)] placeholder-[var(--bento-subtle)] focus:outline-none focus:border-[var(--accent-color)]"
                         />
                         <button
                           onClick={() => handleAddComment(del.id, currentVersion.versionNumber)}
                           disabled={submittingComment[del.id] || !commentDrafts[del.id]?.trim()}
-                          className="rounded-xl bg-zinc-800 hover:bg-zinc-700 px-2.5 py-1.5 text-xs font-bold text-zinc-300 hover:text-white transition-colors disabled:opacity-40 cursor-pointer"
+                          className="rounded-xl bg-[var(--bento-elevated)] border border-[var(--bento-border)] hover:border-[var(--accent-border)] px-2.5 py-1.5 text-xs font-bold text-[var(--bento-text)] transition-colors disabled:opacity-40 cursor-pointer"
                         >
                           <Send className="w-3.5 h-3.5" />
                         </button>
@@ -714,10 +712,10 @@ export function ClientReviewRoom({
                   )}
 
                   {/* Review Action Controls */}
-                  <div className="p-5 pt-3 border-t border-zinc-800/80 flex items-center justify-between gap-3">
-                    <div className="text-[11px] text-zinc-500 font-mono">
+                  <div className="p-5 pt-3 border-t border-[var(--bento-border)] flex items-center justify-between gap-3">
+                    <div className="text-[11px] text-[var(--bento-subtle)] font-mono">
                       {isApproved ? (
-                        <span className="text-emerald-400 font-bold flex items-center gap-1">
+                        <span className="text-emerald-600 dark:text-emerald-400 font-bold flex items-center gap-1">
                           <Check className="w-3.5 h-3.5" /> Approved
                         </span>
                       ) : (
@@ -738,7 +736,7 @@ export function ClientReviewRoom({
                                 currentVersion?.versionNumber
                               )
                             }
-                            className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-xs font-bold text-zinc-300 hover:bg-zinc-800 hover:text-white transition-colors cursor-pointer"
+                            className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-3 py-1.5 text-xs font-bold text-[var(--bento-text)] hover:border-[var(--accent-border)] transition-colors cursor-pointer"
                           >
                             <RefreshCw className="w-3.5 h-3.5" />
                             Request Revision
@@ -769,7 +767,7 @@ export function ClientReviewRoom({
                         )}
 
                       {isDelivered && (
-                        <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-3 py-1 rounded-xl">
+                        <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-700 dark:text-emerald-300 bg-emerald-500/10 border border-emerald-500/20 px-3 py-1 rounded-xl">
                           <ShieldCheck className="w-3.5 h-3.5" /> Final Master in Project
                         </span>
                       )}
@@ -782,45 +780,45 @@ export function ClientReviewRoom({
 
           {/* Previous Revisions History */}
           {activeJob.revisions && activeJob.revisions.length > 0 && (
-            <div className="rounded-3xl border border-zinc-800 bg-zinc-950/70 p-5 space-y-3">
-              <h4 className="text-xs font-bold text-white uppercase tracking-wider flex items-center gap-2">
-                <RefreshCw className="w-3.5 h-3.5 text-orange-400" />
+            <div className="bento-card rounded-3xl p-5 space-y-3">
+              <h4 className="text-xs font-bold text-[var(--bento-text)] uppercase tracking-wider flex items-center gap-2">
+                <RefreshCw className="w-3.5 h-3.5 text-orange-500" />
                 Revision History ({activeJob.revisions.length})
               </h4>
               <div className="space-y-2">
                 {activeJob.revisions.map((rev) => (
                   <div
                     key={rev.id}
-                    className="rounded-2xl border border-zinc-800/80 bg-zinc-900/50 p-3 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                    className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] p-3 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2"
                   >
                     <div>
                       <div className="flex items-center gap-2">
-                        <span className="font-bold text-zinc-200">
+                        <span className="font-bold text-[var(--bento-text)]">
                           {rev.deliverableTitle || "Package Revision"}
                         </span>
                         {rev.versionNumber && (
-                          <span className="text-[10px] font-mono text-zinc-400">
+                          <span className="text-[10px] font-mono text-[var(--bento-muted)]">
                             (Target: v{rev.versionNumber})
                           </span>
                         )}
                         <span
                           className={`text-[9px] font-bold uppercase px-2 py-0.5 rounded-full ${
                             rev.status === "RESOLVED"
-                              ? "bg-emerald-500/10 text-emerald-400"
-                              : "bg-orange-500/10 text-orange-400"
+                              ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                              : "bg-orange-500/10 text-orange-700 dark:text-orange-300"
                           }`}
                         >
                           {rev.status}
                         </span>
                       </div>
-                      <p className="text-zinc-400 mt-1">
-                        <span className="text-zinc-500">Reason:</span> {rev.reason}
+                      <p className="text-[var(--bento-muted)] mt-1">
+                        <span className="text-[var(--bento-subtle)]">Reason:</span> {rev.reason}
                       </p>
                       {rev.requestedChanges && (
-                        <p className="text-zinc-300 mt-0.5">{rev.requestedChanges}</p>
+                        <p className="text-[var(--bento-text)] mt-0.5">{rev.requestedChanges}</p>
                       )}
                     </div>
-                    <span className="text-[10px] font-mono text-zinc-500 shrink-0">
+                    <span className="text-[10px] font-mono text-[var(--bento-subtle)] shrink-0">
                       {new Date(rev.createdAt).toLocaleDateString()}
                     </span>
                   </div>
@@ -833,20 +831,20 @@ export function ClientReviewRoom({
 
       {/* Revision Modal Dialog */}
       {revisionModal.open && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
-          <div className="w-full max-w-lg rounded-3xl border border-zinc-800 bg-zinc-950 p-6 shadow-2xl space-y-4">
-            <div className="flex items-start justify-between gap-2 border-b border-zinc-800 pb-3">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
+          <div className="w-full max-w-lg rounded-3xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-6 shadow-2xl space-y-4">
+            <div className="flex items-start justify-between gap-2 border-b border-[var(--bento-border)] pb-3">
               <div>
-                <span className="text-[10px] font-bold text-orange-400 uppercase tracking-wider">
+                <span className="text-[10px] font-bold text-orange-600 dark:text-orange-400 uppercase tracking-wider">
                   Iterative Creative Revision
                 </span>
-                <h3 className="text-base font-bold text-white">
+                <h3 className="text-base font-bold text-[var(--bento-text)]">
                   Request Revision for {revisionModal.deliverableTitle || "Package"}
                 </h3>
               </div>
               <button
                 onClick={() => setRevisionModal({ open: false, jobId: "" })}
-                className="rounded-xl p-1 text-zinc-400 hover:text-white cursor-pointer"
+                className="rounded-xl p-1 text-[var(--bento-muted)] hover:text-[var(--bento-text)] cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -854,7 +852,7 @@ export function ClientReviewRoom({
 
             <form onSubmit={handleSubmitRevision} className="space-y-4">
               <div>
-                <label className="block text-xs font-bold text-zinc-300 mb-1">
+                <label className="block text-xs font-bold text-[var(--bento-text)] mb-1">
                   Revision Reason *
                 </label>
                 <input
@@ -863,12 +861,12 @@ export function ClientReviewRoom({
                   value={revisionReason}
                   onChange={(e) => setRevisionReason(e.target.value)}
                   placeholder="e.g. Adjust typography contrast, color tone adjustment, typo in lyrics"
-                  className="w-full rounded-xl bg-zinc-900 border border-zinc-700 px-3.5 py-2 text-xs text-white focus:outline-none focus:border-red-500"
+                  className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3.5 py-2 text-xs text-[var(--bento-text)] placeholder-[var(--bento-subtle)] focus:outline-none focus:border-[var(--accent-color)]"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-zinc-300 mb-1">
+                <label className="block text-xs font-bold text-[var(--bento-text)] mb-1">
                   Specific Requested Changes *
                 </label>
                 <textarea
@@ -877,12 +875,12 @@ export function ClientReviewRoom({
                   value={revisionChanges}
                   onChange={(e) => setRevisionChanges(e.target.value)}
                   placeholder="Describe in detail what adjustments our studio production team should make for the next version..."
-                  className="w-full rounded-xl bg-zinc-900 border border-zinc-700 px-3.5 py-2 text-xs text-white focus:outline-none focus:border-red-500"
+                  className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3.5 py-2 text-xs text-[var(--bento-text)] placeholder-[var(--bento-subtle)] focus:outline-none focus:border-[var(--accent-color)]"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-zinc-300 mb-1">
+                <label className="block text-xs font-bold text-[var(--bento-text)] mb-1">
                   Visual Reference URL (Optional)
                 </label>
                 <input
@@ -890,22 +888,22 @@ export function ClientReviewRoom({
                   value={revisionRefUrl}
                   onChange={(e) => setRevisionRefUrl(e.target.value)}
                   placeholder="https://pinterest.com/... or cloud link with reference"
-                  className="w-full rounded-xl bg-zinc-900 border border-zinc-700 px-3.5 py-2 text-xs text-white focus:outline-none focus:border-red-500"
+                  className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3.5 py-2 text-xs text-[var(--bento-text)] placeholder-[var(--bento-subtle)] focus:outline-none focus:border-[var(--accent-color)]"
                 />
               </div>
 
-              <div className="pt-3 border-t border-zinc-800 flex justify-end gap-2">
+              <div className="pt-3 border-t border-[var(--bento-border)] flex justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => setRevisionModal({ open: false, jobId: "" })}
-                  className="rounded-xl px-4 py-2 text-xs font-semibold text-zinc-400 hover:text-white cursor-pointer"
+                  className="rounded-xl px-4 py-2 text-xs font-semibold text-[var(--bento-muted)] hover:text-[var(--bento-text)] cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={submittingRevision}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-red-600 hover:bg-red-500 px-4 py-2 text-xs font-bold text-white transition-colors cursor-pointer disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-theme-accent px-4 py-2 text-xs font-bold transition-colors cursor-pointer disabled:opacity-50"
                 >
                   <RefreshCw
                     className={`w-3.5 h-3.5 ${submittingRevision ? "animate-spin" : ""}`}
@@ -920,28 +918,28 @@ export function ClientReviewRoom({
 
       {/* Approval Confirmation Modal */}
       {showApprovalModal.open && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
-          <div className="w-full max-w-md rounded-3xl border border-zinc-800 bg-zinc-950 p-6 shadow-2xl space-y-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
+          <div className="w-full max-w-md rounded-3xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-6 shadow-2xl space-y-4">
             <div className="flex items-center gap-3">
-              <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-emerald-500/10 text-emerald-400">
+              <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
                 <CheckCircle2 className="w-6 h-6" />
               </div>
               <div>
-                <h3 className="text-base font-bold text-white">Confirm Approval</h3>
-                <p className="text-xs text-zinc-400">
+                <h3 className="text-base font-bold text-[var(--bento-text)]">Confirm Approval</h3>
+                <p className="text-xs text-[var(--bento-muted)]">
                   {showApprovalModal.deliverableTitle || "Creative Asset"}
                 </p>
               </div>
             </div>
 
-            <p className="text-xs text-zinc-300">
+            <p className="text-xs text-[var(--bento-muted)]">
               {showApprovalModal.isFinalAll
                 ? "Approving this delivery will finalize all master assets, record client sign-off, and automatically create the deliverable files in your Project and Workspace Library."
                 : "Approving this deliverable signals that you are satisfied with this version. You can add a sign-off note below."}
             </p>
 
             <div>
-              <label className="block text-[11px] font-bold text-zinc-400 mb-1">
+              <label className="block text-[11px] font-bold text-[var(--bento-muted)] mb-1">
                 Approval Sign-off Note (Optional)
               </label>
               <input
@@ -949,15 +947,15 @@ export function ClientReviewRoom({
                 value={approvalNote}
                 onChange={(e) => setApprovalNote(e.target.value)}
                 placeholder="e.g. Master approved for DSP distribution release."
-                className="w-full rounded-xl bg-zinc-900 border border-zinc-700 px-3.5 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
+                className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3.5 py-2 text-xs text-[var(--bento-text)] placeholder-[var(--bento-subtle)] focus:outline-none focus:border-emerald-500"
               />
             </div>
 
-            <div className="pt-3 border-t border-zinc-800 flex justify-end gap-2">
+            <div className="pt-3 border-t border-[var(--bento-border)] flex justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setShowApprovalModal({ open: false, jobId: "" })}
-                className="rounded-xl px-4 py-2 text-xs font-semibold text-zinc-400 hover:text-white cursor-pointer"
+                className="rounded-xl px-4 py-2 text-xs font-semibold text-[var(--bento-muted)] hover:text-[var(--bento-text)] cursor-pointer"
               >
                 Cancel
               </button>

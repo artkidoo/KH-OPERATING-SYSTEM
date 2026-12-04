@@ -10,9 +10,9 @@
 
 | Metric | Value |
 |---|---|
-| **Active / Closing Phase** | Phase 4 — Brand Creative Department (**Completed**) |
-| **Next Approved Phase** | **Phase 5 — Creative Intelligence & Art Direction** (Unblocked — Next) |
-| **Overall Codebase Baseline** | Vite + React + TypeScript + Express API (`server.ts`, `server/app.ts`, `server/routes.ts`); Phase 1 security baseline locked (`18/18`), Phase 2 consolidation verified (`7/7`), Phase 3 Artist Release OS verified (`8/8`), Phase 4 Brand Creative Department OS verified (`16/16`), and Pre-Phase 5 Public Website Clarity & Conversion milestone finalized (`4/4` navigation checks; total `53/53` tests passing across 15 suites, `tsc --noEmit`, `npm run build`, live Playwright 375/390/768/1024/1280/1440 Light+Dark E2E verified). |
+| **Active / Closing Phase** | Phase 4 — Brand Creative Department (**Completed**); Experience Architecture & Workspace Refinement (**Completed**) |
+| **Next Approved Phase** | **Phase 5 — Creative Intelligence & Art Direction** (**Planned — Paused**) |
+| **Overall Codebase Baseline** | Vite + React + TypeScript + Express API (`server.ts`, `server/app.ts`, `server/routes.ts`); Phase 1 security baseline locked (`18/18`), Phase 2 consolidation verified (`7/7`), Phase 3 Artist Release OS verified (`8/8`), Phase 4 Brand Creative Department OS verified (`16/16`), and Experience Architecture, Workspace Refinement & Public Website Enhancement verified (`7/7` navigation/hygiene checks; total `56/56` tests passing across 15 suites, `tsc --noEmit`, `npm run build`, and `244/244` live Playwright Light+Dark checks across `375/390/768/1024/1280/1440`). |
 
 ---
 
@@ -218,6 +218,26 @@
   - `compile_applet` (`npm run build`) and `lint_applet` (`tsc --noEmit`): verified cleanly after final edits.
   - Live Playwright Chromium verification across `375x812`, `390x844`, `768x1024`, `1024x768`, `1280x800`, and `1440x900` in both Light & Dark mode: verified `0px` horizontal overflow across homepage, mobile drawer, and all 17 public/AuthGate routes; symmetric container bounds; working `AuthModal`, `NotificationCenterModal`, `BriefModal`, role toggle, `/resources` & footer routing, theme reload persistence, and zero page/console errors.
 
+---
 
-
-
+### Pre-Phase 5 Milestone — Experience Architecture, User Workspace Refinement & Public Website Enhancement
+- **Status:** `Implemented` (**Completed**) — **Phase 5 remains `Planned` (Paused).**
+- **Dependencies:** Completed Phases 0–4 security, consolidation, Artist Release OS, and Brand Creative Department foundations preserved without starting Phase 5.
+- **Implemented Refinements:**
+  1. **Unified Five-Destination Workspace Shell & Strict Track Isolation (`src/utils/navigation.ts`, `src/components/workspace/WorkspaceShell.tsx`, `src/components/workspace/CreativeDepartmentView.tsx`, `src/components/workspace/MyWorkView.tsx`, `src/App.tsx`):**
+     - Consolidated signed-in primary navigation into 5 cohesive destinations (`home`, `creative-department`, `my-work`, `documents`, `membership`, plus `Artist DNA` / `Brand DNA` account access) with single responsive mobile bottom bar and zero duplicate mobile bars.
+     - Consolidated `/releases`, `/asset-kits`, `/brand-marketing`, `/brand-kits`, `/products`, and `/presentations` under `CreativeDepartmentView` tabs and `/projects`, `/requests`, and `/library` under `MyWorkView` tabs while preserving backward-compatible path resolution and strict `BrandGuardNotice` blocking of `/releases` and `/asset-kits` for Brand workspaces.
+     - Resolved `1024px` (`lg`) signed-in header overflow in `Header.tsx` (`lg:hidden xl:block` on redundant workspace switcher badge/pill and compact `lg` nav padding).
+  2. **Light & Dark Theme Parity Across Workspace Surfaces (`src/components/workspace/*`, `src/components/brand/*`):**
+     - Harmonized `WorkspaceShell`, `CreativeDepartmentView`, `MyWorkView`, `DocumentsHub`, `BrandProfileView`, `BrandPresentationsView`, `BrandCreativeView`, `SmartSearch`, `RequestCoverArtworkModal`, `BrandIdentity`, and `StudioAdmin` to semantic `.bento-card`, `.bg-theme-accent`, and `var(--bento-*)` tokens.
+  3. **Document Library Cleanse & Track Filtering (`src/domain/documentTemplates.ts`, `src/components/workspace/DocumentsHub.tsx`):**
+     - Added explicit `tracks: ("artist" | "brand")[]` filtering so Artist workspaces receive Artist starter packs (`epk`, `schedule`, `press_kit`, shared agreements/guidelines) without corporate `Official Invoice` clutter, while Brand workspaces receive corporate templates (`quotation`, `invoice`, `company_profile`, `brand_guidelines`, etc.).
+     - Stripped fabricated currency, traction, and testimonial strings (`$4,500`, `$3,800.00`, `250K+ Monthly Impressions`, `25+ fast-growth ventures`, `1M+ Global Streams`) and replaced hardcoded Unsplash/Picsum/name placeholders with monogram fallbacks and honest placeholders.
+  4. **Public Website Studio Specimen Gallery & Honest Content (`src/assets/images/*.jpg`, `src/components/HeroStudioOS.tsx`, `src/components/pages/JournalPage.tsx`, `src/components/pages/TrendingPage.tsx`, `src/components/pages/ForumPage.tsx`, `src/components/Footer.tsx`, `src/components/pages/DocumentationPage.tsx`):**
+     - Added static studio format specimen visuals (`cover_art_direction`, `release_campaign_system`, `brand_identity_system`, `executive_dossier_system`) clearly labeled as illustrative studio output benchmarks in `HeroStudioOS.tsx`.
+     - Replaced fabricated MoM metrics, reply counts, Unsplash avatars, `"Dare Balogun"`, and pulsing dots across `JournalPage`, `TrendingPage`, `ForumPage`, `Footer`, and `DocumentationPage`.
+- **Verification Evidence:**
+  - `npm test`: **56/56 passed across 15 suites** (including `tests/publicNavigation.test.ts` 7/7 verifying 5-destination workspace navigation, track template isolation, and banned placeholder/claim scan across `src/`).
+  - `compile_applet` (`npm run build`) and `lint_applet` (`tsc --noEmit`): **passed (0 errors)**.
+  - Live Playwright Chromium sweep (`244/244` checks, `0` failures, `0` console/page/HTTP `>=500` errors) across `375x812`, `390x844`, `768x1024`, `1024x768`, `1280x800`, and `1440x900` in Light & Dark modes covering public pages, Artist & Brand 5-destination workspaces, Document template isolation, and `BrandGuardNotice` on `/releases` & `/asset-kits`.
+  - `data/keedohub_db.json` restored to clean empty state (`0` users, `0` sessions, `0` workspaces).

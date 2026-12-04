@@ -5,45 +5,30 @@ import { useAuth } from "../../context/AuthContext";
 import { useWorkspace } from "../../context/WorkspaceContext";
 import { workspaceNavFor } from "../../utils/navigation";
 import { WorkspaceHome } from "./WorkspaceHome";
-import { ProjectsView } from "./ProjectsView";
-import { LibraryView } from "./LibraryView";
-import { ReleaseBuilder } from "./ReleaseBuilder";
+import { CreativeDepartmentView } from "./CreativeDepartmentView";
+import { MyWorkView, MyWorkSubTab } from "./MyWorkView";
 import { StudioBoard } from "./StudioBoard";
 import { DocumentsHub } from "./DocumentsHub";
 import { BrandProfileView } from "../brand/BrandProfileView";
-import { BrandCreativeView } from "../brand/BrandCreativeView";
-import { BrandKitsView } from "../brand/BrandKitsView";
-import { BrandPresentationsView } from "../brand/BrandPresentationsView";
 import { SharePanel } from "./SharePanel";
-import { RequestsView } from "../RequestsView";
 import { MembershipView } from "../MembershipView";
 import { ProfileView } from "../ProfileView";
-import { ReleasesView } from "./ReleasesView";
-import { AssetKitsView } from "./AssetKitsView";
 import { ArtistProfileView } from "./ArtistProfileView";
-import { BrandMarketingView } from "../brand/BrandMarketingView";
 import {
   Home,
-  FolderKanban,
-  Music,
-  Newspaper,
-  LibraryBig,
-  Send,
-  Crown,
-  User,
-  Fingerprint,
   Briefcase,
   FileText,
-  PlusCircle,
+  Crown,
   ChevronRight,
   Sparkles,
-  Package,
-  Disc3,
+  Fingerprint,
   Layers,
 } from "lucide-react";
 
 export type ShellSection =
   | "home"
+  | "creative-department"
+  | "my-work"
   | "projects"
   | "music"
   | "releases"
@@ -65,25 +50,31 @@ export type ShellSection =
 
 const ICONS: Record<string, React.ReactNode> = {
   home: <Home className="w-4 h-4" />,
-  projects: <FolderKanban className="w-4 h-4" />,
-  music: <Disc3 className="w-4 h-4" />,
-  releases: <Disc3 className="w-4 h-4" />,
-  marketing: <Sparkles className="w-4 h-4" />,
-  content: <Package className="w-4 h-4" />,
-  creative: <Newspaper className="w-4 h-4" />,
-  "asset-kits": <Package className="w-4 h-4" />,
-  library: <LibraryBig className="w-4 h-4" />,
-  requests: <Send className="w-4 h-4" />,
-  membership: <Crown className="w-4 h-4" />,
-  profile: <User className="w-4 h-4" />,
-  brand: <Fingerprint className="w-4 h-4" />,
-  "brand-profile": <Fingerprint className="w-4 h-4" />,
-  "brand-kits": <Package className="w-4 h-4" />,
-  presentations: <Layers className="w-4 h-4" />,
-  business: <Briefcase className="w-4 h-4" />,
+  "creative-department": <Sparkles className="w-4 h-4" />,
+  "my-work": <Briefcase className="w-4 h-4" />,
   documents: <FileText className="w-4 h-4" />,
-  create: <PlusCircle className="w-4 h-4" />,
+  membership: <Crown className="w-4 h-4" />,
 };
+
+const CREATIVE_SECTIONS = new Set<ShellSection>([
+  "creative-department",
+  "releases",
+  "music",
+  "asset-kits",
+  "content",
+  "creative",
+  "marketing",
+  "brand-kits",
+  "presentations",
+  "create",
+]);
+
+const MY_WORK_SECTIONS = new Set<ShellSection>([
+  "my-work",
+  "requests",
+  "projects",
+  "library",
+]);
 
 export function WorkspaceShell({
   onNotify,
@@ -97,7 +88,7 @@ export function WorkspaceShell({
   onSectionChange?: (s: ShellSection) => void;
 }) {
   const { identity } = useMembership();
-  const { activeWorkspace, workspaces, switchWorkspace } = useAuth();
+  const { activeWorkspace, workspaces, switchWorkspace, user } = useAuth();
   const { projects, refreshWorkspace } = useWorkspace();
   const [section, setSection] = React.useState<ShellSection>(initialSection);
   const [openProject, setOpenProject] = React.useState<string | null>(null);
@@ -106,15 +97,21 @@ export function WorkspaceShell({
     if (initialSection && initialSection !== section) setSection(initialSection);
   }, [initialSection]);
 
-  // Brand OS rebuild: brand nav already excludes artist-only sections.
   const nav = workspaceNavFor(identity);
 
-  // Everything in Brand Creative ultimately leads to Request Creative Work.
-  const handleBrandRequest = async (reqType: string, title: string, metadata?: Record<string, any>) => {
+  // Everything in Brand Creative ultimately creates structured requests with Brand DNA metadata.
+  const handleBrandRequest = async (
+    reqType: string,
+    title: string,
+    metadata?: Record<string, any>
+  ) => {
     try {
       const { api } = await import("../../services/api");
       const wsId = activeWorkspace?.id;
-      if (!wsId) { onNotify("Select a workspace first.", "error"); return; }
+      if (!wsId) {
+        onNotify("Select a workspace first.", "error");
+        return;
+      }
       await api.creativeRequests.create(wsId, {
         title: `${title} — Brand Request`,
         requestType: reqType,
@@ -122,7 +119,9 @@ export function WorkspaceShell({
         briefDetails: `Brand OS request for ${title}. Studio should apply Brand DNA automatically.`,
         ...(metadata?.momentId ? { momentId: metadata.momentId } : {}),
         ...(metadata?.productId ? { productId: metadata.productId } : {}),
-        ...(metadata?.brandOpportunityKey ? { brandOpportunityKey: metadata.brandOpportunityKey } : {}),
+        ...(metadata?.brandOpportunityKey
+          ? { brandOpportunityKey: metadata.brandOpportunityKey }
+          : {}),
         ...(metadata ? { metadata } : {}),
       } as never);
       await refreshWorkspace();
@@ -136,11 +135,24 @@ export function WorkspaceShell({
 
   function BrandGuardNotice({ label, onBack }: { label: string; onBack: () => void }) {
     return (
-      <div className="rounded-3xl border border-zinc-800 bg-zinc-950/70 p-8 text-center space-y-3">
-        <p className="text-[11px] font-bold tracking-[0.2em] text-red-400">BRAND WORKSPACE</p>
-        <h2 className="text-lg font-bold text-white">{label} is an artist-only tool</h2>
-        <p className="text-xs text-zinc-400 max-w-md mx-auto">Brand workspaces stay focused: Brand Profile, Creative, Brand Kits, Documents, Presentations, Projects, Library, Requests.</p>
-        <button onClick={onBack} className="rounded-xl bg-red-600 px-4 py-2 text-xs font-bold text-white cursor-pointer">Back to Brand Home</button>
+      <div className="bento-card rounded-3xl p-8 text-center space-y-3">
+        <p className="text-[11px] font-bold tracking-[0.2em] text-[var(--accent-pill-text)]">
+          BRAND WORKSPACE
+        </p>
+        <h2 className="text-lg font-bold text-[var(--bento-text)]">
+          {label} is an artist-only tool
+        </h2>
+        <p className="text-xs text-[var(--bento-muted)] max-w-md mx-auto">
+          Brand workspaces stay focused on Strategy &amp; Moments, Turnkey Brand Kits,
+          Brand DNA, Executive Documents, Requests, Projects, and Delivered Library.
+        </p>
+        <button
+          type="button"
+          onClick={onBack}
+          className="rounded-xl bg-theme-accent px-4 py-2 text-xs font-bold cursor-pointer"
+        >
+          Back to Brand Home
+        </button>
       </div>
     );
   }
@@ -152,8 +164,26 @@ export function WorkspaceShell({
   };
 
   const navTo = (s: ShellSection) => {
+    if (s !== "projects") setOpenProject(null);
     setSection(s);
     onSectionChange?.(s);
+  };
+
+  const primaryGroupForSection = (s: ShellSection): string => {
+    if (s === "home") return "home";
+    if (CREATIVE_SECTIONS.has(s)) return "creative-department";
+    if (MY_WORK_SECTIONS.has(s)) return "my-work";
+    if (s === "documents" || s === "business") return "documents";
+    if (s === "membership") return "membership";
+    return s;
+  };
+
+  const currentGroup = primaryGroupForSection(section);
+
+  const myWorkSubTabForSection = (s: ShellSection): MyWorkSubTab => {
+    if (s === "projects") return "projects";
+    if (s === "library") return "library";
+    return "requests";
   };
 
   interface BreadcrumbItem {
@@ -181,128 +211,44 @@ export function WorkspaceShell({
       },
     ];
 
-    if (section === "home") {
+    if (section === "home") return crumbs;
+
+    if (CREATIVE_SECTIONS.has(section)) {
+      crumbs.push({
+        id: "crumb-creative-dept",
+        label: identity === "brand" ? "Brand Creative Dept" : "Artist Creative Dept",
+        active: true,
+      });
       return crumbs;
     }
 
-    if (section === "projects") {
-      const topDomain = identity === "artist" ? "Music" : "Brand";
+    if (MY_WORK_SECTIONS.has(section)) {
       crumbs.push({
-        id: "crumb-domain",
-        label: topDomain,
-        onClick: () => {
-          setOpenProject(null);
-          navTo(identity === "artist" ? "music" : "brand");
-        },
+        id: "crumb-my-work",
+        label: "My Work",
+        onClick: openProject
+          ? () => {
+              setOpenProject(null);
+              navTo("projects");
+            }
+          : undefined,
+        active: !openProject,
       });
-
       if (openProject) {
         const proj = projects.find((p) => p.id === openProject);
-        crumbs.push({
-          id: "crumb-projects-list",
-          label: "Projects",
-          onClick: () => setOpenProject(null),
-        });
         crumbs.push({
           id: "crumb-project-leaf",
           label: proj?.title || "Project Details",
           active: true,
         });
-      } else {
-        crumbs.push({
-          id: "crumb-projects-leaf",
-          label: "Projects",
-          active: true,
-        });
       }
-      return crumbs;
-    }
-
-    if (section === "music" || section === "releases") {
-      crumbs.push({
-        id: "crumb-music",
-        label: identity === "brand" ? "My Brand" : "My Releases",
-        active: true,
-      });
-      return crumbs;
-    }
-
-    if (section === "brand" || section === "brand-profile") {
-      crumbs.push({
-        id: "crumb-brand",
-        label: "My Brand",
-        active: true,
-      });
-      return crumbs;
-    }
-
-    if (section === "marketing" || section === "creative" || section === "brand-kits" || section === "presentations") {
-      crumbs.push({
-        id: "crumb-marketing",
-        label: identity === "brand" ? "My Marketing" : "Asset Kits",
-        active: true,
-      });
-      return crumbs;
-    }
-
-    if (section === "content") {
-      crumbs.push({
-        id: "crumb-content",
-        label: "Creative Systems",
-        active: true,
-      });
       return crumbs;
     }
 
     if (section === "documents" || section === "business") {
       crumbs.push({
         id: "crumb-documents",
-        label: "My Documents",
-        active: true,
-      });
-      return crumbs;
-    }
-
-    if (section === "library") {
-      crumbs.push({
-        id: "crumb-library",
-        label: "My Assets",
-        active: true,
-      });
-      return crumbs;
-    }
-
-    if (section === "create") {
-      if (identity === "brand") {
-        crumbs.push({
-          id: "crumb-brand-parent",
-          label: "Brand",
-          onClick: () => navTo("brand"),
-        });
-        crumbs.push({
-          id: "crumb-create",
-          label: "New Document",
-          active: true,
-        });
-      } else {
-        crumbs.push({
-          id: "crumb-music-parent",
-          label: "Music",
-          onClick: () => navTo("music"),
-        });
-        crumbs.push({
-          id: "crumb-create",
-          label: "Create Release",
-          active: true,
-        });
-      }
-      return crumbs;
-    }
-
-    if (section === "requests") {
-      crumbs.push({
-        id: "crumb-requests",
-        label: "Creative Requests",
+        label: "Documents",
         active: true,
       });
       return crumbs;
@@ -311,7 +257,16 @@ export function WorkspaceShell({
     if (section === "membership") {
       crumbs.push({
         id: "crumb-membership",
-        label: "Membership & Tier",
+        label: "Membership",
+        active: true,
+      });
+      return crumbs;
+    }
+
+    if (section === "brand-profile" || section === "brand") {
+      crumbs.push({
+        id: "crumb-brand-dna",
+        label: "Brand DNA & Guidelines",
         active: true,
       });
       return crumbs;
@@ -320,7 +275,7 @@ export function WorkspaceShell({
     if (section === "profile") {
       crumbs.push({
         id: "crumb-profile",
-        label: "Profile & Settings",
+        label: identity === "brand" ? "Brand DNA & Settings" : "Artist DNA & Settings",
         active: true,
       });
       return crumbs;
@@ -329,89 +284,128 @@ export function WorkspaceShell({
     return crumbs;
   };
 
+  const isBrandArtistViolation =
+    identity === "brand" &&
+    (section === "releases" ||
+      section === "music" ||
+      section === "asset-kits" ||
+      section === "content");
+
+  const identityTarget: ShellSection = identity === "brand" ? "brand-profile" : "profile";
+  const isIdentitySection =
+    section === "profile" || section === "brand-profile" || section === "brand";
+
   return (
     <div className="workspace-container workspace-shell-grid">
-      {/* Left Navigation Sidebar */}
-      <aside className="workspace-sidebar hidden lg:block">
-        <div className="px-2 pt-1 pb-2 flex items-center justify-between border-b border-zinc-800/60 mb-2">
-          <p className="text-[10px] font-bold tracking-[0.2em] text-red-400 uppercase">
-            {identity === "brand" ? "Brand Workspace" : "Artist Workspace"}
-          </p>
-          <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+      {/* Left Navigation Sidebar — 5 Cohesive Primary Destinations + Identity Card */}
+      <aside className="workspace-sidebar hidden lg:flex flex-col justify-between gap-4">
+        <div className="space-y-3">
+          <div className="px-2 pt-1 pb-2.5 flex items-center justify-between border-b border-[var(--bento-border)]">
+            <p className="text-[10px] font-bold tracking-[0.2em] text-[var(--accent-pill-text)] uppercase">
+              {identity === "brand" ? "Brand Workspace" : "Artist Workspace"}
+            </p>
+            <Layers className="w-3.5 h-3.5 text-[var(--bento-subtle)]" />
+          </div>
+
+          <nav aria-label="Workspace Navigation" className="space-y-1">
+            {nav.map((n) => {
+              const isSelected = currentGroup === n.key;
+              return (
+                <button
+                  key={n.key}
+                  type="button"
+                  onClick={() => navTo(n.key as ShellSection)}
+                  className={`w-full flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-xs font-bold cursor-pointer transition-colors ${
+                    isSelected
+                      ? "bg-theme-accent shadow-xs"
+                      : "text-[var(--bento-muted)] hover:bg-[var(--bento-elevated)] hover:text-[var(--bento-text)]"
+                  }`}
+                >
+                  {ICONS[n.key] || null}
+                  <span>{n.label}</span>
+                </button>
+              );
+            })}
+          </nav>
         </div>
-        <div className="space-y-1">
-          {nav.map((n) => {
-            const isSelected =
-              section === n.key ||
-              (n.key === "music" && section === "releases") ||
-              (n.key === "content" && section === "creative") ||
-              (n.key === "business" && section === "documents") ||
-              (n.key === "create" && section === "create");
-            return (
-              <button
-                key={n.key}
-                onClick={() => navTo(n.key as ShellSection)}
-                className={`w-full flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-bold cursor-pointer transition-colors ${
-                  isSelected
-                    ? "bg-red-600/20 text-white border border-red-500/30"
-                    : "text-zinc-400 hover:bg-zinc-900 hover:text-white"
-                }`}
-              >
-                {ICONS[n.key] || null}
-                <span>{n.label}</span>
-              </button>
-            );
-          })}
+
+        {/* Account & Creative DNA Footer Trigger */}
+        <div className="pt-3 border-t border-[var(--bento-border)]">
+          <button
+            type="button"
+            onClick={() => navTo(identityTarget)}
+            className={`w-full flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-left transition-colors cursor-pointer ${
+              isIdentitySection
+                ? "bg-[var(--accent-light)] border border-[var(--accent-border)] text-[var(--accent-pill-text)]"
+                : "bg-[var(--bento-bg)] border border-[var(--bento-border)] text-[var(--bento-text)] hover:border-[var(--accent-border)]"
+            }`}
+          >
+            <Fingerprint className="w-4 h-4 shrink-0 text-[var(--accent-pill-text)]" />
+            <div className="min-w-0 flex-1">
+              <p className="text-xs font-bold truncate">
+                {identity === "brand" ? "Brand DNA" : "Artist DNA"}
+              </p>
+              <p className="text-[10px] text-[var(--bento-subtle)] truncate">
+                {user?.fullName || activeWorkspace?.name || "Account & Settings"}
+              </p>
+            </div>
+          </button>
         </div>
       </aside>
 
       {/* Main Workspace Stage */}
-      <main className="workspace-main min-w-0 pb-20 lg:pb-0">
+      <main className="workspace-main min-w-0 pb-20 lg:pb-0 space-y-5">
         {/* Workspace Top Bar & Dynamic Breadcrumbs */}
         <div className="workspace-toolbar">
           <div className="flex items-center gap-2 min-w-0 flex-1">
-            {/* Direct Home shortcut button when nested */}
             {section !== "home" && (
               <button
                 id="workspace-return-hub-btn"
+                type="button"
                 onClick={() => {
                   setOpenProject(null);
                   navTo("home");
                 }}
-                className="flex items-center gap-1 px-2.5 py-1 rounded-xl bg-zinc-950/80 hover:bg-zinc-800 text-zinc-300 hover:text-white text-[11px] font-bold transition-all cursor-pointer border border-zinc-800 shrink-0 shadow-xs"
-                title="Return to Workspace Hub"
+                className="flex items-center gap-1 px-2.5 py-1 rounded-xl bg-[var(--bento-bg)] hover:bg-[var(--bento-elevated)] text-[var(--bento-text)] text-[11px] font-bold transition-all cursor-pointer border border-[var(--bento-border)] shrink-0"
+                title="Return to Workspace Home"
               >
-                <Home className="w-3 h-3 text-red-400" />
-                <span className="hidden sm:inline">Hub</span>
+                <Home className="w-3 h-3 text-[var(--accent-pill-text)]" />
+                <span className="hidden sm:inline">Home</span>
               </button>
             )}
 
-            {/* Dynamic Breadcrumbs Hierarchy */}
             <nav aria-label="Breadcrumbs" className="flex items-center gap-1.5 flex-wrap text-xs">
               {getBreadcrumbs().map((crumb, idx, arr) => {
                 const isLast = idx === arr.length - 1;
                 return (
                   <React.Fragment key={crumb.id}>
                     {idx > 0 && (
-                      <ChevronRight className="w-3.5 h-3.5 text-zinc-600 shrink-0 select-none" />
+                      <ChevronRight className="w-3.5 h-3.5 text-[var(--bento-subtle)] shrink-0 select-none" />
                     )}
                     {crumb.onClick && !isLast ? (
                       <button
+                        type="button"
                         onClick={crumb.onClick}
-                        className="flex items-center gap-1 font-semibold text-zinc-400 hover:text-white transition-colors cursor-pointer"
+                        className="flex items-center gap-1 font-semibold text-[var(--bento-muted)] hover:text-[var(--bento-text)] transition-colors cursor-pointer"
                         title={`Go to ${crumb.label}`}
                       >
                         {crumb.icon}
-                        <span className="truncate max-w-[120px] sm:max-w-[180px]">{crumb.label}</span>
+                        <span className="truncate max-w-[120px] sm:max-w-[180px]">
+                          {crumb.label}
+                        </span>
                       </button>
                     ) : (
                       <span
                         className={`flex items-center gap-1 font-bold ${
-                          isLast ? "text-red-400" : "text-zinc-300"
+                          isLast
+                            ? "text-[var(--accent-pill-text)]"
+                            : "text-[var(--bento-text)]"
                         }`}
                       >
                         {crumb.icon}
-                        <span className="truncate max-w-[140px] sm:max-w-[220px]">{crumb.label}</span>
+                        <span className="truncate max-w-[140px] sm:max-w-[220px]">
+                          {crumb.label}
+                        </span>
                       </span>
                     )}
                   </React.Fragment>
@@ -420,35 +414,48 @@ export function WorkspaceShell({
             </nav>
           </div>
 
-          {/* Active Workspace / Demo Identity Switcher */}
+          {/* Identity DNA Shortcut + Active Workspace Switcher */}
           <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => navTo(identityTarget)}
+              className={`inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1 text-[11px] font-bold border transition-colors cursor-pointer ${
+                isIdentitySection
+                  ? "bg-theme-accent border-transparent"
+                  : "bg-[var(--bento-bg)] border-[var(--bento-border)] text-[var(--bento-text)] hover:border-[var(--accent-border)]"
+              }`}
+            >
+              <Fingerprint className="w-3 h-3 text-[var(--accent-pill-text)]" />
+              <span className="hidden sm:inline">
+                {identity === "brand" ? "Brand DNA" : "Artist DNA"}
+              </span>
+            </button>
+
             {workspaces.length > 1 ? (
-              <div className="flex items-center gap-1.5">
-                <span className="hidden sm:inline text-[11px] font-semibold text-zinc-500">
-                  Workspace:
-                </span>
-                <select
-                  value={activeWorkspace?.id || ""}
-                  onChange={(e) => switchWorkspace(e.target.value)}
-                  className="bg-zinc-950 border border-zinc-800 rounded-xl px-2.5 py-1 text-xs text-white font-bold cursor-pointer focus:outline-none focus:border-red-500"
-                >
-                  {workspaces.map((w) => (
-                    <option key={w.id} value={w.id}>
-                      {w.name} ({w.identityType === "brand" ? "Brand" : "Artist"})
-                    </option>
-                  ))}
-                </select>
-              </div>
+              <select
+                value={activeWorkspace?.id || ""}
+                onChange={(e) => switchWorkspace(e.target.value)}
+                className="bg-[var(--bento-bg)] border border-[var(--bento-border)] rounded-xl px-2.5 py-1 text-xs text-[var(--bento-text)] font-bold cursor-pointer focus:outline-none focus:border-[var(--accent-color)]"
+              >
+                {workspaces.map((w) => (
+                  <option key={w.id} value={w.id}>
+                    {w.name} ({w.identityType === "brand" ? "Brand" : "Artist"})
+                  </option>
+                ))}
+              </select>
             ) : (
-              <div className="flex items-center gap-1.5 rounded-full bg-zinc-950 border border-zinc-800 px-3 py-0.5 text-[11px] font-bold text-zinc-300">
-                <Sparkles className="w-3 h-3 text-red-400" />
-                <span>{activeWorkspace?.name || (identity === "brand" ? "Brand Workspace" : "Artist Workspace")}</span>
+              <div className="hidden sm:flex items-center gap-1.5 rounded-full bg-[var(--bento-bg)] border border-[var(--bento-border)] px-3 py-1 text-[11px] font-bold text-[var(--bento-text)]">
+                <Sparkles className="w-3 h-3 text-[var(--accent-pill-text)]" />
+                <span className="truncate max-w-[150px]">
+                  {activeWorkspace?.name ||
+                    (identity === "brand" ? "Brand Workspace" : "Artist Workspace")}
+                </span>
               </div>
             )}
           </div>
         </div>
 
-        {/* Section Content Views */}
+        {/* Route Content */}
         {section === "home" && (
           <WorkspaceHome
             onNav={(t) => navTo(t as ShellSection)}
@@ -457,121 +464,110 @@ export function WorkspaceShell({
           />
         )}
 
-        {section === "projects" && (
-          <ProjectsView
-            openId={openProject}
-            onOpen={setOpenProject}
-            onNotify={onNotify}
+        {isBrandArtistViolation && (
+          <BrandGuardNotice
+            label={section === "asset-kits" || section === "content" ? "Artist Asset Kits" : "Releases"}
+            onBack={() => navTo("home")}
           />
         )}
 
+        {!isBrandArtistViolation && CREATIVE_SECTIONS.has(section) && (
+          <CreativeDepartmentView
+            initialSection={section}
+            onNotify={onNotify}
+            onNavigateSection={(sec) => navTo(sec as ShellSection)}
+            onNavigateTab={onNavigateTab}
+            onBrandRequest={(reqType, title, metadata) =>
+              handleBrandRequest(reqType, title, metadata)
+            }
+          />
+        )}
+
+        {MY_WORK_SECTIONS.has(section) && (
+          <MyWorkView
+            initialSubTab={myWorkSubTabForSection(section)}
+            openProject={openProject}
+            onOpenProject={setOpenProject}
+            onNotify={onNotify}
+            onNavigateSection={(sec) => navTo(sec as ShellSection)}
+          />
+        )}
+
+        {(section === "documents" || section === "business") && (
+          <DocumentsHub
+            onNotify={onNotify}
+            onNavigateSection={(sec) => navTo(sec as ShellSection)}
+          />
+        )}
+
+        {section === "membership" && <MembershipView onNotify={onNotify} />}
+
         {(section === "brand-profile" || section === "brand") && (
-          <BrandProfileView onNotify={onNotify} onNavigateSection={(s) => navTo(s as ShellSection)} />
+          <BrandProfileView
+            onNotify={onNotify}
+            onNavigateSection={(s) => navTo(s as ShellSection)}
+          />
         )}
 
-        {(section === "marketing" || section === "creative" || section === "brand-kits" || section === "presentations") && (
-          identity === "brand" ? (
-            <BrandMarketingView
-              onNotify={onNotify}
-              initialTab={section === "brand-kits" ? "kits" : section === "presentations" ? "collateral" : "opportunities"}
-              onNavigateSection={(sec) => navTo(sec as ShellSection)}
-              onRequest={(reqType, title, metadata) => handleBrandRequest(reqType, title, metadata)}
-            />
-          ) : (
-            <AssetKitsView
-              onNotify={onNotify}
-              onNavigateSection={(sec) => navTo(sec as ShellSection)}
-            />
-          )
-        )}
-
-        {(section === "music" || section === "releases") && (
-          identity === "brand" ? (
-            <BrandGuardNotice label="Releases" onBack={() => navTo("home")} />
-          ) : (
-            <ReleasesView
-              onNotify={onNotify}
-              onNavigateSection={(sec) => navTo(sec as ShellSection)}
-              onNavigateTab={onNavigateTab}
-            />
-          )
-        )}
-
-        {(section === "content" || section === "asset-kits") && (
-          identity === "artist" ? (
-            <AssetKitsView
-              onNotify={onNotify}
-              onNavigateSection={(sec) => navTo(sec as ShellSection)}
-            />
-          ) : (
-            <BrandGuardNotice label="Artist Asset Kits" onBack={() => navTo("brand-kits")} />
-          )
-        )}
-        {section === "creative" && identity !== "brand" && (
-          <AssetKitsView onNotify={onNotify} onNavigateSection={(sec) => navTo(sec as ShellSection)} />
-        )}
-
-        {(section === "business" || section === "documents") && (
-          <DocumentsHub onNotify={onNotify} />
-        )}
-
-        {section === "library" && (
-          <LibraryView onNotify={onNotify} />
-        )}
-
-        {section === "create" && (
-          identity === "brand" ? (
-            <DocumentsHub onNotify={onNotify} />
-          ) : (
-            <ReleasesView
-              onNotify={onNotify}
-              onNavigateSection={(sec) => navTo(sec as ShellSection)}
-              onNavigateTab={onNavigateTab}
-            />
-          )
-        )}
-
-        {section === "requests" && (
-          <RequestsView onNotify={onNotify} />
-        )}
-
-        {section === "membership" && (
-          <MembershipView onNotify={onNotify} />
-        )}
-
-        {section === "profile" && (
-          identity === "artist" ? (
+        {section === "profile" &&
+          (identity === "artist" ? (
             <ArtistProfileView onNotify={onNotify} />
           ) : (
-            <ProfileView />
-          )
-        )}
+            <div className="space-y-6">
+              <BrandProfileView
+                onNotify={onNotify}
+                onNavigateSection={(s) => navTo(s as ShellSection)}
+              />
+              <ProfileView />
+            </div>
+          ))}
 
-        <div className="sm:hidden mt-4">
+        {/* Compact Production Pulse & Share rail below content on tablet/mobile (<1280px) */}
+        <div className="xl:hidden grid gap-4 md:grid-cols-2 pt-2">
+          <StudioBoard
+            onNotify={onNotify}
+            onNavigateSection={(s) => navTo(s as ShellSection)}
+          />
           <SharePanel onNotify={onNotify} />
         </div>
-        </main>
+      </main>
 
-      {/* Right Intelligence Sidebar */}
-      <aside className="hidden lg:block space-y-4 h-fit sticky top-20">
-        <StudioBoard onNotify={onNotify} />
+      {/* Right Workspace Context Rail (>=1280px) */}
+      <aside className="hidden xl:block space-y-4 h-fit sticky top-20">
+        <StudioBoard
+          onNotify={onNotify}
+          onNavigateSection={(s) => navTo(s as ShellSection)}
+        />
         <SharePanel onNotify={onNotify} />
       </aside>
 
-      {/* Mobile Bottom Navigation */}
-      <nav className="workspace-mobile-nav lg:hidden fixed bottom-0 left-0 right-0 z-40">
+      {/* Single Mobile Bottom Navigation (<1024px) */}
+      <nav
+        aria-label="Workspace Mobile Navigation"
+        className="workspace-mobile-nav lg:hidden fixed bottom-0 left-0 right-0 z-40"
+      >
         {nav.slice(0, 5).map((n) => {
-          const isSelected = section === n.key;
+          const isSelected = currentGroup === n.key;
+          const shortLabel =
+            n.key === "creative-department"
+              ? "Creative"
+              : n.key === "membership"
+              ? "Member"
+              : n.label;
           return (
             <button
               key={n.key}
+              type="button"
               onClick={() => navTo(n.key as ShellSection)}
-              className={`flex flex-col items-center gap-1 p-1.5 rounded-xl cursor-pointer min-w-[52px] ${
-                isSelected ? "text-red-500 font-bold" : "text-zinc-400"
+              aria-current={isSelected ? "page" : undefined}
+              className={`flex flex-col items-center justify-center gap-1 p-1.5 rounded-xl cursor-pointer min-w-[54px] min-h-[44px] transition-colors ${
+                isSelected
+                  ? "text-[var(--accent-pill-text)] font-bold"
+                  : "text-[var(--bento-muted)] hover:text-[var(--bento-text)]"
               }`}
             >
               {ICONS[n.key] || null}
-              <span className="text-[10px]">{n.label}</span>
+              <span className="text-[10px] leading-none">{shortLabel}</span>
             </button>
           );
         })}

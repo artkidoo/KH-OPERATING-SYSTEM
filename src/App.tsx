@@ -30,13 +30,6 @@ import { AuthGate } from "./components/auth/AuthGate";
 import { AuthModal } from "./components/AuthModal";
 import type { ShellSection } from "./components/workspace/WorkspaceShell";
 import {
-  Search,
-  Send,
-  Layers,
-  Crown,
-  Home,
-} from "lucide-react";
-import {
   getTabFromPath,
   getPathFromTab,
   getSectionFromPath,
@@ -63,7 +56,7 @@ const ProductionCenter = lazy(() =>
 
 const LazyFallback = (
   <div className="min-h-[60vh] flex items-center justify-center">
-    <div className="text-sm text-zinc-500 animate-pulse">Loading KeedoHub…</div>
+    <div className="text-sm text-[var(--bento-muted)]">Loading KeedoHub…</div>
   </div>
 );
 
@@ -101,9 +94,12 @@ function MainAppContent() {
   // update workspace state / URL; entity ids are ignored for routing.
   const ALL_SHELL_SECTIONS: ShellSection[] = [
     "home",
+    "creative-department",
+    "my-work",
     "projects",
     "music",
     "releases",
+    "marketing",
     "content",
     "creative",
     "asset-kits",
@@ -238,7 +234,7 @@ function MainAppContent() {
   }, [isAdminRoute, isAuthLoading, user]);
 
   return (
-    <div className={`min-h-screen bg-[var(--bento-bg)] text-[var(--bento-text)] flex flex-col font-['Plus_Jakarta_Sans'] selection:bg-[var(--accent-color)] selection:text-[var(--accent-text)] transition-colors duration-200 ${!isPublicRoute && user ? "pb-16 sm:pb-0" : ""}`}>
+    <div className="min-h-screen bg-[var(--bento-bg)] text-[var(--bento-text)] flex flex-col font-['Plus_Jakarta_Sans'] selection:bg-[var(--accent-color)] selection:text-[var(--accent-text)] transition-colors duration-200">
       {/* Global Command Palette */}
       <CommandPalette
         isOpen={isCommandOpen}
@@ -457,72 +453,6 @@ function MainAppContent() {
           </Suspense>
         )}
       </main>
-
-      {/* Mobile Sticky Bottom Navigation Bar */}
-      {!isPublicRoute && user && <nav
-        id="mobile-bottom-navigation-bar"
-        aria-label="Mobile Navigation"
-        className="sm:hidden fixed bottom-0 left-0 right-0 z-40 bg-[var(--bento-card)]/95 border-t border-[var(--bento-border)] px-2 py-1.5 flex items-center justify-around backdrop-blur-xl shadow-2xl safe-area-bottom"
-      >
-        <button
-          id="mobile-bottom-nav-home"
-          onClick={() => setActiveTab("command-center", "home")}
-          className={`flex flex-col items-center gap-1 p-1.5 rounded-xl cursor-pointer min-w-[50px] min-h-[44px] justify-center transition-all ${
-            activeTab === "command-center" && workspaceSection === "home" ? "text-red-500 font-bold" : "text-zinc-400 hover:text-zinc-200"
-          }`}
-          aria-current={activeTab === "command-center" && workspaceSection === "home" ? "page" : undefined}
-        >
-          <Home className="w-4 h-4" />
-          <span className="text-[10px]">Home</span>
-        </button>
-
-        <button
-          id="mobile-bottom-nav-requests"
-          onClick={() => setActiveTab("command-center", "requests")}
-          className={`flex flex-col items-center gap-1 p-1.5 rounded-xl cursor-pointer min-w-[50px] min-h-[44px] justify-center transition-all ${
-            workspaceSection === "requests" ? "text-red-500 font-bold" : "text-zinc-400 hover:text-zinc-200"
-          }`}
-          aria-current={workspaceSection === "requests" ? "page" : undefined}
-        >
-          <Send className="w-4 h-4" />
-          <span className="text-[10px]">Requests</span>
-        </button>
-
-        <button
-          id="mobile-bottom-nav-library"
-          onClick={() => setActiveTab("command-center", "library")}
-          className={`flex flex-col items-center gap-1 p-1.5 rounded-xl cursor-pointer min-w-[50px] min-h-[44px] justify-center transition-all ${
-            workspaceSection === "library" ? "text-red-500 font-bold" : "text-zinc-400 hover:text-zinc-200"
-          }`}
-          aria-current={workspaceSection === "library" ? "page" : undefined}
-        >
-          <Layers className="w-4 h-4" />
-          <span className="text-[10px]">Library</span>
-        </button>
-
-        <button
-          id="mobile-bottom-nav-membership"
-          onClick={() => setActiveTab("membership")}
-          className={`flex flex-col items-center gap-1 p-1.5 rounded-xl cursor-pointer min-w-[50px] min-h-[44px] justify-center transition-all ${
-            workspaceSection === "membership" ? "text-red-500 font-bold" : "text-zinc-400 hover:text-zinc-200"
-          }`}
-          aria-current={workspaceSection === "membership" ? "page" : undefined}
-        >
-          <Crown className="w-4 h-4" />
-          <span className="text-[10px]">Member</span>
-        </button>
-
-        <button
-          id="mobile-bottom-nav-command"
-          onClick={() => setIsCommandOpen(true)}
-          className="flex flex-col items-center gap-1 p-1.5 rounded-xl cursor-pointer min-w-[50px] min-h-[44px] justify-center text-zinc-400 hover:text-zinc-200 transition-all"
-          title="Search KeedoHub"
-          aria-label="Search KeedoHub"
-        >
-          <Search className="w-4 h-4" />
-          <span className="text-[10px]">Search</span>
-        </button>
-      </nav>}
 
       {/* Footer */}
       <Footer

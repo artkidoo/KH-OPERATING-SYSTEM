@@ -38,6 +38,7 @@ export interface DocTemplate {
   type: DocType;
   label: string;
   category: "Company" | "Sales" | "Finance" | "Presentations" | "Press" | "Marketing" | "Legal";
+  tracks: ("artist" | "brand")[];
   fields: DocField[];
   body: (d: Record<string, string>) => string;
 }
@@ -48,6 +49,7 @@ export const DOC_TEMPLATES: DocTemplate[] = [
     type: "company_profile",
     label: "Company Profile",
     category: "Company",
+    tracks: ["brand"],
     fields: [
       { key: "companyName", label: "Company / Organization Name" },
       { key: "tagline", label: "Tagline / Value Proposition" },
@@ -87,6 +89,7 @@ export const DOC_TEMPLATES: DocTemplate[] = [
     type: "brand_proposal",
     label: "Brand Proposal",
     category: "Sales",
+    tracks: ["brand"],
     fields: [
       { key: "fromName", label: "Agency / Issuer (KeedoHub Studio)" },
       { key: "clientName", label: "Client / Brand Organization" },
@@ -123,11 +126,12 @@ export const DOC_TEMPLATES: DocTemplate[] = [
     type: "proposal",
     label: "Proposal",
     category: "Sales",
+    tracks: ["brand"],
     fields: [
       { key: "fromName", label: "Agency / Studio (KeedoHub)" },
       { key: "clientName", label: "Brand / Client Organization" },
       { key: "subject", label: "Proposal Title / Objective" },
-      { key: "amount", label: "Investment / Budget (e.g. $4,500)" },
+      { key: "amount", label: "Investment / Budget (e.g. Custom Scope)" },
       { key: "validUntil", label: "Valid Until Date" },
       {
         key: "deliverables",
@@ -163,6 +167,7 @@ export const DOC_TEMPLATES: DocTemplate[] = [
     type: "quotation",
     label: "Quotation",
     category: "Finance",
+    tracks: ["brand"],
     fields: [
       { key: "fromName", label: "Agency / Issuer (KeedoHub Studio)" },
       { key: "clientName", label: "Client / Business Name" },
@@ -186,12 +191,12 @@ export const DOC_TEMPLATES: DocTemplate[] = [
       `======================================================================\n` +
       `ITEMIZED SERVICES & COMMERCIAL SCHEDULE\n` +
       `======================================================================\n` +
-      `${d.details || "1. Brand Identity System (Vectors, Guidelines, Color Tokens) — $1,800.00\n2. Corporate Stationery Suite (Letterhead, Invoice, Profile) — $600.00\n3. Social Media Launch Package (12 Multi-Format Assets) — $800.00\n4. Executive Master Deck Template (10 Slide Architecture) — $600.00"}\n\n` +
+      `${d.details || "1. Brand Identity System (Vectors, Guidelines, Color Tokens) — [Enter Amount]\n2. Corporate Stationery Suite (Letterhead, Invoice, Profile) — [Enter Amount]\n3. Social Media Launch Package (Multi-Format Assets) — [Enter Amount]\n4. Executive Master Deck Template (Slide Architecture) — [Enter Amount]"}\n\n` +
       `----------------------------------------------------------------------\n` +
-      `TOTAL QUOTED AMOUNT: ${d.amount || "$3,800.00"}\n` +
+      `TOTAL QUOTED AMOUNT: ${d.amount || "[Enter Total Amount]"}\n` +
       `----------------------------------------------------------------------\n\n` +
       `TERMS & CONDITIONS:\n` +
-      `${d.paymentTerms || "• 50% retainer required upon acceptance to initiate production queue.\n• Balance due upon final deliverable handoff.\n• Quotation includes 2 rounds of creative revisions."}\n\n` +
+      `${d.paymentTerms || "• Milestone payment schedule agreed prior to production kickoff.\n• Balance due upon final deliverable handoff.\n• Includes structured studio revision rounds."}\n\n` +
       `Accepted By (Client Signature): ____________________ Date: ________`,
   },
 
@@ -200,6 +205,7 @@ export const DOC_TEMPLATES: DocTemplate[] = [
     type: "quote",
     label: "Quote / Estimate",
     category: "Finance",
+    tracks: ["brand"],
     fields: [
       { key: "fromName", label: "Agency / Issuer" },
       { key: "clientName", label: "Client / Artist Name" },
@@ -222,6 +228,7 @@ export const DOC_TEMPLATES: DocTemplate[] = [
     type: "invoice",
     label: "Invoice",
     category: "Finance",
+    tracks: ["brand"],
     fields: [
       { key: "fromName", label: "Payee / Agency (KeedoHub)" },
       { key: "clientName", label: "Bill To (Client / Organization)" },
@@ -262,6 +269,7 @@ export const DOC_TEMPLATES: DocTemplate[] = [
     type: "letterhead",
     label: "Letterhead",
     category: "Company",
+    tracks: ["brand"],
     fields: [
       { key: "fromName", label: "Company / Brand Name" },
       { key: "tagline", label: "Official Address & Registration Details" },
@@ -295,6 +303,7 @@ export const DOC_TEMPLATES: DocTemplate[] = [
     type: "capability_statement",
     label: "Capability Statement",
     category: "Company",
+    tracks: ["brand"],
     fields: [
       { key: "companyName", label: "Company Name" },
       { key: "coreCompetencies", label: "Core Competencies", multiline: true },
@@ -313,16 +322,16 @@ export const DOC_TEMPLATES: DocTemplate[] = [
       `${d.coreCompetencies || "• Brand Identity & Visual Architecture\n• Multi-Platform Digital Creative Rollout\n• Corporate Documentation & Investor Decks\n• Production Pipeline & Asset Governance"}\n\n` +
       `2. PAST PERFORMANCE\n` +
       `----------------------------------------------------------------------\n` +
-      `${d.pastPerformance || "• Executed turnkey visual systems for 25+ fast-growth ventures.\n• Maintained 100% on-time delivery across all commercial milestones.\n• Awarded top-tier brand consistency ratings across digital channels."}\n\n` +
+      `${d.pastPerformance || "• [Add verified client engagements and key creative systems delivered]\n• [Include documented delivery milestones and outcomes]"}\n\n` +
       `3. KEY DIFFERENTIATORS\n` +
       `----------------------------------------------------------------------\n` +
-      `${d.differentiators || "• Direct integration with KeedoHub Studio Creative Operating System.\n• Centralized Brand DNA guarantees absolute typographic and aesthetic fidelity.\n• Zero customer design friction: turnkey, production-grade assets ready for deployment."}\n\n` +
+      `${d.differentiators || "• Direct integration with KeedoHub Studio Creative Operating System.\n• Centralized Brand DNA preserves typographic and visual consistency.\n• Managed production workflow with structured approval and delivery."}\n\n` +
       `4. COMPANY DATA & IDENTIFIERS\n` +
       `----------------------------------------------------------------------\n` +
-      `${d.companyData || "Registration: Active Commercial Entity | Certified Creative Provider"}\n\n` +
+      `${d.companyData || "Registration: [Enter Entity Registration / Tax ID]"}\n\n` +
       `5. CONTACT & LIAISON\n` +
       `----------------------------------------------------------------------\n` +
-      `${d.contactDetails || "Executive Office · contact@keedohub.com"}`,
+      `${d.contactDetails || "Executive Office · [Enter Contact Email]"}`,
   },
 
   // 8. Business Presentation
@@ -330,6 +339,7 @@ export const DOC_TEMPLATES: DocTemplate[] = [
     type: "business_presentation",
     label: "Business Presentation",
     category: "Presentations",
+    tracks: ["brand"],
     fields: [
       { key: "presenter", label: "Presenter / Company Name" },
       { key: "audience", label: "Target Audience / Stakeholders" },
@@ -358,6 +368,7 @@ export const DOC_TEMPLATES: DocTemplate[] = [
     type: "company_presentation",
     label: "Company Presentation",
     category: "Presentations",
+    tracks: ["brand"],
     fields: [
       { key: "presenter", label: "Company Name" },
       { key: "subject", label: "Presentation Title" },
@@ -383,6 +394,7 @@ export const DOC_TEMPLATES: DocTemplate[] = [
     type: "presentation",
     label: "Google Presentation / Pitch Deck",
     category: "Presentations",
+    tracks: ["brand"],
     fields: [
       { key: "fromName", label: "Brand / Company Presenting" },
       { key: "clientName", label: "Target Audience / Investor / Partner" },
@@ -403,11 +415,12 @@ export const DOC_TEMPLATES: DocTemplate[] = [
     type: "media_kit",
     label: "Media Kit",
     category: "Press",
+    tracks: ["brand"],
     fields: [
       { key: "brandName", label: "Brand / Creator Name" },
       { key: "overview", label: "Brand Editorial Overview", multiline: true },
       { key: "audienceDemographics", label: "Audience Demographics & Reach", multiline: true },
-      { key: "reachMetrics", label: "Monthly Impressions & Engagement Stats" },
+      { key: "reachMetrics", label: "Verified Reach & Engagement Stats" },
       { key: "partnershipTiers", label: "Collaboration Packages & Offerings", multiline: true },
       { key: "rateCard", label: "Standard Rate Card / Commercial Fees" },
       { key: "contactInfo", label: "Official PR / Media Contact" },
@@ -419,19 +432,19 @@ export const DOC_TEMPLATES: DocTemplate[] = [
       `======================================================================\n\n` +
       `1. BRAND EDITORIAL OVERVIEW\n` +
       `----------------------------------------------------------------------\n` +
-      `${d.overview || "Delivering culture-defining creative experiences and digital engagement to an influential global audience."}\n\n` +
+      `${d.overview || "Delivering cohesive brand positioning and editorial experiences for partners and audiences."}\n\n` +
       `2. AUDIENCE DEMOGRAPHICS & PROFILE\n` +
       `----------------------------------------------------------------------\n` +
-      `${d.audienceDemographics || "• Age: 20-36 (68% Millennial & Gen-Z)\n• Geography: North America (42%), Western Europe (30%), Global (28%)\n• High Affinity: Design, Creative Tech, Audio Culture, Premium Lifestyle"}\n\n` +
+      `${d.audienceDemographics || "• [Enter core audience segments and regions]\n• [Enter key buyer or listener affinities]"}\n\n` +
       `3. REACH & ENGAGEMENT METRICS\n` +
       `----------------------------------------------------------------------\n` +
-      `${d.reachMetrics || "250K+ Monthly Impressions | 5.4% Avg. Engagement Rate | 45K Active Community Members"}\n\n` +
+      `${d.reachMetrics || "[Enter verified monthly impressions, engagement rate, or community size]"}\n\n` +
       `4. COLLABORATION PACKAGES\n` +
       `----------------------------------------------------------------------\n` +
-      `${d.partnershipTiers || "Tier 1: Dedicated Social Integration & Editorial Feature\nTier 2: Co-branded Multi-Format Content Rollout\nTier 3: Full Marquee Sponsorship & Broadcast Campaign"}\n\n` +
+      `${d.partnershipTiers || "Tier 1: Dedicated Feature & Social Integration\nTier 2: Multi-Format Campaign Rollout\nTier 3: Custom Marquee Sponsorship"}\n\n` +
       `5. RATE CARD\n` +
       `----------------------------------------------------------------------\n` +
-      `${d.rateCard || "Standard Feature: $1,200 | Integrated Campaign: $3,500 | Marquee: Inquire"}\n\n` +
+      `${d.rateCard || "[Enter commercial rates or 'Available on inquiry']"}\n\n` +
       `PRESS INQUIRIES:\n${d.contactInfo || "press@keedohub.com"}`,
   },
 
@@ -440,6 +453,7 @@ export const DOC_TEMPLATES: DocTemplate[] = [
     type: "press_kit",
     label: "Press Kit",
     category: "Press",
+    tracks: ["artist", "brand"],
     fields: [
       { key: "brandName", label: "Brand / Artist Name" },
       { key: "headline", label: "Press Release Headline" },
@@ -450,17 +464,17 @@ export const DOC_TEMPLATES: DocTemplate[] = [
     ],
     body: (d) =>
       `FOR IMMEDIATE RELEASE\n\n` +
-      `${(d.headline || "BRAND ANNOUNCES FLAGSHIP LAUNCH AND EXPANSION").toUpperCase()}\n\n` +
+      `${(d.headline || "OFFICIAL PRESS ANNOUNCEMENT").toUpperCase()}\n\n` +
       `Dateline: ${d.date || new Date().toLocaleDateString()}\n` +
-      `Organization: ${d.brandName || "Brand Co."}\n\n` +
+      `Organization / Artist: ${d.brandName || "Workspace Profile"}\n\n` +
       `======================================================================\n` +
       `PRESS STATEMENT:\n` +
       `======================================================================\n` +
-      `${d.pressReleaseBody || "Today marks a pivotal milestone as the organization unveils its next-generation creative systems, setting a new benchmark for industry leadership and customer experience."}\n\n` +
+      `${d.pressReleaseBody || "[Draft official announcement statement, creative story, and release highlights.]"}\n\n` +
       `MEDIA ASSETS & BROADCAST ASSETS:\n` +
-      `${d.mediaAssetsLinks || "Official logos, high-resolution photography, and executive bios available in the KeedoHub Asset Vault."}\n\n` +
+      `${d.mediaAssetsLinks || "Approved photography, cover art, and press materials available in the KeedoHub Workspace Library."}\n\n` +
       `MEDIA CONTACT:\n` +
-      `${d.mediaContact || "Communications Department · press@keedohub.com"}\n` +
+      `${d.mediaContact || "Communications Contact · [Enter Press Email]"}\n` +
       `###`,
   },
 
@@ -469,6 +483,7 @@ export const DOC_TEMPLATES: DocTemplate[] = [
     type: "marketing_documents",
     label: "Marketing Documents",
     category: "Marketing",
+    tracks: ["brand"],
     fields: [
       { key: "campaignTitle", label: "Campaign / Rollout Title" },
       { key: "targetAudience", label: "Target Audience & Customer Persona" },
@@ -478,17 +493,17 @@ export const DOC_TEMPLATES: DocTemplate[] = [
     ],
     body: (d) =>
       `KEEDOHUB STUDIO — MARKETING STRATEGY & COLLATERAL DOSSIER\n` +
-      `Campaign: ${d.campaignTitle || "Q4 Integrated Product Rollout"}\n` +
-      `Target Audience: ${d.targetAudience || "High-Intent Early Adopters & Design-Conscious Professionals"}\n\n` +
+      `Campaign: ${d.campaignTitle || "Integrated Campaign Rollout"}\n` +
+      `Target Audience: ${d.targetAudience || "Core Customer Personas"}\n\n` +
       `1. CORE MESSAGING ARCHITECTURE\n` +
       `----------------------------------------------------------------------\n` +
-      `${d.keyMessaging || "Authoritative, uncompromising quality delivered with modern velocity. KeedoHub removes operational friction."}\n\n` +
+      `${d.keyMessaging || "Clear positioning and campaign messaging aligned to Brand DNA."}\n\n` +
       `2. MULTI-CHANNEL DISTRIBUTION PLAN\n` +
       `----------------------------------------------------------------------\n` +
-      `${d.channelPlan || "• 9:16 Vertical Video (TikTok & Reels Teasers)\n• 4:5 Editorial Carousels (Deep-dive breakdowns)\n• High-Impact Web & Social Banners\n• Targeted Executive Email Newsletter Announcements"}\n\n` +
+      `${d.channelPlan || "• 9:16 Vertical Video Clips\n• 4:5 Editorial Carousels\n• High-Impact Web & Social Banners\n• Email & Partner Announcements"}\n\n` +
       `3. PERFORMANCE TARGETS & MEASUREMENT\n` +
       `----------------------------------------------------------------------\n` +
-      `${d.kpis || "• Target Impressions: 150,000+\n• Engagement Benchmark: > 4.5%\n• Direct Inquiries / Conversions: +30% Quarter-over-Quarter"}`,
+      `${d.kpis || "• [Define target impressions, engagement rate, and conversion goals]"}`,
   },
 
   // 13. Agreements
@@ -496,6 +511,7 @@ export const DOC_TEMPLATES: DocTemplate[] = [
     type: "agreements",
     label: "Agreements",
     category: "Legal",
+    tracks: ["artist", "brand"],
     fields: [
       { key: "title", label: "Agreement Title (e.g. Master Services Agreement)" },
       { key: "parties", label: "Contracting Parties (First Party & Second Party)" },
@@ -511,13 +527,13 @@ export const DOC_TEMPLATES: DocTemplate[] = [
       `======================================================================\n\n` +
       `Effective Date: ${d.effectiveDate || new Date().toLocaleDateString()}\n\n` +
       `PARTIES:\n` +
-      `${d.parties || "Between KeedoHub Creative Group Ltd. ('Provider') and Client Organization ('Client')."}\n\n` +
+      `${d.parties || "Between KeedoHub Creative Group Ltd. ('Provider') and Client / Artist ('Client')."}\n\n` +
       `1. SCOPE OF ENGAGEMENT\n` +
       `----------------------------------------------------------------------\n` +
       `${d.scope || "Provider agrees to engineer and deliver creative production deliverables as defined in the associated Statement of Work (SOW)."}\n\n` +
       `2. INTELLECTUAL PROPERTY RIGHTS\n` +
       `----------------------------------------------------------------------\n` +
-      `${d.ipTerms || "Upon full receipt of agreed commercial fees, all right, title, and interest in and to final delivered artwork, vectors, and documents shall transfer exclusively to Client for commercial use."}\n\n` +
+      `${d.ipTerms || "Upon full receipt of agreed commercial fees, all right, title, and interest in and to final delivered artwork, vectors, and documents shall transfer per the agreed scope."}\n\n` +
       `3. CONFIDENTIALITY\n` +
       `----------------------------------------------------------------------\n` +
       `${d.confidentiality || "Both parties agree to hold in strict confidence all proprietary technical, business, and creative materials exchanged during the engagement."}\n\n` +
@@ -531,20 +547,21 @@ export const DOC_TEMPLATES: DocTemplate[] = [
     type: "contract",
     label: "Contract / Agreement",
     category: "Legal",
+    tracks: ["artist", "brand"],
     fields: [
-      { key: "fromName", label: "First Party (Agency)" },
-      { key: "clientName", label: "Second Party (Client)" },
+      { key: "fromName", label: "First Party" },
+      { key: "clientName", label: "Second Party" },
       { key: "subject", label: "Agreement Scope / Title" },
-      { key: "amount", label: "Total Consideration / Fee" },
+      { key: "amount", label: "Total Consideration / Splits" },
       { key: "details", label: "Key Clauses, Rights & Term", multiline: true },
     ],
     body: (d) =>
-      `CREATIVE SERVICES AGREEMENT\n` +
+      `CREATIVE AGREEMENT\n` +
       `Scope: ${d.subject || "Creative Production"}\n` +
-      `Between: ${d.fromName || "KeedoHub Studio"} ("Agency")\n` +
-      `And: ${d.clientName || "Client"} ("Client")\n` +
-      `Fee: ${d.amount || "Agreed fee schedule"}\n\n` +
-      `TERMS:\n${d.details || "Delivery sign-offs, IP transfer, and confidentiality."}`,
+      `Between: ${d.fromName || "First Party"}\n` +
+      `And: ${d.clientName || "Second Party"}\n` +
+      `Terms / Consideration: ${d.amount || "Per agreed schedule"}\n\n` +
+      `CLAUSES:\n${d.details || "Delivery sign-offs, IP/rights assignment, and confidentiality."}`,
   },
 
   // Social Kit
@@ -552,8 +569,9 @@ export const DOC_TEMPLATES: DocTemplate[] = [
     type: "social_kit",
     label: "Social Media Kit & Content Spec",
     category: "Marketing",
+    tracks: ["artist", "brand"],
     fields: [
-      { key: "fromName", label: "Brand Name" },
+      { key: "fromName", label: "Artist / Brand Name" },
       { key: "subject", label: "Social Campaign / Kit Name" },
       { key: "contentPillars", label: "Core Content Pillars" },
       { key: "palette", label: "Primary Palette & Color Tokens" },
@@ -561,29 +579,30 @@ export const DOC_TEMPLATES: DocTemplate[] = [
     ],
     body: (d) =>
       `KEEDOHUB STUDIO — SOCIAL MEDIA DESIGN KIT SPECIFICATION\n` +
-      `Brand: ${d.fromName || "Brand Name"}\n` +
-      `Campaign: ${d.subject || "Master Brand Rollout"}\n` +
-      `Pillars: ${d.contentPillars || "Design, Innovation, Culture"}\n` +
-      `Color Calibration: ${d.palette || "Obsidian (#09090B), Brand Primary, Chalk White"}\n\n` +
+      `Account: ${d.fromName || "Workspace Profile"}\n` +
+      `Campaign: ${d.subject || "Social Rollout"}\n` +
+      `Pillars: ${d.contentPillars || "Identity, Releases, Culture"}\n` +
+      `Color Calibration: ${d.palette || "Primary Palette Tokens"}\n\n` +
       `SPECS & CADENCE:\n${d.details || "1:1 Feed Assets, 9:16 Vertical Motion, 4:5 Editorial Carousels."}`,
   },
 
   // Brand Guidelines
   {
     type: "guidelines",
-    label: "Brand Guidelines",
+    label: "Brand & Visual Guidelines",
     category: "Company",
+    tracks: ["artist", "brand"],
     fields: [
-      { key: "fromName", label: "Brand Name" },
-      { key: "subject", label: "Brand Purpose / Motto" },
+      { key: "fromName", label: "Artist / Brand Name" },
+      { key: "subject", label: "Creative Direction / Motto" },
       { key: "palette", label: "Primary Palette Codes" },
       { key: "typography", label: "Typography Rules" },
       { key: "details", label: "Logo Rules & Tone of Voice", multiline: true },
     ],
     body: (d) =>
-      `BRAND IDENTITY GUIDELINES: ${d.fromName || "Brand System"}\n` +
-      `Core Motto: ${d.subject || "Excellence in Craft"}\n` +
-      `Color Codes: ${d.palette || "Obsidian (#09090B), Signal Red (#EF4444), Chalk (#F4F4F5)"}\n` +
+      `VISUAL IDENTITY GUIDELINES: ${d.fromName || "Identity System"}\n` +
+      `Direction: ${d.subject || "Visual Direction"}\n` +
+      `Color Codes: ${d.palette || "Primary & Neutral Palette"}\n` +
       `Typography: ${d.typography || "Space Grotesk (Headings) + Plus Jakarta Sans (Body)"}\n\n` +
       `USAGE & TONE RULES:\n` +
       `${d.details || "Maintain generous negative space. Do not alter logo aspect ratios. Maintain high contrast."}`,
@@ -594,18 +613,19 @@ export const DOC_TEMPLATES: DocTemplate[] = [
     type: "schedule",
     label: "Release Schedule",
     category: "Press",
+    tracks: ["artist"],
     fields: [
-      { key: "fromName", label: "Artist / Brand Name" },
+      { key: "fromName", label: "Artist Name" },
       { key: "subject", label: "Release Title" },
       { key: "targetDate", label: "Drop Date" },
       { key: "details", label: "Rollout Milestones (T-minus countdown)", multiline: true },
     ],
     body: (d) =>
       `OFFICIAL ROLLOUT SCHEDULE: ${d.subject || "Project Drop"}\n` +
-      `Artist / Brand: ${d.fromName || "Artist"}\n` +
+      `Artist: ${d.fromName || "Artist"}\n` +
       `Drop Date: ${d.targetDate || "TBD"}\n\n` +
       `MILESTONE TIMELINE:\n` +
-      `${d.details || "Chronological roadmap for digital asset release."}`,
+      `${d.details || "T-21 Days: DSP Editorial Pitch & Master Artwork Lock\nT-14 Days: Pre-Save Landing Page & Teaser Snippets\nT-7 Days: Press One-Sheet & Playlist Outreach\nRelease Day: DSP Launch & Visual Rollout\nT+14 Days: Acoustic / BTS Follow-up"}`,
   },
 
   // EPK
@@ -613,22 +633,23 @@ export const DOC_TEMPLATES: DocTemplate[] = [
     type: "epk",
     label: "EPK / One-Sheet",
     category: "Press",
+    tracks: ["artist"],
     fields: [
       { key: "fromName", label: "Artist / Project Name" },
       { key: "subject", label: "Headline / Pitch Angle" },
       { key: "genre", label: "Genre & Sound Classification" },
-      { key: "streamingStats", label: "Key Stats / Achievements" },
+      { key: "streamingStats", label: "Verified Milestones / Press Highlights" },
       { key: "details", label: "Artist Bio & Press Quote", multiline: true },
     ],
     body: (d) =>
       `ELECTRONIC PRESS KIT (EPK) ONE-SHEET\n` +
-      `Subject: ${d.fromName || "Artist Name"}\n` +
-      `Pitch Angle: ${d.subject || "Breakout Sound of 2026"}\n` +
-      `Sound: ${d.genre || "Afro-Fusion / Soul"}\n` +
-      `Traction: ${d.streamingStats || "1M+ Global Streams, Featured on Major Playlists"}\n\n` +
-      `PRESS BIO & NOTABLE COVERAGE:\n` +
-      `${d.details || "Editorial biography and quotes."}\n\n` +
-      `Booking & Press Contact: press@keedohub.com`,
+      `Artist / Project: ${d.fromName || "Artist Name"}\n` +
+      `Pitch Angle: ${d.subject || "[Headline or Release Story]"}\n` +
+      `Sound: ${d.genre || "[Primary Genre & Influences]"}\n` +
+      `Highlights: ${d.streamingStats || "[Add verified milestones, radio play, or press quotes]"}\n\n` +
+      `PRESS BIO & STORY:\n` +
+      `${d.details || "[Enter editorial biography and release narrative.]"}\n\n` +
+      `Booking & Press Contact: [Enter Press Contact Email]`,
   },
 ];
 

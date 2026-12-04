@@ -89,12 +89,16 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     }
   }, [isOpen]);
 
-  // Primary Cross-OS Workstation Shortcuts
+  const isBrandWorkspace = workspace?.identityType === "brand";
+
+  // Primary Workspace Shortcuts (5-destination model + Identity settings)
   const osModules = [
     {
       id: "nav-command-center",
       title: "Workspace Home",
-      description: "Primary workspace pulse: Today view, next actions, quick briefs & active projects",
+      description: isBrandWorkspace
+        ? "Brand Home: active offers, Business Moments readiness & studio pulse"
+        : "Artist Home: active releases, cover milestone readiness & next step",
       icon: <Clock className="w-4 h-4 text-red-500" />,
       action: () => {
         setActiveTab("command-center", "home");
@@ -102,82 +106,62 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       },
     },
     {
-      id: "nav-projects",
-      title: "Workspace Projects",
-      description: "All creative production, marketing and release projects in one place",
+      id: "nav-creative-department",
+      title: "Creative Department",
+      description: isBrandWorkspace
+        ? "Opportunities, Business Moments calendar, turnkey Brand Kits & offers"
+        : "Releases & rollout plans, Artist Asset Kits & release prep resources",
+      icon: isBrandWorkspace ? (
+        <Sparkles className="w-4 h-4 text-red-400" />
+      ) : (
+        <Disc3 className="w-4 h-4 text-red-400" />
+      ),
+      action: () => {
+        setActiveTab("command-center", "creative-department");
+        onClose();
+      },
+    },
+    {
+      id: "nav-my-work",
+      title: "My Work (Requests, Review, Projects & Library)",
+      description: "Active studio commissions, proof approvals, ongoing projects & delivered assets",
       icon: <Briefcase className="w-4 h-4 text-blue-400" />,
       action: () => {
-        setActiveTab("command-center", "projects");
+        setActiveTab("command-center", "my-work");
         onClose();
       },
     },
     {
-      id: "nav-library",
-      title: "Workspace Library",
-      description: "Asset library, uploaded files, stems, cover art and documents",
-      icon: <HardDrive className="w-4 h-4 text-emerald-400" />,
+      id: "nav-documents",
+      title: "Documents",
+      description: isBrandWorkspace
+        ? "Company profiles, proposals, capability statements & brand press dossiers"
+        : "Press sheets, release one-sheets, split sheets & artist press collateral",
+      icon: <FileText className="w-4 h-4 text-emerald-400" />,
       action: () => {
-        setActiveTab("command-center", "library");
+        setActiveTab("command-center", "documents");
         onClose();
       },
     },
     {
-      id: "nav-artist-os",
-      title: "Music & Releases",
-      description: "Release pipeline, asset kits, cover art, stems mastering & splits",
-      icon: <Disc3 className="w-4 h-4 text-red-400" />,
+      id: "nav-membership",
+      title: "Membership & Plan",
+      description: "Subscription tier, revision allowances & managed upgrade options",
+      icon: <Crown className="w-4 h-4 text-amber-400" />,
       action: () => {
-        setActiveTab("command-center", "music");
+        setActiveTab("command-center", "membership");
         onClose();
       },
     },
     {
-      id: "nav-brand-os",
-      title: "Brand & Campaigns",
-      description: "Brand core, visual guidelines, sprint campaign launcher & documents hub",
-      icon: <Sparkles className="w-4 h-4 text-blue-400" />,
+      id: "nav-identity-profile",
+      title: isBrandWorkspace ? "Brand DNA & Account Settings" : "Artist DNA & Account Settings",
+      description: isBrandWorkspace
+        ? "Visual identity colors, typography, brand voice & industry profile"
+        : "Artist profile, sound direction, visual references & release preferences",
+      icon: <Palette className="w-4 h-4 text-purple-400" />,
       action: () => {
-        setActiveTab("command-center", "brand");
-        onClose();
-      },
-    },
-    {
-      id: "nav-requests",
-      title: "Studio Requests & Deliveries",
-      description: "Track all commissioned creative work, revisions, approvals, and deliveries",
-      icon: <Palette className="w-4 h-4 text-pink-400" />,
-      action: () => {
-        setActiveTab("command-center", "requests");
-        onClose();
-      },
-    },
-    {
-      id: "nav-studio",
-      title: "Studio Production Engine",
-      description: "Internal creative production pipeline — artwork, motion, branding, EPK & deliverables (admin)",
-      icon: <Palette className="w-4 h-4 text-pink-400" />,
-      action: () => {
-        setActiveTab("studio");
-        onClose();
-      },
-    },
-    {
-      id: "nav-creative-memory",
-      title: "Creative Memory System",
-      description: "Retired tool — view deprecation status",
-      icon: <BookOpen className="w-4 h-4 text-cyan-400" />,
-      action: () => {
-        setActiveTab("removed");
-        onClose();
-      },
-    },
-    {
-      id: "nav-resource-vault",
-      title: "Resource Vault & Cloud Assets",
-      description: "High-resolution master WAVs, 3000x3000px artwork, contracts, and press kits",
-      icon: <HardDrive className="w-4 h-4 text-amber-500" />,
-      action: () => {
-        setActiveTab("resource-vault");
+        setActiveTab("command-center", isBrandWorkspace ? "brand-profile" : "profile");
         onClose();
       },
     },
@@ -187,31 +171,37 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   const quickActions = [
     {
       id: "qa-request-studio",
-      title: "Request Creative Service in Studio",
-      description: "Commission custom artwork, typography, video trailer, or landing page",
-      icon: <PlusCircle className="w-4 h-4 text-pink-400" />,
+      title: "Submit New Studio Brief",
+      description: "Commission custom artwork, rollout kits, brand packaging, or presentation decks",
+      icon: <PlusCircle className="w-4 h-4 text-red-400" />,
       action: () => {
         openBriefModal();
         onClose();
       },
     },
     {
-      id: "qa-new-release",
-      title: "Initialize New Music Release",
-      description: "Draft release blueprint, set target drop date, and start 7-pillar countdown",
-      icon: <Music className="w-4 h-4 text-red-400" />,
+      id: "qa-open-creative-dept",
+      title: isBrandWorkspace ? "Schedule a Business Moment" : "Start or Manage a Release",
+      description: isBrandWorkspace
+        ? "Plan an upcoming launch, promotion, or seasonal moment inside Creative Dept"
+        : "Configure your Single, EP, or Album rollout and Cover Artwork Milestone 1",
+      icon: isBrandWorkspace ? (
+        <Megaphone className="w-4 h-4 text-blue-400" />
+      ) : (
+        <Music className="w-4 h-4 text-red-400" />
+      ),
       action: () => {
-        setActiveTab("artist-os");
+        setActiveTab("command-center", isBrandWorkspace ? "marketing" : "releases");
         onClose();
       },
     },
     {
-      id: "qa-new-campaign",
-      title: "Launch 30-Day Sprint Campaign",
-      description: "Assemble multi-channel marketing campaign with KPI targets and creative direction",
-      icon: <Megaphone className="w-4 h-4 text-blue-400" />,
+      id: "qa-open-library",
+      title: "Open Delivered Library",
+      description: "Download approved final artwork, motion masters, and studio collateral",
+      icon: <HardDrive className="w-4 h-4 text-emerald-400" />,
       action: () => {
-        setActiveTab("brand-os");
+        setActiveTab("command-center", "library");
         onClose();
       },
     },

@@ -86,8 +86,8 @@ export const DocumentationPage: React.FC<PageProps> = ({ onNavigateTab, openBrie
             <p className="text-xs text-[var(--bento-muted)]">
               Integrated with server-side algorithmic rollout models and Google GenAI infrastructure.
             </p>
-            <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 font-mono text-[10px] font-bold">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+            <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-700 dark:text-emerald-400 font-mono text-[10px] font-bold">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
               <span>v3.0.0 Stable Runtime</span>
             </div>
           </div>
@@ -125,31 +125,31 @@ export const DocumentationPage: React.FC<PageProps> = ({ onNavigateTab, openBrie
             </p>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
               <div className="p-3 rounded-xl bg-[var(--bento-bg)] border border-[var(--bento-border)]">
-                <strong className="text-red-400">Pillar 1: Audio Mastering</strong>
+                <strong className="text-red-600 dark:text-red-400">Pillar 1: Audio Mastering</strong>
                 <p className="text-[var(--bento-muted)] mt-0.5">24-bit/44.1kHz WAV, -14.0 LUFS integrated loudness, ceiling -1.0 dBTP.</p>
               </div>
               <div className="p-3 rounded-xl bg-[var(--bento-bg)] border border-[var(--bento-border)]">
-                <strong className="text-red-400">Pillar 2: Cover Artwork</strong>
+                <strong className="text-red-600 dark:text-red-400">Pillar 2: Cover Artwork</strong>
                 <p className="text-[var(--bento-muted)] mt-0.5">Strictly 3000x3000px, 300 DPI, sRGB color profile, uncompressed PNG/JPG.</p>
               </div>
               <div className="p-3 rounded-xl bg-[var(--bento-bg)] border border-[var(--bento-border)]">
-                <strong className="text-red-400">Pillar 3: Synchronized Lyrics</strong>
+                <strong className="text-red-600 dark:text-red-400">Pillar 3: Synchronized Lyrics</strong>
                 <p className="text-[var(--bento-muted)] mt-0.5">Time-synced LRC strings and Musixmatch/Apple Music structure.</p>
               </div>
               <div className="p-3 rounded-xl bg-[var(--bento-bg)] border border-[var(--bento-border)]">
-                <strong className="text-red-400">Pillar 4: Split Agreements</strong>
+                <strong className="text-red-600 dark:text-red-400">Pillar 4: Split Agreements</strong>
                 <p className="text-[var(--bento-muted)] mt-0.5">100% locked publishing and master recording split percentages.</p>
               </div>
               <div className="p-3 rounded-xl bg-[var(--bento-bg)] border border-[var(--bento-border)]">
-                <strong className="text-red-400">Pillar 5: Studio Production Request</strong>
+                <strong className="text-red-600 dark:text-red-400">Pillar 5: Studio Production Request</strong>
                 <p className="text-[var(--bento-muted)] mt-0.5">Optimal 65-word Spotify for Artists submission with promo proof.</p>
               </div>
               <div className="p-3 rounded-xl bg-[var(--bento-bg)] border border-[var(--bento-border)]">
-                <strong className="text-red-400">Pillar 6: Smart Pre-Save</strong>
+                <strong className="text-red-600 dark:text-red-400">Pillar 6: Smart Pre-Save</strong>
                 <p className="text-[var(--bento-muted)] mt-0.5">Multi-DSP landing link with day-one release auto-save listener funnel.</p>
               </div>
               <div className="p-3 rounded-xl bg-[var(--bento-bg)] border border-[var(--bento-border)] sm:col-span-2">
-                <strong className="text-red-400">Pillar 7: EPK Press Dossier</strong>
+                <strong className="text-red-600 dark:text-red-400">Pillar 7: EPK Press Dossier</strong>
                 <p className="text-[var(--bento-muted)] mt-0.5">High-resolution artist bio, press angles, approved press photos, and streaming metrics.</p>
               </div>
             </div>

@@ -260,17 +260,17 @@ export function ArtistProfileView({
   return (
     <div className="workspace-page space-y-6 max-w-5xl mx-auto">
       {/* Top Banner */}
-      <div className="rounded-3xl border border-zinc-800 bg-gradient-to-br from-zinc-950 via-zinc-900 to-red-950/20 p-6 md:p-8">
+      <div className="bento-card-highlight rounded-3xl p-6 md:p-8">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div className="space-y-1.5">
-            <div className="inline-flex items-center gap-2 rounded-full border border-red-500/30 bg-red-500/10 px-3 py-0.5 text-[10px] font-bold tracking-wider text-red-400 uppercase">
+            <div className="bento-pill">
               <Sparkles className="w-3 h-3" />
               <span>Studio Source of Truth</span>
             </div>
-            <h1 className="text-2xl md:text-3xl font-bold text-white">
+            <h1 className="font-['Space_Grotesk'] text-2xl md:text-3xl font-bold text-[var(--bento-text)]">
               {stageName || artistName || "Artist Profile & DNA"}
             </h1>
-            <p className="text-xs md:text-sm text-zinc-400 max-w-2xl">
+            <p className="text-xs md:text-sm text-[var(--bento-muted)] max-w-2xl">
               This master profile is the single source of truth KeedoHub Studio
               consults when designing your artwork, visual assets, and marketing
               kits.
@@ -281,7 +281,7 @@ export function ArtistProfileView({
             <button
               onClick={() => handleSave()}
               disabled={isSaving}
-              className="flex items-center gap-2 rounded-xl bg-red-600 hover:bg-red-500 px-5 py-2.5 text-xs font-bold text-white shadow-lg shadow-red-950/60 transition-all cursor-pointer disabled:opacity-50"
+              className="flex items-center gap-2 rounded-xl bg-theme-accent px-5 py-2.5 text-xs font-bold shadow-sm transition-all cursor-pointer disabled:opacity-50"
             >
               <Save className="w-4 h-4" />
               <span>{isSaving ? "Saving..." : "Save Profile"}</span>
@@ -290,24 +290,24 @@ export function ArtistProfileView({
         </div>
 
         {/* Profile Completion Indicator */}
-        <div className="mt-6 rounded-2xl border border-zinc-800/80 bg-zinc-900/60 p-4">
+        <div className="mt-6 rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-4">
           <div className="flex items-center justify-between text-xs mb-2">
-            <span className="font-bold text-zinc-300">
+            <span className="font-bold text-[var(--bento-text)]">
               Profile Readiness for Production
             </span>
             <span
-              className={`font-bold ${
+              className={`font-bold tabular-nums ${
                 completionPct >= 80
-                  ? "text-emerald-400"
+                  ? "text-emerald-600 dark:text-emerald-400"
                   : completionPct >= 50
-                  ? "text-amber-400"
-                  : "text-red-400"
+                  ? "text-amber-600 dark:text-amber-400"
+                  : "text-[var(--accent-pill-text)]"
               }`}
             >
               {completionPct}% Complete
             </span>
           </div>
-          <div className="h-2 w-full rounded-full bg-zinc-800 overflow-hidden">
+          <div className="h-2 w-full rounded-full bg-[var(--bento-elevated)] overflow-hidden">
             <div
               className={`h-full transition-all duration-500 ${
                 completionPct >= 80
@@ -320,15 +320,15 @@ export function ArtistProfileView({
             />
           </div>
           {completionPct < 100 && (
-            <div className="mt-2.5 flex flex-wrap gap-1.5 text-[11px] text-zinc-400">
-              <span className="text-zinc-500 font-medium">To reach 100%:</span>
+            <div className="mt-2.5 flex flex-wrap gap-1.5 text-[11px] text-[var(--bento-muted)]">
+              <span className="text-[var(--bento-subtle)] font-medium">To reach 100%:</span>
               {fields
                 .filter((f) => !f.filled)
                 .slice(0, 4)
                 .map((f) => (
                   <span
                     key={f.name}
-                    className="rounded-md bg-zinc-800/80 border border-zinc-700/60 px-2 py-0.5 text-zinc-300"
+                    className="rounded-md bg-[var(--bento-elevated)] border border-[var(--bento-border)] px-2 py-0.5 text-[var(--bento-text)]"
                   >
                     + Add {f.name}
                   </span>
@@ -339,56 +339,56 @@ export function ArtistProfileView({
       </div>
 
       {/* Tabs */}
-      <div className="flex border-b border-zinc-800 space-x-2">
+      <div className="flex border-b border-[var(--bento-border)] space-x-2 overflow-x-auto">
         <button
           onClick={() => setActiveTab("identity")}
-          className={`flex items-center gap-2 px-4 py-3 text-xs font-bold border-b-2 transition-colors cursor-pointer ${
+          className={`flex items-center gap-2 px-4 py-3 text-xs font-bold border-b-2 transition-colors cursor-pointer whitespace-nowrap ${
             activeTab === "identity"
-              ? "border-red-500 text-white"
-              : "border-transparent text-zinc-400 hover:text-zinc-200"
+              ? "border-[var(--accent-color)] text-[var(--bento-text)]"
+              : "border-transparent text-[var(--bento-muted)] hover:text-[var(--bento-text)]"
           }`}
         >
           <User className="w-4 h-4" />
-          <span>1. Identity & Links</span>
+          <span>1. Identity &amp; Links</span>
         </button>
         <button
           onClick={() => setActiveTab("creative")}
-          className={`flex items-center gap-2 px-4 py-3 text-xs font-bold border-b-2 transition-colors cursor-pointer ${
+          className={`flex items-center gap-2 px-4 py-3 text-xs font-bold border-b-2 transition-colors cursor-pointer whitespace-nowrap ${
             activeTab === "creative"
-              ? "border-red-500 text-white"
-              : "border-transparent text-zinc-400 hover:text-zinc-200"
+              ? "border-[var(--accent-color)] text-[var(--bento-text)]"
+              : "border-transparent text-[var(--bento-muted)] hover:text-[var(--bento-text)]"
           }`}
         >
           <Palette className="w-4 h-4" />
-          <span>2. Creative Identity & Visuals</span>
+          <span>2. Creative Identity &amp; Visuals</span>
         </button>
         <button
           onClick={() => setActiveTab("release")}
-          className={`flex items-center gap-2 px-4 py-3 text-xs font-bold border-b-2 transition-colors cursor-pointer ${
+          className={`flex items-center gap-2 px-4 py-3 text-xs font-bold border-b-2 transition-colors cursor-pointer whitespace-nowrap ${
             activeTab === "release"
-              ? "border-red-500 text-white"
-              : "border-transparent text-zinc-400 hover:text-zinc-200"
+              ? "border-[var(--accent-color)] text-[var(--bento-text)]"
+              : "border-transparent text-[var(--bento-muted)] hover:text-[var(--bento-text)]"
           }`}
         >
           <Sliders className="w-4 h-4" />
-          <span>3. Release Information & Preferences</span>
+          <span>3. Release Information &amp; Preferences</span>
         </button>
       </div>
 
       {/* Form Content */}
-      <div className="rounded-3xl border border-zinc-800 bg-zinc-950 p-6 md:p-8">
+      <div className="bento-card rounded-3xl p-6 md:p-8">
         {activeTab === "identity" && (
           <div className="space-y-6">
             <div>
-              <h2 className="text-base font-bold text-white">Artist Core Identity</h2>
-              <p className="text-xs text-zinc-400">
+              <h2 className="text-base font-bold text-[var(--bento-text)]">Artist Core Identity</h2>
+              <p className="text-xs text-[var(--bento-muted)]">
                 Primary name, genre classifications, and background narrative.
               </p>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-bold text-zinc-300 mb-1">
+                <label className="block text-xs font-bold text-[var(--bento-text)] mb-1">
                   Artist Legal / Official Name *
                 </label>
                 <input
@@ -396,12 +396,12 @@ export function ArtistProfileView({
                   value={artistName}
                   onChange={(e) => setArtistName(e.target.value)}
                   placeholder="e.g. Samuel Adeyemi"
-                  className="w-full rounded-xl bg-zinc-900 border border-zinc-800 px-4 py-2.5 text-sm text-white focus:outline-none focus:border-red-500"
+                  className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-4 py-2.5 text-sm text-[var(--bento-text)] placeholder-[var(--bento-subtle)] focus:outline-none focus:border-[var(--accent-color)]"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-zinc-300 mb-1">
+                <label className="block text-xs font-bold text-[var(--bento-text)] mb-1">
                   Stage Name / Moniker *
                 </label>
                 <input
@@ -409,14 +409,14 @@ export function ArtistProfileView({
                   value={stageName}
                   onChange={(e) => setStageName(e.target.value)}
                   placeholder="e.g. KAYDO"
-                  className="w-full rounded-xl bg-zinc-900 border border-zinc-800 px-4 py-2.5 text-sm text-white focus:outline-none focus:border-red-500"
+                  className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-4 py-2.5 text-sm text-[var(--bento-text)] placeholder-[var(--bento-subtle)] focus:outline-none focus:border-[var(--accent-color)]"
                 />
               </div>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               <div>
-                <label className="block text-xs font-bold text-zinc-300 mb-1">
+                <label className="block text-xs font-bold text-[var(--bento-text)] mb-1">
                   Primary Genre *
                 </label>
                 <input
@@ -424,12 +424,12 @@ export function ArtistProfileView({
                   value={genre}
                   onChange={(e) => setGenre(e.target.value)}
                   placeholder="e.g. Afrobeats, Alté, Trap, R&B"
-                  className="w-full rounded-xl bg-zinc-900 border border-zinc-800 px-4 py-2.5 text-sm text-white focus:outline-none focus:border-red-500"
+                  className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-4 py-2.5 text-sm text-[var(--bento-text)] placeholder-[var(--bento-subtle)] focus:outline-none focus:border-[var(--accent-color)]"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-zinc-300 mb-1">
+                <label className="block text-xs font-bold text-[var(--bento-text)] mb-1">
                   Subgenre / Sonic Style
                 </label>
                 <input
@@ -437,12 +437,12 @@ export function ArtistProfileView({
                   value={subgenre}
                   onChange={(e) => setSubgenre(e.target.value)}
                   placeholder="e.g. Afro-Fusion, Melodic Drill"
-                  className="w-full rounded-xl bg-zinc-900 border border-zinc-800 px-4 py-2.5 text-sm text-white focus:outline-none focus:border-red-500"
+                  className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-4 py-2.5 text-sm text-[var(--bento-text)] placeholder-[var(--bento-subtle)] focus:outline-none focus:border-[var(--accent-color)]"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-zinc-300 mb-1">
+                <label className="block text-xs font-bold text-[var(--bento-text)] mb-1">
                   City / Location
                 </label>
                 <input
@@ -450,27 +450,27 @@ export function ArtistProfileView({
                   value={location}
                   onChange={(e) => setLocation(e.target.value)}
                   placeholder="e.g. Lagos, Nigeria / London, UK"
-                  className="w-full rounded-xl bg-zinc-900 border border-zinc-800 px-4 py-2.5 text-sm text-white focus:outline-none focus:border-red-500"
+                  className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-4 py-2.5 text-sm text-[var(--bento-text)] placeholder-[var(--bento-subtle)] focus:outline-none focus:border-[var(--accent-color)]"
                 />
               </div>
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-zinc-300 mb-1">
-                Artist Bio & Origin Story *
+              <label className="block text-xs font-bold text-[var(--bento-text)] mb-1">
+                Artist Bio &amp; Origin Story *
               </label>
               <textarea
                 rows={4}
                 value={bio}
                 onChange={(e) => setBio(e.target.value)}
                 placeholder="Share your musical journey, pivotal moments, and distinct sound."
-                className="w-full rounded-xl bg-zinc-900 border border-zinc-800 px-4 py-2.5 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-red-500"
+                className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-4 py-2.5 text-xs text-[var(--bento-text)] placeholder-[var(--bento-subtle)] focus:outline-none focus:border-[var(--accent-color)]"
               />
             </div>
 
-            <div className="pt-4 border-t border-zinc-800">
-              <h3 className="text-sm font-bold text-white mb-1">Streaming & DSP Profiles</h3>
-              <p className="text-xs text-zinc-400 mb-3">
+            <div className="pt-4 border-t border-[var(--bento-border)]">
+              <h3 className="text-sm font-bold text-[var(--bento-text)] mb-1">Streaming &amp; DSP Profiles</h3>
+              <p className="text-xs text-[var(--bento-muted)] mb-3">
                 Used to link presaves, release kits, and verify streaming deliveries.
               </p>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -479,35 +479,35 @@ export function ArtistProfileView({
                   value={spotify}
                   onChange={(e) => setSpotify(e.target.value)}
                   placeholder="Spotify Artist URI or URL"
-                  className="w-full rounded-xl bg-zinc-900 border border-zinc-800 px-3 py-2 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-red-500"
+                  className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)] placeholder-[var(--bento-subtle)] focus:outline-none focus:border-[var(--accent-color)]"
                 />
                 <input
                   type="text"
                   value={appleMusic}
                   onChange={(e) => setAppleMusic(e.target.value)}
                   placeholder="Apple Music Artist URL"
-                  className="w-full rounded-xl bg-zinc-900 border border-zinc-800 px-3 py-2 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-red-500"
+                  className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)] placeholder-[var(--bento-subtle)] focus:outline-none focus:border-[var(--accent-color)]"
                 />
                 <input
                   type="text"
                   value={audiomack}
                   onChange={(e) => setAudiomack(e.target.value)}
                   placeholder="Audiomack Profile URL"
-                  className="w-full rounded-xl bg-zinc-900 border border-zinc-800 px-3 py-2 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-red-500"
+                  className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)] placeholder-[var(--bento-subtle)] focus:outline-none focus:border-[var(--accent-color)]"
                 />
                 <input
                   type="text"
                   value={soundcloud}
                   onChange={(e) => setSoundcloud(e.target.value)}
                   placeholder="SoundCloud URL"
-                  className="w-full rounded-xl bg-zinc-900 border border-zinc-800 px-3 py-2 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-red-500"
+                  className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)] placeholder-[var(--bento-subtle)] focus:outline-none focus:border-[var(--accent-color)]"
                 />
               </div>
             </div>
 
-            <div className="pt-4 border-t border-zinc-800">
-              <h3 className="text-sm font-bold text-white mb-1">Social Channels & Website</h3>
-              <p className="text-xs text-zinc-400 mb-3">
+            <div className="pt-4 border-t border-[var(--bento-border)]">
+              <h3 className="text-sm font-bold text-[var(--bento-text)] mb-1">Social Channels &amp; Website</h3>
+              <p className="text-xs text-[var(--bento-muted)] mb-3">
                 Target handles for social kits, mention tags, and rollout collateral.
               </p>
               <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
@@ -516,21 +516,21 @@ export function ArtistProfileView({
                   value={instagram}
                   onChange={(e) => setInstagram(e.target.value)}
                   placeholder="Instagram (@handle)"
-                  className="w-full rounded-xl bg-zinc-900 border border-zinc-800 px-3 py-2 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-red-500"
+                  className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)] placeholder-[var(--bento-subtle)] focus:outline-none focus:border-[var(--accent-color)]"
                 />
                 <input
                   type="text"
                   value={tiktok}
                   onChange={(e) => setTiktok(e.target.value)}
                   placeholder="TikTok (@handle)"
-                  className="w-full rounded-xl bg-zinc-900 border border-zinc-800 px-3 py-2 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-red-500"
+                  className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)] placeholder-[var(--bento-subtle)] focus:outline-none focus:border-[var(--accent-color)]"
                 />
                 <input
                   type="text"
                   value={twitter}
                   onChange={(e) => setTwitter(e.target.value)}
                   placeholder="Twitter / X (@handle)"
-                  className="w-full rounded-xl bg-zinc-900 border border-zinc-800 px-3 py-2 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-red-500"
+                  className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)] placeholder-[var(--bento-subtle)] focus:outline-none focus:border-[var(--accent-color)]"
                 />
               </div>
               <div className="mt-3 grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -539,14 +539,14 @@ export function ArtistProfileView({
                   value={youtube}
                   onChange={(e) => setYoutube(e.target.value)}
                   placeholder="YouTube Channel URL"
-                  className="w-full rounded-xl bg-zinc-900 border border-zinc-800 px-3 py-2 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-red-500"
+                  className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)] placeholder-[var(--bento-subtle)] focus:outline-none focus:border-[var(--accent-color)]"
                 />
                 <input
                   type="text"
                   value={website}
                   onChange={(e) => setWebsite(e.target.value)}
                   placeholder="Official Website URL"
-                  className="w-full rounded-xl bg-zinc-900 border border-zinc-800 px-3 py-2 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-red-500"
+                  className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)] placeholder-[var(--bento-subtle)] focus:outline-none focus:border-[var(--accent-color)]"
                 />
               </div>
             </div>
@@ -556,15 +556,15 @@ export function ArtistProfileView({
         {activeTab === "creative" && (
           <div className="space-y-6">
             <div>
-              <h2 className="text-base font-bold text-white">Creative Identity & Aesthetics</h2>
-              <p className="text-xs text-zinc-400">
+              <h2 className="text-base font-bold text-[var(--bento-text)]">Creative Identity &amp; Aesthetics</h2>
+              <p className="text-xs text-[var(--bento-muted)]">
                 Visual aesthetics, typography pairings, color systems, and moodboards.
               </p>
             </div>
 
             {/* Visual Personality */}
             <div>
-              <label className="block text-xs font-bold text-zinc-300 mb-2">
+              <label className="block text-xs font-bold text-[var(--bento-text)] mb-2">
                 Visual Personality Archetype
               </label>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
@@ -584,8 +584,8 @@ export function ArtistProfileView({
                     onClick={() => setVisualPersonality(arch)}
                     className={`rounded-xl border p-3 text-left transition-all cursor-pointer ${
                       visualPersonality === arch
-                        ? "border-red-500 bg-red-500/10 text-white font-bold"
-                        : "border-zinc-800 bg-zinc-900/60 text-zinc-400 hover:text-zinc-200"
+                        ? "border-[var(--accent-color)] bg-red-500/10 text-[var(--bento-text)] font-bold"
+                        : "border-[var(--bento-border)] bg-[var(--bento-elevated)] text-[var(--bento-muted)] hover:text-[var(--bento-text)]"
                     }`}
                   >
                     <p className="text-xs">{arch}</p>
@@ -595,13 +595,13 @@ export function ArtistProfileView({
             </div>
 
             {/* Colors */}
-            <div className="pt-4 border-t border-zinc-800">
-              <label className="block text-xs font-bold text-zinc-300 mb-2">
-                Brand & Release Color Palette
+            <div className="pt-4 border-t border-[var(--bento-border)]">
+              <label className="block text-xs font-bold text-[var(--bento-text)] mb-2">
+                Brand &amp; Release Color Palette
               </label>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                <div className="rounded-xl border border-zinc-800 bg-zinc-900/70 p-3 space-y-2">
-                  <span className="text-[10px] font-bold text-zinc-500 uppercase">Primary Accent</span>
+                <div className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] p-3 space-y-2">
+                  <span className="text-[10px] font-bold text-[var(--bento-subtle)] uppercase">Primary Accent</span>
                   <div className="flex items-center gap-2">
                     <input
                       type="color"
@@ -613,13 +613,13 @@ export function ArtistProfileView({
                       type="text"
                       value={colorPrimary}
                       onChange={(e) => setColorPrimary(e.target.value)}
-                      className="w-full text-xs font-mono font-bold text-white bg-transparent"
+                      className="w-full text-xs font-mono font-bold text-[var(--bento-text)] bg-transparent focus:outline-none"
                     />
                   </div>
                 </div>
 
-                <div className="rounded-xl border border-zinc-800 bg-zinc-900/70 p-3 space-y-2">
-                  <span className="text-[10px] font-bold text-zinc-500 uppercase">Secondary</span>
+                <div className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] p-3 space-y-2">
+                  <span className="text-[10px] font-bold text-[var(--bento-subtle)] uppercase">Secondary</span>
                   <div className="flex items-center gap-2">
                     <input
                       type="color"
@@ -631,13 +631,13 @@ export function ArtistProfileView({
                       type="text"
                       value={colorSecondary}
                       onChange={(e) => setColorSecondary(e.target.value)}
-                      className="w-full text-xs font-mono font-bold text-white bg-transparent"
+                      className="w-full text-xs font-mono font-bold text-[var(--bento-text)] bg-transparent focus:outline-none"
                     />
                   </div>
                 </div>
 
-                <div className="rounded-xl border border-zinc-800 bg-zinc-900/70 p-3 space-y-2">
-                  <span className="text-[10px] font-bold text-zinc-500 uppercase">Accent Pop</span>
+                <div className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] p-3 space-y-2">
+                  <span className="text-[10px] font-bold text-[var(--bento-subtle)] uppercase">Accent Pop</span>
                   <div className="flex items-center gap-2">
                     <input
                       type="color"
@@ -649,13 +649,13 @@ export function ArtistProfileView({
                       type="text"
                       value={colorAccent}
                       onChange={(e) => setColorAccent(e.target.value)}
-                      className="w-full text-xs font-mono font-bold text-white bg-transparent"
+                      className="w-full text-xs font-mono font-bold text-[var(--bento-text)] bg-transparent focus:outline-none"
                     />
                   </div>
                 </div>
 
-                <div className="rounded-xl border border-zinc-800 bg-zinc-900/70 p-3 space-y-2">
-                  <span className="text-[10px] font-bold text-zinc-500 uppercase">Canvas Background</span>
+                <div className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] p-3 space-y-2">
+                  <span className="text-[10px] font-bold text-[var(--bento-subtle)] uppercase">Canvas Background</span>
                   <div className="flex items-center gap-2">
                     <input
                       type="color"
@@ -667,7 +667,7 @@ export function ArtistProfileView({
                       type="text"
                       value={colorCanvas}
                       onChange={(e) => setColorCanvas(e.target.value)}
-                      className="w-full text-xs font-mono font-bold text-white bg-transparent"
+                      className="w-full text-xs font-mono font-bold text-[var(--bento-text)] bg-transparent focus:outline-none"
                     />
                   </div>
                 </div>
@@ -675,66 +675,66 @@ export function ArtistProfileView({
             </div>
 
             {/* Typography */}
-            <div className="pt-4 border-t border-zinc-800">
-              <label className="block text-xs font-bold text-zinc-300 mb-2">
+            <div className="pt-4 border-t border-[var(--bento-border)]">
+              <label className="block text-xs font-bold text-[var(--bento-text)] mb-2">
                 Typography Preferences
               </label>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
-                  <span className="block text-[11px] text-zinc-400 mb-1">Headline Font Family</span>
+                  <span className="block text-[11px] text-[var(--bento-muted)] mb-1">Headline Font Family</span>
                   <input
                     type="text"
                     value={headingFont}
                     onChange={(e) => setHeadingFont(e.target.value)}
                     placeholder="e.g. Space Grotesk, Syne, Clash Display, Anton"
-                    className="w-full rounded-xl bg-zinc-900 border border-zinc-800 px-3 py-2 text-xs text-white focus:outline-none focus:border-red-500"
+                    className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)] placeholder-[var(--bento-subtle)] focus:outline-none focus:border-[var(--accent-color)]"
                   />
                 </div>
                 <div>
-                  <span className="block text-[11px] text-zinc-400 mb-1">Body / Copy Font</span>
+                  <span className="block text-[11px] text-[var(--bento-muted)] mb-1">Body / Copy Font</span>
                   <input
                     type="text"
                     value={bodyFont}
                     onChange={(e) => setBodyFont(e.target.value)}
                     placeholder="e.g. Plus Jakarta Sans, Inter, Satoshi"
-                    className="w-full rounded-xl bg-zinc-900 border border-zinc-800 px-3 py-2 text-xs text-white focus:outline-none focus:border-red-500"
+                    className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)] placeholder-[var(--bento-subtle)] focus:outline-none focus:border-[var(--accent-color)]"
                   />
                 </div>
               </div>
             </div>
 
             {/* References & Photography */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-4 border-t border-zinc-800">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-4 border-t border-[var(--bento-border)]">
               <div>
-                <label className="block text-xs font-bold text-zinc-300 mb-1">
-                  Visual References & Moodboard URLs
+                <label className="block text-xs font-bold text-[var(--bento-text)] mb-1">
+                  Visual References &amp; Moodboard URLs
                 </label>
                 <textarea
                   rows={3}
                   value={visualReferences}
                   onChange={(e) => setVisualReferences(e.target.value)}
                   placeholder="Paste links to Pinterest boards, Behance, or reference imagery"
-                  className="w-full rounded-xl bg-zinc-900 border border-zinc-800 px-3 py-2 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-red-500"
+                  className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)] placeholder-[var(--bento-subtle)] focus:outline-none focus:border-[var(--accent-color)]"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-zinc-300 mb-1">
-                  Photography & Press Shot Assets (Cloud Links)
+                <label className="block text-xs font-bold text-[var(--bento-text)] mb-1">
+                  Photography &amp; Press Shot Assets (Cloud Links)
                 </label>
                 <textarea
                   rows={3}
                   value={photography}
                   onChange={(e) => setPhotography(e.target.value)}
                   placeholder="Links to high-res press photos or Dropbox/Drive folders"
-                  className="w-full rounded-xl bg-zinc-900 border border-zinc-800 px-3 py-2 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-red-500"
+                  className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)] placeholder-[var(--bento-subtle)] focus:outline-none focus:border-[var(--accent-color)]"
                 />
               </div>
             </div>
 
             {/* Logo / Monogram URL */}
             <div>
-              <label className="block text-xs font-bold text-zinc-300 mb-1">
+              <label className="block text-xs font-bold text-[var(--bento-text)] mb-1">
                 Artist Mark / Logotype / Monogram URL
               </label>
               <input
@@ -742,14 +742,14 @@ export function ArtistProfileView({
                 value={logoUrl}
                 onChange={(e) => setLogoUrl(e.target.value)}
                 placeholder="https://... SVG or transparent PNG link"
-                className="w-full rounded-xl bg-zinc-900 border border-zinc-800 px-4 py-2 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-red-500"
+                className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-4 py-2 text-xs text-[var(--bento-text)] placeholder-[var(--bento-subtle)] focus:outline-none focus:border-[var(--accent-color)]"
               />
             </div>
 
             {/* Tone & Guidelines */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-4 border-t border-zinc-800">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-4 border-t border-[var(--bento-border)]">
               <div>
-                <label className="block text-xs font-bold text-emerald-400 mb-1">
+                <label className="block text-xs font-bold text-emerald-700 dark:text-emerald-400 mb-1">
                   Visual Guidelines (Dos)
                 </label>
                 <textarea
@@ -757,20 +757,20 @@ export function ArtistProfileView({
                   value={toneDos}
                   onChange={(e) => setToneDos(e.target.value)}
                   placeholder="e.g.&#10;Always maintain high shadow contrast&#10;Keep typography bold and centered&#10;Use subtle grain textures"
-                  className="w-full rounded-xl bg-zinc-900 border border-zinc-800 px-3 py-2 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-emerald-500"
+                  className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)] placeholder-[var(--bento-subtle)] focus:outline-none focus:border-emerald-500"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-rose-400 mb-1">
-                  Things to Avoid (Don'ts)
+                <label className="block text-xs font-bold text-rose-700 dark:text-rose-400 mb-1">
+                  Things to Avoid (Don&apos;ts)
                 </label>
                 <textarea
                   rows={3}
                   value={toneDonts}
                   onChange={(e) => setToneDonts(e.target.value)}
                   placeholder="e.g.&#10;No rainbow or neon pastel gradients&#10;No clip-art or AI distortion&#10;Never stretch typography"
-                  className="w-full rounded-xl bg-zinc-900 border border-zinc-800 px-3 py-2 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-rose-500"
+                  className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)] placeholder-[var(--bento-subtle)] focus:outline-none focus:border-rose-500"
                 />
               </div>
             </div>
@@ -780,15 +780,15 @@ export function ArtistProfileView({
         {activeTab === "release" && (
           <div className="space-y-6">
             <div>
-              <h2 className="text-base font-bold text-white">Release Strategy & Directives</h2>
-              <p className="text-xs text-zinc-400">
+              <h2 className="text-base font-bold text-[var(--bento-text)]">Release Strategy &amp; Directives</h2>
+              <p className="text-xs text-[var(--bento-muted)]">
                 How you prefer your releases structured, produced, and packaged.
               </p>
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-zinc-300 mb-2">
-                Preferred Release Cadence & Style
+              <label className="block text-xs font-bold text-[var(--bento-text)] mb-2">
+                Preferred Release Cadence &amp; Style
               </label>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 {[
@@ -811,19 +811,19 @@ export function ArtistProfileView({
                     onClick={() => setPreferredReleaseStyle(item.title)}
                     className={`rounded-2xl border p-4 text-left transition-all cursor-pointer ${
                       preferredReleaseStyle === item.title
-                        ? "border-red-500 bg-red-500/10 text-white"
-                        : "border-zinc-800 bg-zinc-900/60 text-zinc-400 hover:text-zinc-200"
+                        ? "border-[var(--accent-color)] bg-red-500/10 text-[var(--bento-text)]"
+                        : "border-[var(--bento-border)] bg-[var(--bento-elevated)] text-[var(--bento-muted)] hover:text-[var(--bento-text)]"
                     }`}
                   >
-                    <p className="text-xs font-bold text-white">{item.title}</p>
-                    <p className="text-[11px] text-zinc-400 mt-1">{item.desc}</p>
+                    <p className="text-xs font-bold text-[var(--bento-text)]">{item.title}</p>
+                    <p className="text-[11px] text-[var(--bento-muted)] mt-1">{item.desc}</p>
                   </button>
                 ))}
               </div>
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-zinc-300 mb-1">
+              <label className="block text-xs font-bold text-[var(--bento-text)] mb-1">
                 Preferred Visual Direction for Master Artwork
               </label>
               <textarea
@@ -831,28 +831,28 @@ export function ArtistProfileView({
                 value={preferredVisualDirection}
                 onChange={(e) => setPreferredVisualDirection(e.target.value)}
                 placeholder="e.g. Cinematic portrait photography with film grain and custom minimalist monograms."
-                className="w-full rounded-xl bg-zinc-900 border border-zinc-800 px-4 py-2.5 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-red-500"
+                className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-4 py-2.5 text-xs text-[var(--bento-text)] placeholder-[var(--bento-subtle)] focus:outline-none focus:border-[var(--accent-color)]"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-zinc-300 mb-1">
-                Recurring Creative Motifs & Themes
+              <label className="block text-xs font-bold text-[var(--bento-text)] mb-1">
+                Recurring Creative Motifs &amp; Themes
               </label>
               <textarea
                 rows={3}
                 value={recurringCreativePreferences}
                 onChange={(e) => setRecurringCreativePreferences(e.target.value)}
                 placeholder="e.g. Nocturnal cityscapes, amber streetlights, handwritten lyric quotes, silhouettes."
-                className="w-full rounded-xl bg-zinc-900 border border-zinc-800 px-4 py-2.5 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-red-500"
+                className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-4 py-2.5 text-xs text-[var(--bento-text)] placeholder-[var(--bento-subtle)] focus:outline-none focus:border-[var(--accent-color)]"
               />
             </div>
 
-            <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-4 text-xs text-amber-300 flex items-start gap-3">
-              <Info className="w-5 h-5 shrink-0 text-amber-400 mt-0.5" />
+            <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-4 text-xs text-amber-800 dark:text-amber-200 flex items-start gap-3">
+              <Info className="w-5 h-5 shrink-0 text-amber-600 dark:text-amber-400 mt-0.5" />
               <div>
                 <p className="font-bold">KeedoHub Studio Synchronization</p>
-                <p className="mt-0.5 text-amber-200/80">
+                <p className="mt-0.5 text-amber-700/90 dark:text-amber-200/80">
                   When you submit a New Release or request artwork, KeedoHub Studio
                   designers automatically ingest these preferences so every single,
                   EPK, or TikTok motion clip is guaranteed on-brand.
@@ -863,14 +863,14 @@ export function ArtistProfileView({
         )}
 
         {/* Footer save */}
-        <div className="mt-8 pt-4 border-t border-zinc-800 flex items-center justify-between">
-          <p className="text-xs text-zinc-500">
+        <div className="mt-8 pt-4 border-t border-[var(--bento-border)] flex flex-wrap items-center justify-between gap-3">
+          <p className="text-xs text-[var(--bento-subtle)]">
             Last saved to workspace: {activeWorkspace?.name}
           </p>
           <button
             onClick={() => handleSave()}
             disabled={isSaving}
-            className="flex items-center gap-2 rounded-xl bg-red-600 hover:bg-red-500 px-6 py-2.5 text-xs font-bold text-white shadow-lg shadow-red-950/60 transition-all cursor-pointer disabled:opacity-50"
+            className="flex items-center gap-2 rounded-xl bg-theme-accent px-6 py-2.5 text-xs font-bold shadow-sm transition-all cursor-pointer disabled:opacity-50"
           >
             <Save className="w-4 h-4" />
             <span>{isSaving ? "Saving..." : "Save Profile & DNA"}</span>

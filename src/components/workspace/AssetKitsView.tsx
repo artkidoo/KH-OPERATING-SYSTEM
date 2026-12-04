@@ -262,30 +262,30 @@ export function AssetKitsView({
   const getStatusBadge = (st: string) => {
     switch (st) {
       case "Delivered":
-        return "bg-emerald-500/20 text-emerald-300 border-emerald-500/30";
+        return "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30";
       case "In Production":
-        return "bg-amber-500/20 text-amber-300 border-amber-500/30";
+        return "bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30";
       case "Review":
-        return "bg-purple-500/20 text-purple-300 border-purple-500/30";
+        return "bg-purple-500/15 text-purple-700 dark:text-purple-300 border-purple-500/30";
       default:
-        return "bg-zinc-800 text-zinc-300 border-zinc-700";
+        return "bg-[var(--bento-elevated)] text-[var(--bento-muted)] border-[var(--bento-border)]";
     }
   };
 
   return (
     <div className="workspace-page space-y-6 max-w-6xl mx-auto">
       {/* Header Banner */}
-      <div className="rounded-3xl border border-zinc-800 bg-gradient-to-br from-zinc-950 via-zinc-900 to-red-950/20 p-6 md:p-8">
+      <div className="bento-card-highlight p-6 md:p-8">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div className="space-y-1">
-            <div className="inline-flex items-center gap-2 rounded-full border border-red-500/30 bg-red-500/10 px-3 py-0.5 text-[10px] font-bold tracking-wider text-red-400 uppercase">
+            <div className="inline-flex items-center gap-2 rounded-full border border-[var(--accent-border)] bg-[var(--accent-light)] px-3 py-0.5 text-[10px] font-bold tracking-wider text-[var(--accent-pill-text)] uppercase">
               <Package className="w-3 h-3" />
               <span>Delivered Production Assets</span>
             </div>
-            <h1 className="text-2xl md:text-3xl font-bold text-white">
+            <h1 className="text-2xl md:text-3xl font-bold text-[var(--bento-text)]">
               Artist Asset Kits
             </h1>
-            <p className="text-xs md:text-sm text-zinc-400 max-w-2xl">
+            <p className="text-xs md:text-sm text-[var(--bento-muted)] max-w-2xl">
               Turnkey, studio-produced creative kits delivered directly to your
               workspace. KeedoHub Studio designers create every deliverable—no
               DIY design required.
@@ -295,10 +295,10 @@ export function AssetKitsView({
           <div className="flex items-center gap-3">
             <button
               onClick={() => onNavigateSection?.("library")}
-              className="flex items-center gap-2 rounded-xl border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 px-4 py-2.5 text-xs font-bold text-zinc-200 transition-colors cursor-pointer"
+              className="flex items-center gap-2 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-card)] hover:bg-[var(--bento-elevated)] px-4 py-2.5 text-xs font-bold text-[var(--bento-text)] transition-colors cursor-pointer"
             >
               <span>View in Library</span>
-              <ArrowRight className="w-4 h-4 text-zinc-400" />
+              <ArrowRight className="w-4 h-4 text-[var(--bento-muted)]" />
             </button>
           </div>
         </div>
@@ -308,7 +308,7 @@ export function AssetKitsView({
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Left column: List of Reusable Kits */}
         <div className="lg:col-span-1 space-y-3">
-          <h3 className="text-xs font-bold tracking-wider text-zinc-400 uppercase px-1">
+          <h3 className="text-xs font-bold tracking-wider text-[var(--bento-muted)] uppercase px-1">
             Production Kits
           </h3>
           <div className="space-y-2.5">
@@ -320,28 +320,28 @@ export function AssetKitsView({
                   onClick={() => setSelectedKitId(kit.id)}
                   className={`group rounded-2xl border p-4 transition-all cursor-pointer ${
                     isSelected
-                      ? "border-red-500/60 bg-red-950/10 shadow-lg shadow-red-950/20"
-                      : "border-zinc-800/80 bg-zinc-900/40 hover:bg-zinc-900/80 hover:border-zinc-700"
+                      ? "border-[var(--accent-border)] bg-[var(--accent-light)] shadow-sm"
+                      : "border-[var(--bento-border)] bg-[var(--bento-card)] hover:bg-[var(--bento-card-hover)]"
                   }`}
                 >
                   <div className="flex items-start justify-between gap-2">
-                    <h4 className="text-sm font-bold text-white group-hover:text-red-300 transition-colors">
+                    <h4 className="text-sm font-bold text-[var(--bento-text)] group-hover:text-[var(--accent-pill-text)] transition-colors">
                       {kit.name}
                     </h4>
                     <span
-                      className={`rounded-full px-2 py-0.5 text-[9px] font-bold border ${getStatusBadge(
+                      className={`rounded-full px-2 py-0.5 text-[9px] font-bold border shrink-0 ${getStatusBadge(
                         kit.status
                       )}`}
                     >
                       {kit.status}
                     </span>
                   </div>
-                  <p className="text-xs text-zinc-400 mt-1 line-clamp-2">
+                  <p className="text-xs text-[var(--bento-muted)] mt-1 line-clamp-2">
                     {kit.description}
                   </p>
-                  <div className="flex items-center justify-between text-[10px] text-zinc-500 mt-3 pt-2 border-t border-zinc-800/60">
-                    <span>{kit.deliverables.length} Deliverables</span>
-                    <span className="text-zinc-400">{kit.category}</span>
+                  <div className="flex items-center justify-between text-[10px] text-[var(--bento-subtle)] mt-3 pt-2 border-t border-[var(--bento-border)]">
+                    <span className="tabular-nums">{kit.deliverables.length} Deliverables</span>
+                    <span>{kit.category}</span>
                   </div>
                 </div>
               );
@@ -351,11 +351,11 @@ export function AssetKitsView({
 
         {/* Right column: Selected Kit Dossier & Deliverables */}
         <div className="lg:col-span-2 space-y-6">
-          <div className="rounded-3xl border border-zinc-800 bg-zinc-950 p-6 md:p-8 space-y-6">
-            <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 pb-4 border-b border-zinc-800">
+          <div className="bento-card p-6 md:p-8 space-y-6">
+            <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 pb-4 border-b border-[var(--bento-border)]">
               <div className="space-y-1">
                 <div className="flex items-center gap-2">
-                  <span className="rounded-full bg-zinc-800 border border-zinc-700 px-2.5 py-0.5 text-[10px] font-bold text-zinc-300">
+                  <span className="rounded-full bg-[var(--bento-elevated)] border border-[var(--bento-border)] px-2.5 py-0.5 text-[10px] font-bold text-[var(--bento-muted)]">
                     {selectedKit.category}
                   </span>
                   <span
@@ -366,10 +366,10 @@ export function AssetKitsView({
                     {selectedKit.status}
                   </span>
                 </div>
-                <h2 className="text-xl md:text-2xl font-bold text-white">
+                <h2 className="text-xl md:text-2xl font-bold text-[var(--bento-text)]">
                   {selectedKit.name}
                 </h2>
-                <p className="text-xs md:text-sm text-zinc-400">
+                <p className="text-xs md:text-sm text-[var(--bento-muted)]">
                   {selectedKit.description}
                 </p>
               </div>
@@ -386,12 +386,12 @@ export function AssetKitsView({
                 }
                 className={`flex items-center gap-2 rounded-xl px-5 py-2.5 text-xs font-bold transition-all shrink-0 ${
                   selectedKit.coverLocked || selectedKit.cancelledReleaseLocked
-                    ? "border border-zinc-700 bg-zinc-900 text-zinc-400 cursor-not-allowed"
-                    : "bg-red-600 hover:bg-red-500 text-white shadow-lg shadow-red-950/50 cursor-pointer disabled:opacity-50"
+                    ? "border border-[var(--bento-border)] bg-[var(--bento-elevated)] text-[var(--bento-muted)] cursor-not-allowed"
+                    : "bg-theme-accent shadow-sm cursor-pointer disabled:opacity-50"
                 }`}
               >
                 {selectedKit.coverLocked || selectedKit.cancelledReleaseLocked ? (
-                  <Lock className="w-4 h-4 text-amber-400" />
+                  <Lock className="w-4 h-4 text-amber-500" />
                 ) : (
                   <Sparkles className="w-4 h-4" />
                 )}
@@ -409,15 +409,15 @@ export function AssetKitsView({
               </button>
             </div>
             {(selectedKit.coverLocked || selectedKit.cancelledReleaseLocked) && (
-              <div className="rounded-2xl border border-amber-500/30 bg-amber-950/20 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-                <p className="text-xs text-amber-200">
+              <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+                <p className="text-xs text-amber-800 dark:text-amber-200">
                   {selectedKit.cancelledReleaseLocked
                     ? `Active release "${activeRelease?.title}" is cancelled. Select or create an active release before requesting release-scoped kits.`
                     : `Milestone 1 Cover Artwork must be approved for "${activeRelease?.title}" before downstream rollout kits can be commissioned.`}
                 </p>
                 <button
                   onClick={() => onNavigateSection?.("releases")}
-                  className="text-xs font-bold text-amber-300 hover:text-amber-200 underline cursor-pointer shrink-0"
+                  className="text-xs font-bold text-amber-700 dark:text-amber-300 underline cursor-pointer shrink-0"
                 >
                   Open Releases Hub
                 </button>
@@ -426,8 +426,8 @@ export function AssetKitsView({
 
             {/* Deliverables Checklist */}
             <div className="space-y-3">
-              <h3 className="text-sm font-bold text-white flex items-center gap-2">
-                <Layers className="w-4 h-4 text-red-500" />
+              <h3 className="text-sm font-bold text-[var(--bento-text)] flex items-center gap-2">
+                <Layers className="w-4 h-4 text-[var(--accent-pill-text)]" />
                 <span>Included Deliverables in this Kit</span>
               </h3>
 
@@ -435,12 +435,12 @@ export function AssetKitsView({
                 {selectedKit.deliverables.map((item, index) => (
                   <div
                     key={index}
-                    className="rounded-2xl border border-zinc-800/80 bg-zinc-900/50 p-3.5 flex items-start gap-3"
+                    className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-3.5 flex items-start gap-3"
                   >
-                    <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+                    <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
                     <div>
-                      <p className="text-xs font-bold text-zinc-200">{item}</p>
-                      <p className="text-[10px] text-zinc-500 mt-0.5">
+                      <p className="text-xs font-bold text-[var(--bento-text)]">{item}</p>
+                      <p className="text-[10px] text-[var(--bento-subtle)] mt-0.5">
                         Calibrated for master streaming & social specifications
                       </p>
                     </div>
@@ -450,12 +450,12 @@ export function AssetKitsView({
             </div>
 
             {/* Studio Production Assurance */}
-            <div className="rounded-2xl border border-zinc-800 bg-zinc-900/40 p-4 flex items-center justify-between gap-4">
+            <div className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-4 flex items-center justify-between gap-4">
               <div className="space-y-0.5">
-                <p className="text-xs font-bold text-white">
+                <p className="text-xs font-bold text-[var(--bento-text)]">
                   Production by KeedoHub Designers
                 </p>
-                <p className="text-[11px] text-zinc-400">
+                <p className="text-[11px] text-[var(--bento-muted)]">
                   Finished files are uploaded directly to your workspace Library
                   ready for high-resolution download.
                 </p>
@@ -463,7 +463,7 @@ export function AssetKitsView({
 
               <button
                 onClick={() => onNavigateSection?.("library")}
-                className="rounded-xl bg-zinc-800 hover:bg-zinc-700 px-4 py-2 text-xs font-bold text-zinc-200 transition-colors cursor-pointer shrink-0"
+                className="rounded-xl bg-[var(--bento-elevated)] hover:opacity-85 border border-[var(--bento-border)] px-4 py-2 text-xs font-bold text-[var(--bento-text)] transition-colors cursor-pointer shrink-0"
               >
                 Open Library
               </button>
