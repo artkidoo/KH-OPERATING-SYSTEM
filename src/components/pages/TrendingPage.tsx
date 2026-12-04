@@ -45,52 +45,58 @@ export const TrendingPage: React.FC<PageProps> = ({ onNavigateTab, openBriefModa
       </section>
 
       {/* Trending Matrices */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 lg:grid-cols-3">
-        <div className="bento-card p-4 sm:p-5 rounded-2xl border border-[var(--bento-border)] space-y-2.5 sm:space-y-3 transition-all hover:border-red-500/40">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[10px] font-mono uppercase text-red-600 dark:text-red-400 font-bold">Sonic Subgenre</span>
-            <span className="text-[11px] font-mono text-emerald-700 dark:text-emerald-400 font-semibold">Audio Format</span>
+      <div className="grid grid-cols-2 gap-2.5 sm:gap-4 lg:grid-cols-3">
+        <div className="bento-card p-3 sm:p-5 rounded-2xl border border-[var(--bento-border)] space-y-2 sm:space-y-3 transition-all hover:border-red-500/40 flex flex-col justify-between">
+          <div>
+            <div className="flex items-center justify-between gap-1 mb-1">
+              <span className="text-[9px] sm:text-[10px] font-mono uppercase text-red-600 dark:text-red-400 font-bold truncate">Sonic Subgenre</span>
+              <span className="text-[9px] sm:text-[11px] font-mono text-emerald-700 dark:text-emerald-400 font-semibold truncate">Audio Format</span>
+            </div>
+            <h3 className="font-['Space_Grotesk'] font-bold text-xs sm:text-base text-[var(--bento-text)] line-clamp-1 sm:line-clamp-none">
+              Amapiano-Gqom Fusion
+            </h3>
+            <p className="text-[11px] sm:text-xs text-[var(--bento-muted)] leading-relaxed mt-1 line-clamp-2 sm:line-clamp-none">
+              Fast syncopated basslines with dark atmospheric pads shaping club and diaspora rotations.
+            </p>
           </div>
-          <h3 className="font-['Space_Grotesk'] font-bold text-sm sm:text-base text-[var(--bento-text)]">
-            Amapiano-Gqom Fusion
-          </h3>
-          <p className="text-xs text-[var(--bento-muted)] leading-relaxed">
-            Fast syncopated basslines with dark atmospheric pads shaping club and late-night diaspora rotations.
-          </p>
-          <div className="pt-2 border-t border-[var(--bento-border)] text-xs font-mono text-[var(--bento-muted)]">
-            DSP Target: African Heat, Alté Cruise
-          </div>
-        </div>
-
-        <div className="bento-card p-4 sm:p-5 rounded-2xl border border-[var(--bento-border)] space-y-2.5 sm:space-y-3 transition-all hover:border-blue-500/40">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[10px] font-mono uppercase text-blue-600 dark:text-blue-400 font-bold">Visual Aesthetic</span>
-            <span className="text-[11px] font-mono text-blue-700 dark:text-blue-300 font-semibold">Design System</span>
-          </div>
-          <h3 className="font-['Space_Grotesk'] font-bold text-sm sm:text-base text-[var(--bento-text)]">
-            Neo-Brutalist Chrome Vector
-          </h3>
-          <p className="text-xs text-[var(--bento-muted)] leading-relaxed">
-            High-contrast metallic textures paired with clean monospace typography for album covers and tour posters.
-          </p>
-          <div className="pt-2 border-t border-[var(--bento-border)] text-xs font-mono text-[var(--bento-muted)]">
-            KeedoHub Studio: Cover Artwork
+          <div className="pt-2 border-t border-[var(--bento-border)] text-[10px] sm:text-xs font-mono text-[var(--bento-muted)] truncate">
+            DSP Target: African Heat
           </div>
         </div>
 
-        <div className="bento-card p-4 sm:p-5 rounded-2xl border border-[var(--bento-border)] space-y-2.5 sm:space-y-3 transition-all hover:border-purple-500/40">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[10px] font-mono uppercase text-purple-600 dark:text-purple-400 font-bold">Marketing Hook</span>
-            <span className="text-[11px] font-mono text-purple-700 dark:text-purple-300 font-semibold">Short-Form Format</span>
+        <div className="bento-card p-3 sm:p-5 rounded-2xl border border-[var(--bento-border)] space-y-2 sm:space-y-3 transition-all hover:border-blue-500/40 flex flex-col justify-between">
+          <div>
+            <div className="flex items-center justify-between gap-1 mb-1">
+              <span className="text-[9px] sm:text-[10px] font-mono uppercase text-blue-600 dark:text-blue-400 font-bold truncate">Visual Aesthetic</span>
+              <span className="text-[9px] sm:text-[11px] font-mono text-blue-700 dark:text-blue-300 font-semibold truncate">Design System</span>
+            </div>
+            <h3 className="font-['Space_Grotesk'] font-bold text-xs sm:text-base text-[var(--bento-text)] line-clamp-1 sm:line-clamp-none">
+              Neo-Brutalist Chrome Vector
+            </h3>
+            <p className="text-[11px] sm:text-xs text-[var(--bento-muted)] leading-relaxed mt-1 line-clamp-2 sm:line-clamp-none">
+              High-contrast metallic textures with clean monospace typography for covers and tour posters.
+            </p>
           </div>
-          <h3 className="font-['Space_Grotesk'] font-bold text-sm sm:text-base text-[var(--bento-text)]">
-            Studio POV Micro-Dockets
-          </h3>
-          <p className="text-xs text-[var(--bento-muted)] leading-relaxed">
-            12-second raw studio recordings with subtitles capturing the vocal booth moment before the main drop.
-          </p>
-          <div className="pt-2 border-t border-[var(--bento-border)] text-xs font-mono text-[var(--bento-muted)]">
-            Platform: TikTok & Instagram Reels
+          <div className="pt-2 border-t border-[var(--bento-border)] text-[10px] sm:text-xs font-mono text-[var(--bento-muted)] truncate">
+            KeedoHub: Cover Artwork
+          </div>
+        </div>
+
+        <div className="bento-card p-3 sm:p-5 rounded-2xl border border-[var(--bento-border)] space-y-2 sm:space-y-3 transition-all hover:border-purple-500/40 flex flex-col justify-between">
+          <div>
+            <div className="flex items-center justify-between gap-1 mb-1">
+              <span className="text-[9px] sm:text-[10px] font-mono uppercase text-purple-600 dark:text-purple-400 font-bold truncate">Marketing Hook</span>
+              <span className="text-[9px] sm:text-[11px] font-mono text-purple-700 dark:text-purple-300 font-semibold truncate">Short-Form Format</span>
+            </div>
+            <h3 className="font-['Space_Grotesk'] font-bold text-xs sm:text-base text-[var(--bento-text)] line-clamp-1 sm:line-clamp-none">
+              Studio POV Micro-Dockets
+            </h3>
+            <p className="text-[11px] sm:text-xs text-[var(--bento-muted)] leading-relaxed mt-1 line-clamp-2 sm:line-clamp-none">
+              Raw studio recordings with subtitles capturing the vocal booth moment before the drop.
+            </p>
+          </div>
+          <div className="pt-2 border-t border-[var(--bento-border)] text-[10px] sm:text-xs font-mono text-[var(--bento-muted)] truncate">
+            Platform: Reels &amp; TikTok
           </div>
         </div>
       </div>

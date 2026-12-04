@@ -123,34 +123,34 @@ export const DocumentationPage: React.FC<PageProps> = ({ onNavigateTab, openBrie
             <p className="text-xs sm:text-sm text-[var(--bento-muted)] leading-relaxed">
               To guarantee that songs ingested into DSPs (Spotify, Apple Music, TIDAL) achieve maximum algorithmic and editorial placement, Artist OS calculates a deterministic readiness score across 7 pillars:
             </p>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-              <div className="p-3 rounded-xl bg-[var(--bento-bg)] border border-[var(--bento-border)]">
-                <strong className="text-red-600 dark:text-red-400">Pillar 1: Audio Mastering</strong>
-                <p className="text-[var(--bento-muted)] mt-0.5">24-bit/44.1kHz WAV, -14.0 LUFS integrated loudness, ceiling -1.0 dBTP.</p>
+            <div className="grid grid-cols-2 sm:grid-cols-2 gap-2 sm:gap-3 text-xs">
+              <div className="p-2.5 sm:p-3 rounded-xl bg-[var(--bento-bg)] border border-[var(--bento-border)]">
+                <strong className="text-red-600 dark:text-red-400 block text-[11px] sm:text-xs">Pillar 1: Audio Mastering</strong>
+                <p className="text-[var(--bento-muted)] mt-0.5 text-[10px] sm:text-xs line-clamp-2">24-bit/44.1kHz WAV, -14.0 LUFS integrated loudness.</p>
               </div>
-              <div className="p-3 rounded-xl bg-[var(--bento-bg)] border border-[var(--bento-border)]">
-                <strong className="text-red-600 dark:text-red-400">Pillar 2: Cover Artwork</strong>
-                <p className="text-[var(--bento-muted)] mt-0.5">Strictly 3000x3000px, 300 DPI, sRGB color profile, uncompressed PNG/JPG.</p>
+              <div className="p-2.5 sm:p-3 rounded-xl bg-[var(--bento-bg)] border border-[var(--bento-border)]">
+                <strong className="text-red-600 dark:text-red-400 block text-[11px] sm:text-xs">Pillar 2: Cover Artwork</strong>
+                <p className="text-[var(--bento-muted)] mt-0.5 text-[10px] sm:text-xs line-clamp-2">3000x3000px, 300 DPI, sRGB color profile, uncompressed.</p>
               </div>
-              <div className="p-3 rounded-xl bg-[var(--bento-bg)] border border-[var(--bento-border)]">
-                <strong className="text-red-600 dark:text-red-400">Pillar 3: Synchronized Lyrics</strong>
-                <p className="text-[var(--bento-muted)] mt-0.5">Time-synced LRC strings and Musixmatch/Apple Music structure.</p>
+              <div className="p-2.5 sm:p-3 rounded-xl bg-[var(--bento-bg)] border border-[var(--bento-border)]">
+                <strong className="text-red-600 dark:text-red-400 block text-[11px] sm:text-xs">Pillar 3: Sync Lyrics</strong>
+                <p className="text-[var(--bento-muted)] mt-0.5 text-[10px] sm:text-xs line-clamp-2">Time-synced LRC strings and Musixmatch structure.</p>
               </div>
-              <div className="p-3 rounded-xl bg-[var(--bento-bg)] border border-[var(--bento-border)]">
-                <strong className="text-red-600 dark:text-red-400">Pillar 4: Split Agreements</strong>
-                <p className="text-[var(--bento-muted)] mt-0.5">100% locked publishing and master recording split percentages.</p>
+              <div className="p-2.5 sm:p-3 rounded-xl bg-[var(--bento-bg)] border border-[var(--bento-border)]">
+                <strong className="text-red-600 dark:text-red-400 block text-[11px] sm:text-xs">Pillar 4: Split Agreements</strong>
+                <p className="text-[var(--bento-muted)] mt-0.5 text-[10px] sm:text-xs line-clamp-2">100% locked publishing and master split percentages.</p>
               </div>
-              <div className="p-3 rounded-xl bg-[var(--bento-bg)] border border-[var(--bento-border)]">
-                <strong className="text-red-600 dark:text-red-400">Pillar 5: Studio Production Request</strong>
-                <p className="text-[var(--bento-muted)] mt-0.5">Optimal 65-word Spotify for Artists submission with promo proof.</p>
+              <div className="p-2.5 sm:p-3 rounded-xl bg-[var(--bento-bg)] border border-[var(--bento-border)]">
+                <strong className="text-red-600 dark:text-red-400 block text-[11px] sm:text-xs">Pillar 5: Studio Pitch</strong>
+                <p className="text-[var(--bento-muted)] mt-0.5 text-[10px] sm:text-xs line-clamp-2">Optimal 65-word Spotify submission with promo proof.</p>
               </div>
-              <div className="p-3 rounded-xl bg-[var(--bento-bg)] border border-[var(--bento-border)]">
-                <strong className="text-red-600 dark:text-red-400">Pillar 6: Smart Pre-Save</strong>
-                <p className="text-[var(--bento-muted)] mt-0.5">Multi-DSP landing link with day-one release auto-save listener funnel.</p>
+              <div className="p-2.5 sm:p-3 rounded-xl bg-[var(--bento-bg)] border border-[var(--bento-border)]">
+                <strong className="text-red-600 dark:text-red-400 block text-[11px] sm:text-xs">Pillar 6: Pre-Save Funnel</strong>
+                <p className="text-[var(--bento-muted)] mt-0.5 text-[10px] sm:text-xs line-clamp-2">Multi-DSP landing link with day-one release auto-save.</p>
               </div>
-              <div className="p-3 rounded-xl bg-[var(--bento-bg)] border border-[var(--bento-border)] sm:col-span-2">
-                <strong className="text-red-600 dark:text-red-400">Pillar 7: EPK Press Dossier</strong>
-                <p className="text-[var(--bento-muted)] mt-0.5">High-resolution artist bio, press angles, approved press photos, and streaming metrics.</p>
+              <div className="p-2.5 sm:p-3 rounded-xl bg-[var(--bento-bg)] border border-[var(--bento-border)] col-span-2">
+                <strong className="text-red-600 dark:text-red-400 block text-[11px] sm:text-xs">Pillar 7: EPK Press Dossier</strong>
+                <p className="text-[var(--bento-muted)] mt-0.5 text-[10px] sm:text-xs">High-resolution artist bio, press angles, approved press photos, and streaming metrics.</p>
               </div>
             </div>
           </section>

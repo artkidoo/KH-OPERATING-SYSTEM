@@ -25,6 +25,7 @@ import {
 } from "lucide-react";
 import { ArtistReleasePlan, ReleaseAiRecommendations, ReleaseDeliverableStatus } from "../../types";
 import { RequestCoverArtworkModal } from "./RequestCoverArtworkModal";
+import { DeliverablesGridSkeleton } from "../skeletons/ModuleSkeletons";
 
 export function ReleasesView({
   onNotify,
@@ -967,11 +968,9 @@ export function ReleasesView({
                 </div>
 
                 {isLoadingPlan && !releasePlan ? (
-                  <div className="py-8 text-center text-xs text-[var(--bento-muted)]">
-                    Syncing canonical release plan...
-                  </div>
+                  <DeliverablesGridSkeleton count={4} />
                 ) : (
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
+                  <div className="grid grid-cols-2 gap-2.5 sm:gap-3 pt-1">
                     {(releasePlan?.deliverables || []).map((item) => {
                       const badge = formatDeliverableStatus(item.status);
                       const isLocked = !item.unlocked;

@@ -116,11 +116,11 @@ export const VisionPage: React.FC<PageProps> = ({ onNavigateTab, openBriefModal 
             <h2 className="font-['Space_Grotesk'] text-2xl font-bold text-[var(--bento-text)] sm:text-3xl">What we refuse to compromise.</h2>
             <p className="text-sm leading-relaxed text-[var(--bento-muted)]">These principles are our filter for product, partnerships and the way we show up.</p>
           </div>
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid grid-cols-2 sm:grid-cols-2 gap-2.5 sm:gap-3">
             {PRINCIPLES.map(([title, copy]) => (
-              <div key={title} className="flex items-start gap-3 rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-4">
+              <div key={title} className="flex flex-col sm:flex-row items-start gap-2 sm:gap-3 rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-3 sm:p-4">
                 <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
-                <div><h3 className="text-sm font-bold text-[var(--bento-text)]">{title}</h3><p className="mt-1 text-xs leading-relaxed text-[var(--bento-muted)]">{copy}</p></div>
+                <div><h3 className="text-xs sm:text-sm font-bold text-[var(--bento-text)]">{title}</h3><p className="mt-1 text-[10px] sm:text-xs leading-relaxed text-[var(--bento-muted)] line-clamp-3">{copy}</p></div>
               </div>
             ))}
           </div>

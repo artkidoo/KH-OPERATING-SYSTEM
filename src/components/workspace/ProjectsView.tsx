@@ -23,6 +23,7 @@ import {
   ChevronRight,
   Upload,
 } from "lucide-react";
+import { ProjectGridSkeleton, AssetGridSkeleton } from "../skeletons/ModuleSkeletons";
 
 export function ProjectsView({
   openId,
@@ -42,6 +43,7 @@ export function ProjectsView({
     createAsset,
     updateProject,
     refreshWorkspace,
+    isLoading = false,
   } = useWorkspace();
   const { activeWorkspace } = useAuth();
   const { identity } = useMembership();
@@ -341,8 +343,10 @@ export function ProjectsView({
           )}
 
           {/* Assets Grid */}
-          {displayedAssets.length > 0 ? (
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          {isLoading && displayedAssets.length === 0 ? (
+            <AssetGridSkeleton count={4} />
+          ) : displayedAssets.length > 0 ? (
+            <div className="grid gap-2.5 sm:gap-4 grid-cols-2 sm:grid-cols-2 lg:grid-cols-4">
               {displayedAssets.map((asset) => (
                 <div
                   key={asset.id}
@@ -459,63 +463,67 @@ export function ProjectsView({
       </div>
 
       {/* Projects Grid */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        {projects.map((proj) => {
-          const pAssets = assets.filter((a) => a.projectId === proj.id);
-          const pReqs = creativeRequests.filter((r) => r.projectId === proj.id);
-          const heroAsset = pAssets[0];
+      {isLoading && projects.length === 0 ? (
+        <ProjectGridSkeleton count={3} />
+      ) : projects.length > 0 ? (
+        <div className="grid gap-3 sm:gap-4 grid-cols-2 sm:grid-cols-2 lg:grid-cols-3">
+          {projects.map((proj) => {
+            const pAssets = assets.filter((a) => a.projectId === proj.id);
+            const pReqs = creativeRequests.filter((r) => r.projectId === proj.id);
+            const heroAsset = pAssets[0];
 
-          return (
-            <div
-              key={proj.id}
-              onClick={() => onOpen(proj.id)}
-              className="group bento-card transition-all duration-200 overflow-hidden cursor-pointer shadow-sm flex flex-col justify-between"
-            >
-              <div>
-                <div className="relative h-36 w-full bg-[var(--bento-elevated)] overflow-hidden flex items-center justify-center">
-                  {heroAsset?.url ? (
-                    <img
-                      src={heroAsset.url}
-                      alt={proj.title}
-                      className="h-full w-full object-cover group-hover:scale-105 transition-transform duration-300"
-                    />
-                  ) : (
-                    <div className="text-center p-4">
-                      <FolderKanban className="mx-auto w-8 h-8 text-[var(--bento-subtle)] mb-1" />
-                      <span className="text-[10px] font-mono text-[var(--bento-muted)] uppercase">
-                        KeedoHub Creative Project
-                      </span>
-                    </div>
-                  )}
-                  <span className="absolute top-3 left-3 rounded-full bg-black/75 backdrop-blur-md px-2.5 py-0.5 text-[9px] font-bold text-amber-300 uppercase border border-white/15">
-                    {proj.status || "Planning"}
-                  </span>
+            return (
+              <div
+                key={proj.id}
+                onClick={() => onOpen(proj.id)}
+                className="group bento-card transition-all duration-200 overflow-hidden cursor-pointer shadow-sm flex flex-col justify-between"
+              >
+                <div>
+                  <div className="relative h-28 sm:h-36 w-full bg-[var(--bento-elevated)] overflow-hidden flex items-center justify-center">
+                    {heroAsset?.url ? (
+                      <img
+                        src={heroAsset.url}
+                        alt={proj.title}
+                        className="h-full w-full object-cover group-hover:scale-105 transition-transform duration-300"
+                      />
+                    ) : (
+                      <div className="text-center p-3 sm:p-4">
+                        <FolderKanban className="mx-auto w-6 h-6 sm:w-8 sm:h-8 text-[var(--bento-subtle)] mb-1" />
+                        <span className="text-[9px] sm:text-[10px] font-mono text-[var(--bento-muted)] uppercase">
+                          Creative Project
+                        </span>
+                      </div>
+                    )}
+                    <span className="absolute top-2 left-2 sm:top-3 sm:left-3 rounded-full bg-black/75 backdrop-blur-md px-2 py-0.5 text-[8.5px] sm:text-[9px] font-bold text-amber-300 uppercase border border-white/15">
+                      {proj.status || "Planning"}
+                    </span>
+                  </div>
+
+                  <div className="p-3.5 sm:p-5">
+                    <h3 className="text-xs sm:text-base font-bold text-[var(--bento-text)] group-hover:text-[var(--accent-pill-text)] transition-colors line-clamp-1 sm:line-clamp-none">
+                      {proj.title}
+                    </h3>
+                    <p className="text-[11px] sm:text-xs text-[var(--bento-muted)] line-clamp-1 sm:line-clamp-2 mt-1">
+                      {proj.description || "Active collaboration workspace with creative sections."}
+                    </p>
+                  </div>
                 </div>
 
-                <div className="p-5">
-                  <h3 className="text-base font-bold text-[var(--bento-text)] group-hover:text-[var(--accent-pill-text)] transition-colors">
-                    {proj.title}
-                  </h3>
-                  <p className="text-xs text-[var(--bento-muted)] line-clamp-2 mt-1">
-                    {proj.description || "Active collaboration workspace with creative sections."}
-                  </p>
+                <div className="p-3 sm:p-5 pt-2 sm:pt-3 border-t border-[var(--bento-border)] flex items-center justify-between text-[10px] sm:text-xs text-[var(--bento-subtle)] tabular-nums">
+                  <div className="flex items-center gap-1.5 sm:gap-3 truncate">
+                    <span>{pAssets.length} Assets</span>
+                    <span>·</span>
+                    <span>{pReqs.length} Requests</span>
+                  </div>
+                  <ChevronRight className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[var(--bento-subtle)] group-hover:text-[var(--bento-text)] transition-colors shrink-0" />
                 </div>
               </div>
+            );
+          })}
+        </div>
+      ) : null}
 
-              <div className="p-5 pt-3 border-t border-[var(--bento-border)] flex items-center justify-between text-xs text-[var(--bento-subtle)] tabular-nums">
-                <div className="flex items-center gap-3">
-                  <span>{pAssets.length} Assets</span>
-                  <span>·</span>
-                  <span>{pReqs.length} Requests</span>
-                </div>
-                <ChevronRight className="w-4 h-4 text-[var(--bento-subtle)] group-hover:text-[var(--bento-text)] transition-colors" />
-              </div>
-            </div>
-          );
-        })}
-      </div>
-
-      {projects.length === 0 && (
+      {!isLoading && projects.length === 0 && (
         <div className="bento-card p-12 text-center space-y-3">
           <FolderKanban className="mx-auto w-10 h-10 text-[var(--bento-subtle)]" />
           <h3 className="text-base font-bold text-[var(--bento-text)]">No projects created yet</h3>

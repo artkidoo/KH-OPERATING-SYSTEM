@@ -409,6 +409,18 @@ html.light select {
   animation: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .skeleton-shimmer {
+    animation: none !important;
+    animation-name: none !important;
+    background: var(--bento-elevated) !important;
+  }
+  .skeleton-pulse {
+    animation: none !important;
+    animation-name: none !important;
+  }
+}
+
 /* Workspace layout system: one responsive rhythm across every section. */
 .workspace-container {
   width: 100%;

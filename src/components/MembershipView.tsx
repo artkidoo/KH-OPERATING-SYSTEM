@@ -27,17 +27,19 @@ export function MembershipView({ onNotify: _onNotify }: { onNotify?: (m: string,
         </div>
       </div>
       <p className="hidden">{hasCapability(plan, "basic_workspace")}</p>
-      <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-4">
+      <div className="grid gap-2.5 sm:gap-3 grid-cols-2 md:grid-cols-2 lg:grid-cols-4">
         {plans.map((p) => (
-          <div key={p} className={`rounded-2xl border p-4 ${p === plan ? "border-amber-500/50 bg-amber-500/10" : "border-[var(--bento-border)] bg-[var(--bento-card)]"}`}>
-            <p className="text-sm font-bold text-[var(--bento-text)]">{p.replace("_", " ").toUpperCase()}{p === plan ? " · YOU" : ""}</p>
-            <div className="mt-2 space-y-1">
-              {PLAN_CAPABILITIES[p].map((c) => (
-                <p key={c} className="text-[11px] text-[var(--bento-muted)] flex items-center gap-1.5">
-                  <Check className="w-3 h-3 text-emerald-500 dark:text-emerald-400 shrink-0" />
-                  <span>{c.replaceAll("_", " ")}</span>
-                </p>
-              ))}
+          <div key={p} className={`rounded-2xl border p-3 sm:p-4 flex flex-col justify-between ${p === plan ? "border-amber-500/50 bg-amber-500/10" : "border-[var(--bento-border)] bg-[var(--bento-card)]"}`}>
+            <div>
+              <p className="text-xs sm:text-sm font-bold text-[var(--bento-text)] truncate">{p.replace("_", " ").toUpperCase()}{p === plan ? " · YOU" : ""}</p>
+              <div className="mt-2 space-y-1">
+                {PLAN_CAPABILITIES[p].map((c) => (
+                  <p key={c} className="text-[10px] sm:text-[11px] text-[var(--bento-muted)] flex items-center gap-1.5">
+                    <Check className="w-3 h-3 text-emerald-500 dark:text-emerald-400 shrink-0" />
+                    <span className="truncate">{c.replaceAll("_", " ")}</span>
+                  </p>
+                ))}
+              </div>
             </div>
           </div>
         ))}

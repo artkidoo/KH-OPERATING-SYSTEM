@@ -23,6 +23,7 @@ import {
   Edit,
   Tag,
 } from "lucide-react";
+import { AssetGridSkeleton } from "../skeletons/ModuleSkeletons";
 
 type ViewTab =
   | "all"
@@ -39,7 +40,7 @@ export function LibraryView({
 }: {
   onNotify: (m: string, t?: "success" | "info" | "error") => void;
 }) {
-  const { assets, projects, releases, saveAsset } = useWorkspace();
+  const { assets, projects, releases, saveAsset, isLoading = false } = useWorkspace();
   const { identity } = useMembership();
   const [activeTab, setActiveTab] = useState<ViewTab>("all");
   const [searchQuery, setSearchQuery] = useState("");
@@ -281,8 +282,10 @@ export function LibraryView({
       </div>
 
       {/* Assets Grid */}
-      {filteredAssets.length > 0 ? (
-        <div className="grid gap-3 grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
+      {isLoading && filteredAssets.length === 0 ? (
+        <AssetGridSkeleton count={5} />
+      ) : filteredAssets.length > 0 ? (
+        <div className="grid gap-2.5 sm:gap-3 grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
           {filteredAssets.map((asset) => {
             const project = projects.find((p) => p.id === asset.projectId);
             const linkedRelease = releases.find((r) => r.id === asset.releaseId);

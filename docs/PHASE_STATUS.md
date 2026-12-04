@@ -10,9 +10,9 @@
 
 | Metric | Value |
 |---|---|
-| **Active / Closing Phase** | Phase 4 — Brand Creative Department (**Completed**); Experience Architecture & Workspace Refinement (**Completed**) |
+| **Active / Closing Phase** | Phase 4 — Brand Creative Department (**Completed**); Experience Architecture, Grid Consistency & Skeleton Loading Pass (**Completed**) |
 | **Next Approved Phase** | **Phase 5 — Creative Intelligence & Art Direction** (**Planned — Paused**) |
-| **Overall Codebase Baseline** | Vite + React + TypeScript + Express API (`server.ts`, `server/app.ts`, `server/routes.ts`); Phase 1 security baseline locked (`18/18`), Phase 2 consolidation verified (`7/7`), Phase 3 Artist Release OS verified (`8/8`), Phase 4 Brand Creative Department OS verified (`16/16`), and Experience Architecture, Workspace Refinement & Public Website Enhancement verified (`7/7` navigation/hygiene checks; total `56/56` tests passing across 15 suites, `tsc --noEmit`, `npm run build`, and `244/244` live Playwright Light+Dark checks across `375/390/768/1024/1280/1440`). |
+| **Overall Codebase Baseline** | Vite + React + TypeScript + Express API (`server.ts`, `server/app.ts`, `server/routes.ts`); Phase 1 security baseline locked (`18/18`), Phase 2 consolidation verified (`7/7`), Phase 3 Artist Release OS verified (`8/8`), Phase 4 Brand Creative Department OS verified (`16/16`), and Experience Architecture + Final Grid Consistency & Skeleton Loading Pass verified (`7/7` navigation/hygiene checks; total `56/56` tests passing across 15 suites, `tsc --noEmit`, `npm run build`, and live Playwright Light+Dark multi-viewport grid/reduced-motion verification across `375/390/768/1024/1280/1440`). |
 
 ---
 
@@ -241,3 +241,25 @@
   - `compile_applet` (`npm run build`) and `lint_applet` (`tsc --noEmit`): **passed (0 errors)**.
   - Live Playwright Chromium sweep (`244/244` checks, `0` failures, `0` console/page/HTTP `>=500` errors) across `375x812`, `390x844`, `768x1024`, `1024x768`, `1280x800`, and `1440x900` in Light & Dark modes covering public pages, Artist & Brand 5-destination workspaces, Document template isolation, and `BrandGuardNotice` on `/releases` & `/asset-kits`.
   - `data/keedohub_db.json` restored to clean empty state (`0` users, `0` sessions, `0` workspaces).
+
+---
+
+### Pre-Phase 5 Milestone — Final Grid Consistency & Skeleton Loading Pass
+- **Status:** `Implemented` (**Completed**) — **Phase 5 remains `Planned` (Paused).**
+- **Dependencies:** Completed Phases 0–4 foundation and Experience Architecture refinement preserved without starting Phase 5.
+- **Implemented Refinements:**
+  1. **Responsive Card Grids Across Homepage, Portfolio & Public Pages (`HeroStudioOS.tsx`, `TrendingPage.tsx`, `AboutPage.tsx`, `DocumentationPage.tsx`, `VisionPage.tsx`):**
+     - Replaced mobile-stacking `grid-cols-1 sm:grid-cols-2 lg:grid-cols-4` grids with intentional 2-column mobile grids (`grid-cols-2 sm:grid-cols-2 lg:grid-cols-4` with proportional mobile padding, `aspect-[4/3]` cards, and bounded `line-clamp-*` typography) across `#studio-specimens` (Portfolio), `#creative-resources` (Role-aware Resources & Services), `#how-it-works` (4-step process), `#artists`/`#businesses` feature lists, and an explicit 2-column `#membership` Offerings comparison grid (`Free Workspace` vs `Pro Creative Infrastructure`).
+     - Harmonized public card sections in `TrendingPage.tsx`, `AboutPage.tsx`, `DocumentationPage.tsx` (7-pillar matrix), and `VisionPage.tsx` to clean 2-column mobile grids.
+  2. **Workspace Responsive Card Grids (`MembershipView.tsx`, `ProjectsView.tsx`, `LibraryView.tsx`, `ReleasesView.tsx`, `BrandHome.tsx`):**
+     - Aligned project cards, project/library asset cards, release plan deliverables, brand kits readiness buttons, and membership plan tiers to consistent 2-column mobile grids (`grid-cols-2` on `<640px`, scaling cleanly to 2–5 columns on tablet/desktop) with proportional spacing.
+  3. **Reusable Skeleton Components, Error States & Reduced-Motion Support (`src/components/skeletons/ModuleSkeletons.tsx`, `src/index.css`, `RequestsView.tsx`, `ProjectsView.tsx`, `LibraryView.tsx`, `ReleasesView.tsx`, `HeroStudioOS.tsx`):**
+     - Added geometry-matched grid skeletons (`PortfolioGridSkeleton`, `ResourceCardGridSkeleton`, `ProjectGridSkeleton`, `AssetGridSkeleton`, `RequestListSkeleton`, `DeliverablesGridSkeleton`, `MembershipGridSkeleton`) preserving column counts and Light/Dark CSS tokens (`--bento-card`, `--bento-elevated`).
+     - Added explicit `@media (prefers-reduced-motion: reduce)` rules in `src/index.css` (`animation: none !important; animation-name: none !important`) and `motion-reduce:animate-none` classes across skeleton primitives.
+     - Wired skeleton loading states and retryable error feedback into `RequestsView`, `ProjectsView`, `LibraryView`, `ReleasesView`, and `HeroStudioOS`.
+- **Verification Evidence:**
+  - `npm test`: **56/56 passed across 15 suites (0 failed)**.
+  - `compile_applet` (`npm run build`) and `lint_applet` (`tsc --noEmit`): **passed (0 errors)**.
+  - Live Playwright Chromium verification across `375x812`, `390x844`, `768x1024`, `1024x768`, `1280x800`, and `1440x900` in Light & Dark modes: verified 2-column mobile / 2-column tablet / 4-column desktop portfolio, resource, and process grids, loaded specimen imagery, `0px` horizontal overflow across homepage and workspace, and `animation: none` under `prefers-reduced-motion: reduce`.
+  - `data/keedohub_db.json` restored to clean empty state (`0` users, `0` sessions, `0` workspaces).
+

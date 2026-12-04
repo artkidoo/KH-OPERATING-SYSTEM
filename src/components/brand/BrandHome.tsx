@@ -280,22 +280,22 @@ export function BrandHome({
             View All Kits <ArrowRight className="w-3.5 h-3.5" />
           </button>
         </div>
-        <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="mt-3 grid gap-2 sm:gap-3 grid-cols-2 sm:grid-cols-2 lg:grid-cols-3">
           {kits.map((kit) => (
             <button
               key={kit.id}
               onClick={() => onNavigateSection("marketing")}
-              className="flex items-center gap-2 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-3 text-left cursor-pointer hover:border-[var(--accent-border)] transition-colors"
+              className="flex items-center gap-1.5 sm:gap-2 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-2.5 sm:p-3 text-left cursor-pointer hover:border-[var(--accent-border)] transition-colors"
             >
               {kit.status === "Delivered" || kit.status === "Approved" ? (
-                <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
+                <CheckCircle2 className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-emerald-500 shrink-0" />
               ) : (
-                <Circle className="w-4 h-4 text-[var(--bento-subtle)] shrink-0" />
+                <Circle className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[var(--bento-subtle)] shrink-0" />
               )}
               <span className="min-w-0 flex-1">
-                <span className="block truncate text-xs font-bold text-[var(--bento-text)]">{kit.name}</span>
+                <span className="block truncate text-[11px] sm:text-xs font-bold text-[var(--bento-text)]">{kit.name}</span>
               </span>
-              <span className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-bold ${badgeClassForKitStatus(kit.status)}`}>
+              <span className={`shrink-0 rounded-full border px-1.5 sm:px-2 py-0.5 text-[9px] sm:text-[10px] font-bold ${badgeClassForKitStatus(kit.status)}`}>
                 {kit.status}
               </span>
             </button>

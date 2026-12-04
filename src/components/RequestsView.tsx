@@ -24,6 +24,7 @@ import {
   Newspaper,
   Layers,
 } from "lucide-react";
+import { RequestListSkeleton } from "./skeletons/ModuleSkeletons";
 
 const REQUEST_TYPES = [
   { id: "single_artwork", label: "Single Artwork", icon: Palette, desc: "3000×3000 master cover & social cuts", for: "artist" },
@@ -118,15 +119,18 @@ export function RequestsView({
   // Revision state
   const [expandedRequestId, setExpandedRequestId] = useState<string | null>(null);
   const [revisionNote, setRevisionNote] = useState("");
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const loadRequests = async () => {
     if (!wsId) return;
     setLoading(true);
+    setLoadError(null);
     try {
       const res = await api.creativeRequests.list(wsId);
       setItems(res.requests || []);
-    } catch {
+    } catch (err: unknown) {
       setItems([]);
+      setLoadError(err instanceof Error ? err.message : "Failed to load requests.");
     } finally {
       setLoading(false);
     }
@@ -359,7 +363,26 @@ export function RequestsView({
           );
         })}
 
-        {items.length === 0 && !loading && (
+        {loading && items.length === 0 && (
+          <RequestListSkeleton count={3} />
+        )}
+
+        {loadError && items.length === 0 && !loading && (
+          <div className="rounded-3xl border border-red-500/30 bg-red-500/10 p-8 text-center space-y-3">
+            <AlertCircle className="mx-auto w-8 h-8 text-red-500" />
+            <h3 className="text-sm font-bold text-[var(--bento-text)]">Unable to load requests</h3>
+            <p className="text-xs text-[var(--bento-muted)]">{loadError}</p>
+            <button
+              onClick={loadRequests}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-theme-accent px-3 py-1.5 text-xs font-bold text-white cursor-pointer"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              <span>Retry</span>
+            </button>
+          </div>
+        )}
+
+        {items.length === 0 && !loading && !loadError && (
           <div className="rounded-3xl border border-dashed border-[var(--bento-border)] bg-[var(--bento-card)] p-12 text-center space-y-3">
             <Inbox className="mx-auto w-10 h-10 text-[var(--bento-subtle)]" />
             <h3 className="text-base font-bold text-[var(--bento-text)]">No active creative requests</h3>

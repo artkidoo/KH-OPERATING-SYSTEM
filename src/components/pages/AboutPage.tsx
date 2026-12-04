@@ -149,12 +149,12 @@ export const AboutPage: React.FC<PageProps> = ({ onNavigateTab, openBriefModal }
           </div>
           <p className="max-w-xs text-sm leading-relaxed text-[var(--bento-muted)]">Four principles that shape every workflow we ship.</p>
         </div>
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4">
           {PILLARS.map(({ icon: Icon, label, copy, tone }) => (
-            <div key={label} className="bento-card rounded-2xl border border-[var(--bento-border)] p-5">
-              <div className={`mb-7 flex h-10 w-10 items-center justify-center rounded-xl border ${tone}`}><Icon className="h-5 w-5" /></div>
-              <h3 className="font-['Space_Grotesk'] text-base font-bold text-[var(--bento-text)]">{label}</h3>
-              <p className="mt-2 text-xs leading-relaxed text-[var(--bento-muted)]">{copy}</p>
+            <div key={label} className="bento-card rounded-2xl border border-[var(--bento-border)] p-3 sm:p-5">
+              <div className={`mb-3 sm:mb-5 flex h-8 w-8 sm:h-10 sm:w-10 items-center justify-center rounded-xl border ${tone}`}><Icon className="h-4 w-4 sm:h-5 sm:w-5" /></div>
+              <h3 className="font-['Space_Grotesk'] text-xs sm:text-base font-bold text-[var(--bento-text)]">{label}</h3>
+              <p className="mt-1 sm:mt-2 text-[10px] sm:text-xs leading-relaxed text-[var(--bento-muted)] line-clamp-3">{copy}</p>
             </div>
           ))}
         </div>

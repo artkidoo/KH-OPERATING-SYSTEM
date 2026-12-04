@@ -1,4 +1,4 @@
-﻿import React from "react";
+import React from "react";
 import { Sparkles, Disc3, Palette, Video, FileText, PieChart, BookOpen, Music, Activity, Layers, Radio, Briefcase } from "lucide-react";
 
 // ==========================================
@@ -11,21 +11,21 @@ export const SkeletonLine: React.FC<{
   height?: string;
 }> = ({ className = "", width = "w-full", height = "h-4" }) => (
   <div
-    className={`skeleton-shimmer rounded-md ${width} ${height} ${className}`}
+    className={`skeleton-shimmer rounded-md motion-reduce:animate-none ${width} ${height} ${className}`}
   />
 );
 
 export const SkeletonRect: React.FC<{
   className?: string;
 }> = ({ className = "w-full h-24 rounded-2xl" }) => (
-  <div className={`skeleton-shimmer ${className}`} />
+  <div className={`skeleton-shimmer motion-reduce:animate-none ${className}`} />
 );
 
 export const SkeletonBadge: React.FC<{
   className?: string;
   width?: string;
 }> = ({ className = "", width = "w-20" }) => (
-  <div className={`skeleton-shimmer rounded-full h-5 ${width} ${className}`} />
+  <div className={`skeleton-shimmer rounded-full motion-reduce:animate-none h-5 ${width} ${className}`} />
 );
 
 // Loading Banner with live pulsing status
@@ -491,5 +491,215 @@ export const GeneralModuleSkeleton: React.FC<{
         </div>
       </div>
     </div>
+  </div>
+);
+
+// ==========================================
+// 10. RESPONSIVE GRID SKELETONS (Card Conventions)
+// ==========================================
+
+export const PortfolioGridSkeleton: React.FC<{
+  count?: number;
+  className?: string;
+}> = ({ count = 4, className = "" }) => (
+  <div
+    className={`grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4 ${className}`}
+    aria-label="Loading portfolio specimens"
+    role="status"
+  >
+    {Array.from({ length: count }).map((_, i) => (
+      <div
+        key={i}
+        className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-bg)] overflow-hidden flex flex-col justify-between"
+      >
+        <div className="aspect-[4/3] w-full skeleton-shimmer motion-reduce:animate-none border-b border-[var(--bento-border)]" />
+        <div className="p-3 sm:p-4 space-y-2 flex-1 flex flex-col justify-between">
+          <div className="space-y-1.5">
+            <SkeletonLine width="w-2/3" height="h-2.5" />
+            <SkeletonLine width="w-4/5" height="h-4" />
+            <SkeletonLine width="w-full" height="h-3" />
+          </div>
+          <SkeletonLine width="w-20" height="h-2.5" className="pt-1" />
+        </div>
+      </div>
+    ))}
+  </div>
+);
+
+export const ResourceCardGridSkeleton: React.FC<{
+  count?: number;
+  className?: string;
+}> = ({ count = 4, className = "" }) => (
+  <div
+    className={`grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4 ${className}`}
+    aria-label="Loading creative resources"
+    role="status"
+  >
+    {Array.from({ length: count }).map((_, i) => (
+      <div
+        key={i}
+        className="bento-card p-3.5 sm:p-5 flex flex-col justify-between space-y-3"
+      >
+        <div className="space-y-2.5">
+          <SkeletonRect className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl" />
+          <SkeletonLine width="w-16" height="h-2.5" />
+          <SkeletonLine width="w-3/4" height="h-4" />
+          <SkeletonLine width="w-full" height="h-3" />
+          <SkeletonLine width="w-5/6" height="h-3" />
+        </div>
+        <SkeletonRect className="w-full h-8 sm:h-9 rounded-xl" />
+      </div>
+    ))}
+  </div>
+);
+
+export const ProjectGridSkeleton: React.FC<{
+  count?: number;
+  className?: string;
+}> = ({ count = 3, className = "" }) => (
+  <div
+    className={`grid gap-3 sm:gap-4 grid-cols-2 sm:grid-cols-2 lg:grid-cols-3 ${className}`}
+    aria-label="Loading projects"
+    role="status"
+  >
+    {Array.from({ length: count }).map((_, i) => (
+      <div
+        key={i}
+        className="bento-card overflow-hidden flex flex-col justify-between"
+      >
+        <div>
+          <div className="h-28 sm:h-36 w-full skeleton-shimmer motion-reduce:animate-none border-b border-[var(--bento-border)]" />
+          <div className="p-3.5 space-y-2">
+            <div className="flex items-center justify-between">
+              <SkeletonBadge width="w-16" className="h-4" />
+              <SkeletonLine width="w-12" height="h-3" />
+            </div>
+            <SkeletonLine width="w-3/4" height="h-4" />
+            <SkeletonLine width="w-full" height="h-3" />
+          </div>
+        </div>
+        <div className="border-t border-[var(--bento-border)] p-3 flex items-center justify-between">
+          <SkeletonLine width="w-16" height="h-3" />
+          <SkeletonLine width="w-16" height="h-3" />
+        </div>
+      </div>
+    ))}
+  </div>
+);
+
+export const AssetGridSkeleton: React.FC<{
+  count?: number;
+  className?: string;
+}> = ({ count = 5, className = "" }) => (
+  <div
+    className={`grid gap-2.5 sm:gap-3 grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 ${className}`}
+    aria-label="Loading assets"
+    role="status"
+  >
+    {Array.from({ length: count }).map((_, i) => (
+      <div
+        key={i}
+        className="bento-card overflow-hidden flex flex-col justify-between"
+      >
+        <div className="aspect-square w-full skeleton-shimmer motion-reduce:animate-none border-b border-[var(--bento-border)]" />
+        <div className="p-2.5 space-y-1.5">
+          <SkeletonLine width="w-3/4" height="h-3" />
+          <SkeletonLine width="w-1/2" height="h-2.5" />
+        </div>
+      </div>
+    ))}
+  </div>
+);
+
+export const RequestListSkeleton: React.FC<{
+  count?: number;
+  className?: string;
+}> = ({ count = 3, className = "" }) => (
+  <div
+    className={`space-y-3 sm:space-y-4 ${className}`}
+    aria-label="Loading creative requests"
+    role="status"
+  >
+    {Array.from({ length: count }).map((_, i) => (
+      <div
+        key={i}
+        className="bento-card p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+      >
+        <div className="space-y-2 flex-1">
+          <div className="flex items-center gap-2">
+            <SkeletonBadge width="w-20" className="h-4" />
+            <SkeletonLine width="w-28" height="h-3" />
+          </div>
+          <SkeletonLine width="w-1/2" height="h-4" />
+          <SkeletonLine width="w-3/4" height="h-3" />
+        </div>
+        <div className="flex items-center gap-3">
+          <SkeletonLine width="w-16" height="h-3" />
+          <SkeletonRect className="w-5 h-5 rounded-md" />
+        </div>
+      </div>
+    ))}
+  </div>
+);
+
+export const DeliverablesGridSkeleton: React.FC<{
+  count?: number;
+  className?: string;
+}> = ({ count = 4, className = "" }) => (
+  <div
+    className={`grid grid-cols-2 gap-2.5 sm:gap-3 pt-1 ${className}`}
+    aria-label="Loading release plan deliverables"
+    role="status"
+  >
+    {Array.from({ length: count }).map((_, i) => (
+      <div
+        key={i}
+        className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-3.5 sm:p-4 flex flex-col justify-between gap-3"
+      >
+        <div className="flex items-start justify-between gap-2">
+          <div className="space-y-1.5 flex-1">
+            <SkeletonBadge width="w-16" className="h-4" />
+            <SkeletonLine width="w-3/4" height="h-4" />
+            <SkeletonLine width="w-full" height="h-3" />
+          </div>
+          <SkeletonRect className="w-7 h-7 rounded-lg" />
+        </div>
+        <div className="border-t border-[var(--bento-border)] pt-2.5 flex items-center justify-between">
+          <SkeletonLine width="w-20" height="h-3" />
+          <SkeletonBadge width="w-16" className="h-6" />
+        </div>
+      </div>
+    ))}
+  </div>
+);
+
+export const MembershipGridSkeleton: React.FC<{
+  count?: number;
+  className?: string;
+}> = ({ count = 2, className = "" }) => (
+  <div
+    className={`grid grid-cols-1 sm:grid-cols-2 gap-3.5 sm:gap-5 ${className}`}
+    aria-label="Loading membership offerings"
+    role="status"
+  >
+    {Array.from({ length: count }).map((_, i) => (
+      <div key={i} className="bento-card p-5 sm:p-6 space-y-4">
+        <div className="flex items-center justify-between">
+          <SkeletonBadge width="w-28" className="h-5" />
+          <SkeletonLine width="w-16" height="h-4" />
+        </div>
+        <SkeletonLine width="w-1/2" height="h-6" />
+        <SkeletonLine width="w-full" height="h-3" />
+        <div className="space-y-2 pt-2 border-t border-[var(--bento-border)]">
+          {[1, 2, 3, 4].map((j) => (
+            <div key={j} className="flex items-center gap-2">
+              <SkeletonRect className="w-3.5 h-3.5 rounded-full" />
+              <SkeletonLine width="w-4/5" height="h-3" />
+            </div>
+          ))}
+        </div>
+        <SkeletonRect className="w-full h-10 rounded-xl" />
+      </div>
+    ))}
   </div>
 );
