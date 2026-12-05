@@ -10,9 +10,9 @@
 
 | Metric | Value |
 |---|---|
-| **Active / Closing Phase** | **Phase 10 — Production Deployment & Launch Readiness** (**Accepted with Explicit External-Environment Caveats**) |
-| **Next Approved Action** | **Execute Staging Cutover & External Infrastructure Verification** per [`PRODUCTION_DEPLOYMENT_RUNBOOK.md`](./PRODUCTION_DEPLOYMENT_RUNBOOK.md) (no Phase 11 work) |
-| **Overall Codebase Baseline** | Vite + React + TypeScript + Express API (`server.ts`, `server/app.ts`, `server/routes.ts`, `server/billing/*`, `server/config/productionConfig.ts`); Phases 1–9 foundations preserved alongside Phase 10 launch hardening (`mountProductionStatic` source-bundle/sourcemap 404 blocking, `/api` JSON 404 fallback, strict startup config validator, fail-closed production audio signing, webhook rate limiting, strong bootstrap admin check, `trust proxy` configuration, graceful shutdown guard, and authoritative deployment/recovery runbook). Full verification passes **115/115 tests across 19 suites**, `tsc --noEmit`, `npm run build`, `bun audit` (0 vulnerabilities), and live standalone `dist/server.cjs` production smoke checks. Live PostgreSQL, live gateway webhooks/emails, TLS domain proxy, and persistent volume mounts remain unverified externally inside this container sandbox. |
+| **Active / Closing Phase** | **Phase 11 — Staging Cutover & Live Infrastructure Verification** (**Accepted with Caveats for Codebase/Staging Readiness; Blocked for Live Traffic Pending Operator-Supplied Infrastructure**) |
+| **Next Approved Action** | **Operator Provisions Staging Infrastructure** (`DATABASE_URL`, persistent audio POSIX volume mount, sandbox provider keys) per [`PRODUCTION_DEPLOYMENT_RUNBOOK.md`](./PRODUCTION_DEPLOYMENT_RUNBOOK.md) before live cutover (no Phase 12 work) |
+| **Overall Codebase Baseline** | Vite + React + TypeScript + Express API (`server.ts`, `server/app.ts`, `server/routes.ts`, `server/billing/*`, `server/config/productionConfig.ts`); Phases 1–10 foundations preserved alongside Phase 11 staging cutover verification: isolated `PostgresStore` DDL/UNNEST/RLS verification, persistent audio durability/atomicity/range streaming/backup-restore rehearsal, `trust proxy` XFF rate-limit isolation, honest unconfigured provider categorization, and headless Chrome CDP live DOM hydration with 0 runtime exceptions. Full regression passes **125/125 tests across 25 suites**, `tsc --noEmit`, `npm run build`, and `bun audit` (0 vulnerabilities). Live external PostgreSQL, live sandbox webhook deliveries, and custom domain TLS ingress remain unverified externally until operator provisions target infrastructure. |
 
 ---
 
@@ -30,7 +30,8 @@
 | **Phase 7** | Membership & Customer Experience | **Completed** | Phases 1, 2, 6 | Server-authoritative subscriptions, Paystack/Flutterwave checkout & verified webhooks, canonical quota enforcement, onboarding/account polish & admin billing console (`ADR-015`) |
 | **Phase 8** | Notifications & Connected Workflows | **Completed** | Phases 1, 3, 4, 6, 7 | Outbox delivery, notification preferences & admin health stats |
 | **Phase 9** | Quality, Performance & Scale | **Accepted with Caveats** | Phases 1–8 | Atomic stores, UNNEST batching, retry worker, `/api/ready` & bundle split |
-| **Phase 10** | Launch Readiness | **Accepted with Caveats** | Phases 1–9 | Hardened runtime, runbooks & launch checklist verified; external staging cutover pending |
+| **Phase 10** | Launch Readiness | **Accepted with Caveats** | Phases 1–9 | Hardened runtime, runbooks & launch checklist verified |
+| **Phase 11** | Staging Cutover & Live Infra Verification | **Accepted with Caveats / Blocked for Live Traffic** | Phases 1–10 | Automated SQL DDL/UNNEST/RLS test, audio range/backup verification, CDP headless Chrome smoke test, reverse proxy audit (`ADR-017`); external infra unverified |
 
 ---
 
@@ -434,6 +435,49 @@
   - `data/keedohub_db.json` verified untouched (`sha256sum`: `236fed86d9a8d0e57bd9263d757afb1136866de6f795682e51d8a1369009604d`, `0` users, `0` sessions, `0` workspaces).
 - **Unverified External Infrastructure (Requires Staging/Production Execution):**
   - Live managed PostgreSQL instance (`psql`/`pg_isready`/`pg_dump`), real Paystack/Flutterwave webhook delivery, real Resend/SendGrid email delivery, live Gemini API quota behavior, TLS ingress/custom domain termination, persistent container volume survival across restarts for private audio, and live headless Chromium browser verification against the staging domain.
+
+---
+
+### Phase 11 — Staging Cutover & Live Infrastructure Verification
+- **Status:** `Accepted with Caveats for Codebase/Staging Preparedness; Blocked for Live Traffic Pending Operator-Supplied Infrastructure` — **Phase 12 has NOT started.**
+- **Dependencies:** Verified Phases 1–10 baseline (`ADR-001`–`ADR-016`). Preserves all existing business logic, UI, responsive styling, navigation, and security boundaries.
+- **Implemented Verification & Infrastructure Validation (`ADR-017`):**
+  1. **PostgreSQL Isolated Integration & SQL Validation (`tests/phase11.stagingCutover.test.ts`):**
+     - Verified table DDL generation for all 48 `kh_<collection>` tables + `kh_platform_settings` with `TEXT PRIMARY KEY`, `workspace_id TEXT`, and `payload JSONB NOT NULL`.
+     - Verified `workspace_id` B-tree index generation across all collections.
+     - Verified RLS functions (`kh_current_user_id()`, `kh_is_workspace_member()`), `ENABLE ROW LEVEL SECURITY`, and policy attachment.
+     - Verified transactional `BEGIN`/`COMMIT` semantics, chunked `UNNEST($1::text[], $2::text[], $3::text[])` parameterized batch insertion, in-flight duplicate key deduplication, and transactional `ROLLBACK` on database error.
+     - Verified `healthCheck()` reporting of latency and connectivity errors.
+  2. **Persistent Audio Durability, Range Streaming & Recovery Rehearsal (`tests/phase11.stagingCutover.test.ts`):**
+     - Verified magic byte validation for `.mp3`, `.wav`, `.flac`, `.m4a`, `.aac`, rejecting dangerous disguised markup (SVG, HTML, XML, scripts) and binary executables.
+     - Verified atomic temporary file writes + renaming and path traversal rejection (`../`, absolute paths, null bytes).
+     - Verified HMAC-SHA256 token minting, expiry rejection, and signature tamper rejection.
+     - Verified RFC 7233 byte-range streaming (`HTTP 206 Partial Content`, `Content-Range: bytes 100-299/1000`, `Content-Length: 200`, `Accept-Ranges: bytes`).
+     - Rehearsed simulated backup, wipe, and restore from archive, confirming complete asset survival and readability.
+  3. **Reverse Proxy Topology, Trust Proxy & Rate Limit Isolation (`tests/phase11.stagingCutover.test.ts`):**
+     - Verified `resolveTrustProxySetting()` across topologies (`1`, `2`, `true`, `false`, `loopback`).
+     - Verified `X-Forwarded-For` per-client rate limit isolation under `TRUST_PROXY=1`.
+     - Verified `mountProductionStatic()` blocking of `/server.cjs`, `/server.cjs.map`, `*.map`, and hidden files (`404`) with `no-cache` on `index.html` and structured JSON `404` on unmatched `/api/*` endpoints.
+  4. **Provider Sandbox Classification Honesty (`tests/phase11.stagingCutover.test.ts`):**
+     - Verified that unconfigured environments truthfully report `paystackConfigured=false`, `flutterwaveConfigured=false`, `emailConfigured=false`, `geminiConfigured=false`, and `databaseConfigured=false` (`strictProductionReady=false`) with zero simulated success claims.
+     - Verified that fully configured staging environments pass `validateProductionConfig()` with `strictProductionReady=true` and 0 errors.
+  5. **Headless Chrome CDP Browser Smoke Test (`tests/phase11.stagingCutover.test.ts`):**
+     - Automated Chrome DevTools Protocol (CDP) session with `HeadlessChrome` (`Google Chrome for Testing 155.0.8059.12`) against the running application.
+     - Verified React 19 DOM hydration, `<title>`, `<h1>`, `<header>`, and `<nav>` rendering with **0 uncaught exceptions**.
+     - Verified layout rendering across mobile (`390x844`) and desktop (`1280x800`) with **0px horizontal overflow** (`scrollWidth <= innerWidth`).
+- **Verification Evidence:**
+  - `npm test`: **125/125 tests passed across 25 suites (0 failures)**.
+  - `compile_applet` (`npm run build`) and `lint_applet` (`tsc --noEmit`): **passed (0 errors)**.
+  - `bun audit`: **0 vulnerabilities across 322 packages**.
+  - `data/keedohub_db.json`: untouched clean empty state (`sha256`: `236fed86d9a8d0e57bd9263d757afb1136866de6f795682e51d8a1369009604d`).
+- **External Infrastructure Blockers (Operator Action Required Before Live Cutover):**
+  1. **PostgreSQL Database:** Provision managed PostgreSQL server (e.g., Cloud SQL / Supabase / Neon / RDS) and supply `DATABASE_URL` + `DB_ENGINE=postgres`.
+  2. **Persistent Audio Storage:** Attach a persistent POSIX volume (or NFS mount) to `KEEDOHUB_PRIVATE_AUDIO_DIR` so uploaded audio files survive container restarts and redeployments.
+  3. **Gateway Sandbox Credentials:** Supply `PAYSTACK_SECRET_KEY=sk_test_...` and `FLW_SECRET_KEY=FLWSECK_TEST-...` + `FLW_SECRET_HASH` for payment verification.
+  4. **Transactional Email Credentials:** Supply `RESEND_API_KEY` (or `SENDGRID_API_KEY`) and verified sender `EMAIL_FROM`.
+  5. **Gemini API Credential:** Supply `GEMINI_API_KEY` for live Creative Brain responses.
+  6. **Public Domain & Ingress:** Configure custom domain DNS with valid HTTPS TLS certificate and reverse proxy pointing to KeedoHub container with `APP_BASE_URL=https://<domain>` and `TRUST_PROXY=1`.
+
 
 
 

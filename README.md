@@ -190,7 +190,8 @@ KeedoHub is governed by the **10-Phase Master Plan** ([`docs/KEEDOHUB_MASTER_PLA
 | **Phase 7** | Membership & Customer Experience | Completed |
 | **Phase 8** | Notifications & Connected Workflows | Completed |
 | **Phase 9** | Quality, Performance & Scale | Accepted with External-Infra Caveats |
-| **Phase 10** | Launch Readiness | Hardened & Ready for Staging Cutover (see Runbook) |
+| **Phase 10** | Launch Readiness | Hardened & Accepted with Caveats |
+| **Phase 11** | Staging Cutover & Live Infra Verification | Staging Prepared / Blocked for Live Traffic Pending Infra Provisioning |
 
 ---
 
