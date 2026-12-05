@@ -20,6 +20,7 @@ import {
   isValidEmailFormat,
   isSafeAssetUrl,
   validateAssetUrlField,
+  validateDeliverableFileSpec,
   validateConversationHistory,
   validateDirectActionRequest,
   validatePinnedContext,
@@ -3576,6 +3577,23 @@ apiRouter.post("/workspaces/:workspaceId/notifications/:notifId/read", requireAu
   res.json({ success });
 });
 
+apiRouter.get("/workspaces/:workspaceId/notification-preferences", requireAuth, requireWorkspaceAccess, (req: AuthenticatedRequest, res: Response) => {
+  const preferences = db.getWorkspaceNotificationPreferences(req.params.workspaceId);
+  res.json({ preferences });
+});
+
+apiRouter.put("/workspaces/:workspaceId/notification-preferences", requireAuth, requireWorkspaceAccess, (req: AuthenticatedRequest, res: Response) => {
+  if (!canEditWorkspaceContent(req.user!, req.params.workspaceId)) {
+    return res.status(403).json({ error: "Forbidden: Insufficient permissions to update notification preferences" });
+  }
+  try {
+    const preferences = db.updateWorkspaceNotificationPreferences(req.params.workspaceId, req.body || {});
+    res.json({ preferences });
+  } catch (err: any) {
+    res.status(404).json({ error: err.message || "Workspace not found" });
+  }
+});
+
 apiRouter.get("/workspaces/:workspaceId/activity-logs", requireAuth, requireWorkspaceAccess, (req: AuthenticatedRequest, res: Response) => {
   const activityLogs = db.getActivityLogs(req.params.workspaceId);
   res.json({ activityLogs });
@@ -3593,6 +3611,7 @@ apiRouter.get("/workspaces/:workspaceId/creative-requests", requireAuth, require
       delete copy.assignedAdminId;
       delete copy.assignedProducer;
       delete copy.productionStage;
+      delete copy.qcReviews;
       // Customers see their own revision requests but never internal resolution data.
       if (copy.revisions?.length) {
         copy.revisions = copy.revisions.map((rv: any) => ({
@@ -3820,24 +3839,34 @@ apiRouter.post("/workspaces/:workspaceId/creative-requests", requireAuth, requir
     serviceName: labelCheck.value,
     deliverables: [],
     assignedStudio: (assignedStudio as any) || "artwork",
-    assignedProducer: "Dare Balogun",
+    assignedProducer: undefined,
+    assignedAdminId: undefined,
     priority: priority || "medium",
     dueDate: deadline || linkedMoment?.targetDate || "Flexible",
     status: "SUBMITTED",
+    originalBriefDetails: finalBrief,
     internalNotes: "New studio request submitted. Pending triage.",
-    clientVisibleNotes: "Your request has been received and added to the studio production queue.",
+    clientVisibleNotes: "Your request has been received and added to the studio intake queue.",
     revisions: [],
     approvals: [],
   } as any);
 
   try {
-    db.addNotification(
-      req.params.workspaceId,
-      "Creative Request Submitted",
-      `Your request for '${labelCheck.value}' was received and queued for studio production.`,
-      "info",
-      projectId ? `/projects?id=${projectId}` : "/requests"
-    );
+    db.emitOperationalNotification(req.params.workspaceId, {
+      eventType: "lifecycleUpdates",
+      fingerprint: `pjob_submitted:${createdJob.id}`,
+      title: "Creative Request Submitted",
+      message: `Your request for '${labelCheck.value}' was received and queued for studio production.`,
+      category: "studio",
+      severity: "low",
+      type: "info",
+      actionTab: "requests",
+      actionLabel: "View Request",
+      entityType: "production_job",
+      entityId: createdJob.id,
+      entityTitle: labelCheck.value,
+      link: projectId ? `/projects?id=${projectId}` : "/requests",
+    });
   } catch (_err) {
     // Non-fatal
   }
@@ -3859,7 +3888,7 @@ apiRouter.post("/workspaces/:workspaceId/creative-requests", requireAuth, requir
   });
 });
 
-// Phase 1: request lifecycle update (customer visible status + full-admin production routing).
+// Phase 1 & 6: request lifecycle update (customer visible status + full-admin production routing).
 apiRouter.put("/workspaces/:workspaceId/creative-requests/:requestId", requireAuth, requireWorkspaceAccess, (req: AuthenticatedRequest, res: Response) => {
   const list = db.getCreativeRequests(req.params.workspaceId);
   const found: any = list.find((r: any) => r.id === req.params.requestId);
@@ -3868,7 +3897,7 @@ apiRouter.put("/workspaces/:workspaceId/creative-requests/:requestId", requireAu
   // Strictly only full system admins (super_admin | admin) may touch production routing; support is read-only.
   const isAdmin = isFullSystemAdmin(req.user!.systemRole);
   if (isAdmin) {
-    const blocked = new Set(["id", "workspaceId", "userId", "createdAt", "membershipEntitlement"]);
+    const blocked = new Set(["id", "workspaceId", "userId", "createdAt", "membershipEntitlement", "originalBriefDetails"]);
     const allowedAdminKeys = new Set([
       "priority",
       "instructions",
@@ -3886,6 +3915,7 @@ apiRouter.put("/workspaces/:workspaceId/creative-requests/:requestId", requireAu
       "deadline",
       "deliverableIds",
       "productionStage",
+      "blockedReason",
     ]);
     const safeAdminPatch: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(req.body || {})) {
@@ -3896,18 +3926,21 @@ apiRouter.put("/workspaces/:workspaceId/creative-requests/:requestId", requireAu
         safeAdminPatch[k] = v;
       }
     }
-    Object.assign(found, safeAdminPatch, { updatedAt: new Date().toISOString() });
     if (safeAdminPatch.lifecycleStatus) {
-      const requestedTarget = String(safeAdminPatch.lifecycleStatus);
-      const prevStatus = found._prevLifecycle || found.lifecycleStatus;
-      void prevStatus;
+      const requestedTarget = String(safeAdminPatch.lifecycleStatus).trim().toUpperCase();
+      const prevStatus = (found.lifecycleStatus || "SUBMITTED").toUpperCase();
+      if (!canTransitionRequest(prevStatus, requestedTarget)) {
+        return res.status(409).json({ error: `Invalid request lifecycle transition: ${prevStatus} → ${requestedTarget}` });
+      }
+      safeAdminPatch.lifecycleStatus = requestedTarget;
     }
+    Object.assign(found, safeAdminPatch, { updatedAt: new Date().toISOString() });
   } else {
     if (!canEditWorkspaceContent(req.user!, req.params.workspaceId)) {
       return res.status(403).json({ error: "Forbidden: Insufficient permissions to update creative requests" });
     }
     // Reject attempts to alter server-managed entitlement or production lifecycle fields.
-    const protectedCustomerFields = ["membershipEntitlement", "lifecycleStatus", "status", "assignedStudio", "assignedProducer", "assignedAdminId", "internalNotes", "deliverableIds", "revisions", "approvals"];
+    const protectedCustomerFields = ["membershipEntitlement", "lifecycleStatus", "status", "assignedStudio", "assignedProducer", "assignedAdminId", "internalNotes", "deliverableIds", "revisions", "approvals", "originalBriefDetails"];
     for (const pf of protectedCustomerFields) {
       if (req.body && pf in req.body) {
         return res.status(403).json({ error: `Forbidden: '${pf}' is server-managed and cannot be modified by workspace users` });
@@ -3928,19 +3961,66 @@ apiRouter.put("/workspaces/:workspaceId/creative-requests/:requestId", requireAu
     const jobPatch: Record<string, any> = {};
     if (found.lifecycleStatus) jobPatch.status = normalizeRequestStageToJobStatus(found.lifecycleStatus);
     if (found.assignedStudio) jobPatch.assignedStudio = found.assignedStudio;
-    if (found.assignedProducer) jobPatch.assignedProducer = found.assignedProducer;
-    if (found.assignedAdminId) jobPatch.assignedAdminId = found.assignedAdminId;
+    if ("assignedProducer" in found) jobPatch.assignedProducer = found.assignedProducer;
+    if ("assignedAdminId" in found) jobPatch.assignedAdminId = found.assignedAdminId;
     if (found.priority) jobPatch.priority = found.priority;
     if (found.deadline) jobPatch.dueDate = found.deadline;
     if (found.internalNotes !== undefined) jobPatch.internalNotes = found.internalNotes;
     if (found.clientVisibleNotes !== undefined) jobPatch.clientVisibleNotes = found.clientVisibleNotes;
+    if (found.blockedReason !== undefined) jobPatch.blockedReason = found.blockedReason;
     if (Object.keys(jobPatch).length > 0) {
-      db.updateProductionJob(pairedJob.id, jobPatch);
+      db.updateProductionJob(pairedJob.id, jobPatch, {
+        actor: { id: req.user!.id, name: req.user!.fullName || req.user!.email, role: req.user!.systemRole || "admin" },
+      });
     }
   } else {
     db.save();
   }
   res.json({ request: found });
+});
+
+// Phase 6: Client clarification response preserving original brief
+apiRouter.post("/workspaces/:workspaceId/creative-requests/:requestId/clarify", requireAuth, requireWorkspaceAccess, (req: AuthenticatedRequest, res: Response) => {
+  if (!canEditWorkspaceContent(req.user!, req.params.workspaceId)) {
+    return res.status(403).json({ error: "Forbidden: Insufficient permissions to submit brief clarifications" });
+  }
+  const { clarificationId, response } = req.body || {};
+  const respCheck = validateBoundedString(response, "response", { required: true, minLength: 2, maxLength: 5000 });
+  if (!respCheck.ok) {
+    return res.status(400).json({ error: respCheck.error });
+  }
+  const found = db.getCreativeRequests(req.params.workspaceId).find((r) => r.id === req.params.requestId);
+  if (!found) return res.status(404).json({ error: "Request not found" });
+
+  const pairedJob = db.getProductionJobByRequestId(found.id);
+  if (!pairedJob) return res.status(404).json({ error: "Production job not found for this request" });
+
+  try {
+    const result = db.submitClarificationResponse(pairedJob.id, {
+      clarificationId,
+      response: respCheck.value,
+      actor: { id: req.user!.id, name: req.user!.fullName || req.user!.email, role: "client" },
+    });
+    db.resolveNotificationsByFingerprintPrefix(req.params.workspaceId, `pjob_clarify:${pairedJob.id}`);
+    db.logActivity(
+      req.params.workspaceId,
+      req.user!.id,
+      req.user!.email,
+      "SUBMIT_BRIEF_CLARIFICATION",
+      "production_job",
+      pairedJob.id,
+      `Submitted clarification response for '${pairedJob.serviceName}'`
+    );
+    const isAdmin = ["super_admin", "admin", "support"].includes((req.user!.systemRole as string) || "user");
+    res.json({
+      success: true,
+      clarification: result.clarification,
+      request: db.getCreativeRequestById(found.id),
+      job: isAdmin ? result.job : sanitizeJobForClient(result.job),
+    });
+  } catch (err: any) {
+    res.status(err.statusCode || 409).json({ error: err.message || "Unable to submit clarification" });
+  }
 });
 
 // Customer revision request — guarded by plan revision allowance, synced 1:1 with paired production job without double-counting.
@@ -3980,6 +4060,26 @@ apiRouter.post("/workspaces/:workspaceId/creative-requests/:requestId/revision",
     requestedBy: "customer",
   } as any);
 
+  try {
+    db.emitOperationalNotification(req.params.workspaceId, {
+      eventType: "revisionAlerts",
+      fingerprint: `pjob_revision:${found.id}:rev:${used + 1}`,
+      title: "Revision Requested",
+      message: `Revision #${used + 1} for '${found.title || found.serviceName}' has been submitted to the production team.`,
+      category: "studio",
+      severity: "medium",
+      type: "info",
+      actionTab: "my-work",
+      actionLabel: "View Revision Status",
+      entityType: "creative_request",
+      entityId: found.id,
+      entityTitle: found.title || found.serviceName,
+      link: found.projectId ? `/projects?id=${found.projectId}` : "/requests",
+    });
+  } catch {
+    // Non-fatal
+  }
+
   db.logActivity(
     req.params.workspaceId,
     req.user!.id,
@@ -4012,6 +4112,85 @@ apiRouter.get("/workspaces/:workspaceId/production-jobs/:jobId", requireAuth, re
   const isAdmin = ["super_admin", "admin", "support"].includes((req.user!.systemRole as string) || "user");
   res.json({ job: isAdmin ? job : sanitizeJobForClient(job) });
 });
+
+apiRouter.post("/workspaces/:workspaceId/production-jobs/:jobId/clarify", requireAuth, requireWorkspaceAccess, (req: AuthenticatedRequest, res: Response) => {
+  if (!canEditWorkspaceContent(req.user!, req.params.workspaceId)) {
+    return res.status(403).json({ error: "Forbidden: Insufficient permissions to submit brief clarifications" });
+  }
+  const { clarificationId, response } = req.body || {};
+  const respCheck = validateBoundedString(response, "response", { required: true, minLength: 2, maxLength: 5000 });
+  if (!respCheck.ok) {
+    return res.status(400).json({ error: respCheck.error });
+  }
+  const job = db.getProductionJobById(req.params.jobId);
+  if (!job || job.workspaceId !== req.params.workspaceId) {
+    return res.status(404).json({ error: "Production job not found" });
+  }
+  try {
+    const result = db.submitClarificationResponse(job.id, {
+      clarificationId,
+      response: respCheck.value,
+      actor: { id: req.user!.id, name: req.user!.fullName || req.user!.email, role: "client" },
+    });
+    db.resolveNotificationsByFingerprintPrefix(req.params.workspaceId, `pjob_clarify:${job.id}`);
+    db.logActivity(
+      req.params.workspaceId,
+      req.user!.id,
+      req.user!.email,
+      "SUBMIT_BRIEF_CLARIFICATION",
+      "production_job",
+      job.id,
+      `Submitted clarification for '${job.serviceName}'`
+    );
+    const isAdmin = ["super_admin", "admin", "support"].includes((req.user!.systemRole as string) || "user");
+    res.json({ success: true, clarification: result.clarification, job: isAdmin ? result.job : sanitizeJobForClient(result.job) });
+  } catch (err: any) {
+    res.status(err.statusCode || 409).json({ error: err.message || "Unable to submit clarification" });
+  }
+});
+
+// Phase 6: Workspace-authorized deliverable access & download gate check
+apiRouter.get(
+  "/workspaces/:workspaceId/production-jobs/:jobId/deliverables/:deliverableId/versions/:versionNumber/access",
+  requireAuth,
+  requireWorkspaceAccess,
+  (req: AuthenticatedRequest, res: Response) => {
+    const job = db.getProductionJobById(req.params.jobId);
+    if (!job || job.workspaceId !== req.params.workspaceId) {
+      return res.status(404).json({ error: "Production job not found" });
+    }
+    const deliverable = (job.deliverables || []).find((d) => d.id === req.params.deliverableId);
+    if (!deliverable) {
+      return res.status(404).json({ error: "Deliverable not found" });
+    }
+    const verNum = Number(req.params.versionNumber);
+    const version = (deliverable.versions || []).find((v) => v.versionNumber === verNum);
+    if (!version) {
+      return res.status(404).json({ error: "Deliverable version not found" });
+    }
+    const isAdmin = ["super_admin", "admin", "support"].includes((req.user!.systemRole as string) || "user");
+    if (!isAdmin && ((version.status as string) === "internal" || version.status === "internal_review")) {
+      return res.status(403).json({ error: "Forbidden: Internal draft versions are restricted to studio staff." });
+    }
+    const wantDownload = req.query.mode === "download";
+    if (wantDownload && !deliverable.downloadAllowed && !isAdmin) {
+      return res.status(403).json({ error: "Forbidden: Source file downloads are disabled until final approval or unlock." });
+    }
+    res.json({
+      allowed: true,
+      deliverableId: deliverable.id,
+      deliverableTitle: deliverable.title,
+      versionNumber: version.versionNumber,
+      downloadAllowed: Boolean(deliverable.downloadAllowed || isAdmin),
+      previewUrl: version.previewUrl,
+      fileUrl: deliverable.downloadAllowed || isAdmin ? version.fileUrl : version.previewUrl,
+      fileType: version.fileType,
+      fileSize: version.fileSize,
+      fileSizeBytes: version.fileSizeBytes,
+      specsVerified: version.specsVerified ?? true,
+    });
+  }
+);
 
 apiRouter.post(["/workspaces/:workspaceId/production-jobs/:jobId/revision", "/workspaces/:workspaceId/production-jobs/:jobId/revisions"], requireAuth, requireWorkspaceAccess, (req: AuthenticatedRequest, res: Response) => {
   if (!canRequestRevisionsInWorkspace(req.user!, req.params.workspaceId)) {
@@ -4066,13 +4245,21 @@ apiRouter.post(["/workspaces/:workspaceId/production-jobs/:jobId/revision", "/wo
   );
 
   try {
-    db.addNotification(
-      req.params.workspaceId,
-      "Revision Requested",
-      `Your revision request for '${job.serviceName}' has been submitted and queued with the production team.`,
-      "info",
-      job.projectId ? `/projects?id=${job.projectId}` : "/requests"
-    );
+    db.emitOperationalNotification(req.params.workspaceId, {
+      eventType: "revisionAlerts",
+      fingerprint: `pjob_revision:${job.id}:${result.revision.id}`,
+      title: "Revision Requested",
+      message: `Your revision request for '${job.serviceName}' has been submitted and queued with the production team.`,
+      category: "studio",
+      severity: "medium",
+      type: "info",
+      actionTab: "my-work",
+      actionLabel: "Open My Work",
+      entityType: "production_job",
+      entityId: job.id,
+      entityTitle: job.serviceName,
+      link: job.projectId ? `/projects?id=${job.projectId}` : "/requests",
+    });
   } catch (_err) {
     // Non-fatal
   }
@@ -4109,8 +4296,8 @@ apiRouter.post("/workspaces/:workspaceId/production-jobs/:jobId/approve", requir
       note,
     });
 
-    // Only managers/owners may explicitly auto-finalize, or auto-deliver once all deliverables are approved by an authorized approver
-    if ((finalizeNow && canManageWorkspace(req.user!, req.params.workspaceId)) || result.job.status === "APPROVED") {
+    // Only managers/owners may explicitly auto-finalize, or auto-deliver once all deliverables are approved by an authorized approver (unless finalizeNow is explicitly false)
+    if (finalizeNow !== false && ((finalizeNow && canManageWorkspace(req.user!, req.params.workspaceId)) || result.job.status === "APPROVED")) {
       const finalResult = db.finalizeJobDelivery(job.id, {
         deliveredBy: req.user!.id,
         deliveredByName: req.user!.fullName || "Client Approved",
@@ -4123,6 +4310,7 @@ apiRouter.post("/workspaces/:workspaceId/production-jobs/:jobId/approve", requir
     return res.status(409).json({ error: err.message || "Cannot approve production deliverable" });
   }
 
+  db.resolveNotificationsByFingerprintPrefix(req.params.workspaceId, `pjob_client_review:${job.id}`);
   db.logActivity(
     req.params.workspaceId,
     req.user!.id,
@@ -4134,13 +4322,21 @@ apiRouter.post("/workspaces/:workspaceId/production-jobs/:jobId/approve", requir
   );
 
   try {
-    db.addNotification(
-      req.params.workspaceId,
-      "Creative Work Approved",
-      `You approved '${job.serviceName}'. Deliverables have been finalized and placed in your Project and Library.`,
-      "success",
-      job.projectId ? `/projects?id=${job.projectId}` : "/library"
-    );
+    db.emitOperationalNotification(req.params.workspaceId, {
+      eventType: "deliveryAlerts",
+      fingerprint: `pjob_delivered:${job.id}`,
+      title: "Creative Work Approved",
+      message: `You approved '${job.serviceName}'. Deliverables have been finalized and placed in your Project and Library.`,
+      category: "studio",
+      severity: "low",
+      type: "success",
+      actionTab: "library",
+      actionLabel: "Open Asset Library",
+      entityType: "production_job",
+      entityId: job.id,
+      entityTitle: job.serviceName,
+      link: job.projectId ? `/projects?id=${job.projectId}` : "/library",
+    });
   } catch (_err) {
     // Non-fatal
   }
@@ -4193,6 +4389,7 @@ apiRouter.post("/workspaces/:workspaceId/production-jobs/:jobId/finalize-deliver
       note,
     });
 
+    db.resolveNotificationsByFingerprintPrefix(req.params.workspaceId, `pjob_client_review:${job.id}`);
     db.logActivity(
       req.params.workspaceId,
       req.user!.id,
@@ -4204,13 +4401,21 @@ apiRouter.post("/workspaces/:workspaceId/production-jobs/:jobId/finalize-deliver
     );
 
     try {
-      db.addNotification(
-        req.params.workspaceId,
-        "Final Delivery Ready",
-        `Final assets for '${job.serviceName}' are now ready in your Project and Library.`,
-        "success",
-        job.projectId ? `/projects?id=${job.projectId}` : "/library"
-      );
+      db.emitOperationalNotification(req.params.workspaceId, {
+        eventType: "deliveryAlerts",
+        fingerprint: `pjob_delivered:${job.id}`,
+        title: "Final Delivery Ready",
+        message: `Final assets for '${job.serviceName}' are now ready in your Project and Library.`,
+        category: "studio",
+        severity: "low",
+        type: "success",
+        actionTab: "library",
+        actionLabel: "View Delivered Assets",
+        entityType: "production_job",
+        entityId: job.id,
+        entityTitle: job.serviceName,
+        link: job.projectId ? `/projects?id=${job.projectId}` : "/library",
+      });
     } catch (_err) {
       // Non-fatal
     }
@@ -4218,7 +4423,7 @@ apiRouter.post("/workspaces/:workspaceId/production-jobs/:jobId/finalize-deliver
     const isAdmin = ["super_admin", "admin", "support"].includes((req.user!.systemRole as string) || "user");
     res.json({ success: true, job: isAdmin ? updatedJob : sanitizeJobForClient(updatedJob), createdAssets });
   } catch (err: any) {
-    res.status(409).json({ error: err.message || "Cannot finalize delivery for this job" });
+    res.status(err.statusCode || 409).json({ error: err.message || "Cannot finalize delivery for this job" });
   }
 });
 
@@ -4282,20 +4487,51 @@ apiRouter.get("/admin/production/requests", requireAuth, requireAdmin(["super_ad
   res.json({ requests });
 });
 
+// Phase 6: Operational Queue Counts & Real Persisted Team Workload
+apiRouter.get(["/admin/production/queues", "/admin/production/workload"], requireAuth, requireAdmin(["super_admin", "admin"]), (_req: AuthenticatedRequest, res: Response) => {
+  res.json(db.getProductionQueuesAndWorkload());
+});
+
 // Admin Production Jobs (Unified lifecycle & version engine)
 apiRouter.get("/admin/production/jobs", requireAuth, requireAdmin(["super_admin", "admin"]), (req: AuthenticatedRequest, res: Response) => {
   const q = req.query as Record<string, string | undefined>;
   let jobs = db.getProductionJobs();
+  const nowMs = Date.now();
+  const isOverdue = (j: any) => {
+    if (isTerminalJobStatus(j.status)) return false;
+    if (!j.dueDate || j.dueDate === "Flexible") return false;
+    const ms = new Date(j.dueDate).getTime();
+    return Number.isFinite(ms) && ms < nowMs;
+  };
   if (q.status) jobs = jobs.filter((j) => (j.status || "SUBMITTED") === q.status);
   if (q.studio) jobs = jobs.filter((j) => (j.assignedStudio || "") === q.studio);
   if (q.priority) jobs = jobs.filter((j) => (j.priority || "") === q.priority);
   if (q.identity) jobs = jobs.filter((j) => j.identity === q.identity);
+  if (q.producer) jobs = jobs.filter((j) => (j.assignedProducer || "") === q.producer || (j.assignedAdminId || "") === q.producer);
+  if (q.unassigned === "true") jobs = jobs.filter((j) => !isTerminalJobStatus(j.status) && !j.assignedProducer && !j.assignedAdminId);
+  if (q.overdue === "true") jobs = jobs.filter(isOverdue);
+  if (q.queue && q.queue !== "all") {
+    switch (q.queue) {
+      case "intake": jobs = jobs.filter((j) => j.status === "SUBMITTED" || j.status === "TRIAGED"); break;
+      case "awaiting_clarification": jobs = jobs.filter((j) => j.status === "AWAITING_CLARIFICATION"); break;
+      case "unassigned": jobs = jobs.filter((j) => !isTerminalJobStatus(j.status) && !j.assignedProducer && !j.assignedAdminId); break;
+      case "in_production": jobs = jobs.filter((j) => j.status === "ASSIGNED" || j.status === "IN_PRODUCTION"); break;
+      case "internal_review": jobs = jobs.filter((j) => j.status === "INTERNAL_REVIEW"); break;
+      case "client_review": jobs = jobs.filter((j) => j.status === "CLIENT_REVIEW"); break;
+      case "revisions": jobs = jobs.filter((j) => j.status === "REVISION_REQUESTED"); break;
+      case "delivery_ready": jobs = jobs.filter((j) => j.status === "APPROVED" || j.deliveryState?.status === "failed"); break;
+      case "blocked": jobs = jobs.filter((j) => j.status === "BLOCKED"); break;
+      case "overdue": jobs = jobs.filter(isOverdue); break;
+      case "delivered": jobs = jobs.filter((j) => j.status === "DELIVERED"); break;
+    }
+  }
   if (q.search) {
     const s = q.search.toLowerCase();
     jobs = jobs.filter((j) =>
       j.serviceName.toLowerCase().includes(s) ||
       (j.customerName || "").toLowerCase().includes(s) ||
-      (j.projectTitle || "").toLowerCase().includes(s)
+      (j.projectTitle || "").toLowerCase().includes(s) ||
+      (j.assignedProducer || "").toLowerCase().includes(s)
     );
   }
   res.json({ jobs });
@@ -4310,14 +4546,61 @@ apiRouter.get("/admin/production/jobs/:jobId", requireAuth, requireAdmin(["super
 apiRouter.put("/admin/production/jobs/:jobId", requireAuth, requireAdmin(["super_admin", "admin"]), (req: AuthenticatedRequest, res: Response) => {
   const job = db.getProductionJobById(req.params.jobId);
   if (!job) return res.status(404).json({ error: "Production job not found" });
-  const updated = db.updateProductionJob(job.id, req.body || {});
-  res.json({ job: updated });
+  const body = req.body && typeof req.body === "object" ? req.body : {};
+  const { expectedVersion, status: rawStatus, ...rest } = body;
+
+  const allowedUpdates = new Set([
+    "assignedStudio",
+    "assignedProducer",
+    "assignedAdminId",
+    "collaborators",
+    "priority",
+    "dueDate",
+    "internalNotes",
+    "clientVisibleNotes",
+    "projectId",
+    "blockedReason",
+    "deliverables",
+  ]);
+
+  const safePatch: Record<string, any> = {};
+  for (const [k, v] of Object.entries(rest)) {
+    if (allowedUpdates.has(k) && v !== undefined) {
+      safePatch[k] = v;
+    }
+  }
+
+  if (safePatch.priority && !["low", "medium", "high", "urgent"].includes(String(safePatch.priority))) {
+    return res.status(400).json({ error: "priority must be one of: low, medium, high, urgent" });
+  }
+
+  if (rawStatus !== undefined) {
+    const targetStatus = normalizeRequestStageToJobStatus(String(rawStatus));
+    if (!canTransitionJob(job.status, targetStatus)) {
+      return res.status(409).json({ error: `Invalid job transition: ${job.status} → ${targetStatus}` });
+    }
+    safePatch.status = targetStatus;
+  }
+
+  try {
+    const updated = db.updateProductionJob(job.id, safePatch, {
+      expectedVersion: expectedVersion !== undefined ? Number(expectedVersion) : undefined,
+      actor: { id: req.user!.id, name: req.user!.fullName || req.user!.email, role: req.user!.systemRole || "admin" },
+      historyAction: "JOB_UPDATED",
+      historyNote: "Updated studio production job details",
+      visibility: "internal",
+    });
+    logProductionAudit(req, "PRODUCTION_JOB_UPDATED", "production_job", job.id, job.serviceName, { fields: Object.keys(safePatch), workspaceId: job.workspaceId });
+    res.json({ job: updated });
+  } catch (err: any) {
+    return res.status(err.statusCode || 409).json({ error: err.message, code: err.code });
+  }
 });
 
 apiRouter.post("/admin/production/jobs/:jobId/transition", requireAuth, requireAdmin(["super_admin", "admin"]), (req: AuthenticatedRequest, res: Response) => {
   const job = db.getProductionJobById(req.params.jobId);
   if (!job) return res.status(404).json({ error: "Production job not found" });
-  const rawStatus = (req.body || {}).status;
+  const { status: rawStatus, expectedVersion, note, blockedReason } = req.body || {};
   if (!rawStatus || typeof rawStatus !== "string") {
     return res.status(400).json({ error: "Status is required" });
   }
@@ -4326,25 +4609,253 @@ apiRouter.post("/admin/production/jobs/:jobId/transition", requireAuth, requireA
   if (!canTransitionJob(previousStatus, targetStatus)) {
     return res.status(409).json({ error: `Invalid job transition: ${previousStatus} → ${targetStatus}` });
   }
-
-  const updated = db.updateProductionJob(job.id, { status: targetStatus });
-  logProductionAudit(req, "PRODUCTION_JOB_TRANSITION", "production_job", job.id, job.serviceName, { from: previousStatus, to: targetStatus, workspaceId: job.workspaceId });
-
-  if (targetStatus === "CLIENT_REVIEW") {
-    try {
-      db.addNotification(
-        job.workspaceId,
-        "Creative Deliverables Ready for Review",
-        `New deliverables for '${job.serviceName}' are ready for your review in Project Studio.`,
-        "info",
-        job.projectId ? `/projects?id=${job.projectId}` : "/requests"
-      );
-    } catch (_err) {
-      // Non-fatal
-    }
+  if (targetStatus === "BLOCKED" && !(blockedReason || job.blockedReason)) {
+    return res.status(400).json({ error: "blockedReason is required when transitioning to BLOCKED" });
   }
 
-  res.json({ job: updated });
+  try {
+    const updated = db.updateProductionJob(
+      job.id,
+      {
+        status: targetStatus,
+        ...(targetStatus === "BLOCKED" ? { blockedReason: String(blockedReason || job.blockedReason).trim(), blockedAt: new Date().toISOString(), blockedBy: req.user!.id } : {}),
+        ...(previousStatus === "BLOCKED" && targetStatus !== "BLOCKED" ? { blockedReason: undefined, blockedAt: undefined, blockedBy: undefined } : {}),
+      },
+      {
+        expectedVersion: expectedVersion !== undefined ? Number(expectedVersion) : undefined,
+        actor: { id: req.user!.id, name: req.user!.fullName || req.user!.email, role: req.user!.systemRole || "admin" },
+        historyAction: "STATUS_TRANSITION",
+        historyNote: typeof note === "string" && note.trim() ? note.trim() : `${previousStatus} → ${targetStatus}`,
+        visibility: targetStatus === "INTERNAL_REVIEW" ? "internal" : "client",
+      }
+    );
+    logProductionAudit(req, "PRODUCTION_JOB_TRANSITION", "production_job", job.id, job.serviceName, { from: previousStatus, to: targetStatus, workspaceId: job.workspaceId });
+
+    if (targetStatus === "CLIENT_REVIEW") {
+      try {
+        db.emitOperationalNotification(job.workspaceId, {
+          eventType: "reviewReadyAlerts",
+          fingerprint: `pjob_client_review:${job.id}`,
+          title: "Creative Deliverables Ready for Review",
+          message: `New deliverables for '${job.serviceName}' are ready for your review in My Work.`,
+          category: "approval",
+          severity: "high",
+          type: "request",
+          actionTab: "my-work",
+          actionLabel: "Open Review Room",
+          entityType: "production_job",
+          entityId: job.id,
+          entityTitle: job.serviceName,
+          link: job.projectId ? `/projects?id=${job.projectId}` : "/requests",
+        });
+      } catch (_err) {
+        // Non-fatal
+      }
+    } else if (targetStatus === "BLOCKED") {
+      try {
+        db.emitOperationalNotification(job.workspaceId, {
+          eventType: "blockedAlerts",
+          fingerprint: `pjob_blocked:${job.id}`,
+          title: `Production On Hold: ${job.serviceName}`,
+          message: updated.blockedReason || "Production requires client or studio action to continue.",
+          category: "studio",
+          severity: "high",
+          type: "warning",
+          actionTab: "requests",
+          actionLabel: "View Status",
+          entityType: "production_job",
+          entityId: job.id,
+          entityTitle: job.serviceName,
+        });
+      } catch (_err) {
+        // Non-fatal
+      }
+    }
+
+    res.json({ job: updated });
+  } catch (err: any) {
+    res.status(err.statusCode || 409).json({ error: err.message, code: err.code });
+  }
+});
+
+// Phase 6: Explicit Producer / Collaborator Assignment & Workload Tracking
+apiRouter.post("/admin/production/jobs/:jobId/assign", requireAuth, requireAdmin(["super_admin", "admin"]), (req: AuthenticatedRequest, res: Response) => {
+  const job = db.getProductionJobById(req.params.jobId);
+  if (!job) return res.status(404).json({ error: "Production job not found" });
+  const { assignedStudio, assignedProducer, assignedAdminId, collaborators, reason, expectedVersion } = req.body || {};
+  if (!assignedStudio || typeof assignedStudio !== "string") {
+    return res.status(400).json({ error: "assignedStudio is required" });
+  }
+  try {
+    const updated = db.assignProductionJob(job.id, {
+      assignedStudio: assignedStudio.trim(),
+      assignedProducer: typeof assignedProducer === "string" && assignedProducer.trim() ? assignedProducer.trim() : undefined,
+      assignedAdminId: typeof assignedAdminId === "string" && assignedAdminId.trim() ? assignedAdminId.trim() : undefined,
+      collaborators: Array.isArray(collaborators) ? collaborators : undefined,
+      reason: typeof reason === "string" ? reason.trim().slice(0, 500) : undefined,
+      expectedVersion: expectedVersion !== undefined ? Number(expectedVersion) : undefined,
+      actor: { id: req.user!.id, name: req.user!.fullName || req.user!.email, role: req.user!.systemRole || "admin" },
+    });
+    logProductionAudit(req, "PRODUCTION_JOB_ASSIGNED", "production_job", job.id, job.serviceName, {
+      workspaceId: job.workspaceId,
+      assignedStudio: updated.assignedStudio,
+      assignedProducer: updated.assignedProducer || null,
+      collaboratorCount: updated.collaborators?.length || 0,
+    });
+    res.json({ success: true, job: updated });
+  } catch (err: any) {
+    res.status(err.statusCode || 409).json({ error: err.message, code: err.code });
+  }
+});
+
+// Phase 6: Admin Brief Clarification Request (preserves original brief)
+apiRouter.post("/admin/production/jobs/:jobId/request-clarification", requireAuth, requireAdmin(["super_admin", "admin"]), (req: AuthenticatedRequest, res: Response) => {
+  const job = db.getProductionJobById(req.params.jobId);
+  if (!job) return res.status(404).json({ error: "Production job not found" });
+  const { prompt, missingFields, expectedVersion } = req.body || {};
+  const promptCheck = validateBoundedString(prompt, "prompt", { required: true, minLength: 3, maxLength: 3000 });
+  if (!promptCheck.ok) return res.status(400).json({ error: promptCheck.error });
+
+  try {
+    const result = db.requestJobClarification(job.id, {
+      prompt: promptCheck.value,
+      missingFields: Array.isArray(missingFields) ? missingFields : [],
+      expectedVersion: expectedVersion !== undefined ? Number(expectedVersion) : undefined,
+      actor: { id: req.user!.id, name: req.user!.fullName || req.user!.email, role: req.user!.systemRole || "admin" },
+    });
+    logProductionAudit(req, "PRODUCTION_CLARIFICATION_REQUESTED", "production_job", job.id, job.serviceName, {
+      workspaceId: job.workspaceId,
+      clarificationId: result.clarification.id,
+    });
+    try {
+      db.emitOperationalNotification(job.workspaceId, {
+        eventType: "clarificationAlerts",
+        fingerprint: `pjob_clarify:${job.id}`,
+        title: `Clarification Needed: ${job.serviceName}`,
+        message: promptCheck.value,
+        category: "studio",
+        severity: "high",
+        type: "warning",
+        actionTab: "requests",
+        actionLabel: "Respond to Studio",
+        entityType: "production_job",
+        entityId: job.id,
+        entityTitle: job.serviceName,
+      });
+    } catch {
+      // Non-fatal
+    }
+    res.status(201).json({ success: true, job: result.job, clarification: result.clarification });
+  } catch (err: any) {
+    res.status(err.statusCode || 409).json({ error: err.message, code: err.code });
+  }
+});
+
+// Phase 6: Internal Production QC / Review Gate (distinct from Phase 5 advisory rubrics)
+apiRouter.post("/admin/production/jobs/:jobId/internal-qc", requireAuth, requireAdmin(["super_admin", "admin"]), (req: AuthenticatedRequest, res: Response) => {
+  const job = db.getProductionJobById(req.params.jobId);
+  if (!job) return res.status(404).json({ error: "Production job not found" });
+  const { deliverableId, versionNumber, verdict, technicalChecks, creativeNotes, blockingIssues, advanceToClientReview } = req.body || {};
+  if (verdict !== "passed" && verdict !== "changes_needed") {
+    return res.status(400).json({ error: "verdict must be 'passed' or 'changes_needed'" });
+  }
+  const checks = Array.isArray(technicalChecks) ? technicalChecks : [];
+  try {
+    const result = db.recordInternalQcReview(job.id, {
+      deliverableId,
+      versionNumber: versionNumber ? Number(versionNumber) : undefined,
+      verdict,
+      technicalChecks: checks,
+      creativeNotes: typeof creativeNotes === "string" ? creativeNotes.trim().slice(0, 3000) : undefined,
+      blockingIssues: Array.isArray(blockingIssues) ? blockingIssues.map((x: any) => String(x).trim()).filter(Boolean) : undefined,
+      advanceToClientReview: Boolean(advanceToClientReview),
+      actor: { id: req.user!.id, name: req.user!.fullName || req.user!.email, role: req.user!.systemRole || "admin" },
+    });
+    logProductionAudit(req, "PRODUCTION_INTERNAL_QC", "production_job", job.id, job.serviceName, {
+      workspaceId: job.workspaceId,
+      qcId: result.qcReview.id,
+      verdict,
+      advanceToClientReview: Boolean(advanceToClientReview),
+    });
+    if (result.job.status === "CLIENT_REVIEW") {
+      try {
+        db.emitOperationalNotification(job.workspaceId, {
+          eventType: "reviewReadyAlerts",
+          fingerprint: `pjob_client_review:${job.id}`,
+          title: "Ready for Client Review",
+          message: `Deliverables for '${job.serviceName}' passed internal studio QC and are ready for your review.`,
+          category: "approval",
+          severity: "high",
+          type: "request",
+          actionTab: "my-work",
+          actionLabel: "Open Review Room",
+          entityType: "production_job",
+          entityId: job.id,
+          entityTitle: job.serviceName,
+        });
+      } catch {
+        // Non-fatal
+      }
+    }
+    res.status(201).json({ success: true, job: result.job, qcReview: result.qcReview });
+  } catch (err: any) {
+    res.status(err.statusCode || 409).json({ error: err.message, code: err.code });
+  }
+});
+
+// Phase 6: Explicit Blocked & Recovery Actions
+apiRouter.post("/admin/production/jobs/:jobId/block", requireAuth, requireAdmin(["super_admin", "admin"]), (req: AuthenticatedRequest, res: Response) => {
+  const job = db.getProductionJobById(req.params.jobId);
+  if (!job) return res.status(404).json({ error: "Production job not found" });
+  const reasonCheck = validateBoundedString(req.body?.reason, "reason", { required: true, minLength: 3, maxLength: 1000 });
+  if (!reasonCheck.ok) return res.status(400).json({ error: reasonCheck.error });
+  try {
+    const updated = db.blockProductionJob(job.id, {
+      reason: reasonCheck.value,
+      expectedVersion: req.body?.expectedVersion !== undefined ? Number(req.body.expectedVersion) : undefined,
+      actor: { id: req.user!.id, name: req.user!.fullName || req.user!.email, role: req.user!.systemRole || "admin" },
+    });
+    logProductionAudit(req, "PRODUCTION_JOB_BLOCKED", "production_job", job.id, job.serviceName, { workspaceId: job.workspaceId, reason: reasonCheck.value });
+    try {
+      db.emitOperationalNotification(job.workspaceId, {
+        eventType: "blockedAlerts",
+        fingerprint: `pjob_blocked:${job.id}`,
+        title: `Production On Hold: ${job.serviceName}`,
+        message: reasonCheck.value,
+        category: "studio",
+        severity: "high",
+        type: "warning",
+        actionTab: "requests",
+        actionLabel: "View Request",
+        entityType: "production_job",
+        entityId: job.id,
+        entityTitle: job.serviceName,
+      });
+    } catch {
+      // Non-fatal
+    }
+    res.json({ success: true, job: updated });
+  } catch (err: any) {
+    res.status(err.statusCode || 409).json({ error: err.message, code: err.code });
+  }
+});
+
+apiRouter.post("/admin/production/jobs/:jobId/unblock", requireAuth, requireAdmin(["super_admin", "admin"]), (req: AuthenticatedRequest, res: Response) => {
+  const job = db.getProductionJobById(req.params.jobId);
+  if (!job) return res.status(404).json({ error: "Production job not found" });
+  try {
+    const updated = db.unblockProductionJob(job.id, {
+      targetStatus: req.body?.targetStatus ? normalizeRequestStageToJobStatus(req.body.targetStatus) : undefined,
+      note: typeof req.body?.note === "string" ? req.body.note.trim() : undefined,
+      expectedVersion: req.body?.expectedVersion !== undefined ? Number(req.body.expectedVersion) : undefined,
+      actor: { id: req.user!.id, name: req.user!.fullName || req.user!.email, role: req.user!.systemRole || "admin" },
+    });
+    db.resolveNotificationsByFingerprintPrefix(job.workspaceId, `pjob_blocked:${job.id}`);
+    logProductionAudit(req, "PRODUCTION_JOB_UNBLOCKED", "production_job", job.id, job.serviceName, { workspaceId: job.workspaceId, targetStatus: updated.status });
+    res.json({ success: true, job: updated });
+  } catch (err: any) {
+    res.status(err.statusCode || 409).json({ error: err.message, code: err.code });
+  }
 });
 
 apiRouter.post("/admin/production/jobs/:jobId/deliverables/:deliverableId/versions", requireAuth, requireAdmin(["super_admin", "admin"]), (req: AuthenticatedRequest, res: Response) => {
@@ -4353,7 +4864,7 @@ apiRouter.post("/admin/production/jobs/:jobId/deliverables/:deliverableId/versio
   if (isTerminalJobStatus(job.status)) {
     return res.status(409).json({ error: `Cannot upload new deliverable versions for job in status '${job.status}'` });
   }
-  const { title, previewUrl, fileUrl, fileSize, fileType, notes, status } = req.body || {};
+  const { title, previewUrl, fileUrl, fileSize, fileSizeBytes, fileType, checksum, specsVerified, validationSummary, notes, status } = req.body || {};
   if (!previewUrl && !fileUrl) {
     return res.status(400).json({ error: "previewUrl or fileUrl is required" });
   }
@@ -4362,62 +4873,106 @@ apiRouter.post("/admin/production/jobs/:jobId/deliverables/:deliverableId/versio
   const fileCheck = validateAssetUrlField(fileUrl, "fileUrl");
   if (!fileCheck.ok) return res.status(400).json({ error: fileCheck.error });
 
+  const specCheck = validateDeliverableFileSpec({ fileType, fileSizeBytes, previewUrl: previewCheck.value, fileUrl: fileCheck.value });
+  if (!specCheck.ok) {
+    return res.status(400).json({ error: "error" in specCheck ? specCheck.error : "Invalid deliverable specification" });
+  }
+
   const result = db.addDeliverableVersion(job.id, req.params.deliverableId, {
     title,
-    previewUrl: previewCheck.value || fileCheck.value,
-    fileUrl: fileCheck.value || previewCheck.value,
+    previewUrl: previewCheck.value || fileCheck.value!,
+    fileUrl: fileCheck.value || previewCheck.value!,
     fileSize,
-    fileType,
+    fileSizeBytes: specCheck.fileSizeBytes,
+    fileType: specCheck.fileType || fileType,
+    checksum: typeof checksum === "string" ? checksum.trim().slice(0, 128) : undefined,
+    specsVerified: typeof specsVerified === "boolean" ? specsVerified : true,
+    validationSummary: typeof validationSummary === "string" ? validationSummary.trim().slice(0, 240) : undefined,
     notes,
     uploadedBy: req.user!.fullName || "Studio Producer",
+    actorId: req.user!.id,
     status: status || "client_review",
   });
-  logProductionAudit(req, "PRODUCTION_VERSION_UPLOADED", "production_job", job.id, job.serviceName, { deliverableId: req.params.deliverableId, version: result.version.versionNumber, workspaceId: job.workspaceId });
+  logProductionAudit(req, "PRODUCTION_VERSION_UPLOADED", "production_job", job.id, job.serviceName, {
+    deliverableId: req.params.deliverableId,
+    version: result.version.versionNumber,
+    invalidatedApprovalsCount: result.invalidatedApprovalsCount,
+    workspaceId: job.workspaceId,
+  });
 
   if (status === "client_review" || !status) {
     try {
-      db.addNotification(
-        job.workspaceId,
-        "Deliverable Updated",
-        `Version ${result.version.versionNumber} for '${result.version.title}' is ready for client review.`,
-        "info",
-        job.projectId ? `/projects?id=${job.projectId}` : "/requests"
-      );
+      db.emitOperationalNotification(job.workspaceId, {
+        eventType: "reviewReadyAlerts",
+        fingerprint: `pjob_client_review:${job.id}`,
+        title: "Deliverable Updated",
+        message: `Version ${result.version.versionNumber} for '${result.version.title}' is ready for client review.`,
+        category: "approval",
+        severity: "high",
+        type: "request",
+        actionTab: "my-work",
+        actionLabel: "Review Deliverable",
+        entityType: "production_job",
+        entityId: job.id,
+        entityTitle: result.version.title,
+        link: job.projectId ? `/projects?id=${job.projectId}` : "/requests",
+      });
     } catch (_err) {
       // Non-fatal
     }
   }
 
-  res.status(201).json({ success: true, job: result.job, version: result.version });
+  res.status(201).json({
+    success: true,
+    job: result.job,
+    version: result.version,
+    invalidatedApprovalsCount: result.invalidatedApprovalsCount,
+  });
 });
 
 apiRouter.post("/admin/production/jobs/:jobId/deliver", requireAuth, requireAdmin(["super_admin", "admin"]), (req: AuthenticatedRequest, res: Response) => {
   const job = db.getProductionJobById(req.params.jobId);
   if (!job) return res.status(404).json({ error: "Production job not found" });
-  const { note } = req.body || {};
+  const { note, idempotencyKey, simulateFailureReason } = req.body || {};
   try {
     const { job: updatedJob, createdAssets } = db.finalizeJobDelivery(job.id, {
       deliveredBy: req.user!.id,
       deliveredByName: req.user!.fullName || "Studio Admin",
       note,
+      idempotencyKey: typeof idempotencyKey === "string" ? idempotencyKey.trim().slice(0, 120) : undefined,
+      simulateFailureReason: typeof simulateFailureReason === "string" && simulateFailureReason.trim() ? simulateFailureReason.trim() : undefined,
     });
+    db.resolveNotificationsByFingerprintPrefix(job.workspaceId, `pjob_client_review:${job.id}`);
     logProductionAudit(req, "PRODUCTION_JOB_DELIVERED", "production_job", job.id, job.serviceName, { workspaceId: job.workspaceId, assetCount: createdAssets.length, assetIds: createdAssets.map((a) => a.id) });
 
     try {
-      db.addNotification(
-        job.workspaceId,
-        "Studio Assets Delivered",
-        `Final assets for '${job.serviceName}' have been delivered to your Project and Workspace Library.`,
-        "success",
-        job.projectId ? `/projects?id=${job.projectId}` : "/library"
-      );
+      db.emitOperationalNotification(job.workspaceId, {
+        eventType: "deliveryAlerts",
+        fingerprint: `pjob_delivered:${job.id}`,
+        title: "Studio Assets Delivered",
+        message: `Final assets for '${job.serviceName}' have been delivered to your Project and Workspace Library.`,
+        category: "studio",
+        severity: "low",
+        type: "success",
+        actionTab: "library",
+        actionLabel: "Open Library",
+        entityType: "production_job",
+        entityId: job.id,
+        entityTitle: job.serviceName,
+        link: job.projectId ? `/projects?id=${job.projectId}` : "/library",
+      });
     } catch (_err) {
       // Non-fatal
     }
 
     res.status(201).json({ success: true, job: updatedJob, createdAssets });
   } catch (err: any) {
-    res.status(409).json({ error: err.message || "Cannot deliver production job" });
+    const refreshed = db.getProductionJobById(job.id);
+    res.status(err.statusCode || 409).json({
+      error: err.message || "Cannot deliver production job",
+      code: err.code,
+      deliveryState: refreshed?.deliveryState,
+    });
   }
 });
 

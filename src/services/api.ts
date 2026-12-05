@@ -75,6 +75,12 @@ import {
   IntegrationsHealthOverview,
   ClientBriefDirectionAssist,
   AdminJobIntelligenceReport,
+  WorkspaceNotificationPreferences,
+  BriefClarification,
+  InternalQcCheckItem,
+  InternalQcReview,
+  ProductionCollaborator,
+  ProductionQueuesAndWorkload,
 } from "../types";
 
 const TOKEN_KEY = "keedohub_session_token";
@@ -518,6 +524,47 @@ export const api = {
         `/api/workspaces/${encodeURIComponent(workspaceId)}/production-jobs${q}`
       );
     },
+    get: async (workspaceId: string, jobId: string) => {
+      return request<{ job: ProductionJob }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/production-jobs/${encodeURIComponent(jobId)}`
+      );
+    },
+    clarify: async (
+      workspaceId: string,
+      jobId: string,
+      payload: { clarificationId?: string; response: string }
+    ) => {
+      return request<{ success: boolean; clarification: BriefClarification; job: ProductionJob }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/production-jobs/${encodeURIComponent(jobId)}/clarify`,
+        {
+          method: "POST",
+          body: JSON.stringify(payload),
+        }
+      );
+    },
+    checkDeliverableAccess: async (
+      workspaceId: string,
+      jobId: string,
+      deliverableId: string,
+      versionNumber: number,
+      mode: "preview" | "download" = "download"
+    ) => {
+      return request<{
+        allowed: boolean;
+        deliverableId: string;
+        deliverableTitle: string;
+        versionNumber: number;
+        downloadAllowed: boolean;
+        previewUrl: string;
+        fileUrl: string;
+        fileType?: string;
+        fileSize?: string;
+        fileSizeBytes?: number;
+        specsVerified: boolean;
+      }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/production-jobs/${encodeURIComponent(jobId)}/deliverables/${encodeURIComponent(deliverableId)}/versions/${encodeURIComponent(String(versionNumber))}/access?mode=${encodeURIComponent(mode)}`
+      );
+    },
     approve: async (
       workspaceId: string,
       jobId: string,
@@ -534,7 +581,7 @@ export const api = {
     requestRevision: async (
       workspaceId: string,
       jobId: string,
-      payload: { deliverableId?: string; versionNumber?: number; reason: string; requestedChanges?: string; referenceUrl?: string }
+      payload: { deliverableId?: string; deliverableTitle?: string; versionNumber?: number; reason: string; requestedChanges?: string; referenceUrl?: string }
     ) => {
       return request<{ success: boolean; job: ProductionJob; revision: any }>(
         `/api/workspaces/${encodeURIComponent(workspaceId)}/production-jobs/${encodeURIComponent(jobId)}/revision`,
@@ -992,6 +1039,22 @@ export const api = {
         method: "POST",
       });
     },
+
+    getPreferences: async (workspaceId: string) => {
+      return request<{ preferences: WorkspaceNotificationPreferences }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/notification-preferences`
+      );
+    },
+
+    updatePreferences: async (workspaceId: string, patch: Partial<WorkspaceNotificationPreferences>) => {
+      return request<{ preferences: WorkspaceNotificationPreferences }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/notification-preferences`,
+        {
+          method: "PUT",
+          body: JSON.stringify(patch),
+        }
+      );
+    },
   },
 
   activityLogs: {
@@ -1006,7 +1069,7 @@ export const api = {
     },
 
     create: async (workspaceId: string, data: Partial<CreativeRequest>) => {
-      return request<{ request: CreativeRequest }>(`/api/workspaces/${workspaceId}/creative-requests`, {
+      return request<{ request: CreativeRequest; job?: ProductionJob }>(`/api/workspaces/${workspaceId}/creative-requests`, {
         method: "POST",
         body: JSON.stringify(data),
       });
@@ -1019,6 +1082,13 @@ export const api = {
       });
     },
 
+    clarify: async (workspaceId: string, requestId: string, payload: { clarificationId?: string; response: string }) => {
+      return request<{ success: boolean; clarification: BriefClarification; request: CreativeRequest; job: ProductionJob }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/creative-requests/${encodeURIComponent(requestId)}/clarify`,
+        { method: "POST", body: JSON.stringify(payload) }
+      );
+    },
+
     // Phase 3 — customer requests a revision (guarded server-side by plan allowance).
     requestRevision: async (workspaceId: string, requestId: string, data: { reason: string; instructions?: string }) => {
       return request<{ revision: any; request: CreativeRequest }>(
@@ -1028,49 +1098,147 @@ export const api = {
     },
   },
 
-  // Phase 3 — Admin Production Center (cross-workspace, admin-only).
+  // Phase 3 & 6 — Admin Production Center (cross-workspace, admin-only).
   production: {
+    queues: async () => {
+      return request<ProductionQueuesAndWorkload>(`/api/admin/production/queues`);
+    },
+    workload: async () => {
+      return request<ProductionQueuesAndWorkload>(`/api/admin/production/workload`);
+    },
     // §14 Production Queue — unified production jobs (request-driven lifecycle engine).
     jobs: {
-      list: async (filters?: { status?: string; studio?: string; priority?: string; identity?: string; search?: string }) => {
+      list: async (filters?: {
+        queue?: string;
+        status?: string;
+        studio?: string;
+        priority?: string;
+        identity?: string;
+        producer?: string;
+        unassigned?: boolean;
+        overdue?: boolean;
+        search?: string;
+      }) => {
         const params = new URLSearchParams();
-        if (filters) Object.entries(filters).forEach(([k, v]) => { if (v) params.append(k, v); });
+        if (filters) {
+          Object.entries(filters).forEach(([k, v]) => {
+            if (v !== undefined && v !== null && v !== "") params.append(k, String(v));
+          });
+        }
         const q = params.toString();
-        return request<{ jobs: any[] }>(`/api/admin/production/jobs${q ? `?${q}` : ""}`);
+        return request<{ jobs: ProductionJob[] }>(`/api/admin/production/jobs${q ? `?${q}` : ""}`);
       },
       get: async (jobId: string) => {
-        return request<{ job: any }>(`/api/admin/production/jobs/${encodeURIComponent(jobId)}`);
+        return request<{ job: ProductionJob }>(`/api/admin/production/jobs/${encodeURIComponent(jobId)}`);
       },
       update: async (jobId: string, data: Record<string, unknown>) => {
-        return request<{ job: any }>(`/api/admin/production/jobs/${encodeURIComponent(jobId)}`, {
+        return request<{ job: ProductionJob }>(`/api/admin/production/jobs/${encodeURIComponent(jobId)}`, {
           method: "PUT", body: JSON.stringify(data),
         });
       },
-      transition: async (jobId: string, status: string) => {
-        return request<{ job: any }>(`/api/admin/production/jobs/${encodeURIComponent(jobId)}/transition`, {
-          method: "POST", body: JSON.stringify({ status }),
+      transition: async (
+        jobId: string,
+        status: string,
+        options?: { expectedVersion?: number; note?: string; blockedReason?: string }
+      ) => {
+        return request<{ job: ProductionJob }>(`/api/admin/production/jobs/${encodeURIComponent(jobId)}/transition`, {
+          method: "POST", body: JSON.stringify({ status, ...(options || {}) }),
         });
+      },
+      assign: async (
+        jobId: string,
+        data: {
+          assignedStudio: string;
+          assignedProducer?: string;
+          assignedAdminId?: string;
+          collaborators?: ProductionCollaborator[];
+          reason?: string;
+          expectedVersion?: number;
+        }
+      ) => {
+        return request<{ success: boolean; job: ProductionJob }>(
+          `/api/admin/production/jobs/${encodeURIComponent(jobId)}/assign`,
+          { method: "POST", body: JSON.stringify(data) }
+        );
+      },
+      requestClarification: async (
+        jobId: string,
+        data: { prompt: string; missingFields?: string[]; expectedVersion?: number }
+      ) => {
+        return request<{ success: boolean; job: ProductionJob; clarification: BriefClarification }>(
+          `/api/admin/production/jobs/${encodeURIComponent(jobId)}/request-clarification`,
+          { method: "POST", body: JSON.stringify(data) }
+        );
+      },
+      internalQc: async (
+        jobId: string,
+        data: {
+          deliverableId?: string;
+          versionNumber?: number;
+          verdict: "passed" | "changes_needed";
+          technicalChecks: InternalQcCheckItem[];
+          creativeNotes?: string;
+          blockingIssues?: string[];
+          advanceToClientReview?: boolean;
+        }
+      ) => {
+        return request<{ success: boolean; job: ProductionJob; qcReview: InternalQcReview }>(
+          `/api/admin/production/jobs/${encodeURIComponent(jobId)}/internal-qc`,
+          { method: "POST", body: JSON.stringify(data) }
+        );
+      },
+      block: async (jobId: string, data: { reason: string; expectedVersion?: number }) => {
+        return request<{ success: boolean; job: ProductionJob }>(
+          `/api/admin/production/jobs/${encodeURIComponent(jobId)}/block`,
+          { method: "POST", body: JSON.stringify(data) }
+        );
+      },
+      unblock: async (jobId: string, data?: { targetStatus?: string; note?: string; expectedVersion?: number }) => {
+        return request<{ success: boolean; job: ProductionJob }>(
+          `/api/admin/production/jobs/${encodeURIComponent(jobId)}/unblock`,
+          { method: "POST", body: JSON.stringify(data || {}) }
+        );
       },
       createDeliverable: async (jobId: string, data: { title: string; category?: string; format?: string; specs?: string; downloadAllowed?: boolean }) => {
-        return request<{ job: any; deliverable: any }>(`/api/admin/production/jobs/${encodeURIComponent(jobId)}/deliverables`, {
+        return request<{ job: ProductionJob; deliverable: any }>(`/api/admin/production/jobs/${encodeURIComponent(jobId)}/deliverables`, {
           method: "POST", body: JSON.stringify(data),
         });
       },
-      uploadVersion: async (jobId: string, deliverableId: string, data: { title?: string; previewUrl?: string; fileUrl?: string; fileSize?: string; fileType?: string; notes?: string; status?: string }) => {
-        return request<{ job: any; version: any }>(`/api/admin/production/jobs/${encodeURIComponent(jobId)}/deliverables/${encodeURIComponent(deliverableId)}/versions`, {
-          method: "POST", body: JSON.stringify(data),
-        });
+      uploadVersion: async (
+        jobId: string,
+        deliverableId: string,
+        data: {
+          title?: string;
+          previewUrl?: string;
+          fileUrl?: string;
+          fileSize?: string;
+          fileSizeBytes?: number;
+          fileType?: string;
+          checksum?: string;
+          specsVerified?: boolean;
+          validationSummary?: string;
+          notes?: string;
+          status?: string;
+        }
+      ) => {
+        return request<{ job: ProductionJob; version: any; invalidatedApprovalsCount?: number }>(
+          `/api/admin/production/jobs/${encodeURIComponent(jobId)}/deliverables/${encodeURIComponent(deliverableId)}/versions`,
+          {
+            method: "POST", body: JSON.stringify(data),
+          }
+        );
       },
       resolveRevision: async (jobId: string, revisionId: string) => {
-        return request<{ job: any; revision: any }>(`/api/admin/production/jobs/${encodeURIComponent(jobId)}/revisions/${encodeURIComponent(revisionId)}/resolve`, {
+        return request<{ job: ProductionJob; revision: any }>(`/api/admin/production/jobs/${encodeURIComponent(jobId)}/revisions/${encodeURIComponent(revisionId)}/resolve`, {
           method: "POST",
         });
       },
       // §18 Delivery — packages approved deliverable versions into real customer
       // Library assets (server-side finalizeJobDelivery engine).
-      deliver: async (jobId: string, note?: string) => {
-        return request<{ job: any; createdAssets: any[] }>(`/api/admin/production/jobs/${encodeURIComponent(jobId)}/deliver`, {
-          method: "POST", body: JSON.stringify({ note }),
+      deliver: async (jobId: string, noteOrPayload?: string | { note?: string; idempotencyKey?: string }) => {
+        const body = typeof noteOrPayload === "string" ? { note: noteOrPayload } : (noteOrPayload || {});
+        return request<{ success: boolean; job: ProductionJob; createdAssets: Asset[] }>(`/api/admin/production/jobs/${encodeURIComponent(jobId)}/deliver`, {
+          method: "POST", body: JSON.stringify(body),
         });
       },
       getIntelligence: async (jobId: string) => {

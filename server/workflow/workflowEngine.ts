@@ -84,7 +84,7 @@ export class WorkflowEngine {
             type: "request",
             read: false,
             resolved: false,
-            actionTab: "studio",
+            actionTab: "my-work",
             actionLabel: "Review Quote & Approve",
             entityType: "studio_quote",
             entityId: quote.id,
@@ -104,7 +104,7 @@ export class WorkflowEngine {
       }
     }
 
-    // 3. Check Studio Deliverables Ready for Review
+    // 3. Check Studio Deliverables & Canonical Production Jobs Ready for Review / Clarification / Blocked
     const deliverables = db.getStudioDeliverables(workspaceId);
     for (const d of deliverables) {
       if (d.status === 'ready_for_review') {
@@ -121,8 +121,8 @@ export class WorkflowEngine {
             type: "request",
             read: false,
             resolved: false,
-            actionTab: "studio",
-            actionLabel: "Review Asset in Studio",
+            actionTab: "my-work",
+            actionLabel: "Review in My Work",
             entityType: "studio_deliverable",
             entityId: d.id,
             entityTitle: d.name,
@@ -137,6 +137,72 @@ export class WorkflowEngine {
         if (matching) {
           matching.resolved = true;
           matching.resolvedAt = new Date().toISOString();
+        }
+      }
+    }
+
+    const notifPrefs = db.getWorkspaceNotificationPreferences(workspaceId);
+    const prodJobs = db.getProductionJobs(workspaceId);
+    for (const pj of prodJobs) {
+      if (pj.status === "AWAITING_CLARIFICATION" && notifPrefs.clarificationAlerts) {
+        const fp = `pjob_clarify:${pj.id}`;
+        if (!existingFingerprints.has(fp)) {
+          newNotifications.push({
+            id: "notif_" + crypto.randomUUID().substring(0, 8),
+            workspaceId,
+            fingerprint: fp,
+            title: `Clarification Needed: ${pj.serviceName}`,
+            message: pj.clarifications?.find((c) => c.status === "open")?.prompt || "The studio needs a quick detail before proceeding.",
+            category: "studio",
+            severity: "high",
+            type: "warning",
+            read: false,
+            resolved: false,
+            actionTab: "requests",
+            actionLabel: "Answer Clarification",
+            entityType: "production_job",
+            entityId: pj.id,
+            entityTitle: pj.serviceName,
+            createdAt: pj.updatedAt || pj.createdAt,
+          });
+          existingFingerprints.add(fp);
+        }
+      } else {
+        const matchingClar = existingNotifs.find((n) => n.fingerprint === `pjob_clarify:${pj.id}` && !n.resolved);
+        if (matchingClar) {
+          matchingClar.resolved = true;
+          matchingClar.resolvedAt = new Date().toISOString();
+        }
+      }
+
+      if (pj.status === "CLIENT_REVIEW" && notifPrefs.reviewReadyAlerts) {
+        const fp = `pjob_client_review:${pj.id}`;
+        if (!existingFingerprints.has(fp)) {
+          newNotifications.push({
+            id: "notif_" + crypto.randomUUID().substring(0, 8),
+            workspaceId,
+            fingerprint: fp,
+            title: `Ready for Your Review: ${pj.serviceName}`,
+            message: `Client proof is ready for approval or revision feedback.`,
+            category: "approval",
+            severity: "high",
+            type: "request",
+            read: false,
+            resolved: false,
+            actionTab: "my-work",
+            actionLabel: "Open Review Room",
+            entityType: "production_job",
+            entityId: pj.id,
+            entityTitle: pj.serviceName,
+            createdAt: pj.updatedAt || pj.createdAt,
+          });
+          existingFingerprints.add(fp);
+        }
+      } else {
+        const matchingRev = existingNotifs.find((n) => n.fingerprint === `pjob_client_review:${pj.id}` && !n.resolved);
+        if (matchingRev && (pj.status === "APPROVED" || pj.status === "DELIVERED" || pj.status === "CANCELLED")) {
+          matchingRev.resolved = true;
+          matchingRev.resolvedAt = new Date().toISOString();
         }
       }
     }
@@ -188,7 +254,7 @@ export class WorkflowEngine {
             type: "warning",
             read: false,
             resolved: false,
-            actionTab: "studio",
+            actionTab: "requests",
             actionLabel: "Request Audio Mastering",
             entityType: "release",
             entityId: rel.id,

@@ -3,9 +3,11 @@ import { useAuth } from "../context/AuthContext";
 import { api } from "../services/api";
 import {
   ProductionJob,
-  ProductionDeliverable,
   ProductionJobStatus,
   AdminJobIntelligenceReport,
+  ProductionQueuesAndWorkload,
+  InternalQcCheckItem,
+  ProductionCollaborator,
 } from "../types";
 import {
   ShieldCheck,
@@ -20,29 +22,31 @@ import {
   Upload,
   Eye,
   FileText,
-  Sparkles,
   Search,
-  Filter,
-  ArrowRight,
   ExternalLink,
-  ChevronRight,
   MessageSquare,
   Lock,
-  Calendar,
-  User,
   Layers,
   Check,
   Compass,
+  Users,
+  PauseCircle,
+  PlayCircle,
+  ClipboardCheck,
+  History,
+  HelpCircle,
 } from "lucide-react";
 
 import { canAdvanceProduction } from "../domain/productionWorkflow";
 
 const PRODUCTION_STATUSES: { id: ProductionJobStatus; label: string; color: string }[] = [
   { id: "SUBMITTED", label: "Submitted", color: "bg-zinc-800 text-zinc-300 border-zinc-700" },
+  { id: "AWAITING_CLARIFICATION", label: "Awaiting Clarification", color: "bg-amber-500/15 text-amber-300 border-amber-500/30" },
   { id: "TRIAGED", label: "Triaged", color: "bg-purple-500/10 text-purple-400 border-purple-500/20" },
   { id: "ASSIGNED", label: "Assigned", color: "bg-blue-500/10 text-blue-400 border-blue-500/20" },
   { id: "IN_PRODUCTION", label: "In Production", color: "bg-cyan-500/10 text-cyan-400 border-cyan-500/20" },
-  { id: "INTERNAL_REVIEW", label: "Internal Review", color: "bg-indigo-500/10 text-indigo-400 border-indigo-500/20" },
+  { id: "BLOCKED", label: "Blocked / On Hold", color: "bg-red-500/15 text-red-300 border-red-500/30" },
+  { id: "INTERNAL_REVIEW", label: "Internal QC", color: "bg-indigo-500/10 text-indigo-400 border-indigo-500/20" },
   { id: "CLIENT_REVIEW", label: "Client Review", color: "bg-amber-500/10 text-amber-400 border-amber-500/20" },
   { id: "REVISION_REQUESTED", label: "Revision Requested", color: "bg-orange-500/10 text-orange-400 border-orange-500/20" },
   { id: "APPROVED", label: "Approved", color: "bg-emerald-500/10 text-emerald-400 border-emerald-500/20" },
@@ -50,13 +54,67 @@ const PRODUCTION_STATUSES: { id: ProductionJobStatus; label: string; color: stri
   { id: "CANCELLED", label: "Cancelled", color: "bg-red-500/10 text-red-400 border-red-500/30" },
 ];
 
-const STUDIOS = [
-  "Visual Art & Artwork",
-  "Motion & Video",
-  "Music & Audio",
-  "Brand Identity",
-  "EPK & Editorial",
-  "Creative Marketing",
+const CANONICAL_STUDIOS: { id: string; label: string }[] = [
+  { id: "artwork", label: "Visual Art & Artwork" },
+  { id: "motion", label: "Motion & Video" },
+  { id: "content", label: "Social & Content" },
+  { id: "lyrics", label: "Lyrics & Audio Visual" },
+  { id: "epk", label: "EPK & Editorial" },
+  { id: "brand_asset", label: "Brand Identity & Kit" },
+  { id: "document", label: "Documents & Decks" },
+  { id: "template_engine", label: "Template System" },
+  { id: "export_engine", label: "Export & Packaging" },
+];
+
+const QUEUE_TABS: { key: keyof ProductionQueuesAndWorkload["queues"]; label: string }[] = [
+  { key: "all", label: "All Jobs" },
+  { key: "intake", label: "Intake" },
+  { key: "awaiting_clarification", label: "Clarification" },
+  { key: "unassigned", label: "Unassigned" },
+  { key: "in_production", label: "In Production" },
+  { key: "internal_review", label: "Internal QC" },
+  { key: "client_review", label: "Client Review" },
+  { key: "revisions", label: "Revisions" },
+  { key: "delivery_ready", label: "Delivery Ready" },
+  { key: "blocked", label: "Blocked" },
+  { key: "overdue", label: "Overdue" },
+  { key: "delivered", label: "Delivered" },
+];
+
+function normalizeStudioId(raw?: string): string {
+  const s = (raw || "").trim();
+  if (!s) return "artwork";
+  const lower = s.toLowerCase();
+  if (CANONICAL_STUDIOS.some((st) => st.id === lower)) return lower;
+  if (lower.includes("motion") || lower.includes("video")) return "motion";
+  if (lower.includes("brand")) return "brand_asset";
+  if (lower.includes("epk") || lower.includes("editorial")) return "epk";
+  if (lower.includes("lyric") || lower.includes("music") || lower.includes("audio")) return "lyrics";
+  if (lower.includes("doc")) return "document";
+  if (lower.includes("content") || lower.includes("marketing")) return "content";
+  return "artwork";
+}
+
+function normalizePriorityValue(raw?: string): "low" | "medium" | "high" | "urgent" {
+  const p = (raw || "medium").toLowerCase();
+  if (p === "normal") return "medium";
+  if (p === "rush") return "urgent";
+  if (p === "low" || p === "medium" || p === "high" || p === "urgent") return p;
+  return "medium";
+}
+
+function isJobOverdue(job: ProductionJob): boolean {
+  if (job.status === "DELIVERED" || job.status === "CANCELLED") return false;
+  if (!job.dueDate || job.dueDate === "Flexible") return false;
+  const ms = new Date(job.dueDate).getTime();
+  return Number.isFinite(ms) && ms < Date.now();
+}
+
+const DEFAULT_QC_CHECKS: InternalQcCheckItem[] = [
+  { id: "spec_match", label: "Format, dimensions & delivery specs match brief", type: "technical", passed: true },
+  { id: "file_integrity", label: "File integrity, resolution & safe link verified", type: "technical", passed: true },
+  { id: "brief_alignment", label: "Creative execution aligns with original brief & direction", type: "creative", passed: true },
+  { id: "rights_clear", label: "References, copy & asset usage verified clear", type: "technical", passed: true },
 ];
 
 export function ProductionCenter({
@@ -68,33 +126,63 @@ export function ProductionCenter({
   initialJobId?: string | null;
   onClearJob?: () => void;
 }) {
-  const { token, user } = useAuth();
+  const { user } = useAuth();
 
   const [jobs, setJobs] = useState<ProductionJob[]>([]);
+  const [workload, setWorkload] = useState<ProductionQueuesAndWorkload | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [selectedJobId, setSelectedJobId] = useState<string | null>(null);
+  const [showWorkloadPanel, setShowWorkloadPanel] = useState(false);
 
   // Filters
+  const [queueFilter, setQueueFilter] = useState<string>("all");
   const [statusFilter, setStatusFilter] = useState<string>("ALL");
   const [studioFilter, setStudioFilter] = useState<string>("ALL");
+  const [producerFilter, setProducerFilter] = useState<string>("");
   const [searchQuery, setSearchQuery] = useState<string>("");
 
-  // Edit fields for selected job
-  const [assignedStudio, setAssignedStudio] = useState("");
+  // Edit / assignment fields for selected job
+  const [assignedStudio, setAssignedStudio] = useState("artwork");
   const [assignedProducer, setAssignedProducer] = useState("");
-  const [priority, setPriority] = useState("normal");
+  const [assignedAdminId, setAssignedAdminId] = useState("");
+  const [collaborators, setCollaborators] = useState<ProductionCollaborator[]>([]);
+  const [newCollabName, setNewCollabName] = useState("");
+  const [newCollabRole, setNewCollabRole] = useState("");
+  const [assignmentReason, setAssignmentReason] = useState("");
+  const [priority, setPriority] = useState<"low" | "medium" | "high" | "urgent">("medium");
   const [dueDate, setDueDate] = useState("");
   const [internalNotes, setInternalNotes] = useState("");
   const [clientVisibleNotes, setClientVisibleNotes] = useState("");
   const [savingJob, setSavingJob] = useState(false);
+  const [savingAssign, setSavingAssign] = useState(false);
+
+  // Clarification & Blocker controls
+  const [showClarifyBox, setShowClarifyBox] = useState(false);
+  const [clarifyPrompt, setClarifyPrompt] = useState("");
+  const [clarifyMissingFields, setClarifyMissingFields] = useState("");
+  const [submittingClarify, setSubmittingClarify] = useState(false);
+
+  const [showBlockBox, setShowBlockBox] = useState(false);
+  const [blockReasonInput, setBlockReasonInput] = useState("");
+  const [submittingBlock, setSubmittingBlock] = useState(false);
+
+  // Internal QC state
+  const [qcDeliverableId, setQcDeliverableId] = useState("");
+  const [qcChecks, setQcChecks] = useState<InternalQcCheckItem[]>(DEFAULT_QC_CHECKS);
+  const [qcNotes, setQcNotes] = useState("");
+  const [qcBlockingIssues, setQcBlockingIssues] = useState("");
+  const [submittingQc, setSubmittingQc] = useState(false);
 
   // Deliverable version upload form state
   const [activeUploadDelId, setActiveUploadDelId] = useState<string | null>(null);
   const [newVerTitle, setNewVerTitle] = useState("");
   const [newVerPreviewUrl, setNewVerPreviewUrl] = useState("");
   const [newVerFileUrl, setNewVerFileUrl] = useState("");
+  const [newVerFileType, setNewVerFileType] = useState("image/png");
+  const [newVerFileSize, setNewVerFileSize] = useState("");
   const [newVerNotes, setNewVerNotes] = useState("");
-  const [newVerStatus, setNewVerStatus] = useState<"client_review" | "internal">("client_review");
+  const [newVerStatus, setNewVerStatus] = useState<"client_review" | "internal_review" | "internal">("client_review");
   const [submittingVersion, setSubmittingVersion] = useState(false);
 
   // New deliverable package form
@@ -143,26 +231,38 @@ export function ProductionCenter({
     }
   };
 
-  const fetchJobs = async () => {
+  const fetchJobs = async (overrideQueue?: string, overrideProducer?: string) => {
     try {
       setLoading(true);
-      const res = await fetch("/api/admin/production/jobs", {
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
-      });
-      if (res.ok) {
-        const data = await res.json();
-        const loaded: ProductionJob[] = data.jobs || [];
-        setJobs(loaded);
-        if (loaded.length > 0 && !selectedJobId) {
-          if (initialJobId && loaded.some((j) => j.id === initialJobId)) {
-            setSelectedJobId(initialJobId);
-            if (onClearJob) onClearJob();
-          } else {
-            setSelectedJobId(loaded[0].id);
-          }
+      setLoadError(null);
+      const activeQueue = overrideQueue !== undefined ? overrideQueue : queueFilter;
+      const activeProducer = overrideProducer !== undefined ? overrideProducer : producerFilter;
+      const [jobsRes, queuesRes] = await Promise.all([
+        api.production.jobs.list({
+          queue: activeQueue !== "all" ? activeQueue : undefined,
+          status: statusFilter !== "ALL" ? statusFilter : undefined,
+          studio: studioFilter !== "ALL" ? studioFilter : undefined,
+          producer: activeProducer || undefined,
+          search: searchQuery.trim() || undefined,
+        }),
+        api.production.queues(),
+      ]);
+      const loaded: ProductionJob[] = jobsRes.jobs || [];
+      setJobs(loaded);
+      setWorkload(queuesRes);
+      if (loaded.length > 0) {
+        if (initialJobId && loaded.some((j) => j.id === initialJobId)) {
+          setSelectedJobId(initialJobId);
+          if (onClearJob) onClearJob();
+        } else if (!selectedJobId || !loaded.some((j) => j.id === selectedJobId)) {
+          setSelectedJobId(loaded[0].id);
         }
+      } else {
+        setSelectedJobId(null);
       }
-    } catch (err) {
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Failed to load production jobs";
+      setLoadError(msg);
       console.error("Failed to load production jobs:", err);
     } finally {
       setLoading(false);
@@ -170,26 +270,45 @@ export function ProductionCenter({
   };
 
   useEffect(() => {
-    fetchJobs();
-  }, []);
+    void fetchJobs();
+  }, [queueFilter, statusFilter, studioFilter, producerFilter]);
 
   const selectedJob = jobs.find((j) => j.id === selectedJobId) || jobs[0] || null;
 
-  // Sync edit form & Phase 5 intelligence when selected job changes
   useEffect(() => {
     if (selectedJob) {
-      setAssignedStudio(selectedJob.assignedStudio || "Visual Art & Artwork");
-      setAssignedProducer(selectedJob.assignedProducer || user?.fullName || "Studio Producer");
-      setPriority(selectedJob.priority || "normal");
+      setAssignedStudio(normalizeStudioId(selectedJob.assignedStudio));
+      setAssignedProducer(selectedJob.assignedProducer || "");
+      setAssignedAdminId(selectedJob.assignedAdminId || "");
+      setCollaborators(selectedJob.collaborators || []);
+      setAssignmentReason("");
+      setPriority(normalizePriorityValue(selectedJob.priority));
       setDueDate(selectedJob.dueDate || "");
       setInternalNotes(selectedJob.internalNotes || "");
       setClientVisibleNotes(selectedJob.clientVisibleNotes || "");
+      setQcDeliverableId(selectedJob.deliverables?.[0]?.id || "");
+      setQcChecks(DEFAULT_QC_CHECKS.map((c) => ({ ...c })));
+      setQcNotes("");
+      setQcBlockingIssues("");
+      setShowClarifyBox(false);
+      setClarifyPrompt("");
+      setClarifyMissingFields("");
+      setShowBlockBox(false);
+      setBlockReasonInput("");
       setOverrideRationale("");
       void fetchJobIntelligence(selectedJob.id);
     } else {
       setIntelligence(null);
     }
-  }, [selectedJob?.id]);
+  }, [selectedJob?.id, selectedJob?.version]);
+
+  const handleConcurrencyOrError = async (err: unknown, fallback: string) => {
+    const msg = err instanceof Error ? err.message : fallback;
+    onNotify(msg, "error");
+    if (msg.toLowerCase().includes("conflict") || msg.toLowerCase().includes("modified")) {
+      await fetchJobs();
+    }
+  };
 
   const handleSaveArtDirection = async () => {
     if (!selectedJob || !selectedFamilyId) return;
@@ -204,7 +323,7 @@ export function ProductionCenter({
       onNotify("Art direction saved to production job.", "success");
       await fetchJobs();
     } catch (err: unknown) {
-      onNotify(err instanceof Error ? err.message : "Failed to save art direction", "error");
+      await handleConcurrencyOrError(err, "Failed to save art direction");
     } finally {
       setSavingDirection(false);
     }
@@ -226,66 +345,183 @@ export function ProductionCenter({
       onNotify("Human Art Director decision recorded.", "success");
       await fetchJobs();
     } catch (err: unknown) {
-      onNotify(err instanceof Error ? err.message : "Failed to record human decision", "error");
+      await handleConcurrencyOrError(err, "Failed to record human decision");
     } finally {
       setSubmittingOverride(false);
     }
   };
 
-  // Handle status transition
   const handleTransition = async (newStatus: ProductionJobStatus) => {
     if (!selectedJob) return;
+    if (newStatus === "BLOCKED") {
+      setShowBlockBox(true);
+      return;
+    }
     try {
-      const res = await fetch(`/api/admin/production/jobs/${selectedJob.id}/transition`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
-        body: JSON.stringify({ status: newStatus }),
+      await api.production.jobs.transition(selectedJob.id, newStatus, {
+        expectedVersion: selectedJob.version,
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Failed to update status");
-
-      onNotify(`Job status moved to ${newStatus}.`, "success");
+      onNotify(`Job status moved to ${newStatus.replace(/_/g, " ")}.`, "success");
       await fetchJobs();
     } catch (err: unknown) {
-      onNotify(err instanceof Error ? err.message : "Error updating status", "error");
+      await handleConcurrencyOrError(err, "Error updating status");
     }
   };
 
-  // Handle saving assignment, metadata and notes
+  const handleAssignJob = async () => {
+    if (!selectedJob) return;
+    try {
+      setSavingAssign(true);
+      await api.production.jobs.assign(selectedJob.id, {
+        assignedStudio,
+        assignedProducer: assignedProducer.trim() || undefined,
+        assignedAdminId: assignedAdminId || undefined,
+        collaborators,
+        reason: assignmentReason.trim() || undefined,
+        expectedVersion: selectedJob.version,
+      });
+      onNotify("Studio assignment & collaborators updated.", "success");
+      await fetchJobs();
+    } catch (err: unknown) {
+      await handleConcurrencyOrError(err, "Failed to update assignment");
+    } finally {
+      setSavingAssign(false);
+    }
+  };
+
   const handleSaveJobMetadata = async () => {
     if (!selectedJob) return;
     try {
       setSavingJob(true);
-      const res = await fetch(`/api/admin/production/jobs/${selectedJob.id}`, {
-        method: "PUT",
-        headers: {
-          "Content-Type": "application/json",
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
-        body: JSON.stringify({
-          assignedStudio,
-          assignedProducer,
-          priority,
-          dueDate,
-          internalNotes,
-          clientVisibleNotes,
-        }),
+      await api.production.jobs.update(selectedJob.id, {
+        assignedStudio,
+        assignedProducer: assignedProducer.trim() || undefined,
+        assignedAdminId: assignedAdminId || undefined,
+        collaborators,
+        priority,
+        dueDate: dueDate || "Flexible",
+        internalNotes,
+        clientVisibleNotes,
+        expectedVersion: selectedJob.version,
       });
-      if (!res.ok) throw new Error("Failed to save changes");
-
-      onNotify("Production job updated.", "success");
+      onNotify("Production job settings & notes saved.", "success");
       await fetchJobs();
     } catch (err: unknown) {
-      onNotify(err instanceof Error ? err.message : "Save failed", "error");
+      await handleConcurrencyOrError(err, "Failed to save job settings");
     } finally {
       setSavingJob(false);
     }
   };
 
-  // Handle adding a new deliverable version
+  const handleRequestClarification = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedJob || clarifyPrompt.trim().length < 3) {
+      onNotify("Please enter a clear clarification question for the client.", "error");
+      return;
+    }
+    try {
+      setSubmittingClarify(true);
+      const missingFields = clarifyMissingFields
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
+      await api.production.jobs.requestClarification(selectedJob.id, {
+        prompt: clarifyPrompt.trim(),
+        missingFields,
+        expectedVersion: selectedJob.version,
+      });
+      setClarifyPrompt("");
+      setClarifyMissingFields("");
+      setShowClarifyBox(false);
+      onNotify("Clarification request sent to client. Original brief preserved.", "success");
+      await fetchJobs();
+    } catch (err: unknown) {
+      await handleConcurrencyOrError(err, "Failed to request clarification");
+    } finally {
+      setSubmittingClarify(false);
+    }
+  };
+
+  const handleBlockJob = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedJob || blockReasonInput.trim().length < 3) {
+      onNotify("Please specify a clear blocker reason.", "error");
+      return;
+    }
+    try {
+      setSubmittingBlock(true);
+      await api.production.jobs.block(selectedJob.id, {
+        reason: blockReasonInput.trim(),
+        expectedVersion: selectedJob.version,
+      });
+      setShowBlockBox(false);
+      setBlockReasonInput("");
+      onNotify("Production job marked blocked / on hold.", "info");
+      await fetchJobs();
+    } catch (err: unknown) {
+      await handleConcurrencyOrError(err, "Failed to block job");
+    } finally {
+      setSubmittingBlock(false);
+    }
+  };
+
+  const handleUnblockJob = async (targetStatus: ProductionJobStatus) => {
+    if (!selectedJob) return;
+    try {
+      setSubmittingBlock(true);
+      await api.production.jobs.unblock(selectedJob.id, {
+        targetStatus,
+        note: `Blocker cleared by ${user?.fullName || "Studio Lead"}`,
+        expectedVersion: selectedJob.version,
+      });
+      onNotify(`Blocker cleared — job resumed at ${targetStatus}.`, "success");
+      await fetchJobs();
+    } catch (err: unknown) {
+      await handleConcurrencyOrError(err, "Failed to unblock job");
+    } finally {
+      setSubmittingBlock(false);
+    }
+  };
+
+  const handleSubmitInternalQc = async (
+    verdict: "passed" | "changes_needed",
+    advanceToClientReview = false
+  ) => {
+    if (!selectedJob) return;
+    try {
+      setSubmittingQc(true);
+      const blockingList = qcBlockingIssues
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const del = selectedJob.deliverables.find((d) => d.id === qcDeliverableId);
+      await api.production.jobs.internalQc(selectedJob.id, {
+        deliverableId: qcDeliverableId || undefined,
+        versionNumber: del?.currentVersionNumber || undefined,
+        verdict,
+        technicalChecks: qcChecks,
+        creativeNotes: qcNotes.trim() || undefined,
+        blockingIssues: blockingList,
+        advanceToClientReview,
+      });
+      setQcNotes("");
+      setQcBlockingIssues("");
+      onNotify(
+        verdict === "passed" && advanceToClientReview
+          ? "Internal QC passed and published to Client Review."
+          : verdict === "passed"
+          ? "Internal QC passed."
+          : "Internal QC flagged changes — returned to active production.",
+        "success"
+      );
+      await fetchJobs();
+    } catch (err: unknown) {
+      await handleConcurrencyOrError(err, "Failed to record internal QC review");
+    } finally {
+      setSubmittingQc(false);
+    }
+  };
+
   const handleAddVersion = async (deliverableId: string) => {
     if (!selectedJob) return;
     if (!newVerPreviewUrl.trim() && !newVerFileUrl.trim()) {
@@ -295,31 +531,24 @@ export function ProductionCenter({
 
     try {
       setSubmittingVersion(true);
-      const res = await fetch(
-        `/api/admin/production/jobs/${selectedJob.id}/deliverables/${deliverableId}/versions`,
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            ...(token ? { Authorization: `Bearer ${token}` } : {}),
-          },
-          body: JSON.stringify({
-            title: newVerTitle.trim() || undefined,
-            previewUrl: newVerPreviewUrl.trim(),
-            fileUrl: newVerFileUrl.trim() || newVerPreviewUrl.trim(),
-            notes: newVerNotes.trim() || undefined,
-            status: newVerStatus,
-          }),
-        }
-      );
+      const res = await api.production.jobs.uploadVersion(selectedJob.id, deliverableId, {
+        title: newVerTitle.trim() || undefined,
+        previewUrl: newVerPreviewUrl.trim() || newVerFileUrl.trim(),
+        fileUrl: newVerFileUrl.trim() || newVerPreviewUrl.trim(),
+        fileType: newVerFileType || undefined,
+        fileSize: newVerFileSize.trim() || undefined,
+        notes: newVerNotes.trim() || undefined,
+        status: newVerStatus,
+      });
 
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Failed to attach version");
-
+      const invNote =
+        res.invalidatedApprovalsCount && res.invalidatedApprovalsCount > 0
+          ? ` (${res.invalidatedApprovalsCount} prior approval marked superseded)`
+          : "";
       onNotify(
         newVerStatus === "client_review"
-          ? "Version uploaded and published for Client Review."
-          : "Internal work version attached.",
+          ? `Version uploaded and published for Client Review${invNote}.`
+          : `Internal proof attached${invNote}.`,
         "success"
       );
 
@@ -327,177 +556,241 @@ export function ProductionCenter({
       setNewVerTitle("");
       setNewVerPreviewUrl("");
       setNewVerFileUrl("");
+      setNewVerFileSize("");
       setNewVerNotes("");
       await fetchJobs();
     } catch (err: unknown) {
-      onNotify(err instanceof Error ? err.message : "Error attaching version", "error");
+      await handleConcurrencyOrError(err, "Error attaching version");
     } finally {
       setSubmittingVersion(false);
     }
   };
 
-  // Handle creating a new deliverable package
   const handleCreateDeliverable = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedJob || !newDelTitle.trim()) return;
 
     try {
       setCreatingDeliverable(true);
-      const res = await fetch(`/api/admin/production/jobs/${selectedJob.id}/deliverables`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
-        body: JSON.stringify({
-          title: newDelTitle.trim(),
-          category: newDelCategory,
-          format: newDelFormat,
-          specs: newDelSpecs,
-        }),
+      await api.production.jobs.createDeliverable(selectedJob.id, {
+        title: newDelTitle.trim(),
+        category: newDelCategory,
+        format: newDelFormat,
+        specs: newDelSpecs,
       });
-
-      if (!res.ok) throw new Error("Failed to add deliverable");
-
       onNotify(`Deliverable package '${newDelTitle}' added to job.`, "success");
       setShowAddDeliverable(false);
       setNewDelTitle("");
       await fetchJobs();
     } catch (err: unknown) {
-      onNotify(err instanceof Error ? err.message : "Failed to add deliverable", "error");
+      await handleConcurrencyOrError(err, "Failed to add deliverable");
     } finally {
       setCreatingDeliverable(false);
     }
   };
 
-  // Handle resolving a revision
   const handleResolveRevision = async (revisionId: string) => {
     if (!selectedJob) return;
     try {
-      const res = await fetch(
-        `/api/admin/production/jobs/${selectedJob.id}/revisions/${revisionId}/resolve`,
-        {
-          method: "POST",
-          headers: {
-            ...(token ? { Authorization: `Bearer ${token}` } : {}),
-          },
-        }
-      );
-      if (res.ok) {
-        onNotify("Revision marked as resolved.", "success");
-        await fetchJobs();
-      }
-    } catch (err) {
-      console.error(err);
+      await api.production.jobs.resolveRevision(selectedJob.id, revisionId);
+      onNotify("Revision marked as resolved.", "success");
+      await fetchJobs();
+    } catch (err: unknown) {
+      await handleConcurrencyOrError(err, "Failed to resolve revision");
     }
   };
 
-  // Handle final delivery
-  const handleFinalDelivery = async () => {
+  const handleFinalDelivery = async (retryKey?: string) => {
     if (!selectedJob) return;
     try {
-      const res = await fetch(`/api/admin/production/jobs/${selectedJob.id}/deliver`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
-        body: JSON.stringify({
-          note: "Production completed by Studio Lead. Deliverables dispatched to Project & Library.",
-        }),
+      const data = await api.production.jobs.deliver(selectedJob.id, {
+        note: "Production completed by Studio Lead. Deliverables dispatched to Project & Library.",
+        idempotencyKey: retryKey || `deliv_${selectedJob.id}_v${selectedJob.version || 1}`,
       });
-
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Failed to finalize delivery");
-
       onNotify(
         `Final delivery completed! ${data.createdAssets?.length || 0} master assets dispatched to customer project & library.`,
         "success"
       );
       await fetchJobs();
     } catch (err: unknown) {
-      onNotify(err instanceof Error ? err.message : "Error delivering job", "error");
+      await handleConcurrencyOrError(err, "Error delivering job");
     }
   };
 
-  // Filter jobs
+  // Apply client-side search filter immediately on already fetched list
   const filteredJobs = jobs.filter((j) => {
-    if (statusFilter !== "ALL" && j.status !== statusFilter) return false;
-    if (studioFilter !== "ALL" && j.assignedStudio !== studioFilter) return false;
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase();
       const match =
         j.serviceName.toLowerCase().includes(q) ||
         (j.customerName || "").toLowerCase().includes(q) ||
-        (j.projectTitle || "").toLowerCase().includes(q);
+        (j.projectTitle || "").toLowerCase().includes(q) ||
+        (j.assignedProducer || "").toLowerCase().includes(q);
       if (!match) return false;
     }
     return true;
   });
 
+  const qcQueues = workload?.queues;
+
   return (
-    <div className="w-full space-y-6">
+    <div className="w-full space-y-5">
       {/* Top Banner */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-zinc-800 pb-6">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-zinc-800 pb-5">
         <div className="flex items-center gap-3">
-          <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-red-600 to-zinc-900 border border-red-500/30 shadow-lg">
-            <Factory className="h-6 w-6 text-white" />
+          <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-zinc-900 border border-red-500/30">
+            <Factory className="h-5 w-5 text-red-400" />
           </div>
           <div>
-            <div className="flex items-center gap-2">
-              <h1 className="text-2xl font-bold text-white tracking-tight">
+            <div className="flex items-center gap-2 flex-wrap">
+              <h1 className="text-xl md:text-2xl font-bold text-white tracking-tight">
                 Admin Production Center
               </h1>
-              <span className="rounded-full bg-red-500/10 border border-red-500/20 px-2.5 py-0.5 text-[10px] font-bold text-red-400 uppercase tracking-wider flex items-center gap-1">
-                <Lock className="w-3 h-3" /> Agency Internal
+              <span className="rounded-md bg-red-500/10 border border-red-500/20 px-2 py-0.5 text-[10px] font-bold text-red-400 uppercase tracking-wider flex items-center gap-1">
+                <Lock className="w-3 h-3" /> Studio Operations
               </span>
             </div>
             <p className="text-xs text-zinc-400 mt-0.5">
-              Unified agency production pipeline managing Studio Service requests, asset creation,
-              iterative versioning, client reviews, and final delivery.
+              Operational intake, clarifications, team assignment, internal QC gates, version proofs, and final asset delivery.
             </p>
           </div>
         </div>
 
-        <button
-          onClick={fetchJobs}
-          className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-900 px-3.5 py-2 text-xs font-bold text-zinc-300 hover:bg-zinc-800 hover:text-white transition-colors cursor-pointer self-start md:self-auto"
-        >
-          <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} /> Refresh Queue
-        </button>
+        <div className="flex items-center gap-2 self-start md:self-auto">
+          <button
+            type="button"
+            onClick={() => setShowWorkloadPanel((prev) => !prev)}
+            className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-bold transition-colors cursor-pointer ${
+              showWorkloadPanel
+                ? "border-red-500/50 bg-red-500/10 text-red-300"
+                : "border-zinc-700 bg-zinc-900 text-zinc-300 hover:bg-zinc-800 hover:text-white"
+            }`}
+          >
+            <Users className="w-3.5 h-3.5" /> Team Workload
+          </button>
+          <button
+            type="button"
+            onClick={() => void fetchJobs()}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-900 px-3.5 py-2 text-xs font-bold text-zinc-300 hover:bg-zinc-800 hover:text-white transition-colors cursor-pointer"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} /> Refresh
+          </button>
+        </div>
       </div>
 
-      {/* Metrics Row */}
-      <div className="grid gap-3 grid-cols-2 sm:grid-cols-4 lg:grid-cols-5">
-        <div className="rounded-2xl border border-zinc-800 bg-zinc-950/60 p-3.5">
-          <p className="text-[10px] font-bold uppercase tracking-wider text-zinc-500">Total Jobs</p>
-          <p className="text-xl font-bold text-white mt-1">{jobs.length}</p>
-        </div>
-        <div className="rounded-2xl border border-zinc-800 bg-zinc-950/60 p-3.5">
-          <p className="text-[10px] font-bold uppercase tracking-wider text-cyan-400">In Production</p>
-          <p className="text-xl font-bold text-white mt-1">
-            {jobs.filter((j) => j.status === "IN_PRODUCTION" || j.status === "ASSIGNED").length}
-          </p>
-        </div>
-        <div className="rounded-2xl border border-zinc-800 bg-zinc-950/60 p-3.5">
-          <p className="text-[10px] font-bold uppercase tracking-wider text-amber-400">Client Review</p>
-          <p className="text-xl font-bold text-white mt-1">
-            {jobs.filter((j) => j.status === "CLIENT_REVIEW").length}
-          </p>
-        </div>
-        <div className="rounded-2xl border border-zinc-800 bg-zinc-950/60 p-3.5">
-          <p className="text-[10px] font-bold uppercase tracking-wider text-orange-400">Revisions</p>
-          <p className="text-xl font-bold text-white mt-1">
-            {jobs.filter((j) => j.status === "REVISION_REQUESTED").length}
-          </p>
-        </div>
-        <div className="rounded-2xl border border-zinc-800 bg-zinc-950/60 p-3.5">
-          <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-400">Delivered</p>
-          <p className="text-xl font-bold text-white mt-1">
-            {jobs.filter((j) => j.status === "DELIVERED" || j.status === "APPROVED").length}
-          </p>
-        </div>
+      {/* Live Operational Queue Tabs */}
+      <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+        {QUEUE_TABS.map((qt) => {
+          const count = qcQueues ? qcQueues[qt.key] : 0;
+          const active = queueFilter === qt.key;
+          return (
+            <button
+              key={qt.key}
+              type="button"
+              onClick={() => setQueueFilter(qt.key)}
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
+                active
+                  ? "border-red-500 bg-red-600 text-white"
+                  : "border-zinc-800 bg-zinc-950 text-zinc-400 hover:border-zinc-700 hover:text-white"
+              }`}
+            >
+              <span>{qt.label}</span>
+              <span
+                className={`rounded px-1.5 py-0.2 text-[10px] font-mono tabular-nums ${
+                  active ? "bg-black/25 text-white" : "bg-zinc-900 text-zinc-400"
+                }`}
+              >
+                {count}
+              </span>
+            </button>
+          );
+        })}
       </div>
+
+      {/* Collapsible Real Workload & Overdue Panel */}
+      {showWorkloadPanel && workload && (
+        <div className="rounded-2xl border border-zinc-800 bg-zinc-950 p-4 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800 pb-2.5">
+            <div>
+              <h3 className="text-xs font-bold uppercase tracking-wider text-white flex items-center gap-1.5">
+                <Users className="w-3.5 h-3.5 text-red-400" /> Real Persisted Studio &amp; Producer Workload
+              </h3>
+              <p className="text-[11px] text-zinc-400">
+                Live counts computed from persisted production jobs. Click a producer row to filter their active queue.
+              </p>
+            </div>
+            {producerFilter && (
+              <button
+                type="button"
+                onClick={() => setProducerFilter("")}
+                className="rounded-lg border border-zinc-700 bg-zinc-900 px-2.5 py-1 text-[11px] font-semibold text-zinc-300 hover:text-white cursor-pointer"
+              >
+                Clear Producer Filter ({producerFilter})
+              </button>
+            )}
+          </div>
+
+          <div className="grid gap-4 lg:grid-cols-2">
+            <div className="space-y-2">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-zinc-500">
+                Assigned Producers ({workload.producers.length}) · Unassigned Active ({workload.queues.unassigned})
+              </p>
+              {workload.producers.length === 0 ? (
+                <p className="text-xs text-zinc-500 py-2">No producers currently assigned to active jobs.</p>
+              ) : (
+                <div className="space-y-1.5">
+                  {workload.producers.map((p) => {
+                    const isFiltered = producerFilter === (p.adminId || p.producer);
+                    return (
+                      <button
+                        key={p.adminId || p.producer}
+                        type="button"
+                        onClick={() => setProducerFilter(isFiltered ? "" : (p.adminId || p.producer))}
+                        className={`w-full rounded-xl border px-3 py-2 text-left flex items-center justify-between gap-2 text-xs transition-colors cursor-pointer ${
+                          isFiltered
+                            ? "border-red-500 bg-red-500/10 text-white"
+                            : "border-zinc-800 bg-zinc-900/50 text-zinc-300 hover:border-zinc-700"
+                        }`}
+                      >
+                        <span className="font-semibold truncate">{p.producer}</span>
+                        <div className="flex items-center gap-2 text-[11px] font-mono tabular-nums shrink-0">
+                          <span className="text-cyan-400">{p.activeCount} active</span>
+                          <span className="text-amber-400">{p.reviewCount} review</span>
+                          {p.blockedCount > 0 && <span className="text-red-400">{p.blockedCount} blocked</span>}
+                          {p.overdueCount > 0 && <span className="text-orange-400">{p.overdueCount} overdue</span>}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            <div className="space-y-2">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-zinc-500">
+                Studio Load Breakdown
+              </p>
+              {workload.studios.length === 0 ? (
+                <p className="text-xs text-zinc-500 py-2">No active studio jobs.</p>
+              ) : (
+                <div className="grid gap-1.5 sm:grid-cols-2">
+                  {workload.studios.map((s) => (
+                    <div
+                      key={s.studio}
+                      className="rounded-xl border border-zinc-800 bg-zinc-900/40 px-3 py-2 flex items-center justify-between text-xs"
+                    >
+                      <span className="font-semibold text-zinc-200 capitalize">{s.studio.replace(/_/g, " ")}</span>
+                      <span className="font-mono text-[11px] text-zinc-400 tabular-nums">
+                        {s.activeCount} active{s.overdueCount > 0 ? ` · ${s.overdueCount} overdue` : ""}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Filter and Search Bar */}
       <div className="flex flex-col sm:flex-row gap-3 items-center justify-between">
@@ -507,7 +800,7 @@ export function ProductionCenter({
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search service, client, project..."
+            placeholder="Search service, client, project, producer..."
             className="w-full rounded-xl bg-zinc-900 border border-zinc-800 pl-9 pr-3 py-2 text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-red-500"
           />
         </div>
@@ -532,76 +825,123 @@ export function ProductionCenter({
             className="rounded-xl bg-zinc-900 border border-zinc-800 px-3 py-2 text-xs font-semibold text-zinc-300 focus:outline-none focus:border-red-500"
           >
             <option value="ALL">All Studios</option>
-            {STUDIOS.map((st) => (
-              <option key={st} value={st}>
-                {st}
+            {CANONICAL_STUDIOS.map((st) => (
+              <option key={st.id} value={st.id}>
+                {st.label}
               </option>
             ))}
           </select>
         </div>
       </div>
 
-      {/* Main Two-Column Layout (Left: Job Queue, Right: Selected Job Action Station) */}
+      {/* Error State Banner */}
+      {loadError && (
+        <div className="rounded-2xl border border-red-500/30 bg-red-500/10 p-4 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 text-xs text-red-300">
+            <AlertCircle className="w-4 h-4 shrink-0" />
+            <span>{loadError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => void fetchJobs()}
+            className="rounded-lg bg-red-600 px-3 py-1 text-xs font-bold text-white cursor-pointer"
+          >
+            Retry
+          </button>
+        </div>
+      )}
+
+      {/* Main Two-Column Layout */}
       <div className="grid gap-6 md:grid-cols-12 items-start">
         {/* Left Column: Job Queue List */}
         <div className="md:col-span-5 xl:col-span-4 space-y-3">
           <div className="flex items-center justify-between">
             <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-400">
-              Active Queue ({filteredJobs.length})
+              Active Queue (<span className="tabular-nums">{filteredJobs.length}</span>)
             </h3>
           </div>
 
-          <div className="space-y-2.5 max-h-[calc(100vh-280px)] min-h-[400px] overflow-y-auto pr-1 scrollbar-thin">
+          <div className="space-y-2.5 max-h-[calc(100vh-300px)] min-h-[380px] overflow-y-auto pr-1 scrollbar-thin">
             {filteredJobs.map((job) => {
               const isSelected = job.id === selectedJob?.id;
               const statusCfg =
                 PRODUCTION_STATUSES.find((s) => s.id === job.status) || PRODUCTION_STATUSES[0];
+              const overdue = isJobOverdue(job);
+              const failedDelivery = job.deliveryState?.status === "failed";
 
               return (
                 <div
                   key={job.id}
                   onClick={() => setSelectedJobId(job.id)}
-                  className={`rounded-2xl border p-4 transition-all cursor-pointer ${
+                  className={`rounded-2xl border p-4 transition-colors cursor-pointer ${
                     isSelected
-                      ? "border-red-500/80 bg-zinc-900 shadow-md ring-1 ring-red-500/50"
-                      : "border-zinc-800 bg-zinc-950/70 hover:border-zinc-700 hover:bg-zinc-900/50"
+                      ? "border-red-500 bg-zinc-900"
+                      : "border-zinc-800 bg-zinc-950 hover:border-zinc-700 hover:bg-zinc-900/50"
                   }`}
                 >
                   <div className="flex items-start justify-between gap-2">
-                    <div>
+                    <div className="min-w-0">
                       <span className="text-[10px] font-bold uppercase tracking-wider text-red-400">
                         {job.identity} · {job.customerName || "Customer"}
                       </span>
-                      <h4 className="text-sm font-bold text-white mt-0.5">{job.serviceName}</h4>
+                      <h4 className="text-sm font-bold text-white mt-0.5 truncate">{job.serviceName}</h4>
                     </div>
 
                     <span
-                      className={`rounded-full px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider border shrink-0 ${statusCfg.color}`}
+                      className={`rounded-md px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider border shrink-0 ${statusCfg.color}`}
                     >
                       {statusCfg.label}
                     </span>
                   </div>
 
-                  <div className="mt-3 pt-2.5 border-t border-zinc-800/80 flex items-center justify-between text-[11px] text-zinc-400 font-mono">
-                    <span className="truncate max-w-[150px]">
-                      {job.projectTitle ? `Project: ${job.projectTitle}` : "No Project Linked"}
+                  <div className="mt-2.5 pt-2 border-t border-zinc-800/80 flex items-center justify-between text-[11px] text-zinc-400 font-mono">
+                    <span className="truncate max-w-[160px]">
+                      {job.assignedProducer ? job.assignedProducer : "Unassigned"}
                     </span>
-                    <span>{job.deliverables.length} Deliverables</span>
+                    <span className="tabular-nums">
+                      {job.deliverables.length} Deliv · v{job.version || 1}
+                    </span>
                   </div>
 
-                  {job.revisions && job.revisions.length > 0 && (
-                    <div className="mt-2 flex items-center gap-1.5 text-[10px] font-bold text-orange-400 bg-orange-500/10 px-2 py-0.5 rounded-lg border border-orange-500/20">
-                      <RefreshCw className="w-3 h-3" />
-                      {job.revisions.length} Revision Request{job.revisions.length > 1 ? "s" : ""}
+                  {(overdue || failedDelivery || job.status === "BLOCKED" || (job.revisions && job.revisions.length > 0)) && (
+                    <div className="mt-2 flex flex-wrap gap-1.5 text-[10px] font-bold">
+                      {job.status === "BLOCKED" && (
+                        <span className="rounded bg-red-500/15 border border-red-500/30 px-1.5 py-0.5 text-red-300">
+                          Blocked
+                        </span>
+                      )}
+                      {failedDelivery && (
+                        <span className="rounded bg-red-500/15 border border-red-500/30 px-1.5 py-0.5 text-red-300">
+                          Delivery Retry Needed
+                        </span>
+                      )}
+                      {overdue && (
+                        <span className="rounded bg-amber-500/15 border border-amber-500/30 px-1.5 py-0.5 text-amber-300">
+                          Overdue ({job.dueDate})
+                        </span>
+                      )}
+                      {job.revisions && job.revisions.length > 0 && (
+                        <span className="rounded bg-orange-500/10 border border-orange-500/20 px-1.5 py-0.5 text-orange-300 tabular-nums">
+                          {job.revisions.length} Rev
+                        </span>
+                      )}
                     </div>
                   )}
                 </div>
               );
             })}
 
-            {filteredJobs.length === 0 && (
+            {loading && jobs.length === 0 && (
+              <div className="space-y-2.5">
+                {[1, 2, 3].map((idx) => (
+                  <div key={idx} className="h-24 rounded-2xl border border-zinc-800 bg-zinc-950 animate-pulse" />
+                ))}
+              </div>
+            )}
+
+            {!loading && filteredJobs.length === 0 && (
               <div className="rounded-2xl border border-dashed border-zinc-800 bg-zinc-950/40 p-8 text-center text-xs text-zinc-500">
-                No production jobs matching this filter.
+                No production jobs matching this queue or filter.
               </div>
             )}
           </div>
@@ -609,17 +949,78 @@ export function ProductionCenter({
 
         {/* Right Column: Selected Job Action Station */}
         {selectedJob ? (
-          <div className="md:col-span-7 xl:col-span-8 space-y-6">
+          <div className="md:col-span-7 xl:col-span-8 space-y-5">
+            {/* Blocked Job Banner */}
+            {selectedJob.status === "BLOCKED" && (
+              <div className="rounded-2xl border border-red-500/40 bg-red-500/10 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-start gap-2.5">
+                  <PauseCircle className="w-5 h-5 text-red-400 shrink-0 mt-0.5" />
+                  <div>
+                    <p className="text-xs font-bold text-red-300 uppercase tracking-wider">
+                      Job Blocked / On Hold
+                    </p>
+                    <p className="text-xs text-zinc-200 mt-0.5">
+                      {selectedJob.blockedReason || "Production paused pending resolution."}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    disabled={submittingBlock}
+                    onClick={() => void handleUnblockJob("IN_PRODUCTION")}
+                    className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 hover:bg-emerald-500 px-3 py-1.5 text-xs font-bold text-white cursor-pointer"
+                  >
+                    <PlayCircle className="w-3.5 h-3.5" /> Resume In Production
+                  </button>
+                  <button
+                    type="button"
+                    disabled={submittingBlock}
+                    onClick={() => void handleUnblockJob("TRIAGED")}
+                    className="rounded-xl border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-xs font-semibold text-zinc-200 hover:text-white cursor-pointer"
+                  >
+                    Return to Triage
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Failed Delivery Recovery Banner */}
+            {selectedJob.deliveryState?.status === "failed" && (
+              <div className="rounded-2xl border border-amber-500/40 bg-amber-500/10 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-start gap-2.5">
+                  <AlertTriangle className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
+                  <div>
+                    <p className="text-xs font-bold text-amber-300 uppercase tracking-wider">
+                      Delivery Dispatch Failed · Attempt #{selectedJob.deliveryState.attemptCount}
+                    </p>
+                    <p className="text-xs text-zinc-200 mt-0.5">
+                      {selectedJob.deliveryState.lastError || "Unable to publish final delivery assets."}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void handleFinalDelivery(`retry_${selectedJob.id}_${Date.now()}`)}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-amber-600 hover:bg-amber-500 px-3.5 py-1.5 text-xs font-bold text-white cursor-pointer shrink-0"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" /> Retry Delivery
+                </button>
+              </div>
+            )}
+
             {/* Header & Status Stepper */}
-            <div className="rounded-3xl border border-zinc-800 bg-zinc-950 p-6 space-y-5 shadow-xl">
+            <div className="rounded-3xl border border-zinc-800 bg-zinc-950 p-6 space-y-5">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 flex-wrap">
                     <span className="text-xs font-bold text-red-500 uppercase tracking-wider">
                       {selectedJob.identity} Production Job
                     </span>
                     <span className="text-zinc-600">·</span>
-                    <span className="text-xs font-mono text-zinc-400">ID: {selectedJob.id}</span>
+                    <span className="text-xs font-mono text-zinc-400 tabular-nums">
+                      {selectedJob.id} · v{selectedJob.version || 1}
+                    </span>
                   </div>
                   <h2 className="text-xl font-bold text-white mt-1">{selectedJob.serviceName}</h2>
                   <p className="text-xs text-zinc-400 mt-0.5">
@@ -628,13 +1029,24 @@ export function ProductionCenter({
                   </p>
                 </div>
 
-                {/* Submit for Review or Final Deliver Action */}
-                <div className="flex items-center gap-2">
+                {/* Quick Lifecycle Actions */}
+                <div className="flex flex-wrap items-center gap-2">
+                  {selectedJob.status !== "DELIVERED" && selectedJob.status !== "CANCELLED" && selectedJob.status !== "BLOCKED" && (
+                    <button
+                      type="button"
+                      onClick={() => setShowBlockBox((prev) => !prev)}
+                      className="inline-flex items-center gap-1 rounded-xl border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-xs font-semibold text-zinc-300 hover:text-white cursor-pointer"
+                    >
+                      <PauseCircle className="w-3.5 h-3.5" /> Hold / Block
+                    </button>
+                  )}
+
                   {canAdvanceProduction(selectedJob.status, "CLIENT_REVIEW") &&
                     selectedJob.status !== "CLIENT_REVIEW" && (
                       <button
-                        onClick={() => handleTransition("CLIENT_REVIEW")}
-                        className="inline-flex items-center gap-1.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white px-3.5 py-1.5 text-xs font-bold transition-colors cursor-pointer shadow-sm"
+                        type="button"
+                        onClick={() => void handleTransition("CLIENT_REVIEW")}
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white px-3.5 py-1.5 text-xs font-bold transition-colors cursor-pointer"
                       >
                         <Send className="w-3.5 h-3.5" /> Submit for Client Review
                       </button>
@@ -642,8 +1054,9 @@ export function ProductionCenter({
 
                   {selectedJob.status !== "DELIVERED" && selectedJob.status !== "CANCELLED" && (
                     <button
-                      onClick={handleFinalDelivery}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white px-3.5 py-1.5 text-xs font-bold transition-colors cursor-pointer shadow-sm"
+                      type="button"
+                      onClick={() => void handleFinalDelivery()}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white px-3.5 py-1.5 text-xs font-bold transition-colors cursor-pointer"
                     >
                       <CheckCircle2 className="w-3.5 h-3.5" /> Finalize Delivery
                     </button>
@@ -651,7 +1064,42 @@ export function ProductionCenter({
                 </div>
               </div>
 
-              {/* Status Transition Pills */}
+              {/* Inline Block Reason Box */}
+              {showBlockBox && (
+                <form
+                  onSubmit={handleBlockJob}
+                  className="rounded-2xl border border-red-500/30 bg-zinc-900/70 p-4 space-y-2.5"
+                >
+                  <label className="block text-xs font-bold text-red-300">
+                    Reason for Blocking / Putting Job On Hold
+                  </label>
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <input
+                      type="text"
+                      value={blockReasonInput}
+                      onChange={(e) => setBlockReasonInput(e.target.value)}
+                      placeholder="e.g. Waiting on high-res master stems or verified product copy..."
+                      className="flex-1 rounded-xl bg-zinc-950 border border-zinc-800 px-3 py-1.5 text-xs text-white focus:outline-none focus:border-red-500"
+                    />
+                    <button
+                      type="submit"
+                      disabled={submittingBlock}
+                      className="rounded-xl bg-red-600 hover:bg-red-500 px-3.5 py-1.5 text-xs font-bold text-white cursor-pointer"
+                    >
+                      {submittingBlock ? "Blocking..." : "Confirm Block"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowBlockBox(false)}
+                      className="rounded-xl border border-zinc-700 px-3 py-1.5 text-xs text-zinc-400 hover:text-white cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </form>
+              )}
+
+              {/* Lifecycle Stage Transitions */}
               <div className="pt-4 border-t border-zinc-800/80">
                 <p className="text-[11px] font-bold uppercase tracking-wider text-zinc-400 mb-2">
                   Lifecycle Stage Transition
@@ -663,11 +1111,12 @@ export function ProductionCenter({
                     return (
                       <button
                         key={st.id}
+                        type="button"
                         disabled={!isAllowed && !isCurrent}
-                        onClick={() => handleTransition(st.id)}
-                        className={`rounded-xl px-2.5 py-1 text-[11px] font-bold transition-all ${
+                        onClick={() => void handleTransition(st.id)}
+                        className={`rounded-xl px-2.5 py-1 text-[11px] font-bold transition-colors ${
                           isCurrent
-                            ? "bg-red-600 text-white shadow-xs scale-105 cursor-default"
+                            ? "bg-red-600 text-white cursor-default"
                             : isAllowed
                             ? "bg-zinc-900 border border-zinc-800 text-zinc-300 hover:text-white hover:bg-zinc-800 cursor-pointer"
                             : "bg-zinc-950 border border-zinc-900 text-zinc-600 opacity-50 cursor-not-allowed"
@@ -680,64 +1129,171 @@ export function ProductionCenter({
                 </div>
               </div>
 
-              {/* Assignment & Metadata Form */}
-              <div className="pt-4 border-t border-zinc-800/80 grid gap-3 sm:grid-cols-2">
-                <div>
-                  <label className="block text-[11px] font-bold text-zinc-400 mb-1">
-                    Assigned Studio
-                  </label>
-                  <select
-                    value={assignedStudio}
-                    onChange={(e) => setAssignedStudio(e.target.value)}
-                    className="w-full rounded-xl bg-zinc-900 border border-zinc-800 px-3 py-1.5 text-xs text-white focus:outline-none focus:border-red-500"
-                  >
-                    {STUDIOS.map((st) => (
-                      <option key={st} value={st}>
-                        {st}
-                      </option>
-                    ))}
-                  </select>
+              {/* Assignment, Collaborators & Metadata Form */}
+              <div className="pt-4 border-t border-zinc-800/80 space-y-4">
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="block text-[11px] font-bold text-zinc-400 mb-1">
+                      Assigned Studio
+                    </label>
+                    <select
+                      value={assignedStudio}
+                      onChange={(e) => setAssignedStudio(e.target.value)}
+                      className="w-full rounded-xl bg-zinc-900 border border-zinc-800 px-3 py-1.5 text-xs text-white focus:outline-none focus:border-red-500"
+                    >
+                      {CANONICAL_STUDIOS.map((st) => (
+                        <option key={st.id} value={st.id}>
+                          {st.label} ({st.id})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold text-zinc-400 mb-1">
+                      Primary Producer (Unassigned unless explicitly selected)
+                    </label>
+                    <div className="flex gap-2">
+                      {workload?.staff && workload.staff.length > 0 && (
+                        <select
+                          value={assignedAdminId}
+                          onChange={(e) => {
+                            const id = e.target.value;
+                            setAssignedAdminId(id);
+                            const match = workload.staff.find((s) => s.id === id);
+                            if (match) setAssignedProducer(match.fullName);
+                          }}
+                          className="w-40 rounded-xl bg-zinc-900 border border-zinc-800 px-2.5 py-1.5 text-xs text-zinc-300 focus:outline-none focus:border-red-500"
+                        >
+                          <option value="">Pick Staff...</option>
+                          {workload.staff.map((st) => (
+                            <option key={st.id} value={st.id}>
+                              {st.fullName}
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                      <input
+                        type="text"
+                        value={assignedProducer}
+                        onChange={(e) => {
+                          setAssignedProducer(e.target.value);
+                          if (!e.target.value.trim()) setAssignedAdminId("");
+                        }}
+                        placeholder="Producer name (optional)"
+                        className="flex-1 rounded-xl bg-zinc-900 border border-zinc-800 px-3 py-1.5 text-xs text-white focus:outline-none focus:border-red-500"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold text-zinc-400 mb-1">
+                      Priority Tier
+                    </label>
+                    <select
+                      value={priority}
+                      onChange={(e) => setPriority(normalizePriorityValue(e.target.value))}
+                      className="w-full rounded-xl bg-zinc-900 border border-zinc-800 px-3 py-1.5 text-xs text-white focus:outline-none focus:border-red-500"
+                    >
+                      <option value="low">Low Priority</option>
+                      <option value="medium">Medium / Standard</option>
+                      <option value="high">High Priority</option>
+                      <option value="urgent">Urgent / Critical (48h)</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold text-zinc-400 mb-1">
+                      Due Date Target
+                    </label>
+                    <input
+                      type="date"
+                      value={dueDate === "Flexible" ? "" : dueDate}
+                      onChange={(e) => setDueDate(e.target.value)}
+                      className="w-full rounded-xl bg-zinc-900 border border-zinc-800 px-3 py-1.5 text-xs text-white focus:outline-none focus:border-red-500"
+                    />
+                  </div>
                 </div>
 
-                <div>
-                  <label className="block text-[11px] font-bold text-zinc-400 mb-1">
-                    Assigned Producer
-                  </label>
-                  <input
-                    type="text"
-                    value={assignedProducer}
-                    onChange={(e) => setAssignedProducer(e.target.value)}
-                    placeholder="Producer Name"
-                    className="w-full rounded-xl bg-zinc-900 border border-zinc-800 px-3 py-1.5 text-xs text-white focus:outline-none focus:border-red-500"
-                  />
-                </div>
+                {/* Collaborators + Assignment Save */}
+                <div className="rounded-2xl border border-zinc-800/80 bg-zinc-900/40 p-3.5 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[11px] font-bold text-zinc-300">
+                      Studio Collaborators ({collaborators.length})
+                    </span>
+                    <button
+                      type="button"
+                      disabled={savingAssign}
+                      onClick={() => void handleAssignJob()}
+                      className="inline-flex items-center gap-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 px-3 py-1 text-[11px] font-bold text-white cursor-pointer disabled:opacity-50"
+                    >
+                      <Check className="w-3 h-3" />
+                      {savingAssign ? "Assigning..." : "Apply Assignment"}
+                    </button>
+                  </div>
 
-                <div>
-                  <label className="block text-[11px] font-bold text-zinc-400 mb-1">
-                    Priority Tier
-                  </label>
-                  <select
-                    value={priority}
-                    onChange={(e) => setPriority(e.target.value)}
-                    className="w-full rounded-xl bg-zinc-900 border border-zinc-800 px-3 py-1.5 text-xs text-white focus:outline-none focus:border-red-500"
-                  >
-                    <option value="low">Low Priority</option>
-                    <option value="normal">Normal / Standard</option>
-                    <option value="high">High Priority</option>
-                    <option value="rush">Rush / Critical (48h)</option>
-                  </select>
-                </div>
+                  {collaborators.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {collaborators.map((c, idx) => (
+                        <span
+                          key={`${c.name}-${idx}`}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-700 bg-zinc-950 px-2.5 py-1 text-[11px] text-zinc-200"
+                        >
+                          <span>
+                            {c.name}
+                            {c.role ? ` (${c.role})` : ""}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setCollaborators((prev) => prev.filter((_, i) => i !== idx))}
+                            className="text-zinc-500 hover:text-red-400 cursor-pointer"
+                            title="Remove collaborator"
+                          >
+                            ×
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                  )}
 
-                <div>
-                  <label className="block text-[11px] font-bold text-zinc-400 mb-1">
-                    Due Date Target
-                  </label>
-                  <input
-                    type="date"
-                    value={dueDate}
-                    onChange={(e) => setDueDate(e.target.value)}
-                    className="w-full rounded-xl bg-zinc-900 border border-zinc-800 px-3 py-1.5 text-xs text-white focus:outline-none focus:border-red-500"
-                  />
+                  <div className="grid gap-2 sm:grid-cols-[1fr_1fr_1fr_auto]">
+                    <input
+                      type="text"
+                      value={newCollabName}
+                      onChange={(e) => setNewCollabName(e.target.value)}
+                      placeholder="Add collaborator name"
+                      className="rounded-lg bg-zinc-950 border border-zinc-800 px-2.5 py-1 text-xs text-white"
+                    />
+                    <input
+                      type="text"
+                      value={newCollabRole}
+                      onChange={(e) => setNewCollabRole(e.target.value)}
+                      placeholder="Role (e.g. Colorist, Motion Lead)"
+                      className="rounded-lg bg-zinc-950 border border-zinc-800 px-2.5 py-1 text-xs text-white"
+                    />
+                    <input
+                      type="text"
+                      value={assignmentReason}
+                      onChange={(e) => setAssignmentReason(e.target.value)}
+                      placeholder="Assignment note (optional)"
+                      className="rounded-lg bg-zinc-950 border border-zinc-800 px-2.5 py-1 text-xs text-white"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!newCollabName.trim()) return;
+                        setCollaborators((prev) => [
+                          ...prev,
+                          { name: newCollabName.trim(), role: newCollabRole.trim() || undefined },
+                        ]);
+                        setNewCollabName("");
+                        setNewCollabRole("");
+                      }}
+                      className="rounded-lg border border-zinc-700 bg-zinc-900 px-2.5 py-1 text-xs font-semibold text-zinc-200 hover:text-white cursor-pointer"
+                    >
+                      + Add
+                    </button>
+                  </div>
                 </div>
               </div>
 
@@ -745,7 +1301,7 @@ export function ProductionCenter({
               <div className="pt-4 border-t border-zinc-800/80 space-y-3">
                 <div>
                   <label className="block text-[11px] font-bold text-purple-400 mb-1 flex items-center gap-1">
-                    <Lock className="w-3 h-3" /> Internal Production Notes (Confidential to Studio)
+                    <Lock className="w-3 h-3" /> Internal Production Notes (Never Exposed to Client)
                   </label>
                   <textarea
                     rows={2}
@@ -758,20 +1314,21 @@ export function ProductionCenter({
 
                 <div>
                   <label className="block text-[11px] font-bold text-cyan-400 mb-1 flex items-center gap-1">
-                    <Eye className="w-3 h-3" /> Client-Visible Notes (Visible in Project Review Room)
+                    <Eye className="w-3 h-3" /> Client-Visible Notes (Visible in Client Requests &amp; Review Room)
                   </label>
                   <textarea
                     rows={2}
                     value={clientVisibleNotes}
                     onChange={(e) => setClientVisibleNotes(e.target.value)}
-                    placeholder="Instructions or remarks the client will see in their project..."
+                    placeholder="Instructions or remarks the client will see..."
                     className="w-full rounded-xl bg-zinc-900 border border-zinc-800 px-3 py-2 text-xs text-white focus:outline-none focus:border-cyan-500"
                   />
                 </div>
 
                 <div className="flex justify-end">
                   <button
-                    onClick={handleSaveJobMetadata}
+                    type="button"
+                    onClick={() => void handleSaveJobMetadata()}
                     disabled={savingJob}
                     className="inline-flex items-center gap-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-white px-4 py-1.5 text-xs font-bold transition-colors cursor-pointer disabled:opacity-50"
                   >
@@ -782,16 +1339,146 @@ export function ProductionCenter({
               </div>
             </div>
 
+            {/* Brief Readiness, Original Brief Preservation & Clarifications */}
+            <div className="rounded-3xl border border-zinc-800 bg-zinc-950 p-6 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800 pb-3">
+                <div>
+                  <h3 className="text-base font-bold text-white flex items-center gap-2">
+                    <HelpCircle className="w-4 h-4 text-red-500" />
+                    Brief Readiness &amp; Client Clarifications
+                  </h3>
+                  <p className="text-xs text-zinc-400">
+                    The original client brief stays immutable; studio questions &amp; client answers are tracked separately.
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  {selectedJob.briefReadiness && (
+                    <span
+                      className={`rounded-md border px-2 py-0.5 text-[10px] font-bold uppercase ${
+                        selectedJob.briefReadiness.status === "complete"
+                          ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-300"
+                          : "border-amber-500/30 bg-amber-500/10 text-amber-300"
+                      }`}
+                    >
+                      {selectedJob.briefReadiness.status.replace(/_/g, " ")}
+                    </span>
+                  )}
+                  {selectedJob.status !== "DELIVERED" && selectedJob.status !== "CANCELLED" && (
+                    <button
+                      type="button"
+                      onClick={() => setShowClarifyBox((prev) => !prev)}
+                      className="inline-flex items-center gap-1 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-1.5 text-xs font-bold text-amber-300 hover:bg-amber-500/20 cursor-pointer"
+                    >
+                      <MessageSquare className="w-3.5 h-3.5" /> Request Clarification
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Immutable Original Brief */}
+              <div className="rounded-2xl border border-zinc-800 bg-zinc-900/40 p-4 space-y-1.5">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-500">
+                  Original Submitted Brief (Immutable)
+                </span>
+                <p className="text-xs text-zinc-200 whitespace-pre-wrap leading-relaxed">
+                  {selectedJob.originalBriefDetails || "No brief details recorded on intake."}
+                </p>
+                {selectedJob.briefReadiness && selectedJob.briefReadiness.missingFields.length > 0 && (
+                  <p className="text-[11px] text-amber-300 pt-1">
+                    Missing inputs: {selectedJob.briefReadiness.missingFields.join(", ")}
+                  </p>
+                )}
+              </div>
+
+              {/* Request Clarification Inline Form */}
+              {showClarifyBox && (
+                <form
+                  onSubmit={handleRequestClarification}
+                  className="rounded-2xl border border-amber-500/30 bg-zinc-900/60 p-4 space-y-3"
+                >
+                  <p className="text-xs font-bold text-amber-300">
+                    Request Clarification from Client (Moves job to AWAITING_CLARIFICATION)
+                  </p>
+                  <textarea
+                    rows={2}
+                    required
+                    value={clarifyPrompt}
+                    onChange={(e) => setClarifyPrompt(e.target.value)}
+                    placeholder="What specific dimensions, audio timestamps, typography preferences, or reference files do you need?"
+                    className="w-full rounded-xl bg-zinc-950 border border-zinc-800 px-3 py-2 text-xs text-white focus:outline-none focus:border-amber-500"
+                  />
+                  <input
+                    type="text"
+                    value={clarifyMissingFields}
+                    onChange={(e) => setClarifyMissingFields(e.target.value)}
+                    placeholder="Missing fields comma-separated (optional, e.g. target_aspect_ratio, headline_copy)"
+                    className="w-full rounded-xl bg-zinc-950 border border-zinc-800 px-3 py-1.5 text-xs text-white"
+                  />
+                  <div className="flex justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setShowClarifyBox(false)}
+                      className="rounded-xl px-3 py-1.5 text-xs text-zinc-400 hover:text-white cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={submittingClarify}
+                      className="rounded-xl bg-amber-600 hover:bg-amber-500 px-4 py-1.5 text-xs font-bold text-white cursor-pointer"
+                    >
+                      {submittingClarify ? "Sending..." : "Send Clarification Request"}
+                    </button>
+                  </div>
+                </form>
+              )}
+
+              {/* Existing Clarifications List */}
+              {selectedJob.clarifications && selectedJob.clarifications.length > 0 && (
+                <div className="space-y-2">
+                  {selectedJob.clarifications.map((cl) => (
+                    <div
+                      key={cl.id}
+                      className="rounded-xl border border-zinc-800 bg-zinc-900/50 p-3 text-xs space-y-1.5"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-bold text-amber-300">Studio Question: {cl.prompt}</span>
+                        <span
+                          className={`rounded px-2 py-0.5 text-[9px] font-bold uppercase ${
+                            cl.status === "open"
+                              ? "bg-amber-500/15 text-amber-300"
+                              : "bg-emerald-500/15 text-emerald-300"
+                          }`}
+                        >
+                          {cl.status}
+                        </span>
+                      </div>
+                      {cl.response ? (
+                        <p className="text-zinc-200 bg-zinc-950 rounded-lg border border-zinc-800 px-2.5 py-2">
+                          <span className="font-semibold text-emerald-400">
+                            Client ({cl.respondedByName}):
+                          </span>{" "}
+                          {cl.response}
+                        </p>
+                      ) : (
+                        <p className="text-[11px] text-zinc-500 italic">Awaiting client response...</p>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
             {/* Phase 5: Art Direction, Memory Context, Anti-Repetition & Quality Rubric */}
-            <div className="rounded-3xl border border-zinc-800 bg-zinc-950 p-6 space-y-5 shadow-xl">
+            <div className="rounded-3xl border border-zinc-800 bg-zinc-950 p-6 space-y-5">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800 pb-3">
                 <div>
                   <h3 className="text-base font-bold text-white flex items-center gap-2">
                     <Compass className="w-4 h-4 text-red-500" />
-                    Art Direction & Quality Intelligence
+                    Art Direction &amp; Quality Intelligence
                   </h3>
                   <p className="text-xs text-zinc-400">
-                    Contextual memory citations, visual composition family selection, anti-repetition guardrails, and advisory quality checks.
+                    Contextual memory citations, composition family selection, anti-repetition guardrails, and advisory rubric.
                   </p>
                 </div>
                 <button
@@ -809,7 +1496,6 @@ export function ProductionCenter({
                 <p className="text-xs text-zinc-400 py-4">Evaluating workspace memory, composition rules, and rubric...</p>
               ) : intelligence ? (
                 <div className="space-y-5">
-                  {/* Composition Family & Visual Grammar */}
                   <div className="rounded-2xl border border-zinc-800 bg-zinc-900/40 p-4 space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
@@ -872,17 +1558,6 @@ export function ProductionCenter({
                       </div>
                     </div>
 
-                    {(() => {
-                      const activeFam = intelligence.catalog.find((f) => f.id === selectedFamilyId);
-                      if (!activeFam) return null;
-                      return (
-                        <div className="rounded-xl border border-zinc-800/80 bg-zinc-950 p-3 text-[11px] text-zinc-300 space-y-1">
-                          <p><span className="font-bold text-zinc-100">Focal Architecture:</span> {activeFam.visualGrammar.focalPoint}</p>
-                          <p><span className="font-bold text-zinc-100">Typography & Grid:</span> {activeFam.visualGrammar.typographyTreatment} · {activeFam.visualGrammar.gridAndSpacing}</p>
-                        </div>
-                      );
-                    })()}
-
                     <div>
                       <label className="block text-[10px] font-bold text-zinc-400 mb-1">Art Direction Rationale</label>
                       <input
@@ -914,7 +1589,7 @@ export function ProductionCenter({
                       </div>
                       <button
                         type="button"
-                        onClick={handleSaveArtDirection}
+                        onClick={() => void handleSaveArtDirection()}
                         disabled={savingDirection}
                         className="inline-flex items-center gap-1.5 rounded-xl bg-red-600 hover:bg-red-500 text-white px-3.5 py-1.5 text-xs font-bold cursor-pointer disabled:opacity-50"
                       >
@@ -926,7 +1601,6 @@ export function ProductionCenter({
 
                   {/* Anti-Repetition & Memory Context Grid */}
                   <div className="grid gap-4 lg:grid-cols-2">
-                    {/* Anti-Repetition */}
                     <div className="rounded-2xl border border-zinc-800 bg-zinc-900/40 p-4 space-y-2.5">
                       <div className="flex items-center justify-between">
                         <p className="text-xs font-bold text-white">Anti-Repetition Check</p>
@@ -944,71 +1618,26 @@ export function ProductionCenter({
                       <p className="text-[11px] text-zinc-300 leading-relaxed">
                         {intelligence.antiRepetition.explanations[0] || "Evaluated historical deliverables and active memory patterns."}
                       </p>
-                      {intelligence.antiRepetition.detectedPatterns.length > 0 && (
-                        <ul className="space-y-1 text-[11px] text-amber-300">
-                          {intelligence.antiRepetition.detectedPatterns.map((p, idx) => (
-                            <li key={idx} className="rounded-lg border border-amber-500/20 bg-amber-500/5 px-2.5 py-1.5">
-                              {p.summary}
-                            </li>
-                          ))}
-                        </ul>
-                      )}
-                      {intelligence.antiRepetition.preservedIdentityConstants.length > 0 && (
-                        <div className="pt-1 border-t border-zinc-800">
-                          <p className="text-[10px] font-bold uppercase text-zinc-500 mb-1">
-                            Preserved Workspace Constants (Intentional Continuity)
-                          </p>
-                          <ul className="space-y-1 text-[11px] text-zinc-400">
-                            {intelligence.antiRepetition.preservedIdentityConstants.map((c, idx) => (
-                              <li key={idx}>• {c}</li>
-                            ))}
-                          </ul>
-                        </div>
-                      )}
                     </div>
 
-                    {/* Contextual Memory Retrieval */}
-                    <div className="rounded-2xl border border-zinc-800 bg-zinc-900/40 p-4 space-y-2.5">
+                    <div className="rounded-2xl border border-zinc-800 bg-zinc-900/40 p-4 space-y-2">
                       <div className="flex items-center justify-between">
                         <p className="text-xs font-bold text-white">Contextual Memory Citations</p>
-                        <span className="text-[10px] font-mono text-zinc-400">
+                        <span className="text-[10px] font-mono text-zinc-400 tabular-nums">
                           {intelligence.memoryRetrieval.confirmedItems.length} confirmed ·{" "}
                           {intelligence.memoryRetrieval.inferredItems.length} inferred
                         </span>
                       </div>
-
                       {intelligence.memoryRetrieval.emptyHistory ? (
-                        <p className="text-[11px] text-zinc-400">
-                          No prior creative history recorded in this workspace yet. Relying on baseline identity & format rules.
-                        </p>
+                        <p className="text-[11px] text-zinc-400">No prior creative history recorded yet.</p>
                       ) : (
-                        <div className="space-y-2 max-h-44 overflow-y-auto pr-1">
-                          {intelligence.memoryRetrieval.conflicts.map((c) => (
-                            <div
-                              key={c.id}
-                              className="rounded-lg border border-red-500/30 bg-red-500/10 px-2.5 py-1.5 text-[11px] text-red-300 flex items-start gap-1.5"
-                            >
-                              <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-                              <span>{c.summary}</span>
-                            </div>
-                          ))}
+                        <div className="space-y-1.5 max-h-32 overflow-y-auto pr-1">
                           {[...intelligence.memoryRetrieval.confirmedItems, ...intelligence.memoryRetrieval.inferredItems]
-                            .slice(0, 6)
+                            .slice(0, 4)
                             .map((item) => (
                               <div key={item.id} className="rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-[11px]">
-                                <div className="flex items-center justify-between gap-2">
-                                  <span className="font-bold text-zinc-200 truncate">{item.title}</span>
-                                  <span
-                                    className={`text-[9px] font-bold uppercase px-1.5 py-0.5 rounded ${
-                                      item.provenance === "confirmed"
-                                        ? "bg-emerald-500/10 text-emerald-300"
-                                        : "bg-zinc-800 text-zinc-400"
-                                    }`}
-                                  >
-                                    {item.provenance}
-                                  </span>
-                                </div>
-                                <p className="text-zinc-400 mt-0.5">{item.snippet}</p>
+                                <span className="font-bold text-zinc-200">{item.title}</span>
+                                <p className="text-zinc-400 mt-0.5 line-clamp-1">{item.snippet}</p>
                               </div>
                             ))}
                         </div>
@@ -1017,75 +1646,19 @@ export function ProductionCenter({
                   </div>
 
                   {/* Quality Rubric & Human Authority */}
-                  <div className="rounded-2xl border border-zinc-800 bg-zinc-900/40 p-4 space-y-4">
+                  <div className="rounded-2xl border border-zinc-800 bg-zinc-900/40 p-4 space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
                         <p className="text-xs font-bold text-white">Creative Quality Rubric (Advisory)</p>
                         <p className="text-[11px] text-zinc-400">
-                          Separates technical specs from art-direction guidance. Human Art Directors retain final sign-off authority.
+                          Human Art Directors retain final authority over advisory rubric signals.
                         </p>
                       </div>
-                      <span
-                        className={`rounded-lg px-2.5 py-1 text-[10px] font-bold uppercase ${
-                          intelligence.rubric.humanOverride?.decision === "approved_by_human" ||
-                          intelligence.rubric.readinessVerdict === "ready_for_human_review"
-                            ? "bg-emerald-500/15 text-emerald-300 border border-emerald-500/30"
-                            : "bg-amber-500/15 text-amber-300 border border-amber-500/30"
-                        }`}
-                      >
+                      <span className="rounded-lg px-2.5 py-1 text-[10px] font-bold uppercase bg-zinc-900 border border-zinc-700 text-zinc-200">
                         {intelligence.rubric.effectiveStatus}
                       </span>
                     </div>
 
-                    <div className="grid gap-4 md:grid-cols-2">
-                      <div className="space-y-1.5">
-                        <p className="text-[10px] font-bold uppercase tracking-wider text-zinc-500">
-                          Technical Requirements
-                        </p>
-                        {intelligence.rubric.technicalRequirements.map((reqCheck) => (
-                          <div key={reqCheck.id} className="rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-[11px]">
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="font-bold text-zinc-200">{reqCheck.label}</span>
-                              <span
-                                className={`font-bold uppercase text-[9px] ${
-                                  reqCheck.status === "pass"
-                                    ? "text-emerald-400"
-                                    : reqCheck.status === "fail"
-                                    ? "text-red-400"
-                                    : "text-amber-400"
-                                }`}
-                              >
-                                {reqCheck.status}
-                              </span>
-                            </div>
-                            <p className="text-zinc-400 mt-0.5">{reqCheck.detail}</p>
-                          </div>
-                        ))}
-                      </div>
-
-                      <div className="space-y-1.5">
-                        <p className="text-[10px] font-bold uppercase tracking-wider text-zinc-500">
-                          Art Direction Judgments
-                        </p>
-                        {intelligence.rubric.artDirectionJudgments.map((jdg) => (
-                          <div key={jdg.id} className="rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-[11px]">
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="font-bold text-zinc-200">{jdg.dimension}</span>
-                              <span
-                                className={`font-bold uppercase text-[9px] ${
-                                  jdg.assessment === "strong" ? "text-emerald-400" : "text-amber-400"
-                                }`}
-                              >
-                                {jdg.assessment.replace(/_/g, " ")}
-                              </span>
-                            </div>
-                            <p className="text-zinc-400 mt-0.5">{jdg.guidance}</p>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-
-                    {/* Saved Human Override + Control */}
                     {intelligence.rubric.humanOverride && (
                       <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/5 px-3 py-2 text-[11px] text-emerald-200">
                         <span className="font-bold">Human Art Director Decision:</span>{" "}
@@ -1109,16 +1682,16 @@ export function ProductionCenter({
                         type="text"
                         value={overrideRationale}
                         onChange={(e) => setOverrideRationale(e.target.value)}
-                        placeholder="Human Art Director rationale (required to record decision)..."
+                        placeholder="Human Art Director rationale..."
                         className="rounded-xl bg-zinc-900 border border-zinc-800 px-3 py-1.5 text-xs text-white focus:outline-none focus:border-red-500"
                       />
                       <button
                         type="button"
-                        onClick={handleSubmitOverride}
+                        onClick={() => void handleSubmitOverride()}
                         disabled={submittingOverride || overrideRationale.trim().length < 5}
                         className="rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 px-3.5 py-1.5 text-xs font-bold text-white cursor-pointer disabled:opacity-50"
                       >
-                        {submittingOverride ? "Recording..." : "Record Human Decision"}
+                        {submittingOverride ? "Recording..." : "Record Decision"}
                       </button>
                     </div>
                   </div>
@@ -1128,20 +1701,161 @@ export function ProductionCenter({
               )}
             </div>
 
+            {/* Phase 6: Explicit Internal Studio QC Gate (Internal Only) */}
+            <div className="rounded-3xl border border-zinc-800 bg-zinc-950 p-6 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800 pb-3">
+                <div>
+                  <h3 className="text-base font-bold text-white flex items-center gap-2">
+                    <ClipboardCheck className="w-4 h-4 text-indigo-400" />
+                    Internal Production QC Gate
+                  </h3>
+                  <p className="text-xs text-zinc-400">
+                    Internal studio sign-off verifying specs, file integrity, and brief accuracy before client review. Never visible to clients.
+                  </p>
+                </div>
+                <span className="rounded-md border border-indigo-500/30 bg-indigo-500/10 px-2 py-0.5 text-[10px] font-bold uppercase text-indigo-300">
+                  {selectedJob.qcReviews?.length || 0} Recorded Reviews
+                </span>
+              </div>
+
+              {selectedJob.status !== "DELIVERED" && selectedJob.status !== "CANCELLED" && (
+                <div className="rounded-2xl border border-zinc-800 bg-zinc-900/40 p-4 space-y-3">
+                  {selectedJob.deliverables.length > 0 && (
+                    <div>
+                      <label className="block text-[10px] font-bold text-zinc-400 mb-1">Target Deliverable</label>
+                      <select
+                        value={qcDeliverableId}
+                        onChange={(e) => setQcDeliverableId(e.target.value)}
+                        className="w-full sm:w-80 rounded-xl bg-zinc-950 border border-zinc-800 px-3 py-1.5 text-xs text-white"
+                      >
+                        {selectedJob.deliverables.map((d) => (
+                          <option key={d.id} value={d.id}>
+                            {d.title} (v{d.currentVersionNumber || 0})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    {qcChecks.map((chk, idx) => (
+                      <label
+                        key={chk.id}
+                        className="flex items-start gap-2 rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-xs text-zinc-200 cursor-pointer"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={chk.passed}
+                          onChange={(e) =>
+                            setQcChecks((prev) =>
+                              prev.map((item, i) => (i === idx ? { ...item, passed: e.target.checked } : item))
+                            )
+                          }
+                          className="mt-0.5 accent-indigo-500"
+                        />
+                        <span>
+                          <span className="font-semibold">{chk.label}</span>
+                          <span className="block text-[10px] text-zinc-500 uppercase">{chk.type} check</span>
+                        </span>
+                      </label>
+                    ))}
+                  </div>
+
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    <input
+                      type="text"
+                      value={qcNotes}
+                      onChange={(e) => setQcNotes(e.target.value)}
+                      placeholder="Internal QC creative/technical notes..."
+                      className="rounded-xl bg-zinc-950 border border-zinc-800 px-3 py-1.5 text-xs text-white"
+                    />
+                    <input
+                      type="text"
+                      value={qcBlockingIssues}
+                      onChange={(e) => setQcBlockingIssues(e.target.value)}
+                      placeholder="Blocking issues if returning for rework (comma-separated)"
+                      className="rounded-xl bg-zinc-950 border border-zinc-800 px-3 py-1.5 text-xs text-white"
+                    />
+                  </div>
+
+                  <div className="flex flex-wrap justify-end gap-2 pt-1">
+                    <button
+                      type="button"
+                      disabled={submittingQc}
+                      onClick={() => void handleSubmitInternalQc("changes_needed", false)}
+                      className="rounded-xl border border-orange-500/40 bg-orange-500/10 px-3.5 py-1.5 text-xs font-bold text-orange-300 hover:bg-orange-500/20 cursor-pointer disabled:opacity-50"
+                    >
+                      Flag Internal Rework
+                    </button>
+                    <button
+                      type="button"
+                      disabled={submittingQc}
+                      onClick={() => void handleSubmitInternalQc("passed", false)}
+                      className="rounded-xl border border-zinc-700 bg-zinc-900 px-3.5 py-1.5 text-xs font-bold text-zinc-200 hover:text-white cursor-pointer disabled:opacity-50"
+                    >
+                      Record QC Passed
+                    </button>
+                    <button
+                      type="button"
+                      disabled={submittingQc}
+                      onClick={() => void handleSubmitInternalQc("passed", true)}
+                      className="rounded-xl bg-indigo-600 hover:bg-indigo-500 px-4 py-1.5 text-xs font-bold text-white cursor-pointer disabled:opacity-50"
+                    >
+                      Pass QC &amp; Publish to Client Review
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {selectedJob.qcReviews && selectedJob.qcReviews.length > 0 && (
+                <div className="space-y-2">
+                  {selectedJob.qcReviews.map((qc) => (
+                    <div key={qc.id} className="rounded-xl border border-zinc-800 bg-zinc-900/50 p-3 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <span
+                            className={`rounded px-1.5 py-0.5 text-[9px] font-bold uppercase ${
+                              qc.verdict === "passed"
+                                ? "bg-emerald-500/15 text-emerald-300"
+                                : "bg-orange-500/15 text-orange-300"
+                            }`}
+                          >
+                            {qc.verdict.replace(/_/g, " ")}
+                          </span>
+                          <span className="font-semibold text-white">{qc.reviewerName}</span>
+                          {qc.versionNumber && (
+                            <span className="text-[10px] font-mono text-zinc-400">v{qc.versionNumber}</span>
+                          )}
+                        </div>
+                        {qc.creativeNotes && <p className="text-zinc-300 mt-1">{qc.creativeNotes}</p>}
+                        {qc.blockingIssues && qc.blockingIssues.length > 0 && (
+                          <p className="text-orange-300 mt-0.5">Issues: {qc.blockingIssues.join("; ")}</p>
+                        )}
+                      </div>
+                      <span className="text-[10px] font-mono text-zinc-500 shrink-0">
+                        {new Date(qc.createdAt).toLocaleString()}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
             {/* Deliverables & Versions Section */}
-            <div className="rounded-3xl border border-zinc-800 bg-zinc-950 p-6 space-y-4 shadow-xl">
+            <div className="rounded-3xl border border-zinc-800 bg-zinc-950 p-6 space-y-4">
               <div className="flex items-center justify-between border-b border-zinc-800 pb-3">
                 <div>
                   <h3 className="text-base font-bold text-white flex items-center gap-2">
                     <Layers className="w-4 h-4 text-red-500" />
-                    Deliverables & Versions ({selectedJob.deliverables.length})
+                    Deliverables &amp; Versions (<span className="tabular-nums">{selectedJob.deliverables.length}</span>)
                   </h3>
                   <p className="text-xs text-zinc-400">
-                    Upload iterative versions without overwriting previous work.
+                    Upload MIME/spec-validated proofs without overwriting prior versions. New proofs supersede older client approvals.
                   </p>
                 </div>
 
                 <button
+                  type="button"
                   onClick={() => setShowAddDeliverable(!showAddDeliverable)}
                   className="inline-flex items-center gap-1 rounded-xl bg-zinc-900 border border-zinc-700 px-3 py-1.5 text-xs font-bold text-zinc-200 hover:text-white cursor-pointer"
                 >
@@ -1149,7 +1863,14 @@ export function ProductionCenter({
                 </button>
               </div>
 
-              {/* Add Deliverable Form if toggled */}
+              {/* Stale Approval Notice if any approval was superseded */}
+              {selectedJob.approvals?.some((a) => a.superseded) && (
+                <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2 text-xs text-amber-200">
+                  Prior client approval on an older version was marked <strong>superseded</strong> by a newer proof or revision. Fresh client sign-off is required.
+                </div>
+              )}
+
+              {/* Add Deliverable Form */}
               {showAddDeliverable && (
                 <form
                   onSubmit={handleCreateDeliverable}
@@ -1172,6 +1893,20 @@ export function ProductionCenter({
                       placeholder="Specs (e.g. 3000x3000px 300DPI)"
                       className="rounded-xl bg-zinc-900 border border-zinc-700 px-3 py-1.5 text-xs text-white focus:outline-none focus:border-red-500"
                     />
+                    <input
+                      type="text"
+                      value={newDelCategory}
+                      onChange={(e) => setNewDelCategory(e.target.value)}
+                      placeholder="Category (artwork, video, document, brand)"
+                      className="rounded-xl bg-zinc-900 border border-zinc-700 px-3 py-1.5 text-xs text-white"
+                    />
+                    <input
+                      type="text"
+                      value={newDelFormat}
+                      onChange={(e) => setNewDelFormat(e.target.value)}
+                      placeholder="Format (e.g. PNG / JPG, MP4, PDF)"
+                      className="rounded-xl bg-zinc-900 border border-zinc-700 px-3 py-1.5 text-xs text-white"
+                    />
                   </div>
                   <div className="flex justify-end gap-2">
                     <button
@@ -1192,7 +1927,6 @@ export function ProductionCenter({
                 </form>
               )}
 
-              {/* Deliverables List */}
               <div className="space-y-4">
                 {selectedJob.deliverables.map((del) => (
                   <div
@@ -1211,50 +1945,89 @@ export function ProductionCenter({
                       </div>
 
                       <button
+                        type="button"
                         onClick={() =>
                           setActiveUploadDelId(activeUploadDelId === del.id ? null : del.id)
                         }
-                        className="inline-flex items-center gap-1 rounded-xl bg-red-600 hover:bg-red-500 text-white px-3 py-1 text-xs font-bold transition-colors cursor-pointer shadow-sm"
+                        className="inline-flex items-center gap-1 rounded-xl bg-red-600 hover:bg-red-500 text-white px-3 py-1 text-xs font-bold transition-colors cursor-pointer"
                       >
                         <Upload className="w-3 h-3" />
-                        Upload Version v{(del.versions?.length || 0) + 1}
+                        Upload v{(del.versions?.length || 0) + 1}
                       </button>
                     </div>
 
-                    {/* Version Upload Form if active */}
                     {activeUploadDelId === del.id && (
                       <div className="rounded-xl border border-red-500/30 bg-zinc-950 p-4 space-y-3">
                         <div className="flex items-center justify-between">
                           <h5 className="text-xs font-bold text-red-400">
-                            Attach New Version v{(del.versions?.length || 0) + 1} for '{del.title}'
+                            Attach Version v{(del.versions?.length || 0) + 1} for '{del.title}'
                           </h5>
                           <span className="text-[10px] text-zinc-500 font-mono">
-                            Never overwrites previous versions
+                            SVG/executable URLs blocked server-side
                           </span>
                         </div>
 
                         <div className="grid gap-3 sm:grid-cols-2">
                           <div>
                             <label className="block text-[10px] font-bold text-zinc-400 mb-0.5">
-                              Preview Image URL *
+                              Version Title
+                            </label>
+                            <input
+                              type="text"
+                              value={newVerTitle}
+                              onChange={(e) => setNewVerTitle(e.target.value)}
+                              placeholder={`${del.title} v${(del.versions?.length || 0) + 1}`}
+                              className="w-full rounded-xl bg-zinc-900 border border-zinc-700 px-3 py-1.5 text-xs text-white"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[10px] font-bold text-zinc-400 mb-0.5">
+                              MIME Type / Size Label
+                            </label>
+                            <div className="flex gap-2">
+                              <select
+                                value={newVerFileType}
+                                onChange={(e) => setNewVerFileType(e.target.value)}
+                                className="flex-1 rounded-xl bg-zinc-900 border border-zinc-700 px-2.5 py-1.5 text-xs text-white"
+                              >
+                                <option value="image/png">image/png</option>
+                                <option value="image/jpeg">image/jpeg</option>
+                                <option value="image/webp">image/webp</option>
+                                <option value="video/mp4">video/mp4</option>
+                                <option value="application/pdf">application/pdf</option>
+                                <option value="audio/wav">audio/wav</option>
+                                <option value="application/zip">application/zip</option>
+                              </select>
+                              <input
+                                type="text"
+                                value={newVerFileSize}
+                                onChange={(e) => setNewVerFileSize(e.target.value)}
+                                placeholder="12 MB"
+                                className="w-24 rounded-xl bg-zinc-900 border border-zinc-700 px-2.5 py-1.5 text-xs text-white"
+                              />
+                            </div>
+                          </div>
+                          <div>
+                            <label className="block text-[10px] font-bold text-zinc-400 mb-0.5">
+                              Preview URL *
                             </label>
                             <input
                               type="text"
                               value={newVerPreviewUrl}
                               onChange={(e) => setNewVerPreviewUrl(e.target.value)}
-                              placeholder="https://... or cloud storage URL"
+                              placeholder="https://... or /uploads/..."
                               className="w-full rounded-xl bg-zinc-900 border border-zinc-700 px-3 py-1.5 text-xs text-white focus:outline-none focus:border-red-500"
                             />
                           </div>
                           <div>
                             <label className="block text-[10px] font-bold text-zinc-400 mb-0.5">
-                              Master File Download URL
+                              Master File URL
                             </label>
                             <input
                               type="text"
                               value={newVerFileUrl}
                               onChange={(e) => setNewVerFileUrl(e.target.value)}
-                              placeholder="Direct download URL (or leave blank to use preview)"
+                              placeholder="Master asset URL (optional)"
                               className="w-full rounded-xl bg-zinc-900 border border-zinc-700 px-3 py-1.5 text-xs text-white focus:outline-none focus:border-red-500"
                             />
                           </div>
@@ -1262,18 +2035,18 @@ export function ProductionCenter({
 
                         <div>
                           <label className="block text-[10px] font-bold text-zinc-400 mb-0.5">
-                            Version Description / Notes
+                            Version Notes
                           </label>
                           <input
                             type="text"
                             value={newVerNotes}
                             onChange={(e) => setNewVerNotes(e.target.value)}
-                            placeholder="e.g. Master color grade, typographic alignment fixed."
+                            placeholder="e.g. Master color grade, typographic alignment refined."
                             className="w-full rounded-xl bg-zinc-900 border border-zinc-700 px-3 py-1.5 text-xs text-white focus:outline-none focus:border-red-500"
                           />
                         </div>
 
-                        <div className="flex items-center justify-between pt-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
                           <div className="flex items-center gap-2">
                             <label className="text-xs text-zinc-300 font-bold">Publish to:</label>
                             <select
@@ -1282,60 +2055,55 @@ export function ProductionCenter({
                               className="rounded-lg bg-zinc-900 border border-zinc-700 px-2 py-1 text-xs text-white"
                             >
                               <option value="client_review">Client Review (Visible to Client)</option>
-                              <option value="internal">Internal Team Only</option>
+                              <option value="internal_review">Internal QC Review First</option>
+                              <option value="internal">Internal Team Draft Only</option>
                             </select>
                           </div>
 
                           <div className="flex gap-2">
                             <button
+                              type="button"
                               onClick={() => setActiveUploadDelId(null)}
                               className="rounded-xl px-3 py-1 text-xs text-zinc-400 hover:text-white cursor-pointer"
                             >
                               Cancel
                             </button>
                             <button
-                              onClick={() => handleAddVersion(del.id)}
+                              type="button"
+                              onClick={() => void handleAddVersion(del.id)}
                               disabled={submittingVersion}
                               className="rounded-xl bg-red-600 px-4 py-1 text-xs font-bold text-white hover:bg-red-500 cursor-pointer disabled:opacity-50"
                             >
-                              {submittingVersion ? "Uploading..." : "Save & Publish Version"}
+                              {submittingVersion ? "Uploading..." : "Save Version"}
                             </button>
                           </div>
                         </div>
                       </div>
                     )}
 
-                    {/* Versions History Timeline */}
                     {del.versions && del.versions.length > 0 ? (
                       <div className="space-y-2 pt-2 border-t border-zinc-800/60">
                         {del.versions.map((ver) => (
                           <div
                             key={ver.id}
-                            className="rounded-xl border border-zinc-800 bg-zinc-950 p-2.5 flex items-center justify-between text-xs"
+                            className="rounded-xl border border-zinc-800 bg-zinc-950 p-2.5 flex items-center justify-between text-xs gap-2"
                           >
-                            <div className="flex items-center gap-3">
-                              <span className="rounded-lg bg-zinc-800 px-2 py-0.5 text-xs font-bold font-mono text-zinc-200">
+                            <div className="flex items-center gap-3 min-w-0">
+                              <span className="rounded-lg bg-zinc-800 px-2 py-0.5 text-xs font-bold font-mono text-zinc-200 tabular-nums">
                                 v{ver.versionNumber}
                               </span>
-                              {ver.previewUrl && (
-                                <img
-                                  src={ver.previewUrl}
-                                  alt={ver.title}
-                                  className="h-9 w-9 rounded-lg object-cover border border-zinc-700"
-                                />
-                              )}
-                              <div>
-                                <p className="font-bold text-white">{ver.title}</p>
-                                <p className="text-[10px] text-zinc-500 font-mono">
-                                  by {ver.uploadedBy} · {new Date(ver.uploadedAt).toLocaleDateString()}
+                              <div className="min-w-0">
+                                <p className="font-bold text-white truncate">{ver.title}</p>
+                                <p className="text-[10px] text-zinc-500 font-mono truncate">
+                                  by {ver.uploadedBy} · {ver.fileType || "asset"} · {new Date(ver.uploadedAt).toLocaleDateString()}
                                 </p>
                               </div>
                             </div>
 
-                            <div className="flex items-center gap-2">
+                            <div className="flex items-center gap-2 shrink-0">
                               <span
-                                className={`rounded-full px-2 py-0.5 text-[9px] font-bold uppercase ${
-                                  ver.status === "approved"
+                                className={`rounded-md px-2 py-0.5 text-[9px] font-bold uppercase ${
+                                  ver.status === "approved" || ver.status === "delivered"
                                     ? "bg-emerald-500/10 text-emerald-400"
                                     : ver.status === "client_review"
                                     ? "bg-amber-500/10 text-amber-400"
@@ -1367,10 +2135,10 @@ export function ProductionCenter({
 
             {/* Revision Management Section */}
             {selectedJob.revisions && selectedJob.revisions.length > 0 && (
-              <div className="rounded-3xl border border-zinc-800 bg-zinc-950 p-6 space-y-4 shadow-xl">
+              <div className="rounded-3xl border border-zinc-800 bg-zinc-950 p-6 space-y-4">
                 <h3 className="text-base font-bold text-white flex items-center gap-2">
                   <RefreshCw className="w-4 h-4 text-orange-400" />
-                  Client Revision Requests ({selectedJob.revisions.length})
+                  Client Revision Requests (<span className="tabular-nums">{selectedJob.revisions.length}</span>)
                 </h3>
 
                 <div className="space-y-3">
@@ -1385,7 +2153,7 @@ export function ProductionCenter({
                         </span>
                         <div className="flex items-center gap-2">
                           <span
-                            className={`rounded-full px-2 py-0.5 text-[9px] font-bold uppercase ${
+                            className={`rounded-md px-2 py-0.5 text-[9px] font-bold uppercase ${
                               rev.status === "RESOLVED"
                                 ? "bg-emerald-500/10 text-emerald-400"
                                 : "bg-orange-500/10 text-orange-400"
@@ -1395,7 +2163,8 @@ export function ProductionCenter({
                           </span>
                           {rev.status !== "RESOLVED" && (
                             <button
-                              onClick={() => handleResolveRevision(rev.id)}
+                              type="button"
+                              onClick={() => void handleResolveRevision(rev.id)}
                               className="rounded-lg bg-zinc-800 hover:bg-zinc-700 px-2 py-0.5 text-[10px] font-bold text-emerald-400 cursor-pointer"
                             >
                               Mark Resolved
@@ -1428,14 +2197,50 @@ export function ProductionCenter({
                 </div>
               </div>
             )}
+
+            {/* Lifecycle & Assignment Audit History */}
+            {(selectedJob.history?.length || selectedJob.assignmentHistory?.length) ? (
+              <div className="rounded-3xl border border-zinc-800 bg-zinc-950 p-6 space-y-4">
+                <h3 className="text-base font-bold text-white flex items-center gap-2">
+                  <History className="w-4 h-4 text-zinc-400" />
+                  Production Audit Timeline
+                </h3>
+                <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
+                  {(selectedJob.history || []).map((evt) => (
+                    <div
+                      key={evt.id}
+                      className="rounded-xl border border-zinc-800/90 bg-zinc-900/40 px-3 py-2 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-1.5"
+                    >
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <span className="font-bold text-zinc-200">{evt.action.replace(/_/g, " ")}</span>
+                          <span
+                            className={`rounded px-1.5 py-0.2 text-[9px] font-mono uppercase ${
+                              evt.visibility === "internal"
+                                ? "bg-purple-500/15 text-purple-300"
+                                : "bg-cyan-500/10 text-cyan-300"
+                            }`}
+                          >
+                            {evt.visibility}
+                          </span>
+                        </div>
+                        {evt.note && <p className="text-zinc-400 mt-0.5">{evt.note}</p>}
+                      </div>
+                      <span className="text-[10px] font-mono text-zinc-500 shrink-0">
+                        {evt.actorName} · {new Date(evt.createdAt).toLocaleString()}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : null}
           </div>
         ) : (
-          <div className="md:col-span-7 xl:col-span-8 flex flex-col items-center justify-center rounded-3xl border border-dashed border-zinc-800 bg-zinc-950/40 p-12 text-center min-h-[420px]">
+          <div className="md:col-span-7 xl:col-span-8 flex flex-col items-center justify-center rounded-3xl border border-dashed border-zinc-800 bg-zinc-950/40 p-12 text-center min-h-[380px]">
             <Factory className="h-10 w-10 text-zinc-600 mb-2" />
             <p className="text-sm font-bold text-zinc-400">No Production Job Selected</p>
             <p className="text-xs text-zinc-500 max-w-sm mt-1">
-              Select a job from the queue on the left to inspect brief details, assign team leads,
-              upload version deliverables, and manage client reviews.
+              Select a job from the queue on the left to inspect brief details, manage clarifications, run internal QC, upload versions, and finalize delivery.
             </p>
           </div>
         )}

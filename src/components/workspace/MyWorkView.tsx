@@ -33,7 +33,7 @@ export function MyWorkView({
   const { activeWorkspace } = useAuth();
   const [subTab, setSubTab] = useState<MyWorkSubTab>(initialSubTab);
   const [reviewProjectId, setReviewProjectId] = useState<string>(
-    openProject || projects[0]?.id || ""
+    openProject || "__ALL__"
   );
   const [allJobs, setAllJobs] = useState<any[]>([]);
 
@@ -65,21 +65,13 @@ export function MyWorkView({
     };
   }, [activeWorkspace?.id, creativeRequests.length, projects.length]);
 
-  useEffect(() => {
-    if (!reviewProjectId && projects.length > 0) {
-      const awaitingJob = allJobs.find(
-        (j) =>
-          (j.status === "CLIENT_REVIEW" || j.status === "REVISION_REQUESTED") &&
-          j.projectId
-      );
-      setReviewProjectId(awaitingJob?.projectId || projects[0].id);
-    }
-  }, [projects, allJobs, reviewProjectId]);
-
   const awaitingReviewCount = useMemo(
     () =>
       allJobs.filter(
-        (j) => j.status === "CLIENT_REVIEW" || j.status === "REVISION_REQUESTED"
+        (j) =>
+          j.status === "CLIENT_REVIEW" ||
+          j.status === "REVISION_REQUESTED" ||
+          j.status === "AWAITING_CLARIFICATION"
       ).length,
     [allJobs]
   );
@@ -129,7 +121,10 @@ export function MyWorkView({
     },
   ];
 
-  const selectedReviewProject = projects.find((p) => p.id === reviewProjectId) || projects[0];
+  const selectedReviewProject =
+    reviewProjectId === "__ALL__"
+      ? null
+      : projects.find((p) => p.id === reviewProjectId) || null;
 
   return (
     <div className="space-y-5">
@@ -174,26 +169,27 @@ export function MyWorkView({
 
       {subTab === "review" && (
         <div className="space-y-5">
-          {projects.length > 0 && selectedReviewProject ? (
+          {projects.length > 0 || allJobs.length > 0 ? (
             <>
-              {projects.length > 1 && (
+              {projects.length > 0 && (
                 <div className="bento-card rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
                   <div>
                     <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--bento-subtle)]">
-                      Inspect Project Review Room
+                      Inspect Deliverables Review Room
                     </p>
                     <p className="text-xs text-[var(--bento-muted)]">
-                      Switch between projects to review staging proofs, feedback, and final approvals.
+                      Review staging proofs, answer studio brief clarifications, and approve final deliverables.
                     </p>
                   </div>
                   <select
-                    value={selectedReviewProject.id}
+                    value={selectedReviewProject?.id || "__ALL__"}
                     onChange={(e) => setReviewProjectId(e.target.value)}
                     className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-input)] px-3 py-2 text-xs font-bold text-[var(--bento-text)] cursor-pointer focus:outline-none focus:border-[var(--accent-color)]"
                   >
+                    <option value="__ALL__">All Workspace Deliverables ({allJobs.length})</option>
                     {projects.map((p) => (
                       <option key={p.id} value={p.id}>
-                        {p.title}
+                        Project: {p.title}
                       </option>
                     ))}
                   </select>
@@ -201,8 +197,8 @@ export function MyWorkView({
               )}
 
               <ClientReviewRoom
-                projectId={selectedReviewProject.id}
-                projectTitle={selectedReviewProject.title}
+                projectId={selectedReviewProject?.id}
+                projectTitle={selectedReviewProject?.title || "Workspace Deliverables"}
                 onNotify={onNotify}
                 onRefreshAssets={refreshWorkspace}
               />

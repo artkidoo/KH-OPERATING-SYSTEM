@@ -1,11 +1,13 @@
 import React, { useState, useEffect } from "react";
 import { useAuth } from "../../context/AuthContext";
 import { useWorkspace } from "../../context/WorkspaceContext";
+import { useMembership } from "../../hooks/useMembership";
+import { api } from "../../services/api";
 import {
   ProductionJob,
   ProductionDeliverable,
-  ProductionDeliverableVersion,
 } from "../../types";
+import { customerLabelFor, revisionLimitForPlan } from "../../domain/productionWorkflow";
 import {
   CheckCircle2,
   Clock,
@@ -19,37 +21,41 @@ import {
   Sparkles,
   Send,
   FileText,
-  Film,
-  Image as ImageIcon,
-  ChevronRight,
   X,
-  Eye,
   Check,
   Lock,
+  MessageSquareWarning,
+  ShieldAlert,
+  AlertTriangle,
 } from "lucide-react";
 
 interface ClientReviewRoomProps {
-  projectId: string;
-  projectTitle: string;
+  projectId?: string;
+  projectTitle?: string;
   onNotify: (message: string, type?: "success" | "info" | "error") => void;
   onRefreshAssets?: () => void;
 }
 
 export function ClientReviewRoom({
   projectId,
-  projectTitle,
   onNotify,
   onRefreshAssets,
 }: ClientReviewRoomProps) {
   const { activeWorkspace, token } = useAuth();
   const { refreshWorkspace } = useWorkspace();
+  const { plan } = useMembership();
 
   const [jobs, setJobs] = useState<ProductionJob[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [activeJobId, setActiveJobId] = useState<string | null>(null);
 
-  // Version selection per deliverable ID (mapping deliverableId -> versionIndex)
+  // Version selection per deliverable ID
   const [activeVersionIndex, setActiveVersionIndex] = useState<Record<string, number>>({});
+
+  // Clarification draft
+  const [clarificationText, setClarificationText] = useState("");
+  const [submittingClarification, setSubmittingClarification] = useState(false);
 
   // Revision Modal State
   const [revisionModal, setRevisionModal] = useState<{
@@ -81,37 +87,37 @@ export function ClientReviewRoom({
   const [commentDrafts, setCommentDrafts] = useState<Record<string, string>>({});
   const [submittingComment, setSubmittingComment] = useState<Record<string, boolean>>({});
 
+  // Access verification state
+  const [checkingAccessKey, setCheckingAccessKey] = useState<string | null>(null);
+
   // Fullscreen Preview Lightbox
   const [previewModal, setPreviewModal] = useState<{
     open: boolean;
     url: string;
     title: string;
-    type: "image" | "video" | "document";
+    deliverableId: string;
+    versionNumber: number;
+    downloadAllowed: boolean;
   } | null>(null);
 
-  // Fetch production jobs for current workspace and project
   const fetchJobs = async () => {
     if (!activeWorkspace?.id) return;
     try {
       setLoading(true);
-      const res = await fetch(
-        `/api/workspaces/${activeWorkspace.id}/production-jobs?projectId=${encodeURIComponent(
-          projectId
-        )}`,
-        {
-          headers: token ? { Authorization: `Bearer ${token}` } : {},
-        }
+      setLoadError(null);
+      const data = await api.productionJobs.list(
+        activeWorkspace.id,
+        projectId && projectId !== "__ALL__" ? projectId : undefined
       );
-      if (res.ok) {
-        const data = await res.json();
-        const loadedJobs: ProductionJob[] = data.jobs || [];
-        setJobs(loadedJobs);
-        if (loadedJobs.length > 0 && !activeJobId) {
-          setActiveJobId(loadedJobs[0].id);
-        }
+      const loadedJobs: ProductionJob[] = data.jobs || [];
+      setJobs(loadedJobs);
+      if (loadedJobs.length > 0 && (!activeJobId || !loadedJobs.some((j) => j.id === activeJobId))) {
+        setActiveJobId(loadedJobs[0].id);
+      } else if (loadedJobs.length === 0) {
+        setActiveJobId(null);
       }
-    } catch (err) {
-      console.error("Failed to load production jobs:", err);
+    } catch (err: unknown) {
+      setLoadError(err instanceof Error ? err.message : "Failed to load production deliverables.");
     } finally {
       setLoading(false);
     }
@@ -122,8 +128,79 @@ export function ClientReviewRoom({
   }, [activeWorkspace?.id, projectId]);
 
   const activeJob = jobs.find((j) => j.id === activeJobId) || jobs[0] || null;
+  const openClarification = activeJob?.clarifications?.find((c) => c.status === "open");
+  const revisionCap = revisionLimitForPlan(plan);
+  const revisionsUsed = activeJob?.revisions?.length || 0;
 
-  // Handle requesting a revision
+  const handleSubmitClarification = async () => {
+    if (!activeWorkspace?.id || !activeJob || !clarificationText.trim()) {
+      onNotify("Please enter your clarification response.", "error");
+      return;
+    }
+    try {
+      setSubmittingClarification(true);
+      await api.productionJobs.clarify(activeWorkspace.id, activeJob.id, {
+        clarificationId: openClarification?.id,
+        response: clarificationText.trim(),
+      });
+      setClarificationText("");
+      onNotify("Clarification submitted. Studio production resumed.", "success");
+      await fetchJobs();
+      if (refreshWorkspace) refreshWorkspace();
+    } catch (err: unknown) {
+      onNotify(err instanceof Error ? err.message : "Failed to submit clarification.", "error");
+    } finally {
+      setSubmittingClarification(false);
+    }
+  };
+
+  const handleVerifiedAssetAccess = async (
+    deliverable: ProductionDeliverable,
+    versionNumber: number,
+    mode: "preview" | "download"
+  ) => {
+    if (!activeWorkspace?.id || !activeJob) return;
+    const key = `${deliverable.id}:${versionNumber}:${mode}`;
+    setCheckingAccessKey(key);
+    try {
+      const access = await api.productionJobs.checkDeliverableAccess(
+        activeWorkspace.id,
+        activeJob.id,
+        deliverable.id,
+        versionNumber,
+        mode
+      );
+      if (mode === "preview") {
+        setPreviewModal({
+          open: true,
+          url: access.previewUrl || access.fileUrl,
+          title: deliverable.title,
+          deliverableId: deliverable.id,
+          versionNumber,
+          downloadAllowed: access.downloadAllowed,
+        });
+      } else {
+        const targetUrl = access.fileUrl || access.previewUrl;
+        if (!targetUrl) {
+          onNotify("No deliverable file URL available yet.", "error");
+          return;
+        }
+        const a = document.createElement("a");
+        a.href = targetUrl;
+        a.download = `${deliverable.title.replace(/\s+/g, "_")}_v${versionNumber}`;
+        a.rel = "noreferrer";
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        onNotify("Deliverable access verified.", "success");
+      }
+    } catch (err: unknown) {
+      onNotify(err instanceof Error ? err.message : "Deliverable access denied.", "error");
+    } finally {
+      setCheckingAccessKey(null);
+    }
+  };
+
   const handleOpenRevisionModal = (
     jobId: string,
     deliverable?: ProductionDeliverable,
@@ -151,32 +228,17 @@ export function ClientReviewRoom({
 
     try {
       setSubmittingRevision(true);
-      const res = await fetch(
-        `/api/workspaces/${activeWorkspace.id}/production-jobs/${revisionModal.jobId}/revision`,
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            ...(token ? { Authorization: `Bearer ${token}` } : {}),
-          },
-          body: JSON.stringify({
-            deliverableId: revisionModal.deliverableId,
-            deliverableTitle: revisionModal.deliverableTitle,
-            versionNumber: revisionModal.versionNumber,
-            reason: revisionReason.trim(),
-            requestedChanges: revisionChanges.trim() || revisionReason.trim(),
-            referenceUrl: revisionRefUrl.trim() || undefined,
-          }),
-        }
-      );
-
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || "Failed to submit revision");
-      }
+      await api.productionJobs.requestRevision(activeWorkspace.id, revisionModal.jobId, {
+        deliverableId: revisionModal.deliverableId,
+        deliverableTitle: revisionModal.deliverableTitle,
+        versionNumber: revisionModal.versionNumber,
+        reason: revisionReason.trim(),
+        requestedChanges: revisionChanges.trim() || revisionReason.trim(),
+        referenceUrl: revisionRefUrl.trim() || undefined,
+      });
 
       onNotify(
-        "Revision request sent to studio production. Our team is updating your asset.",
+        "Revision request sent to studio production. Previous version sign-off cleared until new proof is approved.",
         "success"
       );
       setRevisionModal({ open: false, jobId: "" });
@@ -189,38 +251,22 @@ export function ClientReviewRoom({
     }
   };
 
-  // Handle deliverable approval
   const handleConfirmApproval = async () => {
     if (!activeWorkspace?.id || !showApprovalModal.jobId) return;
 
     try {
       setApprovingId(showApprovalModal.deliverableId || showApprovalModal.jobId);
-      const res = await fetch(
-        `/api/workspaces/${activeWorkspace.id}/production-jobs/${showApprovalModal.jobId}/approve`,
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            ...(token ? { Authorization: `Bearer ${token}` } : {}),
-          },
-          body: JSON.stringify({
-            deliverableId: showApprovalModal.deliverableId,
-            versionNumber: showApprovalModal.versionNumber,
-            note: approvalNote.trim() || undefined,
-            finalizeNow: showApprovalModal.isFinalAll,
-          }),
-        }
-      );
-
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || "Failed to approve deliverable");
-      }
+      await api.productionJobs.approve(activeWorkspace.id, showApprovalModal.jobId, {
+        deliverableId: showApprovalModal.deliverableId,
+        versionNumber: showApprovalModal.versionNumber,
+        note: approvalNote.trim() || undefined,
+        finalizeNow: showApprovalModal.isFinalAll,
+      });
 
       onNotify(
         showApprovalModal.isFinalAll
           ? "All deliverables approved! Production is completed and master assets have been added to your Project & Library."
-          : `Deliverable approved successfully!`,
+          : "Deliverable approved successfully!",
         "success"
       );
 
@@ -236,7 +282,6 @@ export function ClientReviewRoom({
     }
   };
 
-  // Handle adding comments to a deliverable version
   const handleAddComment = async (deliverableId: string, versionNumber: number) => {
     if (!activeWorkspace?.id || !activeJob) return;
     const text = commentDrafts[deliverableId]?.trim();
@@ -245,7 +290,7 @@ export function ClientReviewRoom({
     try {
       setSubmittingComment((prev) => ({ ...prev, [deliverableId]: true }));
       const res = await fetch(
-        `/api/workspaces/${activeWorkspace.id}/production-jobs/${activeJob.id}/comments`,
+        `/api/workspaces/${encodeURIComponent(activeWorkspace.id)}/production-jobs/${encodeURIComponent(activeJob.id)}/comments`,
         {
           method: "POST",
           headers: {
@@ -264,9 +309,12 @@ export function ClientReviewRoom({
         setCommentDrafts((prev) => ({ ...prev, [deliverableId]: "" }));
         onNotify("Feedback note posted.", "success");
         await fetchJobs();
+      } else {
+        const errData = await res.json().catch(() => ({}));
+        onNotify(errData.error || "Failed to post feedback note.", "error");
       }
-    } catch (err) {
-      console.error(err);
+    } catch {
+      onNotify("Network error posting feedback note.", "error");
     } finally {
       setSubmittingComment((prev) => ({ ...prev, [deliverableId]: false }));
     }
@@ -281,6 +329,23 @@ export function ClientReviewRoom({
     );
   }
 
+  if (loadError && jobs.length === 0) {
+    return (
+      <div className="bento-card rounded-3xl border-red-500/30 p-8 text-center space-y-3">
+        <AlertCircle className="mx-auto h-7 w-7 text-red-500" />
+        <h4 className="text-sm font-bold text-[var(--bento-text)]">Unable to load deliverables</h4>
+        <p className="text-xs text-[var(--bento-muted)]">{loadError}</p>
+        <button
+          type="button"
+          onClick={fetchJobs}
+          className="inline-flex items-center gap-1.5 rounded-xl bg-theme-accent px-4 py-2 text-xs font-bold text-white cursor-pointer"
+        >
+          <RefreshCw className="w-3.5 h-3.5" /> Retry
+        </button>
+      </div>
+    );
+  }
+
   if (jobs.length === 0) {
     return (
       <div className="bento-card rounded-3xl border-dashed p-6 text-center">
@@ -289,14 +354,12 @@ export function ClientReviewRoom({
         </div>
         <h4 className="text-sm font-bold text-[var(--bento-text)]">Client Review Room</h4>
         <p className="mt-1 text-xs text-[var(--bento-muted)] max-w-md mx-auto">
-          When you request creative services (cover art, EPK, lyric video, brand kit) for this
-          project, you will review, request revisions, and approve final master files here.
+          When you submit a creative request for this workspace or project, proofs, revision rounds, and final deliverable files will appear here.
         </p>
       </div>
     );
   }
 
-  // Count deliverables requiring review (ignore terminal DELIVERED/CANCELLED jobs)
   const pendingReviewCount = jobs.reduce((acc, job) => {
     if (job.status === "DELIVERED" || job.status === "CANCELLED") return acc;
     return (
@@ -319,7 +382,7 @@ export function ClientReviewRoom({
                 Client Review &amp; Approval Room
               </span>
               {pendingReviewCount > 0 && (
-                <span className="rounded-full bg-amber-500/10 border border-amber-500/30 px-2.5 py-0.5 text-[10px] font-bold text-amber-700 dark:text-amber-300">
+                <span className="rounded-md bg-amber-500/10 border border-amber-500/30 px-2.5 py-0.5 text-[10px] font-bold text-amber-700 dark:text-amber-300">
                   {pendingReviewCount} Deliverable{pendingReviewCount > 1 ? "s" : ""} Awaiting Review
                 </span>
               )}
@@ -328,12 +391,10 @@ export function ClientReviewRoom({
               Production Deliverables &amp; Master Approvals
             </h2>
             <p className="mt-1 text-xs text-[var(--bento-muted)] max-w-2xl">
-              Inspect creative deliverables from the studio, review full-resolution versions, request
-              iterative revisions, and finalize master assets directly into this project.
+              Inspect creative deliverables from the studio, respond to brief clarifications, request iterative revisions, and approve final master files into your Library.
             </p>
           </div>
 
-          {/* Job Selector if multiple jobs exist for this project */}
           {jobs.length > 1 && (
             <div className="flex flex-wrap items-center gap-2">
               {jobs.map((job) => {
@@ -341,6 +402,7 @@ export function ClientReviewRoom({
                 return (
                   <button
                     key={job.id}
+                    type="button"
                     onClick={() => setActiveJobId(job.id)}
                     className={`rounded-xl px-3 py-1.5 text-xs font-bold transition-all cursor-pointer ${
                       isSelected
@@ -365,42 +427,50 @@ export function ClientReviewRoom({
               <span className="text-[var(--bento-muted)]">
                 Studio:{" "}
                 <span className="font-bold text-[var(--bento-text)] capitalize">
-                  {activeJob.assignedStudio || "Creative Production"}
+                  {(activeJob.assignedStudio || "Unassigned").replace(/_/g, " ")}
                 </span>
               </span>
               <span className="text-[var(--bento-subtle)]">·</span>
               <span className="text-[var(--bento-muted)]">
                 Lead:{" "}
                 <span className="font-bold text-[var(--bento-text)]">
-                  {activeJob.assignedProducer || "KeedoHub Studio Lead"}
+                  {activeJob.assignedProducer || "Pending Studio Assignment"}
                 </span>
               </span>
+              {activeJob.dueDate && (
+                <>
+                  <span className="text-[var(--bento-subtle)]">·</span>
+                  <span className="text-[var(--bento-muted)] tabular-nums">
+                    Target: <span className="font-bold text-[var(--bento-text)]">{activeJob.dueDate}</span>
+                  </span>
+                </>
+              )}
               <span className="text-[var(--bento-subtle)]">·</span>
-              <span className="text-[var(--bento-muted)]">
-                Due: <span className="font-bold text-[var(--bento-text)]">{activeJob.dueDate}</span>
+              <span className="text-[var(--bento-muted)] font-mono tabular-nums">
+                Revisions: <span className="font-bold text-[var(--bento-text)]">{revisionsUsed}/{revisionCap}</span>
               </span>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <span
-                className={`rounded-full px-3 py-1 text-[10px] font-bold uppercase tracking-wider border ${
+                className={`rounded-md px-3 py-1 text-[10px] font-bold uppercase tracking-wider border ${
                   activeJob.status === "DELIVERED" || activeJob.status === "APPROVED"
                     ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/30"
-                    : activeJob.status === "CLIENT_REVIEW"
+                    : activeJob.status === "CLIENT_REVIEW" || activeJob.status === "AWAITING_CLARIFICATION"
                     ? "bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/30"
                     : activeJob.status === "REVISION_REQUESTED"
                     ? "bg-orange-500/10 text-orange-700 dark:text-orange-300 border-orange-500/30"
-                    : activeJob.status === "CANCELLED"
+                    : activeJob.status === "CANCELLED" || activeJob.status === "BLOCKED"
                     ? "bg-red-500/10 text-red-700 dark:text-red-300 border-red-500/30"
                     : "bg-blue-500/10 text-blue-700 dark:text-blue-300 border-blue-500/30"
                 }`}
               >
-                Status: {activeJob.status.replaceAll("_", " ")}
+                {customerLabelFor(activeJob.status)}
               </span>
 
-              {/* Approve All Quick Action if in client review or approved */}
               {(activeJob.status === "CLIENT_REVIEW" || activeJob.status === "APPROVED") && (
                 <button
+                  type="button"
                   onClick={() =>
                     setShowApprovalModal({
                       open: true,
@@ -409,7 +479,7 @@ export function ClientReviewRoom({
                       deliverableTitle: "All Project Deliverables",
                     })
                   }
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white px-3 py-1 text-xs font-bold transition-colors cursor-pointer shadow-sm"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white px-3 py-1.5 text-xs font-bold transition-colors cursor-pointer shadow-sm"
                 >
                   <CheckCircle2 className="w-3.5 h-3.5" />
                   {activeJob.status === "APPROVED" ? "Finalize To Library" : "Approve All & Deliver"}
@@ -419,6 +489,59 @@ export function ClientReviewRoom({
           </div>
         )}
       </div>
+
+      {/* Action Needed: Brief Clarification */}
+      {activeJob && (openClarification || activeJob.status === "AWAITING_CLARIFICATION") && (
+        <div className="bento-card rounded-2xl border-amber-500/40 bg-amber-500/10 p-5 space-y-3">
+          <div className="flex items-start gap-3">
+            <MessageSquareWarning className="w-5 h-5 text-amber-600 dark:text-amber-300 shrink-0 mt-0.5" />
+            <div className="space-y-1">
+              <p className="text-xs font-bold text-[var(--bento-text)]">
+                Action Needed: Studio Clarification Request
+              </p>
+              <p className="text-xs text-[var(--bento-muted)]">
+                {openClarification?.prompt ||
+                  "KeedoHub Studio needs additional details on your creative brief before production can continue."}
+              </p>
+              {openClarification?.missingFields && openClarification.missingFields.length > 0 && (
+                <p className="text-[11px] font-medium text-amber-700 dark:text-amber-300">
+                  Requested details: {openClarification.missingFields.join(", ")}
+                </p>
+              )}
+            </div>
+          </div>
+          <textarea
+            value={clarificationText}
+            onChange={(e) => setClarificationText(e.target.value)}
+            rows={2}
+            placeholder="Share your clarification notes or asset links here..."
+            className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)] focus:outline-none focus:border-[var(--accent-color)]"
+          />
+          <div className="flex justify-end">
+            <button
+              type="button"
+              disabled={submittingClarification}
+              onClick={handleSubmitClarification}
+              className="bg-theme-accent rounded-xl px-4 py-1.5 text-xs font-bold text-white cursor-pointer disabled:opacity-50"
+            >
+              {submittingClarification ? "Sending..." : "Send Clarification & Resume"}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Blocked Hold Notice */}
+      {activeJob && activeJob.status === "BLOCKED" && (
+        <div className="bento-card rounded-2xl border-red-500/35 bg-red-500/10 p-4 flex items-start gap-3">
+          <ShieldAlert className="w-4 h-4 text-red-500 shrink-0 mt-0.5" />
+          <div className="text-xs">
+            <p className="font-bold text-[var(--bento-text)]">Production Temporarily On Hold</p>
+            <p className="text-[var(--bento-muted)] mt-0.5">
+              {activeJob.blockedReason || "Studio production has paused this job pending dependency resolution."}
+            </p>
+          </div>
+        </div>
+      )}
 
       {/* Client Visible Studio Message */}
       {activeJob?.clientVisibleNotes && (
@@ -458,6 +581,10 @@ export function ClientReviewRoom({
               const isDelivered = del.status === "delivered" || activeJob.status === "DELIVERED";
               const isApproved = del.status === "approved" || isDelivered;
               const isUnderRevision = del.status === "revision_requested";
+              const hasSupersededApproval = Boolean(
+                !isApproved &&
+                  activeJob.approvals?.some((a) => a.deliverableId === del.id && a.superseded)
+              );
 
               const isVideo =
                 del.category === "video" ||
@@ -468,6 +595,8 @@ export function ClientReviewRoom({
                 del.category === "document" ||
                 del.category === "epk" ||
                 currentVersion?.fileType?.includes("pdf");
+
+              const downloadAllowed = del.downloadAllowed !== false;
 
               return (
                 <div
@@ -501,7 +630,7 @@ export function ClientReviewRoom({
                       </div>
 
                       <span
-                        className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider border shrink-0 ${
+                        className={`rounded-md px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider border shrink-0 ${
                           isDelivered
                             ? "bg-blue-500/10 text-blue-700 dark:text-blue-300 border-blue-500/30"
                             : isApproved
@@ -525,7 +654,16 @@ export function ClientReviewRoom({
                       </span>
                     </div>
 
-                    {/* Version Pills Switcher */}
+                    {hasSupersededApproval && (
+                      <div className="mt-2.5 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-700 dark:text-amber-300 flex items-start gap-2">
+                        <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                        <span>
+                          A previous approval was superseded by newer studio proof or revision. Review and approve the latest version before delivery.
+                        </span>
+                      </div>
+                    )}
+
+                    {/* Version Switcher */}
                     {totalVersions > 0 && (
                       <div className="mt-3 flex items-center gap-2">
                         <span className="text-[11px] font-semibold text-[var(--bento-muted)]">Versions:</span>
@@ -535,6 +673,7 @@ export function ClientReviewRoom({
                             return (
                               <button
                                 key={ver.id}
+                                type="button"
                                 onClick={() =>
                                   setActiveVersionIndex((prev) => ({
                                     ...prev,
@@ -578,16 +717,22 @@ export function ClientReviewRoom({
                               {currentVersion.title}
                             </p>
                             <p className="text-[10px] text-[var(--bento-muted)] mt-1 font-mono">
-                              {del.format} · {currentVersion.fileSize || "PDF Master Document"}
+                              {del.format} · {currentVersion.fileSize || "Master Document"}
                             </p>
-                            <a
-                              href={currentVersion.fileUrl || currentVersion.previewUrl}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-[var(--bento-card)] border border-[var(--bento-border)] hover:border-[var(--accent-border)] px-3 py-1.5 text-xs font-bold text-[var(--bento-text)] transition-colors"
-                            >
-                              <ExternalLink className="w-3.5 h-3.5" /> Open Document
-                            </a>
+                            {downloadAllowed ? (
+                              <button
+                                type="button"
+                                disabled={checkingAccessKey === `${del.id}:${currentVersion.versionNumber}:download`}
+                                onClick={() => handleVerifiedAssetAccess(del, currentVersion.versionNumber, "download")}
+                                className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-[var(--bento-card)] border border-[var(--bento-border)] hover:border-[var(--accent-border)] px-3 py-1.5 text-xs font-bold text-[var(--bento-text)] transition-colors cursor-pointer"
+                              >
+                                <ExternalLink className="w-3.5 h-3.5" /> Open Document
+                              </button>
+                            ) : (
+                              <span className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-[var(--bento-card)] border border-[var(--bento-border)] px-3 py-1.5 text-[11px] font-semibold text-[var(--bento-muted)]">
+                                <Lock className="w-3.5 h-3.5" /> Download locked until approved
+                              </span>
+                            )}
                           </div>
                         ) : (
                           <div className="relative aspect-video w-full overflow-hidden bg-zinc-950/90 flex items-center justify-center">
@@ -598,35 +743,37 @@ export function ClientReviewRoom({
                             />
                             <div className="absolute inset-0 bg-black/45 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-2 backdrop-blur-xs">
                               <button
-                                onClick={() =>
-                                  setPreviewModal({
-                                    open: true,
-                                    url: currentVersion.fileUrl || currentVersion.previewUrl,
-                                    title: currentVersion.title,
-                                    type: "image",
-                                  })
-                                }
+                                type="button"
+                                onClick={() => handleVerifiedAssetAccess(del, currentVersion.versionNumber, "preview")}
                                 className="rounded-xl bg-zinc-900/90 border border-white/20 p-2 text-white hover:bg-zinc-800 cursor-pointer transition-colors shadow-lg"
                                 title="Fullscreen Preview"
                               >
                                 <Maximize2 className="w-4 h-4" />
                               </button>
-                              <a
-                                href={currentVersion.fileUrl || currentVersion.previewUrl}
-                                download
-                                target="_blank"
-                                rel="noreferrer"
-                                className="rounded-xl bg-zinc-900/90 border border-white/20 p-2 text-white hover:bg-zinc-800 cursor-pointer transition-colors shadow-lg"
-                                title="Download High-Res"
-                              >
-                                <Download className="w-4 h-4" />
-                              </a>
+                              {downloadAllowed ? (
+                                <button
+                                  type="button"
+                                  disabled={checkingAccessKey === `${del.id}:${currentVersion.versionNumber}:download`}
+                                  onClick={() => handleVerifiedAssetAccess(del, currentVersion.versionNumber, "download")}
+                                  className="rounded-xl bg-zinc-900/90 border border-white/20 p-2 text-white hover:bg-zinc-800 cursor-pointer transition-colors shadow-lg"
+                                  title="Verified Download"
+                                >
+                                  <Download className="w-4 h-4" />
+                                </button>
+                              ) : (
+                                <span
+                                  className="rounded-xl bg-zinc-900/90 border border-white/20 p-2 text-zinc-400"
+                                  title="Download restricted until approval"
+                                >
+                                  <Lock className="w-4 h-4" />
+                                </span>
+                              )}
                             </div>
                           </div>
                         )}
 
                         {/* Version info footer */}
-                        <div className="p-3 bg-[var(--bento-card)] border-t border-[var(--bento-border)] flex items-center justify-between text-[11px] text-[var(--bento-muted)] font-mono">
+                        <div className="p-3 bg-[var(--bento-card)] border-t border-[var(--bento-border)] flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--bento-muted)] font-mono">
                           <span>
                             v{currentVersion.versionNumber} uploaded by {currentVersion.uploadedBy}
                           </span>
@@ -637,7 +784,7 @@ export function ClientReviewRoom({
                       <div className="rounded-2xl border border-dashed border-[var(--bento-border)] bg-[var(--bento-elevated)] p-8 text-center">
                         <Clock className="mx-auto w-6 h-6 text-[var(--bento-subtle)] mb-1" />
                         <p className="text-xs font-semibold text-[var(--bento-muted)]">
-                          Initial version being crafted by studio
+                          Initial proof being crafted by studio
                         </p>
                         <p className="text-[10px] text-[var(--bento-subtle)] mt-1 font-mono">
                           Spec: {del.specs}
@@ -646,7 +793,7 @@ export function ClientReviewRoom({
                     )}
                   </div>
 
-                  {/* Version Notes / Instructions */}
+                  {/* Version Notes */}
                   {currentVersion?.notes && (
                     <div className="px-5 py-2">
                       <p className="text-xs text-[var(--bento-muted)] italic bg-[var(--bento-elevated)] rounded-xl p-2.5 border border-[var(--bento-border)]">
@@ -655,7 +802,7 @@ export function ClientReviewRoom({
                     </div>
                   )}
 
-                  {/* Threaded Comments & Feedback for this Version */}
+                  {/* Comments */}
                   {currentVersion && (
                     <div className="px-5 py-2 space-y-2">
                       {currentVersion.comments && currentVersion.comments.length > 0 && (
@@ -665,7 +812,7 @@ export function ClientReviewRoom({
                               key={comm.id}
                               className={`rounded-xl p-2 text-xs ${
                                 comm.authorRole === "client"
-                                  ? "bg-red-500/10 border border-red-500/20 text-[var(--bento-text)] ml-4"
+                                  ? "bg-[var(--accent-light)] border border-[var(--accent-border)] text-[var(--bento-text)] ml-4"
                                   : "bg-[var(--bento-elevated)] border border-[var(--bento-border)] text-[var(--bento-text)] mr-4"
                               }`}
                             >
@@ -681,7 +828,6 @@ export function ClientReviewRoom({
                         </div>
                       )}
 
-                      {/* Comment Input */}
                       <div className="flex items-center gap-2 pt-1">
                         <input
                           type="text"
@@ -701,6 +847,7 @@ export function ClientReviewRoom({
                           className="flex-1 rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-1.5 text-xs text-[var(--bento-text)] placeholder-[var(--bento-subtle)] focus:outline-none focus:border-[var(--accent-color)]"
                         />
                         <button
+                          type="button"
                           onClick={() => handleAddComment(del.id, currentVersion.versionNumber)}
                           disabled={submittingComment[del.id] || !commentDrafts[del.id]?.trim()}
                           className="rounded-xl bg-[var(--bento-elevated)] border border-[var(--bento-border)] hover:border-[var(--accent-border)] px-2.5 py-1.5 text-xs font-bold text-[var(--bento-text)] transition-colors disabled:opacity-40 cursor-pointer"
@@ -712,7 +859,7 @@ export function ClientReviewRoom({
                   )}
 
                   {/* Review Action Controls */}
-                  <div className="p-5 pt-3 border-t border-[var(--bento-border)] flex items-center justify-between gap-3">
+                  <div className="p-5 pt-3 border-t border-[var(--bento-border)] flex flex-wrap items-center justify-between gap-3">
                     <div className="text-[11px] text-[var(--bento-subtle)] font-mono">
                       {isApproved ? (
                         <span className="text-emerald-600 dark:text-emerald-400 font-bold flex items-center gap-1">
@@ -723,12 +870,12 @@ export function ClientReviewRoom({
                       )}
                     </div>
 
-                    <div className="flex items-center gap-2">
-                      {/* Revision Button */}
+                    <div className="flex flex-wrap items-center gap-2">
                       {!isDelivered &&
                         activeJob.status !== "CANCELLED" &&
                         ["IN_PRODUCTION", "INTERNAL_REVIEW", "CLIENT_REVIEW", "APPROVED"].includes(activeJob.status) && (
                           <button
+                            type="button"
                             onClick={() =>
                               handleOpenRevisionModal(
                                 activeJob.id,
@@ -743,12 +890,12 @@ export function ClientReviewRoom({
                           </button>
                         )}
 
-                      {/* Approve Button */}
                       {!isApproved &&
                         activeJob.status !== "CANCELLED" &&
                         ["INTERNAL_REVIEW", "CLIENT_REVIEW", "REVISION_REQUESTED", "APPROVED"].includes(activeJob.status) &&
                         currentVersion && (
                           <button
+                            type="button"
                             onClick={() =>
                               setShowApprovalModal({
                                 open: true,
@@ -768,7 +915,7 @@ export function ClientReviewRoom({
 
                       {isDelivered && (
                         <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-700 dark:text-emerald-300 bg-emerald-500/10 border border-emerald-500/20 px-3 py-1 rounded-xl">
-                          <ShieldCheck className="w-3.5 h-3.5" /> Final Master in Project
+                          <ShieldCheck className="w-3.5 h-3.5" /> Final Master in Library
                         </span>
                       )}
                     </div>
@@ -778,12 +925,12 @@ export function ClientReviewRoom({
             })}
           </div>
 
-          {/* Previous Revisions History */}
+          {/* Revisions History */}
           {activeJob.revisions && activeJob.revisions.length > 0 && (
             <div className="bento-card rounded-3xl p-5 space-y-3">
               <h4 className="text-xs font-bold text-[var(--bento-text)] uppercase tracking-wider flex items-center gap-2">
                 <RefreshCw className="w-3.5 h-3.5 text-orange-500" />
-                Revision History ({activeJob.revisions.length})
+                Revision History ({activeJob.revisions.length}/{revisionCap})
               </h4>
               <div className="space-y-2">
                 {activeJob.revisions.map((rev) => (
@@ -792,7 +939,7 @@ export function ClientReviewRoom({
                     className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] p-3 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2"
                   >
                     <div>
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         <span className="font-bold text-[var(--bento-text)]">
                           {rev.deliverableTitle || "Package Revision"}
                         </span>
@@ -802,7 +949,7 @@ export function ClientReviewRoom({
                           </span>
                         )}
                         <span
-                          className={`text-[9px] font-bold uppercase px-2 py-0.5 rounded-full ${
+                          className={`text-[9px] font-bold uppercase px-2 py-0.5 rounded-md ${
                             rev.status === "RESOLVED"
                               ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
                               : "bg-orange-500/10 text-orange-700 dark:text-orange-300"
@@ -843,6 +990,7 @@ export function ClientReviewRoom({
                 </h3>
               </div>
               <button
+                type="button"
                 onClick={() => setRevisionModal({ open: false, jobId: "" })}
                 className="rounded-xl p-1 text-[var(--bento-muted)] hover:text-[var(--bento-text)] cursor-pointer"
               >
@@ -860,7 +1008,7 @@ export function ClientReviewRoom({
                   required
                   value={revisionReason}
                   onChange={(e) => setRevisionReason(e.target.value)}
-                  placeholder="e.g. Adjust typography contrast, color tone adjustment, typo in lyrics"
+                  placeholder="e.g. Adjust typography contrast, color tone adjustment, typo in copy"
                   className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3.5 py-2 text-xs text-[var(--bento-text)] placeholder-[var(--bento-subtle)] focus:outline-none focus:border-[var(--accent-color)]"
                 />
               </div>
@@ -934,8 +1082,8 @@ export function ClientReviewRoom({
 
             <p className="text-xs text-[var(--bento-muted)]">
               {showApprovalModal.isFinalAll
-                ? "Approving this delivery will finalize all master assets, record client sign-off, and automatically create the deliverable files in your Project and Workspace Library."
-                : "Approving this deliverable signals that you are satisfied with this version. You can add a sign-off note below."}
+                ? "Approving this delivery will finalize all master assets, record client sign-off, and automatically publish the deliverable files into your Project and Workspace Library."
+                : "Approving this deliverable confirms your sign-off on this version. You can add a note below."}
             </p>
 
             <div>
@@ -946,7 +1094,7 @@ export function ClientReviewRoom({
                 type="text"
                 value={approvalNote}
                 onChange={(e) => setApprovalNote(e.target.value)}
-                placeholder="e.g. Master approved for DSP distribution release."
+                placeholder="e.g. Master approved for release."
                 className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3.5 py-2 text-xs text-[var(--bento-text)] placeholder-[var(--bento-subtle)] focus:outline-none focus:border-emerald-500"
               />
             </div>
@@ -976,6 +1124,7 @@ export function ClientReviewRoom({
       {previewModal?.open && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/90 backdrop-blur-md p-4">
           <button
+            type="button"
             onClick={() => setPreviewModal(null)}
             className="absolute top-4 right-4 rounded-xl bg-zinc-900/80 p-2 text-white hover:bg-zinc-800 cursor-pointer z-10"
           >
@@ -989,15 +1138,18 @@ export function ClientReviewRoom({
             />
             <div className="mt-3 flex items-center justify-between w-full px-4 text-xs text-zinc-300">
               <span className="font-bold">{previewModal.title}</span>
-              <a
-                href={previewModal.url}
-                download
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-1 rounded-lg bg-zinc-800 px-3 py-1 text-white hover:bg-zinc-700"
-              >
-                <Download className="w-3.5 h-3.5" /> Download
-              </a>
+              {previewModal.downloadAllowed && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const del = activeJob?.deliverables.find((d) => d.id === previewModal.deliverableId);
+                    if (del) handleVerifiedAssetAccess(del, previewModal.versionNumber, "download");
+                  }}
+                  className="inline-flex items-center gap-1 rounded-lg bg-zinc-800 px-3 py-1 text-white hover:bg-zinc-700 cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5" /> Download
+                </button>
+              )}
             </div>
           </div>
         </div>

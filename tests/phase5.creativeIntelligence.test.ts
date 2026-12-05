@@ -741,13 +741,13 @@ describe("KeedoHub Phase 5 — Creative Intelligence & Art Direction", () => {
     delete storedAsset.metadata.compositionFamilyId;
     delete storedAsset.metadata.compositionFamilyName;
     const migRun1 = runDomainMigrations((db as any).data);
-    assert.equal(migRun1.version, 5);
+    assert.ok(migRun1.version >= 5);
     assert.equal(
       db.getAssets(artist.workspace.id).find((a) => a.id === deliveredAsset.id)?.metadata?.compositionFamilyId,
       "negative_space_minimal"
     );
     const migRun2 = runDomainMigrations((db as any).data);
-    assert.equal(migRun2.version, 5);
+    assert.equal(migRun2.version, migRun1.version);
     assert.equal(migRun2.appliedSteps.length, 0, "Second migration run must be strictly idempotent");
   });
 });

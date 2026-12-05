@@ -816,8 +816,151 @@ export function runDomainMigrations(data: DatabaseSchema): MigrationReport {
     appliedSteps.push("reconcile_phase5_art_direction");
   }
 
+  // ------------------------------------------------------------------------
+  // 6. Phase 6: Studio Production Operations normalization & backfill
+  // ------------------------------------------------------------------------
+  let phase6Updated = 0;
+  const legacyPriorityMap: Record<string, "low" | "medium" | "high" | "urgent"> = {
+    normal: "medium",
+    rush: "urgent",
+  };
+  const legacyStudioMap: Record<string, string> = {
+    "design": "artwork",
+    "visual art & artwork": "artwork",
+    "motion & video": "motion",
+    "brand design": "brand_asset",
+    "content & social": "content",
+    "editorial & press": "epk",
+    "documents": "document",
+  };
+
+  for (const req of data.creative_requests || []) {
+    const rAny = req as any;
+    let rChanged = false;
+    if (!rAny.originalBriefDetails && (req.briefDetails || req.description)) {
+      rAny.originalBriefDetails = req.briefDetails || req.description;
+      rChanged = true;
+    }
+    if (!Array.isArray(rAny.clarifications)) {
+      rAny.clarifications = [];
+      rChanged = true;
+    }
+    if (!Array.isArray(rAny.collaborators)) {
+      rAny.collaborators = [];
+      rChanged = true;
+    }
+    if (!rAny.version) {
+      rAny.version = 1;
+      rChanged = true;
+    }
+    if (rAny.assignedProducer === "Dare Balogun") {
+      rAny.assignedProducer = "";
+      rChanged = true;
+    }
+    if (rAny.dueDate === "2026-11-01") {
+      rAny.dueDate = "";
+      rChanged = true;
+    }
+    const rawReqPri = String(rAny.priority || "").toLowerCase();
+    if (legacyPriorityMap[rawReqPri]) {
+      rAny.priority = legacyPriorityMap[rawReqPri];
+      rChanged = true;
+    }
+    const rawReqStudio = String(rAny.assignedStudio || "").toLowerCase();
+    if (legacyStudioMap[rawReqStudio]) {
+      rAny.assignedStudio = legacyStudioMap[rawReqStudio];
+      rChanged = true;
+    }
+    if (rChanged) {
+      phase6Updated += 1;
+      changed = true;
+    }
+  }
+
+  for (const job of data.production_jobs || []) {
+    const jAny = job as any;
+    let jChanged = false;
+    const linkedReq = job.requestId ? (data.creative_requests || []).find((r) => r.id === job.requestId) : undefined;
+    if (!jAny.version || typeof jAny.version !== "number") {
+      jAny.version = 1;
+      jChanged = true;
+    }
+    if (!jAny.originalBriefDetails) {
+      const seedBrief = (linkedReq as any)?.originalBriefDetails || linkedReq?.briefDetails || linkedReq?.description || "";
+      if (seedBrief) {
+        jAny.originalBriefDetails = seedBrief;
+        jChanged = true;
+      }
+    }
+    if (!Array.isArray(jAny.clarifications)) {
+      jAny.clarifications = [];
+      jChanged = true;
+    }
+    if (!Array.isArray(jAny.collaborators)) {
+      jAny.collaborators = [];
+      jChanged = true;
+    }
+    if (!Array.isArray(jAny.assignmentHistory)) {
+      jAny.assignmentHistory = [];
+      jChanged = true;
+    }
+    if (!Array.isArray(jAny.qcReviews)) {
+      jAny.qcReviews = [];
+      jChanged = true;
+    }
+    if (!Array.isArray(jAny.history) || jAny.history.length === 0) {
+      jAny.history = [
+        {
+          id: "evt_" + crypto.randomUUID().substring(0, 8),
+          action: "JOB_CREATED",
+          toStatus: job.status || "SUBMITTED",
+          actorId: job.userId || "system",
+          actorName: job.customerName || "Client",
+          actorRole: "client",
+          visibility: "client",
+          note: "Production job initialized.",
+          createdAt: job.createdAt || new Date().toISOString(),
+        },
+      ];
+      jChanged = true;
+    }
+    if (!jAny.deliveryState) {
+      jAny.deliveryState = {
+        status: job.status === "DELIVERED" ? "delivered" : job.status === "APPROVED" ? "ready" : "idle",
+        attemptCount: job.status === "DELIVERED" ? 1 : 0,
+      };
+      jChanged = true;
+    }
+    if (jAny.assignedProducer === "Dare Balogun") {
+      jAny.assignedProducer = "";
+      jChanged = true;
+    }
+    if (jAny.dueDate === "2026-11-01") {
+      jAny.dueDate = "";
+      jChanged = true;
+    }
+    const rawPri = String(jAny.priority || "").toLowerCase();
+    if (legacyPriorityMap[rawPri]) {
+      jAny.priority = legacyPriorityMap[rawPri];
+      jChanged = true;
+    }
+    const rawStudio = String(jAny.assignedStudio || "").toLowerCase();
+    if (legacyStudioMap[rawStudio]) {
+      jAny.assignedStudio = legacyStudioMap[rawStudio];
+      jChanged = true;
+    }
+    if (jChanged) {
+      phase6Updated += 1;
+      changed = true;
+    }
+  }
+
+  if (phase6Updated > 0) {
+    appliedSteps.push("reconcile_phase6_studio_ops");
+  }
+
   return {
-    version: 5,
+    version: 6,
     appliedSteps,
     changed,
     stats,

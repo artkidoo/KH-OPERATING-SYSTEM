@@ -284,10 +284,22 @@ export function sanitizeJobForArtistClient(job: ProductionJobRecord): SanitizedR
   delete copy.internalNotes;
   delete copy.assignedAdminId;
   delete copy.intelligenceSnapshot;
+  delete copy.qcReviews;
+  delete copy.blockedBy;
   if (copy.creativeDirection && typeof copy.creativeDirection === "object") {
     const dirCopy = { ...copy.creativeDirection };
     delete dirCopy.selectedBy;
     copy.creativeDirection = dirCopy;
+  }
+  if (Array.isArray(copy.assignmentHistory)) {
+    copy.assignmentHistory = copy.assignmentHistory.map((entry: any) => ({
+      studio: entry.studio,
+      producer: entry.producer,
+      assignedAt: entry.assignedAt,
+    }));
+  }
+  if (Array.isArray(copy.history)) {
+    copy.history = copy.history.filter((h: any) => h.visibility !== "internal");
   }
   if (Array.isArray(copy.deliverables)) {
     copy.deliverables = copy.deliverables.map((d: any) => ({

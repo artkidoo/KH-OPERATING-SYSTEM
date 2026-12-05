@@ -254,6 +254,78 @@ export function validateAssetUrlField(
   return { ok: true, value: (url as string).trim(), error: "" };
 }
 
+export const SAFE_DELIVERABLE_MIME_TYPES = new Set([
+  "image/png",
+  "image/jpeg",
+  "image/jpg",
+  "image/webp",
+  "image/gif",
+  "video/mp4",
+  "video/webm",
+  "video/quicktime",
+  "video/ogg",
+  "audio/mpeg",
+  "audio/mp3",
+  "audio/wav",
+  "audio/x-wav",
+  "audio/wave",
+  "audio/ogg",
+  "audio/aac",
+  "audio/mp4",
+  "audio/flac",
+  "audio/webm",
+  "application/pdf",
+  "application/zip",
+]);
+
+export const MAX_DELIVERABLE_SIZE_BYTES = 500 * 1024 * 1024; // 500 MB ceiling
+
+export function validateDeliverableFileSpec(input: {
+  fileType?: unknown;
+  fileSizeBytes?: unknown;
+  previewUrl?: unknown;
+  fileUrl?: unknown;
+}): { ok: true; fileType?: string; fileSizeBytes?: number } | { ok: false; error: string } {
+  const { fileType, fileSizeBytes, previewUrl, fileUrl } = input;
+  const checkExt = (u: unknown): boolean => {
+    if (typeof u !== "string" || !u.trim()) return true;
+    const lower = u.trim().toLowerCase().split("?")[0].split("#")[0];
+    if (lower.startsWith("data:")) return true; // already gated by SAFE_DATA_URI_PREFIXES
+    return !(
+      lower.endsWith(".svg") ||
+      lower.endsWith(".html") ||
+      lower.endsWith(".htm") ||
+      lower.endsWith(".exe") ||
+      lower.endsWith(".sh") ||
+      lower.endsWith(".bat") ||
+      lower.endsWith(".js") ||
+      lower.endsWith(".mjs")
+    );
+  };
+  if (!checkExt(previewUrl) || !checkExt(fileUrl)) {
+    return { ok: false, error: "Unsupported or unsafe deliverable file extension (SVG, HTML, and executables are blocked)." };
+  }
+  let normalizedType: string | undefined;
+  if (fileType !== undefined && fileType !== null && String(fileType).trim() !== "") {
+    normalizedType = String(fileType).trim().toLowerCase();
+    if (!SAFE_DELIVERABLE_MIME_TYPES.has(normalizedType)) {
+      return { ok: false, error: `Unsupported deliverable MIME type '${normalizedType}'.` };
+    }
+  }
+  let normalizedBytes: number | undefined;
+  if (fileSizeBytes !== undefined && fileSizeBytes !== null && fileSizeBytes !== "") {
+    const num = Number(fileSizeBytes);
+    if (!Number.isFinite(num) || num <= 0) {
+      return { ok: false, error: "fileSizeBytes must be a positive number." };
+    }
+    if (num > MAX_DELIVERABLE_SIZE_BYTES) {
+      return { ok: false, error: "Deliverable file exceeds maximum allowed size of 500 MB." };
+    }
+    normalizedBytes = Math.round(num);
+  }
+  return { ok: true, fileType: normalizedType, fileSizeBytes: normalizedBytes };
+}
+
 export const ALLOWED_CREATIVE_BRAIN_TOOLS = new Set([
   "create_task",
   "create_project",

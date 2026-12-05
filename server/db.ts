@@ -63,6 +63,7 @@ const ALLOWED_WORKSPACE_SETTINGS_KEYS = new Set([
   "brandColor",
   "language",
   "notifications",
+  "notificationPreferences",
   "onboardingCompleted",
   "onboardingProfile",
   "theme",
@@ -980,6 +981,109 @@ export interface RevisionRecord {
   isClientVisible: boolean;
 }
 
+export interface WorkspaceNotificationPreferences {
+  lifecycleUpdates: boolean;
+  clarificationAlerts: boolean;
+  reviewReadyAlerts: boolean;
+  revisionAlerts: boolean;
+  deliveryAlerts: boolean;
+  blockedAlerts: boolean;
+}
+
+export const DEFAULT_NOTIFICATION_PREFERENCES: WorkspaceNotificationPreferences = {
+  lifecycleUpdates: true,
+  clarificationAlerts: true,
+  reviewReadyAlerts: true,
+  revisionAlerts: true,
+  deliveryAlerts: true,
+  blockedAlerts: true,
+};
+
+export interface BriefClarificationRecord {
+  id: string;
+  prompt: string;
+  missingFields: string[];
+  requestedBy: string;
+  requestedByName: string;
+  requestedAt: string;
+  response?: string;
+  respondedBy?: string;
+  respondedByName?: string;
+  respondedAt?: string;
+  status: 'open' | 'answered' | 'resolved';
+}
+
+export interface BriefReadinessSummary {
+  status: 'complete' | 'missing_required' | 'clarification_requested';
+  missingFields: string[];
+  optionalRecommendations: string[];
+  confirmedAt?: string;
+}
+
+export interface ProductionCollaboratorRecord {
+  userId?: string;
+  name: string;
+  role?: string;
+}
+
+export interface AssignmentHistoryRecord {
+  id: string;
+  studio: string;
+  producer?: string;
+  adminId?: string;
+  collaborators?: ProductionCollaboratorRecord[];
+  assignedBy: string;
+  assignedByName: string;
+  assignedAt: string;
+  reason?: string;
+}
+
+export interface ProductionLifecycleEventRecord {
+  id: string;
+  action: string;
+  fromStatus?: string;
+  toStatus?: string;
+  actorId: string;
+  actorName: string;
+  actorRole: string;
+  visibility: 'client' | 'internal';
+  note?: string;
+  metadata?: Record<string, any>;
+  createdAt: string;
+}
+
+export interface InternalQcCheckItem {
+  id: string;
+  label: string;
+  type: 'technical' | 'creative';
+  passed: boolean;
+  note?: string;
+}
+
+export interface InternalQcReviewRecord {
+  id: string;
+  jobId: string;
+  deliverableId?: string;
+  versionNumber?: number;
+  reviewerId: string;
+  reviewerName: string;
+  reviewerRole: string;
+  verdict: 'passed' | 'changes_needed';
+  technicalChecks: InternalQcCheckItem[];
+  creativeNotes?: string;
+  blockingIssues?: string[];
+  createdAt: string;
+}
+
+export interface ProductionDeliveryState {
+  status: 'idle' | 'ready' | 'failed' | 'delivered';
+  attemptCount: number;
+  lastAttemptAt?: string;
+  lastError?: string;
+  lastErrorCode?: string;
+  idempotencyKey?: string;
+}
+
 export interface CreativeRequestRecord {
   id: string;
   workspaceId: string;
@@ -990,6 +1094,9 @@ export interface CreativeRequestRecord {
   currency: string;
   deadline: string;
   briefDetails: string;
+  originalBriefDetails?: string;
+  briefReadiness?: BriefReadinessSummary;
+  clarifications?: BriefClarificationRecord[];
   status: 'pending' | 'quoted' | 'in-production' | 'review' | 'revision' | 'completed' | 'cancelled';
   createdAt: string;
   // ---- Phase 1 foundation (workspace-scoped creative requests) ----
@@ -1009,12 +1116,15 @@ export interface CreativeRequestRecord {
   assignedStudio?: 'artwork' | 'content' | 'motion' | 'lyrics' | 'epk' | 'document' | 'brand_asset' | 'template_engine' | 'export_engine';
   assignedAdminId?: string;
   assignedProducer?: string;
+  collaborators?: ProductionCollaboratorRecord[];
+  blockedReason?: string;
   productionStage?: string;
   internalNotes?: string;
   clientVisibleNotes?: string;
   revisionCount?: number;
   approvals?: { by: string; at: string; note?: string }[];
   deliverableIds?: string[];
+  version?: number;
   updatedAt?: string;
   // ---- Phase 3 — internal production (private to admin surfaces) ----
   revisions?: CreativeRequestRevisionRecord[];
@@ -1058,9 +1168,11 @@ export interface CreativeRequestDeliveryRecord {
 
 export type ProductionJobStatus =
   | 'SUBMITTED'
+  | 'AWAITING_CLARIFICATION'
   | 'TRIAGED'
   | 'ASSIGNED'
   | 'IN_PRODUCTION'
+  | 'BLOCKED'
   | 'INTERNAL_REVIEW'
   | 'CLIENT_REVIEW'
   | 'REVISION_REQUESTED'
@@ -1086,7 +1198,11 @@ export interface ProductionDeliverableVersionRecord {
   previewUrl: string;
   fileUrl: string;
   fileSize?: string;
+  fileSizeBytes?: number;
   fileType?: string;
+  checksum?: string;
+  specsVerified?: boolean;
+  validationSummary?: string;
   notes?: string;
   uploadedBy: string;
   uploadedAt: string;
@@ -1131,6 +1247,9 @@ export interface ProductionApprovalRecord {
   approvedBy: string;
   approvedByName: string;
   note?: string;
+  superseded?: boolean;
+  supersededAt?: string;
+  supersededByVersionNumber?: number;
   createdAt: string;
 }
 
@@ -1160,9 +1279,21 @@ export interface ProductionJobRecord {
   assignedStudio: string;
   assignedProducer?: string;
   assignedAdminId?: string;
+  collaborators?: ProductionCollaboratorRecord[];
+  assignmentHistory?: AssignmentHistoryRecord[];
   priority: 'low' | 'medium' | 'high' | 'urgent';
   dueDate: string;
   status: ProductionJobStatus;
+  version?: number;
+  originalBriefDetails?: string;
+  briefReadiness?: BriefReadinessSummary;
+  clarifications?: BriefClarificationRecord[];
+  blockedReason?: string;
+  blockedAt?: string;
+  blockedBy?: string;
+  qcReviews?: InternalQcReviewRecord[];
+  history?: ProductionLifecycleEventRecord[];
+  deliveryState?: ProductionDeliveryState;
   internalNotes?: string;
   clientVisibleNotes?: string;
   revisions: ProductionRevisionRecord[];
@@ -4202,10 +4333,121 @@ export class Database {
   }
 
   // --- Notifications & Activity ---
+  public getWorkspaceNotificationPreferences(workspaceId: string): WorkspaceNotificationPreferences {
+    const ws = this.getWorkspaceById(workspaceId);
+    const saved = (ws?.settings as any)?.notificationPreferences;
+    return {
+      ...DEFAULT_NOTIFICATION_PREFERENCES,
+      ...(saved && typeof saved === "object" ? saved : {}),
+    };
+  }
+
+  public updateWorkspaceNotificationPreferences(
+    workspaceId: string,
+    patch: Partial<WorkspaceNotificationPreferences>
+  ): WorkspaceNotificationPreferences {
+    const ws = this.getWorkspaceById(workspaceId);
+    if (!ws) throw new Error("Workspace not found");
+    const current = this.getWorkspaceNotificationPreferences(workspaceId);
+    const next: WorkspaceNotificationPreferences = {
+      lifecycleUpdates: typeof patch.lifecycleUpdates === "boolean" ? patch.lifecycleUpdates : current.lifecycleUpdates,
+      clarificationAlerts: typeof patch.clarificationAlerts === "boolean" ? patch.clarificationAlerts : current.clarificationAlerts,
+      reviewReadyAlerts: typeof patch.reviewReadyAlerts === "boolean" ? patch.reviewReadyAlerts : current.reviewReadyAlerts,
+      revisionAlerts: typeof patch.revisionAlerts === "boolean" ? patch.revisionAlerts : current.revisionAlerts,
+      deliveryAlerts: typeof patch.deliveryAlerts === "boolean" ? patch.deliveryAlerts : current.deliveryAlerts,
+      blockedAlerts: typeof patch.blockedAlerts === "boolean" ? patch.blockedAlerts : current.blockedAlerts,
+    };
+    ws.settings = {
+      ...(ws.settings || {}),
+      notificationPreferences: next,
+    };
+    ws.updatedAt = new Date().toISOString();
+    this.save();
+    return next;
+  }
+
   public getNotifications(workspaceId: string, userId?: string): NotificationRecord[] {
     return this.data.notifications
       .filter((n) => n.workspaceId === workspaceId && (!n.userId || n.userId === userId))
-      .slice(0, 50);
+      .slice(0, 80);
+  }
+
+  public emitOperationalNotification(
+    workspaceId: string,
+    params: {
+      eventType: 'lifecycleUpdates' | 'clarificationAlerts' | 'reviewReadyAlerts' | 'revisionAlerts' | 'deliveryAlerts' | 'blockedAlerts';
+      fingerprint: string;
+      title: string;
+      message: string;
+      category?: string;
+      severity?: 'critical' | 'high' | 'medium' | 'low';
+      type?: 'info' | 'success' | 'warning' | 'request' | 'critical';
+      actionTab?: string;
+      actionLabel?: string;
+      entityType?: string;
+      entityId?: string;
+      entityTitle?: string;
+      link?: string;
+      userId?: string;
+    }
+  ): NotificationRecord | null {
+    const prefs = this.getWorkspaceNotificationPreferences(workspaceId);
+    if (!prefs[params.eventType]) {
+      return null;
+    }
+
+    const existing = this.data.notifications.find(
+      (n) => n.workspaceId === workspaceId && n.fingerprint === params.fingerprint && !n.resolved
+    );
+    const now = new Date().toISOString();
+    if (existing) {
+      existing.title = params.title;
+      existing.message = params.message;
+      existing.read = false;
+      existing.createdAt = now;
+      if (params.actionTab) existing.actionTab = params.actionTab;
+      if (params.actionLabel) existing.actionLabel = params.actionLabel;
+      if (params.link) existing.link = params.link;
+      this.save();
+      return existing;
+    }
+
+    const notif: NotificationRecord = {
+      id: "notif_" + crypto.randomUUID().substring(0, 8),
+      workspaceId,
+      userId: params.userId,
+      fingerprint: params.fingerprint,
+      title: params.title,
+      message: params.message,
+      category: params.category || "production",
+      severity: params.severity || "medium",
+      type: params.type || "info",
+      read: false,
+      resolved: false,
+      actionTab: params.actionTab || "my-work",
+      actionLabel: params.actionLabel || "Open My Work",
+      entityType: params.entityType || "production_job",
+      entityId: params.entityId,
+      entityTitle: params.entityTitle,
+      link: params.link,
+      createdAt: now,
+    };
+    this.data.notifications.unshift(notif);
+    this.save();
+    return notif;
+  }
+
+  public resolveNotificationsByFingerprintPrefix(workspaceId: string, prefix: string): void {
+    const now = new Date().toISOString();
+    let changed = false;
+    for (const n of this.data.notifications) {
+      if (n.workspaceId === workspaceId && !n.resolved && n.fingerprint && n.fingerprint.startsWith(prefix)) {
+        n.resolved = true;
+        n.resolvedAt = now;
+        changed = true;
+      }
+    }
+    if (changed) this.save();
   }
 
   public addNotification(
@@ -4333,8 +4575,31 @@ export class Database {
           status: "OPEN",
           createdAt: now,
         });
+        for (const ap of pairedJob.approvals || []) {
+          if (!ap.superseded) {
+            ap.superseded = true;
+            ap.supersededAt = now;
+          }
+        }
+        for (const del of pairedJob.deliverables || []) {
+          if (del.status === "approved") del.status = "revision_requested";
+        }
         pairedJob.status = "REVISION_REQUESTED";
+        pairedJob.version = (pairedJob.version || 1) + 1;
+        pairedJob.history = pairedJob.history || [];
+        pairedJob.history.unshift({
+          id: "evt_" + crypto.randomUUID().substring(0, 8),
+          action: "REVISION_REQUESTED",
+          toStatus: "REVISION_REQUESTED",
+          actorId: revision.requestedByUserId || req.userId,
+          actorName: revision.requestedByName || "Client",
+          actorRole: revision.requestedBy === "admin" ? "admin" : "client",
+          visibility: "client",
+          note: revision.reason || "Revision requested",
+          createdAt: now,
+        });
         pairedJob.updatedAt = now;
+        req.version = pairedJob.version;
       }
     }
 
@@ -4399,10 +4664,22 @@ export class Database {
     if (!this.data.creative_requests) {
       this.data.creative_requests = [];
     }
+    const readiness = data.briefReadiness || this.computeBriefReadiness({
+      briefDetails: data.briefDetails || data.description,
+      deadline: data.deadline,
+      serviceId: data.serviceId,
+      references: data.references,
+      clarifications: data.clarifications,
+    });
     const request: CreativeRequestRecord = {
       id: "req_" + crypto.randomUUID().substring(0, 8),
       workspaceId,
       ...data,
+      originalBriefDetails: data.originalBriefDetails || data.briefDetails || data.description || "",
+      briefReadiness: readiness,
+      clarifications: data.clarifications || [],
+      collaborators: data.collaborators || [],
+      version: data.version || 1,
       createdAt: new Date().toISOString(),
     };
     this.data.creative_requests.unshift(request);
@@ -7034,6 +7311,42 @@ export class Database {
   // PRODUCTION JOB ENGINE (Production, Review & Delivery)
   // ==========================================
 
+  public computeBriefReadiness(input: {
+    briefDetails?: string;
+    deadline?: string;
+    serviceId?: string;
+    references?: string[];
+    clarifications?: BriefClarificationRecord[];
+  }): BriefReadinessSummary {
+    const missingFields: string[] = [];
+    const optionalRecommendations: string[] = [];
+    const trimmedBrief = (input.briefDetails || "").trim();
+    if (trimmedBrief.length < 15) {
+      missingFields.push("Detailed creative direction or deliverable objective");
+    }
+    const deadlineVal = (input.deadline || "").trim();
+    if (!deadlineVal) {
+      optionalRecommendations.push("Specify a target deadline for clearer studio scheduling");
+    }
+    if (!Array.isArray(input.references) || input.references.length === 0) {
+      optionalRecommendations.push("Attach 1–3 visual or audio reference links for faster alignment");
+    }
+    const hasOpenClarification = (input.clarifications || []).some((c) => c.status === "open");
+    const hasAnsweredClarification = (input.clarifications || []).some((c) => c.status === "answered" || c.status === "resolved");
+    const status: BriefReadinessSummary["status"] = hasOpenClarification
+      ? "clarification_requested"
+      : missingFields.length > 0 && !hasAnsweredClarification
+      ? "missing_required"
+      : "complete";
+
+    return {
+      status,
+      missingFields,
+      optionalRecommendations,
+      ...(status === "complete" ? { confirmedAt: new Date().toISOString() } : {}),
+    };
+  }
+
   public ensureProductionJobs(): void {
     if (!this.data.production_jobs) {
       this.data.production_jobs = [];
@@ -7056,46 +7369,6 @@ export class Database {
           d.jobId = pjobId;
         });
 
-        // If completed or in review, seed v1 version so review & approval workflows have previewable artifacts
-        if (status === "DELIVERED" || status === "APPROVED" || status === "CLIENT_REVIEW" || status === "REVISION_REQUESTED") {
-          deliverables.forEach((d, idx) => {
-            const vNum = 1;
-            d.currentVersionNumber = vNum;
-            d.status = status === "DELIVERED" ? "delivered" : status === "APPROVED" ? "approved" : status === "REVISION_REQUESTED" ? "revision_requested" : "client_review";
-            const sampleUrl = d.category === "video" || d.category === "motion"
-              ? "https://assets.mixkit.co/videos/preview/mixkit-abstract-flowing-neon-lights-31802-large.mp4"
-              : d.category === "document" || d.category === "epk"
-              ? "https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf"
-              : "https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?w=1200&auto=format&fit=crop&q=80";
-
-            d.versions.push({
-              id: "dver_" + crypto.randomUUID().substring(0, 8),
-              deliverableId: d.id,
-              jobId: pjobId,
-              versionNumber: vNum,
-              title: `${d.title} (v${vNum})`,
-              previewUrl: sampleUrl,
-              fileUrl: sampleUrl,
-              fileSize: "14.2 MB",
-              fileType: d.category === "video" ? "video/mp4" : d.category === "document" ? "application/pdf" : "image/png",
-              notes: idx === 0 ? "Initial master delivery prepared for client review." : "Supporting distribution asset bundle.",
-              uploadedBy: req.assignedProducer || "Dare Balogun",
-              uploadedAt: req.createdAt || new Date().toISOString(),
-              status: d.status,
-              comments: [
-                {
-                  id: "comm_" + crypto.randomUUID().substring(0, 8),
-                  authorId: "usr_studio_lead",
-                  authorName: req.assignedProducer || "Dare Balogun",
-                  authorRole: "producer",
-                  content: "V1 is uploaded and calibrated to the DSP master standards. Looking forward to your thoughts!",
-                  createdAt: req.createdAt || new Date().toISOString(),
-                },
-              ],
-            });
-          });
-        }
-
         const resolvedReleaseId = (req as any).releaseId || (req as any).metadata?.releaseId;
         const resolvedReleaseAssetKey =
           (req as any).releaseAssetKey ||
@@ -7109,6 +7382,14 @@ export class Database {
         const resolvedMomentId = (req as any).momentId || (req as any).metadata?.momentId;
         const resolvedProductId = (req as any).productId || (req as any).metadata?.productId;
         const resolvedOppKey = (req as any).brandOpportunityKey || (req as any).metadata?.brandOpportunityKey;
+        const now = req.createdAt || new Date().toISOString();
+        const readiness = req.briefReadiness || this.computeBriefReadiness({
+          briefDetails: req.briefDetails || req.description,
+          deadline: req.deadline,
+          serviceId: safeServiceId,
+          references: req.references,
+          clarifications: req.clarifications,
+        });
 
         const newJob: ProductionJobRecord = {
           id: pjobId,
@@ -7130,17 +7411,38 @@ export class Database {
           serviceName: req.serviceName || req.title || "Studio Service",
           deliverables,
           assignedStudio: req.assignedStudio || "artwork",
-          assignedProducer: req.assignedProducer || "Dare Balogun",
-          assignedAdminId: req.assignedAdminId,
+          assignedProducer: req.assignedProducer || undefined,
+          assignedAdminId: req.assignedAdminId || undefined,
+          collaborators: req.collaborators || [],
+          assignmentHistory: [],
           priority: req.priority || "medium",
-          dueDate: req.deadline || "2026-11-01",
+          dueDate: req.deadline || "Flexible",
           status,
-          internalNotes: req.internalNotes || "Internal Studio Check: Initial brief calibrated.",
-          clientVisibleNotes: req.clientVisibleNotes || "Our creative production team is actively working on your deliverables.",
+          version: req.version || 1,
+          originalBriefDetails: req.originalBriefDetails || req.briefDetails || req.description || "",
+          briefReadiness: readiness,
+          clarifications: req.clarifications || [],
+          qcReviews: [],
+          history: [
+            {
+              id: "evt_" + crypto.randomUUID().substring(0, 8),
+              action: "JOB_CREATED",
+              toStatus: status,
+              actorId: req.userId,
+              actorName: user?.fullName || "Client",
+              actorRole: "client",
+              visibility: "client",
+              note: "Production job initialized from brief.",
+              createdAt: now,
+            },
+          ],
+          deliveryState: { status: status === "DELIVERED" ? "delivered" : "idle", attemptCount: 0 },
+          internalNotes: req.internalNotes || "Internal Studio Check: Brief received; awaiting producer triage.",
+          clientVisibleNotes: req.clientVisibleNotes || "Your request is in the studio intake queue.",
           revisions: [],
           approvals: [],
-          createdAt: req.createdAt || new Date().toISOString(),
-          updatedAt: req.updatedAt || new Date().toISOString(),
+          createdAt: now,
+          updatedAt: req.updatedAt || now,
         } as any;
 
         if (status === "DELIVERED") {
@@ -7237,6 +7539,13 @@ export class Database {
         ? { ...((linkedReq as any)?.metadata || {}), ...((data as any).metadata || {}) }
         : undefined;
 
+    const readiness = data.briefReadiness || linkedReq?.briefReadiness || this.computeBriefReadiness({
+      briefDetails: data.originalBriefDetails || linkedReq?.originalBriefDetails || linkedReq?.briefDetails,
+      deadline: data.dueDate || linkedReq?.deadline,
+      serviceId: safeServiceId,
+      references: linkedReq?.references,
+    });
+
     const newJob: ProductionJobRecord = {
       ...data,
       id,
@@ -7250,6 +7559,29 @@ export class Database {
       serviceId: safeServiceId,
       serviceName: safeServiceName,
       deliverables,
+      assignedProducer: data.assignedProducer || undefined,
+      assignedAdminId: data.assignedAdminId || undefined,
+      collaborators: data.collaborators || [],
+      assignmentHistory: data.assignmentHistory || [],
+      version: data.version || 1,
+      originalBriefDetails: data.originalBriefDetails || linkedReq?.originalBriefDetails || linkedReq?.briefDetails || "",
+      briefReadiness: readiness,
+      clarifications: data.clarifications || linkedReq?.clarifications || [],
+      qcReviews: data.qcReviews || [],
+      history: data.history && data.history.length > 0 ? data.history : [
+        {
+          id: "evt_" + crypto.randomUUID().substring(0, 8),
+          action: "JOB_CREATED",
+          toStatus: data.status || "SUBMITTED",
+          actorId: data.userId,
+          actorName: data.customerName || "Client",
+          actorRole: "client",
+          visibility: "client",
+          note: "Production job opened from studio brief.",
+          createdAt: now,
+        },
+      ],
+      deliveryState: data.deliveryState || { status: "idle", attemptCount: 0 },
       revisions: data.revisions || [],
       approvals: data.approvals || [],
       createdAt: now,
@@ -7277,13 +7609,64 @@ export class Database {
     return newJob;
   }
 
-  public updateProductionJob(id: string, updates: Partial<ProductionJobRecord>): ProductionJobRecord {
+  public updateProductionJob(
+    id: string,
+    updates: Partial<ProductionJobRecord>,
+    options?: {
+      expectedVersion?: number;
+      actor?: { id: string; name: string; role: string };
+      historyAction?: string;
+      historyNote?: string;
+      visibility?: 'client' | 'internal';
+    }
+  ): ProductionJobRecord {
     this.ensureProductionJobs();
     const job = this.getProductionJobById(id);
     if (!job) throw new Error("Production job not found: " + id);
 
+    const currentVersion = job.version || 1;
+    if (options?.expectedVersion !== undefined && Number(options.expectedVersion) !== currentVersion) {
+      const err: any = new Error(`Concurrency conflict: job '${job.id}' is at version ${currentVersion}, expected ${options.expectedVersion}. Refresh and retry.`);
+      err.statusCode = 409;
+      err.code = "VERSION_CONFLICT";
+      throw err;
+    }
+
+    const prevStatus = job.status;
     const now = new Date().toISOString();
-    Object.assign(job, stripImmutableFields(updates, ["requestId"]), { updatedAt: now });
+    const safeUpdates = stripImmutableFields(updates, ["requestId", "originalBriefDetails", "version"]);
+    Object.assign(job, safeUpdates, {
+      version: currentVersion + 1,
+      updatedAt: now,
+    });
+
+    if (safeUpdates.status && safeUpdates.status !== prevStatus) {
+      job.history = job.history || [];
+      job.history.unshift({
+        id: "evt_" + crypto.randomUUID().substring(0, 8),
+        action: options?.historyAction || "STATUS_TRANSITION",
+        fromStatus: prevStatus,
+        toStatus: safeUpdates.status,
+        actorId: options?.actor?.id || "system",
+        actorName: options?.actor?.name || "Studio System",
+        actorRole: options?.actor?.role || "admin",
+        visibility: options?.visibility || "client",
+        note: options?.historyNote || `Lifecycle moved ${prevStatus} → ${safeUpdates.status}`,
+        createdAt: now,
+      });
+    } else if (options?.historyAction) {
+      job.history = job.history || [];
+      job.history.unshift({
+        id: "evt_" + crypto.randomUUID().substring(0, 8),
+        action: options.historyAction,
+        actorId: options.actor?.id || "system",
+        actorName: options.actor?.name || "Studio System",
+        actorRole: options.actor?.role || "admin",
+        visibility: options.visibility || "internal",
+        note: options.historyNote,
+        createdAt: now,
+      });
+    }
 
     // Sync back to corresponding creative_request if present
     if (job.requestId) {
@@ -7294,19 +7677,482 @@ export class Database {
           req.status = normalizeJobStatusToLegacyRequestStatus(updates.status);
         }
         if (updates.assignedStudio) req.assignedStudio = updates.assignedStudio as any;
-        if (updates.assignedProducer) req.assignedProducer = updates.assignedProducer;
-        if (updates.assignedAdminId !== undefined) req.assignedAdminId = updates.assignedAdminId;
+        if ("assignedProducer" in updates) req.assignedProducer = updates.assignedProducer;
+        if ("assignedAdminId" in updates) req.assignedAdminId = updates.assignedAdminId;
+        if (updates.collaborators) req.collaborators = updates.collaborators;
+        if ("blockedReason" in updates) req.blockedReason = updates.blockedReason;
+        if (updates.clarifications) req.clarifications = updates.clarifications;
+        if (updates.briefReadiness) req.briefReadiness = updates.briefReadiness;
         if (updates.projectId !== undefined) req.projectId = updates.projectId;
         if (updates.priority) req.priority = updates.priority;
         if (updates.dueDate) req.deadline = updates.dueDate;
         if (updates.internalNotes !== undefined) req.internalNotes = updates.internalNotes;
         if (updates.clientVisibleNotes !== undefined) req.clientVisibleNotes = updates.clientVisibleNotes;
+        req.version = job.version;
         req.updatedAt = now;
       }
     }
 
     this.save();
     return job;
+  }
+
+  public assignProductionJob(
+    jobId: string,
+    payload: {
+      assignedStudio: string;
+      assignedProducer?: string;
+      assignedAdminId?: string;
+      collaborators?: ProductionCollaboratorRecord[];
+      reason?: string;
+      expectedVersion?: number;
+      actor: { id: string; name: string; role: string };
+    }
+  ): ProductionJobRecord {
+    this.ensureProductionJobs();
+    const job = this.getProductionJobById(jobId);
+    if (!job) throw new Error("Production job not found: " + jobId);
+    if (isTerminalJobStatus(job.status)) {
+      const err: any = new Error(`Cannot assign job in terminal status '${job.status}'`);
+      err.statusCode = 409;
+      throw err;
+    }
+    const currentVersion = job.version || 1;
+    if (payload.expectedVersion !== undefined && Number(payload.expectedVersion) !== currentVersion) {
+      const err: any = new Error(`Concurrency conflict: expected version ${payload.expectedVersion}, found ${currentVersion}.`);
+      err.statusCode = 409;
+      err.code = "VERSION_CONFLICT";
+      throw err;
+    }
+
+    const now = new Date().toISOString();
+    const cleanCollabs = Array.isArray(payload.collaborators)
+      ? payload.collaborators.filter((c) => c && typeof c.name === "string" && c.name.trim()).map((c) => ({
+          ...(c.userId ? { userId: String(c.userId).trim() } : {}),
+          name: c.name.trim().slice(0, 120),
+          ...(c.role ? { role: String(c.role).trim().slice(0, 60) } : {}),
+        }))
+      : job.collaborators || [];
+
+    job.assignmentHistory = job.assignmentHistory || [];
+    job.assignmentHistory.unshift({
+      id: "asgn_" + crypto.randomUUID().substring(0, 8),
+      studio: payload.assignedStudio,
+      producer: payload.assignedProducer || undefined,
+      adminId: payload.assignedAdminId || undefined,
+      collaborators: cleanCollabs,
+      assignedBy: payload.actor.id,
+      assignedByName: payload.actor.name,
+      assignedAt: now,
+      reason: payload.reason,
+    });
+
+    const nextStatus: ProductionJobStatus =
+      job.status === "SUBMITTED" || job.status === "TRIAGED" ? "ASSIGNED" : job.status;
+
+    return this.updateProductionJob(
+      job.id,
+      {
+        assignedStudio: payload.assignedStudio,
+        assignedProducer: payload.assignedProducer,
+        assignedAdminId: payload.assignedAdminId,
+        collaborators: cleanCollabs,
+        assignmentHistory: job.assignmentHistory,
+        status: nextStatus,
+      },
+      {
+        actor: payload.actor,
+        historyAction: "JOB_ASSIGNED",
+        historyNote: `Assigned to ${payload.assignedProducer || "Studio Queue"} (${payload.assignedStudio})${payload.reason ? ` — ${payload.reason}` : ""}`,
+        visibility: "internal",
+      }
+    );
+  }
+
+  public requestJobClarification(
+    jobId: string,
+    payload: {
+      prompt: string;
+      missingFields?: string[];
+      expectedVersion?: number;
+      actor: { id: string; name: string; role: string };
+    }
+  ): { job: ProductionJobRecord; clarification: BriefClarificationRecord } {
+    this.ensureProductionJobs();
+    const job = this.getProductionJobById(jobId);
+    if (!job) throw new Error("Production job not found: " + jobId);
+    if (isTerminalJobStatus(job.status)) {
+      const err: any = new Error(`Cannot request clarification on job in status '${job.status}'`);
+      err.statusCode = 409;
+      throw err;
+    }
+    const now = new Date().toISOString();
+    const clarification: BriefClarificationRecord = {
+      id: "clar_" + crypto.randomUUID().substring(0, 8),
+      prompt: payload.prompt.trim(),
+      missingFields: Array.isArray(payload.missingFields) ? payload.missingFields.map((f) => String(f).trim()).filter(Boolean) : [],
+      requestedBy: payload.actor.id,
+      requestedByName: payload.actor.name,
+      requestedAt: now,
+      status: "open",
+    };
+
+    const nextClarifications = [clarification, ...(job.clarifications || [])];
+    const nextReadiness: BriefReadinessSummary = {
+      status: "clarification_requested",
+      missingFields: clarification.missingFields.length > 0 ? clarification.missingFields : job.briefReadiness?.missingFields || [],
+      optionalRecommendations: job.briefReadiness?.optionalRecommendations || [],
+    };
+
+    const updated = this.updateProductionJob(
+      job.id,
+      {
+        status: "AWAITING_CLARIFICATION",
+        clarifications: nextClarifications,
+        briefReadiness: nextReadiness,
+        clientVisibleNotes: `Studio clarification requested: ${clarification.prompt}`,
+      },
+      {
+        expectedVersion: payload.expectedVersion,
+        actor: payload.actor,
+        historyAction: "CLARIFICATION_REQUESTED",
+        historyNote: clarification.prompt,
+        visibility: "client",
+      }
+    );
+
+    return { job: updated, clarification };
+  }
+
+  public submitClarificationResponse(
+    jobId: string,
+    payload: {
+      clarificationId?: string;
+      response: string;
+      actor: { id: string; name: string; role: string };
+    }
+  ): { job: ProductionJobRecord; clarification: BriefClarificationRecord } {
+    this.ensureProductionJobs();
+    const job = this.getProductionJobById(jobId);
+    if (!job) throw new Error("Production job not found: " + jobId);
+    if (isTerminalJobStatus(job.status)) {
+      const err: any = new Error(`Cannot clarify job in terminal status '${job.status}'`);
+      err.statusCode = 409;
+      throw err;
+    }
+
+    const now = new Date().toISOString();
+    const clarifications = [...(job.clarifications || [])];
+    let target = payload.clarificationId
+      ? clarifications.find((c) => c.id === payload.clarificationId)
+      : clarifications.find((c) => c.status === "open");
+
+    if (target) {
+      target.response = payload.response.trim();
+      target.respondedBy = payload.actor.id;
+      target.respondedByName = payload.actor.name;
+      target.respondedAt = now;
+      target.status = "answered";
+    } else {
+      target = {
+        id: "clar_" + crypto.randomUUID().substring(0, 8),
+        prompt: "Client brief addendum",
+        missingFields: [],
+        requestedBy: payload.actor.id,
+        requestedByName: payload.actor.name,
+        requestedAt: now,
+        response: payload.response.trim(),
+        respondedBy: payload.actor.id,
+        respondedByName: payload.actor.name,
+        respondedAt: now,
+        status: "answered",
+      };
+      clarifications.unshift(target);
+    }
+
+    const anyRemainingOpen = clarifications.some((c) => c.status === "open");
+    const nextReadiness: BriefReadinessSummary = {
+      status: anyRemainingOpen ? "clarification_requested" : "complete",
+      missingFields: anyRemainingOpen ? job.briefReadiness?.missingFields || [] : [],
+      optionalRecommendations: job.briefReadiness?.optionalRecommendations || [],
+      ...(anyRemainingOpen ? {} : { confirmedAt: now }),
+    };
+
+    const nextStatus: ProductionJobStatus =
+      job.status === "AWAITING_CLARIFICATION" ? "TRIAGED" : job.status;
+
+    const updated = this.updateProductionJob(
+      job.id,
+      {
+        status: nextStatus,
+        clarifications,
+        briefReadiness: nextReadiness,
+        clientVisibleNotes: "Clarification received. Returned to studio production triage.",
+      },
+      {
+        actor: payload.actor,
+        historyAction: "CLARIFICATION_SUBMITTED",
+        historyNote: `Client submitted brief clarification (${target.response?.slice(0, 120)})`,
+        visibility: "client",
+      }
+    );
+
+    return { job: updated, clarification: target };
+  }
+
+  public recordInternalQcReview(
+    jobId: string,
+    payload: {
+      deliverableId?: string;
+      versionNumber?: number;
+      verdict: 'passed' | 'changes_needed';
+      technicalChecks: InternalQcCheckItem[];
+      creativeNotes?: string;
+      blockingIssues?: string[];
+      advanceToClientReview?: boolean;
+      actor: { id: string; name: string; role: string };
+    }
+  ): { job: ProductionJobRecord; qcReview: InternalQcReviewRecord } {
+    this.ensureProductionJobs();
+    const job = this.getProductionJobById(jobId);
+    if (!job) throw new Error("Production job not found: " + jobId);
+    if (isTerminalJobStatus(job.status)) {
+      const err: any = new Error(`Cannot record QC review when job is ${job.status}`);
+      err.statusCode = 409;
+      throw err;
+    }
+
+    const existingReviews = job.qcReviews || [];
+    const targetVer = payload.versionNumber || job.deliverables[0]?.currentVersionNumber || 0;
+    const duplicate = existingReviews.find(
+      (q) =>
+        (q.deliverableId || "") === (payload.deliverableId || "") &&
+        (q.versionNumber || 0) === targetVer &&
+        q.verdict === payload.verdict
+    );
+    if (duplicate) {
+      const err: any = new Error("An identical QC review record already exists for this version.");
+      err.statusCode = 409;
+      err.code = "DUPLICATE_QC_REVIEW";
+      throw err;
+    }
+
+    const failedTechnical = (payload.technicalChecks || []).filter((c) => (c.type === "technical" || !c.type) && !c.passed);
+    if (payload.verdict === "passed" && failedTechnical.length > 0) {
+      const err: any = new Error("Cannot record a 'passed' QC verdict while mandatory technical checks have failed.");
+      err.statusCode = 400;
+      throw err;
+    }
+
+    const now = new Date().toISOString();
+    const qcReview: InternalQcReviewRecord = {
+      id: "qc_" + crypto.randomUUID().substring(0, 8),
+      jobId: job.id,
+      deliverableId: payload.deliverableId,
+      versionNumber: targetVer || undefined,
+      reviewerId: payload.actor.id,
+      reviewerName: payload.actor.name,
+      reviewerRole: payload.actor.role,
+      verdict: payload.verdict,
+      technicalChecks: payload.technicalChecks || [],
+      creativeNotes: payload.creativeNotes,
+      blockingIssues: payload.blockingIssues || [],
+      createdAt: now,
+    };
+
+    const nextQc = [qcReview, ...existingReviews];
+    let nextStatus: ProductionJobStatus = job.status;
+    if (payload.verdict === "changes_needed") {
+      nextStatus = "IN_PRODUCTION";
+    } else if (payload.verdict === "passed" && payload.advanceToClientReview) {
+      const hasProof = job.deliverables.some((d) =>
+        (d.versions || []).some((v) => (v.status as string) !== "internal")
+      );
+      if (hasProof) {
+        nextStatus = "CLIENT_REVIEW";
+        job.deliverables.forEach((d) => {
+          if (d.status === "internal_review" || d.status === "in_production") {
+            d.status = "client_review";
+          }
+          (d.versions || []).forEach((v) => {
+            if (v.status === "internal_review") {
+              v.status = "client_review";
+            }
+          });
+        });
+      } else {
+        const err: any = new Error("Upload a client-facing proof version before advancing QC to Client Review.");
+        err.statusCode = 409;
+        throw err;
+      }
+    }
+
+    const updated = this.updateProductionJob(
+      job.id,
+      {
+        qcReviews: nextQc,
+        status: nextStatus,
+      },
+      {
+        actor: payload.actor,
+        historyAction: payload.verdict === "passed" ? "INTERNAL_QC_PASSED" : "INTERNAL_QC_CHANGES_NEEDED",
+        historyNote: `Internal QC (${payload.verdict}) by ${payload.actor.name}${payload.creativeNotes ? `: ${payload.creativeNotes}` : ""}`,
+        visibility: "internal",
+      }
+    );
+
+    return { job: updated, qcReview };
+  }
+
+  public blockProductionJob(
+    jobId: string,
+    payload: { reason: string; expectedVersion?: number; actor: { id: string; name: string; role: string } }
+  ): ProductionJobRecord {
+    this.ensureProductionJobs();
+    const job = this.getProductionJobById(jobId);
+    if (!job) throw new Error("Production job not found: " + jobId);
+    if (isTerminalJobStatus(job.status)) {
+      const err: any = new Error(`Cannot block job in terminal status '${job.status}'`);
+      err.statusCode = 409;
+      throw err;
+    }
+    const now = new Date().toISOString();
+    return this.updateProductionJob(
+      job.id,
+      {
+        status: "BLOCKED",
+        blockedReason: payload.reason.trim(),
+        blockedAt: now,
+        blockedBy: payload.actor.id,
+      },
+      {
+        expectedVersion: payload.expectedVersion,
+        actor: payload.actor,
+        historyAction: "JOB_BLOCKED",
+        historyNote: `Job marked blocked: ${payload.reason.trim()}`,
+        visibility: "client",
+      }
+    );
+  }
+
+  public unblockProductionJob(
+    jobId: string,
+    payload: { targetStatus?: ProductionJobStatus; note?: string; expectedVersion?: number; actor: { id: string; name: string; role: string } }
+  ): ProductionJobRecord {
+    this.ensureProductionJobs();
+    const job = this.getProductionJobById(jobId);
+    if (!job) throw new Error("Production job not found: " + jobId);
+    if (job.status !== "BLOCKED") {
+      const err: any = new Error(`Job is not blocked (current status: '${job.status}')`);
+      err.statusCode = 409;
+      throw err;
+    }
+    const target = payload.targetStatus || (job.assignedProducer ? "IN_PRODUCTION" : "TRIAGED");
+    return this.updateProductionJob(
+      job.id,
+      {
+        status: target,
+        blockedReason: undefined,
+        blockedAt: undefined,
+        blockedBy: undefined,
+      },
+      {
+        expectedVersion: payload.expectedVersion,
+        actor: payload.actor,
+        historyAction: "JOB_UNBLOCKED",
+        historyNote: payload.note || `Blocker cleared; resumed at ${target}`,
+        visibility: "client",
+      }
+    );
+  }
+
+  public getProductionQueuesAndWorkload() {
+    this.ensureProductionJobs();
+    const jobs = this.data.production_jobs || [];
+    const nowMs = Date.now();
+    const isOverdue = (j: ProductionJobRecord) => {
+      if (isTerminalJobStatus(j.status)) return false;
+      if (!j.dueDate || j.dueDate === "Flexible") return false;
+      const ms = new Date(j.dueDate).getTime();
+      return Number.isFinite(ms) && ms < nowMs;
+    };
+
+    const queues = {
+      all: jobs.length,
+      intake: jobs.filter((j) => j.status === "SUBMITTED" || j.status === "TRIAGED").length,
+      awaiting_clarification: jobs.filter((j) => j.status === "AWAITING_CLARIFICATION").length,
+      unassigned: jobs.filter((j) => !isTerminalJobStatus(j.status) && !j.assignedProducer && !j.assignedAdminId).length,
+      in_production: jobs.filter((j) => j.status === "ASSIGNED" || j.status === "IN_PRODUCTION").length,
+      internal_review: jobs.filter((j) => j.status === "INTERNAL_REVIEW").length,
+      client_review: jobs.filter((j) => j.status === "CLIENT_REVIEW").length,
+      revisions: jobs.filter((j) => j.status === "REVISION_REQUESTED").length,
+      delivery_ready: jobs.filter((j) => j.status === "APPROVED" || j.deliveryState?.status === "failed").length,
+      blocked: jobs.filter((j) => j.status === "BLOCKED").length,
+      overdue: jobs.filter(isOverdue).length,
+      delivered: jobs.filter((j) => j.status === "DELIVERED").length,
+    };
+
+    const producerMap = new Map<string, { producer: string; producerName: string; adminId?: string; activeCount: number; activeJobs: number; blockedCount: number; reviewCount: number; overdueCount: number }>();
+    const studioMap = new Map<string, { studio: string; studioId: string; activeCount: number; activeJobs: number; unassignedCount: number; overdueCount: number }>();
+
+    for (const j of jobs) {
+      const active = !isTerminalJobStatus(j.status);
+      const studioKey = j.assignedStudio || "unassigned";
+      const sEntry = studioMap.get(studioKey) || { studio: studioKey, studioId: studioKey, activeCount: 0, activeJobs: 0, unassignedCount: 0, overdueCount: 0 };
+      if (active) {
+        sEntry.activeCount += 1;
+        sEntry.activeJobs += 1;
+        if (!j.assignedProducer && !j.assignedAdminId) sEntry.unassignedCount += 1;
+        if (isOverdue(j)) sEntry.overdueCount += 1;
+      }
+      studioMap.set(studioKey, sEntry);
+
+      if (j.assignedProducer || j.assignedAdminId) {
+        const key = j.assignedAdminId || j.assignedProducer || "unassigned";
+        const pEntry = producerMap.get(key) || {
+          producer: j.assignedProducer || "Assigned Admin",
+          producerName: j.assignedProducer || "Assigned Admin",
+          adminId: j.assignedAdminId,
+          activeCount: 0,
+          activeJobs: 0,
+          blockedCount: 0,
+          reviewCount: 0,
+          overdueCount: 0,
+        };
+        if (active) {
+          pEntry.activeCount += 1;
+          pEntry.activeJobs += 1;
+          if (j.status === "BLOCKED") pEntry.blockedCount += 1;
+          if (j.status === "INTERNAL_REVIEW" || j.status === "CLIENT_REVIEW") pEntry.reviewCount += 1;
+          if (isOverdue(j)) pEntry.overdueCount += 1;
+        }
+        producerMap.set(key, pEntry);
+      }
+    }
+
+    const staff = (this.data.users || [])
+      .filter((u) => (u.systemRole === "admin" || u.systemRole === "super_admin") && u.status !== "suspended")
+      .map((u) => ({
+        id: u.id,
+        fullName: u.fullName,
+        email: u.email,
+        systemRole: u.systemRole,
+      }));
+
+    const producers = Array.from(producerMap.values());
+    const studios = Array.from(studioMap.values());
+
+    return {
+      queues,
+      producers,
+      studios,
+      staff,
+      workload: {
+        producers,
+        studios,
+        staff,
+      },
+    };
   }
 
   public addDeliverableVersion(
@@ -7317,12 +8163,17 @@ export class Database {
       previewUrl: string;
       fileUrl: string;
       fileSize?: string;
+      fileSizeBytes?: number;
       fileType?: string;
+      checksum?: string;
+      specsVerified?: boolean;
+      validationSummary?: string;
       notes?: string;
       uploadedBy: string;
+      actorId?: string;
       status?: "internal_review" | "client_review" | "revision_requested" | "approved" | "delivered";
     }
-  ): { job: ProductionJobRecord; version: ProductionDeliverableVersionRecord } {
+  ): { job: ProductionJobRecord; version: ProductionDeliverableVersionRecord; invalidatedApprovalsCount: number } {
     this.ensureProductionJobs();
     const job = this.getProductionJobById(jobId);
     if (!job) throw new Error("Production job not found: " + jobId);
@@ -7345,14 +8196,43 @@ export class Database {
       title: versionData.title || `${deliverable.title} (v${versionNumber})`,
       previewUrl: versionData.previewUrl,
       fileUrl: versionData.fileUrl || versionData.previewUrl,
-      fileSize: versionData.fileSize || "12 MB",
+      fileSize: versionData.fileSize || (versionData.fileSizeBytes ? `${(versionData.fileSizeBytes / (1024 * 1024)).toFixed(2)} MB` : "12 MB"),
+      ...(versionData.fileSizeBytes ? { fileSizeBytes: versionData.fileSizeBytes } : {}),
       fileType: versionData.fileType || "image/png",
+      ...(versionData.checksum ? { checksum: versionData.checksum } : {}),
+      specsVerified: versionData.specsVerified ?? true,
+      validationSummary: versionData.validationSummary || "Validated delivery specification",
       notes: versionData.notes,
       uploadedBy: versionData.uploadedBy,
       uploadedAt: now,
       status: versionStatus,
       comments: [],
     };
+
+    // Stale-approval invalidation: if a new proof supersedes an older approved version or job-level approval, invalidate stale approvals
+    let invalidatedApprovalsCount = 0;
+    const isClientProof = versionStatus === "client_review" || versionStatus === "internal_review";
+    if (isClientProof) {
+      for (const ap of job.approvals || []) {
+        if (!ap.superseded && (!ap.deliverableId || ap.deliverableId === deliverableId)) {
+          ap.superseded = true;
+          ap.supersededAt = now;
+          ap.supersededByVersionNumber = versionNumber;
+          invalidatedApprovalsCount += 1;
+        }
+      }
+      if (invalidatedApprovalsCount > 0 && job.releaseId) {
+        const rel = (this.data.releases || []).find((r) => r.id === job.releaseId && r.workspaceId === job.workspaceId);
+        if (rel) {
+          if (isCoverArtworkRequest({ serviceId: job.serviceId, serviceName: job.serviceName, releaseAssetKey: job.releaseAssetKey }) && rel.coverStatus === "approved") {
+            rel.coverStatus = "awaiting_review";
+          }
+          if (job.releaseAssetKey && rel.assetKitStatus?.[job.releaseAssetKey] === "Approved") {
+            rel.assetKitStatus = { ...rel.assetKitStatus, [job.releaseAssetKey]: "Awaiting Review" };
+          }
+        }
+      }
+    }
 
     deliverable.versions.push(newVersion);
     deliverable.currentVersionNumber = versionNumber;
@@ -7371,9 +8251,23 @@ export class Database {
       }
     }
 
+    job.version = (job.version || 1) + 1;
+    job.history = job.history || [];
+    job.history.unshift({
+      id: "evt_" + crypto.randomUUID().substring(0, 8),
+      action: "VERSION_UPLOADED",
+      toStatus: job.status,
+      actorId: versionData.actorId || "admin",
+      actorName: versionData.uploadedBy,
+      actorRole: "admin",
+      visibility: versionStatus === "internal_review" ? "internal" : "client",
+      note: `Uploaded ${newVersion.title} (v${versionNumber}, status: ${versionStatus})${invalidatedApprovalsCount > 0 ? ` — ${invalidatedApprovalsCount} prior approval(s) marked superseded.` : ""}`,
+      createdAt: now,
+    });
+
     job.updatedAt = now;
     this.save();
-    return { job, version: newVersion };
+    return { job, version: newVersion, invalidatedApprovalsCount };
   }
 
   public addJobRevision(
@@ -7416,7 +8310,16 @@ export class Database {
     job.revisions = job.revisions || [];
     job.revisions.unshift(rev);
     job.status = "REVISION_REQUESTED";
+    job.version = (job.version || 1) + 1;
     job.updatedAt = now;
+
+    // Invalidate any stale approvals when revisions are requested
+    for (const ap of job.approvals || []) {
+      if (!ap.superseded && (!revisionData.deliverableId || !ap.deliverableId || ap.deliverableId === revisionData.deliverableId)) {
+        ap.superseded = true;
+        ap.supersededAt = now;
+      }
+    }
 
     if (revisionData.deliverableId) {
       const del = job.deliverables.find((d) => d.id === revisionData.deliverableId);
@@ -7425,7 +8328,38 @@ export class Database {
         const latest = del.versions[del.versions.length - 1];
         if (latest) latest.status = "revision_requested";
       }
+    } else {
+      for (const del of job.deliverables || []) {
+        if (del.status === "approved") {
+          del.status = "revision_requested";
+        }
+      }
     }
+
+    if (job.releaseId) {
+      const rel = (this.data.releases || []).find((r) => r.id === job.releaseId && r.workspaceId === job.workspaceId);
+      if (rel) {
+        if (isCoverArtworkRequest({ serviceId: job.serviceId, serviceName: job.serviceName, releaseAssetKey: job.releaseAssetKey }) && rel.coverStatus === "approved") {
+          rel.coverStatus = "revision_requested";
+        }
+        if (job.releaseAssetKey && rel.assetKitStatus?.[job.releaseAssetKey] === "Approved") {
+          rel.assetKitStatus = { ...rel.assetKitStatus, [job.releaseAssetKey]: "Revision Requested" };
+        }
+      }
+    }
+
+    job.history = job.history || [];
+    job.history.unshift({
+      id: "evt_" + crypto.randomUUID().substring(0, 8),
+      action: "REVISION_REQUESTED",
+      toStatus: "REVISION_REQUESTED",
+      actorId: revisionData.requesterId,
+      actorName: revisionData.requestedBy,
+      actorRole: "client",
+      visibility: "client",
+      note: `${revisionData.reason}${revisionData.requestedChanges && revisionData.requestedChanges !== revisionData.reason ? ` — ${revisionData.requestedChanges}` : ""}`,
+      createdAt: now,
+    });
 
     // Sync back to creative request once without double-incrementing when triggered from request flow
     if (job.requestId && !options?.syncFromRequest) {
@@ -7449,6 +8383,7 @@ export class Database {
           referenceUrl: revisionData.referenceUrl,
           createdAt: now,
         });
+        req.version = job.version;
         req.updatedAt = now;
       }
     }
@@ -7505,6 +8440,8 @@ export class Database {
     const isClientVisibleVersion = (v: ProductionDeliverableVersionRecord) =>
       (v.status as string) !== "internal" && v.status !== "internal_review";
 
+    let approvedVersionNum: number | undefined = approvalData.versionNumber;
+
     if (approvalData.deliverableId) {
       const del = job.deliverables.find((d) => d.id === approvalData.deliverableId);
       if (del) {
@@ -7512,9 +8449,15 @@ export class Database {
         if ((del.versions || []).length > 0 && clientVersions.length === 0) {
           throw new Error("Cannot approve an internal-only draft deliverable");
         }
-        del.status = "approved";
         const latestClientVer = clientVersions[clientVersions.length - 1];
-        if (latestClientVer) latestClientVer.status = "approved";
+        if (latestClientVer && approvalData.versionNumber && approvalData.versionNumber < latestClientVer.versionNumber) {
+          throw new Error(`Version ${approvalData.versionNumber} is superseded by v${latestClientVer.versionNumber}. Please approve the latest version.`);
+        }
+        del.status = "approved";
+        if (latestClientVer) {
+          latestClientVer.status = "approved";
+          approvedVersionNum = latestClientVer.versionNumber;
+        }
       }
     } else {
       const hasAnyVersions = job.deliverables.some((d) => (d.versions || []).length > 0);
@@ -7528,7 +8471,10 @@ export class Database {
         if ((d.versions || []).length === 0 || clientVersions.length > 0) {
           d.status = "approved";
           const latestClientVer = clientVersions[clientVersions.length - 1];
-          if (latestClientVer) latestClientVer.status = "approved";
+          if (latestClientVer) {
+            latestClientVer.status = "approved";
+            approvedVersionNum = latestClientVer.versionNumber;
+          }
         }
       });
     }
@@ -7538,26 +8484,44 @@ export class Database {
       id: "papp_" + crypto.randomUUID().substring(0, 8),
       jobId: job.id,
       deliverableId: approvalData.deliverableId,
-      versionNumber: approvalData.versionNumber,
+      versionNumber: approvedVersionNum,
       approvedBy: approvalData.approvedBy,
       approvedByName: approvalData.approvedByName,
       note: approvalData.note,
+      superseded: false,
       createdAt: now,
     };
 
     job.approvals = job.approvals || [];
     job.approvals.unshift(apprv);
+    job.version = (job.version || 1) + 1;
+    job.history = job.history || [];
+    job.history.unshift({
+      id: "evt_" + crypto.randomUUID().substring(0, 8),
+      action: "DELIVERABLE_APPROVED",
+      actorId: approvalData.approvedBy,
+      actorName: approvalData.approvedByName,
+      actorRole: "client",
+      visibility: "client",
+      note: `Approved${approvedVersionNum ? ` v${approvedVersionNum}` : ""}${approvalData.note ? `: ${approvalData.note}` : ""}`,
+      createdAt: now,
+    });
 
     const allApproved =
       job.deliverables.length > 0 &&
       job.deliverables.every((d) => d.status === "approved" || d.versions.length === 0);
     if (allApproved) {
       job.status = "APPROVED";
+      job.deliveryState = {
+        ...(job.deliveryState || { attemptCount: 0 }),
+        status: "ready",
+      };
       if (job.requestId) {
         const req = this.getCreativeRequestById(job.requestId);
         if (req) {
           req.lifecycleStatus = "APPROVED";
           req.status = normalizeJobStatusToLegacyRequestStatus("APPROVED");
+          req.version = job.version;
           req.updatedAt = now;
         }
       }
@@ -7675,6 +8639,8 @@ export class Database {
       deliveredBy: string;
       deliveredByName: string;
       note?: string;
+      idempotencyKey?: string;
+      simulateFailureReason?: string;
     }
   ): { job: ProductionJobRecord; createdAssets: AssetRecord[] } {
     this.ensureProductionJobs();
@@ -7695,6 +8661,67 @@ export class Database {
     }
 
     const now = new Date().toISOString();
+    const attemptCount = (job.deliveryState?.attemptCount || 0) + 1;
+    const isClientVisibleVersion = (v: ProductionDeliverableVersionRecord) =>
+      (v.status as string) !== "internal" && v.status !== "internal_review";
+    const hasAnyVersions = job.deliverables.some((d) => (d.versions || []).length > 0);
+    const hasClientVisibleVersions = job.deliverables.some((d) => (d.versions || []).some(isClientVisibleVersion));
+
+    const recordDeliveryFailure = (reason: string, code: string) => {
+      job.deliveryState = {
+        status: "failed",
+        attemptCount,
+        lastAttemptAt: now,
+        lastError: reason,
+        lastErrorCode: code,
+        ...(deliveryData.idempotencyKey ? { idempotencyKey: deliveryData.idempotencyKey } : {}),
+      };
+      job.history = job.history || [];
+      job.history.unshift({
+        id: "evt_" + crypto.randomUUID().substring(0, 8),
+        action: "DELIVERY_FAILED",
+        actorId: deliveryData.deliveredBy,
+        actorName: deliveryData.deliveredByName,
+        actorRole: "admin",
+        visibility: "internal",
+        note: `Delivery attempt #${attemptCount} failed (${code}): ${reason}`,
+        createdAt: now,
+      });
+      job.updatedAt = now;
+      this.save();
+    };
+
+    if (deliveryData.simulateFailureReason) {
+      recordDeliveryFailure(deliveryData.simulateFailureReason, "DELIVERY_DISPATCH_FAILED");
+      const err: any = new Error(deliveryData.simulateFailureReason);
+      err.statusCode = 422;
+      err.code = "DELIVERY_DISPATCH_FAILED";
+      throw err;
+    }
+
+    if (hasAnyVersions && !hasClientVisibleVersions) {
+      const msg = "Cannot finalize delivery: only internal draft versions exist; upload a client_review proof first.";
+      recordDeliveryFailure(msg, "NO_CLIENT_VISIBLE_VERSION");
+      throw new Error(msg);
+    }
+
+    // Validate all latest client-visible URLs before committing delivery assets
+    for (const del of job.deliverables) {
+      const clientVersions = (del.versions || []).filter(isClientVisibleVersion);
+      const latestVer = clientVersions[clientVersions.length - 1];
+      if (latestVer) {
+        const targetUrl = (latestVer.fileUrl || latestVer.previewUrl || "").trim();
+        if (!targetUrl || targetUrl.toLowerCase().endsWith(".svg")) {
+          const msg = `Deliverable '${del.title}' v${latestVer.versionNumber} has an invalid or unsupported delivery asset reference.`;
+          recordDeliveryFailure(msg, "INVALID_DELIVERABLE_ASSET");
+          const err: any = new Error(msg);
+          err.statusCode = 422;
+          err.code = "INVALID_DELIVERABLE_ASSET";
+          throw err;
+        }
+      }
+    }
+
     const createdAssets: AssetRecord[] = [];
     const createdAssetIds: string[] = [];
     const req = job.requestId ? this.getCreativeRequestById(job.requestId) : undefined;
@@ -7703,14 +8730,6 @@ export class Database {
     const resolvedProductId = (job as any).productId || (req as any)?.productId || (job as any).metadata?.productId || (req as any)?.metadata?.productId;
     const resolvedOppKey = (job as any).brandOpportunityKey || (req as any)?.brandOpportunityKey || (job as any).metadata?.brandOpportunityKey || (req as any)?.metadata?.brandOpportunityKey;
     const resolvedKitId = (job as any).metadata?.kitId || (req as any)?.metadata?.kitId;
-
-    const isClientVisibleVersion = (v: ProductionDeliverableVersionRecord) =>
-      (v.status as string) !== "internal" && v.status !== "internal_review";
-    const hasAnyVersions = job.deliverables.some((d) => (d.versions || []).length > 0);
-    const hasClientVisibleVersions = job.deliverables.some((d) => (d.versions || []).some(isClientVisibleVersion));
-    if (hasAnyVersions && !hasClientVisibleVersions) {
-      throw new Error("Cannot finalize delivery: only internal draft versions exist; upload a client_review proof first.");
-    }
 
     // Create real assets in Workspace Project & Library exclusively for client-visible deliverable versions (deduplicated)
     for (const del of job.deliverables) {
@@ -7742,7 +8761,7 @@ export class Database {
         category: (del.category as any) || "artwork",
         url: latestVer.fileUrl || latestVer.previewUrl,
         mimeType: latestVer.fileType || (del.category === "video" ? "video/mp4" : del.category === "document" ? "application/pdf" : "image/png"),
-        size: 3200000,
+        size: latestVer.fileSizeBytes || 3200000,
         folderName: "Deliveries",
         projectId: job.projectId,
         releaseId: resolvedReleaseId,
@@ -7783,6 +8802,13 @@ export class Database {
     }
 
     job.status = "DELIVERED";
+    job.version = (job.version || 1) + 1;
+    job.deliveryState = {
+      status: "delivered",
+      attemptCount,
+      lastAttemptAt: now,
+      ...(deliveryData.idempotencyKey ? { idempotencyKey: deliveryData.idempotencyKey } : {}),
+    };
     job.finalDelivery = {
       deliveredAt: now,
       deliveredBy: deliveryData.deliveredBy,
@@ -7790,6 +8816,18 @@ export class Database {
       note: deliveryData.note || "Final production assets approved and dispatched to Project & Library.",
       createdAssetIds,
     };
+    job.history = job.history || [];
+    job.history.unshift({
+      id: "evt_" + crypto.randomUUID().substring(0, 8),
+      action: "JOB_DELIVERED",
+      toStatus: "DELIVERED",
+      actorId: deliveryData.deliveredBy,
+      actorName: deliveryData.deliveredByName,
+      actorRole: "admin",
+      visibility: "client",
+      note: `Delivered ${createdAssets.length} final asset(s) to Project & Library.`,
+      createdAt: now,
+    });
     job.updatedAt = now;
 
     // Sync back to creative_request & linked Release
@@ -7806,6 +8844,7 @@ export class Database {
       req.lifecycleStatus = "DELIVERED";
       req.status = "completed";
       req.deliverableIds = createdAssetIds;
+      req.version = job.version;
       req.updatedAt = now;
     }
 

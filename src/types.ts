@@ -911,6 +911,137 @@ export interface WorkflowSummary {
   pendingApprovals?: number;
 }
 
+export interface WorkspaceNotificationPreferences {
+  lifecycleUpdates: boolean;
+  clarificationAlerts: boolean;
+  reviewReadyAlerts: boolean;
+  revisionAlerts: boolean;
+  deliveryAlerts: boolean;
+  blockedAlerts: boolean;
+}
+
+export interface BriefClarification {
+  id: string;
+  prompt: string;
+  missingFields: string[];
+  requestedBy: string;
+  requestedByName: string;
+  requestedAt: string;
+  response?: string;
+  respondedBy?: string;
+  respondedByName?: string;
+  respondedAt?: string;
+  status: 'open' | 'answered' | 'resolved';
+}
+
+export interface BriefReadiness {
+  status: 'complete' | 'missing_required' | 'clarification_requested';
+  missingFields: string[];
+  optionalRecommendations: string[];
+  confirmedAt?: string;
+}
+
+export interface ProductionCollaborator {
+  userId?: string;
+  name: string;
+  role?: string;
+}
+
+export interface AssignmentHistoryEntry {
+  id: string;
+  studio: string;
+  producer?: string;
+  adminId?: string;
+  collaborators?: ProductionCollaborator[];
+  assignedBy?: string;
+  assignedByName: string;
+  assignedAt: string;
+  reason?: string;
+}
+
+export interface ProductionLifecycleEvent {
+  id: string;
+  action: string;
+  fromStatus?: string;
+  toStatus?: string;
+  actorId: string;
+  actorName: string;
+  actorRole: string;
+  visibility: 'client' | 'internal';
+  note?: string;
+  metadata?: Record<string, any>;
+  createdAt: string;
+}
+
+export interface InternalQcCheckItem {
+  id: string;
+  label: string;
+  type: 'technical' | 'creative';
+  passed: boolean;
+  note?: string;
+}
+
+export interface InternalQcReview {
+  id: string;
+  jobId: string;
+  deliverableId?: string;
+  versionNumber?: number;
+  reviewerId: string;
+  reviewerName: string;
+  reviewerRole: string;
+  verdict: 'passed' | 'changes_needed';
+  technicalChecks: InternalQcCheckItem[];
+  creativeNotes?: string;
+  blockingIssues?: string[];
+  createdAt: string;
+}
+
+export interface ProductionDeliveryState {
+  status: 'idle' | 'ready' | 'failed' | 'delivered';
+  attemptCount: number;
+  lastAttemptAt?: string;
+  lastError?: string;
+  lastErrorCode?: string;
+  idempotencyKey?: string;
+}
+
+export interface ProductionQueuesAndWorkload {
+  queues: {
+    all: number;
+    intake: number;
+    awaiting_clarification: number;
+    unassigned: number;
+    in_production: number;
+    internal_review: number;
+    client_review: number;
+    revisions: number;
+    delivery_ready: number;
+    blocked: number;
+    overdue: number;
+    delivered: number;
+  };
+  producers: Array<{
+    producer: string;
+    adminId?: string;
+    activeCount: number;
+    blockedCount: number;
+    reviewCount: number;
+    overdueCount: number;
+  }>;
+  studios: Array<{
+    studio: string;
+    activeCount: number;
+    unassignedCount: number;
+    overdueCount: number;
+  }>;
+  staff: Array<{
+    id: string;
+    fullName: string;
+    email: string;
+    systemRole: string;
+  }>;
+}
+
 export interface CreativeRequest {
   id: string;
   workspaceId: string;
@@ -921,6 +1052,9 @@ export interface CreativeRequest {
   currency: string;
   deadline: string;
   briefDetails: string;
+  originalBriefDetails?: string;
+  briefReadiness?: BriefReadiness;
+  clarifications?: BriefClarification[];
   status: 'pending' | 'quoted' | 'in-production' | 'review' | 'revision' | 'completed' | 'cancelled';
   // ---- Phase 1 foundation (all optional for backward compatibility) ----
   projectId?: string;
@@ -943,12 +1077,16 @@ export interface CreativeRequest {
   assignedStudio?: 'artwork' | 'content' | 'motion' | 'lyrics' | 'epk' | 'document' | 'brand_asset' | 'template_engine' | 'export_engine';
   assignedAdminId?: string;
   assignedProducer?: string;
+  collaborators?: ProductionCollaborator[];
+  blockedReason?: string;
   productionStage?: string;
   internalNotes?: string;
   clientVisibleNotes?: string;
   revisionCount?: number;
+  revisions?: { id?: string; revisionNumber: number; reason: string; instructions?: string; status: string; createdAt: string }[];
   approvals?: { by: string; at: string; note?: string }[];
   deliverableIds?: string[];
+  version?: number;
   createdAt: string;
   updatedAt?: string;
 }
@@ -960,9 +1098,11 @@ export interface CreativeRequest {
 
 export type ProductionJobStatus =
   | 'SUBMITTED'
+  | 'AWAITING_CLARIFICATION'
   | 'TRIAGED'
   | 'ASSIGNED'
   | 'IN_PRODUCTION'
+  | 'BLOCKED'
   | 'INTERNAL_REVIEW'
   | 'CLIENT_REVIEW'
   | 'REVISION_REQUESTED'
@@ -988,11 +1128,15 @@ export interface ProductionDeliverableVersion {
   previewUrl: string;
   fileUrl: string;
   fileSize?: string;
+  fileSizeBytes?: number;
   fileType?: string;
+  checksum?: string;
+  specsVerified?: boolean;
+  validationSummary?: string;
   notes?: string;
   uploadedBy: string;
   uploadedAt: string;
-  status: 'internal' | 'client_review' | 'revision_requested' | 'approved' | 'delivered';
+  status: 'internal' | 'internal_review' | 'client_review' | 'revision_requested' | 'approved' | 'delivered';
   comments?: DeliverableComment[];
 }
 
@@ -1033,6 +1177,9 @@ export interface ProductionApproval {
   approvedBy: string;
   approvedByName: string;
   note?: string;
+  superseded?: boolean;
+  supersededAt?: string;
+  supersededByVersionNumber?: number;
   createdAt: string;
 }
 
@@ -1066,9 +1213,21 @@ export interface ProductionJob {
   assignedStudio: string;
   assignedProducer?: string;
   assignedAdminId?: string;
+  collaborators?: ProductionCollaborator[];
+  assignmentHistory?: AssignmentHistoryEntry[];
   priority: 'low' | 'medium' | 'high' | 'urgent';
   dueDate: string;
   status: ProductionJobStatus;
+  version?: number;
+  originalBriefDetails?: string;
+  briefReadiness?: BriefReadiness;
+  clarifications?: BriefClarification[];
+  blockedReason?: string;
+  blockedAt?: string;
+  blockedBy?: string;
+  qcReviews?: InternalQcReview[];
+  history?: ProductionLifecycleEvent[];
+  deliveryState?: ProductionDeliveryState;
   internalNotes?: string;
   clientVisibleNotes?: string;
   revisions: ProductionRevision[];

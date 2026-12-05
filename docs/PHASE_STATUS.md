@@ -10,9 +10,9 @@
 
 | Metric | Value |
 |---|---|
-| **Active / Closing Phase** | **Phase 5 — Creative Intelligence & Art Direction** (**Completed**) |
-| **Next Approved Phase** | **Phase 6 — Studio Production Operations** (**Planned**) |
-| **Overall Codebase Baseline** | Vite + React + TypeScript + Express API (`server.ts`, `server/app.ts`, `server/routes.ts`); Phase 1 security baseline locked (`18/18`), Phase 2 consolidation verified (`7/7`), Phase 3 Artist Release OS verified (`8/8`), Phase 4 Brand Creative Department OS verified (`16/16`), Experience Architecture + Grid/Skeleton pass verified (`7/7`), and **Phase 5 Creative Intelligence & Art Direction** verified (`5/5`; total `61/61` tests passing across 16 suites, `tsc --noEmit`, and `npm run build`). |
+| **Active / Closing Phase** | **Phase 6 — Studio Production Operations** (**Completed**) |
+| **Next Approved Phase** | **Phase 7 — Membership & Customer Experience** (**Planned**) |
+| **Overall Codebase Baseline** | Vite + React + TypeScript + Express API (`server.ts`, `server/app.ts`, `server/routes.ts`); Phase 1 security baseline locked (`18/18`), Phase 2 consolidation verified (`7/7`), Phase 3 Artist Release OS verified (`8/8`), Phase 4 Brand Creative Department OS verified (`16/16`), Experience Architecture + Grid/Skeleton pass verified (`7/7`), Phase 5 Creative Intelligence verified (`5/5`), and **Phase 6 Studio Production Operations** verified (`8/8`; total `69/69` tests passing across 17 suites, `tsc --noEmit`, and `npm run build`). |
 
 ---
 
@@ -26,7 +26,7 @@
 | **Phase 3** | Artist Release OS | **Completed** | Phase 2 | Cover-first milestone gating (`ADR-006`) & release planning OS |
 | **Phase 4** | Brand Creative Department | **Completed** | Phase 2 | Brand DNA token injection, 11-industry taxonomy, Moments, Kits & Brand Planning OS (`ADR-007`) |
 | **Phase 5** | Creative Intelligence & Art Direction | **Completed** | Phases 2, 3, 4 | Contextual Memory, 10 Composition Families, Anti-Repetition, Quality Rubrics & Human Art Direction Authority (`ADR-013`) |
-| **Phase 6** | Studio Production Operations | **Planned** | Phases 1, 2, 3, 4 | Production queue, QA gates, & delivery hardening |
+| **Phase 6** | Studio Production Operations | **Completed** | Phases 1, 2, 3, 4, 5 | Monotonic lifecycle, brief clarification, internal QC gate, stale approval invalidation, 500MB media bounds, workload queues & delivery recovery (`ADR-014`) |
 | **Phase 7** | Membership & Customer Experience | **Planned** | Phases 1, 2, 6 | Server-authoritative tiers & verified billing |
 | **Phase 8** | Notifications & Connected Workflows | **Planned** | Phases 1, 3, 4, 6 | Consent-aware reminders & scoped integrations |
 | **Phase 9** | Quality, Performance & Scale | **Planned** | Phases 1–8 | Test suite, CI, object storage, & observability |
@@ -296,5 +296,56 @@
     - `tests/phase5.creativeIntelligence.test.ts`: **5/5 passed** (Memory retrieval isolation/provenance/conflicts/empty-history/redaction; 10-family selection & aspect/format rejection; anti-repetition continuity preservation & pattern detection; advisory rubric & admin-only audited human override; centralized `GEMINI_TEXT_MODEL` & Gemini 4 config sanitization, client snapshot redaction, delivery tag indexing, post-delivery memory capture, Cover-First non-regression, Brain no-silent-write check, and Migration `v5` idempotency).
   - `compile_applet` (`npm run build`) and `lint_applet` (`tsc --noEmit`): **passed (0 errors)**.
   - Live HTTP health & SPA check against restarted dev server (`http://127.0.0.1:3000/api/health` and `/`): responded `200`; `data/keedohub_db.json` verified untouched at `0` users, `0` sessions, `0` workspaces. (Note: headless browser binary is not installed in this container sandbox; interactive React/UI rendering is verified by `tsc --noEmit`, Vite bundle compilation, and API contract tests.)
+
+---
+
+### Phase 6 — Studio Production Operations
+- **Status:** `Implemented` (**Completed & Accepted**) — **Phase 7 has NOT started.**
+- **Dependencies:** Verified Phases 1–5 baseline (`ADR-001`–`ADR-013`).
+- **Implemented Capabilities:**
+  1. **Monotonic Lifecycle Reliability & Concurrency Protection (`server/domain/productionLifecycle.ts`, `server/db.ts`, `server/routes.ts`):**
+     - Canonical statuses include `AWAITING_CLARIFICATION` and `BLOCKED` with clean recovery transitions (`canTransitionProductionJob`).
+     - Terminal status guards strictly prevent transitions or mutations out of `DELIVERED` and `CANCELLED` (`409`).
+     - Optimistic concurrency control via integer `version` property on `ProductionJobRecord` and `CreativeRequestRecord`, returning `409 VERSION_CONFLICT` when `expectedVersion` mismatches current database state.
+     - Pair-linked `creative_requests` and `production_jobs` stay synchronized 1:1 across transitions, revision requests, approvals, and deliveries.
+  2. **Brief Readiness & Client Clarification Loop (`server/domain/productionLifecycle.ts`, `server/db.ts`, `server/routes.ts`, `RequestsView.tsx`, `ProductionCenter.tsx`):**
+     - Brief completeness score computed deterministically from objective criteria (`deliverableScope`, `visualDirection`, `targetAudience`, `technicalRequirements`, `deadlineBudget`).
+     - Creative requests and production jobs preserve immutable `originalBriefDetails` baseline on submission.
+     - Studio producers can request client clarification (`POST /api/admin/production/jobs/:id/request-clarification`), placing jobs into `AWAITING_CLARIFICATION`.
+     - Clients respond via `POST /api/workspaces/:workspaceId/production-jobs/:id/clarify` or `POST /api/workspaces/:workspaceId/creative-requests/:id/clarify`, appending structured clarification audit trails and returning jobs to active triage/production without mutating `originalBriefDetails`.
+  3. **Producer & Studio Assignment with Real Database Workload Metrics (`server/db.ts`, `server/routes.ts`, `ProductionCenter.tsx`):**
+     - Replaced legacy hardcoded fallbacks ("Dare Balogun", "2026-11-01") with verified staff and studio queues.
+     - `getProductionQueuesAndWorkload` (`GET /api/admin/production/queues` & `/workload`) calculates real-time distribution across active studios (`artwork`, `motion`, `brand_asset`, `content`, `epk`, `document`), active job counts per producer, blocked queue items, pending clarification items, and overdue jobs directly from database records.
+     - `POST /api/admin/production/jobs/:id/assign` logs assignment history (`assignedAt`, `assignedBy`, `assignedByName`, `previousProducer`) and updates job/request collaborator rosters.
+  4. **Dedicated Internal Studio QC Gate (`server/db.ts`, `server/routes.ts`, `ProductionCenter.tsx`):**
+     - Implemented a mandatory pre-review studio QC gate (`POST /api/admin/production/jobs/:id/internal-qc`), cleanly separated from Phase 5 advisory rubrics.
+     - Internal QC checks evaluate technical items (MIME type, aspect ratio, safe color space, resolution) and art direction alignment.
+     - Passing QC optionally auto-advances proofs to `CLIENT_REVIEW`; failing QC keeps proofs internal with actionable revision notes.
+     - All internal QC records and internal administrative notes are stripped (`sanitizeJobForClient`) before delivery to client payloads.
+  5. **Stale Approval Invalidation & Revision Caps (`server/db.ts`, `server/routes.ts`, `ClientReviewRoom.tsx`):**
+     - Uploading a new proof version (`POST /api/admin/production/jobs/:id/deliverables/:id/versions`) or requesting a revision automatically marks prior unfinalized approvals as `superseded: true` (`supersededAt: ISO`).
+     - Stale approvals cannot finalize deliveries (`409`).
+     - Server-authoritative revision allowances enforce Free workspace limit (2 revisions) and Pro workspace limit (5 revisions), returning `429` on exceed.
+  6. **Deliverable Media Safety, Client Access & Delivery Recovery (`server/security/guards.ts`, `server/db.ts`, `server/routes.ts`):**
+     - Deliverable proofs enforce strict MIME type allowlists (`SAFE_DELIVERABLE_MIME_TYPES`), reject unsafe vectors/SVGs and executable scripts (`400`), and bound file sizes to 500MB (`MAX_DELIVERABLE_SIZE_BYTES`).
+     - `GET /api/workspaces/:workspaceId/deliverables/:deliverableId/versions/:versionNumber/access` verifies authenticated tenant access before allowing deliverable download.
+     - Final delivery (`finalizeJobDelivery`) features failure recording (`simulateFailureReason`), idempotent retry without asset duplication, and automatic propagation to Project & Library.
+  7. **Deduplicated Preference-Aware Operational Notifications (`server/db.ts`, `server/routes.ts`, `NotificationCenterModal.tsx`, `ProfileView.tsx`):**
+     - Workspace settings store `notificationPreferences` (`statusChanges`, `revisionAlerts`, `deliverableProofs`, `clarificationRequests`, `digestFrequency`).
+     - Emitted operational notifications check recipient workspace preferences, prevent duplicate alerts within cooldown windows, and sanitize all internal administrative notes.
+  8. **Migration v6 (`server/db/migrations.ts`):**
+     - `reconcile_phase6_studio_ops` normalizes legacy jobs and requests: seeds `version: 1`, copies `originalBriefDetails`, clears fake "Dare Balogun" and "2026-11-01" fallbacks, maps legacy studio names ("design" -> "artwork"), and initializes `deliveryState` and empty arrays (`clarifications`, `collaborators`, `assignmentHistory`, `qcReviews`).
+- **Verification Evidence:**
+  - `npm test` (Full Phases 1–6 suite): **69/69 tests passed across 17 suites (0 failed)**:
+    - `tests/security.phase1.test.ts`: **18/18 passed** (6 suites).
+    - `tests/phase2.consolidation.test.ts`: **7/7 passed**.
+    - `tests/phase3.artistReleaseOS.test.ts`: **8/8 passed**.
+    - `tests/phase4.brandCreativeOS.test.ts`: **16/16 passed**.
+    - `tests/publicNavigation.test.ts`: **7/7 passed**.
+    - `tests/phase5.creativeIntelligence.test.ts`: **5/5 passed**.
+    - `tests/phase6.studioProductionOps.test.ts`: **8/8 passed** (Monotonic lifecycle & optimistic concurrency `409`; producer/studio assignment & real workload queues; brief readiness & clarification loop; internal QC gate & client payload sanitization; stale approval invalidation & Free `2` / Pro `5` revision caps; deliverable MIME validation, tenant access check & delivery retry recovery; preference-aware operational notifications; v6 migration idempotency).
+  - `compile_applet` (`npm run build`) and `lint_applet` (`tsc --noEmit`): **passed (0 errors)**.
+  - Live HTTP health & dev server check against restarted server (`http://127.0.0.1:3000/api/health`): responded `200` with `status: online`; `data/keedohub_db.json` cleanly reset to 0 users, 0 sessions, 0 workspaces.
+
 
 
