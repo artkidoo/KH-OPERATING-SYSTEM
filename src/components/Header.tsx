@@ -218,7 +218,7 @@ export const Header: React.FC<HeaderProps> = ({
                 onClick={() => navigateToSection("artists")}
                 className="px-2.5 xl:px-3 py-1.5 rounded-full text-xs text-[var(--bento-muted)] transition-all duration-200 cursor-pointer whitespace-nowrap hover:text-[var(--bento-text)] hover:bg-[var(--bento-elevated)]"
               >
-                Artists
+                For artists
               </button>
 
               <button
@@ -227,7 +227,7 @@ export const Header: React.FC<HeaderProps> = ({
                 onClick={() => navigateToSection("businesses")}
                 className="px-2.5 xl:px-3 py-1.5 rounded-full text-xs text-[var(--bento-muted)] transition-all duration-200 cursor-pointer whitespace-nowrap hover:text-[var(--bento-text)] hover:bg-[var(--bento-elevated)]"
               >
-                Businesses
+                For businesses
               </button>
 
               <button
@@ -265,7 +265,7 @@ export const Header: React.FC<HeaderProps> = ({
                 }`}
               >
                 <BookOpen className="hidden xl:inline w-3 h-3 shrink-0 opacity-85" />
-                <span>Journal</span>
+                <span>Blog</span>
               </button>
 
               <button
@@ -520,142 +520,82 @@ export const Header: React.FC<HeaderProps> = ({
                 </div>
               )}
 
-              {/* Mobile / Tablet Hamburger Toggle */}
-              <button
-                id="header-mobile-menu-toggle-btn"
-                type="button"
-                onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-                className="lg:hidden w-7 h-7 sm:w-8 sm:h-8 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-card)] text-[var(--bento-muted)] hover:text-[var(--bento-text)] cursor-pointer flex items-center justify-center"
-                aria-label={mobileMenuOpen ? "Close navigation" : "Open navigation"}
-                aria-expanded={mobileMenuOpen}
-                aria-controls="header-mobile-navigation"
-              >
-                {mobileMenuOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
-              </button>
             </div>
           </div>
         </div>
 
-        {/* Responsive Drawer Navigation (< lg) */}
-        {mobileMenuOpen && (
-          <nav
-            id="header-mobile-navigation"
-            aria-label="Mobile navigation"
-            className="lg:hidden border-t border-[var(--bento-border)] bg-[var(--bento-bg)] px-4 py-4 shadow-xl"
+        {/* Mobile / Tablet Scrollable Header Menu Bar (< lg) */}
+        <div className="lg:hidden border-t border-[var(--bento-border)] bg-[var(--bento-bg)]/95 backdrop-blur-md px-3 py-2 overflow-x-auto scrollbar-none flex items-center gap-1.5 whitespace-nowrap">
+          <button
+            type="button"
+            onClick={() => setActiveTab("overview")}
+            aria-current={activeTab === "overview" ? "page" : undefined}
+            className={`px-3 py-1 rounded-full text-xs transition-all cursor-pointer ${
+              activeTab === "overview"
+                ? "bg-theme-accent text-white font-bold shadow-xs"
+                : "text-[var(--bento-muted)] hover:text-[var(--bento-text)] bg-[var(--bento-card)] border border-[var(--bento-border)]"
+            }`}
           >
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveTab("overview");
-                  setMobileMenuOpen(false);
-                }}
-                className="min-h-11 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-2.5 text-xs font-semibold text-[var(--bento-text)] cursor-pointer"
-              >
-                Home
-              </button>
-              <button
-                type="button"
-                onClick={() => navigateToSection("artists")}
-                className="min-h-11 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-2.5 text-xs font-semibold text-[var(--bento-text)] cursor-pointer"
-              >
-                For artists
-              </button>
-              <button
-                type="button"
-                onClick={() => navigateToSection("businesses")}
-                className="min-h-11 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-2.5 text-xs font-semibold text-[var(--bento-text)] cursor-pointer"
-              >
-                For businesses
-              </button>
-              <button
-                type="button"
-                onClick={() => navigateToSection("how-it-works")}
-                className="min-h-11 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-2.5 text-xs font-semibold text-[var(--bento-text)] cursor-pointer"
-              >
-                How it works
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveTab("resources");
-                  setMobileMenuOpen(false);
-                }}
-                className="min-h-11 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-2.5 text-xs font-semibold text-[var(--bento-text)] cursor-pointer"
-              >
-                Resources
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveTab("journal");
-                  setMobileMenuOpen(false);
-                }}
-                className="min-h-11 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-2.5 text-xs font-semibold text-[var(--bento-text)] cursor-pointer"
-              >
-                Journal
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveTab("contact");
-                  setMobileMenuOpen(false);
-                }}
-                className="min-h-11 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-2.5 text-xs font-semibold text-[var(--bento-text)] cursor-pointer"
-              >
-                Contact
-              </button>
-              {user && (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setActiveTab("command-center");
-                      setMobileMenuOpen(false);
-                    }}
-                    className="min-h-11 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-2.5 text-xs font-semibold text-[var(--bento-text)] cursor-pointer"
-                  >
-                    My workspace
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setActiveTab("membership");
-                      setMobileMenuOpen(false);
-                    }}
-                    className="min-h-11 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-2.5 text-xs font-semibold text-[var(--bento-text)] cursor-pointer"
-                  >
-                    Membership
-                  </button>
-                </>
-              )}
-            </div>
-            {!user && (
-              <div className="mt-3 grid grid-cols-2 gap-2 border-t border-[var(--bento-border)] pt-3">
-                <button
-                  type="button"
-                  onClick={() => {
-                    openAuthModal("login");
-                    setMobileMenuOpen(false);
-                  }}
-                  className="min-h-11 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-3 py-2 text-xs font-semibold text-[var(--bento-text)] cursor-pointer"
-                >
-                  Sign in
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    openAuthModal("signup");
-                    setMobileMenuOpen(false);
-                  }}
-                  className="min-h-11 rounded-xl bg-theme-accent px-3 py-2 text-xs font-bold text-white cursor-pointer"
-                >
-                  Create account
-                </button>
-              </div>
-            )}
-          </nav>
-        )}
+            Home
+          </button>
+          <button
+            type="button"
+            onClick={() => navigateToSection("artists")}
+            className="px-3 py-1 rounded-full text-xs text-[var(--bento-muted)] hover:text-[var(--bento-text)] bg-[var(--bento-card)] border border-[var(--bento-border)] transition-all cursor-pointer"
+          >
+            For artists
+          </button>
+          <button
+            type="button"
+            onClick={() => navigateToSection("businesses")}
+            className="px-3 py-1 rounded-full text-xs text-[var(--bento-muted)] hover:text-[var(--bento-text)] bg-[var(--bento-card)] border border-[var(--bento-border)] transition-all cursor-pointer"
+          >
+            For businesses
+          </button>
+          <button
+            type="button"
+            onClick={() => navigateToSection("how-it-works")}
+            className="px-3 py-1 rounded-full text-xs text-[var(--bento-muted)] hover:text-[var(--bento-text)] bg-[var(--bento-card)] border border-[var(--bento-border)] transition-all cursor-pointer"
+          >
+            How it works
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab("resources")}
+            aria-current={activeTab === "resources" ? "page" : undefined}
+            className={`px-3 py-1 rounded-full text-xs transition-all cursor-pointer ${
+              activeTab === "resources"
+                ? "bg-theme-accent text-white font-bold shadow-xs"
+                : "text-[var(--bento-muted)] hover:text-[var(--bento-text)] bg-[var(--bento-card)] border border-[var(--bento-border)]"
+            }`}
+          >
+            Resources
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab("journal")}
+            aria-current={activeTab === "journal" ? "page" : undefined}
+            className={`px-3 py-1 rounded-full text-xs transition-all cursor-pointer ${
+              activeTab === "journal"
+                ? "bg-theme-accent text-white font-bold shadow-xs"
+                : "text-[var(--bento-muted)] hover:text-[var(--bento-text)] bg-[var(--bento-card)] border border-[var(--bento-border)]"
+            }`}
+          >
+            Blog
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab("contact")}
+            aria-current={activeTab === "contact" ? "page" : undefined}
+            className={`px-3 py-1 rounded-full text-xs transition-all cursor-pointer ${
+              activeTab === "contact"
+                ? "bg-theme-accent text-white font-bold shadow-xs"
+                : "text-[var(--bento-muted)] hover:text-[var(--bento-text)] bg-[var(--bento-card)] border border-[var(--bento-border)]"
+            }`}
+          >
+            Contact
+          </button>
+        </div>
       </header>
     </>
   );

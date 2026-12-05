@@ -78,15 +78,11 @@ export const HeroStudioOS: React.FC<HeroStudioOSProps> = ({
   const workspaceForRole = workspaces.some((workspace) => workspace.identityType === activeRole);
   const primaryCtaText = !user
     ? activeRole === "artist"
-      ? "Create an artist workspace"
-      : "Create a business workspace"
+      ? "Artist workspace"
+      : "Business workspace"
     : workspaceForRole
-      ? activeRole === "artist"
-        ? "Open your artist workspace"
-        : "Open your business workspace"
-      : activeRole === "artist"
-        ? "Discuss artist creative support"
-        : "Discuss business creative support";
+      ? "Open workspace"
+      : "Creative support";
 
   return (
     <div className="relative overflow-x-clip pt-1 sm:pt-3 pb-8 sm:pb-12">
@@ -118,7 +114,7 @@ export const HeroStudioOS: React.FC<HeroStudioOSProps> = ({
         {/* Hero Bento Matrix Layout */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-6 items-stretch">
           {/* Main Left Bento Card: Mission & Interactive Role Engine (7 cols) */}
-          <div className="lg:col-span-7 bento-card p-4 sm:p-7 flex flex-col justify-between space-y-4 sm:space-y-6 text-left relative overflow-hidden">
+          <div className="lg:col-span-7 bento-card p-4 sm:p-7 flex flex-col justify-center space-y-4 sm:space-y-6 text-left relative overflow-hidden">
             {/* Ambient Bento glow */}
             <div
               className="absolute top-0 right-0 w-80 h-80 bg-gradient-to-bl to-transparent pointer-events-none rounded-tr-3xl opacity-15"
@@ -166,12 +162,12 @@ export const HeroStudioOS: React.FC<HeroStudioOSProps> = ({
               </div>
 
               {/* Quick Action Buttons */}
-              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 sm:gap-2.5 pt-1">
+              <div className="grid grid-cols-2 gap-2 sm:gap-2.5 pt-1">
                 <button
                   id="hero-primary-cta-btn"
                   type="button"
                   onClick={handleEnterWorkspace}
-                  className="flex min-h-11 min-w-0 flex-1 items-center justify-center gap-1.5 px-3 sm:px-4.5 py-2.5 rounded-xl bg-theme-accent font-bold text-xs font-['Space_Grotesk'] text-white shadow-md transition-all hover:scale-[1.01] active:scale-[0.99] cursor-pointer border border-[var(--accent-border)]"
+                  className="flex min-h-10 sm:min-h-11 min-w-0 items-center justify-center gap-1 sm:gap-1.5 px-2.5 sm:px-4.5 py-2 sm:py-2.5 rounded-xl bg-theme-accent font-bold text-xs font-['Space_Grotesk'] text-white shadow-md transition-all hover:scale-[1.01] active:scale-[0.99] cursor-pointer border border-[var(--accent-border)]"
                 >
                   <span className="truncate">{primaryCtaText}</span>
                   <ArrowRight className="w-3.5 h-3.5 shrink-0" />
@@ -181,31 +177,12 @@ export const HeroStudioOS: React.FC<HeroStudioOSProps> = ({
                   id="hero-request-brief-btn"
                   type="button"
                   onClick={() => openBriefModal(activeRole)}
-                  className="flex min-h-11 min-w-0 flex-1 items-center justify-center gap-1.5 px-3 sm:px-4 py-2.5 rounded-xl bg-[var(--bento-elevated)] hover:bg-[var(--bento-border)] text-[var(--bento-text)] font-semibold text-xs border border-[var(--bento-border)] transition-all hover:scale-[1.01] active:scale-[0.99] cursor-pointer"
+                  className="flex min-h-10 sm:min-h-11 min-w-0 items-center justify-center gap-1 sm:gap-1.5 px-2.5 sm:px-4 py-2 sm:py-2.5 rounded-xl bg-[var(--bento-elevated)] hover:bg-[var(--bento-border)] text-[var(--bento-text)] font-semibold text-xs border border-[var(--bento-border)] transition-all hover:scale-[1.01] active:scale-[0.99] cursor-pointer"
                 >
                   <Send className="w-3.5 h-3.5 shrink-0 text-[var(--accent-pill-text)]" />
-                  <span className="truncate">Request creative support</span>
+                  <span className="truncate">Request support</span>
                 </button>
               </div>
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--bento-border)] pt-4 text-xs leading-relaxed text-[var(--bento-muted)] relative z-10">
-              <div className="flex items-start gap-2 max-w-md">
-                <Check className="mt-0.5 h-4 w-4 shrink-0 text-[var(--accent-pill-text)]" />
-                <span>
-                  Relevant creative resources, managed production briefs, and approved project files kept together.
-                </span>
-              </div>
-              <button
-                id="hero-explore-resources-btn"
-                type="button"
-                onClick={() => setActiveTab("resources")}
-                className="inline-flex items-center gap-1.5 font-semibold text-[var(--accent-pill-text)] hover:underline cursor-pointer shrink-0"
-              >
-                <Layers className="w-3.5 h-3.5" />
-                <span>Explore resources</span>
-                <ArrowRight className="w-3 h-3" />
-              </button>
             </div>
           </div>
 
@@ -317,91 +294,91 @@ export const HeroStudioOS: React.FC<HeroStudioOSProps> = ({
 
         {/* Distinct Audience Tracks: Artists vs Businesses */}
         <div id="homepage-visitor-path" className="space-y-5 sm:space-y-8">
-          <section className="grid gap-3 sm:gap-5 lg:grid-cols-2">
-            <article id="artists" className="bento-card scroll-mt-28 p-5 text-left sm:p-7 flex flex-col justify-between">
+          <section className="grid grid-cols-2 gap-2.5 sm:gap-5">
+            <article id="artists" className="bento-card scroll-mt-28 p-3.5 sm:p-5 lg:p-7 text-left flex flex-col justify-between">
               <div>
-                <div className="mb-4 flex items-center gap-3">
-                  <span className="flex h-10 w-10 items-center justify-center rounded-xl border border-red-500/30 bg-red-500/10 text-[var(--accent-pill-text)]">
-                    <Music2 className="h-5 w-5" />
+                <div className="mb-2.5 sm:mb-4 flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3">
+                  <span className="flex h-8 w-8 sm:h-10 sm:w-10 items-center justify-center rounded-lg sm:rounded-xl border border-red-500/30 bg-red-500/10 text-[var(--accent-pill-text)] shrink-0">
+                    <Music2 className="h-4 w-4 sm:h-5 sm:w-5" />
                   </span>
                   <div>
-                    <p className="font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--accent-pill-text)]">
+                    <p className="font-mono text-[9px] sm:text-[10px] font-bold uppercase tracking-wider text-[var(--accent-pill-text)]">
                       For artists
                     </p>
-                    <h2 className="font-['Space_Grotesk'] text-xl font-bold text-[var(--bento-text)] sm:text-2xl">
+                    <h2 className="font-['Space_Grotesk'] text-sm sm:text-xl lg:text-2xl font-bold text-[var(--bento-text)] leading-tight">
                       Make every release feel considered.
                     </h2>
                   </div>
                 </div>
-                <p className="mb-4 max-w-xl text-sm leading-relaxed text-[var(--bento-muted)]">
+                <p className="mb-2.5 sm:mb-4 max-w-xl text-[11px] sm:text-sm leading-snug sm:leading-relaxed text-[var(--bento-muted)] line-clamp-3 sm:line-clamp-none">
                   Stop chasing disconnected files before release week. Organize your artist identity, follow structured release milestones, and commission artwork and press support built around your catalog.
                 </p>
-                <ul className="grid grid-cols-2 gap-2 text-xs text-[var(--bento-text)]">
+                <ul className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 sm:gap-2 text-[10px] sm:text-xs text-[var(--bento-text)]">
                   {[
                     "Cover artwork (3000×3000 DSP-ready)",
                     "Promotional and social visuals",
                     "Artist identity and press materials",
                     "Release milestones and approved library",
                   ].map((item) => (
-                    <li key={item} className="flex items-start gap-1.5 sm:gap-2">
-                      <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--accent-pill-text)]" />
-                      <span className="text-[11px] sm:text-xs">{item}</span>
+                    <li key={item} className="flex items-start gap-1 sm:gap-2">
+                      <Check className="mt-0.5 h-3 w-3 sm:h-3.5 sm:w-3.5 shrink-0 text-[var(--accent-pill-text)]" />
+                      <span className="text-[10px] sm:text-xs leading-tight sm:leading-normal">{item}</span>
                     </li>
                   ))}
                 </ul>
               </div>
-              <div className="mt-5 pt-2">
+              <div className="mt-3 sm:mt-5 pt-2">
                 <button
                   type="button"
                   onClick={() => handleOpenWorkspace("artist")}
-                  className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-theme-accent px-4 py-2.5 text-xs font-bold text-white transition-colors hover:bg-theme-accent/90 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-pill-text)]"
+                  className="inline-flex w-full sm:w-auto min-h-10 sm:min-h-11 items-center justify-center gap-1.5 sm:gap-2 rounded-xl bg-theme-accent px-2.5 sm:px-4 py-2 sm:py-2.5 text-xs font-bold text-white transition-colors hover:bg-theme-accent/90 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-pill-text)]"
                 >
-                  <span>{user ? "Open artist workspace" : "Create an artist workspace"}</span>
-                  <ArrowRight className="h-4 w-4" />
+                  <span className="truncate">{user ? "Open workspace" : "Artist workspace"}</span>
+                  <ArrowRight className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0" />
                 </button>
               </div>
             </article>
 
-            <article id="businesses" className="bento-card scroll-mt-28 p-5 text-left sm:p-7 flex flex-col justify-between">
+            <article id="businesses" className="bento-card scroll-mt-28 p-3.5 sm:p-5 lg:p-7 text-left flex flex-col justify-between">
               <div>
-                <div className="mb-4 flex items-center gap-3">
-                  <span className="flex h-10 w-10 items-center justify-center rounded-xl border border-amber-500/30 bg-amber-500/10 text-amber-500">
-                    <Building2 className="h-5 w-5" />
+                <div className="mb-2.5 sm:mb-4 flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3">
+                  <span className="flex h-8 w-8 sm:h-10 sm:w-10 items-center justify-center rounded-lg sm:rounded-xl border border-amber-500/30 bg-amber-500/10 text-amber-500 shrink-0">
+                    <Building2 className="h-4 w-4 sm:h-5 sm:w-5" />
                   </span>
                   <div>
-                    <p className="font-mono text-[10px] font-bold uppercase tracking-wider text-amber-500">
+                    <p className="font-mono text-[9px] sm:text-[10px] font-bold uppercase tracking-wider text-amber-500">
                       For businesses
                     </p>
-                    <h2 className="font-['Space_Grotesk'] text-xl font-bold text-[var(--bento-text)] sm:text-2xl">
+                    <h2 className="font-['Space_Grotesk'] text-sm sm:text-xl lg:text-2xl font-bold text-[var(--bento-text)] leading-tight">
                       Show up consistently, at every stage.
                     </h2>
                   </div>
                 </div>
-                <p className="mb-4 max-w-xl text-sm leading-relaxed text-[var(--bento-muted)]">
+                <p className="mb-2.5 sm:mb-4 max-w-xl text-[11px] sm:text-sm leading-snug sm:leading-relaxed text-[var(--bento-muted)] line-clamp-3 sm:line-clamp-none">
                   Keep your brand foundations, offers, and creative requests in one place—like having a dedicated creative department instead of juggling mismatched templates or ad-hoc freelancers.
                 </p>
-                <ul className="grid grid-cols-2 gap-2 text-xs text-[var(--bento-text)]">
+                <ul className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 sm:gap-2 text-[10px] sm:text-xs text-[var(--bento-text)]">
                   {[
                     "Brand DNA and visual guidelines",
                     "Campaign and promotional visuals",
                     "Proposals, documents and launch kits",
                     "Industry-aligned creative resources",
                   ].map((item) => (
-                    <li key={item} className="flex items-start gap-1.5 sm:gap-2">
-                      <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-500" />
-                      <span className="text-[11px] sm:text-xs">{item}</span>
+                    <li key={item} className="flex items-start gap-1 sm:gap-2">
+                      <Check className="mt-0.5 h-3 w-3 sm:h-3.5 sm:w-3.5 shrink-0 text-amber-500" />
+                      <span className="text-[10px] sm:text-xs leading-tight sm:leading-normal">{item}</span>
                     </li>
                   ))}
                 </ul>
               </div>
-              <div className="mt-5 pt-2">
+              <div className="mt-3 sm:mt-5 pt-2">
                 <button
                   type="button"
                   onClick={() => handleOpenWorkspace("brand")}
-                  className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-4 py-2.5 text-xs font-bold text-[var(--bento-text)] transition-colors hover:bg-[var(--bento-card-hover)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-pill-text)]"
+                  className="inline-flex w-full sm:w-auto min-h-10 sm:min-h-11 items-center justify-center gap-1.5 sm:gap-2 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-2.5 sm:px-4 py-2 sm:py-2.5 text-xs font-bold text-[var(--bento-text)] transition-colors hover:bg-[var(--bento-card-hover)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-pill-text)]"
                 >
-                  <span>{user ? "Open business workspace" : "Create a business workspace"}</span>
-                  <ArrowRight className="h-4 w-4" />
+                  <span className="truncate">{user ? "Open workspace" : "Business workspace"}</span>
+                  <ArrowRight className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0" />
                 </button>
               </div>
             </article>
@@ -760,36 +737,36 @@ export const HeroStudioOS: React.FC<HeroStudioOSProps> = ({
             {isLoading ? (
               <MembershipGridSkeleton />
             ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 sm:gap-5">
+              <div className="grid grid-cols-2 sm:grid-cols-2 gap-2.5 sm:gap-5">
                 {/* Free Member Plan */}
-                <div className="bento-card p-4.5 sm:p-6 flex flex-col justify-between text-left space-y-4 border border-[var(--bento-border)] bg-[var(--bento-bg)]">
-                  <div className="space-y-3">
-                    <div className="flex items-center justify-between">
-                      <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--bento-subtle)]">
+                <div className="bento-card p-3.5 sm:p-5 lg:p-6 flex flex-col justify-between text-left space-y-3 sm:space-y-4 border border-[var(--bento-border)] bg-[var(--bento-bg)]">
+                  <div className="space-y-2.5 sm:space-y-3">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+                      <span className="font-mono text-[9px] sm:text-[10px] font-bold uppercase tracking-wider text-[var(--bento-subtle)] truncate">
                         Standard Operations
                       </span>
-                      <span className="rounded-full bg-[var(--bento-elevated)] border border-[var(--bento-border)] px-2.5 py-0.5 text-[10px] font-bold text-[var(--bento-text)]">
+                      <span className="self-start sm:self-auto rounded-full bg-[var(--bento-elevated)] border border-[var(--bento-border)] px-2 py-0.5 text-[9px] sm:text-[10px] font-bold text-[var(--bento-text)]">
                         Free Plan
                       </span>
                     </div>
                     <div>
-                      <h3 className="font-['Space_Grotesk'] text-base sm:text-xl font-bold text-[var(--bento-text)]">
+                      <h3 className="font-['Space_Grotesk'] text-sm sm:text-base lg:text-xl font-bold text-[var(--bento-text)] leading-tight">
                         Free Workspace
                       </h3>
-                      <p className="mt-1 text-xs text-[var(--bento-muted)] leading-relaxed">
+                      <p className="mt-0.5 sm:mt-1 text-[11px] sm:text-xs text-[var(--bento-muted)] leading-snug sm:leading-relaxed line-clamp-2 sm:line-clamp-none">
                         Essential creative management for independent artists and emerging ventures.
                       </p>
                     </div>
-                    <div className="pt-2 border-t border-[var(--bento-border)] space-y-2 text-xs text-[var(--bento-text)]">
+                    <div className="pt-2 border-t border-[var(--bento-border)] space-y-1.5 sm:space-y-2 text-[10px] sm:text-xs text-[var(--bento-text)]">
                       {[
                         "Basic workspace & project organization",
                         "Catalog asset library storage (2 GB quota)",
                         "Curated release & business templates",
                         "Standard studio request submissions",
                       ].map((item) => (
-                        <div key={item} className="flex items-start gap-2">
-                          <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-500" />
-                          <span className="text-[11px] sm:text-xs text-[var(--bento-muted)]">{item}</span>
+                        <div key={item} className="flex items-start gap-1 sm:gap-2">
+                          <Check className="mt-0.5 h-3 w-3 sm:h-3.5 sm:w-3.5 shrink-0 text-emerald-500" />
+                          <span className="text-[10px] sm:text-xs text-[var(--bento-muted)] leading-tight sm:leading-normal">{item}</span>
                         </div>
                       ))}
                     </div>
@@ -797,42 +774,42 @@ export const HeroStudioOS: React.FC<HeroStudioOSProps> = ({
                   <button
                     type="button"
                     onClick={() => handleOpenWorkspace(activeRole)}
-                    className="w-full min-h-10 py-2.5 px-3 rounded-xl bg-[var(--bento-elevated)] hover:bg-[var(--bento-card-hover)] border border-[var(--bento-border)] text-xs font-bold text-[var(--bento-text)] flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                    className="w-full min-h-10 py-2 sm:py-2.5 px-2 sm:px-3 rounded-xl bg-[var(--bento-elevated)] hover:bg-[var(--bento-card-hover)] border border-[var(--bento-border)] text-[11px] sm:text-xs font-bold text-[var(--bento-text)] flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer transition-colors"
                   >
-                    <span>{user ? "Open free workspace" : "Get started free"}</span>
-                    <ArrowRight className="w-3.5 h-3.5" />
+                    <span className="truncate">{user ? "Open free" : "Start free"}</span>
+                    <ArrowRight className="w-3.5 h-3.5 shrink-0" />
                   </button>
                 </div>
 
                 {/* Pro Member Plan */}
-                <div className="bento-card p-4.5 sm:p-6 flex flex-col justify-between text-left space-y-4 border border-[var(--accent-border)] bg-[var(--accent-light)]">
-                  <div className="space-y-3">
-                    <div className="flex items-center justify-between">
-                      <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--accent-pill-text)]">
+                <div className="bento-card p-3.5 sm:p-5 lg:p-6 flex flex-col justify-between text-left space-y-3 sm:space-y-4 border border-[var(--accent-border)] bg-[var(--accent-light)]">
+                  <div className="space-y-2.5 sm:space-y-3">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+                      <span className="font-mono text-[9px] sm:text-[10px] font-bold uppercase tracking-wider text-[var(--accent-pill-text)] truncate">
                         Managed Studio Priority
                       </span>
-                      <span className="rounded-full bg-theme-accent px-2.5 py-0.5 text-[10px] font-bold text-white shadow-xs">
+                      <span className="self-start sm:self-auto rounded-full bg-theme-accent px-2 py-0.5 text-[9px] sm:text-[10px] font-bold text-white shadow-xs">
                         Pro OS
                       </span>
                     </div>
                     <div>
-                      <h3 className="font-['Space_Grotesk'] text-base sm:text-xl font-bold text-[var(--bento-text)]">
+                      <h3 className="font-['Space_Grotesk'] text-sm sm:text-base lg:text-xl font-bold text-[var(--bento-text)] leading-tight">
                         Pro Creative Infrastructure
                       </h3>
-                      <p className="mt-1 text-xs text-[var(--bento-muted)] leading-relaxed">
+                      <p className="mt-0.5 sm:mt-1 text-[11px] sm:text-xs text-[var(--bento-muted)] leading-snug sm:leading-relaxed line-clamp-2 sm:line-clamp-none">
                         Dedicated creative department support, accelerated delivery, and advanced release tools.
                       </p>
                     </div>
-                    <div className="pt-2 border-t border-[var(--accent-border)]/50 space-y-2 text-xs text-[var(--bento-text)]">
+                    <div className="pt-2 border-t border-[var(--accent-border)]/50 space-y-1.5 sm:space-y-2 text-[10px] sm:text-xs text-[var(--bento-text)]">
                       {[
                         "Priority Studio queue & expedited turnaround",
                         "Full Release Builder & Brand Marketing OS",
                         "Advanced executive documents & bulk exports (50 GB)",
                         "5 revision cycles & dedicated creative direction",
                       ].map((item) => (
-                        <div key={item} className="flex items-start gap-2">
-                          <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--accent-pill-text)]" />
-                          <span className="text-[11px] sm:text-xs text-[var(--bento-text)] font-medium">{item}</span>
+                        <div key={item} className="flex items-start gap-1 sm:gap-2">
+                          <Check className="mt-0.5 h-3 w-3 sm:h-3.5 sm:w-3.5 shrink-0 text-[var(--accent-pill-text)]" />
+                          <span className="text-[10px] sm:text-xs text-[var(--bento-text)] font-medium leading-tight sm:leading-normal">{item}</span>
                         </div>
                       ))}
                     </div>
@@ -840,10 +817,10 @@ export const HeroStudioOS: React.FC<HeroStudioOSProps> = ({
                   <button
                     type="button"
                     onClick={() => (user ? setActiveTab("membership") : openSignup(activeRole, "membership"))}
-                    className="w-full min-h-10 py-2.5 px-3 rounded-xl bg-theme-accent hover:brightness-110 text-xs font-bold text-white flex items-center justify-center gap-1.5 cursor-pointer transition-all shadow-sm"
+                    className="w-full min-h-10 py-2 sm:py-2.5 px-2 sm:px-3 rounded-xl bg-theme-accent hover:brightness-110 text-[11px] sm:text-xs font-bold text-white flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer transition-all shadow-sm"
                   >
-                    <span>{user ? "Manage Pro entitlement" : "Join to explore Pro"}</span>
-                    <ArrowRight className="w-3.5 h-3.5" />
+                    <span className="truncate">{user ? "Manage Pro" : "Join Pro"}</span>
+                    <ArrowRight className="w-3.5 h-3.5 shrink-0" />
                   </button>
                 </div>
               </div>

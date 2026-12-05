@@ -9,51 +9,78 @@ import { HeroStudioOS } from "./components/HeroStudioOS";
 import { Footer } from "./components/Footer";
 import { CommandPalette } from "./components/CommandPalette";
 import { BriefModal } from "./components/BriefModal";
-const RemovedTools = lazy(() =>
+// Resilient lazy-loader helper with automatic retry for transient chunk fetch failures.
+function lazyWithRetry<T extends React.ComponentType<any>>(
+  factory: () => Promise<{ default: T }>,
+  retries = 2,
+  interval = 400
+): React.LazyExoticComponent<T> {
+  return lazy(() =>
+    factory().catch((error) => {
+      if (retries <= 0) {
+        throw error;
+      }
+      return new Promise<{ default: T }>((resolve, reject) => {
+        setTimeout(() => {
+          factory()
+            .then(resolve)
+            .catch((err) => {
+              if (retries > 1) {
+                setTimeout(() => factory().then(resolve).catch(reject), interval * 2);
+              } else {
+                reject(err);
+              }
+            });
+        }, interval);
+      });
+    })
+  );
+}
+
+import { ResourcesPage } from "./components/pages/ResourcesPage";
+
+const RemovedTools = lazyWithRetry(() =>
   import("./components/RemovedTools").then((m) => ({ default: m.RemovedTools }))
 );
 import { OnboardingModal } from "./components/onboarding/OnboardingModal";
 import { Toast, ToastMessage } from "./components/Toast";
-const AboutPage = lazy(() =>
+const AboutPage = lazyWithRetry(() =>
   import("./components/pages/AboutPage").then((m) => ({ default: m.AboutPage }))
 );
-const VisionPage = lazy(() =>
+const VisionPage = lazyWithRetry(() =>
   import("./components/pages/VisionPage").then((m) => ({ default: m.VisionPage }))
 );
-const StoryPage = lazy(() =>
+const StoryPage = lazyWithRetry(() =>
   import("./components/pages/StoryPage").then((m) => ({ default: m.StoryPage }))
 );
-const ContactPage = lazy(() =>
+const ContactPage = lazyWithRetry(() =>
   import("./components/pages/ContactPage").then((m) => ({ default: m.ContactPage }))
 );
-const FAQPage = lazy(() =>
+const FAQPage = lazyWithRetry(() =>
   import("./components/pages/FAQPage").then((m) => ({ default: m.FAQPage }))
 );
-const HelpCenterPage = lazy(() =>
+const HelpCenterPage = lazyWithRetry(() =>
   import("./components/pages/HelpCenterPage").then((m) => ({ default: m.HelpCenterPage }))
 );
-const DocumentationPage = lazy(() =>
+const DocumentationPage = lazyWithRetry(() =>
   import("./components/pages/DocumentationPage").then((m) => ({ default: m.DocumentationPage }))
 );
-const ResourcesPage = lazy(() =>
-  import("./components/pages/ResourcesPage").then((m) => ({ default: m.ResourcesPage }))
-);
-const PrivacyPolicyPage = lazy(() =>
+const PrivacyPolicyPage = lazyWithRetry(() =>
   import("./components/pages/PrivacyPolicyPage").then((m) => ({ default: m.PrivacyPolicyPage }))
 );
-const TermsOfServicePage = lazy(() =>
+const TermsOfServicePage = lazyWithRetry(() =>
   import("./components/pages/TermsOfServicePage").then((m) => ({ default: m.TermsOfServicePage }))
 );
-const SecurityPage = lazy(() =>
+const SecurityPage = lazyWithRetry(() =>
   import("./components/pages/SecurityPage").then((m) => ({ default: m.SecurityPage }))
 );
-const ForumPage = lazy(() =>
+const ForumPage = lazyWithRetry(() =>
   import("./components/pages/ForumPage").then((m) => ({ default: m.ForumPage }))
 );
-const TrendingPage = lazy(() =>
+const TrendingPage = lazyWithRetry(() =>
   import("./components/pages/TrendingPage").then((m) => ({ default: m.TrendingPage }))
 );
-const JournalPage = lazy(() =>
+const JournalPage = lazyWithRetry(() =>
   import("./components/pages/JournalPage").then((m) => ({ default: m.JournalPage }))
 );
 import { AuthGate } from "./components/auth/AuthGate";
@@ -67,20 +94,20 @@ import {
 } from "./utils/navigation";
 import { hasAdminAccess } from "./utils/adminAccess";
 
-// Code-split heavy workspace/admin views so the initial bundle stays small.
-const WorkspaceShell = lazy(() =>
+// Code-split heavy workspace/admin views with retry resilience so the initial bundle stays small.
+const WorkspaceShell = lazyWithRetry(() =>
   import("./components/workspace/WorkspaceShell").then((m) => ({ default: m.WorkspaceShell }))
 );
-const Studio = lazy(() =>
+const Studio = lazyWithRetry(() =>
   import("./components/Studio").then((m) => ({ default: m.Studio }))
 );
-const AdminDashboard = lazy(() =>
+const AdminDashboard = lazyWithRetry(() =>
   import("./components/admin/AdminDashboard").then((m) => ({ default: m.AdminDashboard }))
 );
-const IntegrationsHub = lazy(() =>
+const IntegrationsHub = lazyWithRetry(() =>
   import("./components/integrations/IntegrationsHub").then((m) => ({ default: m.IntegrationsHub }))
 );
-const ProductionCenter = lazy(() =>
+const ProductionCenter = lazyWithRetry(() =>
   import("./components/ProductionCenter").then((m) => ({ default: m.ProductionCenter }))
 );
 

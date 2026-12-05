@@ -201,7 +201,7 @@ export const JournalPage: React.FC<JournalPageProps> = ({ onOpenAuth, onNavigate
         <div className="max-w-5xl mx-auto space-y-6 relative z-10 text-left">
           <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-semibold uppercase tracking-wider bg-[var(--accent-light)] border border-[var(--accent-border)] text-[var(--accent-pill-text)]">
             <BookOpen className="w-3.5 h-3.5" />
-            <span>The Keedohub Journal & Intelligence</span>
+            <span>The Keedohub Blog & Intelligence</span>
           </div>
 
           <h1 className="font-['Space_Grotesk'] text-3xl sm:text-5xl font-extrabold tracking-tight text-[var(--bento-text)] leading-tight">
@@ -285,8 +285,8 @@ export const JournalPage: React.FC<JournalPageProps> = ({ onOpenAuth, onNavigate
 
       {/* Main Content Area */}
       <div className="pt-8 sm:pt-10 text-left">
-        {/* Article Grid */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6 sm:gap-8">
+        {/* Article Grid (2-column grid on mobile and up) */}
+        <div className="grid grid-cols-2 gap-3 sm:gap-6 lg:gap-8">
           {filteredArticles.map((article) => {
             const isArtist = article.pillar === "artist";
             const isBrand = article.pillar === "brand";

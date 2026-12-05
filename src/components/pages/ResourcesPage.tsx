@@ -7,10 +7,8 @@ import {
   Disc3, 
   Sparkles, 
   ShieldCheck, 
-  ExternalLink,
-  BookOpen,
-  Layers,
-  Download
+  BookOpen, 
+  Layers 
 } from "lucide-react";
 
 interface PageProps {
@@ -194,3 +192,5 @@ export const ResourcesPage: React.FC<PageProps> = ({ onNavigateTab, openBriefMod
     </div>
   );
 };
+
+export default ResourcesPage;

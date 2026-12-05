@@ -678,27 +678,27 @@ export const MembershipGridSkeleton: React.FC<{
   className?: string;
 }> = ({ count = 2, className = "" }) => (
   <div
-    className={`grid grid-cols-1 sm:grid-cols-2 gap-3.5 sm:gap-5 ${className}`}
+    className={`grid grid-cols-2 sm:grid-cols-2 gap-2.5 sm:gap-5 ${className}`}
     aria-label="Loading membership offerings"
     role="status"
   >
     {Array.from({ length: count }).map((_, i) => (
-      <div key={i} className="bento-card p-5 sm:p-6 space-y-4">
-        <div className="flex items-center justify-between">
-          <SkeletonBadge width="w-28" className="h-5" />
-          <SkeletonLine width="w-16" height="h-4" />
+      <div key={i} className="bento-card p-3.5 sm:p-6 space-y-3 sm:space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+          <SkeletonBadge width="w-20 sm:w-28" className="h-4 sm:h-5" />
+          <SkeletonLine width="w-12 sm:w-16" height="h-3 sm:h-4" />
         </div>
-        <SkeletonLine width="w-1/2" height="h-6" />
+        <SkeletonLine width="w-3/4 sm:w-1/2" height="h-5 sm:h-6" />
         <SkeletonLine width="w-full" height="h-3" />
-        <div className="space-y-2 pt-2 border-t border-[var(--bento-border)]">
+        <div className="space-y-1.5 sm:space-y-2 pt-2 border-t border-[var(--bento-border)]">
           {[1, 2, 3, 4].map((j) => (
-            <div key={j} className="flex items-center gap-2">
-              <SkeletonRect className="w-3.5 h-3.5 rounded-full" />
-              <SkeletonLine width="w-4/5" height="h-3" />
+            <div key={j} className="flex items-center gap-1.5 sm:gap-2">
+              <SkeletonRect className="w-3 h-3 sm:w-3.5 sm:h-3.5 rounded-full shrink-0" />
+              <SkeletonLine width="w-4/5" height="h-2.5 sm:h-3" />
             </div>
           ))}
         </div>
-        <SkeletonRect className="w-full h-10 rounded-xl" />
+        <SkeletonRect className="w-full h-9 sm:h-10 rounded-xl" />
       </div>
     ))}
   </div>
