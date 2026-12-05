@@ -10,9 +10,9 @@
 
 | Metric | Value |
 |---|---|
-| **Active / Closing Phase** | **Phase 7 — Membership & Customer Experience** (**Completed**) |
-| **Next Approved Phase** | **Phase 8 — Notifications & Connected Workflows** (**Planned**) |
-| **Overall Codebase Baseline** | Vite + React + TypeScript + Express API (`server.ts`, `server/app.ts`, `server/routes.ts`, `server/billing/*`); Phase 1 security baseline locked (`18/18`), Phase 2 consolidation verified (`7/7`), Phase 3 Artist Release OS verified (`8/8`), Phase 4 Brand Creative Department OS verified (`16/16`), Experience Architecture + Grid/Skeleton pass verified (`7/7`), Phase 5 Creative Intelligence verified (`5/5`), Phase 6 Studio Production Operations verified (`8/8`), and **Phase 7 Membership & Customer Experience** verified (`8/8`; total `77/77` tests passing across 18 suites, `tsc --noEmit`, `compile_applet`, and `npm run build`). |
+| **Active / Closing Phase** | **Phase 10 — Production Deployment & Launch Readiness** (**Accepted with Explicit External-Environment Caveats**) |
+| **Next Approved Action** | **Execute Staging Cutover & External Infrastructure Verification** per [`PRODUCTION_DEPLOYMENT_RUNBOOK.md`](./PRODUCTION_DEPLOYMENT_RUNBOOK.md) (no Phase 11 work) |
+| **Overall Codebase Baseline** | Vite + React + TypeScript + Express API (`server.ts`, `server/app.ts`, `server/routes.ts`, `server/billing/*`, `server/config/productionConfig.ts`); Phases 1–9 foundations preserved alongside Phase 10 launch hardening (`mountProductionStatic` source-bundle/sourcemap 404 blocking, `/api` JSON 404 fallback, strict startup config validator, fail-closed production audio signing, webhook rate limiting, strong bootstrap admin check, `trust proxy` configuration, graceful shutdown guard, and authoritative deployment/recovery runbook). Full verification passes **115/115 tests across 19 suites**, `tsc --noEmit`, `npm run build`, `bun audit` (0 vulnerabilities), and live standalone `dist/server.cjs` production smoke checks. Live PostgreSQL, live gateway webhooks/emails, TLS domain proxy, and persistent volume mounts remain unverified externally inside this container sandbox. |
 
 ---
 
@@ -28,9 +28,9 @@
 | **Phase 5** | Creative Intelligence & Art Direction | **Completed** | Phases 2, 3, 4 | Contextual Memory, 10 Composition Families, Anti-Repetition, Quality Rubrics & Human Art Direction Authority (`ADR-013`) |
 | **Phase 6** | Studio Production Operations | **Completed** | Phases 1, 2, 3, 4, 5 | Monotonic lifecycle, brief clarification, internal QC gate, stale approval invalidation, 500MB media bounds, workload queues & delivery recovery (`ADR-014`) |
 | **Phase 7** | Membership & Customer Experience | **Completed** | Phases 1, 2, 6 | Server-authoritative subscriptions, Paystack/Flutterwave checkout & verified webhooks, canonical quota enforcement, onboarding/account polish & admin billing console (`ADR-015`) |
-| **Phase 8** | Notifications & Connected Workflows | **Planned** | Phases 1, 3, 4, 6, 7 | Consent-aware reminders & scoped integrations |
-| **Phase 9** | Quality, Performance & Scale | **Planned** | Phases 1–8 | Test suite, CI, object storage, & observability |
-| **Phase 10** | Launch Readiness | **Planned** | Phases 1–9 | Cross-system acceptance & production runbooks |
+| **Phase 8** | Notifications & Connected Workflows | **Completed** | Phases 1, 3, 4, 6, 7 | Outbox delivery, notification preferences & admin health stats |
+| **Phase 9** | Quality, Performance & Scale | **Accepted with Caveats** | Phases 1–8 | Atomic stores, UNNEST batching, retry worker, `/api/ready` & bundle split |
+| **Phase 10** | Launch Readiness | **Accepted with Caveats** | Phases 1–9 | Hardened runtime, runbooks & launch checklist verified; external staging cutover pending |
 
 ---
 
@@ -378,7 +378,7 @@
 ---
 
 ### Phase 9 — Quality, Performance & Scale (Audit & Targeted Hardening)
-- **Status:** `Implemented` (**Accepted with Explicit External-Environment Caveats — Phase 10 has NOT started.**)
+- **Status:** `Implemented` (**Accepted with Explicit External-Environment Caveats — Followed by Phase 10 Launch Readiness**)
 - **Dependencies:** Verified Phases 1–8 baseline; preserves Phase 1 security, Phase 2 domain consolidation, Phase 3 Artist Release OS, Phase 4 Brand Creative Department, and Phase 5–8 systems without UI redesign or new product modules.
 - **Targeted Hardening & Optimizations Implemented:**
   1. **Persistence Durability & Postgres Scalability (`server/db/persistence.ts`, `server/db.ts`):**
@@ -404,6 +404,37 @@
   - Phase 9 isolated 1,000+ record synthetic benchmark: `save_1000_records=4.73ms`, paginated `/assets?limit=25&offset=50=71.9ms`, `/brand-os/plan=34.61ms`, `/search=7.5ms`.
   - `tsc --noEmit` (`npm run lint`) and `npm run build`: **passed (0 errors, 0 chunk-size warnings)**.
   - **External Sandbox Limits:** No PostgreSQL instance, live Stripe/Paystack/Flutterwave/Resend/SendGrid/Gemini credentials, deployed Cloud Run URL, or Playwright/Chromium browser binary are present in this container sandbox; those live external integrations remain unverified in runtime and require staging/production credentials per `docs/PHASE9_PRODUCTION_RUNBOOK.md`.
+
+---
+
+### Phase 10 — Production Deployment & Launch Readiness
+- **Status:** `Implemented` (**Accepted with Explicit External-Environment Caveats — Conditional-Go for Staging Cutover; No-Go for Unattended Live Traffic Until Staging & External Infra Gates Pass**)
+- **Dependencies:** Verified Phases 1–9 baseline (`ADR-001`–`ADR-015`). Preserves existing UI, routes, domain logic, and locked security guarantees without adding unrelated features.
+- **Implemented Hardening & Operational Deliverables (`ADR-016`):**
+  1. **Production Static & API Boundary Hardening (`server/app.ts`, `server.ts`):**
+     - Exported `mountProductionStatic(app, distPath)` which blocks `GET /server.cjs`, `GET /server.cjs.map`, `*.map`, and hidden dotfiles with `404` before `express.static`, applies `Cache-Control: no-cache` on `index.html` and `Cache-Control: public, max-age=31536000, immutable` on `/assets/*`, and serves SPA fallback solely outside `/api/`.
+     - Added JSON `404` catch-all on `/api` (`{ error: "API endpoint not found", requestId }`) instead of returning SPA HTML for missing API endpoints.
+     - Configured `app.set("trust proxy", resolveTrustProxySetting())` (default `1`, configurable via `TRUST_PROXY`) so rate limiting and origin checks observe real client IPs behind a reverse proxy.
+     - Validated server `PORT` (`1..65535`), guarded `SIGTERM`/`SIGINT` against duplicate signals, and added `server.closeIdleConnections?.()` during shutdown.
+  2. **Strict Startup Config Validation & Fail-Closed Production Secrets (`server/config/productionConfig.ts`, `server/audio/audioStorage.ts`, `server/routes.ts`, `server/db.ts`, `.env.example`):**
+     - Added `validateProductionConfig()` evaluating `DATABASE_URL`/`DB_ENGINE`, `KEEDOHUB_AUDIO_SIGNING_SECRET`/`SESSION_SECRET` (>= 32 chars non-placeholder), `APP_BASE_URL` (valid `https://` in production), `ADMIN_BOOTSTRAP_PASSWORD` (>= 12 chars non-placeholder), `TRUST_PROXY`, `ALLOW_DEMO_MODE`, plus non-fatal capability warnings (`GEMINI_API_KEY`, `RESEND_API_KEY`/`SENDGRID_API_KEY`, `PAYSTACK_SECRET_KEY`/`FLW_SECRET_KEY`). Logs actionable notices/warnings with zero secret exposure and aborts startup when `STRICT_PRODUCTION_VALIDATION=true` has errors.
+     - Enriched `GET /api/ready` `checks.productionRequirements` with `appBaseUrlValid` and `strictValidationReady`.
+     - Eliminated ephemeral fallback audio signing secrets in `NODE_ENV=production`: `getAudioSigningSecret()` throws `AudioSigningConfigurationError` unless a strong durable secret (>= 32 chars) is present, and `/audio/:assetId/access-token` + `/audio/stream/:assetId` return `503 AUDIO_SIGNING_NOT_CONFIGURED`.
+     - Hardened `seedBootstrapAdmin()` to reject weak/default `ADMIN_BOOTSTRAP_PASSWORD` values in `NODE_ENV=production`.
+  3. **Payment Webhook Rate Limiting (`server/billing/billingRoutes.ts`):**
+     - Applied `webhookRateLimit` (`120 req/min` per client IP) to `POST /api/billing/webhooks/paystack` and `POST /api/billing/webhooks/flutterwave` prior to signature verification.
+  4. **Authoritative Launch, Recovery & Architecture Docs (`docs/PRODUCTION_DEPLOYMENT_RUNBOOK.md`, `docs/ARCHITECTURE_DECISIONS.md`, `README.md`):**
+     - Created `docs/PRODUCTION_DEPLOYMENT_RUNBOOK.md` documenting single-replica stateful constraints, the complete 28-variable environment inventory, PostgreSQL `v9` schema & `pg_dump`/`pg_restore` + audio volume backup/restore procedures, sandbox provider verification, `/api/health` vs `/api/ready` alerting, 15+ item staged launch & rollback checklists, and explicit known limitations. Added `ADR-016` and updated `README.md`.
+- **Verification Evidence:**
+  - `tests/phase10.launchReadiness.test.ts` (**7/7 subtests across 3 suites passed**) + full regression `npm test`: **115/115 tests passed across 19 suites (0 failures)**.
+  - `compile_applet` (`npm run build`), `lint_applet` (`tsc --noEmit`), and `bun audit` (`0` vulnerabilities): **passed**.
+  - Standalone `node dist/server.cjs` production verification (disposable port `3917`, `os.tmpdir()` isolated DB & audio dirs):
+    - `STRICT_PRODUCTION_VALIDATION=true` without required prod env exited `1` with actionable `[Keedohub Config Error]` diagnostics and zero leaked secrets.
+    - Standalone production boot served `GET /` (`200`, `Cache-Control: no-cache`, CSP headers), `GET /assets/*` (`200`, `immutable`), returned `404` for `/server.cjs` and `/server.cjs.map`, returned `404` JSON on `/api/unknown`, returned `200` on `/api/health` and `503 degraded` on `/api/ready`, and exited `0` cleanly on `SIGTERM`.
+  - `data/keedohub_db.json` verified untouched (`sha256sum`: `236fed86d9a8d0e57bd9263d757afb1136866de6f795682e51d8a1369009604d`, `0` users, `0` sessions, `0` workspaces).
+- **Unverified External Infrastructure (Requires Staging/Production Execution):**
+  - Live managed PostgreSQL instance (`psql`/`pg_isready`/`pg_dump`), real Paystack/Flutterwave webhook delivery, real Resend/SendGrid email delivery, live Gemini API quota behavior, TLS ingress/custom domain termination, persistent container volume survival across restarts for private audio, and live headless Chromium browser verification against the staging domain.
+
 
 
 

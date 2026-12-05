@@ -31,7 +31,7 @@ import {
   type BillingCurrency,
   type PaymentProviderId,
 } from "./paymentProviders";
-import { isFullSystemAdmin } from "../security/guards";
+import { createRateLimiter, isFullSystemAdmin } from "../security/guards";
 
 export interface BillingRouteDeps {
   requireAuth: (req: any, res: Response, next: NextFunction) => void;
@@ -321,6 +321,13 @@ function sanitizeTransactionForCustomer(tx: PaymentTransactionRecord) {
 
 export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps): void {
   const { requireAuth, requireWorkspaceAccess, requireAdmin, canManageWorkspace, authRateLimit } = deps;
+  const webhookRateLimit = createRateLimiter({
+    namespace: "billing_webhook",
+    windowMs: 60_000,
+    getLimit: () => 120,
+    getKey: (req) => `ip:${req.ip || req.socket?.remoteAddress || "unknown"}`,
+    errorMessage: "Too many webhook requests.",
+  });
 
   // 1. Public Membership Catalog & Honest Payment Provider Status
   apiRouter.get("/membership/catalog", (req: Request, res: Response) => {
@@ -899,7 +906,7 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
   );
 
   // 7. Verified Paystack Webhook (HMAC SHA-512 over exact raw request bytes)
-  apiRouter.post("/webhooks/paystack", (req: Request, res: Response) => {
+  apiRouter.post("/webhooks/paystack", webhookRateLimit, (req: Request, res: Response) => {
     const rawBody = (req as Request & { rawBody?: Buffer }).rawBody;
     const sigHeader = req.headers["x-paystack-signature"] as string | undefined;
     const verification = verifyPaystackWebhookSignature(rawBody, sigHeader);
@@ -1024,7 +1031,7 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
   });
 
   // 8. Verified Flutterwave Webhook (verif-hash timing-safe equality)
-  apiRouter.post("/webhooks/flutterwave", (req: Request, res: Response) => {
+  apiRouter.post("/webhooks/flutterwave", webhookRateLimit, (req: Request, res: Response) => {
     const verifHash = req.headers["verif-hash"] as string | undefined;
     const verification = verifyFlutterwaveWebhookSignature(verifHash);
 

@@ -1,7 +1,8 @@
 import express from "express";
 import path from "path";
 import dotenv from "dotenv";
-import { createApiApp } from "./server/app";
+import { createApiApp, mountProductionStatic } from "./server/app";
+import { validateProductionConfig } from "./server/config/productionConfig";
 import { db } from "./server/db";
 import { notificationService } from "./server/notifications/notificationService";
 
@@ -13,6 +14,26 @@ async function startServer() {
     isProduction && !process.env.NGINX_PORT
       ? Number(process.env.PORT) || 3000
       : Number(process.env.DEFAULT_APP_PORT) || 3000;
+
+  if (!Number.isInteger(PORT) || PORT < 1 || PORT > 65535) {
+    throw new Error(`Invalid server PORT configuration: "${process.env.PORT || process.env.DEFAULT_APP_PORT}"`);
+  }
+
+  const configReport = validateProductionConfig();
+  for (const warning of configReport.warnings) {
+    console.warn(`[Keedohub Config Warning] ${warning}`);
+  }
+  if (configReport.errors.length > 0) {
+    const levelPrefix = configReport.strictValidationEnabled ? "[Keedohub Config Error]" : "[Keedohub Config Notice]";
+    for (const msg of configReport.errors) {
+      console.warn(`${levelPrefix} ${msg}`);
+    }
+    if (configReport.strictValidationEnabled) {
+      throw new Error(
+        `STRICT_PRODUCTION_VALIDATION=true failed with ${configReport.errors.length} error(s): ${configReport.errors.join(" | ")}`
+      );
+    }
+  }
 
   // Initialize the persistence layer before accepting requests.
   // Explicit DB_ENGINE=postgres or configured DATABASE_URL fails fast if unreachable.
@@ -33,10 +54,7 @@ async function startServer() {
     app.use(vite.middlewares);
   } else {
     const distPath = path.join(process.cwd(), "dist");
-    app.use(express.static(distPath));
-    app.get("*", (_req, res) => {
-      res.sendFile(path.join(distPath, "index.html"));
-    });
+    mountProductionStatic(app, distPath);
   }
 
   const server = app.listen(PORT, "0.0.0.0", () => {
@@ -45,8 +63,13 @@ async function startServer() {
   });
 
   // Graceful shutdown: stop background workers and drain pending DB writes before exiting.
+  let shuttingDown = false;
   const shutdown = async (signal: string) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
     console.log(`\n[Keedohub] ${signal} received — shutting down gracefully…`);
+    // Force-exit if graceful shutdown takes too long.
+    setTimeout(() => process.exit(1), 15000).unref();
     server.close(async () => {
       try {
         await notificationService.stopOutboxWorker();
@@ -57,8 +80,9 @@ async function startServer() {
         process.exit(0);
       }
     });
-    // Force-exit if graceful shutdown takes too long.
-    setTimeout(() => process.exit(1), 15000).unref();
+    if (typeof (server as any).closeIdleConnections === "function") {
+      (server as any).closeIdleConnections();
+    }
   };
   process.on("SIGTERM", () => void shutdown("SIGTERM"));
   process.on("SIGINT", () => void shutdown("SIGINT"));

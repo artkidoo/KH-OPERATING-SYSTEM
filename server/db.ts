@@ -2223,6 +2223,10 @@ export class Database {
     const email = (process.env.ADMIN_BOOTSTRAP_EMAIL || "").toLowerCase().trim();
     const password = process.env.ADMIN_BOOTSTRAP_PASSWORD || "";
     if (!email || !password) return null;
+    const isProd = (process.env.NODE_ENV || "").toLowerCase().trim() === "production";
+    if (isProd && (password.trim().length < 12 || ["password", "admin", "changeme", "12345678"].includes(password.trim().toLowerCase()))) {
+      throw new Error("ADMIN_BOOTSTRAP_PASSWORD does not meet production strength requirements (>= 12 non-default chars).");
+    }
     const existing = this.data.users.find((u) => u.email === email);
     if (existing) {
       let dirty = false;

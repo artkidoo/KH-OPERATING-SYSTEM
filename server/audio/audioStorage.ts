@@ -45,33 +45,51 @@ const AUDIO_FORMAT_SPECS: Record<SupportedAudioExtension, AudioFormatSpec> = {
   },
 };
 
-const EPHEMERAL_SIGNING_SECRET = crypto.randomBytes(32).toString("hex");
+import { isStrongSecret } from "../config/productionConfig";
 
-let warnedEphemeralAudioSecret = false;
+let devTestEphemeralSecret: string | null = null;
 
-export function hasDurableAudioSigningSecret(): boolean {
-  return Boolean(
-    process.env.KEEDOHUB_AUDIO_SIGNING_SECRET?.trim() ||
-    process.env.SESSION_SECRET?.trim()
-  );
+export class AudioSigningConfigurationError extends Error {
+  constructor(message = "Audio signing secret is missing or too weak for production.") {
+    super(message);
+    this.name = "AudioSigningConfigurationError";
+  }
+}
+
+export function hasDurableAudioSigningSecret(env: NodeJS.ProcessEnv = process.env): boolean {
+  const configured =
+    env.KEEDOHUB_AUDIO_SIGNING_SECRET?.trim() ||
+    env.SESSION_SECRET?.trim() ||
+    "";
+  return isStrongSecret(configured, 32);
 }
 
 function getAudioSigningSecret(): string {
   const configured =
     process.env.KEEDOHUB_AUDIO_SIGNING_SECRET?.trim() ||
-    process.env.SESSION_SECRET?.trim();
-  if (configured) return configured;
+    process.env.SESSION_SECRET?.trim() ||
+    "";
+  const isProd = (process.env.NODE_ENV || "").toLowerCase().trim() === "production";
 
-  if (
-    !warnedEphemeralAudioSecret &&
-    (process.env.NODE_ENV || "").toLowerCase().trim() === "production"
-  ) {
-    warnedEphemeralAudioSecret = true;
-    console.warn(
-      "[AudioStorage] WARNING: KEEDOHUB_AUDIO_SIGNING_SECRET and SESSION_SECRET are not set in production; signed audio URLs will invalidate across restarts."
+  if (configured) {
+    if (!isProd || isStrongSecret(configured, 32)) {
+      return configured;
+    }
+    throw new AudioSigningConfigurationError(
+      "Configured KEEDOHUB_AUDIO_SIGNING_SECRET / SESSION_SECRET is too weak in production (minimum 32 non-placeholder characters)."
     );
   }
-  return EPHEMERAL_SIGNING_SECRET;
+
+  if (isProd) {
+    throw new AudioSigningConfigurationError(
+      "KEEDOHUB_AUDIO_SIGNING_SECRET (or SESSION_SECRET fallback, >= 32 chars) must be configured in production."
+    );
+  }
+
+  if (!devTestEphemeralSecret) {
+    devTestEphemeralSecret = crypto.randomBytes(32).toString("hex");
+  }
+  return devTestEphemeralSecret;
 }
 
 export function getPrivateAudioDir(): string {

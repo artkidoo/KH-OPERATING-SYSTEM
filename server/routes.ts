@@ -16,6 +16,7 @@ import { registerBillingRoutes } from "./billing/billingRoutes";
 import { notificationService } from "./notifications/notificationService";
 import { getDefaultCanonicalPlan, sanitizePlanConfigUpdates } from "./domain/membershipBilling";
 import {
+  AudioSigningConfigurationError,
   mintAudioAccessToken,
   parseAudioUploadMeta,
   resolveConfinedAudioPath,
@@ -2083,12 +2084,23 @@ apiRouter.post(
     if (!resolvedPath) {
       return res.status(404).json({ error: "Private audio file unavailable" });
     }
-    const minted = mintAudioAccessToken({
-      assetId: asset.id,
-      workspaceId,
-      userId: req.user!.id,
-      ttlSeconds: 600,
-    });
+    let minted: ReturnType<typeof mintAudioAccessToken>;
+    try {
+      minted = mintAudioAccessToken({
+        assetId: asset.id,
+        workspaceId,
+        userId: req.user!.id,
+        ttlSeconds: 600,
+      });
+    } catch (err) {
+      if (err instanceof AudioSigningConfigurationError) {
+        return res.status(503).json({
+          error: "Private audio streaming is unavailable: durable signing secret is not configured in production.",
+          code: "AUDIO_SIGNING_NOT_CONFIGURED",
+        });
+      }
+      throw err;
+    }
     res.json({
       streamUrl: `/api/audio/stream/${encodeURIComponent(asset.id)}?token=${encodeURIComponent(minted.token)}`,
       expiresAt: minted.expiresAt,
@@ -2102,7 +2114,18 @@ apiRouter.post(
 apiRouter.get("/audio/stream/:assetId", (req: Request, res: Response) => {
   const { assetId } = req.params;
   const token = typeof req.query.token === "string" ? req.query.token : "";
-  const verified = verifyAudioAccessToken(token, assetId);
+  let verified: ReturnType<typeof verifyAudioAccessToken>;
+  try {
+    verified = verifyAudioAccessToken(token, assetId);
+  } catch (err) {
+    if (err instanceof AudioSigningConfigurationError) {
+      return res.status(503).json({
+        error: "Private audio streaming is unavailable: durable signing secret is not configured in production.",
+        code: "AUDIO_SIGNING_NOT_CONFIGURED",
+      });
+    }
+    throw err;
+  }
   if (verified.ok === false) {
     return res.status(403).json({ error: verified.reason });
   }

@@ -8,8 +8,10 @@
 ## Detailed Documentation
 
 - **[Master Plan & Product Constitution](docs/KEEDOHUB_MASTER_PLAN.md)** — Authoritative product vision, Artist/Brand/Studio goals, creative quality principles, canonical lifecycle, preservation rules, and Phases 0–10 roadmap.
-- **[Phase Status Tracker](docs/PHASE_STATUS.md)** — Persistent phase tracker with current codebase baseline, acceptance criteria, evidence, and next approved phase (`Phase 1 — Security & Production Foundations`).
-- **[Architecture Decisions Record (ADR)](docs/ARCHITECTURE_DECISIONS.md)** — Durable architectural decisions and reconciliations with legacy documentation.
+- **[Phase Status Tracker](docs/PHASE_STATUS.md)** — Persistent phase tracker with verified implementation evidence, test coverage, and external-environment caveats across Phases 0–10.
+- **[Production Deployment & Launch Runbook](docs/PRODUCTION_DEPLOYMENT_RUNBOOK.md)** — Authoritative Phase 10 environment inventory, PostgreSQL backup/restore, staging sandbox verification, observability, and launch/rollback checklist.
+- **[Architecture Decisions Record (ADR)](docs/ARCHITECTURE_DECISIONS.md)** — Durable architectural decisions (`ADR-001` through `ADR-016`) and legacy documentation reconciliations.
+- **[Integrations Inventory](docs/INTEGRATIONS_INVENTORY.md)** — Factual audit of live credential-gated gateways vs metadata-only workspace connector registries.
 - **[Legacy Blueprint Spec (v2.0)](KEEDOHUB_BLUEPRINT_SPEC.md)** — Historical technical specification; superseded wherever it conflicts with `docs/KEEDOHUB_MASTER_PLAN.md` and `docs/ARCHITECTURE_DECISIONS.md`.
 
 ---
@@ -168,26 +170,27 @@ npm run dev
 | `npm run build` | Build Vite frontend (`dist/`) and bundle Express server (`dist/server.cjs`) |
 | `npm run start` | Run production server (`node dist/server.cjs`) |
 | `npm run lint` | Run TypeScript type checking (`tsc --noEmit`) |
+| `npm test` | Run automated Node test suites across `tests/*.test.ts` |
 
 ---
 
 ## Roadmap & Current Status
 
-KeedoHub is governed by a strict **10-Phase Master Plan** ([`docs/KEEDOHUB_MASTER_PLAN.md`](docs/KEEDOHUB_MASTER_PLAN.md)). See [`docs/PHASE_STATUS.md`](docs/PHASE_STATUS.md) for verified implementation evidence and unresolved items.
+KeedoHub is governed by the **10-Phase Master Plan** ([`docs/KEEDOHUB_MASTER_PLAN.md`](docs/KEEDOHUB_MASTER_PLAN.md)). See [`docs/PHASE_STATUS.md`](docs/PHASE_STATUS.md) and [`docs/PRODUCTION_DEPLOYMENT_RUNBOOK.md`](docs/PRODUCTION_DEPLOYMENT_RUNBOOK.md) for verified implementation evidence and remaining external staging/infrastructure prerequisites.
 
 | Phase | Title | Status |
 |---|---|---|
 | **Phase 0** | Product Constitution & Documentation | Completed (Documentation Lock) |
-| **Phase 1** | Security & Production Foundations | **Next Approved Phase** |
-| **Phase 2** | Core Architecture & Canonical Workflows | Planned |
-| **Phase 3** | Artist Release OS | Planned |
-| **Phase 4** | Brand Creative Department | Planned |
-| **Phase 5** | Creative Intelligence & Art Direction | Planned |
-| **Phase 6** | Studio Production Operations | Planned |
-| **Phase 7** | Membership & Customer Experience | Planned |
-| **Phase 8** | Notifications & Connected Workflows | Planned |
-| **Phase 9** | Quality, Performance & Scale | Planned |
-| **Phase 10** | Launch Readiness | Planned |
+| **Phase 1** | Security & Production Foundations | Completed & Locked |
+| **Phase 2** | Core Architecture & Canonical Workflows | Completed |
+| **Phase 3** | Artist Release OS | Completed |
+| **Phase 4** | Brand Creative Department | Completed |
+| **Phase 5** | Creative Intelligence & Art Direction | Completed |
+| **Phase 6** | Studio Production Operations | Completed |
+| **Phase 7** | Membership & Customer Experience | Completed |
+| **Phase 8** | Notifications & Connected Workflows | Completed |
+| **Phase 9** | Quality, Performance & Scale | Accepted with External-Infra Caveats |
+| **Phase 10** | Launch Readiness | Hardened & Ready for Staging Cutover (see Runbook) |
 
 ---
 

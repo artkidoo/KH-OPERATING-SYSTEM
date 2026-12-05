@@ -8,6 +8,7 @@ import { getAudioStorageReadiness } from "./audio/audioStorage";
 import { notificationService } from "./notifications/notificationService";
 import { getGeminiProviderSummary } from "./ai/geminiClient";
 import { getPaymentProviderStatuses } from "./billing/paymentProviders";
+import { resolveTrustProxySetting, validateProductionConfig } from "./config/productionConfig";
 
 const SENSITIVE_KEY_RE = /^(authorization|cookie|set-cookie|token|access_token|refresh_token|secret|password|apikey|api_key|x-api-key|x-paystack-signature|verif-hash|stripe-signature|signature|code)$/i;
 
@@ -90,6 +91,7 @@ export function createApiApp() {
   const app = express();
 
   app.disable("x-powered-by");
+  app.set("trust proxy", resolveTrustProxySetting());
 
   // Request correlation ID + sanitized API telemetry middleware
   app.use((req: Request, res: Response, next: NextFunction) => {
@@ -232,6 +234,7 @@ export function createApiApp() {
         mode: p.mode,
       }));
 
+      const configReport = validateProductionConfig();
       const durablePersistenceOk = !isProd || persistence.engine === "postgres";
       const durableAudioSecretOk = !isProd || audio.configuredSecret;
       const ready = Boolean(
@@ -251,6 +254,8 @@ export function createApiApp() {
             enforced: isProd,
             durablePersistence: persistence.engine === "postgres",
             durableSigningSecret: audio.configuredSecret,
+            appBaseUrlValid: configReport.summary.appBaseUrlValid,
+            strictValidationReady: configReport.strictProductionReady,
           },
           persistence: {
             ok: persistence.ok,
@@ -283,6 +288,14 @@ export function createApiApp() {
     }
   });
 
+  // Return structured JSON 404 for unknown /api/* endpoints rather than SPA HTML
+  app.use("/api", (req: Request, res: Response) => {
+    return res.status(404).json({
+      error: "API endpoint not found",
+      requestId: (req as Request & { requestId?: string }).requestId,
+    });
+  });
+
   // Global JSON error handler — handles malformed JSON cleanly and never leaks stack traces
   app.use((err: any, req: Request, res: Response, next: NextFunction) => {
     if (res.headersSent) {
@@ -300,4 +313,54 @@ export function createApiApp() {
   });
 
   return app;
+}
+
+const BLOCKED_STATIC_PATHS_RE = /(^|\/)(server\.cjs(\.map)?|\.[^/]+)$/i;
+
+/**
+ * Mounts compiled Vite static assets and SPA fallback safely in production.
+ * Explicitly blocks bundled server code (`dist/server.cjs`), sourcemaps (`*.map`),
+ * and dotfiles so server build artifacts colocated in `dist/` are never exposed.
+ */
+export function mountProductionStatic(app: express.Express, distPath: string): void {
+  const indexHtmlPath = path.join(distPath, "index.html");
+
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    let decodedPath = req.path || "/";
+    try {
+      decodedPath = decodeURIComponent(decodedPath);
+    } catch {
+      return res.status(400).end();
+    }
+    const normalized = decodedPath.replace(/\\/g, "/");
+    if (
+      BLOCKED_STATIC_PATHS_RE.test(normalized) ||
+      normalized.toLowerCase().endsWith(".map")
+    ) {
+      return res.status(404).end();
+    }
+    return next();
+  });
+
+  app.use(
+    express.static(distPath, {
+      dotfiles: "ignore",
+      index: false,
+      setHeaders: (res, filePath) => {
+        if (filePath.endsWith(`${path.sep}index.html`)) {
+          res.setHeader("Cache-Control", "no-cache");
+        } else if (filePath.includes(`${path.sep}assets${path.sep}`)) {
+          res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+        }
+      },
+    })
+  );
+
+  app.get("*", (req: Request, res: Response, next: NextFunction) => {
+    if (req.path === "/api" || req.path.startsWith("/api/")) {
+      return next();
+    }
+    res.setHeader("Cache-Control", "no-cache");
+    return res.sendFile(indexHtmlPath);
+  });
 }
