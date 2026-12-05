@@ -25,6 +25,7 @@ import {
   Layers,
   MessageSquareWarning,
   ShieldAlert,
+  FileAudio,
 } from "lucide-react";
 import { RequestListSkeleton } from "./skeletons/ModuleSkeletons";
 import { customerLabelFor, revisionLimitForPlan } from "../domain/productionWorkflow";
@@ -105,7 +106,7 @@ export function RequestsView({
   onNotify: (m: string, t?: "success" | "info" | "error") => void;
 }) {
   const { activeWorkspace } = useAuth();
-  const { workspace, projects, assets, brandCore } = useWorkspace();
+  const { workspace, projects, releases, assets, brandCore } = useWorkspace();
   const { identity, plan } = useMembership();
   const wsId = workspace?.id || activeWorkspace?.id || "";
 
@@ -121,11 +122,15 @@ export function RequestsView({
     identity === "brand" ? "brand_identity" : "single_artwork"
   );
   const [selectedProjectId, setSelectedProjectId] = useState(projects[0]?.id || "");
+  const [selectedReleaseId, setSelectedReleaseId] = useState("");
+  const [selectedAudioAssetId, setSelectedAudioAssetId] = useState("");
   const [title, setTitle] = useState("");
   const [creativeDirection, setCreativeDirection] = useState("");
   const [timeline, setTimeline] = useState("standard");
   const [referenceLinks, setReferenceLinks] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const artistAudioAssets = assets.filter((a) => !a.archived && a.category === "audio");
 
   // Revision & clarification state
   const [expandedRequestId, setExpandedRequestId] = useState<string | null>(null);
@@ -202,13 +207,16 @@ export function RequestsView({
         projects.find((p) => p.id === selectedProjectId)?.title || "General"
       } | Timeline: ${timeline.toUpperCase()}`;
 
-      const fullDescription = `${creativeDirection}\n\n[References]\n${referenceLinks || "None provided"}\n\n[Production Specs]\n${autoContext}`;
+      const selectedAudio = artistAudioAssets.find((a) => a.id === selectedAudioAssetId);
+      const fullDescription = `${creativeDirection}${selectedAudio ? `\n\n[Source Master Audio]\n${selectedAudio.name} (${selectedAudio.mimeType})` : ""}\n\n[References]\n${referenceLinks || "None provided"}\n\n[Production Specs]\n${autoContext}`;
 
       await api.creativeRequests.create(wsId, {
         title: title.trim(),
         requestType: selectedType,
         serviceName: selectedType,
         projectId: selectedProjectId || undefined,
+        ...(identity === "artist" && selectedReleaseId ? { releaseId: selectedReleaseId } : {}),
+        ...(identity === "artist" && selectedAudioAssetId ? { sourceAudioAssetId: selectedAudioAssetId } : {}),
         description: fullDescription,
         briefDetails: fullDescription,
         lifecycleStatus: "SUBMITTED",
@@ -218,6 +226,8 @@ export function RequestsView({
       setTitle("");
       setCreativeDirection("");
       setReferenceLinks("");
+      setSelectedReleaseId("");
+      setSelectedAudioAssetId("");
       setDirectionPreview(null);
       setShowNewModal(false);
       onNotify("Creative request dispatched to KeedoHub Studio.", "success");
@@ -345,6 +355,12 @@ export function RequestsView({
                     {project && (
                       <span className="text-[11px] font-semibold text-[var(--bento-muted)]">
                         Project: {project.title}
+                      </span>
+                    )}
+                    {req.sourceAudioAssetId && (
+                      <span className="inline-flex items-center gap-1 rounded-md border border-[var(--accent-border)] bg-[var(--accent-light)] px-2 py-0.5 text-[10px] font-semibold text-[var(--accent-pill-text)]">
+                        <FileAudio className="w-3 h-3" />
+                        Master Audio Attached
                       </span>
                     )}
                     <span className="text-[11px] font-mono tabular-nums text-[var(--bento-subtle)]">
@@ -666,6 +682,54 @@ export function RequestsView({
                 </select>
               </div>
             </div>
+
+            {identity === "artist" && (releases.length > 0 || artistAudioAssets.length > 0) && (
+              <div className="grid gap-4 sm:grid-cols-2 rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-3.5">
+                <div>
+                  <label className="block text-xs font-semibold text-[var(--bento-text)] mb-1">
+                    Linked Release (Optional)
+                  </label>
+                  <select
+                    value={selectedReleaseId}
+                    onChange={(e) => {
+                      const nextRelId = e.target.value;
+                      setSelectedReleaseId(nextRelId);
+                      const rel = releases.find((r) => r.id === nextRelId);
+                      const linkedMaster = rel?.masterAudioAssetId || rel?.audioAssetId;
+                      if (linkedMaster) {
+                        setSelectedAudioAssetId(linkedMaster);
+                      }
+                    }}
+                    className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs font-semibold text-[var(--bento-text)] focus:outline-none focus:border-[var(--accent-color)] cursor-pointer"
+                  >
+                    <option value="">None (Standalone request)</option>
+                    {releases.map((r) => (
+                      <option key={r.id} value={r.id}>
+                        {r.title} ({r.releaseType})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-[var(--bento-text)] mb-1">
+                    Attach Master Audio Track
+                  </label>
+                  <select
+                    value={selectedAudioAssetId}
+                    onChange={(e) => setSelectedAudioAssetId(e.target.value)}
+                    className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs font-semibold text-[var(--bento-text)] focus:outline-none focus:border-[var(--accent-color)] cursor-pointer"
+                  >
+                    <option value="">No master audio attached</option>
+                    {artistAudioAssets.map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+            )}
 
             {/* Step 3: Title & Creative Direction */}
             <div className="space-y-3">

@@ -15,6 +15,15 @@ import { serverIntegrationService } from "./integrations/serverIntegrationServic
 import { registerBillingRoutes } from "./billing/billingRoutes";
 import { getDefaultCanonicalPlan, sanitizePlanConfigUpdates } from "./domain/membershipBilling";
 import {
+  mintAudioAccessToken,
+  parseAudioUploadMeta,
+  resolveConfinedAudioPath,
+  storePrivateAudioBuffer,
+  streamAudioFileWithRange,
+  validateAudioMagicBytes,
+  verifyAudioAccessToken,
+} from "./audio/audioStorage";
+import {
   resolveServerWorkspacePlan,
   isDemoModeEnabled,
   createRateLimiter,
@@ -473,6 +482,7 @@ apiRouter.post("/auth/signup", authRateLimit, (req: Request, res: Response) => {
       },
       activeWorkspace: workspace,
       workspaces: [{ ...workspace, role: "owner" }],
+      isDemo: false,
     });
   } catch (err: any) {
     res.status(400).json({ error: err.message || "Failed to create account" });
@@ -515,6 +525,7 @@ apiRouter.post("/auth/login", authRateLimit, (req: Request, res: Response) => {
     },
     workspaces,
     activeWorkspace,
+    isDemo: false,
   });
 });
 
@@ -522,6 +533,7 @@ apiRouter.get("/auth/me", requireAuth, (req: AuthenticatedRequest, res: Response
   const user = req.user!;
   const workspaces = db.getWorkspacesForUser(user.id);
   const activeWorkspace = workspaces.find((w) => w.id === user.defaultWorkspaceId) || workspaces[0] || null;
+  const isDemoSession = Boolean(user.email?.toLowerCase().endsWith("@keedohub.demo"));
 
   // Echo the raw bearer token as-is so the client can refresh its copy.
   const rawHeader = req.headers.authorization || "";
@@ -542,6 +554,7 @@ apiRouter.get("/auth/me", requireAuth, (req: AuthenticatedRequest, res: Response
     },
     workspaces,
     activeWorkspace,
+    isDemo: isDemoSession,
   });
 });
 
@@ -1585,6 +1598,20 @@ apiRouter.post("/workspaces/:workspaceId/releases", requireAuth, requireWorkspac
   if (assetKitStatus !== undefined && typeof assetKitStatus === "object" && assetKitStatus !== null && Object.keys(assetKitStatus).length > 0) {
     return res.status(403).json({ error: "Forbidden: assetKitStatus is server-derived and cannot be spoofed" });
   }
+  const serverDerivedCreateFields = [
+    "masterAudioAssetId",
+    "masterAudioName",
+    "masterAudioMimeType",
+    "masterAudioFormat",
+    "masterAudioSizeBytes",
+    "masterAudioSha256",
+    "masterAudioUploadedAt",
+  ];
+  for (const field of serverDerivedCreateFields) {
+    if (req.body && field in req.body) {
+      return res.status(403).json({ error: `Forbidden: '${field}' is server-derived and must be uploaded via the release audio endpoint` });
+    }
+  }
   const coverCheck = validateAssetUrlField(coverUrl, "coverUrl");
   if (!coverCheck.ok) return res.status(400).json({ error: coverCheck.error });
   const audioCheck = validateAssetUrlField(audioUrl, "audioUrl");
@@ -1682,7 +1709,20 @@ function handleUpdateRelease(req: AuthenticatedRequest, res: Response) {
   if (!canEditWorkspaceContent(req.user!, req.params.workspaceId)) {
     return res.status(403).json({ error: "Forbidden: Insufficient permissions to update releases" });
   }
-  const serverDerivedFields = ["coverStatus", "assetKitStatus", "previousReleaseDate", "rescheduledAt", "cancelledAt"];
+  const serverDerivedFields = [
+    "coverStatus",
+    "assetKitStatus",
+    "previousReleaseDate",
+    "rescheduledAt",
+    "cancelledAt",
+    "masterAudioAssetId",
+    "masterAudioName",
+    "masterAudioMimeType",
+    "masterAudioFormat",
+    "masterAudioSizeBytes",
+    "masterAudioSha256",
+    "masterAudioUploadedAt",
+  ];
   for (const field of serverDerivedFields) {
     if (req.body && field in req.body) {
       return res.status(403).json({ error: `Forbidden: '${field}' is server-derived and cannot be modified directly` });
@@ -1755,6 +1795,203 @@ apiRouter.get("/workspaces/:workspaceId/releases/:releaseId/plan", requireAuth, 
     console.error("RELEASE PLAN ERROR:", err);
     res.status(500).json({ error: err.message || "Failed to build release plan" });
   }
+});
+
+// --- Private Artist Release Master Audio Upload, Removal, & Signed Streaming ---
+apiRouter.post(
+  "/workspaces/:workspaceId/releases/:releaseId/audio",
+  requireAuth,
+  requireWorkspaceAccess,
+  requireWorkspaceIdentity("artist"),
+  (req: AuthenticatedRequest, res: Response) => {
+    const { workspaceId, releaseId } = req.params;
+    if (!canEditWorkspaceContent(req.user!, workspaceId)) {
+      return res.status(403).json({ error: "Forbidden: Insufficient permissions to upload release master audio" });
+    }
+
+    const release = db.getReleases(workspaceId).find((r) => r.id === releaseId);
+    if (!release) {
+      return res.status(404).json({ error: "Release not found in this workspace" });
+    }
+    if (release.status === "cancelled") {
+      return res.status(409).json({
+        error: "Cannot upload master audio to a cancelled release.",
+        code: "CANCELLED_RELEASE_AUDIO_BLOCKED",
+      });
+    }
+
+    if (!Buffer.isBuffer(req.body) || req.body.length === 0) {
+      return res.status(400).json({ error: "Audio file payload is empty or invalid" });
+    }
+
+    const maxMb = db.getPlatformSettings()?.maxUploadSizeMb || 50;
+    const maxBytes = maxMb * 1024 * 1024;
+    if (req.body.length > maxBytes) {
+      return res.status(413).json({
+        error: `Master audio exceeds maximum workspace upload limit of ${maxMb} MB`,
+        code: "UPLOAD_SIZE_LIMIT_EXCEEDED",
+      });
+    }
+
+    const rawFileNameHeader = Array.isArray(req.headers["x-file-name"])
+      ? req.headers["x-file-name"][0]
+      : req.headers["x-file-name"];
+    let decodedName = "";
+    try {
+      decodedName = rawFileNameHeader ? decodeURIComponent(String(rawFileNameHeader)) : String(req.query.fileName || "");
+    } catch {
+      decodedName = String(rawFileNameHeader || req.query.fileName || "");
+    }
+
+    const metaCheck = parseAudioUploadMeta(decodedName, String(req.headers["content-type"] || ""));
+    if (metaCheck.ok === false) {
+      return res.status(400).json({ error: metaCheck.error });
+    }
+
+    const magicCheck = validateAudioMagicBytes(req.body, metaCheck.ext);
+    if (magicCheck.ok === false) {
+      return res.status(400).json({ error: magicCheck.error });
+    }
+
+    const entitlements = db.getWorkspaceEntitlements(workspaceId, true);
+    if (entitlements) {
+      const usage = db.getWorkspaceUsageMetrics(workspaceId);
+      const existingMasterId = release.masterAudioAssetId || release.audioAssetId;
+      const existingMaster = existingMasterId ? db.getInternalAssetById(existingMasterId, workspaceId) : undefined;
+      const existingReclaimable =
+        existingMaster && !existingMaster.archived ? Number(existingMaster.size || 0) : 0;
+      const projectedStorage = Math.max(0, usage.storageBytesUsed - existingReclaimable) + req.body.length;
+      if (projectedStorage > entitlements.limits.storageBytes) {
+        return res.status(403).json({
+          error: `Workspace storage limit (${entitlements.limits.storageMB} MB) reached on ${entitlements.effectivePlanCode}. Upgrade to Pro to unlock expanded master audio storage.`,
+          code: "STORAGE_QUOTA_EXCEEDED",
+          limitMB: entitlements.limits.storageMB,
+        });
+      }
+    }
+
+    const stored = storePrivateAudioBuffer({
+      workspaceId,
+      releaseId,
+      ext: metaCheck.ext,
+      buffer: req.body,
+    });
+
+    const result = db.attachReleaseMasterAudio(workspaceId, releaseId, {
+      name: metaCheck.safeName,
+      category: "audio",
+      url: "",
+      size: stored.sizeBytes,
+      mimeType: metaCheck.canonicalMime,
+      fileExtension: metaCheck.ext,
+      sha256: stored.sha256,
+      storageKey: stored.storageKey,
+      formatLabel: metaCheck.formatLabel,
+      tags: ["master-audio", metaCheck.formatLabel, release.title],
+      metadata: {
+        releaseId,
+        releaseTitle: release.title,
+        uploadedByUserId: req.user!.id,
+      },
+    });
+
+    db.logActivity(
+      workspaceId,
+      req.user!.id,
+      req.user!.email,
+      "UPLOAD_MASTER_AUDIO",
+      "release",
+      releaseId,
+      `Uploaded ${metaCheck.formatLabel} master audio '${metaCheck.safeName}' for '${release.title}'`
+    );
+
+    res.status(201).json({
+      asset: result.asset,
+      release: result.release,
+      supersededAssetId: result.supersededAssetId,
+    });
+  }
+);
+
+apiRouter.delete(
+  "/workspaces/:workspaceId/releases/:releaseId/audio",
+  requireAuth,
+  requireWorkspaceAccess,
+  requireWorkspaceIdentity("artist"),
+  (req: AuthenticatedRequest, res: Response) => {
+    const { workspaceId, releaseId } = req.params;
+    if (!canEditWorkspaceContent(req.user!, workspaceId)) {
+      return res.status(403).json({ error: "Forbidden: Insufficient permissions to remove release master audio" });
+    }
+    const release = db.getReleases(workspaceId).find((r) => r.id === releaseId);
+    if (!release) {
+      return res.status(404).json({ error: "Release not found in this workspace" });
+    }
+    const result = db.unlinkReleaseMasterAudio(workspaceId, releaseId);
+    db.logActivity(
+      workspaceId,
+      req.user!.id,
+      req.user!.email,
+      "REMOVE_MASTER_AUDIO",
+      "release",
+      releaseId,
+      `Removed master audio from '${release.title}'${result.archived ? " (archived for existing production brief)" : ""}`
+    );
+    res.json({ success: true, ...result });
+  }
+);
+
+apiRouter.post(
+  "/workspaces/:workspaceId/audio/:assetId/access-token",
+  requireAuth,
+  requireWorkspaceAccess,
+  requireWorkspaceIdentity("artist"),
+  (req: AuthenticatedRequest, res: Response) => {
+    const { workspaceId, assetId } = req.params;
+    const asset = db.getInternalAssetById(assetId, workspaceId);
+    if (!asset || !asset.storageKey || asset.category !== "audio") {
+      return res.status(404).json({ error: "Private master audio asset not found" });
+    }
+    const resolvedPath = resolveConfinedAudioPath(asset.storageKey);
+    if (!resolvedPath) {
+      return res.status(404).json({ error: "Private audio file unavailable" });
+    }
+    const minted = mintAudioAccessToken({
+      assetId: asset.id,
+      workspaceId,
+      userId: req.user!.id,
+      ttlSeconds: 600,
+    });
+    res.json({
+      streamUrl: `/api/audio/stream/${encodeURIComponent(asset.id)}?token=${encodeURIComponent(minted.token)}`,
+      expiresAt: minted.expiresAt,
+      mimeType: asset.mimeType,
+      fileName: asset.name,
+      size: asset.size,
+    });
+  }
+);
+
+apiRouter.get("/audio/stream/:assetId", (req: Request, res: Response) => {
+  const { assetId } = req.params;
+  const token = typeof req.query.token === "string" ? req.query.token : "";
+  const verified = verifyAudioAccessToken(token, assetId);
+  if (verified.ok === false) {
+    return res.status(403).json({ error: verified.reason });
+  }
+  const ws = db.getWorkspaceById(verified.workspaceId);
+  if (!ws || ws.identityType !== "artist") {
+    return res.status(403).json({ error: "Private audio streaming is restricted to Artist workspaces" });
+  }
+  const asset = db.getInternalAssetById(assetId, verified.workspaceId);
+  if (!asset || !asset.storageKey || asset.category !== "audio") {
+    return res.status(404).json({ error: "Audio asset not found" });
+  }
+  const fullPath = resolveConfinedAudioPath(asset.storageKey);
+  if (!fullPath) {
+    return res.status(404).json({ error: "Audio file path not accessible" });
+  }
+  return streamAudioFileWithRange(req, res, fullPath, asset.mimeType, asset.name);
 });
 
 apiRouter.post("/workspaces/:workspaceId/releases/:releaseId/reschedule", requireAuth, requireWorkspaceAccess, requireWorkspaceIdentity("artist"), (req: AuthenticatedRequest, res: Response) => {
@@ -3767,6 +4004,7 @@ apiRouter.post("/workspaces/:workspaceId/creative-requests", requireAuth, requir
     projectId,
     releaseId,
     releaseAssetKey,
+    sourceAudioAssetId,
     momentId,
     productId,
     brandOpportunityKey,
@@ -3816,6 +4054,24 @@ apiRouter.post("/workspaces/:workspaceId/creative-requests", requireAuth, requir
       const errCheck = gateCheck as { allowed: false; code: string; reason: string };
       return res.status(409).json({ error: errCheck.reason, code: errCheck.code });
     }
+  }
+
+  let validatedSourceAudioAssetId: string | undefined;
+  const requestedSourceAudioId =
+    typeof sourceAudioAssetId === "string" && sourceAudioAssetId.trim()
+      ? sourceAudioAssetId.trim()
+      : typeof req.body?.metadata?.sourceAudioAssetId === "string" && req.body.metadata.sourceAudioAssetId.trim()
+      ? req.body.metadata.sourceAudioAssetId.trim()
+      : undefined;
+  if (requestedSourceAudioId) {
+    if (ws && ws.identityType !== "artist") {
+      return res.status(403).json({ error: "Source audio attachment is restricted to Artist workspaces" });
+    }
+    const audioAsset = db.getInternalAssetById(requestedSourceAudioId, req.params.workspaceId);
+    if (!audioAsset || audioAsset.archived || audioAsset.category !== "audio") {
+      return res.status(400).json({ error: "Referenced sourceAudioAssetId is not an active audio asset in this workspace" });
+    }
+    validatedSourceAudioAssetId = audioAsset.id;
   }
 
   const resolvedOpportunityKey: string | undefined =
@@ -3932,6 +4188,7 @@ apiRouter.post("/workspaces/:workspaceId/creative-requests", requireAuth, requir
     projectId,
     releaseId,
     releaseAssetKey: resolvedReleaseAssetKey,
+    ...(validatedSourceAudioAssetId ? { sourceAudioAssetId: validatedSourceAudioAssetId } : {}),
     momentId: linkedMoment?.id,
     productId: linkedProduct?.id,
     brandOpportunityKey: resolvedOpportunityKey,
@@ -3960,6 +4217,7 @@ apiRouter.post("/workspaces/:workspaceId/creative-requests", requireAuth, requir
     projectId,
     releaseId,
     releaseAssetKey: resolvedReleaseAssetKey,
+    ...(validatedSourceAudioAssetId ? { sourceAudioAssetId: validatedSourceAudioAssetId } : {}),
     momentId: linkedMoment?.id,
     productId: linkedProduct?.id,
     brandOpportunityKey: resolvedOpportunityKey,
@@ -5688,7 +5946,7 @@ apiRouter.post("/workspaces/:workspaceId/studio/requests", requireAuth, requireW
   if (!canEditWorkspaceContent(req.user!, req.params.workspaceId)) {
     return res.status(403).json({ error: "Forbidden: Insufficient permissions to create studio requests" });
   }
-  const { serviceId, serviceName, title, brief, origin, releaseId, releaseAssetKey, releaseTitle, campaignId, campaignTitle, momentId, productId, brandOpportunityKey } = req.body || {};
+  const { serviceId, serviceName, title, brief, origin, releaseId, releaseAssetKey, releaseTitle, sourceAudioAssetId, campaignId, campaignTitle, momentId, productId, brandOpportunityKey } = req.body || {};
   
   if (!serviceId || !serviceName || !title || !brief) {
     return res.status(400).json({ error: "serviceId, serviceName, title, and brief are required" });
@@ -5717,6 +5975,17 @@ apiRouter.post("/workspaces/:workspaceId/studio/requests", requireAuth, requireW
       const errCheck = gateCheck as { allowed: false; code: string; reason: string };
       return res.status(409).json({ error: errCheck.reason, code: errCheck.code });
     }
+  }
+  let validatedStudioSourceAudioId: string | undefined;
+  if (typeof sourceAudioAssetId === "string" && sourceAudioAssetId.trim()) {
+    if (wsForStudioReq && wsForStudioReq.identityType !== "artist") {
+      return res.status(403).json({ error: "Source audio attachment is restricted to Artist workspaces" });
+    }
+    const audioAsset = db.getInternalAssetById(sourceAudioAssetId.trim(), req.params.workspaceId);
+    if (!audioAsset || audioAsset.archived || audioAsset.category !== "audio") {
+      return res.status(400).json({ error: "Referenced sourceAudioAssetId is not an active audio asset in this workspace" });
+    }
+    validatedStudioSourceAudioId = audioAsset.id;
   }
   if (momentId || productId || brandOpportunityKey) {
     if (wsForStudioReq && wsForStudioReq.identityType !== "brand") {
@@ -5765,6 +6034,7 @@ apiRouter.post("/workspaces/:workspaceId/studio/requests", requireAuth, requireW
     origin: origin || "direct",
     releaseId,
     releaseTitle,
+    ...(validatedStudioSourceAudioId ? { sourceAudioAssetId: validatedStudioSourceAudioId } as any : {}),
     campaignId,
     campaignTitle,
     brief,
@@ -5961,6 +6231,7 @@ apiRouter.post("/workspaces/:workspaceId/studio/quotes/:quoteId/status", require
           projectId: result.project?.id,
           releaseId: sReq?.releaseId,
           releaseAssetKey: sReq?.releaseId ? extractReleaseAssetKeyFromInput({ serviceId: sReq.serviceId, serviceName: sReq.serviceName }) : undefined,
+          ...((sReq as any)?.sourceAudioAssetId ? { sourceAudioAssetId: (sReq as any).sourceAudioAssetId } : {}),
           serviceId: sReq?.serviceId || "custom-studio-request",
           serviceName: result.quote.serviceName,
           budget: result.quote.price,
@@ -9467,7 +9738,8 @@ apiRouter.get(
     try {
       const { workspaceId } = req.params;
       const connections = serverIntegrationService.getConnections(workspaceId);
-      res.json({ connections });
+      const capabilities = serverIntegrationService.getCapabilities();
+      res.json({ connections, capabilities });
     } catch (err: any) {
       res.status(500).json({ error: "Failed to fetch workspace integrations" });
     }
@@ -9485,7 +9757,10 @@ apiRouter.post(
         return res.status(403).json({ error: "Forbidden: Only workspace owners or admins can connect integrations" });
       }
       const connection = serverIntegrationService.saveConnection(workspaceId, req.body);
-      res.json({ connection, message: "Provider authorized and registered successfully." });
+      res.json({
+        connection,
+        message: "Connector metadata saved. Live sync remains disabled until external OAuth/API credentials are configured.",
+      });
     } catch (err: any) {
       res.status(500).json({ error: err.message || "Failed to connect provider" });
     }
@@ -9506,7 +9781,7 @@ apiRouter.post(
       if (!success) {
         return res.status(404).json({ error: "Integration connection not found" });
       }
-      res.json({ success: true, message: "Provider disconnected safely." });
+      res.json({ success: true, message: "Connector metadata disabled safely." });
     } catch (err: any) {
       res.status(500).json({ error: "Failed to disconnect provider" });
     }
@@ -9527,7 +9802,10 @@ apiRouter.post(
       if (!connection) {
         return res.status(404).json({ error: "Integration connection not found" });
       }
-      res.json({ connection, message: "Provider credentials re-authenticated successfully." });
+      res.json({
+        connection,
+        message: "Connector metadata re-enabled. External OAuth/API credentials are required for live sync.",
+      });
     } catch (err: any) {
       res.status(500).json({ error: "Failed to reconnect provider" });
     }
@@ -9593,7 +9871,8 @@ apiRouter.get(
     try {
       const { workspaceId } = req.params;
       const health = serverIntegrationService.getHealth(workspaceId);
-      res.json({ health });
+      const capabilities = serverIntegrationService.getCapabilities();
+      res.json({ health, capabilities });
     } catch (err: any) {
       res.status(500).json({ error: "Failed to calculate integration health" });
     }

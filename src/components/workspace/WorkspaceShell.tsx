@@ -7,10 +7,8 @@ import { workspaceNavFor } from "../../utils/navigation";
 import { WorkspaceHome } from "./WorkspaceHome";
 import { CreativeDepartmentView } from "./CreativeDepartmentView";
 import { MyWorkView, MyWorkSubTab } from "./MyWorkView";
-import { StudioBoard } from "./StudioBoard";
 import { DocumentsHub } from "./DocumentsHub";
 import { BrandProfileView } from "../brand/BrandProfileView";
-import { SharePanel } from "./SharePanel";
 import { MembershipView } from "../MembershipView";
 import { ProfileView } from "../ProfileView";
 import { ArtistProfileView } from "./ArtistProfileView";
@@ -23,6 +21,7 @@ import {
   Sparkles,
   Fingerprint,
   Layers,
+  ArrowRight,
 } from "lucide-react";
 
 export type ShellSection =
@@ -539,23 +538,83 @@ export function WorkspaceShell({
             </div>
           ))}
 
-        {/* Compact Production Pulse & Share rail below content on tablet/mobile (<1280px) */}
-        <div className="xl:hidden grid gap-4 md:grid-cols-2 pt-2">
-          <StudioBoard
-            onNotify={onNotify}
-            onNavigateSection={(s) => navTo(s as ShellSection)}
-          />
-          <SharePanel onNotify={onNotify} />
+        {/* Compact Studio Brief CTA below content on tablet/mobile (<1280px) */}
+        <div className="xl:hidden pt-2">
+          <div className="bento-card p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="space-y-1">
+              <div className="flex items-center gap-2">
+                <Sparkles className="w-4 h-4 text-[var(--accent-pill-text)]" />
+                <span className="text-[11px] font-mono uppercase tracking-wider text-[var(--bento-muted)]">
+                  KeedoHub Production Studio
+                </span>
+              </div>
+              <h3 className="text-sm font-bold text-[var(--bento-text)]">
+                {identity === "artist"
+                  ? "Ready to commission release artwork, visualizers, or promo?"
+                  : "Need campaign visuals, pitch decks, or brand design assets?"}
+              </h3>
+              <p className="text-xs text-[var(--bento-muted)]">
+                Submit a brief directly from your workspace and review every draft inside My Work.
+              </p>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => navTo("requests")}
+                className="px-4 py-2 rounded-xl bg-theme-accent text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <span>Submit Studio Brief</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => navTo("my-work")}
+                className="px-3.5 py-2 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] text-xs font-semibold text-[var(--bento-text)] hover:bg-[var(--bento-card-hover)] cursor-pointer"
+              >
+                My Work
+              </button>
+            </div>
+          </div>
         </div>
       </main>
 
       {/* Right Workspace Context Rail (>=1280px) */}
       <aside className="hidden xl:block space-y-4 h-fit sticky top-20">
-        <StudioBoard
-          onNotify={onNotify}
-          onNavigateSection={(s) => navTo(s as ShellSection)}
-        />
-        <SharePanel onNotify={onNotify} />
+        <div className="bento-card p-5 space-y-3.5">
+          <div className="flex items-center gap-2">
+            <div className="w-8 h-8 rounded-xl bg-[var(--accent-light)] border border-[var(--accent-border)] flex items-center justify-center text-[var(--accent-pill-text)]">
+              <Sparkles className="w-4 h-4" />
+            </div>
+            <div>
+              <span className="text-[10px] font-mono uppercase tracking-wider text-[var(--bento-muted)] block">
+                Managed Studio
+              </span>
+              <h3 className="text-sm font-bold text-[var(--bento-text)]">Studio Briefs</h3>
+            </div>
+          </div>
+          <p className="text-xs leading-relaxed text-[var(--bento-muted)]">
+            {identity === "artist"
+              ? "Commission release cover artwork, track visualizers, lyric sheets, and EPKs linked to your catalog."
+              : "Request campaign kits, presentation decks, and brand design deliverables grounded in your Brand Profile."}
+          </p>
+          <div className="space-y-2 pt-1">
+            <button
+              type="button"
+              onClick={() => navTo("requests")}
+              className="w-full px-3.5 py-2.5 rounded-xl bg-theme-accent text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              <span>Submit Studio Brief</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => navTo("my-work")}
+              className="w-full px-3.5 py-2 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] text-xs font-semibold text-[var(--bento-text)] hover:bg-[var(--bento-card-hover)] transition-colors cursor-pointer"
+            >
+              Open My Work & Reviews
+            </button>
+          </div>
+        </div>
       </aside>
 
       {/* Single Mobile Bottom Navigation (<1024px) */}

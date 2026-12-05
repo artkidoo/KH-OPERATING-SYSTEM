@@ -1099,8 +1099,45 @@ export function runDomainMigrations(data: DatabaseSchema): MigrationReport {
     );
   }
 
+  // ---- Migration v8: Private Audio Foundation additive normalization (idempotent) ----
+  let audioFoundationTouched = false;
+  for (const asset of data.assets || []) {
+    const aAny = asset as any;
+    if (!aAny.visibility) {
+      aAny.visibility = aAny.isMasterAudio ? "workspace_private" : "workspace_shared";
+      audioFoundationTouched = true;
+    }
+    if (!aAny.assetKind && aAny.category === "audio" && aAny.isMasterAudio) {
+      aAny.assetKind = "master_audio";
+      audioFoundationTouched = true;
+    }
+  }
+  for (const rel of data.releases || []) {
+    const rAny = rel as any;
+    const linkedId = rAny.masterAudioAssetId || rAny.audioAssetId;
+    if (linkedId && !rAny.masterAudioAssetId) {
+      const linked = (data.assets || []).find(
+        (a: any) => a.id === linkedId && a.workspaceId === rel.workspaceId && !a.archived && a.isMasterAudio
+      ) as any;
+      if (linked) {
+        rAny.masterAudioAssetId = linked.id;
+        rAny.masterAudioName = rAny.masterAudioName || linked.name;
+        rAny.masterAudioMimeType = rAny.masterAudioMimeType || linked.mimeType;
+        rAny.masterAudioFormat = rAny.masterAudioFormat || linked.fileExtension?.replace(/^\./, "").toUpperCase();
+        rAny.masterAudioSizeBytes = rAny.masterAudioSizeBytes ?? linked.size;
+        rAny.masterAudioSha256 = rAny.masterAudioSha256 || linked.sha256;
+        rAny.masterAudioUploadedAt = rAny.masterAudioUploadedAt || linked.createdAt;
+        audioFoundationTouched = true;
+      }
+    }
+  }
+  if (audioFoundationTouched) {
+    changed = true;
+    appliedSteps.push("migrate_v8_audio_foundation");
+  }
+
   return {
-    version: 7,
+    version: 8,
     appliedSteps,
     changed,
     stats,

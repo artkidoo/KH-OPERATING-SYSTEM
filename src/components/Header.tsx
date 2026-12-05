@@ -186,8 +186,8 @@ export const Header: React.FC<HeaderProps> = ({
             : "bg-[var(--bento-bg)]/90 backdrop-blur-md border-[var(--bento-border)]/70"
         }`}
       >
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex items-center justify-between h-15 sm:h-16 gap-1.5 sm:gap-3">
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8">
+          <div className="flex items-center justify-between h-15 sm:h-16 gap-1 sm:gap-3">
             {/* Left: Brand Logo & Active Workspace Switcher */}
             <div className="flex min-w-0 items-center gap-2 sm:gap-3 shrink-0">
               <button
@@ -406,7 +406,7 @@ export const Header: React.FC<HeaderProps> = ({
                 id="header-notification-center-btn"
                 type="button"
                 onClick={() => setIsNotificationModalOpen(true)}
-                className="relative w-8 h-8 rounded-lg text-[var(--bento-muted)] hover:text-[var(--bento-text)] hover:bg-[var(--bento-elevated)] transition-colors cursor-pointer flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-pill-text)]"
+                className="relative w-7 h-7 sm:w-8 sm:h-8 rounded-lg text-[var(--bento-muted)] hover:text-[var(--bento-text)] hover:bg-[var(--bento-elevated)] transition-colors cursor-pointer flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-pill-text)]"
                 title={
                   user
                     ? unreadNotifCount > 0
@@ -436,7 +436,7 @@ export const Header: React.FC<HeaderProps> = ({
                 id="header-theme-toggle-btn"
                 type="button"
                 onClick={toggleThemeMode}
-                className="w-8 h-8 rounded-lg text-[var(--bento-muted)] hover:text-[var(--bento-text)] hover:bg-[var(--bento-elevated)] transition-colors cursor-pointer flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-pill-text)]"
+                className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg text-[var(--bento-muted)] hover:text-[var(--bento-text)] hover:bg-[var(--bento-elevated)] transition-colors cursor-pointer flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-pill-text)]"
                 title={themeMode === "dark" ? "Switch to light mode" : "Switch to dark mode"}
                 aria-label={themeMode === "dark" ? "Switch to light mode" : "Switch to dark mode"}
                 aria-pressed={themeMode === "light"}
@@ -446,6 +446,20 @@ export const Header: React.FC<HeaderProps> = ({
                 ) : (
                   <Moon className="w-4 h-4" />
                 )}
+              </button>
+
+              {/* Direct Studio / Accent Theme Selector */}
+              <button
+                id="header-studio-theme-btn"
+                type="button"
+                onClick={() => setIsThemeModalOpen(true)}
+                className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg text-[var(--bento-muted)] hover:text-[var(--accent-pill-text)] hover:bg-[var(--bento-elevated)] transition-colors cursor-pointer flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-pill-text)]"
+                title="Studio theme & accent palette"
+                aria-label="Open studio theme and accent palette"
+                aria-haspopup="dialog"
+                aria-expanded={isThemeModalOpen}
+              >
+                <Palette className="w-4 h-4" />
               </button>
 
               {/* Global Command Palette Trigger (authenticated workspace utility) */}
@@ -506,7 +520,7 @@ export const Header: React.FC<HeaderProps> = ({
                         </div>
 
                         <div className="pt-2 border-t border-[var(--bento-border)] space-y-1">
-                          {hasAdminAccess(user?.systemRole) ? (
+                          {hasAdminAccess(user?.systemRole) && (
                             <button
                               type="button"
                               onClick={() => {
@@ -518,19 +532,20 @@ export const Header: React.FC<HeaderProps> = ({
                               <ShieldAlert className="w-3.5 h-3.5" />
                               <span>Admin Control Center</span>
                             </button>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setActiveTab("admin");
-                                setIsUserMenuOpen(false);
-                              }}
-                              className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-xl text-xs text-amber-500 hover:bg-[var(--bento-elevated)] transition-colors cursor-pointer font-semibold"
-                            >
-                              <ShieldAlert className="w-3.5 h-3.5" />
-                              <span>Admin / Ops Portal</span>
-                            </button>
                           )}
+
+                          <button
+                            id="user-menu-profile-btn"
+                            type="button"
+                            onClick={() => {
+                              setActiveTab("profile");
+                              setIsUserMenuOpen(false);
+                            }}
+                            className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-xl text-xs text-[var(--bento-text)] hover:bg-[var(--bento-elevated)] transition-colors cursor-pointer"
+                          >
+                            <UserIcon className="w-3.5 h-3.5 text-[var(--accent-pill-text)]" />
+                            <span>Profile & Identity</span>
+                          </button>
 
                           <button
                             id="user-menu-integrations-btn"
@@ -539,9 +554,9 @@ export const Header: React.FC<HeaderProps> = ({
                               setActiveTab("integrations");
                               setIsUserMenuOpen(false);
                             }}
-                            className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-xl text-xs text-emerald-500 hover:bg-[var(--bento-elevated)] transition-colors cursor-pointer font-semibold"
+                            className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-xl text-xs text-[var(--bento-text)] hover:bg-[var(--bento-elevated)] transition-colors cursor-pointer"
                           >
-                            <Radio className="w-3.5 h-3.5" />
+                            <Radio className="w-3.5 h-3.5 text-emerald-500" />
                             <span>Integrations</span>
                           </button>
 
@@ -552,7 +567,7 @@ export const Header: React.FC<HeaderProps> = ({
                               setActiveTab("command-center");
                               setIsUserMenuOpen(false);
                             }}
-                            className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-xl text-xs text-[var(--bento-text)] hover:bg-[var(--bento-elevated)] transition-colors cursor-pointer"
+                            className="sm:hidden w-full flex items-center gap-2 px-2.5 py-1.5 rounded-xl text-xs text-[var(--bento-text)] hover:bg-[var(--bento-elevated)] transition-colors cursor-pointer"
                           >
                             <HardDrive className="w-3.5 h-3.5 text-[var(--accent-pill-text)]" />
                             <span>My Workspace</span>
@@ -562,23 +577,11 @@ export const Header: React.FC<HeaderProps> = ({
                             type="button"
                             onClick={() => {
                               setIsUserMenuOpen(false);
-                              setIsThemeModalOpen(true);
-                            }}
-                            className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-xl text-xs text-[var(--bento-text)] hover:bg-[var(--bento-elevated)] transition-colors cursor-pointer"
-                          >
-                            <Palette className="w-3.5 h-3.5 text-[var(--accent-pill-text)]" />
-                            <span>Accent Palette</span>
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setIsUserMenuOpen(false);
                               openAuthModal("login");
                             }}
-                            className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-xl text-xs text-[var(--bento-text)] hover:bg-[var(--bento-elevated)] transition-colors cursor-pointer"
+                            className="sm:hidden w-full flex items-center gap-2 px-2.5 py-1.5 rounded-xl text-xs text-[var(--bento-text)] hover:bg-[var(--bento-elevated)] transition-colors cursor-pointer"
                           >
-                            <UserIcon className="w-3.5 h-3.5 text-blue-500" />
+                            <Plus className="w-3.5 h-3.5 text-blue-500" />
                             <span>Switch account</span>
                           </button>
 
@@ -588,7 +591,7 @@ export const Header: React.FC<HeaderProps> = ({
                               logout();
                               setIsUserMenuOpen(false);
                             }}
-                            className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-xl text-xs text-[var(--accent-pill-text)] hover:bg-[var(--bento-elevated)] transition-colors cursor-pointer"
+                            className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-xl text-xs text-[var(--accent-pill-text)] hover:bg-[var(--bento-elevated)] transition-colors cursor-pointer font-semibold"
                           >
                             <LogOut className="w-3.5 h-3.5" />
                             <span>Log Out</span>
@@ -638,7 +641,7 @@ export const Header: React.FC<HeaderProps> = ({
                 id="header-mobile-menu-toggle-btn"
                 type="button"
                 onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-                className="lg:hidden w-8 h-8 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-card)] text-[var(--bento-muted)] hover:text-[var(--bento-text)] cursor-pointer flex items-center justify-center"
+                className="lg:hidden w-7 h-7 sm:w-8 sm:h-8 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-card)] text-[var(--bento-muted)] hover:text-[var(--bento-text)] cursor-pointer flex items-center justify-center"
                 aria-label={mobileMenuOpen ? "Close navigation" : "Open navigation"}
                 aria-expanded={mobileMenuOpen}
                 aria-controls="header-mobile-navigation"

@@ -22,6 +22,10 @@ import {
   RefreshCw,
   ShieldCheck,
   MessageSquare,
+  Upload,
+  Trash2,
+  Play,
+  FileAudio,
 } from "lucide-react";
 import { ArtistReleasePlan, ReleaseAiRecommendations, ReleaseDeliverableStatus } from "../../types";
 import { RequestCoverArtworkModal } from "./RequestCoverArtworkModal";
@@ -91,7 +95,18 @@ export function ReleasesView({
   const [newPreSaveLink, setNewPreSaveLink] = useState("");
   const [newReferenceImages, setNewReferenceImages] = useState("");
   const [newCreativeNotes, setNewCreativeNotes] = useState("");
+  const [newAudioFile, setNewAudioFile] = useState<File | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  // Private Master Audio state
+  const [audioUploading, setAudioUploading] = useState(false);
+  const [audioUploadProgress, setAudioUploadProgress] = useState(0);
+  const [audioError, setAudioError] = useState<string | null>(null);
+  const [audioStreamUrl, setAudioStreamUrl] = useState<string | null>(null);
+  const [audioStreamLoading, setAudioStreamLoading] = useState(false);
+  const [confirmAudioDelete, setConfirmAudioDelete] = useState(false);
+  const [audioBusyRemove, setAudioBusyRemove] = useState(false);
+  const audioFileInputRef = React.useRef<HTMLInputElement | null>(null);
 
   const selectedRelease = releases.find((r) => r.id === selectedReleaseId) || releases[0] || null;
 
@@ -131,6 +146,10 @@ export function ReleasesView({
     setConfirmCancelOpen(false);
     setShowEditForm(false);
     setShowRevisionInput(false);
+    setAudioError(null);
+    setAudioStreamUrl(null);
+    setConfirmAudioDelete(false);
+    setAudioUploadProgress(0);
   }, [loadReleasePlanAndStrategy]);
 
   const handleCreateRelease = async (e: React.FormEvent) => {
@@ -173,10 +192,23 @@ export function ReleasesView({
         assetKitStatus: {},
       } as any);
 
-      onNotify(
-        `Release "${newTitle}" created. Request Cover Artwork as Milestone 1 to unlock rollout assets.`,
-        "success"
-      );
+      if (created?.id && newAudioFile && activeWorkspace?.id) {
+        try {
+          await api.releases.uploadMasterAudio(activeWorkspace.id, created.id, newAudioFile);
+          await refreshWorkspace();
+          onNotify(`Release "${newTitle}" and master audio "${newAudioFile.name}" uploaded.`, "success");
+        } catch (audioErr: any) {
+          onNotify(
+            `Release "${newTitle}" created, but master audio upload failed: ${audioErr?.message || "Invalid audio file"}`,
+            "error"
+          );
+        }
+      } else {
+        onNotify(
+          `Release "${newTitle}" created. Request Cover Artwork as Milestone 1 to unlock rollout assets.`,
+          "success"
+        );
+      }
       setIsNewReleaseModalOpen(false);
       setNewTitle("");
       setNewFeaturedArtists("");
@@ -185,6 +217,7 @@ export function ReleasesView({
       setNewLyrics("");
       setNewSongStory("");
       setNewCreativeNotes("");
+      setNewAudioFile(null);
 
       if (created?.id) {
         setSelectedReleaseId(created.id);
@@ -194,6 +227,101 @@ export function ReleasesView({
     } finally {
       setIsSubmitting(false);
     }
+  };
+
+  const ALLOWED_AUDIO_EXTS = [".mp3", ".wav", ".flac", ".m4a", ".aac"];
+
+  const validateClientAudioFile = (file: File): string | null => {
+    const lower = file.name.toLowerCase();
+    if (!ALLOWED_AUDIO_EXTS.some((ext) => lower.endsWith(ext))) {
+      return "Unsupported format. Please upload .mp3, .wav, .flac, .m4a, or .aac audio.";
+    }
+    if (file.size === 0) {
+      return "Selected audio file is empty.";
+    }
+    if (file.size > 50 * 1024 * 1024) {
+      return "Audio file exceeds the 50 MB single-file upload limit.";
+    }
+    return null;
+  };
+
+  const handleMasterAudioUpload = async (file: File) => {
+    if (!activeWorkspace?.id || !selectedRelease?.id) return;
+    const clientErr = validateClientAudioFile(file);
+    if (clientErr) {
+      setAudioError(clientErr);
+      onNotify(clientErr, "error");
+      return;
+    }
+    setAudioError(null);
+    setAudioUploading(true);
+    setAudioUploadProgress(5);
+    setAudioStreamUrl(null);
+    try {
+      await api.releases.uploadMasterAudio(activeWorkspace.id, selectedRelease.id, file, (pct) => {
+        setAudioUploadProgress(pct);
+      });
+      await refreshWorkspace();
+      await loadReleasePlanAndStrategy();
+      onNotify(`Master audio "${file.name}" securely attached to ${selectedRelease.title}.`, "success");
+    } catch (err: any) {
+      const msg = err?.message || "Failed to upload master audio";
+      setAudioError(msg);
+      onNotify(msg, "error");
+    } finally {
+      setAudioUploading(false);
+      if (audioFileInputRef.current) {
+        audioFileInputRef.current.value = "";
+      }
+    }
+  };
+
+  const handleLoadAudioPlayback = async () => {
+    const assetId = selectedRelease?.masterAudioAssetId || selectedRelease?.audioAssetId;
+    if (!activeWorkspace?.id || !assetId) return;
+    setAudioStreamLoading(true);
+    setAudioError(null);
+    try {
+      const res = await api.releases.getMasterAudioStreamUrl(activeWorkspace.id, assetId);
+      setAudioStreamUrl(res.streamUrl);
+    } catch (err: any) {
+      const msg = err?.message || "Failed to authorize private audio stream";
+      setAudioError(msg);
+      onNotify(msg, "error");
+    } finally {
+      setAudioStreamLoading(false);
+    }
+  };
+
+  const handleRemoveMasterAudio = async () => {
+    if (!activeWorkspace?.id || !selectedRelease?.id) return;
+    setAudioBusyRemove(true);
+    setAudioError(null);
+    try {
+      const res = await api.releases.removeMasterAudio(activeWorkspace.id, selectedRelease.id);
+      setAudioStreamUrl(null);
+      setConfirmAudioDelete(false);
+      await refreshWorkspace();
+      await loadReleasePlanAndStrategy();
+      onNotify(
+        res.archived
+          ? "Master audio unlinked from release and archived for existing production briefs."
+          : "Master audio removed from release.",
+        "info"
+      );
+    } catch (err: any) {
+      const msg = err?.message || "Failed to remove master audio";
+      setAudioError(msg);
+      onNotify(msg, "error");
+    } finally {
+      setAudioBusyRemove(false);
+    }
+  };
+
+  const formatAudioBytes = (bytes?: number) => {
+    if (!bytes || bytes <= 0) return "—";
+    if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+    return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
   };
 
   const handleRequestDeliverable = async (item: ArtistReleasePlan["deliverables"][number]) => {
@@ -207,6 +335,8 @@ export function ReleasesView({
       return;
     }
 
+    const linkedAudioId = selectedRelease.masterAudioAssetId || selectedRelease.audioAssetId;
+
     setRequestingKey(item.key);
     try {
       await submitStudioRequest({
@@ -216,6 +346,7 @@ export function ReleasesView({
         requestType: item.key,
         releaseId: selectedRelease.id,
         releaseAssetKey: item.key,
+        ...(linkedAudioId ? { sourceAudioAssetId: linkedAudioId } : {}),
         deadline: item.targetDate || selectedRelease.releaseDate,
         briefDetails: `${item.rationale}\n\nRelease: "${selectedRelease.title}" (${selectedRelease.releaseType})\nArtist: ${selectedRelease.artistName}\nFormat: ${item.format}\nBrief Guidance: ${item.briefHint}`,
         priority: "high",
@@ -223,6 +354,7 @@ export function ReleasesView({
           releaseId: selectedRelease.id,
           releaseTitle: selectedRelease.title,
           releaseAssetKey: item.key,
+          ...(linkedAudioId ? { sourceAudioAssetId: linkedAudioId } : {}),
         },
       } as any);
 
@@ -810,6 +942,173 @@ export function ReleasesView({
                 )}
               </div>
 
+              {/* Private Master Audio Card */}
+              <div className="bento-card p-5 md:p-6 space-y-4">
+                <input
+                  ref={audioFileInputRef}
+                  type="file"
+                  accept=".mp3,.wav,.flac,.m4a,.aac,audio/mpeg,audio/wav,audio/flac,audio/mp4,audio/aac"
+                  className="hidden"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (file) void handleMasterAudioUpload(file);
+                  }}
+                />
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2">
+                      <FileAudio className="w-4 h-4 text-[var(--accent-pill-text)]" />
+                      <span className="text-[10px] font-bold tracking-wider uppercase text-[var(--bento-muted)]">
+                        Private Release Master Audio
+                      </span>
+                      <span className="inline-flex items-center gap-1 rounded-full border border-[var(--bento-border)] bg-[var(--bento-bg)] px-2 py-0.5 text-[10px] font-semibold text-[var(--bento-subtle)]">
+                        <Lock className="w-2.5 h-2.5" />
+                        Workspace Private
+                      </span>
+                    </div>
+                    <h3 className="text-sm font-bold text-[var(--bento-text)]">
+                      {selectedRelease.masterAudioName || (selectedRelease.masterAudioAssetId || selectedRelease.audioAssetId ? "Master Track Attached" : "Upload Release Master Track")}
+                    </h3>
+                    <p className="text-xs text-[var(--bento-muted)]">
+                      Stored securely in private workspace storage with signed playback. Supports .mp3, .wav, .flac, .m4a, and .aac (up to 50 MB).
+                    </p>
+                  </div>
+
+                  {selectedRelease.status !== "cancelled" && (
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        disabled={audioUploading}
+                        onClick={() => audioFileInputRef.current?.click()}
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--accent-border)] bg-[var(--accent-light)] px-3.5 py-2 text-xs font-bold text-[var(--accent-pill-text)] hover:opacity-90 cursor-pointer disabled:opacity-50"
+                      >
+                        <Upload className="w-3.5 h-3.5" />
+                        <span>
+                          {audioUploading
+                            ? `Uploading ${audioUploadProgress}%`
+                            : selectedRelease.masterAudioAssetId || selectedRelease.audioAssetId
+                            ? "Replace Master"
+                            : "Upload Master"}
+                        </span>
+                      </button>
+
+                      {(selectedRelease.masterAudioAssetId || selectedRelease.audioAssetId) && (
+                        <>
+                          {!audioStreamUrl && (
+                            <button
+                              type="button"
+                              disabled={audioStreamLoading}
+                              onClick={handleLoadAudioPlayback}
+                              className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] hover:bg-[var(--bento-elevated)] px-3 py-2 text-xs font-bold text-[var(--bento-text)] cursor-pointer disabled:opacity-50"
+                            >
+                              <Play className="w-3.5 h-3.5" />
+                              <span>{audioStreamLoading ? "Authorizing..." : "Listen"}</span>
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => setConfirmAudioDelete((v) => !v)}
+                            className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/30 bg-rose-500/10 hover:bg-rose-500/20 px-3 py-2 text-xs font-bold text-rose-700 dark:text-rose-300 cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            <span>Remove</span>
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {audioUploading && (
+                  <div className="space-y-1">
+                    <div className="w-full h-2 rounded-full bg-[var(--bento-elevated)] overflow-hidden">
+                      <div
+                        className="h-full rounded-full bg-[var(--accent-color)] transition-all duration-200"
+                        style={{ width: `${audioUploadProgress}%` }}
+                      />
+                    </div>
+                    <p className="text-[11px] text-[var(--bento-muted)]">
+                      Validating audio signature and storing privately ({audioUploadProgress}%)...
+                    </p>
+                  </div>
+                )}
+
+                {audioError && (
+                  <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 flex flex-wrap items-center justify-between gap-2 text-xs text-rose-700 dark:text-rose-300">
+                    <span>{audioError}</span>
+                    <button
+                      type="button"
+                      onClick={() => audioFileInputRef.current?.click()}
+                      className="rounded-lg bg-rose-600 hover:bg-rose-500 px-3 py-1 text-[11px] font-bold text-white cursor-pointer"
+                    >
+                      Try Another File
+                    </button>
+                  </div>
+                )}
+
+                {(selectedRelease.masterAudioAssetId || selectedRelease.audioAssetId) && (
+                  <div className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-3.5 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="rounded-md border border-[var(--accent-border)] bg-[var(--accent-light)] px-2 py-0.5 text-[10px] font-bold text-[var(--accent-pill-text)]">
+                          {selectedRelease.masterAudioFormat || "AUDIO"}
+                        </span>
+                        <span className="font-semibold text-[var(--bento-text)]">
+                          {selectedRelease.masterAudioName || "Master Audio Track"}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-3 text-[11px] text-[var(--bento-muted)] tabular-nums">
+                        <span>{formatAudioBytes(selectedRelease.masterAudioSizeBytes)}</span>
+                        {selectedRelease.masterAudioUploadedAt && (
+                          <span>
+                            Uploaded {new Date(selectedRelease.masterAudioUploadedAt).toLocaleDateString()}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    {audioStreamUrl && (
+                      <div className="pt-1 space-y-1">
+                        <audio
+                          controls
+                          preload="metadata"
+                          src={audioStreamUrl}
+                          className="w-full h-9"
+                        />
+                        <p className="text-[10px] text-[var(--bento-subtle)]">
+                          Signed private session stream active. Can be attached directly to Motion Visualizers and Studio Requests.
+                        </p>
+                      </div>
+                    )}
+
+                    {confirmAudioDelete && (
+                      <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-xs text-rose-800 dark:text-rose-200">
+                          Remove this master track from the release? Any completed studio brief keeps an archived reference.
+                        </span>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setConfirmAudioDelete(false)}
+                            className="rounded-lg bg-[var(--bento-elevated)] px-2.5 py-1 text-xs text-[var(--bento-text)] cursor-pointer"
+                          >
+                            Cancel
+                          </button>
+                          <button
+                            type="button"
+                            disabled={audioBusyRemove}
+                            onClick={handleRemoveMasterAudio}
+                            className="rounded-lg bg-rose-600 hover:bg-rose-500 px-3 py-1 text-xs font-bold text-white cursor-pointer disabled:opacity-50"
+                          >
+                            {audioBusyRemove ? "Removing..." : "Confirm Remove"}
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+
               {/* Cover Artwork Milestone 1 Gate Card */}
               <div
                 className={`rounded-3xl border p-6 space-y-4 ${
@@ -1337,6 +1636,53 @@ export function ReleasesView({
                     className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)] placeholder-[var(--bento-subtle)] focus:outline-none focus:border-[var(--accent-color)]"
                   />
                 </div>
+              </div>
+
+              <div className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-3.5 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <label className="block text-xs font-bold text-[var(--bento-text)]">
+                      Private Master Audio (Optional)
+                    </label>
+                    <p className="text-[11px] text-[var(--bento-muted)]">
+                      Attach .mp3, .wav, .flac, .m4a, or .aac directly to this release. Stored privately for workspace playback and studio briefs.
+                    </p>
+                  </div>
+                  <label className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--accent-border)] bg-[var(--accent-light)] px-3 py-1.5 text-xs font-bold text-[var(--accent-pill-text)] cursor-pointer">
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>{newAudioFile ? "Change Track" : "Select Audio"}</span>
+                    <input
+                      type="file"
+                      accept=".mp3,.wav,.flac,.m4a,.aac,audio/mpeg,audio/wav,audio/flac,audio/mp4,audio/aac"
+                      className="hidden"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0] || null;
+                        if (file) {
+                          const err = validateClientAudioFile(file);
+                          if (err) {
+                            onNotify(err, "error");
+                            return;
+                          }
+                        }
+                        setNewAudioFile(file);
+                      }}
+                    />
+                  </label>
+                </div>
+                {newAudioFile && (
+                  <div className="flex items-center justify-between rounded-xl border border-[var(--bento-border)] bg-[var(--bento-card)] px-3 py-1.5 text-xs">
+                    <span className="truncate font-semibold text-[var(--bento-text)]">
+                      {newAudioFile.name} ({formatAudioBytes(newAudioFile.size)})
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setNewAudioFile(null)}
+                      className="text-[11px] font-bold text-rose-500 hover:underline cursor-pointer ml-2"
+                    >
+                      Clear
+                    </button>
+                  </div>
+                )}
               </div>
 
               <div className="flex items-center justify-end gap-3 pt-4 border-t border-[var(--bento-border)]">

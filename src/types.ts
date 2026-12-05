@@ -493,6 +493,12 @@ export interface Asset {
   dimensions?: string;
   tags: string[];
   metadata?: Record<string, any>;
+  assetKind?: "cover" | "master_audio" | "visual" | "document" | "deliverable" | "other";
+  visibility?: "workspace_private" | "workspace_shared" | "public_share";
+  isMasterAudio?: boolean;
+  archived?: boolean;
+  fileExtension?: string;
+  sha256?: string;
   createdAt: string;
 }
 
@@ -514,6 +520,13 @@ export interface Release {
   coverStatus?: CoverMilestoneStatus;
   audioAssetId?: string;
   audioUrl?: string;
+  masterAudioAssetId?: string;
+  masterAudioName?: string;
+  masterAudioMimeType?: string;
+  masterAudioFormat?: string;
+  masterAudioSizeBytes?: number;
+  masterAudioSha256?: string;
+  masterAudioUploadedAt?: string;
   upc?: string;
   isrc?: string;
   narrative?: string;
@@ -1063,6 +1076,7 @@ export interface CreativeRequest {
   projectId?: string;
   releaseId?: string;
   releaseAssetKey?: string;
+  sourceAudioAssetId?: string;
   momentId?: string;
   productId?: string;
   brandOpportunityKey?: string;
@@ -1206,6 +1220,7 @@ export interface ProductionJob {
   projectTitle?: string;
   releaseId?: string;
   releaseAssetKey?: string;
+  sourceAudioAssetId?: string;
   momentId?: string;
   productId?: string;
   brandOpportunityKey?: string;

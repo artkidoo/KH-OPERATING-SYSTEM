@@ -70,6 +70,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setWorkspaces(res.workspaces);
       setActiveWorkspace(res.activeWorkspace);
       setToken(getStoredToken());
+      setIsDemo(Boolean(res.isDemo || res.user?.email?.toLowerCase().endsWith("@keedohub.demo")));
     } catch (err) {
       // Invalid or expired token: clear token and reset session. A missing or
       // invalid token always means unauthenticated — never a fallback account.
@@ -137,6 +138,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setWorkspaces(res.workspaces);
       setActiveWorkspace(res.activeWorkspace);
       setToken(getStoredToken());
+      setIsDemo(Boolean(res.isDemo));
     } finally {
       setIsLoading(false);
     }
@@ -177,6 +179,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setWorkspaces(res.workspaces);
       setActiveWorkspace(res.activeWorkspace);
       setToken(getStoredToken());
+      setIsDemo(false);
       
       // Trigger progressive setup wizard for newly registered user
       setOnboardingOptions({
@@ -199,6 +202,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setActiveWorkspace(null);
       setToken(null);
       setIsOnboardingOpen(false);
+      setIsDemo(false);
     } finally {
       setIsLoading(false);
     }
@@ -220,6 +224,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setActiveWorkspace(res.activeWorkspace);
       }
       setToken(getStoredToken());
+      setIsDemo(Boolean(res.isDemo || res.user?.email?.toLowerCase().endsWith("@keedohub.demo")));
     } catch (err) {
       // Invalid/expired token: reset to unauthenticated immediately.
       console.error("[Auth] Failed to refresh user:", err);

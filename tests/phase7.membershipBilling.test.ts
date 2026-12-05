@@ -954,7 +954,7 @@ describe("Phase 7 — Membership & Customer Experience", () => {
 
     const first = runDomainMigrations(legacyData);
     assert.equal(first.changed, true);
-    assert.equal(first.version, 7);
+    assert.ok(first.version >= 7);
     assert.ok(Array.isArray(legacyData.subscriptions));
     assert.equal(legacyData.subscriptions.length, 1);
     assert.equal(legacyData.subscriptions[0].workspaceId, "ws_legacy_pro");
@@ -966,7 +966,7 @@ describe("Phase 7 — Membership & Customer Experience", () => {
 
     const second = runDomainMigrations(legacyData);
     assert.equal(second.changed, false);
-    assert.equal(second.version, 7);
+    assert.equal(second.version, first.version);
     assert.equal(legacyData.subscriptions.length, 1);
   });
 });

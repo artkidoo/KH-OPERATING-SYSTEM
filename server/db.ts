@@ -31,6 +31,7 @@ import {
   getDefaultCanonicalPlan,
 } from "./domain/membershipBilling";
 import type { BillingCurrency, PaymentProviderId } from "./billing/paymentProviders";
+import { deletePrivateAudioFile } from "./audio/audioStorage";
 
 dotenv.config();
 
@@ -359,13 +360,28 @@ export interface AssetRecord {
   folderName?: string;
   name: string;
   category: AssetCategory;
-  url: string; // Base64 data URI or /uploads/... path
+  url: string; // Base64 data URI, safe media URL, or protected stream endpoint
   size: number;
   mimeType: string;
   dimensions?: string;
   tags: string[];
   metadata?: Record<string, any>;
+  assetKind?: "cover" | "master_audio" | "visual" | "document" | "deliverable" | "other";
+  visibility?: "workspace_private" | "workspace_shared" | "public_share";
+  isMasterAudio?: boolean;
+  archived?: boolean;
+  archivedAt?: string;
+  supersededByAssetId?: string;
+  fileExtension?: string;
+  sha256?: string;
+  storageKey?: string;
   createdAt: string;
+}
+
+export function sanitizeAssetRecord(asset: AssetRecord): AssetRecord {
+  if (!asset) return asset;
+  const { storageKey: _omitted, ...safe } = asset;
+  return safe as AssetRecord;
 }
 
 export interface ReleaseRecord {
@@ -384,6 +400,13 @@ export interface ReleaseRecord {
   coverUrl?: string;
   audioAssetId?: string;
   audioUrl?: string;
+  masterAudioAssetId?: string;
+  masterAudioName?: string;
+  masterAudioMimeType?: string;
+  masterAudioFormat?: string;
+  masterAudioSizeBytes?: number;
+  masterAudioSha256?: string;
+  masterAudioUploadedAt?: string;
   upc?: string;
   isrc?: string;
   narrative?: string;
@@ -1115,6 +1138,7 @@ export interface CreativeRequestRecord {
   projectId?: string;
   releaseId?: string;
   releaseAssetKey?: string;
+  sourceAudioAssetId?: string;
   requesterId?: string;
   requestType?: string;
   title?: string;
@@ -1284,6 +1308,7 @@ export interface ProductionJobRecord {
   projectId?: string;
   releaseId?: string;
   releaseAssetKey?: string;
+  sourceAudioAssetId?: string;
   projectTitle?: string;
   serviceId: string;
   serviceName: string;
@@ -2828,84 +2853,230 @@ export class Database {
   }
 
   // --- Assets ---
-  public getAssets(workspaceId: string): AssetRecord[] {
-    return this.data.assets.filter((a) => a.workspaceId === workspaceId);
+  public getAssets(workspaceId: string, options?: { includeArchived?: boolean }): AssetRecord[] {
+    const includeArchived = Boolean(options?.includeArchived);
+    return this.data.assets
+      .filter((a) => a.workspaceId === workspaceId && (includeArchived || a.archived !== true))
+      .map(sanitizeAssetRecord);
+  }
+
+  public getInternalAssetById(assetId: string, workspaceId?: string): AssetRecord | undefined {
+    return (this.data.assets || []).find(
+      (a) => a.id === assetId && (!workspaceId || a.workspaceId === workspaceId)
+    );
+  }
+
+  private isAssetReferencedInProduction(assetId: string, workspaceId: string): boolean {
+    const jobs = (this.data.production_jobs || []).some(
+      (j) =>
+        j.workspaceId === workspaceId &&
+        (j.sourceAudioAssetId === assetId || (j as any).metadata?.sourceAudioAssetId === assetId)
+    );
+    if (jobs) return true;
+    return (this.data.creative_requests || []).some(
+      (r) =>
+        r.workspaceId === workspaceId &&
+        (r.sourceAudioAssetId === assetId ||
+          (Array.isArray(r.assetIds) && r.assetIds.includes(assetId)) ||
+          (r as any).metadata?.sourceAudioAssetId === assetId)
+    );
   }
 
   public createAsset(workspaceId: string, assetData: Omit<AssetRecord, "id" | "workspaceId" | "createdAt">): AssetRecord {
     const asset: AssetRecord = {
       id: "ast_" + crypto.randomUUID().substring(0, 8),
       workspaceId,
+      visibility: "workspace_shared",
       ...assetData,
       tags: assetData.tags || [],
       createdAt: new Date().toISOString(),
     };
     this.data.assets.unshift(asset);
     this.save();
-    return asset;
+    return sanitizeAssetRecord(asset);
+  }
+
+  public attachReleaseMasterAudio(
+    workspaceId: string,
+    releaseId: string,
+    assetInput: Omit<AssetRecord, "id" | "workspaceId" | "createdAt"> & { formatLabel?: string }
+  ): { asset: AssetRecord; release: ReleaseRecord; supersededAssetId?: string } {
+    const release = (this.data.releases || []).find((r) => r.id === releaseId && r.workspaceId === workspaceId);
+    if (!release) throw new Error("Release not found");
+
+    const now = new Date().toISOString();
+    const newId = "ast_" + crypto.randomUUID().substring(0, 8);
+    const { formatLabel, ...restAsset } = assetInput;
+
+    const newAsset: AssetRecord = {
+      ...restAsset,
+      id: newId,
+      workspaceId,
+      releaseId,
+      projectId: release.projectId || restAsset.projectId,
+      category: "audio",
+      assetKind: "master_audio",
+      visibility: "workspace_private",
+      isMasterAudio: true,
+      url: `/api/workspaces/${encodeURIComponent(workspaceId)}/audio/${encodeURIComponent(newId)}/access-token`,
+      tags: restAsset.tags || ["master-audio", release.title],
+      createdAt: now,
+    };
+
+    const prevAssetId = release.masterAudioAssetId || (release.audioAssetId && release.audioAssetId !== newId ? release.audioAssetId : undefined);
+    let supersededAssetId: string | undefined;
+
+    if (prevAssetId) {
+      const prevAsset = (this.data.assets || []).find((a) => a.id === prevAssetId && a.workspaceId === workspaceId);
+      if (prevAsset) {
+        supersededAssetId = prevAsset.id;
+        if (this.isAssetReferencedInProduction(prevAsset.id, workspaceId)) {
+          prevAsset.archived = true;
+          prevAsset.archivedAt = now;
+          prevAsset.supersededByAssetId = newId;
+        } else {
+          this.data.assets = (this.data.assets || []).filter((a) => a.id !== prevAsset.id);
+          deletePrivateAudioFile(prevAsset.storageKey);
+        }
+      }
+    }
+
+    this.data.assets.unshift(newAsset);
+
+    release.masterAudioAssetId = newAsset.id;
+    release.masterAudioName = newAsset.name;
+    release.masterAudioMimeType = newAsset.mimeType;
+    release.masterAudioFormat =
+      formatLabel || (newAsset.fileExtension ? newAsset.fileExtension.replace(/^\./, "").toUpperCase() : "AUDIO");
+    release.masterAudioSizeBytes = newAsset.size;
+    release.masterAudioSha256 = newAsset.sha256;
+    release.masterAudioUploadedAt = now;
+    release.audioAssetId = newAsset.id;
+    delete release.audioUrl;
+    release.updatedAt = now;
+
+    this.save();
+    return {
+      asset: sanitizeAssetRecord(newAsset),
+      release,
+      supersededAssetId,
+    };
+  }
+
+  public unlinkReleaseMasterAudio(workspaceId: string, releaseId: string): { release: ReleaseRecord; removedAssetId?: string; archived?: boolean } {
+    const release = (this.data.releases || []).find((r) => r.id === releaseId && r.workspaceId === workspaceId);
+    if (!release) throw new Error("Release not found");
+
+    const now = new Date().toISOString();
+    const targetAssetId = release.masterAudioAssetId || release.audioAssetId;
+    let archived = false;
+
+    if (targetAssetId) {
+      const existing = (this.data.assets || []).find((a) => a.id === targetAssetId && a.workspaceId === workspaceId);
+      if (existing) {
+        if (this.isAssetReferencedInProduction(existing.id, workspaceId)) {
+          existing.archived = true;
+          existing.archivedAt = now;
+          archived = true;
+        } else {
+          this.data.assets = (this.data.assets || []).filter((a) => a.id !== existing.id);
+          deletePrivateAudioFile(existing.storageKey);
+        }
+      }
+    }
+
+    delete release.masterAudioAssetId;
+    delete release.masterAudioName;
+    delete release.masterAudioMimeType;
+    delete release.masterAudioFormat;
+    delete release.masterAudioSizeBytes;
+    delete release.masterAudioSha256;
+    delete release.masterAudioUploadedAt;
+    delete release.audioAssetId;
+    delete release.audioUrl;
+    release.updatedAt = now;
+
+    this.save();
+    return { release, removedAssetId: targetAssetId, archived };
   }
 
   public deleteAsset(assetId: string, workspaceId: string): boolean {
-    const initialLen = this.data.assets.length;
-    this.data.assets = this.data.assets.filter((a) => !(a.id === assetId && a.workspaceId === workspaceId));
-    const deleted = this.data.assets.length < initialLen;
-    if (deleted) {
-      // Unlink from releases
-      if (this.data.releases) {
-        this.data.releases.forEach((r) => {
-          if (r.workspaceId === workspaceId) {
-            if (r.coverAssetId === assetId) {
-              delete r.coverAssetId;
-              delete r.coverUrl;
-            }
-            if (r.audioAssetId === assetId) {
-              delete r.audioAssetId;
-              delete r.audioUrl;
-            }
-          }
-        });
+    const existing = (this.data.assets || []).find((a) => a.id === assetId && a.workspaceId === workspaceId);
+    if (!existing) return false;
+
+    const now = new Date().toISOString();
+    if (existing.isMasterAudio && this.isAssetReferencedInProduction(assetId, workspaceId)) {
+      existing.archived = true;
+      existing.archivedAt = now;
+    } else {
+      this.data.assets = this.data.assets.filter((a) => !(a.id === assetId && a.workspaceId === workspaceId));
+      if (existing.storageKey) {
+        deletePrivateAudioFile(existing.storageKey);
       }
-      // Unlink from campaigns
-      if (this.data.campaigns) {
-        this.data.campaigns.forEach((c) => {
-          if (c.workspaceId === workspaceId && c.heroAssetId === assetId) {
-            delete c.heroAssetId;
-            delete c.heroAssetUrl;
-          }
-        });
-      }
-      // Unlink from content items
-      if (this.data.content_items) {
-        this.data.content_items.forEach((c) => {
-          if (c.workspaceId === workspaceId) {
-            if (c.assetId === assetId) delete c.assetId;
-            if (Array.isArray(c.assetIds)) {
-              c.assetIds = c.assetIds.filter((id) => id !== assetId);
-            }
-          }
-        });
-      }
-      // Unlink from products
-      if (this.data.products) {
-        this.data.products.forEach((p) => {
-          if (p.workspaceId === workspaceId && Array.isArray(p.assetIds)) {
-            p.assetIds = p.assetIds.filter((id) => id !== assetId);
-          }
-        });
-      }
-      // Unlink from creative memory items
-      if (this.data.creative_memory_items) {
-        this.data.creative_memory_items.forEach((m) => {
-          if (m.workspaceId === workspaceId && m.assetReferenceId === assetId) {
-            delete m.assetReferenceId;
-            delete m.assetReferenceName;
-            delete m.assetReferenceUrl;
-          }
-        });
-      }
-      this.save();
     }
-    return deleted;
+
+    // Unlink from releases
+    if (this.data.releases) {
+      this.data.releases.forEach((r) => {
+        if (r.workspaceId === workspaceId) {
+          if (r.coverAssetId === assetId) {
+            delete r.coverAssetId;
+            delete r.coverUrl;
+          }
+          if (r.audioAssetId === assetId || r.masterAudioAssetId === assetId) {
+            delete r.audioAssetId;
+            delete r.audioUrl;
+            delete r.masterAudioAssetId;
+            delete r.masterAudioName;
+            delete r.masterAudioMimeType;
+            delete r.masterAudioFormat;
+            delete r.masterAudioSizeBytes;
+            delete r.masterAudioSha256;
+            delete r.masterAudioUploadedAt;
+          }
+        }
+      });
+    }
+    // Unlink from campaigns
+    if (this.data.campaigns) {
+      this.data.campaigns.forEach((c) => {
+        if (c.workspaceId === workspaceId && c.heroAssetId === assetId) {
+          delete c.heroAssetId;
+          delete c.heroAssetUrl;
+        }
+      });
+    }
+    // Unlink from content items
+    if (this.data.content_items) {
+      this.data.content_items.forEach((c) => {
+        if (c.workspaceId === workspaceId) {
+          if (c.assetId === assetId) delete c.assetId;
+          if (Array.isArray(c.assetIds)) {
+            c.assetIds = c.assetIds.filter((id) => id !== assetId);
+          }
+        }
+      });
+    }
+    // Unlink from products
+    if (this.data.products) {
+      this.data.products.forEach((p) => {
+        if (p.workspaceId === workspaceId && Array.isArray(p.assetIds)) {
+          p.assetIds = p.assetIds.filter((id) => id !== assetId);
+        }
+      });
+    }
+    // Unlink from creative memory items
+    if (this.data.creative_memory_items) {
+      this.data.creative_memory_items.forEach((m) => {
+        if (m.workspaceId === workspaceId && m.assetReferenceId === assetId) {
+          delete m.assetReferenceId;
+          delete m.assetReferenceName;
+          delete m.assetReferenceUrl;
+        }
+      });
+    }
+    this.save();
+    return true;
   }
 
   // --- Releases ---
@@ -2933,6 +3104,7 @@ export class Database {
         (a) =>
           a.id === verifiedCoverAssetId &&
           a.workspaceId === workspaceId &&
+          a.archived !== true &&
           (a as any).status !== "needs_revision" &&
           (a as any).status !== "in_review"
       );
@@ -2940,6 +3112,16 @@ export class Database {
         verifiedCoverUrl = linkedAsset.url;
       } else {
         verifiedCoverAssetId = undefined;
+      }
+    }
+
+    let verifiedAudioAssetId = releaseData.audioAssetId;
+    if (verifiedAudioAssetId) {
+      const audioAsset = (this.data.assets || []).find(
+        (a) => a.id === verifiedAudioAssetId && a.workspaceId === workspaceId && a.archived !== true && a.category === "audio"
+      );
+      if (!audioAsset) {
+        verifiedAudioAssetId = undefined;
       }
     }
 
@@ -2951,6 +3133,7 @@ export class Database {
       releaseDate: safeReleaseDate,
       coverUrl: verifiedCoverUrl,
       coverAssetId: verifiedCoverAssetId,
+      audioAssetId: verifiedAudioAssetId,
       featuredArtists: Array.isArray(releaseData.featuredArtists) ? releaseData.featuredArtists : [],
       subgenres: Array.isArray(releaseData.subgenres) ? releaseData.subgenres : [],
       targetPlatforms: Array.isArray(releaseData.targetPlatforms) ? releaseData.targetPlatforms : [],
@@ -2970,7 +3153,20 @@ export class Database {
   public updateRelease(releaseId: string, workspaceId: string, updates: Partial<ReleaseRecord>): ReleaseRecord {
     const release = this.data.releases.find((r) => r.id === releaseId && r.workspaceId === workspaceId);
     if (!release) throw new Error("Release not found");
-    const safeUpdates: Record<string, any> = stripImmutableFields(updates, ["coverStatus", "assetKitStatus", "previousReleaseDate", "rescheduledAt", "cancelledAt"]);
+    const safeUpdates: Record<string, any> = stripImmutableFields(updates, [
+      "coverStatus",
+      "assetKitStatus",
+      "previousReleaseDate",
+      "rescheduledAt",
+      "cancelledAt",
+      "masterAudioAssetId",
+      "masterAudioName",
+      "masterAudioMimeType",
+      "masterAudioFormat",
+      "masterAudioSizeBytes",
+      "masterAudioSha256",
+      "masterAudioUploadedAt",
+    ]);
     const now = new Date().toISOString();
 
     const allowedStatuses = new Set(["planning", "scheduled", "ready", "postponed", "released", "cancelled"]);
@@ -2986,11 +3182,21 @@ export class Database {
       safeUpdates.releaseType = normalizeReleaseType(safeUpdates.releaseType);
     }
 
+    if (safeUpdates.audioAssetId) {
+      const linkedAudio = (this.data.assets || []).find(
+        (a) => a.id === safeUpdates.audioAssetId && a.workspaceId === workspaceId && a.archived !== true && a.category === "audio"
+      );
+      if (!linkedAudio) {
+        throw new Error("Referenced audio asset not found in this workspace");
+      }
+    }
+
     if (safeUpdates.coverAssetId && !safeUpdates.coverUrl) {
       const linkedAsset = (this.data.assets || []).find(
         (a) =>
           a.id === safeUpdates.coverAssetId &&
           a.workspaceId === workspaceId &&
+          a.archived !== true &&
           (a as any).status !== "needs_revision" &&
           (a as any).status !== "in_review"
       );
@@ -7506,6 +7712,7 @@ export class Database {
           projectId: req.projectId,
           releaseId: resolvedReleaseId,
           releaseAssetKey: resolvedReleaseAssetKey,
+          ...(req.sourceAudioAssetId ? { sourceAudioAssetId: req.sourceAudioAssetId } : {}),
           ...(resolvedMomentId ? { momentId: resolvedMomentId } : {}),
           ...(resolvedProductId ? { productId: resolvedProductId } : {}),
           ...(resolvedOppKey ? { brandOpportunityKey: resolvedOppKey } : {}),
@@ -7650,12 +7857,15 @@ export class Database {
       references: linkedReq?.references,
     });
 
+    const resolvedSourceAudioAssetId = data.sourceAudioAssetId || linkedReq?.sourceAudioAssetId;
+
     const newJob: ProductionJobRecord = {
       ...data,
       id,
       workspaceId,
       releaseId: resolvedReleaseId,
       releaseAssetKey: resolvedReleaseAssetKey,
+      ...(resolvedSourceAudioAssetId ? { sourceAudioAssetId: resolvedSourceAudioAssetId } : {}),
       ...(resolvedMomentId ? { momentId: resolvedMomentId } : {}),
       ...(resolvedProductId ? { productId: resolvedProductId } : {}),
       ...(resolvedOppKey ? { brandOpportunityKey: resolvedOppKey } : {}),
@@ -9173,7 +9383,7 @@ export class Database {
     requestsUsedThisCycle: number;
     activeRequestCount: number;
   } {
-    const assets = (this.data.assets || []).filter((a) => a.workspaceId === workspaceId);
+    const assets = (this.data.assets || []).filter((a) => a.workspaceId === workspaceId && a.archived !== true);
     let storageBytesUsed = 0;
     for (const asset of assets) {
       const declared = Number(asset.size || 0);

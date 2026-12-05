@@ -175,6 +175,7 @@ export const api = {
         user: User;
         activeWorkspace: Workspace;
         workspaces: Workspace[];
+        isDemo?: boolean;
       }>("/api/auth/signup", {
         method: "POST",
         body: JSON.stringify(data),
@@ -189,6 +190,7 @@ export const api = {
         user: User;
         workspaces: Workspace[];
         activeWorkspace: Workspace;
+        isDemo?: boolean;
       }>("/api/auth/login", {
         method: "POST",
         body: JSON.stringify(credentials),
@@ -203,6 +205,7 @@ export const api = {
         user: User;
         workspaces: Workspace[];
         activeWorkspace: Workspace;
+        isDemo?: boolean;
       }>("/api/auth/me");
       if (res.token) {
         setStoredToken(res.token);
@@ -553,6 +556,71 @@ export const api = {
     getAiRecommendations: async (workspaceId: string, releaseId: string) => {
       return request<{ recommendations: ReleaseAiRecommendations }>(
         `/api/workspaces/${encodeURIComponent(workspaceId)}/releases/${encodeURIComponent(releaseId)}/ai-recommendations`
+      );
+    },
+
+    uploadMasterAudio: (
+      workspaceId: string,
+      releaseId: string,
+      file: File,
+      onProgress?: (percent: number) => void
+    ): Promise<{ asset: Asset; release: Release; supersededAssetId?: string }> => {
+      return new Promise((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        const url = `/api/workspaces/${encodeURIComponent(workspaceId)}/releases/${encodeURIComponent(releaseId)}/audio`;
+        xhr.open("POST", url, true);
+        const token = getStoredToken();
+        if (token) {
+          xhr.setRequestHeader("Authorization", `Bearer ${token}`);
+        }
+        xhr.setRequestHeader("x-file-name", encodeURIComponent(file.name));
+        xhr.setRequestHeader("Content-Type", file.type || "application/octet-stream");
+
+        xhr.upload.onprogress = (evt) => {
+          if (evt.lengthComputable && onProgress) {
+            const pct = Math.min(99, Math.round((evt.loaded / evt.total) * 100));
+            onProgress(pct);
+          }
+        };
+
+        xhr.onload = () => {
+          let parsed: any = null;
+          try {
+            parsed = xhr.responseText ? JSON.parse(xhr.responseText) : null;
+          } catch {
+            parsed = null;
+          }
+          if (xhr.status === 401) {
+            setStoredToken(null);
+            window.dispatchEvent(new CustomEvent(AUTH_EXPIRED_EVENT));
+          }
+          if (xhr.status >= 200 && xhr.status < 300) {
+            onProgress?.(100);
+            resolve(parsed);
+          } else {
+            reject(new Error(parsed?.error || `Audio upload failed (HTTP ${xhr.status})`));
+          }
+        };
+
+        xhr.onerror = () => {
+          reject(new Error("Network error while uploading master audio"));
+        };
+
+        xhr.send(file);
+      });
+    },
+
+    removeMasterAudio: async (workspaceId: string, releaseId: string) => {
+      return request<{ success: boolean; release: Release; removedAssetId?: string; archived?: boolean }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/releases/${encodeURIComponent(releaseId)}/audio`,
+        { method: "DELETE" }
+      );
+    },
+
+    getMasterAudioStreamUrl: async (workspaceId: string, assetId: string) => {
+      return request<{ streamUrl: string; expiresAt: string; mimeType: string; fileName: string; size: number }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/audio/${encodeURIComponent(assetId)}/access-token`,
+        { method: "POST" }
       );
     },
   },

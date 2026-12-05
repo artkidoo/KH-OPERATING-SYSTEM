@@ -81,6 +81,22 @@ export function createApiApp() {
     (req as Request & { rawBody?: Buffer }).rawBody = buf;
   };
 
+  // Scoped binary body parser solely for private Artist release master audio upload
+  const PRIVATE_AUDIO_UPLOAD_ROUTE = /^\/api\/workspaces\/[^/]+\/releases\/[^/]+\/audio\/?$/;
+  const rawAudioParser = express.raw({
+    type: (req) => {
+      const ct = String(req.headers["content-type"] || "").toLowerCase();
+      return ct.startsWith("audio/") || ct.startsWith("application/octet-stream");
+    },
+    limit: "105mb",
+  });
+  app.use(PRIVATE_AUDIO_UPLOAD_ROUTE, (req: Request, res: Response, next: NextFunction) => {
+    if (req.method === "POST") {
+      return rawAudioParser(req, res, next);
+    }
+    return next();
+  });
+
   // Scoped higher limit solely for media/asset upload & delivery endpoints
   const largeMediaJsonParser = express.json({ limit: "35mb", verify: captureRawBody });
   app.use(LARGE_MEDIA_ROUTES, (req: Request, res: Response, next: NextFunction) => {
