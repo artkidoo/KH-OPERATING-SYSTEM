@@ -364,6 +364,46 @@
   - `compile_applet` (`npm run build`) and `lint_applet` (`tsc --noEmit`): **passed (0 errors)**.
   - Live HTTP verification against restarted dev server (`http://127.0.0.1:3000/api/health`, `/api/membership/catalog`, `/`): responded `200`; `data/keedohub_db.json` restored cleanly to 0 users, 0 sessions, 0 workspaces. (Note: headless Chromium binary is not installed in this container sandbox.)
 
+---
+
+### Phase 8 — Notifications & Connected Workflows
+- **Status:** `Implemented` (**Completed & Accepted**)
+- **Dependencies:** Verified Phases 1–7 baseline.
+- **Implemented Capabilities:**
+  - Canonical event catalog and centralized dispatcher (`server/notifications/notificationService.ts`), preference enforcement with mandatory transactional/security overrides, workspace & Artist/Brand tenant segregation, outbox persistence (`notification_outbox`), and email provider abstraction (`server/notifications/emailDeliveryService.ts` supporting Resend, SendGrid, sandbox, and truthful unconfigured disabled states).
+  - Admin notifications & outbox health endpoints (`GET /api/admin/notifications/health`, `POST /api/admin/notifications/retry`) and customer preference management.
+- **Verification Evidence:**
+  - `tests/phase8.notifications.test.ts`: verified email delivery abstraction, idempotency, Artist/Brand event segregation, billing/release event emissions, and admin health stats (**87/87 tests passed across 19 suites prior to Phase 9**).
+
+---
+
+### Phase 9 — Quality, Performance & Scale (Audit & Targeted Hardening)
+- **Status:** `Implemented` (**Accepted with Explicit External-Environment Caveats — Phase 10 has NOT started.**)
+- **Dependencies:** Verified Phases 1–8 baseline; preserves Phase 1 security, Phase 2 domain consolidation, Phase 3 Artist Release OS, Phase 4 Brand Creative Department, and Phase 5–8 systems without UI redesign or new product modules.
+- **Targeted Hardening & Optimizations Implemented:**
+  1. **Persistence Durability & Postgres Scalability (`server/db/persistence.ts`, `server/db.ts`):**
+     - Replaced direct `fs.writeFileSync` in `JsonStore` with crash-safe atomic write-to-temp-file + `fs.renameSync`.
+     - Added `workspace_id` B-tree indexes (`idx_kh_<collection>_workspace_id`) in `PostgresStore.ensureSchema()`, converted `commitSnapshot()` from serial row-by-row `INSERT`s to parameterized `UNNEST` batch inserts, and added `healthCheck()` (`SELECT 1` for Postgres, R/W access check for JSON).
+     - Added global `pruneExpiredSessions()` executed on DB initialization/reload and `getPersistenceHealth()`.
+  2. **Audio Storage Hardening (`server/audio/audioStorage.ts`):**
+     - Switched `storePrivateAudioBuffer()` to atomic temp-file + `fs.renameSync` writes, added startup warning when `NODE_ENV=production` lacks `KEEDOHUB_AUDIO_SIGNING_SECRET`/`SESSION_SECRET`, and exported `getAudioStorageReadiness()`.
+  3. **Notification Outbox & Delivery Reliability (`server/notifications/notificationService.ts`, `server/notifications/emailDeliveryService.ts`, `server.ts`, `server/routes.ts`):**
+     - Added bounded `AbortController` fetch timeouts (`EMAIL_FETCH_TIMEOUT_MS`, default 10s) to live Resend/SendGrid calls returning retryable errors on timeout.
+     - Added per-record in-flight mutex (`inFlightOutboxIds`) preventing duplicate concurrent dispatches, `nextAttemptAt`-aware `processDueRetries()`, `dead_letter` status transitions upon exhausted/permanent failures, background interval worker (`startOutboxWorker`/`stopOutboxWorker` wired into `server.ts` graceful shutdown), and eliminated duplicate notification emission in `POST /api/workspaces/:workspaceId/creative-requests`.
+  4. **API Observability, Readiness & Backward-Compatible Pagination (`server/app.ts`, `server/routes.ts`):**
+     - Added `X-Request-Id` correlation middleware and structured JSON HTTP logging with strict query/header secret redaction (`sanitizeRequestPathForLogs`, `sanitizeLogContext` redacting `?token=`, `authorization`, `cookie`, `secret`, signatures).
+     - Enriched `GET /api/health` and added deep `GET /api/ready` readiness check (persistence connectivity, audio storage writability/signing state, email outbox stats, AI & billing config status — zero secrets or disk paths exposed).
+     - Added backward-compatible optional `limit`/`offset` pagination metadata across high-volume list endpoints (`/assets`, `/notifications`, `/activity-logs`, `/creative-requests`, `/production-jobs`, `/admin/users`, `/admin/workspaces`).
+  5. **Frontend Bundle Code-Splitting, Request Coalescing & Modal Accessibility (`vite.config.ts`, `src/App.tsx`, `src/components/workspace/WorkspaceShell.tsx`, `CreativeDepartmentView.tsx`, `MyWorkView.tsx`, `WorkspaceContext.tsx`, modal components):**
+     - Split PDF tooling into `vendor-pdf` and lazy-loaded secondary public/workspace views with `<Suspense>`, slashing `WorkspaceShell` JS from **737.42 kB -> 115.22 kB** (`-84.4%`, gzip `16.36 kB`) and `index` JS from **561.71 kB -> 344.79 kB** (`-38.6%`, gzip `59.82 kB`), eliminating all >500 kB Vite chunk warnings.
+     - Added `inFlightFetchRef` coalescing in `WorkspaceContext.fetchWorkspaceData()` and `role="dialog"` / `aria-modal="true"` / `Escape`-to-close handlers on `RequestCoverArtworkModal`, `ClientReviewRoom`, `LibraryView`, `ProjectsView`, and `ReleasesView`.
+  6. **Operational Runbook (`docs/PHASE9_PRODUCTION_RUNBOOK.md`, `.env.example`):**
+     - Documented single-instance scaling boundaries, backup/restore procedures, health/readiness probes, env var checklist, migration safety, and outbox DLQ triage.
+- **Verification Evidence:**
+  - `npm test`: **100/100 tests passed across 19 suites (0 failures)**, including `tests/phase9.qualityScale.test.ts` (**13/13 subtests passed** in isolated `os.tmpdir()` storage).
+  - Phase 9 isolated 1,000+ record synthetic benchmark: `save_1000_records=4.73ms`, paginated `/assets?limit=25&offset=50=71.9ms`, `/brand-os/plan=34.61ms`, `/search=7.5ms`.
+  - `tsc --noEmit` (`npm run lint`) and `npm run build`: **passed (0 errors, 0 chunk-size warnings)**.
+  - **External Sandbox Limits:** No PostgreSQL instance, live Stripe/Paystack/Flutterwave/Resend/SendGrid/Gemini credentials, deployed Cloud Run URL, or Playwright/Chromium browser binary are present in this container sandbox; those live external integrations remain unverified in runtime and require staging/production credentials per `docs/PHASE9_PRODUCTION_RUNBOOK.md`.
 
 
 

@@ -100,6 +100,22 @@ export function ClientReviewRoom({
     downloadAllowed: boolean;
   } | null>(null);
 
+  useEffect(() => {
+    if (!previewModal?.open && !showApprovalModal.open && !revisionModal.open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      if (previewModal?.open) {
+        setPreviewModal(null);
+      } else if (showApprovalModal.open) {
+        setShowApprovalModal({ open: false, jobId: "" });
+      } else if (revisionModal.open) {
+        setRevisionModal({ open: false, jobId: "" });
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [previewModal?.open, showApprovalModal.open, revisionModal.open]);
+
   const fetchJobs = async () => {
     if (!activeWorkspace?.id) return;
     try {
@@ -978,7 +994,12 @@ export function ClientReviewRoom({
 
       {/* Revision Modal Dialog */}
       {revisionModal.open && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Request Revision"
+        >
           <div className="w-full max-w-lg rounded-3xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-6 shadow-2xl space-y-4">
             <div className="flex items-start justify-between gap-2 border-b border-[var(--bento-border)] pb-3">
               <div>
@@ -991,6 +1012,7 @@ export function ClientReviewRoom({
               </div>
               <button
                 type="button"
+                aria-label="Close modal"
                 onClick={() => setRevisionModal({ open: false, jobId: "" })}
                 className="rounded-xl p-1 text-[var(--bento-muted)] hover:text-[var(--bento-text)] cursor-pointer"
               >
@@ -1066,7 +1088,12 @@ export function ClientReviewRoom({
 
       {/* Approval Confirmation Modal */}
       {showApprovalModal.open && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Confirm Approval"
+        >
           <div className="w-full max-w-md rounded-3xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-6 shadow-2xl space-y-4">
             <div className="flex items-center gap-3">
               <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
@@ -1122,9 +1149,15 @@ export function ClientReviewRoom({
 
       {/* Fullscreen Media Lightbox */}
       {previewModal?.open && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/90 backdrop-blur-md p-4">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/90 backdrop-blur-md p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Asset Preview"
+        >
           <button
             type="button"
+            aria-label="Close preview"
             onClick={() => setPreviewModal(null)}
             className="absolute top-4 right-4 rounded-xl bg-zinc-900/80 p-2 text-white hover:bg-zinc-800 cursor-pointer z-10"
           >

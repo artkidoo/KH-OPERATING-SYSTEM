@@ -8,7 +8,10 @@ import type { AddressInfo } from "node:net";
 
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "keedohub-sec-test-"));
 const tempDbPath = path.join(tempDir, "test_db.json");
+process.env.DB_ENGINE = "json";
+delete process.env.DATABASE_URL;
 process.env.KEEDOHUB_JSON_DB_PATH = tempDbPath;
+process.env.KEEDOHUB_PRIVATE_AUDIO_DIR = path.join(tempDir, "private_audio");
 process.env.NODE_ENV = "test";
 process.env.ALLOW_DEMO_MODE = "true";
 process.env.ADMIN_BOOTSTRAP_EMAIL = "ops-admin@keedohub.test";

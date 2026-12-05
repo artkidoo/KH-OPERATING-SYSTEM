@@ -1,4 +1,4 @@
-import React, { useState, useRef } from "react";
+import React, { useState, useRef, useEffect } from "react";
 import { useWorkspace } from "../../context/WorkspaceContext";
 import { useMembership } from "../../hooks/useMembership";
 import {
@@ -49,6 +49,15 @@ export function LibraryView({
   const [busy, setBusy] = useState(false);
   const [selectedAsset, setSelectedAsset] = useState<any | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!selectedAsset) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setSelectedAsset(null);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [selectedAsset]);
 
   // Filter logic
   const filteredAssets = assets.filter((a) => {
@@ -347,7 +356,12 @@ export function LibraryView({
 
       {/* Asset Detail Modal */}
       {selectedAsset && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Asset Detail and Specifications"
+        >
           <div className="relative w-full max-w-2xl rounded-3xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-6 shadow-2xl space-y-5 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-[var(--bento-border)] pb-3">
               <div>
@@ -359,6 +373,8 @@ export function LibraryView({
                 </h3>
               </div>
               <button
+                type="button"
+                aria-label="Close modal"
                 onClick={() => setSelectedAsset(null)}
                 className="rounded-xl border border-[var(--bento-border)] p-1.5 text-[var(--bento-muted)] hover:text-[var(--bento-text)] cursor-pointer"
               >

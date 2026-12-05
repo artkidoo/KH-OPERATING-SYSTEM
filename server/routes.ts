@@ -1507,10 +1507,41 @@ apiRouter.delete("/workspaces/:workspaceId/projects/:projectId", requireAuth, re
   res.json({ message: "Project deleted successfully" });
 });
 
+function applyOptionalPagination<T>(
+  items: T[],
+  query: Record<string, any> | undefined
+): {
+  items: T[];
+  pagination: { total: number; limit: number; offset: number; hasMore: boolean };
+} {
+  const hasPaging = query?.limit !== undefined || query?.offset !== undefined;
+  if (!hasPaging) {
+    return {
+      items,
+      pagination: { total: items.length, limit: items.length, offset: 0, hasMore: false },
+    };
+  }
+  const parsedLimit = Number.parseInt(String(query?.limit ?? "50"), 10);
+  const parsedOffset = Number.parseInt(String(query?.offset ?? "0"), 10);
+  const limit = Number.isFinite(parsedLimit) ? Math.min(250, Math.max(1, parsedLimit)) : 50;
+  const offset = Number.isFinite(parsedOffset) ? Math.max(0, parsedOffset) : 0;
+  const paged = items.slice(offset, offset + limit);
+  return {
+    items: paged,
+    pagination: {
+      total: items.length,
+      limit,
+      offset,
+      hasMore: offset + paged.length < items.length,
+    },
+  };
+}
+
 // --- Assets Routes ---
 apiRouter.get("/workspaces/:workspaceId/assets", requireAuth, requireWorkspaceAccess, (req: AuthenticatedRequest, res: Response) => {
-  const assets = db.getAssets(req.params.workspaceId);
-  res.json({ assets });
+  const allAssets = db.getAssets(req.params.workspaceId);
+  const paged = applyOptionalPagination(allAssets, req.query as Record<string, any>);
+  res.json({ assets: paged.items, total: paged.pagination.total, pagination: paged.pagination });
 });
 
 apiRouter.post("/workspaces/:workspaceId/assets", requireAuth, requireWorkspaceAccess, (req: AuthenticatedRequest, res: Response) => {
@@ -2075,9 +2106,24 @@ apiRouter.get("/audio/stream/:assetId", (req: Request, res: Response) => {
   if (verified.ok === false) {
     return res.status(403).json({ error: verified.reason });
   }
+  const user = db.getUserById(verified.userId);
+  if (!user || user.status === "suspended") {
+    return res.status(403).json({ error: "Forbidden: User account is not authorized for audio playback" });
+  }
   const ws = db.getWorkspaceById(verified.workspaceId);
   if (!ws || ws.identityType !== "artist") {
     return res.status(403).json({ error: "Private audio streaming is restricted to Artist workspaces" });
+  }
+  if (ws.status === "suspended" && !isPrivilegedSystemRole(user.systemRole)) {
+    return res.status(403).json({ error: "Forbidden: Workspace is suspended" });
+  }
+  const hasWorkspaceAccess =
+    user.systemRole === "super_admin" ||
+    user.systemRole === "admin" ||
+    ws.ownerId === user.id ||
+    db.getWorkspacesForUser(user.id).some((w) => w.id === ws.id);
+  if (!hasWorkspaceAccess) {
+    return res.status(403).json({ error: "Forbidden: User no longer has access to this workspace" });
   }
   const asset = db.getInternalAssetById(assetId, verified.workspaceId);
   if (!asset || !asset.storageKey || asset.category !== "audio") {
@@ -4020,8 +4066,24 @@ apiRouter.post("/workspaces/:workspaceId/radar/signals/:signalId/ask-brain", req
 
 // --- Notifications & Activity Routes ---
 apiRouter.get("/workspaces/:workspaceId/notifications", requireAuth, requireWorkspaceAccess, (req: AuthenticatedRequest, res: Response) => {
-  const notifications = db.getNotifications(req.params.workspaceId, req.user?.id);
-  res.json({ notifications });
+  const q = req.query as Record<string, any>;
+  const hasPaging = q?.limit !== undefined || q?.offset !== undefined;
+  const parsedLimit = Number.parseInt(String(q?.limit ?? "50"), 10);
+  const parsedOffset = Number.parseInt(String(q?.offset ?? "0"), 10);
+  const limit = hasPaging ? (Number.isFinite(parsedLimit) ? Math.min(250, Math.max(1, parsedLimit)) : 50) : 80;
+  const offset = hasPaging ? (Number.isFinite(parsedOffset) ? Math.max(0, parsedOffset) : 0) : 0;
+  const notifications = db.getNotifications(req.params.workspaceId, req.user?.id, { limit, offset });
+  const totalCount = db.getNotificationCount(req.params.workspaceId, req.user?.id);
+  res.json({
+    notifications,
+    total: totalCount,
+    pagination: {
+      total: totalCount,
+      limit,
+      offset,
+      hasMore: offset + notifications.length < totalCount,
+    },
+  });
 });
 
 apiRouter.post("/workspaces/:workspaceId/notifications/:notifId/read", requireAuth, requireWorkspaceAccess, (req: AuthenticatedRequest, res: Response) => {
@@ -4047,8 +4109,9 @@ apiRouter.put("/workspaces/:workspaceId/notification-preferences", requireAuth, 
 });
 
 apiRouter.get("/workspaces/:workspaceId/activity-logs", requireAuth, requireWorkspaceAccess, (req: AuthenticatedRequest, res: Response) => {
-  const activityLogs = db.getActivityLogs(req.params.workspaceId);
-  res.json({ activityLogs });
+  const allLogs = db.getActivityLogs(req.params.workspaceId);
+  const paged = applyOptionalPagination(allLogs, req.query as Record<string, any>);
+  res.json({ activityLogs: paged.items, total: paged.pagination.total, pagination: paged.pagination });
 });
 
 // --- Creative Studio Service Brief Requests ---
@@ -4080,7 +4143,8 @@ apiRouter.get("/workspaces/:workspaceId/creative-requests", requireAuth, require
     }
     return copy;
   });
-  res.json({ requests: sanitized });
+  const paged = applyOptionalPagination(sanitized, req.query as Record<string, any>);
+  res.json({ requests: paged.items, total: paged.pagination.total, pagination: paged.pagination });
 });
 
 apiRouter.post("/workspaces/:workspaceId/creative-requests", requireAuth, requireWorkspaceAccess, (req: AuthenticatedRequest, res: Response) => {
@@ -4352,24 +4416,10 @@ apiRouter.post("/workspaces/:workspaceId/creative-requests", requireAuth, requir
       entityTitle: labelCheck.value,
       actionTab: "requests",
       actionLabel: "View Request",
+      link: projectId ? `/projects?id=${projectId}` : "/requests",
       idempotencyKey: `${isBrand ? "brand" : "production"}.submitted:${creativeRequest.id}`,
       channels: ["in_app", "email"],
-    });
-
-    db.emitOperationalNotification(req.params.workspaceId, {
-      eventType: "lifecycleUpdates",
-      fingerprint: `pjob_submitted:${createdJob.id}`,
-      title: "Creative Request Submitted",
-      message: `Your request for '${labelCheck.value}' was received and queued for studio production.`,
-      category: "studio",
-      severity: "low",
-      type: "info",
-      actionTab: "requests",
-      actionLabel: "View Request",
-      entityType: "production_job",
-      entityId: createdJob.id,
-      entityTitle: labelCheck.value,
-      link: projectId ? `/projects?id=${projectId}` : "/requests",
+      metadata: { productionJobId: createdJob.id },
     });
   } catch (_err) {
     // Non-fatal
@@ -4627,7 +4677,8 @@ apiRouter.get("/workspaces/:workspaceId/production-jobs", requireAuth, requireWo
   const jobs = db.getProductionJobs(req.params.workspaceId, projectId as string | undefined);
   const isAdmin = ["super_admin", "admin", "support"].includes((req.user!.systemRole as string) || "user");
   const sanitized = jobs.map((job) => (isAdmin ? job : sanitizeJobForClient(job)));
-  res.json({ jobs: sanitized });
+  const paged = applyOptionalPagination(sanitized, req.query as Record<string, any>);
+  res.json({ jobs: paged.items, total: paged.pagination.total, pagination: paged.pagination });
 });
 
 apiRouter.get("/workspaces/:workspaceId/production-jobs/:jobId", requireAuth, requireWorkspaceAccess, (req: AuthenticatedRequest, res: Response) => {
@@ -9142,7 +9193,8 @@ apiRouter.get(
         systemRole: systemRole as string,
         status: status as string,
       });
-      res.json({ success: true, users, total: users.length });
+      const paged = applyOptionalPagination(users, req.query as Record<string, any>);
+      res.json({ success: true, users: paged.items, total: users.length, pagination: paged.pagination });
     } catch (err: any) {
       console.error("[Admin Users List Error]", err);
       res.status(500).json({ error: "Failed to retrieve users" });
@@ -9294,7 +9346,8 @@ apiRouter.get(
         identityType: identityType as string,
         status: status as string,
       });
-      res.json({ success: true, workspaces, total: workspaces.length });
+      const paged = applyOptionalPagination(workspaces, req.query as Record<string, any>);
+      res.json({ success: true, workspaces: paged.items, total: workspaces.length, pagination: paged.pagination });
     } catch (err: any) {
       console.error("[Admin Workspaces List Error]", err);
       res.status(500).json({ error: "Failed to retrieve workspaces" });

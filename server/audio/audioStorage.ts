@@ -47,12 +47,31 @@ const AUDIO_FORMAT_SPECS: Record<SupportedAudioExtension, AudioFormatSpec> = {
 
 const EPHEMERAL_SIGNING_SECRET = crypto.randomBytes(32).toString("hex");
 
-function getAudioSigningSecret(): string {
-  return (
+let warnedEphemeralAudioSecret = false;
+
+export function hasDurableAudioSigningSecret(): boolean {
+  return Boolean(
     process.env.KEEDOHUB_AUDIO_SIGNING_SECRET?.trim() ||
-    process.env.SESSION_SECRET?.trim() ||
-    EPHEMERAL_SIGNING_SECRET
+    process.env.SESSION_SECRET?.trim()
   );
+}
+
+function getAudioSigningSecret(): string {
+  const configured =
+    process.env.KEEDOHUB_AUDIO_SIGNING_SECRET?.trim() ||
+    process.env.SESSION_SECRET?.trim();
+  if (configured) return configured;
+
+  if (
+    !warnedEphemeralAudioSecret &&
+    (process.env.NODE_ENV || "").toLowerCase().trim() === "production"
+  ) {
+    warnedEphemeralAudioSecret = true;
+    console.warn(
+      "[AudioStorage] WARNING: KEEDOHUB_AUDIO_SIGNING_SECRET and SESSION_SECRET are not set in production; signed audio URLs will invalidate across restarts."
+    );
+  }
+  return EPHEMERAL_SIGNING_SECRET;
 }
 
 export function getPrivateAudioDir(): string {
@@ -69,6 +88,38 @@ export function ensurePrivateAudioDir(): string {
     fs.mkdirSync(dir, { recursive: true });
   }
   return dir;
+}
+
+export function getAudioStorageReadiness(): {
+  ok: boolean;
+  storageDir: string;
+  writable: boolean;
+  configuredSecret: boolean;
+  details?: string;
+} {
+  const storageDir = getPrivateAudioDir();
+  const configuredSecret = hasDurableAudioSigningSecret();
+  try {
+    ensurePrivateAudioDir();
+    fs.accessSync(storageDir, fs.constants.R_OK | fs.constants.W_OK);
+    return {
+      ok: true,
+      storageDir,
+      writable: true,
+      configuredSecret,
+      details: configuredSecret
+        ? "Private audio storage writable with durable signing secret"
+        : "Private audio storage writable (ephemeral signing secret)",
+    };
+  } catch (err: any) {
+    return {
+      ok: false,
+      storageDir,
+      writable: false,
+      configuredSecret,
+      details: err?.message || "Private audio storage directory is not writable",
+    };
+  }
 }
 
 export function sanitizeAudioFileName(rawName: string): string {
@@ -250,7 +301,18 @@ export function storePrivateAudioBuffer(params: {
     throw new Error("Audio path escaped private storage boundary");
   }
 
-  fs.writeFileSync(fullPath, params.buffer);
+  const tmpPath = path.join(wsDir, `.${fileName}.${process.pid}.${Date.now()}.tmp`);
+  try {
+    fs.writeFileSync(tmpPath, params.buffer);
+    fs.renameSync(tmpPath, fullPath);
+  } catch (err) {
+    try {
+      if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath);
+    } catch {
+      /* ignore */
+    }
+    throw err;
+  }
   const sha256 = crypto.createHash("sha256").update(params.buffer).digest("hex");
   return {
     storageKey,

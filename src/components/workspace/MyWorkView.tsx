@@ -1,11 +1,26 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState, Suspense, lazy } from "react";
 import { useWorkspace } from "../../context/WorkspaceContext";
 import { useAuth } from "../../context/AuthContext";
 import { api } from "../../services/api";
-import { RequestsView } from "../RequestsView";
-import { ProjectsView } from "./ProjectsView";
-import { LibraryView } from "./LibraryView";
-import { ClientReviewRoom } from "./ClientReviewRoom";
+
+const RequestsView = lazy(() =>
+  import("../RequestsView").then((m) => ({ default: m.RequestsView }))
+);
+const ProjectsView = lazy(() =>
+  import("./ProjectsView").then((m) => ({ default: m.ProjectsView }))
+);
+const LibraryView = lazy(() =>
+  import("./LibraryView").then((m) => ({ default: m.LibraryView }))
+);
+const ClientReviewRoom = lazy(() =>
+  import("./ClientReviewRoom").then((m) => ({ default: m.ClientReviewRoom }))
+);
+
+const MyWorkSubFallback = (
+  <div className="bento-card rounded-3xl p-10 text-center text-xs text-[var(--bento-muted)]">
+    Loading workspace module…
+  </div>
+);
 import {
   Send,
   ShieldCheck,
@@ -165,85 +180,87 @@ export function MyWorkView({
         </div>
       </div>
 
-      {subTab === "requests" && <RequestsView onNotify={onNotify} />}
+      <Suspense fallback={MyWorkSubFallback}>
+        {subTab === "requests" && <RequestsView onNotify={onNotify} />}
 
-      {subTab === "review" && (
-        <div className="space-y-5">
-          {projects.length > 0 || allJobs.length > 0 ? (
-            <>
-              {projects.length > 0 && (
-                <div className="bento-card rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--bento-subtle)]">
-                      Inspect Deliverables Review Room
-                    </p>
-                    <p className="text-xs text-[var(--bento-muted)]">
-                      Review staging proofs, answer studio brief clarifications, and approve final deliverables.
-                    </p>
+        {subTab === "review" && (
+          <div className="space-y-5">
+            {projects.length > 0 || allJobs.length > 0 ? (
+              <>
+                {projects.length > 0 && (
+                  <div className="bento-card rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--bento-subtle)]">
+                        Inspect Deliverables Review Room
+                      </p>
+                      <p className="text-xs text-[var(--bento-muted)]">
+                        Review staging proofs, answer studio brief clarifications, and approve final deliverables.
+                      </p>
+                    </div>
+                    <select
+                      value={selectedReviewProject?.id || "__ALL__"}
+                      onChange={(e) => setReviewProjectId(e.target.value)}
+                      className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-input)] px-3 py-2 text-xs font-bold text-[var(--bento-text)] cursor-pointer focus:outline-none focus:border-[var(--accent-color)]"
+                    >
+                      <option value="__ALL__">All Workspace Deliverables ({allJobs.length})</option>
+                      {projects.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          Project: {p.title}
+                        </option>
+                      ))}
+                    </select>
                   </div>
-                  <select
-                    value={selectedReviewProject?.id || "__ALL__"}
-                    onChange={(e) => setReviewProjectId(e.target.value)}
-                    className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-input)] px-3 py-2 text-xs font-bold text-[var(--bento-text)] cursor-pointer focus:outline-none focus:border-[var(--accent-color)]"
-                  >
-                    <option value="__ALL__">All Workspace Deliverables ({allJobs.length})</option>
-                    {projects.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        Project: {p.title}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
+                )}
 
-              <ClientReviewRoom
-                projectId={selectedReviewProject?.id}
-                projectTitle={selectedReviewProject?.title || "Workspace Deliverables"}
-                onNotify={onNotify}
-                onRefreshAssets={refreshWorkspace}
-              />
-            </>
-          ) : (
-            <div className="bento-card rounded-3xl p-10 text-center space-y-3">
-              <ShieldCheck className="w-8 h-8 mx-auto text-[var(--bento-subtle)]" />
-              <h3 className="text-base font-bold text-[var(--bento-text)]">
-                Review &amp; Approvals Queue
-              </h3>
-              <p className="text-xs text-[var(--bento-muted)] max-w-md mx-auto">
-                Once KeedoHub Studio delivers proofs for an active creative request or project, you can review versions, leave feedback, and approve finals here.
-              </p>
-              <div className="flex flex-wrap justify-center gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={() => setSubTab("requests")}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-theme-accent px-4 py-2 text-xs font-bold cursor-pointer"
-                >
-                  <Plus className="w-3.5 h-3.5" /> Submit Studio Request
-                </button>
-                {onNavigateSection && (
+                <ClientReviewRoom
+                  projectId={selectedReviewProject?.id}
+                  projectTitle={selectedReviewProject?.title || "Workspace Deliverables"}
+                  onNotify={onNotify}
+                  onRefreshAssets={refreshWorkspace}
+                />
+              </>
+            ) : (
+              <div className="bento-card rounded-3xl p-10 text-center space-y-3">
+                <ShieldCheck className="w-8 h-8 mx-auto text-[var(--bento-subtle)]" />
+                <h3 className="text-base font-bold text-[var(--bento-text)]">
+                  Review &amp; Approvals Queue
+                </h3>
+                <p className="text-xs text-[var(--bento-muted)] max-w-md mx-auto">
+                  Once KeedoHub Studio delivers proofs for an active creative request or project, you can review versions, leave feedback, and approve finals here.
+                </p>
+                <div className="flex flex-wrap justify-center gap-2 pt-1">
                   <button
                     type="button"
-                    onClick={() => onNavigateSection("creative-department")}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] px-4 py-2 text-xs font-bold text-[var(--bento-text)] cursor-pointer"
+                    onClick={() => setSubTab("requests")}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-theme-accent px-4 py-2 text-xs font-bold cursor-pointer"
                   >
-                    Open Creative Dept
+                    <Plus className="w-3.5 h-3.5" /> Submit Studio Request
                   </button>
-                )}
+                  {onNavigateSection && (
+                    <button
+                      type="button"
+                      onClick={() => onNavigateSection("creative-department")}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] px-4 py-2 text-xs font-bold text-[var(--bento-text)] cursor-pointer"
+                    >
+                      Open Creative Dept
+                    </button>
+                  )}
+                </div>
               </div>
-            </div>
-          )}
-        </div>
-      )}
+            )}
+          </div>
+        )}
 
-      {subTab === "projects" && (
-        <ProjectsView
-          openId={openProject}
-          onOpen={onOpenProject}
-          onNotify={onNotify}
-        />
-      )}
+        {subTab === "projects" && (
+          <ProjectsView
+            openId={openProject}
+            onOpen={onOpenProject}
+            onNotify={onNotify}
+          />
+        )}
 
-      {subTab === "library" && <LibraryView onNotify={onNotify} />}
+        {subTab === "library" && <LibraryView onNotify={onNotify} />}
+      </Suspense>
     </div>
   );
 }

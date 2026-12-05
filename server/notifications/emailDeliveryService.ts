@@ -137,12 +137,18 @@ export const emailDeliveryService = {
       };
     }
 
-    // 5. Live Provider Dispatch (Resend or SendGrid)
+    // 5. Live Provider Dispatch (Resend or SendGrid) with bounded AbortController timeout
+    const rawTimeout = parseInt(process.env.EMAIL_FETCH_TIMEOUT_MS || "10000", 10);
+    const timeoutMs = Number.isFinite(rawTimeout) ? Math.min(60_000, Math.max(500, rawTimeout)) : 10_000;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+
     try {
       if (config.activeProvider === "resend") {
         const apiKey = process.env.RESEND_API_KEY!.trim();
         const response = await fetch("https://api.resend.com/emails", {
           method: "POST",
+          signal: controller.signal,
           headers: {
             "Content-Type": "application/json",
             Authorization: `Bearer ${apiKey}`,
@@ -181,6 +187,7 @@ export const emailDeliveryService = {
         const apiKey = process.env.SENDGRID_API_KEY!.trim();
         const response = await fetch("https://api.sendgrid.com/v3/mail/send", {
           method: "POST",
+          signal: controller.signal,
           headers: {
             "Content-Type": "application/json",
             Authorization: `Bearer ${apiKey}`,
@@ -225,13 +232,18 @@ export const emailDeliveryService = {
         isRetryable: false,
       };
     } catch (networkErr: any) {
+      const isAbort = networkErr?.name === "AbortError";
       return {
         success: false,
         provider: config.activeProvider,
         status: "failed",
-        error: networkErr.message || "Network error dispatching email to provider",
+        error: isAbort
+          ? `Email provider request timed out after ${timeoutMs}ms`
+          : networkErr?.message || "Network error dispatching email to provider",
         isRetryable: true,
       };
+    } finally {
+      clearTimeout(timer);
     }
   },
 };

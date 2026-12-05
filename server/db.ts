@@ -895,7 +895,7 @@ export interface NotificationOutboxRecord {
   eventType: string;
   title: string;
   message: string;
-  status: 'pending' | 'delivered' | 'failed' | 'disabled' | 'skipped';
+  status: 'pending' | 'processing' | 'delivered' | 'failed' | 'dead_letter' | 'disabled' | 'skipped';
   attempts: number;
   maxAttempts: number;
   nextAttemptAt?: string;
@@ -2052,6 +2052,7 @@ export class Database {
       );
       this.save();
     }
+    this.pruneExpiredSessions();
   }
 
   public reloadFromActiveStore(): void {
@@ -2067,6 +2068,45 @@ export class Database {
     if (migrationReport.changed) {
       this.save();
     }
+    this.pruneExpiredSessions();
+  }
+
+  public pruneExpiredSessions(): number {
+    const now = Date.now();
+    const current = this.data.sessions || [];
+    const active = current.filter((s) => {
+      const exp = new Date(s.expiresAt).getTime();
+      return Number.isFinite(exp) && exp > now;
+    });
+    const removed = current.length - active.length;
+    if (removed > 0) {
+      this.data.sessions = active;
+      this.save();
+    }
+    return removed;
+  }
+
+  public async getPersistenceHealth() {
+    const store = getDatabaseStore();
+    const check = store.healthCheck
+      ? await store.healthCheck()
+      : { ok: true, engine: store.kind, latencyMs: 0 };
+    const now = Date.now();
+    const activeSessions = (this.data.sessions || []).filter((s) => new Date(s.expiresAt).getTime() > now).length;
+    const outbox = this.data.notification_outbox || [];
+    return {
+      ...check,
+      label: store.label,
+      counts: {
+        users: (this.data.users || []).length,
+        workspaces: (this.data.workspaces || []).length,
+        activeSessions,
+        productionJobs: (this.data.production_jobs || []).length,
+        outboxPending: outbox.filter((o) => o.status === "pending" || o.status === "processing").length,
+        outboxFailed: outbox.filter((o) => o.status === "failed").length,
+        outboxDeadLetter: outbox.filter((o) => o.status === "dead_letter").length,
+      },
+    };
   }
 
   public async shutdown(): Promise<void> {
@@ -4749,8 +4789,28 @@ export class Database {
     }
 
     const offset = Math.max(0, options?.offset || 0);
-    const limit = Math.min(100, Math.max(1, options?.limit || 80));
+    const limit = Math.min(1000, Math.max(1, options?.limit || 80));
     return list.slice(offset, offset + limit);
+  }
+
+  public getNotificationCount(
+    workspaceId: string,
+    userId?: string,
+    options?: {
+      category?: string;
+      severity?: string;
+      unreadOnly?: boolean;
+      resolved?: boolean;
+    }
+  ): number {
+    let list = (this.data.notifications || []).filter(
+      (n) => n.workspaceId === workspaceId && (!n.userId || !userId || n.userId === userId)
+    );
+    if (options?.category) list = list.filter((n) => n.category === options.category);
+    if (options?.severity) list = list.filter((n) => n.severity === options.severity);
+    if (options?.unreadOnly === true) list = list.filter((n) => !n.read);
+    if (options?.resolved !== undefined) list = list.filter((n) => Boolean(n.resolved) === options.resolved);
+    return list.length;
   }
 
   public getNotificationOutbox(workspaceId: string): NotificationOutboxRecord[] {

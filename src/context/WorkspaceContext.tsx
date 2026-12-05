@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, ReactNode, useCallback, useMemo } from "react";
+import React, { createContext, useContext, useState, useEffect, ReactNode, useCallback, useMemo, useRef } from "react";
 import {
   Workspace,
   Project,
@@ -506,97 +506,115 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     return calculateReleaseReadiness(activeRelease);
   }, [calculateReleaseReadiness, activeRelease]);
 
+  const inFlightFetchRef = useRef<Promise<void> | null>(null);
+  const inFlightWorkspaceIdRef = useRef<string | null>(null);
+
   const fetchWorkspaceData = useCallback(async () => {
     if (!activeWorkspace) return;
-    const isArtist = activeWorkspace.identityType === "artist";
-    if (isArtist) {
-      setBrandCore(null);
-      setProducts([]);
-      setBusinessDocuments([]);
-      setBrandPlan(null);
-    } else {
-      setReleases([]);
+    if (inFlightFetchRef.current && inFlightWorkspaceIdRef.current === activeWorkspace.id) {
+      return inFlightFetchRef.current;
     }
-    setIsLoading(true);
-    try {
-      const [
-        overviewRes,
-        projectsRes,
-        assetsRes,
-        releasesRes,
-        brandCoreRes,
-        productsRes,
-        contentRes,
-        pillarsRes,
-        gapsRes,
-        foldersRes,
-        milestonesRes,
-        tasksRes,
-        memoryRes,
-        notifRes,
-        activityRes,
-        reqRes,
-        docsRes,
-        brandPlanRes
-      ] = await Promise.all([
-        api.workspaces.getOverview(activeWorkspace.id).catch(() => null),
-        api.projects.list(activeWorkspace.id).catch(() => ({ projects: [] })),
-        api.assets.list(activeWorkspace.id).catch(() => ({ assets: [] })),
-        isArtist
-          ? api.releases.list(activeWorkspace.id).catch(() => ({ releases: [] }))
-          : Promise.resolve({ releases: [] }),
-        !isArtist
-          ? api.brandCore.get(activeWorkspace.id).catch(() => ({ brandCore: null }))
-          : Promise.resolve({ brandCore: null }),
-        !isArtist
-          ? api.products.list(activeWorkspace.id).catch(() => ({ products: [] }))
-          : Promise.resolve({ products: [] }),
-        api.contentItems.list(activeWorkspace.id).catch(() => ({ contentItems: [] })),
-        api.contentPillars.list(activeWorkspace.id).catch(() => ({ contentPillars: [] })),
-        api.contentItems.getGaps(activeWorkspace.id).catch(() => ({ gaps: [], qualityIssues: [] })),
-        api.folders.list(activeWorkspace.id).catch(() => ({ folders: [] })),
-        api.milestones.list(activeWorkspace.id).catch(() => ({ milestones: [] })),
-        api.tasks.list(activeWorkspace.id).catch(() => ({ tasks: [] })),
-        api.creativeMemory.get(activeWorkspace.id).catch(() => ({ creativeMemory: null })),
-        api.notifications.list(activeWorkspace.id).catch(() => ({ notifications: [] })),
-        api.activityLogs.list(activeWorkspace.id).catch(() => ({ activityLogs: [] })),
-        api.creativeRequests.list(activeWorkspace.id).catch(() => ({ requests: [] })),
-        !isArtist
-          ? api.businessDocuments.list(activeWorkspace.id).catch(() => ({ documents: [] }))
-          : Promise.resolve({ documents: [] }),
-        !isArtist
-          ? api.brandOS.getPlan(activeWorkspace.id).catch(() => ({ plan: null }))
-          : Promise.resolve({ plan: null }),
-      ]);
 
-      if (overviewRes) {
-        setOverview(overviewRes);
-        if (overviewRes.attentionItems) setAttentionItems(overviewRes.attentionItems);
-        if (overviewRes.recommendations) setRecommendations(overviewRes.recommendations);
+    const run = async () => {
+      const isArtist = activeWorkspace.identityType === "artist";
+      if (isArtist) {
+        setBrandCore(null);
+        setProducts([]);
+        setBusinessDocuments([]);
+        setBrandPlan(null);
+      } else {
+        setReleases([]);
       }
-      setProjects(projectsRes.projects || []);
-      setAssets(assetsRes.assets || []);
-      setReleases(isArtist ? releasesRes.releases || [] : []);
-      setBrandCore(!isArtist ? brandCoreRes.brandCore || null : null);
-      setProducts(!isArtist ? productsRes.products || [] : []);
-      setBrandPlan(!isArtist ? brandPlanRes.plan || null : null);
-      setContentItems(contentRes.contentItems || []);
-      setContentPillars(pillarsRes.contentPillars || []);
-      setContentGaps(gapsRes.gaps || []);
-      setQualityIssues(gapsRes.qualityIssues || []);
-      setFolders(foldersRes.folders || []);
-      setMilestones(milestonesRes.milestones || []);
-      setTasks(tasksRes.tasks || []);
-      setCreativeMemory(memoryRes.creativeMemory || null);
-      setNotifications(notifRes.notifications || []);
-      setActivityLogs(activityRes.activityLogs || []);
-      setCreativeRequests(reqRes.requests || []);
-      setBusinessDocuments(!isArtist ? docsRes.documents || [] : []);
-    } catch (err) {
-      console.error("[WorkspaceContext] Error fetching workspace entities:", err);
-    } finally {
-      setIsLoading(false);
-    }
+      setIsLoading(true);
+      try {
+        const [
+          overviewRes,
+          projectsRes,
+          assetsRes,
+          releasesRes,
+          brandCoreRes,
+          productsRes,
+          contentRes,
+          pillarsRes,
+          gapsRes,
+          foldersRes,
+          milestonesRes,
+          tasksRes,
+          memoryRes,
+          notifRes,
+          activityRes,
+          reqRes,
+          docsRes,
+          brandPlanRes
+        ] = await Promise.all([
+          api.workspaces.getOverview(activeWorkspace.id).catch(() => null),
+          api.projects.list(activeWorkspace.id).catch(() => ({ projects: [] })),
+          api.assets.list(activeWorkspace.id).catch(() => ({ assets: [] })),
+          isArtist
+            ? api.releases.list(activeWorkspace.id).catch(() => ({ releases: [] }))
+            : Promise.resolve({ releases: [] }),
+          !isArtist
+            ? api.brandCore.get(activeWorkspace.id).catch(() => ({ brandCore: null }))
+            : Promise.resolve({ brandCore: null }),
+          !isArtist
+            ? api.products.list(activeWorkspace.id).catch(() => ({ products: [] }))
+            : Promise.resolve({ products: [] }),
+          api.contentItems.list(activeWorkspace.id).catch(() => ({ contentItems: [] })),
+          api.contentPillars.list(activeWorkspace.id).catch(() => ({ contentPillars: [] })),
+          api.contentItems.getGaps(activeWorkspace.id).catch(() => ({ gaps: [], qualityIssues: [] })),
+          api.folders.list(activeWorkspace.id).catch(() => ({ folders: [] })),
+          api.milestones.list(activeWorkspace.id).catch(() => ({ milestones: [] })),
+          api.tasks.list(activeWorkspace.id).catch(() => ({ tasks: [] })),
+          api.creativeMemory.get(activeWorkspace.id).catch(() => ({ creativeMemory: null })),
+          api.notifications.list(activeWorkspace.id).catch(() => ({ notifications: [] })),
+          api.activityLogs.list(activeWorkspace.id).catch(() => ({ activityLogs: [] })),
+          api.creativeRequests.list(activeWorkspace.id).catch(() => ({ requests: [] })),
+          !isArtist
+            ? api.businessDocuments.list(activeWorkspace.id).catch(() => ({ documents: [] }))
+            : Promise.resolve({ documents: [] }),
+          !isArtist
+            ? api.brandOS.getPlan(activeWorkspace.id).catch(() => ({ plan: null }))
+            : Promise.resolve({ plan: null }),
+        ]);
+
+        if (overviewRes) {
+          setOverview(overviewRes);
+          if (overviewRes.attentionItems) setAttentionItems(overviewRes.attentionItems);
+          if (overviewRes.recommendations) setRecommendations(overviewRes.recommendations);
+        }
+        setProjects(projectsRes.projects || []);
+        setAssets(assetsRes.assets || []);
+        setReleases(isArtist ? releasesRes.releases || [] : []);
+        setBrandCore(!isArtist ? brandCoreRes.brandCore || null : null);
+        setProducts(!isArtist ? productsRes.products || [] : []);
+        setBrandPlan(!isArtist ? brandPlanRes.plan || null : null);
+        setContentItems(contentRes.contentItems || []);
+        setContentPillars(pillarsRes.contentPillars || []);
+        setContentGaps(gapsRes.gaps || []);
+        setQualityIssues(gapsRes.qualityIssues || []);
+        setFolders(foldersRes.folders || []);
+        setMilestones(milestonesRes.milestones || []);
+        setTasks(tasksRes.tasks || []);
+        setCreativeMemory(memoryRes.creativeMemory || null);
+        setNotifications(notifRes.notifications || []);
+        setActivityLogs(activityRes.activityLogs || []);
+        setCreativeRequests(reqRes.requests || []);
+        setBusinessDocuments(!isArtist ? docsRes.documents || [] : []);
+      } catch (err) {
+        console.error("[WorkspaceContext] Error fetching workspace entities:", err);
+      } finally {
+        if (inFlightWorkspaceIdRef.current === activeWorkspace.id) {
+          inFlightFetchRef.current = null;
+          inFlightWorkspaceIdRef.current = null;
+        }
+        setIsLoading(false);
+      }
+    };
+
+    inFlightWorkspaceIdRef.current = activeWorkspace.id;
+    const promise = run();
+    inFlightFetchRef.current = promise;
+    return promise;
   }, [activeWorkspace]);
 
   useEffect(() => {

@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { useWorkspace } from "../../context/WorkspaceContext";
 import { useAuth } from "../../context/AuthContext";
 import { useMembership } from "../../hooks/useMembership";
@@ -55,6 +55,15 @@ export function ProjectsView({
   const [newAssetUrl, setNewAssetUrl] = useState("");
   const [newAssetName, setNewAssetName] = useState("");
   const [showAddAsset, setShowAddAsset] = useState(false);
+
+  useEffect(() => {
+    if (!showCreateModal) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setShowCreateModal(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [showCreateModal]);
 
   const openProject = projects.find((p) => p.id === openId) || null;
 
@@ -541,7 +550,12 @@ export function ProjectsView({
 
       {/* Create Project Modal */}
       {showCreateModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Create New Project"
+        >
           <div className="relative w-full max-w-md rounded-3xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-6 shadow-2xl space-y-4">
             <h3 className="text-lg font-bold text-[var(--bento-text)]">Create New Project</h3>
             <p className="text-xs text-[var(--bento-muted)]">

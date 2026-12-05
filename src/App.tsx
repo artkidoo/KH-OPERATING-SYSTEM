@@ -9,23 +9,53 @@ import { HeroStudioOS } from "./components/HeroStudioOS";
 import { Footer } from "./components/Footer";
 import { CommandPalette } from "./components/CommandPalette";
 import { BriefModal } from "./components/BriefModal";
-import { RemovedTools } from "./components/RemovedTools";
+const RemovedTools = lazy(() =>
+  import("./components/RemovedTools").then((m) => ({ default: m.RemovedTools }))
+);
 import { OnboardingModal } from "./components/onboarding/OnboardingModal";
 import { Toast, ToastMessage } from "./components/Toast";
-import { AboutPage } from "./components/pages/AboutPage";
-import { VisionPage } from "./components/pages/VisionPage";
-import { StoryPage } from "./components/pages/StoryPage";
-import { ContactPage } from "./components/pages/ContactPage";
-import { FAQPage } from "./components/pages/FAQPage";
-import { HelpCenterPage } from "./components/pages/HelpCenterPage";
-import { DocumentationPage } from "./components/pages/DocumentationPage";
-import { ResourcesPage } from "./components/pages/ResourcesPage";
-import { PrivacyPolicyPage } from "./components/pages/PrivacyPolicyPage";
-import { TermsOfServicePage } from "./components/pages/TermsOfServicePage";
-import { SecurityPage } from "./components/pages/SecurityPage";
-import { ForumPage } from "./components/pages/ForumPage";
-import { TrendingPage } from "./components/pages/TrendingPage";
-import { JournalPage } from "./components/pages/JournalPage";
+const AboutPage = lazy(() =>
+  import("./components/pages/AboutPage").then((m) => ({ default: m.AboutPage }))
+);
+const VisionPage = lazy(() =>
+  import("./components/pages/VisionPage").then((m) => ({ default: m.VisionPage }))
+);
+const StoryPage = lazy(() =>
+  import("./components/pages/StoryPage").then((m) => ({ default: m.StoryPage }))
+);
+const ContactPage = lazy(() =>
+  import("./components/pages/ContactPage").then((m) => ({ default: m.ContactPage }))
+);
+const FAQPage = lazy(() =>
+  import("./components/pages/FAQPage").then((m) => ({ default: m.FAQPage }))
+);
+const HelpCenterPage = lazy(() =>
+  import("./components/pages/HelpCenterPage").then((m) => ({ default: m.HelpCenterPage }))
+);
+const DocumentationPage = lazy(() =>
+  import("./components/pages/DocumentationPage").then((m) => ({ default: m.DocumentationPage }))
+);
+const ResourcesPage = lazy(() =>
+  import("./components/pages/ResourcesPage").then((m) => ({ default: m.ResourcesPage }))
+);
+const PrivacyPolicyPage = lazy(() =>
+  import("./components/pages/PrivacyPolicyPage").then((m) => ({ default: m.PrivacyPolicyPage }))
+);
+const TermsOfServicePage = lazy(() =>
+  import("./components/pages/TermsOfServicePage").then((m) => ({ default: m.TermsOfServicePage }))
+);
+const SecurityPage = lazy(() =>
+  import("./components/pages/SecurityPage").then((m) => ({ default: m.SecurityPage }))
+);
+const ForumPage = lazy(() =>
+  import("./components/pages/ForumPage").then((m) => ({ default: m.ForumPage }))
+);
+const TrendingPage = lazy(() =>
+  import("./components/pages/TrendingPage").then((m) => ({ default: m.TrendingPage }))
+);
+const JournalPage = lazy(() =>
+  import("./components/pages/JournalPage").then((m) => ({ default: m.JournalPage }))
+);
 import { AuthGate } from "./components/auth/AuthGate";
 import { AuthModal } from "./components/AuthModal";
 import type { ShellSection } from "./components/workspace/WorkspaceShell";

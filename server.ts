@@ -3,6 +3,7 @@ import path from "path";
 import dotenv from "dotenv";
 import { createApiApp } from "./server/app";
 import { db } from "./server/db";
+import { notificationService } from "./server/notifications/notificationService";
 
 dotenv.config();
 
@@ -40,13 +41,15 @@ async function startServer() {
 
   const server = app.listen(PORT, "0.0.0.0", () => {
     console.log(`Keedohub Creative OS server running on http://0.0.0.0:${PORT}`);
+    notificationService.startOutboxWorker(30_000);
   });
 
-  // Graceful shutdown: drain pending DB writes before exiting.
+  // Graceful shutdown: stop background workers and drain pending DB writes before exiting.
   const shutdown = async (signal: string) => {
     console.log(`\n[Keedohub] ${signal} received — shutting down gracefully…`);
     server.close(async () => {
       try {
+        await notificationService.stopOutboxWorker();
         await db.shutdown();
       } catch (err) {
         console.error("[Keedohub] Error during DB shutdown:", err);

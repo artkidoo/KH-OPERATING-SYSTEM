@@ -1,8 +1,41 @@
 import test from "node:test";
 import assert from "node:assert";
-import { db } from "../server/db";
-import { notificationService } from "../server/notifications/notificationService";
-import { emailDeliveryService } from "../server/notifications/emailDeliveryService";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "keedohub-phase8-test-"));
+const tempDbPath = path.join(tempDir, "test_phase8_db.json");
+const tempAudioDir = path.join(tempDir, "private_audio");
+fs.mkdirSync(tempAudioDir, { recursive: true });
+
+process.env.NODE_ENV = "test";
+process.env.DB_ENGINE = "json";
+delete process.env.DATABASE_URL;
+process.env.KEEDOHUB_JSON_DB_PATH = tempDbPath;
+process.env.KEEDOHUB_PRIVATE_AUDIO_DIR = tempAudioDir;
+
+const { JsonStore, setActiveStore, resetActiveStore } = await import("../server/db/persistence");
+const { db } = await import("../server/db");
+const { notificationService } = await import("../server/notifications/notificationService");
+const { emailDeliveryService } = await import("../server/notifications/emailDeliveryService");
+
+test.before(() => {
+  setActiveStore(new JsonStore(tempDbPath));
+  db.reloadFromActiveStore();
+});
+
+test.after(async () => {
+  await notificationService.stopOutboxWorker();
+  emailDeliveryService.setTestMock(null);
+  await db.shutdown().catch(() => undefined);
+  resetActiveStore();
+  try {
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  } catch {
+    /* ignore cleanup failure */
+  }
+});
 
 test("KeedoHub Phase 8 — Notifications & Connected Workflows", async (t) => {
   // 1. Setup isolated test workspace & users
@@ -27,6 +60,7 @@ test("KeedoHub Phase 8 — Notifications & Connected Workflows", async (t) => {
     "Phase 8 Brand Workspace",
     "brand"
   );
+  assert.ok(brandWs.id);
 
   await t.test("Email delivery abstraction & truthful readiness", async () => {
     const readiness = emailDeliveryService.getReadiness();

@@ -3,6 +3,56 @@ import express, { Request, Response, NextFunction } from "express";
 import fs from "fs";
 import path from "path";
 import { apiRouter } from "./routes";
+import { db } from "./db";
+import { getAudioStorageReadiness } from "./audio/audioStorage";
+import { notificationService } from "./notifications/notificationService";
+import { getGeminiProviderSummary } from "./ai/geminiClient";
+import { getPaymentProviderStatuses } from "./billing/paymentProviders";
+
+const SENSITIVE_KEY_RE = /^(authorization|cookie|set-cookie|token|access_token|refresh_token|secret|password|apikey|api_key|x-api-key|x-paystack-signature|verif-hash|stripe-signature|signature|code)$/i;
+
+export function sanitizeRequestPathForLogs(rawUrl: string): string {
+  const str = String(rawUrl || "/");
+  const qIdx = str.indexOf("?");
+  if (qIdx === -1) return str;
+  const pathname = str.slice(0, qIdx);
+  const rawQuery = str.slice(qIdx + 1);
+  if (!rawQuery) return pathname;
+  try {
+    const params = new URLSearchParams(rawQuery);
+    const safePairs: string[] = [];
+    for (const [k, v] of params.entries()) {
+      if (SENSITIVE_KEY_RE.test(k)) {
+        safePairs.push(`${encodeURIComponent(k)}=[redacted]`);
+      } else {
+        safePairs.push(`${encodeURIComponent(k)}=${encodeURIComponent(v.slice(0, 80))}`);
+      }
+    }
+    return safePairs.length > 0 ? `${pathname}?${safePairs.join("&")}` : pathname;
+  } catch {
+    return `${pathname}?[redacted]`;
+  }
+}
+
+export function sanitizeLogContext<T>(value: T): T {
+  if (value === null || value === undefined || typeof value !== "object") {
+    return value;
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => sanitizeLogContext(item)) as unknown as T;
+  }
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+    if (SENSITIVE_KEY_RE.test(k)) {
+      out[k] = "[redacted]";
+    } else if (v && typeof v === "object") {
+      out[k] = sanitizeLogContext(v);
+    } else {
+      out[k] = v;
+    }
+  }
+  return out as T;
+}
 
 function computeIndexInlineScriptHash(): string | null {
   try {
@@ -40,6 +90,47 @@ export function createApiApp() {
   const app = express();
 
   app.disable("x-powered-by");
+
+  // Request correlation ID + sanitized API telemetry middleware
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    const incomingId = typeof req.headers["x-request-id"] === "string" ? req.headers["x-request-id"].trim() : "";
+    const requestId = /^[a-zA-Z0-9._:-]{4,64}$/.test(incomingId) ? incomingId : crypto.randomUUID();
+    (req as Request & { requestId?: string }).requestId = requestId;
+    res.setHeader("X-Request-Id", requestId);
+
+    const startNs = process.hrtime.bigint();
+    const shouldLogHttp =
+      req.originalUrl?.startsWith("/api") &&
+      (process.env.KEEDOHUB_HTTP_LOGS === "true" ||
+        ((process.env.NODE_ENV || "").toLowerCase() !== "test" &&
+          !process.env.NODE_TEST_CONTEXT));
+
+    if (shouldLogHttp) {
+      res.on("finish", () => {
+        const durationMs = Number(process.hrtime.bigint() - startNs) / 1_000_000;
+        const statusCode = res.statusCode;
+        const level = statusCode >= 500 ? "error" : statusCode >= 400 ? "warn" : "info";
+        const entry = {
+          level,
+          type: "http_request",
+          requestId,
+          method: req.method,
+          path: sanitizeRequestPathForLogs(req.originalUrl || req.url),
+          statusCode,
+          durationMs: Math.round(durationMs * 10) / 10,
+        };
+        if (level === "error") {
+          console.error(JSON.stringify(entry));
+        } else if (level === "warn") {
+          console.warn(JSON.stringify(entry));
+        } else {
+          console.log(JSON.stringify(entry));
+        }
+      });
+    }
+
+    next();
+  });
 
   // Security headers compatible with embedded HTTPS preview iframes
   app.use((req: Request, res: Response, next: NextFunction) => {
@@ -113,30 +204,99 @@ export function createApiApp() {
   // Mount Keedohub Persistent Creative OS REST API
   app.use("/api", apiRouter);
 
-  // Health check endpoint
-  app.get("/api/health", (_req: Request, res: Response) => {
+  // Liveness health check endpoint (always 200 while Express process is healthy)
+  app.get("/api/health", (req: Request, res: Response) => {
     res.json({
       status: "online",
       version: "3.0.0",
       system: "Keedohub Creative OS",
       timestamp: new Date().toISOString(),
+      uptimeSeconds: Math.floor(process.uptime()),
+      requestId: (req as Request & { requestId?: string }).requestId,
       aiConfigured: Boolean(process.env.GEMINI_API_KEY),
     });
   });
 
+  // Deep readiness check (essential dependencies vs optional providers — zero secrets/paths)
+  app.get("/api/ready", async (req: Request, res: Response) => {
+    try {
+      const isProd = (process.env.NODE_ENV || "").toLowerCase().trim() === "production";
+      const persistence = await db.getPersistenceHealth();
+      const audio = getAudioStorageReadiness();
+      const emailHealth = notificationService.getAdminHealth();
+      const ai = getGeminiProviderSummary();
+      const billing = getPaymentProviderStatuses().map((p) => ({
+        provider: p.provider,
+        configured: p.configured,
+        webhookConfigured: p.webhookConfigured,
+        mode: p.mode,
+      }));
+
+      const durablePersistenceOk = !isProd || persistence.engine === "postgres";
+      const durableAudioSecretOk = !isProd || audio.configuredSecret;
+      const ready = Boolean(
+        persistence.ok &&
+        audio.ok &&
+        audio.writable &&
+        durablePersistenceOk &&
+        durableAudioSecretOk
+      );
+
+      return res.status(ready ? 200 : 503).json({
+        status: ready ? "ready" : "degraded",
+        timestamp: new Date().toISOString(),
+        requestId: (req as Request & { requestId?: string }).requestId,
+        checks: {
+          productionRequirements: {
+            enforced: isProd,
+            durablePersistence: persistence.engine === "postgres",
+            durableSigningSecret: audio.configuredSecret,
+          },
+          persistence: {
+            ok: persistence.ok,
+            engine: persistence.engine,
+            latencyMs: persistence.latencyMs,
+            counts: persistence.counts,
+          },
+          audioStorage: {
+            ok: audio.ok,
+            writable: audio.writable,
+            durableSigningSecret: audio.configuredSecret,
+          },
+          emailDelivery: {
+            readiness: emailHealth.providerReadiness,
+            activeProvider: emailHealth.activeProvider,
+            workerActive: emailHealth.workerActive,
+            outbox: emailHealth.stats,
+          },
+          ai,
+          billing,
+        },
+      });
+    } catch {
+      return res.status(503).json({
+        status: "degraded",
+        timestamp: new Date().toISOString(),
+        requestId: (req as Request & { requestId?: string }).requestId,
+        error: "Readiness check failed",
+      });
+    }
+  });
+
   // Global JSON error handler — handles malformed JSON cleanly and never leaks stack traces
-  app.use((err: any, _req: Request, res: Response, next: NextFunction) => {
+  app.use((err: any, req: Request, res: Response, next: NextFunction) => {
     if (res.headersSent) {
       return next(err);
     }
+    const requestId = (req as Request & { requestId?: string }).requestId;
     if (err?.type === "entity.parse.failed" || err instanceof SyntaxError) {
-      return res.status(400).json({ error: "Invalid JSON payload" });
+      return res.status(400).json({ error: "Invalid JSON payload", requestId });
     }
     if (err?.type === "entity.too.large") {
-      return res.status(413).json({ error: "Request payload exceeds size limit" });
+      return res.status(413).json({ error: "Request payload exceeds size limit", requestId });
     }
-    console.error("[Keedohub API Error]", err?.name || "UnhandledError");
-    return res.status(500).json({ error: "Internal server error" });
+    console.error("[Keedohub API Error]", { requestId, name: err?.name || "UnhandledError" });
+    return res.status(500).json({ error: "Internal server error", requestId });
   });
 
   return app;

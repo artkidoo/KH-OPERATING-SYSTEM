@@ -54,6 +54,15 @@ export function RequestCoverArtworkModal({
     }
   }, [isOpen, releaseTitle]);
 
+  React.useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isOpen, onClose]);
+
   if (!isOpen) return null;
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -112,7 +121,12 @@ export function RequestCoverArtworkModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm overflow-y-auto">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm overflow-y-auto"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Request Cover Artwork"
+    >
       <div className="relative w-full max-w-2xl bento-card p-6 md:p-8 shadow-2xl space-y-6 my-8">
         {/* Header */}
         <div className="flex items-start justify-between">
@@ -130,7 +144,9 @@ export function RequestCoverArtworkModal({
             </p>
           </div>
           <button
+            type="button"
             onClick={onClose}
+            aria-label="Close modal"
             className="rounded-full p-2 text-[var(--bento-muted)] hover:bg-[var(--bento-elevated)] hover:text-[var(--bento-text)] transition-colors cursor-pointer"
           >
             <X className="w-5 h-5" />

@@ -10,6 +10,8 @@ import type { AddressInfo } from "node:net";
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "keedohub-phase7_5-test-"));
 const tempDbPath = path.join(tempDir, "test_phase7_5_db.json");
 const tempAudioDir = path.join(tempDir, "private_audio");
+process.env.DB_ENGINE = "json";
+delete process.env.DATABASE_URL;
 process.env.KEEDOHUB_JSON_DB_PATH = tempDbPath;
 process.env.KEEDOHUB_PRIVATE_AUDIO_DIR = tempAudioDir;
 process.env.KEEDOHUB_AUDIO_SIGNING_SECRET = "test-only-ephemeral-signing-secret-0123456789abcdef";

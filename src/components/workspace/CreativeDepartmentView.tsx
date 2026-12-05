@@ -1,11 +1,26 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useState, Suspense, lazy } from "react";
 import { useMembership } from "../../hooks/useMembership";
 import { useWorkspace } from "../../context/WorkspaceContext";
 import { ActiveTab } from "../../types";
-import { ReleasesView } from "./ReleasesView";
-import { AssetKitsView } from "./AssetKitsView";
-import { BrandMarketingView } from "../brand/BrandMarketingView";
-import { BrandNeedsOverview } from "../brand/BrandNeedsOverview";
+
+const ReleasesView = lazy(() =>
+  import("./ReleasesView").then((m) => ({ default: m.ReleasesView }))
+);
+const AssetKitsView = lazy(() =>
+  import("./AssetKitsView").then((m) => ({ default: m.AssetKitsView }))
+);
+const BrandMarketingView = lazy(() =>
+  import("../brand/BrandMarketingView").then((m) => ({ default: m.BrandMarketingView }))
+);
+const BrandNeedsOverview = lazy(() =>
+  import("../brand/BrandNeedsOverview").then((m) => ({ default: m.BrandNeedsOverview }))
+);
+
+const CreativeSubViewFallback = (
+  <div className="bento-card rounded-3xl p-10 text-center text-xs text-[var(--bento-muted)]">
+    Loading creative suite…
+  </div>
+);
 import {
   Disc3,
   Package,
@@ -116,20 +131,22 @@ export function CreativeDepartmentView({
           </button>
         </div>
 
-        {brandTab === "strategy" ? (
-          <BrandMarketingView
-            onNotify={onNotify}
-            initialTab={marketingInitialTab}
-            onNavigateSection={onNavigateSection}
-            onRequest={onBrandRequest}
-          />
-        ) : (
-          <BrandNeedsOverview
-            brandMode
-            onNotify={onNotify}
-            onNavigateTab={(tab) => onNavigateSection(tab)}
-          />
-        )}
+        <Suspense fallback={CreativeSubViewFallback}>
+          {brandTab === "strategy" ? (
+            <BrandMarketingView
+              onNotify={onNotify}
+              initialTab={marketingInitialTab}
+              onNavigateSection={onNavigateSection}
+              onRequest={onBrandRequest}
+            />
+          ) : (
+            <BrandNeedsOverview
+              brandMode
+              onNotify={onNotify}
+              onNavigateTab={(tab) => onNavigateSection(tab)}
+            />
+          )}
+        </Suspense>
       </div>
     );
   }
@@ -227,20 +244,22 @@ export function CreativeDepartmentView({
         </button>
       </div>
 
-      {artistTab === "releases" && (
-        <ReleasesView
-          onNotify={onNotify}
-          onNavigateSection={onNavigateSection}
-          onNavigateTab={onNavigateTab}
-        />
-      )}
+      <Suspense fallback={CreativeSubViewFallback}>
+        {artistTab === "releases" && (
+          <ReleasesView
+            onNotify={onNotify}
+            onNavigateSection={onNavigateSection}
+            onNavigateTab={onNavigateTab}
+          />
+        )}
 
-      {artistTab === "asset-kits" && (
-        <AssetKitsView
-          onNotify={onNotify}
-          onNavigateSection={onNavigateSection}
-        />
-      )}
+        {artistTab === "asset-kits" && (
+          <AssetKitsView
+            onNotify={onNotify}
+            onNavigateSection={onNavigateSection}
+          />
+        )}
+      </Suspense>
 
       {artistTab === "resources" && (
         <div className="space-y-5 max-w-6xl mx-auto">

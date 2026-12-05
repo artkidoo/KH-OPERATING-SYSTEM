@@ -250,6 +250,7 @@ export interface DatabaseStore {
   load(): DatabaseSchema;
   save(data: DatabaseSchema): void;
   shutdown(): Promise<void>;
+  healthCheck?(): Promise<{ ok: boolean; engine: DbEngine; latencyMs: number; details?: string }>;
 }
 
 const getJsonDbPath = (): string => {
@@ -282,16 +283,34 @@ export class JsonStore implements DatabaseStore {
     this.data = this.readOrCreate();
   }
 
+  private atomicWriteSync(targetPath: string, serialized: string): void {
+    const dir = path.dirname(targetPath);
+    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+    const tmpPath = path.join(
+      dir,
+      `.${path.basename(targetPath)}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 8)}.tmp`
+    );
+    try {
+      fs.writeFileSync(tmpPath, serialized, "utf-8");
+      fs.renameSync(tmpPath, targetPath);
+    } catch (err) {
+      try {
+        if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath);
+      } catch {
+        /* ignore cleanup error */
+      }
+      throw err;
+    }
+  }
+
   private ensureWritableWrite(serialized: string): void {
     try {
-      const dir = path.dirname(this.filePath);
-      if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-      fs.writeFileSync(this.filePath, serialized, "utf-8");
+      this.atomicWriteSync(this.filePath, serialized);
     } catch (primaryErr) {
       const fallbackPath = path.join(os.tmpdir(), "keedohub_db.json");
       if (this.filePath !== fallbackPath) {
         try {
-          fs.writeFileSync(fallbackPath, serialized, "utf-8");
+          this.atomicWriteSync(fallbackPath, serialized);
           this.filePath = fallbackPath;
           return;
         } catch {
@@ -299,6 +318,28 @@ export class JsonStore implements DatabaseStore {
         }
       }
       console.error("[DB] JSON store persist failed:", primaryErr);
+    }
+  }
+
+  async healthCheck(): Promise<{ ok: boolean; engine: DbEngine; latencyMs: number; details?: string }> {
+    const start = Date.now();
+    try {
+      const dir = path.dirname(this.filePath);
+      if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+      fs.accessSync(dir, fs.constants.R_OK | fs.constants.W_OK);
+      return {
+        ok: true,
+        engine: "json",
+        latencyMs: Date.now() - start,
+        details: "JSON persistence directory readable and writable",
+      };
+    } catch (err: any) {
+      return {
+        ok: false,
+        engine: "json",
+        latencyMs: Date.now() - start,
+        details: err?.message || "JSON persistence directory unavailable",
+      };
     }
   }
 
@@ -350,7 +391,7 @@ export class JsonStore implements DatabaseStore {
 // -----------------------------------------------------------------------------
 // PostgreSQL store — production source of truth.
 // -----------------------------------------------------------------------------
-class PostgresStore implements DatabaseStore {
+export class PostgresStore implements DatabaseStore {
   readonly kind = "postgres" as const;
   readonly label = "PostgreSQL (production)";
   private pool: Pool;
@@ -359,13 +400,13 @@ class PostgresStore implements DatabaseStore {
   private pendingSnapshot: string | null = null;
   private writeInFlight = false;
 
-  constructor(databaseUrl: string) {
-    if (!databaseUrl) {
+  constructor(databaseUrl: string, poolOverride?: Pool) {
+    if (!databaseUrl && !poolOverride) {
       throw new Error(
         "DATABASE_URL is required when DB_ENGINE=postgres. Refusing to run with unpersisted data."
       );
     }
-    this.pool = new Pool({ connectionString: databaseUrl, max: 5, connectionTimeoutMillis: 3000 });
+    this.pool = poolOverride || new Pool({ connectionString: databaseUrl, max: 5, connectionTimeoutMillis: 3000 });
     this.data = createEmptyDatabase();
   }
 
@@ -385,14 +426,18 @@ class PostgresStore implements DatabaseStore {
       await client.query("BEGIN");
 
       for (const key of [...ARRAY_COLLECTIONS, "platform_settings"]) {
+        const tbl = this.table(key);
         await client.query(
-          `CREATE TABLE IF NOT EXISTS "${this.table(key)}" (
+          `CREATE TABLE IF NOT EXISTS "${tbl}" (
             id TEXT PRIMARY KEY,
             workspace_id TEXT,
             payload JSONB NOT NULL,
             created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
             updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
           )`
+        );
+        await client.query(
+          `CREATE INDEX IF NOT EXISTS "idx_${tbl}_workspace_id" ON "${tbl}" (workspace_id)`
         );
       }
 
@@ -433,7 +478,7 @@ class PostgresStore implements DatabaseStore {
 
       await client.query("COMMIT");
     } catch (err) {
-      await client.query("ROLLBACK");
+      await client.query("ROLLBACK").catch(() => undefined);
       throw err;
     } finally {
       client.release();
@@ -491,26 +536,48 @@ save(data: DatabaseSchema): void {
   private async commitSnapshot(snapshot: string): Promise<void> {
     const data = JSON.parse(snapshot) as DatabaseSchema;
     const client = await this.pool.connect();
+    const UNNEST_BATCH_SIZE = 2000;
     try {
       await client.query("BEGIN");
       for (const key of ARRAY_COLLECTIONS) {
         const rows: any[] = (data as any)[key] || [];
-        await client.query(`DELETE FROM "${this.table(key)}"`);
-        for (const row of rows) {
-          // Sessions are keyed by their opaque token (SessionRecord has no
-          // dedicated `id` column), so fall back to the token to satisfy the
-          // table's NOT NULL primary key. This prevents the whole snapshot
-          // transaction from rolling back whenever a session is present.
-          const rowId = key === "sessions" ? row.token : row.id;
-          if (!rowId) {
-            throw new Error(
-              `Row in "${key}" is missing a stable id and cannot be persisted.`
+        const tbl = this.table(key);
+        await client.query(`DELETE FROM "${tbl}"`);
+        if (rows.length > 0) {
+          const seenIds = new Set<string>();
+          const ids: string[] = [];
+          const workspaceIds: (string | null)[] = [];
+          const payloads: string[] = [];
+          for (const row of rows) {
+            if (!row || typeof row !== "object") continue;
+            // Sessions are keyed by their opaque token (SessionRecord has no
+            // dedicated `id` column), so fall back to the token to satisfy the
+            // table's NOT NULL primary key.
+            const rawId = key === "sessions" ? row.token : row.id;
+            if (!rawId) {
+              throw new Error(
+                `Row in "${key}" is missing a stable id and cannot be persisted.`
+              );
+            }
+            const rowId = String(rawId);
+            if (seenIds.has(rowId)) {
+              console.warn(`[DB] Deduplicated duplicate id '${rowId}' in '${key}' during PostgreSQL batch commit.`);
+              continue;
+            }
+            seenIds.add(rowId);
+            ids.push(rowId);
+            workspaceIds.push(row.workspaceId ? String(row.workspaceId) : null);
+            payloads.push(JSON.stringify(row));
+          }
+          for (let start = 0; start < ids.length; start += UNNEST_BATCH_SIZE) {
+            const end = start + UNNEST_BATCH_SIZE;
+            await client.query(
+              `INSERT INTO "${tbl}" (id, workspace_id, payload)
+               SELECT t.id, t.workspace_id, t.payload::jsonb
+               FROM UNNEST($1::text[], $2::text[], $3::text[]) AS t(id, workspace_id, payload)`,
+              [ids.slice(start, end), workspaceIds.slice(start, end), payloads.slice(start, end)]
             );
           }
-          await client.query(
-            `INSERT INTO "${this.table(key)}" (id, workspace_id, payload) VALUES ($1, $2, $3)`,
-            [rowId, row.workspaceId || null, JSON.stringify(row)]
-          );
         }
       }
       await client.query(`DELETE FROM "${this.table("platform_settings")}"`);
@@ -520,10 +587,30 @@ save(data: DatabaseSchema): void {
       );
       await client.query("COMMIT");
     } catch (err) {
-      await client.query("ROLLBACK");
+      await client.query("ROLLBACK").catch(() => undefined);
       throw err;
     } finally {
       client.release();
+    }
+  }
+
+  async healthCheck(): Promise<{ ok: boolean; engine: DbEngine; latencyMs: number; details?: string }> {
+    const start = Date.now();
+    try {
+      await this.pool.query("SELECT 1");
+      return {
+        ok: true,
+        engine: "postgres",
+        latencyMs: Date.now() - start,
+        details: "PostgreSQL pool connected and responsive",
+      };
+    } catch (err: any) {
+      return {
+        ok: false,
+        engine: "postgres",
+        latencyMs: Date.now() - start,
+        details: err?.message || "PostgreSQL query check failed",
+      };
     }
   }
 

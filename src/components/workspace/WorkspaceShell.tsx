@@ -1,17 +1,39 @@
-import React from "react";
+import React, { Suspense, lazy } from "react";
 import { ActiveTab } from "../../types";
 import { useMembership } from "../../hooks/useMembership";
 import { useAuth } from "../../context/AuthContext";
 import { useWorkspace } from "../../context/WorkspaceContext";
 import { workspaceNavFor } from "../../utils/navigation";
 import { WorkspaceHome } from "./WorkspaceHome";
-import { CreativeDepartmentView } from "./CreativeDepartmentView";
-import { MyWorkView, MyWorkSubTab } from "./MyWorkView";
-import { DocumentsHub } from "./DocumentsHub";
-import { BrandProfileView } from "../brand/BrandProfileView";
-import { MembershipView } from "../MembershipView";
-import { ProfileView } from "../ProfileView";
-import { ArtistProfileView } from "./ArtistProfileView";
+import type { MyWorkSubTab } from "./MyWorkView";
+
+const CreativeDepartmentView = lazy(() =>
+  import("./CreativeDepartmentView").then((m) => ({ default: m.CreativeDepartmentView }))
+);
+const MyWorkView = lazy(() =>
+  import("./MyWorkView").then((m) => ({ default: m.MyWorkView }))
+);
+const DocumentsHub = lazy(() =>
+  import("./DocumentsHub").then((m) => ({ default: m.DocumentsHub }))
+);
+const BrandProfileView = lazy(() =>
+  import("../brand/BrandProfileView").then((m) => ({ default: m.BrandProfileView }))
+);
+const MembershipView = lazy(() =>
+  import("../MembershipView").then((m) => ({ default: m.MembershipView }))
+);
+const ProfileView = lazy(() =>
+  import("../ProfileView").then((m) => ({ default: m.ProfileView }))
+);
+const ArtistProfileView = lazy(() =>
+  import("./ArtistProfileView").then((m) => ({ default: m.ArtistProfileView }))
+);
+
+const SectionSuspenseFallback = (
+  <div className="bento-card rounded-3xl p-10 text-center text-xs text-[var(--bento-muted)]">
+    Loading section…
+  </div>
+);
 import {
   Home,
   Briefcase,
@@ -484,59 +506,61 @@ export function WorkspaceShell({
           />
         )}
 
-        {!isBrandArtistViolation && CREATIVE_SECTIONS.has(section) && (
-          <CreativeDepartmentView
-            initialSection={section}
-            onNotify={onNotify}
-            onNavigateSection={(sec) => navTo(sec as ShellSection)}
-            onNavigateTab={onNavigateTab}
-            onBrandRequest={(reqType, title, metadata) =>
-              handleBrandRequest(reqType, title, metadata)
-            }
-          />
-        )}
+        <Suspense fallback={SectionSuspenseFallback}>
+          {!isBrandArtistViolation && CREATIVE_SECTIONS.has(section) && (
+            <CreativeDepartmentView
+              initialSection={section}
+              onNotify={onNotify}
+              onNavigateSection={(sec) => navTo(sec as ShellSection)}
+              onNavigateTab={onNavigateTab}
+              onBrandRequest={(reqType, title, metadata) =>
+                handleBrandRequest(reqType, title, metadata)
+              }
+            />
+          )}
 
-        {MY_WORK_SECTIONS.has(section) && (
-          <MyWorkView
-            initialSubTab={myWorkSubTabForSection(section)}
-            openProject={openProject}
-            onOpenProject={setOpenProject}
-            onNotify={onNotify}
-            onNavigateSection={(sec) => navTo(sec as ShellSection)}
-          />
-        )}
+          {MY_WORK_SECTIONS.has(section) && (
+            <MyWorkView
+              initialSubTab={myWorkSubTabForSection(section)}
+              openProject={openProject}
+              onOpenProject={setOpenProject}
+              onNotify={onNotify}
+              onNavigateSection={(sec) => navTo(sec as ShellSection)}
+            />
+          )}
 
-        {(section === "documents" || section === "business") && (
-          <DocumentsHub
-            onNotify={onNotify}
-            onNavigateSection={(sec) => navTo(sec as ShellSection)}
-          />
-        )}
+          {(section === "documents" || section === "business") && (
+            <DocumentsHub
+              onNotify={onNotify}
+              onNavigateSection={(sec) => navTo(sec as ShellSection)}
+            />
+          )}
 
-        {section === "membership" && <MembershipView onNotify={onNotify} />}
+          {section === "membership" && <MembershipView onNotify={onNotify} />}
 
-        {(section === "brand-profile" || section === "brand") && (
-          <BrandProfileView
-            onNotify={onNotify}
-            onNavigateSection={(s) => navTo(s as ShellSection)}
-          />
-        )}
+          {(section === "brand-profile" || section === "brand") && (
+            <BrandProfileView
+              onNotify={onNotify}
+              onNavigateSection={(s) => navTo(s as ShellSection)}
+            />
+          )}
 
-        {section === "profile" &&
-          (identity === "artist" ? (
-            <div className="space-y-6">
-              <ArtistProfileView onNotify={onNotify} />
-              <ProfileView onNavigateSection={(s) => navTo(s as ShellSection)} />
-            </div>
-          ) : (
-            <div className="space-y-6">
-              <BrandProfileView
-                onNotify={onNotify}
-                onNavigateSection={(s) => navTo(s as ShellSection)}
-              />
-              <ProfileView onNavigateSection={(s) => navTo(s as ShellSection)} />
-            </div>
-          ))}
+          {section === "profile" &&
+            (identity === "artist" ? (
+              <div className="space-y-6">
+                <ArtistProfileView onNotify={onNotify} />
+                <ProfileView onNavigateSection={(s) => navTo(s as ShellSection)} />
+              </div>
+            ) : (
+              <div className="space-y-6">
+                <BrandProfileView
+                  onNotify={onNotify}
+                  onNavigateSection={(s) => navTo(s as ShellSection)}
+                />
+                <ProfileView onNavigateSection={(s) => navTo(s as ShellSection)} />
+              </div>
+            ))}
+        </Suspense>
 
       </main>
 

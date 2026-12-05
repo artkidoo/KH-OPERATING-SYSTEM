@@ -58,6 +58,15 @@ export function ReleasesView({
 
   const [isNewReleaseModalOpen, setIsNewReleaseModalOpen] = useState(false);
   const [isCoverArtworkModalOpen, setIsCoverArtworkModalOpen] = useState(false);
+
+  useEffect(() => {
+    if (!isNewReleaseModalOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setIsNewReleaseModalOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isNewReleaseModalOpen]);
   const [searchQuery, setSearchQuery] = useState("");
   const [requestingKey, setRequestingKey] = useState<string | null>(null);
 
@@ -1414,7 +1423,12 @@ export function ReleasesView({
 
       {/* New Release Modal */}
       {isNewReleaseModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm overflow-y-auto">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm overflow-y-auto"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Create New Release"
+        >
           <div className="relative w-full max-w-3xl rounded-3xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-6 md:p-8 shadow-2xl space-y-6 my-8">
             <div className="flex items-start justify-between">
               <div className="space-y-1">
@@ -1428,6 +1442,8 @@ export function ReleasesView({
                 </p>
               </div>
               <button
+                type="button"
+                aria-label="Close modal"
                 onClick={() => setIsNewReleaseModalOpen(false)}
                 className="rounded-full p-2 text-[var(--bento-muted)] hover:bg-[var(--bento-elevated)] hover:text-[var(--bento-text)] cursor-pointer"
               >

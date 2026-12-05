@@ -18,6 +18,7 @@ export default defineConfig(() => {
           // changes don't invalidate the entire vendor cache.
           manualChunks(id) {
             if (!id.includes('node_modules')) return undefined;
+            if (id.includes('jspdf') || id.includes('html2canvas') || id.includes('canvg') || id.includes('dompurify') || id.includes('fflate')) return 'vendor-pdf';
             if (id.includes('react') || id.includes('scheduler')) return 'vendor-react';
             if (id.includes('lucide-react')) return 'vendor-icons';
             if (id.includes('recharts') || id.includes('d3-') || id.includes('victory-vendor')) return 'vendor-charts';

@@ -91,6 +91,13 @@ export interface EmitNotificationResult {
   outboxRecords?: NotificationOutboxRecord[];
 }
 
+// Single-process in-memory mutex and worker handle (single-replica architecture).
+const inFlightOutboxIds = new Set<string>();
+let outboxWorkerTimer: NodeJS.Timeout | null = null;
+let outboxWorkerRunning = false;
+let outboxWorkerStopRequested = false;
+let outboxWorkerPromise: Promise<unknown> | null = null;
+
 export const notificationService = {
   /**
    * Evaluates if a given event type is enabled according to workspace preferences.
@@ -317,73 +324,213 @@ export const notificationService = {
   },
 
   /**
-   * Executes a delivery attempt for an outbox record.
+   * Executes a delivery attempt for an outbox record with concurrency deduplication.
    */
   async dispatchOutboxRecord(outboxId: string): Promise<NotificationOutboxRecord> {
-    const record = db.getNotificationOutboxRecordById(outboxId);
-    if (!record) throw new Error("Outbox record not found");
+    const existing = db.getNotificationOutboxRecordById(outboxId);
+    if (!existing) throw new Error("Outbox record not found");
 
-    record.attempts += 1;
-    record.lastAttemptAt = new Date().toISOString();
-    record.updatedAt = record.lastAttemptAt;
+    if (
+      existing.status === "delivered" ||
+      existing.status === "disabled" ||
+      existing.status === "dead_letter" ||
+      inFlightOutboxIds.has(outboxId)
+    ) {
+      return existing;
+    }
 
+    if (existing.attempts >= existing.maxAttempts) {
+      existing.status = "dead_letter";
+      existing.nextAttemptAt = undefined;
+      existing.lastError = existing.lastError || "Maximum delivery attempts exhausted";
+      existing.updatedAt = new Date().toISOString();
+      db.updateNotificationOutboxRecord(existing.id, existing);
+      return existing;
+    }
+
+    inFlightOutboxIds.add(outboxId);
     try {
-      const sendResult = await emailDeliveryService.sendEmail({
-        to: record.recipientEmail || "",
-        subject: record.title,
-        text: record.message,
-        idempotencyKey: record.idempotencyKey,
-        metadata: {
-          workspaceId: record.workspaceId,
-          eventType: record.eventType,
-          outboxId: record.id,
-        },
-      });
+      const record = db.getNotificationOutboxRecordById(outboxId);
+      if (!record) throw new Error("Outbox record not found");
 
-      if (sendResult.success) {
-        record.status = sendResult.status === "simulated" ? "delivered" : "delivered";
-        record.deliveredAt = new Date().toISOString();
-        record.lastError = undefined;
-      } else {
-        record.status = sendResult.status === "disabled" ? "disabled" : "failed";
-        record.lastError = sendResult.error || "Delivery failed";
-        if (sendResult.isRetryable && record.attempts < record.maxAttempts) {
-          // Exponential backoff retry: 2^attempts * 10 seconds
+      record.attempts += 1;
+      record.status = "processing";
+      record.lastAttemptAt = new Date().toISOString();
+      record.updatedAt = record.lastAttemptAt;
+      db.updateNotificationOutboxRecord(record.id, record);
+
+      try {
+        const sendResult = await emailDeliveryService.sendEmail({
+          to: record.recipientEmail || "",
+          subject: record.title,
+          text: record.message,
+          idempotencyKey: record.idempotencyKey,
+          metadata: {
+            workspaceId: record.workspaceId,
+            eventType: record.eventType,
+            outboxId: record.id,
+          },
+        });
+
+        if (sendResult.success) {
+          record.status = "delivered";
+          record.deliveredAt = new Date().toISOString();
+          record.lastError = undefined;
+          record.nextAttemptAt = undefined;
+        } else if (sendResult.status === "disabled") {
+          record.status = "disabled";
+          record.lastError = sendResult.error || "Email provider unconfigured";
+          record.nextAttemptAt = undefined;
+        } else {
+          const canRetry = Boolean(sendResult.isRetryable) && record.attempts < record.maxAttempts;
+          record.status = canRetry ? "failed" : "dead_letter";
+          record.lastError = sendResult.error || "Delivery failed";
+          if (canRetry) {
+            // Exponential backoff retry: 2^attempts * 10 seconds
+            const delayMs = Math.pow(2, record.attempts) * 10_000;
+            record.nextAttemptAt = new Date(Date.now() + delayMs).toISOString();
+          } else {
+            record.nextAttemptAt = undefined;
+          }
+        }
+      } catch (err: any) {
+        const canRetry = record.attempts < record.maxAttempts;
+        record.status = canRetry ? "failed" : "dead_letter";
+        record.lastError = err?.message || "Unknown error";
+        if (canRetry) {
           const delayMs = Math.pow(2, record.attempts) * 10_000;
           record.nextAttemptAt = new Date(Date.now() + delayMs).toISOString();
         } else {
           record.nextAttemptAt = undefined;
         }
       }
-    } catch (err: any) {
-      record.status = "failed";
-      record.lastError = err.message || "Unknown error";
-    }
 
-    db.updateNotificationOutboxRecord(record.id, record);
-    return record;
+      db.updateNotificationOutboxRecord(record.id, record);
+      return record;
+    } finally {
+      inFlightOutboxIds.delete(outboxId);
+    }
   },
 
   /**
-   * Retries all failed retryable outbox deliveries.
+   * Recovers any stale 'processing' outbox records left behind after an unclean process restart.
    */
-  async retryFailedDeliveries(workspaceId?: string): Promise<{ retried: number; succeeded: number }> {
+  recoverStaleProcessingRecords(staleAfterMs: number = 120_000, nowMs: number = Date.now()): { recovered: number; deadLettered: number } {
+    let recovered = 0;
+    let deadLettered = 0;
+    for (const item of db.getAllNotificationOutboxRecords()) {
+      if (item.status !== "processing") continue;
+      if (inFlightOutboxIds.has(item.id)) continue;
+      const refIso = item.lastAttemptAt || item.updatedAt || item.createdAt;
+      const refMs = new Date(refIso).getTime();
+      if (Number.isFinite(refMs) && nowMs - refMs < staleAfterMs) continue;
+
+      if (item.attempts >= item.maxAttempts) {
+        item.status = "dead_letter";
+        item.nextAttemptAt = undefined;
+        item.lastError = item.lastError || "Processing interrupted after maximum delivery attempts";
+        deadLettered++;
+      } else {
+        item.status = "failed";
+        item.nextAttemptAt = new Date(nowMs).toISOString();
+        item.lastError = item.lastError || "Recovered interrupted processing attempt after restart";
+        recovered++;
+      }
+      item.updatedAt = new Date(nowMs).toISOString();
+      db.updateNotificationOutboxRecord(item.id, item);
+    }
+    return { recovered, deadLettered };
+  },
+
+  /**
+   * Processes pending/failed retryable outbox records whose nextAttemptAt backoff window is due.
+   */
+  async processDueRetries(workspaceId?: string, nowMs: number = Date.now()): Promise<{ processed: number; succeeded: number; deadLettered: number }> {
+    this.recoverStaleProcessingRecords(120_000, nowMs);
+
+    const due = db.getAllNotificationOutboxRecords().filter((o) => {
+      if (workspaceId && o.workspaceId !== workspaceId) return false;
+      if (inFlightOutboxIds.has(o.id)) return false;
+      if (o.status !== "pending" && o.status !== "failed") return false;
+      if (o.attempts >= o.maxAttempts) return false;
+      if (!o.nextAttemptAt) return true;
+      const nextMs = new Date(o.nextAttemptAt).getTime();
+      return !Number.isFinite(nextMs) || nextMs <= nowMs;
+    });
+
+    let processed = 0;
+    let succeeded = 0;
+    let deadLettered = 0;
+    for (const item of due) {
+      if (outboxWorkerStopRequested) break;
+      processed++;
+      const res = await this.dispatchOutboxRecord(item.id);
+      if (res.status === "delivered") succeeded++;
+      if (res.status === "dead_letter") deadLettered++;
+    }
+    return { processed, succeeded, deadLettered };
+  },
+
+  /**
+   * Manually triggers immediate retry of failed retryable outbox deliveries (admin operation).
+   */
+  async retryFailedDeliveries(workspaceId?: string): Promise<{ retried: number; succeeded: number; deadLettered: number }> {
     const list = db.getAllNotificationOutboxRecords().filter(
       (o) =>
-        o.status === "failed" &&
+        (o.status === "failed" || o.status === "pending") &&
+        !inFlightOutboxIds.has(o.id) &&
         (!workspaceId || o.workspaceId === workspaceId) &&
         o.attempts < o.maxAttempts
     );
 
     let retried = 0;
     let succeeded = 0;
+    let deadLettered = 0;
     for (const item of list) {
+      if (outboxWorkerStopRequested) break;
       retried++;
       const result = await this.dispatchOutboxRecord(item.id);
       if (result.status === "delivered") succeeded++;
+      if (result.status === "dead_letter") deadLettered++;
     }
 
-    return { retried, succeeded };
+    return { retried, succeeded, deadLettered };
+  },
+
+  /**
+   * Starts a lightweight bounded interval worker to retry due outbox items without busy looping.
+   * Single-process only.
+   */
+  startOutboxWorker(intervalMs: number = 30_000): void {
+    if (outboxWorkerTimer) return;
+    outboxWorkerStopRequested = false;
+    this.recoverStaleProcessingRecords();
+    const safeInterval = Math.max(250, intervalMs);
+    outboxWorkerTimer = setInterval(() => {
+      if (outboxWorkerRunning || outboxWorkerStopRequested) return;
+      outboxWorkerRunning = true;
+      outboxWorkerPromise = this.processDueRetries()
+        .catch((err) => console.error("[OutboxWorker] Retry pass failed:", (err as Error)?.message))
+        .finally(() => {
+          outboxWorkerRunning = false;
+          outboxWorkerPromise = null;
+        });
+    }, safeInterval);
+    outboxWorkerTimer.unref?.();
+  },
+
+  /**
+   * Stops the background outbox worker cleanly and awaits any in-flight pass during shutdown.
+   */
+  async stopOutboxWorker(): Promise<void> {
+    outboxWorkerStopRequested = true;
+    if (outboxWorkerTimer) {
+      clearInterval(outboxWorkerTimer);
+      outboxWorkerTimer = null;
+    }
+    if (outboxWorkerPromise) {
+      await outboxWorkerPromise.catch(() => undefined);
+    }
   },
 
   /**
@@ -395,17 +542,20 @@ export const notificationService = {
 
     const delivered = allOutbox.filter((o) => o.status === "delivered").length;
     const failed = allOutbox.filter((o) => o.status === "failed").length;
-    const pending = allOutbox.filter((o) => o.status === "pending").length;
+    const deadLetter = allOutbox.filter((o) => o.status === "dead_letter").length;
+    const pending = allOutbox.filter((o) => o.status === "pending" || o.status === "processing").length;
     const disabled = allOutbox.filter((o) => o.status === "disabled").length;
 
     return {
       providerReadiness: readiness.status,
       activeProvider: readiness.activeProvider,
       fromAddress: readiness.fromAddress,
+      workerActive: Boolean(outboxWorkerTimer),
       stats: {
         totalOutbox: allOutbox.length,
         delivered,
         failed,
+        deadLetter,
         pending,
         disabled,
       },
