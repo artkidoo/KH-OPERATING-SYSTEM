@@ -73,6 +73,8 @@ import {
   IntegrationConnection,
   IntegrationSyncLog,
   IntegrationsHealthOverview,
+  ClientBriefDirectionAssist,
+  AdminJobIntelligenceReport,
 } from "../types";
 
 const TOKEN_KEY = "keedohub_session_token";
@@ -389,6 +391,30 @@ export const api = {
     },
     getRecommendations: async (workspaceId: string) => {
       return request<{ recommendations: CreativeRecommendation[] }>(`/api/workspaces/${workspaceId}/recommendations`);
+    },
+    evaluateBriefDirection: async (
+      workspaceId: string,
+      payload: {
+        title?: string;
+        briefText?: string;
+        serviceType?: string;
+        format?: string;
+        aspectRatio?: string;
+        platform?: string;
+        releaseId?: string;
+        productId?: string;
+        momentId?: string;
+        projectId?: string;
+        candidateFamilyId?: string;
+      }
+    ) => {
+      return request<{ success: boolean; direction: ClientBriefDirectionAssist }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/intelligence/brief-direction`,
+        {
+          method: "POST",
+          body: JSON.stringify(payload),
+        }
+      );
     },
   },
 
@@ -1046,6 +1072,29 @@ export const api = {
         return request<{ job: any; createdAssets: any[] }>(`/api/admin/production/jobs/${encodeURIComponent(jobId)}/deliver`, {
           method: "POST", body: JSON.stringify({ note }),
         });
+      },
+      getIntelligence: async (jobId: string) => {
+        return request<{ success: boolean; intelligence: AdminJobIntelligenceReport }>(
+          `/api/admin/production/jobs/${encodeURIComponent(jobId)}/intelligence`
+        );
+      },
+      saveArtDirection: async (
+        jobId: string,
+        data: { compositionFamilyId: string; aspectRatio?: string; rationale?: string; motifTags?: string[] }
+      ) => {
+        return request<{ success: boolean; job: ProductionJob; intelligence: AdminJobIntelligenceReport }>(
+          `/api/admin/production/jobs/${encodeURIComponent(jobId)}/art-direction`,
+          { method: "PUT", body: JSON.stringify(data) }
+        );
+      },
+      overrideRubric: async (
+        jobId: string,
+        data: { decision: "approved_by_human" | "revision_directed_by_human" | "override_warnings"; rationale: string }
+      ) => {
+        return request<{ success: boolean; job: ProductionJob; intelligence: AdminJobIntelligenceReport }>(
+          `/api/admin/production/jobs/${encodeURIComponent(jobId)}/rubric-override`,
+          { method: "POST", body: JSON.stringify(data) }
+        );
       },
     },
     list: async (filters?: { status?: string; studio?: string; priority?: string; identity?: string; membership?: string; project?: string }) => {

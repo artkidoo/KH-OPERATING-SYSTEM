@@ -1,12 +1,19 @@
 import React, { useEffect, useState } from "react";
 import { useAuth } from "../context/AuthContext";
-import { ProductionJob, ProductionDeliverable, ProductionJobStatus } from "../types";
+import { api } from "../services/api";
+import {
+  ProductionJob,
+  ProductionDeliverable,
+  ProductionJobStatus,
+  AdminJobIntelligenceReport,
+} from "../types";
 import {
   ShieldCheck,
   Factory,
   CheckCircle2,
   Clock,
   AlertCircle,
+  AlertTriangle,
   RefreshCw,
   Plus,
   Send,
@@ -25,6 +32,7 @@ import {
   User,
   Layers,
   Check,
+  Compass,
 } from "lucide-react";
 
 import { canAdvanceProduction } from "../domain/productionWorkflow";
@@ -97,6 +105,44 @@ export function ProductionCenter({
   const [newDelSpecs, setNewDelSpecs] = useState("3000x3000px 300DPI");
   const [creatingDeliverable, setCreatingDeliverable] = useState(false);
 
+  // Phase 5: Creative Intelligence & Art Direction state
+  const [intelligence, setIntelligence] = useState<AdminJobIntelligenceReport | null>(null);
+  const [loadingIntel, setLoadingIntel] = useState(false);
+  const [selectedFamilyId, setSelectedFamilyId] = useState("");
+  const [selectedAspectRatio, setSelectedAspectRatio] = useState("");
+  const [directionRationale, setDirectionRationale] = useState("");
+  const [savingDirection, setSavingDirection] = useState(false);
+  const [overrideDecision, setOverrideDecision] = useState<
+    "approved_by_human" | "override_warnings" | "revision_directed_by_human"
+  >("override_warnings");
+  const [overrideRationale, setOverrideRationale] = useState("");
+  const [submittingOverride, setSubmittingOverride] = useState(false);
+
+  const fetchJobIntelligence = async (jobId: string) => {
+    try {
+      setLoadingIntel(true);
+      const res = await api.production.jobs.getIntelligence(jobId);
+      const intel = res.intelligence;
+      setIntelligence(intel);
+      const famId =
+        intel.savedCreativeDirection?.compositionFamilyId ||
+        intel.composition.recommended.family.id;
+      const ratio =
+        intel.savedCreativeDirection?.aspectRatio ||
+        intel.composition.appliedAspectRatio;
+      setSelectedFamilyId(famId);
+      setSelectedAspectRatio(ratio);
+      setDirectionRationale(
+        intel.savedCreativeDirection?.rationale ||
+          intel.composition.recommended.rationale.join(" ")
+      );
+    } catch (_err) {
+      setIntelligence(null);
+    } finally {
+      setLoadingIntel(false);
+    }
+  };
+
   const fetchJobs = async () => {
     try {
       setLoading(true);
@@ -129,7 +175,7 @@ export function ProductionCenter({
 
   const selectedJob = jobs.find((j) => j.id === selectedJobId) || jobs[0] || null;
 
-  // Sync edit form when selected job changes
+  // Sync edit form & Phase 5 intelligence when selected job changes
   useEffect(() => {
     if (selectedJob) {
       setAssignedStudio(selectedJob.assignedStudio || "Visual Art & Artwork");
@@ -138,8 +184,53 @@ export function ProductionCenter({
       setDueDate(selectedJob.dueDate || "");
       setInternalNotes(selectedJob.internalNotes || "");
       setClientVisibleNotes(selectedJob.clientVisibleNotes || "");
+      setOverrideRationale("");
+      void fetchJobIntelligence(selectedJob.id);
+    } else {
+      setIntelligence(null);
     }
   }, [selectedJob?.id]);
+
+  const handleSaveArtDirection = async () => {
+    if (!selectedJob || !selectedFamilyId) return;
+    try {
+      setSavingDirection(true);
+      const res = await api.production.jobs.saveArtDirection(selectedJob.id, {
+        compositionFamilyId: selectedFamilyId,
+        aspectRatio: selectedAspectRatio || undefined,
+        rationale: directionRationale.trim() || undefined,
+      });
+      setIntelligence(res.intelligence);
+      onNotify("Art direction saved to production job.", "success");
+      await fetchJobs();
+    } catch (err: unknown) {
+      onNotify(err instanceof Error ? err.message : "Failed to save art direction", "error");
+    } finally {
+      setSavingDirection(false);
+    }
+  };
+
+  const handleSubmitOverride = async () => {
+    if (!selectedJob || overrideRationale.trim().length < 5) {
+      onNotify("Please provide a brief human art-direction rationale (min 5 characters).", "error");
+      return;
+    }
+    try {
+      setSubmittingOverride(true);
+      const res = await api.production.jobs.overrideRubric(selectedJob.id, {
+        decision: overrideDecision,
+        rationale: overrideRationale.trim(),
+      });
+      setIntelligence(res.intelligence);
+      setOverrideRationale("");
+      onNotify("Human Art Director decision recorded.", "success");
+      await fetchJobs();
+    } catch (err: unknown) {
+      onNotify(err instanceof Error ? err.message : "Failed to record human decision", "error");
+    } finally {
+      setSubmittingOverride(false);
+    }
+  };
 
   // Handle status transition
   const handleTransition = async (newStatus: ProductionJobStatus) => {
@@ -689,6 +780,352 @@ export function ProductionCenter({
                   </button>
                 </div>
               </div>
+            </div>
+
+            {/* Phase 5: Art Direction, Memory Context, Anti-Repetition & Quality Rubric */}
+            <div className="rounded-3xl border border-zinc-800 bg-zinc-950 p-6 space-y-5 shadow-xl">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800 pb-3">
+                <div>
+                  <h3 className="text-base font-bold text-white flex items-center gap-2">
+                    <Compass className="w-4 h-4 text-red-500" />
+                    Art Direction & Quality Intelligence
+                  </h3>
+                  <p className="text-xs text-zinc-400">
+                    Contextual memory citations, visual composition family selection, anti-repetition guardrails, and advisory quality checks.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void fetchJobIntelligence(selectedJob.id)}
+                  disabled={loadingIntel}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-[11px] font-bold text-zinc-200 hover:text-white cursor-pointer"
+                >
+                  <RefreshCw className={`w-3 h-3 ${loadingIntel ? "animate-spin" : ""}`} />
+                  Refresh Analysis
+                </button>
+              </div>
+
+              {loadingIntel && !intelligence ? (
+                <p className="text-xs text-zinc-400 py-4">Evaluating workspace memory, composition rules, and rubric...</p>
+              ) : intelligence ? (
+                <div className="space-y-5">
+                  {/* Composition Family & Visual Grammar */}
+                  <div className="rounded-2xl border border-zinc-800 bg-zinc-900/40 p-4 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <p className="text-xs font-bold text-white">Composition Family Selection</p>
+                        <p className="text-[11px] text-zinc-400">
+                          Target format: <span className="font-mono text-zinc-200">{intelligence.inferredFormat.formatKey}</span> · Recommended:{" "}
+                          <span className="text-red-400 font-semibold">{intelligence.composition.recommended.family.name}</span>
+                        </p>
+                      </div>
+                      {intelligence.savedCreativeDirection?.compositionFamilyName && (
+                        <span className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-[10px] font-bold text-emerald-300">
+                          Locked: {intelligence.savedCreativeDirection.compositionFamilyName} ({intelligence.savedCreativeDirection.aspectRatio})
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <div>
+                        <label className="block text-[10px] font-bold text-zinc-400 mb-1">Composition Family</label>
+                        <select
+                          value={selectedFamilyId}
+                          onChange={(e) => {
+                            const nextId = e.target.value;
+                            setSelectedFamilyId(nextId);
+                            const fam = intelligence.catalog.find((f) => f.id === nextId);
+                            if (fam) {
+                              if (!fam.aspectRatios.includes(selectedAspectRatio as any)) {
+                                setSelectedAspectRatio(fam.aspectRatios[0]);
+                              }
+                              setDirectionRationale(fam.summary);
+                            }
+                          }}
+                          className="w-full rounded-xl bg-zinc-900 border border-zinc-800 px-3 py-1.5 text-xs text-white focus:outline-none focus:border-red-500"
+                        >
+                          {intelligence.catalog.map((fam) => (
+                            <option key={fam.id} value={fam.id}>
+                              {fam.name} ({fam.id === intelligence.composition.recommended.family.id ? "Recommended" : fam.identities.join("/")})
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div>
+                        <label className="block text-[10px] font-bold text-zinc-400 mb-1">Aspect Ratio / Spec</label>
+                        <select
+                          value={selectedAspectRatio}
+                          onChange={(e) => setSelectedAspectRatio(e.target.value)}
+                          className="w-full rounded-xl bg-zinc-900 border border-zinc-800 px-3 py-1.5 text-xs text-white focus:outline-none focus:border-red-500"
+                        >
+                          {(
+                            intelligence.catalog.find((f) => f.id === selectedFamilyId)?.aspectRatios || [
+                              intelligence.inferredFormat.aspectRatio,
+                            ]
+                          ).map((ratio) => (
+                            <option key={ratio} value={ratio}>
+                              {ratio}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+
+                    {(() => {
+                      const activeFam = intelligence.catalog.find((f) => f.id === selectedFamilyId);
+                      if (!activeFam) return null;
+                      return (
+                        <div className="rounded-xl border border-zinc-800/80 bg-zinc-950 p-3 text-[11px] text-zinc-300 space-y-1">
+                          <p><span className="font-bold text-zinc-100">Focal Architecture:</span> {activeFam.visualGrammar.focalPoint}</p>
+                          <p><span className="font-bold text-zinc-100">Typography & Grid:</span> {activeFam.visualGrammar.typographyTreatment} · {activeFam.visualGrammar.gridAndSpacing}</p>
+                        </div>
+                      );
+                    })()}
+
+                    <div>
+                      <label className="block text-[10px] font-bold text-zinc-400 mb-1">Art Direction Rationale</label>
+                      <input
+                        type="text"
+                        value={directionRationale}
+                        onChange={(e) => setDirectionRationale(e.target.value)}
+                        placeholder="Why this composition fits this brief and avoids repetition..."
+                        className="w-full rounded-xl bg-zinc-900 border border-zinc-800 px-3 py-1.5 text-xs text-white focus:outline-none focus:border-red-500"
+                      />
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                        <span className="text-zinc-500">Alternatives:</span>
+                        {intelligence.composition.alternatives.slice(0, 3).map((alt) => (
+                          <button
+                            key={alt.family.id}
+                            type="button"
+                            onClick={() => {
+                              setSelectedFamilyId(alt.family.id);
+                              setSelectedAspectRatio(alt.family.aspectRatios[0]);
+                              setDirectionRationale(alt.rationale.join(" "));
+                            }}
+                            className="rounded-lg border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-[10px] font-semibold text-zinc-300 hover:text-white cursor-pointer"
+                          >
+                            {alt.family.name}
+                          </button>
+                        ))}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={handleSaveArtDirection}
+                        disabled={savingDirection}
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-red-600 hover:bg-red-500 text-white px-3.5 py-1.5 text-xs font-bold cursor-pointer disabled:opacity-50"
+                      >
+                        <Check className="w-3.5 h-3.5" />
+                        {savingDirection ? "Saving..." : "Save Art Direction"}
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Anti-Repetition & Memory Context Grid */}
+                  <div className="grid gap-4 lg:grid-cols-2">
+                    {/* Anti-Repetition */}
+                    <div className="rounded-2xl border border-zinc-800 bg-zinc-900/40 p-4 space-y-2.5">
+                      <div className="flex items-center justify-between">
+                        <p className="text-xs font-bold text-white">Anti-Repetition Check</p>
+                        <span
+                          className={`rounded-md px-2 py-0.5 text-[10px] font-bold uppercase ${
+                            intelligence.antiRepetition.repetitionRisk === "high" ||
+                            intelligence.antiRepetition.repetitionRisk === "moderate"
+                              ? "bg-amber-500/15 text-amber-300 border border-amber-500/30"
+                              : "bg-emerald-500/10 text-emerald-300 border border-emerald-500/20"
+                          }`}
+                        >
+                          Risk: {intelligence.antiRepetition.repetitionRisk}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-zinc-300 leading-relaxed">
+                        {intelligence.antiRepetition.explanations[0] || "Evaluated historical deliverables and active memory patterns."}
+                      </p>
+                      {intelligence.antiRepetition.detectedPatterns.length > 0 && (
+                        <ul className="space-y-1 text-[11px] text-amber-300">
+                          {intelligence.antiRepetition.detectedPatterns.map((p, idx) => (
+                            <li key={idx} className="rounded-lg border border-amber-500/20 bg-amber-500/5 px-2.5 py-1.5">
+                              {p.summary}
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                      {intelligence.antiRepetition.preservedIdentityConstants.length > 0 && (
+                        <div className="pt-1 border-t border-zinc-800">
+                          <p className="text-[10px] font-bold uppercase text-zinc-500 mb-1">
+                            Preserved Workspace Constants (Intentional Continuity)
+                          </p>
+                          <ul className="space-y-1 text-[11px] text-zinc-400">
+                            {intelligence.antiRepetition.preservedIdentityConstants.map((c, idx) => (
+                              <li key={idx}>• {c}</li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Contextual Memory Retrieval */}
+                    <div className="rounded-2xl border border-zinc-800 bg-zinc-900/40 p-4 space-y-2.5">
+                      <div className="flex items-center justify-between">
+                        <p className="text-xs font-bold text-white">Contextual Memory Citations</p>
+                        <span className="text-[10px] font-mono text-zinc-400">
+                          {intelligence.memoryRetrieval.confirmedItems.length} confirmed ·{" "}
+                          {intelligence.memoryRetrieval.inferredItems.length} inferred
+                        </span>
+                      </div>
+
+                      {intelligence.memoryRetrieval.emptyHistory ? (
+                        <p className="text-[11px] text-zinc-400">
+                          No prior creative history recorded in this workspace yet. Relying on baseline identity & format rules.
+                        </p>
+                      ) : (
+                        <div className="space-y-2 max-h-44 overflow-y-auto pr-1">
+                          {intelligence.memoryRetrieval.conflicts.map((c) => (
+                            <div
+                              key={c.id}
+                              className="rounded-lg border border-red-500/30 bg-red-500/10 px-2.5 py-1.5 text-[11px] text-red-300 flex items-start gap-1.5"
+                            >
+                              <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                              <span>{c.summary}</span>
+                            </div>
+                          ))}
+                          {[...intelligence.memoryRetrieval.confirmedItems, ...intelligence.memoryRetrieval.inferredItems]
+                            .slice(0, 6)
+                            .map((item) => (
+                              <div key={item.id} className="rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-[11px]">
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="font-bold text-zinc-200 truncate">{item.title}</span>
+                                  <span
+                                    className={`text-[9px] font-bold uppercase px-1.5 py-0.5 rounded ${
+                                      item.provenance === "confirmed"
+                                        ? "bg-emerald-500/10 text-emerald-300"
+                                        : "bg-zinc-800 text-zinc-400"
+                                    }`}
+                                  >
+                                    {item.provenance}
+                                  </span>
+                                </div>
+                                <p className="text-zinc-400 mt-0.5">{item.snippet}</p>
+                              </div>
+                            ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Quality Rubric & Human Authority */}
+                  <div className="rounded-2xl border border-zinc-800 bg-zinc-900/40 p-4 space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <p className="text-xs font-bold text-white">Creative Quality Rubric (Advisory)</p>
+                        <p className="text-[11px] text-zinc-400">
+                          Separates technical specs from art-direction guidance. Human Art Directors retain final sign-off authority.
+                        </p>
+                      </div>
+                      <span
+                        className={`rounded-lg px-2.5 py-1 text-[10px] font-bold uppercase ${
+                          intelligence.rubric.humanOverride?.decision === "approved_by_human" ||
+                          intelligence.rubric.readinessVerdict === "ready_for_human_review"
+                            ? "bg-emerald-500/15 text-emerald-300 border border-emerald-500/30"
+                            : "bg-amber-500/15 text-amber-300 border border-amber-500/30"
+                        }`}
+                      >
+                        {intelligence.rubric.effectiveStatus}
+                      </span>
+                    </div>
+
+                    <div className="grid gap-4 md:grid-cols-2">
+                      <div className="space-y-1.5">
+                        <p className="text-[10px] font-bold uppercase tracking-wider text-zinc-500">
+                          Technical Requirements
+                        </p>
+                        {intelligence.rubric.technicalRequirements.map((reqCheck) => (
+                          <div key={reqCheck.id} className="rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-[11px]">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-bold text-zinc-200">{reqCheck.label}</span>
+                              <span
+                                className={`font-bold uppercase text-[9px] ${
+                                  reqCheck.status === "pass"
+                                    ? "text-emerald-400"
+                                    : reqCheck.status === "fail"
+                                    ? "text-red-400"
+                                    : "text-amber-400"
+                                }`}
+                              >
+                                {reqCheck.status}
+                              </span>
+                            </div>
+                            <p className="text-zinc-400 mt-0.5">{reqCheck.detail}</p>
+                          </div>
+                        ))}
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <p className="text-[10px] font-bold uppercase tracking-wider text-zinc-500">
+                          Art Direction Judgments
+                        </p>
+                        {intelligence.rubric.artDirectionJudgments.map((jdg) => (
+                          <div key={jdg.id} className="rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-[11px]">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-bold text-zinc-200">{jdg.dimension}</span>
+                              <span
+                                className={`font-bold uppercase text-[9px] ${
+                                  jdg.assessment === "strong" ? "text-emerald-400" : "text-amber-400"
+                                }`}
+                              >
+                                {jdg.assessment.replace(/_/g, " ")}
+                              </span>
+                            </div>
+                            <p className="text-zinc-400 mt-0.5">{jdg.guidance}</p>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Saved Human Override + Control */}
+                    {intelligence.rubric.humanOverride && (
+                      <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/5 px-3 py-2 text-[11px] text-emerald-200">
+                        <span className="font-bold">Human Art Director Decision:</span>{" "}
+                        {intelligence.rubric.humanOverride.decision.replace(/_/g, " ")} by{" "}
+                        <strong>{intelligence.rubric.humanOverride.decidedByName}</strong> —{" "}
+                        {intelligence.rubric.humanOverride.rationale}
+                      </div>
+                    )}
+
+                    <div className="pt-2 border-t border-zinc-800 grid gap-2 sm:grid-cols-[200px_1fr_auto] items-center">
+                      <select
+                        value={overrideDecision}
+                        onChange={(e) => setOverrideDecision(e.target.value as any)}
+                        className="rounded-xl bg-zinc-900 border border-zinc-800 px-2.5 py-1.5 text-xs text-white"
+                      >
+                        <option value="override_warnings">Override Warnings</option>
+                        <option value="approved_by_human">Approve Art Direction</option>
+                        <option value="revision_directed_by_human">Direct Revision</option>
+                      </select>
+                      <input
+                        type="text"
+                        value={overrideRationale}
+                        onChange={(e) => setOverrideRationale(e.target.value)}
+                        placeholder="Human Art Director rationale (required to record decision)..."
+                        className="rounded-xl bg-zinc-900 border border-zinc-800 px-3 py-1.5 text-xs text-white focus:outline-none focus:border-red-500"
+                      />
+                      <button
+                        type="button"
+                        onClick={handleSubmitOverride}
+                        disabled={submittingOverride || overrideRationale.trim().length < 5}
+                        className="rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 px-3.5 py-1.5 text-xs font-bold text-white cursor-pointer disabled:opacity-50"
+                      >
+                        {submittingOverride ? "Recording..." : "Record Human Decision"}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <p className="text-xs text-zinc-500">Select a production job to inspect creative intelligence.</p>
+              )}
             </div>
 
             {/* Deliverables & Versions Section */}

@@ -778,8 +778,46 @@ export function runDomainMigrations(data: DatabaseSchema): MigrationReport {
     appliedSteps.push("reconcile_brand_creative_os");
   }
 
+  // ------------------------------------------------------------------------
+  // 5. Phase 5: Creative Intelligence & Art Direction metadata reconciliation
+  // ------------------------------------------------------------------------
+  let phase5Updated = 0;
+  for (const job of data.production_jobs || []) {
+    const dir = (job as any).creativeDirection;
+    if (dir && dir.compositionFamilyId && job.finalDelivery?.createdAssetIds?.length) {
+      const idSet = new Set(job.finalDelivery.createdAssetIds);
+      for (const asset of data.assets || []) {
+        if (asset.workspaceId === job.workspaceId && (idSet.has(asset.id) || asset.metadata?.deliveryFromJobId === job.id)) {
+          asset.metadata = asset.metadata || {};
+          if (!asset.metadata.compositionFamilyId) {
+            asset.metadata.compositionFamilyId = dir.compositionFamilyId;
+            if (dir.compositionFamilyName) asset.metadata.compositionFamilyName = dir.compositionFamilyName;
+            if (dir.aspectRatio) asset.metadata.aspectRatio = dir.aspectRatio;
+            phase5Updated += 1;
+            changed = true;
+          }
+        }
+      }
+    }
+  }
+  for (const mem of data.creative_memory_items || []) {
+    if (!mem.status) {
+      mem.status = "active";
+      phase5Updated += 1;
+      changed = true;
+    }
+    if (!Array.isArray(mem.tags)) {
+      mem.tags = [];
+      phase5Updated += 1;
+      changed = true;
+    }
+  }
+  if (phase5Updated > 0) {
+    appliedSteps.push("reconcile_phase5_art_direction");
+  }
+
   return {
-    version: 4,
+    version: 5,
     appliedSteps,
     changed,
     stats,

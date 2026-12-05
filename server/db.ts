@@ -1168,6 +1168,31 @@ export interface ProductionJobRecord {
   revisions: ProductionRevisionRecord[];
   approvals: ProductionApprovalRecord[];
   finalDelivery?: ProductionFinalDeliveryRecord;
+  creativeDirection?: {
+    compositionFamilyId: string;
+    compositionFamilyName: string;
+    aspectRatio?: string;
+    rationale?: string;
+    motifTags?: string[];
+    typographyTreatment?: string;
+    colorDirection?: string;
+    selectedAt?: string;
+    selectedBy?: string;
+  };
+  intelligenceSnapshot?: {
+    retrievedMemoryIds?: string[];
+    antiRepetitionRisk?: 'low' | 'moderate' | 'high';
+    qualityRubricVerdict?: string;
+    humanOverride?: {
+      decision: 'approved_by_human' | 'revision_directed_by_human' | 'override_warnings';
+      decidedBy: string;
+      decidedByName: string;
+      decidedByRole: string;
+      decidedAt: string;
+      rationale: string;
+      overriddenCheckIds?: string[];
+    };
+  };
   createdAt: string;
   updatedAt: string;
 }
@@ -7428,6 +7453,34 @@ export class Database {
       }
     }
 
+    // Capture revision guidance into workspace-scoped Creative Memory (non-blocking)
+    try {
+      const revTag = `outcome:revision_feedback:${job.id}:${rev.id}`;
+      const exists = (this.data.creative_memory_items || []).some(
+        (m) => m.workspaceId === job.workspaceId && m.tags?.includes(revTag)
+      );
+      if (!exists && revisionData.reason) {
+        this.createCreativeMemoryItem(job.workspaceId, {
+          userId: revisionData.requesterId,
+          category: "rule",
+          scope: job.releaseId ? "release" : job.projectId ? "project" : "workspace",
+          entityType: job.releaseId ? "release" : (job as any).productId ? "product" : "project",
+          entityId: job.releaseId || (job as any).productId || job.projectId,
+          entityName: job.serviceName,
+          title: `Revision Guidance: ${job.serviceName}`,
+          content: `${revisionData.reason}${revisionData.requestedChanges && revisionData.requestedChanges !== revisionData.reason ? ` — ${revisionData.requestedChanges}` : ""}`,
+          tags: [revTag, "revision_feedback", "inferred"],
+          source: "ai_extracted",
+          confidence: 84,
+          status: "active",
+          isPinned: false,
+          metadata: { identityType: job.identity, provenance: "inferred", jobId: job.id },
+        });
+      }
+    } catch {
+      // Non-fatal
+    }
+
     this.save();
     return { job, revision: rev };
   }
@@ -7536,6 +7589,45 @@ export class Database {
     }
 
     job.updatedAt = now;
+    try {
+      const dir = job.creativeDirection;
+      if (dir?.compositionFamilyName || approvalData.note) {
+        const appTag = `outcome:approved_direction:${job.id}`;
+        const exists = (this.data.creative_memory_items || []).some(
+          (m) => m.workspaceId === job.workspaceId && m.tags?.includes(appTag)
+        );
+        if (!exists) {
+          const content = [
+            dir?.compositionFamilyName ? `Composition Family: ${dir.compositionFamilyName}` : "",
+            approvalData.note ? `Client Sign-Off Note: ${approvalData.note}` : "",
+          ].filter(Boolean).join(" — ");
+          this.createCreativeMemoryItem(job.workspaceId, {
+            userId: approvalData.approvedBy,
+            category: "project",
+            scope: job.releaseId ? "release" : job.projectId ? "project" : "workspace",
+            entityType: job.releaseId ? "release" : (job as any).productId ? "product" : "project",
+            entityId: job.releaseId || (job as any).productId || job.projectId,
+            entityName: job.serviceName,
+            title: `Approved Direction: ${job.serviceName}`,
+            content,
+            tags: [appTag, "approval_outcome", "confirmed", ...(dir?.compositionFamilyId ? [dir.compositionFamilyId] : [])],
+            source: "user_explicit",
+            confidence: 95,
+            status: "active",
+            isPinned: false,
+            metadata: {
+              identityType: job.identity,
+              provenance: "confirmed",
+              jobId: job.id,
+              ...(dir?.compositionFamilyId ? { compositionFamilyId: dir.compositionFamilyId } : {}),
+            },
+          });
+        }
+      }
+    } catch {
+      // Non-fatal
+    }
+
     this.save();
     return { job, approval: apprv };
   }
@@ -7644,6 +7736,7 @@ export class Database {
         createdAssetIds.push(existingAsset.id);
         continue;
       }
+      const dir = job.creativeDirection;
       const asset = this.createAsset(job.workspaceId, {
         name: del.title,
         category: (del.category as any) || "artwork",
@@ -7653,7 +7746,14 @@ export class Database {
         folderName: "Deliveries",
         projectId: job.projectId,
         releaseId: resolvedReleaseId,
-        tags: ["delivery", "studio", job.serviceId, `v${latestVer.versionNumber}`],
+        tags: [
+          "delivery",
+          "studio",
+          job.serviceId,
+          `v${latestVer.versionNumber}`,
+          ...(dir?.compositionFamilyId ? [`composition:${dir.compositionFamilyId}`] : []),
+          ...(dir?.motifTags || []).slice(0, 4),
+        ],
         metadata: {
           approved: true,
           deliveryFromJobId: job.id,
@@ -7665,6 +7765,9 @@ export class Database {
           ...(resolvedProductId ? { productId: resolvedProductId } : {}),
           ...(resolvedOppKey ? { brandOpportunityKey: resolvedOppKey } : {}),
           ...(resolvedKitId ? { kitId: resolvedKitId } : {}),
+          ...(dir?.compositionFamilyId ? { compositionFamilyId: dir.compositionFamilyId } : {}),
+          ...(dir?.compositionFamilyName ? { compositionFamilyName: dir.compositionFamilyName } : {}),
+          ...(dir?.aspectRatio ? { aspectRatio: dir.aspectRatio } : {}),
         },
       });
       createdAssets.push(asset);

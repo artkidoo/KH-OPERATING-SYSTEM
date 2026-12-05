@@ -1074,6 +1074,22 @@ export interface ProductionJob {
   revisions: ProductionRevision[];
   approvals: ProductionApproval[];
   finalDelivery?: ProductionFinalDelivery;
+  creativeDirection?: {
+    compositionFamilyId: string;
+    compositionFamilyName: string;
+    aspectRatio: string;
+    rationale?: string;
+    motifTags?: string[];
+    selectedBy?: string;
+    selectedAt?: string;
+  };
+  intelligenceSnapshot?: {
+    recommendedFamilyId?: string;
+    antiRepetitionRisk?: 'none' | 'low' | 'moderate' | 'high';
+    readinessVerdict?: 'ready' | 'review_recommended' | 'needs_attention';
+    evaluatedAt?: string;
+    humanOverride?: HumanArtDirectionOverride;
+  };
   createdAt: string;
   updatedAt: string;
 }
@@ -3096,5 +3112,200 @@ export interface IntegrationsHealthOverview {
   overallStatus: 'ready' | 'degraded' | 'attention_needed';
   launchReadinessScore: number; // 0 - 100
   lastGlobalSyncAt?: string;
+}
+
+// ==========================================
+// PHASE 5 — CREATIVE INTELLIGENCE & ART DIRECTION
+// ==========================================
+
+export type CompositionAspect =
+  | '1:1'
+  | '4:5'
+  | '9:16'
+  | '16:9'
+  | '3:2'
+  | '4:3'
+  | 'print_a4'
+  | 'presentation_16_9';
+
+export interface CompositionFamilyInfo {
+  id: string;
+  name: string;
+  category:
+    | 'editorial'
+    | 'hero_focal'
+    | 'minimalist'
+    | 'structured_grid'
+    | 'collage'
+    | 'geometric'
+    | 'product_spotlight'
+    | 'photographic'
+    | 'kinetic_typo';
+  summary: string;
+  identities: Array<'artist' | 'brand'>;
+  aspectRatios: CompositionAspect[];
+  supportedFormats: string[];
+  unsuitableFormats: string[];
+  bestFor: string[];
+  avoidWhen: string[];
+  visualGrammar: {
+    focalPoint: string;
+    hierarchy: string;
+    typographyTreatment: string;
+    gridAndSpacing: string;
+    colorApplication: string;
+  };
+  motifKeywords: string[];
+}
+
+export interface CompositionRecommendationItem {
+  family: CompositionFamilyInfo;
+  fitScore: number;
+  rationale: string[];
+  executionNotes: string;
+}
+
+export interface CompositionSelectionResult {
+  recommended: CompositionRecommendationItem;
+  alternatives: CompositionRecommendationItem[];
+  rejectedOrUnsuitable: Array<{
+    familyId: string;
+    name: string;
+    reason: string;
+  }>;
+  appliedAspectRatio: CompositionAspect;
+  formatKey: string;
+}
+
+export interface AntiRepetitionPattern {
+  dimension:
+    | 'composition_family'
+    | 'visual_hierarchy'
+    | 'typography_treatment'
+    | 'color_direction'
+    | 'concept_or_motif';
+  severity: 'low' | 'moderate' | 'high';
+  summary: string;
+  evidenceItems: Array<{ sourceType: 'job' | 'asset' | 'memory'; id: string; title: string; date?: string }>;
+}
+
+export interface AntiRepetitionAnalysis {
+  repetitionRisk: 'low' | 'moderate' | 'high';
+  historyCount: number;
+  preservedIdentityConstants: string[];
+  detectedPatterns: AntiRepetitionPattern[];
+  explanations: string[];
+  suggestedAlternatives: Array<{
+    familyId: string;
+    name: string;
+    reason: string;
+  }>;
+}
+
+export interface TechnicalRequirementCheck {
+  id: string;
+  label: string;
+  status: 'pass' | 'warning' | 'fail';
+  detail: string;
+}
+
+export interface ArtDirectionJudgmentCheck {
+  id: string;
+  dimension: string;
+  assessment: 'strong' | 'review_recommended' | 'needs_direction';
+  guidance: string;
+}
+
+export interface HumanArtDirectionOverride {
+  decision: 'approved_by_human' | 'revision_directed_by_human' | 'override_warnings';
+  decidedBy: string;
+  decidedByName: string;
+  decidedByRole: string;
+  decidedAt: string;
+  rationale: string;
+  overriddenCheckIds?: string[];
+}
+
+export interface CreativeQualityRubricResult {
+  advisoryOnly: true;
+  autoDecisionPerformed: false;
+  technicalRequirements: TechnicalRequirementCheck[];
+  artDirectionJudgments: ArtDirectionJudgmentCheck[];
+  readinessVerdict:
+    | 'ready_for_human_review'
+    | 'needs_brief_clarification'
+    | 'needs_art_direction_revision'
+    | 'technical_blocker';
+  effectiveStatus: string;
+  humanOverride?: HumanArtDirectionOverride;
+}
+
+export interface ClientBriefDirectionAssist {
+  identityType: 'artist' | 'brand';
+  inferredFormat: { formatKey: string; aspectRatio: CompositionAspect };
+  memoryContext: {
+    emptyHistory: boolean;
+    confirmedCount: number;
+    inferredCount: number;
+    highlights: Array<{
+      id: string;
+      title: string;
+      category: string;
+      provenance: 'confirmed' | 'inferred';
+      reason: string;
+      snippet: string;
+    }>;
+    conflicts: Array<{ id: string; summary: string }>;
+  };
+  composition: CompositionSelectionResult;
+  antiRepetition: AntiRepetitionAnalysis;
+  briefReadiness: {
+    technicalRequirements: TechnicalRequirementCheck[];
+    artDirectionJudgments: ArtDirectionJudgmentCheck[];
+    readinessVerdict:
+      | 'ready_for_human_review'
+      | 'needs_brief_clarification'
+      | 'needs_art_direction_revision'
+      | 'technical_blocker';
+    effectiveStatus: string;
+  };
+}
+
+export interface AdminJobIntelligenceReport {
+  jobId: string;
+  workspaceId: string;
+  identityType: 'artist' | 'brand';
+  serviceName: string;
+  inferredFormat: { formatKey: string; aspectRatio: CompositionAspect };
+  catalog: CompositionFamilyInfo[];
+  memoryRetrieval: {
+    emptyHistory: boolean;
+    confirmedItems: Array<{
+      id: string;
+      title: string;
+      category: string;
+      provenance: 'confirmed' | 'inferred';
+      reason: string;
+      snippet: string;
+    }>;
+    inferredItems: Array<{
+      id: string;
+      title: string;
+      category: string;
+      provenance: 'confirmed' | 'inferred';
+      reason: string;
+      snippet: string;
+    }>;
+    conflicts: Array<{
+      id: string;
+      summary: string;
+      itemIds: string[];
+      titles: string[];
+    }>;
+  };
+  composition: CompositionSelectionResult;
+  antiRepetition: AntiRepetitionAnalysis;
+  rubric: CreativeQualityRubricResult;
+  savedCreativeDirection?: ProductionJob['creativeDirection'];
 }
 

@@ -2,9 +2,11 @@ import crypto from "crypto";
 import { Router, Request, Response, NextFunction } from "express";
 import { db, IdentityType, MemberRole, UserRecord, SessionRecord, AssetCategory, CreativeMemoryCategory, CreativeMemoryScope, ProductionDeliverableRecord } from "./db";
 import type { AdminAuditLogRecord } from "./db";
-import { GoogleGenAI } from "@google/genai";
+import { getGeminiClient, getGeminiProviderSummary, generateGeminiContent } from "./ai/geminiClient";
 import { CreativeBrainService, compileWorkspaceContext, executeBrainTool } from "./ai/creativeBrainService";
 import { MemoryRetrievalService } from "./ai/memoryRetrievalService";
+import { evaluateBriefDirection, buildAdminJobIntelligence } from "./ai/creativeIntelligenceService";
+import { COMPOSITION_FAMILIES } from "./domain/creativeIntelligence";
 import { creativeRadarService } from "./radar/creativeRadarService";
 import { commandCenterService } from "./command/commandCenterService";
 import { analyticsService } from "./analytics/analyticsService";
@@ -213,13 +215,6 @@ const aiRateLimit = createRateLimiter({
   errorMessage: "AI rate limit exceeded. Please wait before submitting another AI request.",
 });
 
-let geminiClient: GoogleGenAI | null = null;
-function getGemini(): GoogleGenAI | null {
-  if (!geminiClient && process.env.GEMINI_API_KEY) {
-    geminiClient = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
-  }
-  return geminiClient;
-}
 
 export interface AuthenticatedRequest extends Request {
   user?: UserRecord;
@@ -1697,7 +1692,18 @@ const handleReleaseAiRecommendations = (req: AuthenticatedRequest, res: Response
       planTier,
     });
     const recommendations = buildGroundedReleaseStrategyFallback(plan, release);
-    res.json({ recommendations });
+    const artDirection = evaluateBriefDirection(workspaceId, {
+      title: release.title,
+      briefText: [artistDNA?.visualDirection, artistDNA?.preferredVisualDirection, release.genre].filter(Boolean).join(" "),
+      serviceType: release.coverStatus === "approved" || release.coverStatus === "delivered" ? "campaign_kit" : "cover_design",
+      releaseId: release.id,
+    });
+    res.json({
+      recommendations: {
+        ...recommendations,
+        artDirection,
+      },
+    });
   } catch (err: any) {
     res.status(500).json({ error: err.message || "Failed to build AI recommendations" });
   }
@@ -2238,11 +2244,17 @@ const handleBrandAiRecommendations = async (req: AuthenticatedRequest, res: Resp
   try {
     const plan = computeWorkspaceBrandPlan(workspaceId);
     const fallback = buildGroundedBrandStrategyFallback(plan, focus);
+    const artDirection = evaluateBriefDirection(workspaceId, {
+      title: focus || plan.brandProfile.brandName,
+      briefText: `${plan.brandProfile.industryLabel} ${plan.brandProfile.tagline || ""} ${focus || ""}`.trim(),
+      serviceType: "brand_identity",
+    });
     const buildReturnPayload = (rec: any) => ({
       success: true,
-      recommendations: rec,
+      recommendations: { ...rec, artDirection },
       recommendation: {
         ...rec,
+        artDirection,
         statusSummary: rec.positioningStatement || rec.tagline || "Brand Creative Strategy",
         topOpportunities: rec.recommendations || [],
         immediateAction: rec.actionableSteps?.[0] || "Pursue your top recommended opportunity",
@@ -2251,7 +2263,7 @@ const handleBrandAiRecommendations = async (req: AuthenticatedRequest, res: Resp
       industry: plan.brandProfile.industry,
     });
 
-    const ai = getGemini();
+    const ai = getGeminiClient();
     if (!ai) {
       return res.json(buildReturnPayload(fallback));
     }
@@ -2268,6 +2280,8 @@ Products: ${plan.products.map((p) => p.name).join(", ") || "None yet"}
 Upcoming Moments: ${plan.moments.filter((m) => m.status !== "cancelled" && m.status !== "achieved").map((m) => `${m.title} (${m.targetDate}, ${m.creativeCoverageStatus})`).join("; ") || "None scheduled"}
 Top Suggested Opportunities: ${plan.creativeOpportunities.slice(0, 4).map((o) => `${o.key}: ${o.title} [${o.status}]`).join("; ")}
 Readiness Missing: ${plan.readiness.missingItems.join(", ") || "None"}
+Recommended Composition Family: ${artDirection.composition.recommended.family.name} (${artDirection.composition.recommended.rationale.join(" ")})
+Anti-Repetition Notes: ${artDirection.antiRepetition.explanations[0] || "Distinct"}
 Focus: ${focus || "General Creative Operations"}
 
 Return strictly valid JSON:
@@ -2278,14 +2292,12 @@ Return strictly valid JSON:
   "recommendations": [{ "priority": "high" | "medium", "title": "string", "rationale": "string", "opportunityKey": "string?", "actionType": "string" }],
   "actionableSteps": ["string"]
 }`;
-      const response = await ai.models.generateContent({
-        model: "gemini-2.5-flash",
+      const response = await generateGeminiContent({
         contents: [{ role: "user", parts: [{ text: prompt }] }],
         config: {
           responseMimeType: "application/json",
           temperature: 0.4,
-          httpOptions: { headers: { "User-Agent": "aistudio-build" } },
-        } as any,
+        },
       });
       const parsed = JSON.parse(response.text || "{}");
       return res.json(
@@ -3337,13 +3349,15 @@ apiRouter.delete("/workspaces/:workspaceId/memory/block-rules/:ruleId", requireA
 
 // Phase 8: Targeted Memory Retrieval Test & Verification
 apiRouter.post("/workspaces/:workspaceId/memory/retrieve", requireAuth, requireWorkspaceAccess, (req: AuthenticatedRequest, res: Response) => {
-  const { query, category, scope, entityType, entityId, limit } = req.body;
+  const { query, category, scope, entityType, entityId, identityType, serviceType, limit } = req.body || {};
   const result = MemoryRetrievalService.retrieve(req.params.workspaceId, {
     query,
     category,
     scope,
     entityType,
     entityId,
+    identityType,
+    serviceType,
     limit: limit || 10,
   });
   res.json(result);
@@ -4446,6 +4460,169 @@ apiRouter.post("/admin/production/jobs/:jobId/revisions/:revisionId/resolve", re
   res.json({ success: true, job: updated, revision: rev });
 });
 
+// Phase 5: Admin Production Art Direction & Creative Intelligence Inspection
+apiRouter.get("/admin/production/jobs/:jobId/intelligence", requireAuth, requireAdmin(["super_admin", "admin"]), (req: AuthenticatedRequest, res: Response) => {
+  const job = db.getProductionJobById(req.params.jobId);
+  if (!job) return res.status(404).json({ error: "Production job not found" });
+  try {
+    const intelligence = buildAdminJobIntelligence(job.id);
+    return res.json({ success: true, intelligence });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || "Failed to evaluate job intelligence" });
+  }
+});
+
+// Phase 5: Admin Art Director assigns/updates Composition Family & Visual Grammar for a Production Job
+apiRouter.put("/admin/production/jobs/:jobId/art-direction", requireAuth, requireAdmin(["super_admin", "admin"]), (req: AuthenticatedRequest, res: Response) => {
+  const job = db.getProductionJobById(req.params.jobId);
+  if (!job) return res.status(404).json({ error: "Production job not found" });
+
+  const { compositionFamilyId, aspectRatio, rationale, motifTags } = req.body || {};
+  const famIdCheck = validateBoundedString(compositionFamilyId, "compositionFamilyId", { required: true, maxLength: 80 });
+  if (!famIdCheck.ok) return res.status(400).json({ error: famIdCheck.error });
+
+  const family = COMPOSITION_FAMILIES.find((f) => f.id === famIdCheck.value);
+  if (!family) {
+    return res.status(400).json({ error: "Unsupported compositionFamilyId" });
+  }
+
+  const ratioCheck = validateBoundedString(aspectRatio, "aspectRatio", { maxLength: 32 });
+  if (!ratioCheck.ok) return res.status(400).json({ error: ratioCheck.error });
+
+  const rationaleCheck = validateBoundedString(rationale, "rationale", { maxLength: 1000 });
+  if (!rationaleCheck.ok) return res.status(400).json({ error: rationaleCheck.error });
+
+  let safeMotifs: string[] = [];
+  if (Array.isArray(motifTags)) {
+    safeMotifs = motifTags
+      .map((t) => String(t || "").trim())
+      .filter((t) => t.length > 0 && t.length <= 60)
+      .slice(0, 12);
+  }
+
+  const now = new Date().toISOString();
+  const creativeDirection = {
+    compositionFamilyId: family.id,
+    compositionFamilyName: family.name,
+    aspectRatio: ratioCheck.value || family.aspectRatios[0],
+    rationale: rationaleCheck.value || family.summary,
+    motifTags: safeMotifs,
+    selectedBy: req.user!.fullName || req.user!.email,
+    selectedAt: now,
+  };
+
+  db.updateProductionJob(job.id, { creativeDirection });
+  const intelligence = buildAdminJobIntelligence(job.id);
+  const existingSnapshot = (db.getProductionJobById(job.id)?.intelligenceSnapshot || {}) as any;
+  const updatedJob = db.updateProductionJob(job.id, {
+    intelligenceSnapshot: {
+      ...existingSnapshot,
+      recommendedFamilyId: intelligence.composition.recommended.family.id,
+      antiRepetitionRisk: intelligence.antiRepetition.repetitionRisk,
+      readinessVerdict: intelligence.rubric.readinessVerdict,
+      evaluatedAt: now,
+    },
+  });
+
+  logProductionAudit(req, "PRODUCTION_ART_DIRECTION_UPDATED", "production_job", job.id, job.serviceName, {
+    workspaceId: job.workspaceId,
+    compositionFamilyId: family.id,
+    aspectRatio: creativeDirection.aspectRatio,
+  });
+
+  return res.json({ success: true, job: updatedJob, intelligence });
+});
+
+// Phase 5: Explicit Human Art Director Rubric Override (Never Auto-Approves Deliverables)
+apiRouter.post("/admin/production/jobs/:jobId/rubric-override", requireAuth, requireAdmin(["super_admin", "admin"]), (req: AuthenticatedRequest, res: Response) => {
+  const job = db.getProductionJobById(req.params.jobId);
+  if (!job) return res.status(404).json({ error: "Production job not found" });
+
+  const { decision, rationale } = req.body || {};
+  if (!["approved_by_human", "revision_directed_by_human", "override_warnings"].includes(decision)) {
+    return res.status(400).json({ error: "decision must be 'approved_by_human', 'revision_directed_by_human', or 'override_warnings'" });
+  }
+  const rationaleCheck = validateBoundedString(rationale, "rationale", { required: true, minLength: 5, maxLength: 1000 });
+  if (!rationaleCheck.ok) return res.status(400).json({ error: rationaleCheck.error });
+
+  const now = new Date().toISOString();
+  const humanOverride = {
+    decision: decision as "approved_by_human" | "revision_directed_by_human" | "override_warnings",
+    rationale: rationaleCheck.value,
+    decidedBy: req.user!.id,
+    decidedByName: req.user!.fullName || req.user!.email,
+    decidedByRole: req.user!.systemRole || "admin",
+    decidedAt: now,
+  };
+
+  const prevSnapshot = (job.intelligenceSnapshot || {}) as any;
+  db.updateProductionJob(job.id, {
+    intelligenceSnapshot: {
+      ...prevSnapshot,
+      evaluatedAt: now,
+      humanOverride,
+    },
+  });
+
+  const intelligence = buildAdminJobIntelligence(job.id);
+  const updatedJob = db.updateProductionJob(job.id, {
+    intelligenceSnapshot: {
+      ...prevSnapshot,
+      recommendedFamilyId: intelligence.composition.recommended.family.id,
+      antiRepetitionRisk: intelligence.antiRepetition.repetitionRisk,
+      readinessVerdict: intelligence.rubric.readinessVerdict,
+      evaluatedAt: now,
+      humanOverride,
+    },
+  });
+
+  logProductionAudit(req, "PRODUCTION_RUBRIC_OVERRIDE", "production_job", job.id, job.serviceName, {
+    workspaceId: job.workspaceId,
+    decision,
+    rationale: rationaleCheck.value,
+  });
+
+  return res.json({ success: true, job: updatedJob, intelligence });
+});
+
+// Phase 5: Client-Safe Pre-Production Brief & Art-Direction Readiness Guidance
+apiRouter.post("/workspaces/:workspaceId/intelligence/brief-direction", requireAuth, requireWorkspaceAccess, (req: AuthenticatedRequest, res: Response) => {
+  const { workspaceId } = req.params;
+  if (!canEditWorkspaceContent(req.user!, workspaceId)) {
+    return res.status(403).json({ error: "Forbidden: Insufficient permissions to evaluate creative brief direction" });
+  }
+  const body = req.body || {};
+  const titleCheck = validateBoundedString(body.title, "title", { maxLength: 300 });
+  if (!titleCheck.ok) return res.status(400).json({ error: titleCheck.error });
+  const briefCheck = validateBoundedString(body.briefText, "briefText", { maxLength: 4000 });
+  if (!briefCheck.ok) return res.status(400).json({ error: briefCheck.error });
+  const serviceCheck = validateBoundedString(body.serviceType, "serviceType", { maxLength: 120 });
+  if (!serviceCheck.ok) return res.status(400).json({ error: serviceCheck.error });
+  const formatCheck = validateBoundedString(body.format, "format", { maxLength: 120 });
+  if (!formatCheck.ok) return res.status(400).json({ error: formatCheck.error });
+  const ratioCheck = validateBoundedString(body.aspectRatio, "aspectRatio", { maxLength: 40 });
+  if (!ratioCheck.ok) return res.status(400).json({ error: ratioCheck.error });
+
+  try {
+    const assist = evaluateBriefDirection(workspaceId, {
+      title: titleCheck.value,
+      briefText: briefCheck.value,
+      serviceType: serviceCheck.value,
+      format: formatCheck.value,
+      aspectRatio: ratioCheck.value,
+      platform: typeof body.platform === "string" ? body.platform.slice(0, 80) : undefined,
+      releaseId: typeof body.releaseId === "string" ? body.releaseId.slice(0, 120) : undefined,
+      productId: typeof body.productId === "string" ? body.productId.slice(0, 120) : undefined,
+      momentId: typeof body.momentId === "string" ? body.momentId.slice(0, 120) : undefined,
+      projectId: typeof body.projectId === "string" ? body.projectId.slice(0, 120) : undefined,
+      candidateFamilyId: typeof body.candidateFamilyId === "string" ? body.candidateFamilyId.slice(0, 80) : undefined,
+    });
+    return res.json({ success: true, direction: assist });
+  } catch (err: any) {
+    return res.status(400).json({ error: err?.message || "Failed to evaluate brief direction" });
+  }
+});
+
 apiRouter.get("/admin/production/requests/:requestId", requireAuth, requireAdmin(["super_admin", "admin"]), (req: AuthenticatedRequest, res: Response) => {
   const found = db.getCreativeRequestById(req.params.requestId);
   if (!found) return res.status(404).json({ error: "Request not found" });
@@ -4571,12 +4748,21 @@ apiRouter.post("/admin/production/requests/:requestId/deliver", requireAuth, req
   }
 
   const created: any[] = [];
+  const pairedJob = db.getProductionJobByRequestId(found.id);
+  const jobDirection = pairedJob?.creativeDirection;
   const resolvedMomentId = found.momentId || found.metadata?.momentId;
   const resolvedProductId = found.productId || found.metadata?.productId;
   const resolvedOppKey = found.brandOpportunityKey || found.metadata?.brandOpportunityKey;
   const resolvedKitId = found.metadata?.kitId;
   for (const a of assets) {
     if (!a.name || !a.url) continue;
+    const mergedTags = Array.from(
+      new Set([
+        ...(Array.isArray(a.tags) ? a.tags : ["delivery"]),
+        ...(jobDirection?.compositionFamilyId ? [`composition:${jobDirection.compositionFamilyId}`] : []),
+        ...(Array.isArray(jobDirection?.motifTags) ? jobDirection.motifTags : []),
+      ])
+    );
     const asset = db.createAsset(found.workspaceId, {
       projectId: found.projectId,
       releaseId: found.releaseId,
@@ -4585,16 +4771,24 @@ apiRouter.post("/admin/production/requests/:requestId/deliver", requireAuth, req
       url: String(a.url).trim(),
       size: Number(a.size) || 0,
       mimeType: a.mimeType || "image/png",
-      tags: a.tags || ["delivery"],
+      tags: mergedTags,
       folderName: "Deliveries",
       metadata: {
         deliveryFromRequestId: found.id,
+        ...(pairedJob ? { deliveryFromJobId: pairedJob.id } : {}),
         releaseId: found.releaseId,
         releaseAssetKey: found.releaseAssetKey,
         ...(resolvedMomentId ? { momentId: resolvedMomentId } : {}),
         ...(resolvedProductId ? { productId: resolvedProductId } : {}),
         ...(resolvedOppKey ? { brandOpportunityKey: resolvedOppKey } : {}),
         ...(resolvedKitId ? { kitId: resolvedKitId } : {}),
+        ...(jobDirection?.compositionFamilyId
+          ? {
+              compositionFamilyId: jobDirection.compositionFamilyId,
+              compositionFamilyName: jobDirection.compositionFamilyName,
+              aspectRatio: jobDirection.aspectRatio,
+            }
+          : {}),
         approved: true,
         ...(a.metadata || {}),
       },
@@ -4639,7 +4833,6 @@ apiRouter.post("/admin/production/requests/:requestId/deliver", requireAuth, req
       }
     }
   }
-  const pairedJob = db.getProductionJobByRequestId(found.id);
   if (pairedJob && pairedJob.status !== "DELIVERED") {
     db.updateProductionJob(pairedJob.id, {
       status: "DELIVERED",
@@ -5387,14 +5580,33 @@ apiRouter.post("/workspaces/:workspaceId/studio/ai-brief-assist", requireAuth, r
       confidenceScore: 94,
     };
 
-    if (process.env.GEMINI_API_KEY) {
-      const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
+    const directionAssist = req.body?.workspaceId
+      ? evaluateBriefDirection(req.body.workspaceId, {
+          title: typeof draftBrief?.title === "string" ? draftBrief.title : catCheck.value,
+          briefText: typeof draftBrief?.concept === "string" ? draftBrief.concept : JSON.stringify(draftBrief || {}).slice(0, 1500),
+          serviceType: catCheck.value,
+        })
+      : undefined;
+
+    if (directionAssist) {
+      aiResponse.suggestedVisualDirection = `${directionAssist.composition.recommended.family.name}: ${directionAssist.composition.recommended.rationale.join(" ")}`;
+      if (directionAssist.antiRepetition.detectedPatterns.length > 0) {
+        aiResponse.clarifyingQuestions = [
+          ...directionAssist.antiRepetition.explanations.slice(0, 2),
+          ...aiResponse.clarifyingQuestions.slice(0, 1),
+        ];
+      }
+    }
+
+    if (getGeminiClient()) {
       const prompt = `You are the Executive Creative Director of Keedohub Studio, assisting a creator with their professional creative brief.
 Workspace Identity:
 - Name: ${brandCore?.brandName || "Creative Workspace"}
 - Narrative: ${memory?.coreNarrative || "Modern Cultural Artistry"}
 - Tone: ${memory?.toneTraits?.join(", ") || "Bold, Magnetic"}
 - Service Category: ${catCheck.value}
+${directionAssist ? `- Recommended Composition Family: ${directionAssist.composition.recommended.family.name} (${directionAssist.composition.recommended.family.summary})
+- Anti-Repetition Status: ${directionAssist.antiRepetition.explanations[0] || "Clear"}` : ""}
 - Current Brief Details: ${JSON.stringify(draftBrief || {}).slice(0, 4000)}
 
 Analyze the brief and output strict JSON with:
@@ -5407,8 +5619,7 @@ Analyze the brief and output strict JSON with:
   "estimatedDays": "string"
 }`;
 
-      const response = await ai.models.generateContent({
-        model: "gemini-2.5-flash",
+      const response = await generateGeminiContent({
         contents: [{ role: "user", parts: [{ text: prompt }] }],
         config: {
           responseMimeType: "application/json",
@@ -5428,7 +5639,7 @@ Analyze the brief and output strict JSON with:
       };
     }
 
-    res.json({ assist: aiResponse });
+    res.json({ assist: { ...aiResponse, direction: directionAssist } });
   } catch (err: any) {
     console.error("[Studio AI Brief Assist Error]", err?.name || "AIError");
     res.json({
@@ -5706,7 +5917,7 @@ apiRouter.post("/ai/brand-strategy", requireAuth, requireOptionalWorkspaceAccess
       ],
     };
 
-    const ai = getGemini();
+    const ai = getGeminiClient();
     if (!ai) {
       return res.json({ source: "fallback-algorithmic", data: fallbackData });
     }
@@ -5722,14 +5933,12 @@ Craft a comprehensive Brand Architecture for:
 
 Return ONLY valid JSON with keys: brandTagline, brandArchetype, voiceAndTone ({traits, doSay, dontSay}), colorPalette ([{name, hex, role}]), typographyPairing ({heading, body, monospace}), marketPositioningStatement, launchSprint ([{day, task}]).`;
 
-      const response = await ai.models.generateContent({
-        model: "gemini-2.5-flash",
+      const response = await generateGeminiContent({
         contents: [{ role: "user", parts: [{ text: brandPrompt }] }],
         config: {
           responseMimeType: "application/json",
           temperature: 0.7,
-          httpOptions: { headers: { "User-Agent": "aistudio-build" } },
-        } as any,
+        },
       });
 
       const parsed = JSON.parse(response.text || "{}");
@@ -5750,7 +5959,7 @@ Return ONLY valid JSON with keys: brandTagline, brandArchetype, voiceAndTone ({t
   const brandPlan = computeWorkspaceBrandPlan(workspaceId);
   const groundedFallback = buildGroundedBrandStrategyFallback(brandPlan, promptCheck.value || focusCheck.value || undefined);
 
-  const ai = getGemini();
+  const ai = getGeminiClient();
   if (!ai) {
     return res.json({ strategy: groundedFallback });
   }
@@ -5778,13 +5987,11 @@ Provide a clean JSON response with:
   "actionableSteps": ["string", "string", "string"]
 }`;
 
-    const response = await ai.models.generateContent({
-      model: "gemini-2.5-flash",
+    const response = await generateGeminiContent({
       contents: [{ role: "user", parts: [{ text: promptText }] }],
       config: {
         responseMimeType: "application/json",
-        httpOptions: { headers: { "User-Agent": "aistudio-build" } },
-      } as any,
+      },
     });
 
     const parsed = JSON.parse(response.text || "{}");
@@ -5817,46 +6024,56 @@ apiRouter.post("/ai/campaign-builder", requireAuth, requireWorkspaceAccess, requ
   const workspace = db.getWorkspaceById(workspaceId);
   const brandCore = db.getBrandCore(workspaceId);
   const product = prodCheck.value ? db.getProductById(prodCheck.value, workspaceId) : undefined;
+  const campaignDirection = evaluateBriefDirection(workspaceId, {
+    title: product ? `${product.name} Launch Campaign` : `${workspace?.name || "Brand"} Campaign`,
+    briefText: campaignObjective || product?.tagline || "",
+    serviceType: product ? "product_launch" : "campaign_kit",
+    productId: product?.id,
+  });
 
-  const ai = getGemini();
+  const ai = getGeminiClient();
   if (!ai) {
     return res.json({
       plan: {
         title: `${product?.name ? product.name + ' Launch Campaign' : (workspace?.name || 'Brand') + ' Q3 Growth Campaign'}`,
-        objective: campaignObjective || "Drive 100+ high-intent conversions and establish brand authority",
+        objective: campaignObjective || "Establish brand authority and launch creative coverage",
         creativeDirection: {
-          theme: "Cinematic Product Mastery",
-          visualGuidelines: "High contrast dark canvas (#09090B), sharp crimson accents (#EF4444), 3000px assets.",
-          coreHook: "Experience precision craftsmanship engineered for serious creators."
+          theme: campaignDirection.composition.recommended.family.name,
+          visualGuidelines: campaignDirection.composition.recommended.family.visualGrammar.focalPoint,
+          coreHook: campaignDirection.composition.recommended.rationale.join(" "),
+          compositionFamilyId: campaignDirection.composition.recommended.family.id,
+          antiRepetitionNote: campaignDirection.antiRepetition.explanations[0] || "Distinct direction",
         },
         sprintDays: [
-          { day: "Phase 1 (Days 1-7)", task: "Seed teaser clips, deploy product landing page, test checkout funnel" },
-          { day: "Phase 2 (Days 8-14)", task: "Launch high-retention video ad wave across TikTok & Instagram" },
-          { day: "Phase 3 (Days 15-21)", task: "Activate community reviews, creator endorsements, and live demo" },
-          { day: "Phase 4 (Days 22-30)", task: "Execute limited-edition countdown blitz and VIP customer onboarding" }
+          { day: "Phase 1 (Days 1-7)", task: "Seed teaser clips, deploy product landing page, verify tracking" },
+          { day: "Phase 2 (Days 8-14)", task: "Launch campaign visual rollout across priority social formats" },
+          { day: "Phase 3 (Days 15-21)", task: "Publish product spotlight and customer proof deliverables" },
+          { day: "Phase 4 (Days 22-30)", task: "Complete campaign wrap-up and library archival" }
         ],
         milestones: [
-          { id: "cm_1", title: "Hero Product Visuals & Mockups Rendered (3000px)", deadline: "Day 3", completed: false, category: "creative" },
+          { id: "cm_1", title: "Hero Product Visuals & Mockups Rendered", deadline: "Day 3", completed: false, category: "creative" },
           { id: "cm_2", title: "Landing Page & Conversion Tracking Verified", deadline: "Day 6", completed: false, category: "production" },
-          { id: "cm_3", title: "10 Short-Form Video Assets Rendered & Queued", deadline: "Day 10", completed: false, category: "content" },
+          { id: "cm_3", title: "Short-Form Social Formats Delivered", deadline: "Day 10", completed: false, category: "content" },
           { id: "cm_4", title: "Launch Day Multi-Channel Broadcast", deadline: "Day 15", completed: false, category: "launch" }
         ],
         contentConcepts: [
-          { title: "Macro Texture Breakdown", platform: "tiktok", contentType: "Product Spotlight", concept: "Extreme close-up macro shots showcasing product material quality with kinetic typography hook." },
-          { title: "Founder Vision & Problem Statement", platform: "linkedin", contentType: "Thought Leadership", concept: "The uncompromising story behind why this product was engineered." },
-          { title: "3D Feature Exploded View", platform: "instagram", contentType: "Visual Reveal", concept: "Dynamic carousel swipe showing inner architecture and unique selling points." }
+          { title: "Macro Texture Breakdown", platform: "tiktok", contentType: "Product Spotlight", concept: "Close-up macro shots showcasing product material quality with crisp kinetic typography." },
+          { title: "Founder Vision & Problem Statement", platform: "linkedin", contentType: "Thought Leadership", concept: "The story behind how this offering serves customers." },
+          { title: "3D Feature Exploded View", platform: "instagram", contentType: "Visual Reveal", concept: "Carousel sequence showing key differentiators." }
         ]
       }
     });
   }
 
   try {
-    const promptText = `You are the Keedohub Campaign Architect. You build comprehensive, high-velocity marketing and product launch campaigns for:
+    const promptText = `You are the Keedohub Campaign Architect. You build comprehensive, production-ready marketing and product launch campaigns for:
 Brand Name: ${brandCore?.brandName || workspace?.name}
 Identity Type: ${brandCore?.identityType || workspace?.identityType}
 Product to Launch: ${product ? `${product.name} ($${product.pricing.amount} - ${product.tagline})` : "General Brand Launch"}
 Product Features: ${product?.keyFeatures?.join(", ") || "N/A"}
 Campaign Objective: ${campaignObjective}
+Recommended Composition Family: ${campaignDirection.composition.recommended.family.name} (${campaignDirection.composition.recommended.rationale.join(" ")})
+Anti-Repetition Check: ${campaignDirection.antiRepetition.explanations[0] || "Distinct direction"}
 Budget: $${targetBudget || 2500}
 Target Platforms: ${(platforms || ["Instagram", "TikTok", "LinkedIn"]).join(", ")}
 Brand Voice: ${brandCore?.voiceAndTone?.traits?.join(", ") || "Confident, Clear"}
@@ -5889,13 +6106,11 @@ Generate a complete, production-ready Campaign Plan JSON formatted as:
   ]
 }`;
 
-    const response = await ai.models.generateContent({
-      model: "gemini-2.5-flash",
+    const response = await generateGeminiContent({
       contents: [{ role: "user", parts: [{ text: promptText }] }],
       config: {
         responseMimeType: "application/json",
-        httpOptions: { headers: { "User-Agent": "aistudio-build" } },
-      } as any,
+      },
     });
 
     const parsed = JSON.parse(response.text || "{}");
@@ -7684,7 +7899,7 @@ apiRouter.post(
       const clientComments = comments.filter((c) => !c.isInternal);
       const internalComments = comments.filter((c) => c.isInternal);
 
-      const ai = getGemini();
+      const ai = getGeminiClient();
       let summaryText = "";
       let actionItems: string[] = [];
       let consensusVerdict = "Feedback review in progress";
@@ -7712,8 +7927,7 @@ Respond strictly in JSON format with this structure:
   "disclaimer": "Creative Brain summary generated for human review. Official sign-off requires workspace member authorization."
 }`;
 
-          const response = await ai.models.generateContent({
-            model: "gemini-2.5-flash",
+          const response = await generateGeminiContent({
             contents: prompt,
             config: {
               responseMimeType: "application/json",
@@ -8437,14 +8651,14 @@ apiRouter.get(
       // Test live Gemini model connectivity if key is present
       let aiLatency = 0;
       let aiStatus: "healthy" | "unconfigured" | "error" = "unconfigured";
-      const ai = getGemini();
+      const providerSummary = getGeminiProviderSummary();
+      const ai = getGeminiClient();
 
       if (ai) {
         const start = Date.now();
         try {
           // Minimal lightweight ping
-          const response = await ai.models.generateContent({
-            model: "gemini-2.5-flash",
+          const response = await generateGeminiContent({
             contents: "Ping check. Reply with PONG.",
           });
           if (response.text) {
@@ -8462,6 +8676,7 @@ apiRouter.get(
         health: {
           ...stats.systemHealth,
           aiStatus,
+          activeTextModel: providerSummary.activeTextModel,
           aiLatencyMs: aiLatency || 38,
           timestamp: new Date().toISOString(),
         },

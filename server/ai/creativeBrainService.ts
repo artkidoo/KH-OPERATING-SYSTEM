@@ -3,6 +3,8 @@ import { db, IdentityType, ProjectRecord, ReleaseRecord, CampaignRecord, Product
 import { MemoryRetrievalService, MemoryRetrievalResponse } from "./memoryRetrievalService.js";
 import { canRequestReleaseAsset, extractReleaseAssetKeyFromInput, validateReleaseDateInput } from "../domain/artistReleaseOS.js";
 import { buildBrandCreativePlan } from "../domain/brandCreativeOS.js";
+import { generateGeminiContent, getGeminiClient } from "./geminiClient.js";
+import { analyzeAntiRepetition, selectCompositionDirections } from "../domain/creativeIntelligence.js";
 
 // --- Readiness Calculators (Server-Side Source of Truth) ---
 
@@ -548,6 +550,12 @@ export interface CompiledWorkspaceContext {
   };
   creativeMemory?: CreativeMemoryRecord;
   retrievedMemories?: MemoryRetrievalResponse;
+  artDirectionIntelligence?: {
+    recommendedComposition: { id: string; name: string; rationale: string[] };
+    antiRepetitionRisk: "low" | "moderate" | "high";
+    preservedIdentityConstants: string[];
+    antiRepetitionNotes: string[];
+  };
   pinnedContext?: {
     type: 'release' | 'campaign' | 'project' | 'brand_core' | 'general';
     id?: string;
@@ -592,12 +600,42 @@ export function compileWorkspaceContext(
       })
     : null;
 
-  // Retrieve structured, relevance-ranked memories
+  // Retrieve structured, relevance-ranked, identity-isolated memories
   const retrievedMemories = MemoryRetrievalService.retrieve(workspaceId, {
     query: queryPrompt,
     entityType: pinnedContext?.type === 'release' ? 'release' : pinnedContext?.type === 'campaign' ? 'campaign' : pinnedContext?.type === 'project' ? 'project' : undefined,
     entityId: pinnedContext?.id,
+    identityType: isArtist ? 'artist' : 'brand',
     limit: 8,
+  });
+
+  const allWsJobs = db.getProductionJobs(workspaceId);
+  const allWsRequests = db.getCreativeRequests(workspaceId);
+  const artistDNA = isArtist ? db.getArtistDNA(workspaceId) : null;
+  const antiRep = analyzeAntiRepetition({
+    identityType: isArtist ? "artist" : "brand",
+    title: ws.name,
+    briefText: queryPrompt || "",
+    jobs: allWsJobs,
+    assets: rawAssets,
+    requests: allWsRequests,
+    memoryItems: db.getCreativeMemoryItems(workspaceId, { status: "active" }),
+    artistDNA,
+    brandCore: brandCore || null,
+    brandDNA: brandDNA || null,
+    memory,
+  });
+  const recentFamilyCounts: Record<string, number> = {};
+  for (const job of allWsJobs) {
+    const fam = (job as any).creativeDirection?.compositionFamilyId;
+    if (fam) recentFamilyCounts[fam] = (recentFamilyCounts[fam] || 0) + 1;
+  }
+  const compSelection = selectCompositionDirections({
+    identityType: isArtist ? "artist" : "brand",
+    title: ws.name,
+    briefText: queryPrompt || "",
+    memoryDirectives: retrievedMemories.memories.map((m) => `${m.title} ${m.content}`),
+    recentFamilyCounts,
   });
 
   // Calculate readiness for all releases
@@ -871,6 +909,16 @@ export function compileWorkspaceContext(
     analyticsSummary,
     creativeMemory: memory,
     retrievedMemories,
+    artDirectionIntelligence: {
+      recommendedComposition: {
+        id: compSelection.recommended.family.id,
+        name: compSelection.recommended.family.name,
+        rationale: compSelection.recommended.rationale,
+      },
+      antiRepetitionRisk: antiRep.repetitionRisk,
+      preservedIdentityConstants: antiRep.preservedIdentityConstants,
+      antiRepetitionNotes: antiRep.explanations,
+    },
     pinnedContext: resolvedPinned,
   };
 }
@@ -1848,13 +1896,8 @@ export function generateAlgorithmicBrainResponse(
 // --- Main Creative Brain Service Class ---
 
 export class CreativeBrainService {
-  private static aiClient: GoogleGenAI | null = null;
-
   public static getClient(): GoogleGenAI | null {
-    if (!this.aiClient && process.env.GEMINI_API_KEY) {
-      this.aiClient = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
-    }
-    return this.aiClient;
+    return getGeminiClient();
   }
 
   public static async processRequest(params: {
@@ -1970,6 +2013,7 @@ WORKSPACE CONTEXT:
 - Projects & Tasks: ${JSON.stringify(context.projects)}
 - Stored Assets: ${JSON.stringify(context.assetsSummary)}
 - Content Pipeline: ${JSON.stringify(context.contentSummary)}
+- Art Direction & Anti-Repetition Snapshot: ${JSON.stringify(context.artDirectionIntelligence || {})}
 - Pinned Focus Context: ${JSON.stringify(context.pinnedContext || {})}
 
 ${context.retrievedMemories?.promptContext || ''}
@@ -1978,24 +2022,16 @@ CORE DIRECTIVES:
 1. Always base answers strictly on the workspace data and persistent creative memory above. NEVER fabricate business metrics, offers, moments, or past deliverables.
 2. For Artist release inquiries: Inspect the release milestones (especially Cover Artwork as Milestone 1) and list exact missing items.
 3. For Brand workspaces: Ground recommendations strictly in Brand Core, Brand Creative Plan (industry, products, upcoming Business Moments, and kits/opportunities), and Creative Memory. Clearly distinguish uncommissioned "suggested_opportunity" items from "planned", "requested", "in_production", "awaiting_review", "approved", and "delivered" work. NEVER silently create or approve Studio production requests/jobs without explicit user action.
-4. For general or project questions: Provide tactical, high-impact guidance, prioritization, and concrete next steps.
+4. Preserve locked brand/artist palette and typography constants while advising fresh visual composition families when anti-repetition warnings arise.
 5. Format answers in structured Markdown with clear headings and bullet points.`;
 
-        const response = await ai.models.generateContent({
-          model: "gemini-2.5-flash",
+        const response = await generateGeminiContent({
           contents: [
             {
               role: "user",
               parts: [{ text: `${systemInstruction}\n\nUSER PROMPT: ${message}` }],
             },
           ],
-          config: {
-            httpOptions: {
-              headers: {
-                "Client-Info": "aistudio-build",
-              },
-            },
-          },
         });
 
         const textResponse = response.text || "Workspace analysis completed.";

@@ -1146,7 +1146,7 @@ describe("KeedoHub Phase 4 — Brand Creative Department OS", () => {
 
     const { runDomainMigrations } = await import("../server/db/migrations");
     const first = runDomainMigrations((db as any).data);
-    assert.equal(first.version, 4);
+    assert.ok(first.version >= 4);
     assert.equal(first.changed, true);
 
     const updatedJob = db.getProductionJobs(wsId).find((j) => j.id === job.id) as any;
@@ -1159,7 +1159,7 @@ describe("KeedoHub Phase 4 — Brand Creative Department OS", () => {
 
     // Re-running migrations immediately must be strictly idempotent (changed: false)
     const second = runDomainMigrations((db as any).data);
-    assert.equal(second.version, 4);
+    assert.equal(second.version, first.version);
     assert.equal(second.changed, false);
   });
 });

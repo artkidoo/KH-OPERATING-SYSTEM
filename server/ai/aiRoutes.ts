@@ -1,16 +1,7 @@
 import { Router, Response, NextFunction } from "express";
-import { GoogleGenAI } from "@google/genai";
 import type { AuthenticatedRequest } from "../routes";
 import { validateBoundedString } from "../security/guards";
-
-let geminiClient: GoogleGenAI | null = null;
-function getGemini(): GoogleGenAI | null {
-  if (!geminiClient && process.env.GEMINI_API_KEY) {
-    geminiClient = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
-  }
-  return geminiClient;
-}
-
+import { generateGeminiContent, getGeminiClient } from "./geminiClient";
 import type { IdentityType } from "../db";
 
 export function registerDomainAiRoutes(
@@ -67,7 +58,7 @@ export function registerDomainAiRoutes(
       };
 
       try {
-        const ai = getGemini();
+        const ai = getGeminiClient();
         if (!ai) {
           return res.status(200).json({
             source: "fallback-algorithmic",
@@ -87,8 +78,7 @@ Generate an elite, hyper-tactical, 30-Day Music Release Campaign Blueprint & Pro
 
 Return ONLY a valid JSON object matching this structure (no markdown fences, just pure JSON) with keys: tagline, diasporaAngle, phases, dspPitch, pressReleaseExcerpt, contentHooks, hashtags, algorithmStrategy, releaseChecklist.`;
 
-        const response = await ai.models.generateContent({
-          model: "gemini-2.5-flash",
+        const response = await generateGeminiContent({
           contents: prompt,
           config: { responseMimeType: "application/json", temperature: 0.7 },
         });
@@ -150,7 +140,7 @@ Return ONLY a valid JSON object matching this structure (no markdown fences, jus
       };
 
       try {
-        const ai = getGemini();
+        const ai = getGeminiClient();
         if (!ai) {
           return res.json({
             source: "fallback",
@@ -174,8 +164,7 @@ Return JSON format:
   "soundBites": ["2 punchy press quote headlines"]
 }`;
 
-        const response = await ai.models.generateContent({
-          model: "gemini-2.5-flash",
+        const response = await generateGeminiContent({
           contents: prompt,
           config: { responseMimeType: "application/json" },
         });
@@ -219,7 +208,7 @@ Return JSON format:
       const safeSection = sectionCheck.value || "verse";
 
       try {
-        const ai = getGemini();
+        const ai = getGeminiClient();
         if (!ai) {
           return res.json({
             source: "fallback",
@@ -237,8 +226,7 @@ Create world-class lyrics and timestamped lines for:
 
 Return ONLY a valid JSON object matching keys: title, bpm, keyTheme, rhymeScheme, lines (array of {timeMs, timeFormatted, text, section}), hookVariations, syllableCadenceTip.`;
 
-        const response = await ai.models.generateContent({
-          model: "gemini-2.5-flash",
+        const response = await generateGeminiContent({
           contents: prompt,
           config: { responseMimeType: "application/json", temperature: 0.8 },
         });
@@ -286,7 +274,7 @@ Return ONLY a valid JSON object matching keys: title, bpm, keyTheme, rhymeScheme
       const safePresaves = Number.isFinite(Number(preSaveCount)) ? Math.max(0, Number(preSaveCount)) : 250;
 
       try {
-        const ai = getGemini();
+        const ai = getGeminiClient();
         if (!ai) {
           return res.json({
             source: "fallback",
@@ -305,8 +293,7 @@ Generate an ultra-high-converting, data-backed editorial pitch for:
 
 Return ONLY a valid JSON object matching keys: dspPitchShort, pressPitchFull, curatorDMEmail, pitchScore, scoreBreakdown, targetPlaylists.`;
 
-        const response = await ai.models.generateContent({
-          model: "gemini-2.5-flash",
+        const response = await generateGeminiContent({
           contents: prompt,
           config: { responseMimeType: "application/json", temperature: 0.7 },
         });
@@ -344,7 +331,7 @@ Return ONLY a valid JSON object matching keys: dspPitchShort, pressPitchFull, cu
       const safeWidth = Number.isFinite(Number(stereoWidth)) ? Math.max(0, Math.min(200, Number(stereoWidth))) : 100;
 
       try {
-        const ai = getGemini();
+        const ai = getGeminiClient();
         if (!ai) {
           return res.json({
             source: "fallback",
@@ -362,8 +349,7 @@ Analyze these technical acoustic metrics for:
 
 Provide an executive mastering health report in JSON with keys: masteringGrade, overallVerdict, dspStatus ({spotify, appleMusic, youtube, clubDJ}), acousticCritiques (array of {band, status, fix}), actionableSteps (string[]).`;
 
-        const response = await ai.models.generateContent({
-          model: "gemini-2.5-flash",
+        const response = await generateGeminiContent({
           contents: prompt,
           config: { responseMimeType: "application/json", temperature: 0.6 },
         });

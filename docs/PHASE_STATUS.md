@@ -10,9 +10,9 @@
 
 | Metric | Value |
 |---|---|
-| **Active / Closing Phase** | Phase 4 — Brand Creative Department (**Completed**); Experience Architecture, Grid Consistency & Skeleton Loading Pass (**Completed**) |
-| **Next Approved Phase** | **Phase 5 — Creative Intelligence & Art Direction** (**Planned — Paused**) |
-| **Overall Codebase Baseline** | Vite + React + TypeScript + Express API (`server.ts`, `server/app.ts`, `server/routes.ts`); Phase 1 security baseline locked (`18/18`), Phase 2 consolidation verified (`7/7`), Phase 3 Artist Release OS verified (`8/8`), Phase 4 Brand Creative Department OS verified (`16/16`), and Experience Architecture + Final Grid Consistency & Skeleton Loading Pass verified (`7/7` navigation/hygiene checks; total `56/56` tests passing across 15 suites, `tsc --noEmit`, `npm run build`, and live Playwright Light+Dark multi-viewport grid/reduced-motion verification across `375/390/768/1024/1280/1440`). |
+| **Active / Closing Phase** | **Phase 5 — Creative Intelligence & Art Direction** (**Completed**) |
+| **Next Approved Phase** | **Phase 6 — Studio Production Operations** (**Planned**) |
+| **Overall Codebase Baseline** | Vite + React + TypeScript + Express API (`server.ts`, `server/app.ts`, `server/routes.ts`); Phase 1 security baseline locked (`18/18`), Phase 2 consolidation verified (`7/7`), Phase 3 Artist Release OS verified (`8/8`), Phase 4 Brand Creative Department OS verified (`16/16`), Experience Architecture + Grid/Skeleton pass verified (`7/7`), and **Phase 5 Creative Intelligence & Art Direction** verified (`5/5`; total `61/61` tests passing across 16 suites, `tsc --noEmit`, and `npm run build`). |
 
 ---
 
@@ -25,7 +25,7 @@
 | **Phase 2** | Core Architecture & Canonical Workflows | **Completed** | Phase 1 | Domain models, migrations, & lifecycle consolidated (`ADR-010`–`ADR-012`) |
 | **Phase 3** | Artist Release OS | **Completed** | Phase 2 | Cover-first milestone gating (`ADR-006`) & release planning OS |
 | **Phase 4** | Brand Creative Department | **Completed** | Phase 2 | Brand DNA token injection, 11-industry taxonomy, Moments, Kits & Brand Planning OS (`ADR-007`) |
-| **Phase 5** | Creative Intelligence & Art Direction | **Planned** | Phases 2, 3, 4 | Creative memory & anti-repetition architecture |
+| **Phase 5** | Creative Intelligence & Art Direction | **Completed** | Phases 2, 3, 4 | Contextual Memory, 10 Composition Families, Anti-Repetition, Quality Rubrics & Human Art Direction Authority (`ADR-013`) |
 | **Phase 6** | Studio Production Operations | **Planned** | Phases 1, 2, 3, 4 | Production queue, QA gates, & delivery hardening |
 | **Phase 7** | Membership & Customer Experience | **Planned** | Phases 1, 2, 6 | Server-authoritative tiers & verified billing |
 | **Phase 8** | Notifications & Connected Workflows | **Planned** | Phases 1, 3, 4, 6 | Consent-aware reminders & scoped integrations |
@@ -262,4 +262,39 @@
   - `compile_applet` (`npm run build`) and `lint_applet` (`tsc --noEmit`): **passed (0 errors)**.
   - Live Playwright Chromium verification across `375x812`, `390x844`, `768x1024`, `1024x768`, `1280x800`, and `1440x900` in Light & Dark modes: verified 2-column mobile / 2-column tablet / 4-column desktop portfolio, resource, and process grids, loaded specimen imagery, `0px` horizontal overflow across homepage and workspace, and `animation: none` under `prefers-reduced-motion: reduce`.
   - `data/keedohub_db.json` restored to clean empty state (`0` users, `0` sessions, `0` workspaces).
+
+---
+
+### Phase 5 — Creative Intelligence & Art Direction
+- **Status:** `Implemented` (**Completed**) — **Phase 6 has NOT started.**
+- **Dependencies:** Verified Phases 1–4 baseline (`ADR-001`–`ADR-012`), Public Website & Experience Architecture milestones.
+- **Implemented Capabilities:**
+  1. **Contextual Creative Memory Retrieval (`server/ai/memoryRetrievalService.ts`, `server/db.ts`):**
+     - Workspace-isolated and Artist-vs-Brand separated retrieval combining structured `creative_memory_items` with canonical Brand Core / Brand DNA / Artist DNA rules and production approval/revision outcomes (`recordProductionOutcome`, automatic capture in `addJobApproval` and `addJobRevision` without duplicating entries).
+     - Explicitly separates `confirmed` provenance (explicit rules, pinned items, approved directions) vs `inferred` provenance (extracted feedback/patterns), detects opposing style/tone directives (`OPPOSING_DIRECTIVE_PAIRS`), skips untouched bootstrap defaults so empty workspaces report `emptyHistory: true` honestly without fabricating history, honors `memory_block_rules`, and redacts credentials/secret keys/emails to `[REDACTED]`.
+  2. **Structured Visual Composition Families (`server/domain/creativeIntelligence.ts`, `src/types.ts`):**
+     - Defines the 10-family `COMPOSITION_FAMILIES` catalog (`subject_centered_hero`, `typography_led_editorial`, `asymmetric_editorial`, `negative_space_minimal`, `modular_grid_system`, `layered_collage_texture`, `geometric_framing`, `product_spotlight_macro`, `narrative_photographic`, `high_impact_typographic`) with `aspectRatios`, `supportedFormats`, `unsuitableFormats`, and 5-part `visualGrammar`.
+     - `inferTargetFormatAndAspect` and `selectCompositionDirections` honor target geometry (including square `1:1` DSP covers and `9:16` vertical safe zones) and explicitly place unsuitable/aspect-incompatible families in `rejectedOrUnsuitable`.
+  3. **Grounded Anti-Repetition Intelligence (`server/domain/creativeIntelligence.ts`):**
+     - `analyzeAntiRepetition` inspects deduplicated `ProductionJobRecord`s, `AssetRecord`s, requests, and active memory warnings with recency decay, flags repetitive composition families and recurring conceptual motifs, surfaces up to 3 `suggestedAlternatives`, and explicitly protects Brand/Artist locked palettes, typography pairings, logo rules, and confirmed visual rules inside `preservedIdentityConstants` so brand/artist continuity is never penalized as repetition.
+  4. **Creative Quality Rubrics & Human Art Direction Authority (`server/domain/creativeIntelligence.ts`, `server/routes.ts`):**
+     - `evaluateCreativeQualityRubric` strictly separates objective `technicalRequirements` (brief completeness, format/aspect resolution, identity baseline, Cover-First readiness, deliverable package & safe-media validity) from subjective `artDirectionJudgments` (composition suitability, identity avoid guardrails, memory conflicts, originality diversity).
+     - Strictly advisory (`advisoryOnly: true`, `autoDecisionPerformed: false`): never auto-approves or auto-rejects jobs/deliverables. Studio Admins save job art direction (`PUT /api/admin/production/jobs/:jobId/art-direction`) and record audited human decisions (`POST /api/admin/production/jobs/:jobId/rubric-override` logging `PRODUCTION_ART_DIRECTION_UPDATED` / `PRODUCTION_RUBRIC_OVERRIDE`).
+     - Client endpoints strip `intelligenceSnapshot`, `internalNotes`, `assignedAdminId`, and `creativeDirection.selectedBy` (`sanitizeJobForArtistClient`, `sanitizeJobForClient`).
+  5. **Centralized AI Model Config & Lifecycle/UI Integration (`server/ai/geminiClient.ts`, `server/ai/creativeIntelligenceService.ts`, `server/ai/creativeBrainService.ts`, `server/radar/creativeRadarService.ts`, `server/db/migrations.ts`, `SystemHealthTab.tsx`, `ProductionCenter.tsx`, `RequestsView.tsx`):**
+     - All `@google/genai` client creation and model resolution consolidate in `server/ai/geminiClient.ts` (`GEMINI_TEXT_MODEL` env var, defaulting to `gemini-2.5-flash`; zero hardcoded `gemini-2.5-flash` strings outside `geminiClient.ts`), with `buildSafeGenerationConfig` stripping unsupported sampling flags for Gemini 4 models and `SystemHealthTab` rendering `activeTextModel` dynamically.
+     - Creative Brain (`compileWorkspaceContext`, `generateAlgorithmicBrainResponse`, prompt guidance) and Creative Radar inject retrieved creative memory, composition direction, and anti-repetition checks without inventing claims or silently creating requests.
+     - `ProductionCenter.tsx` includes the internal **Art Direction & Quality Intelligence** workspace (composition catalog & grammar inspector, anti-repetition + preserved constants, confirmed/inferred memory citations, technical vs subjective rubric cards, and human override controls). `RequestsView.tsx` includes client-safe optional **"Preview Direction"** (`POST /api/workspaces/:workspaceId/intelligence/brief-direction`).
+     - Migration `v5` (`runDomainMigrations` in `server/db/migrations.ts`) deterministically and idempotently backfills `compositionFamilyId`/`compositionFamilyName`/`aspectRatio` onto delivered `AssetRecord`s and normalizes `creative_memory_items` status/tags.
+- **Verification Evidence:**
+  - `npm test` (Phases 1–5 + Public Navigation full suite): **61/61 tests passed across 16 suites (0 failed)**:
+    - `tests/security.phase1.test.ts`: **18/18 passed** (6 suites).
+    - `tests/phase2.consolidation.test.ts`: **7/7 passed**.
+    - `tests/phase3.artistReleaseOS.test.ts`: **8/8 passed** (Cover-First gating & release OS non-regression verified).
+    - `tests/phase4.brandCreativeOS.test.ts`: **16/16 passed** (Brand OS, Moments, Kits, Sync & Migration v4+ compatibility verified).
+    - `tests/publicNavigation.test.ts`: **7/7 passed**.
+    - `tests/phase5.creativeIntelligence.test.ts`: **5/5 passed** (Memory retrieval isolation/provenance/conflicts/empty-history/redaction; 10-family selection & aspect/format rejection; anti-repetition continuity preservation & pattern detection; advisory rubric & admin-only audited human override; centralized `GEMINI_TEXT_MODEL` & Gemini 4 config sanitization, client snapshot redaction, delivery tag indexing, post-delivery memory capture, Cover-First non-regression, Brain no-silent-write check, and Migration `v5` idempotency).
+  - `compile_applet` (`npm run build`) and `lint_applet` (`tsc --noEmit`): **passed (0 errors)**.
+  - Live HTTP health & SPA check against restarted dev server (`http://127.0.0.1:3000/api/health` and `/`): responded `200`; `data/keedohub_db.json` verified untouched at `0` users, `0` sessions, `0` workspaces. (Note: headless browser binary is not installed in this container sandbox; interactive React/UI rendering is verified by `tsc --noEmit`, Vite bundle compilation, and API contract tests.)
+
 

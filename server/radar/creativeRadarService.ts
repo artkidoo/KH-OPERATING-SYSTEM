@@ -1,6 +1,7 @@
 import { db, RadarSignalRecord, RadarSeverity, RadarCategory, RadarSignalType, RadarAffectedEntityRecord, RadarRecommendedActionRecord } from "../db";
-import { GoogleGenAI } from "@google/genai";
 import { buildBrandCreativePlan } from "../domain/brandCreativeOS";
+import { generateGeminiContent, getGeminiClient } from "../ai/geminiClient";
+import { MemoryRetrievalService } from "../ai/memoryRetrievalService";
 
 export interface RadarDigest {
   workspaceId: string;
@@ -40,14 +41,7 @@ export interface RadarStats {
 }
 
 export class CreativeRadarService {
-  private ai: GoogleGenAI | null = null;
-
-  constructor() {
-    const apiKey = process.env.GEMINI_API_KEY;
-    if (apiKey) {
-      this.ai = new GoogleGenAI({ apiKey });
-    }
-  }
+  constructor() {}
 
   /**
    * Main proactive evaluation engine for a specific workspace.
@@ -1023,12 +1017,15 @@ export class CreativeRadarService {
     }
 
     const workspace = db.getWorkspaceById(workspaceId);
-    const memories = db.getCreativeMemoryItems(workspaceId, { status: "active" });
+    const retrieved = MemoryRetrievalService.retrieve(workspaceId, {
+      query: `${signal.title} ${signal.explanation} ${userQuery || ""}`.trim(),
+      identityType: workspace?.identityType === "brand" ? "brand" : "artist",
+      limit: 6,
+    });
 
     // If Gemini AI is available, generate rich contextual advice
-    if (this.ai) {
+    if (getGeminiClient()) {
       try {
-        const memoryDirectives = memories.slice(0, 4).map((m) => `- [${m.category.toUpperCase()}] ${m.title}: ${m.content}`).join("\n");
         const prompt = `You are the Keedohub Creative Brain & Proactive Intelligence Radar diagnostic advisor.
 A critical operational signal has been flagged on the user's creative operating system:
 
@@ -1045,8 +1042,7 @@ WORKSPACE CONTEXT:
 - Workspace Name: ${workspace?.name} (${workspace?.identityType})
 - Genre/Niche: ${workspace?.genreOrNiche || "General"}
 
-ACTIVE CREATIVE MEMORY DIRECTIVES:
-${memoryDirectives || "Standard creative operations"}
+${retrieved.promptContext}
 
 USER SPECIFIC QUERY (if any):
 "${userQuery || "Why was this flagged and what is the exact step-by-step resolution plan?"}"
@@ -1059,8 +1055,7 @@ Please provide a structured, razor-sharp executive response with:
 
 Keep the response concise, authoritative, professional, and directly actionable. Avoid fluff.`;
 
-        const response = await this.ai.models.generateContent({
-          model: "gemini-2.5-flash",
+        const response = await generateGeminiContent({
           contents: prompt,
         });
 

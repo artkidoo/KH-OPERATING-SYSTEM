@@ -282,6 +282,13 @@ export function isCoverArtworkRequest(input: {
 export function sanitizeJobForArtistClient(job: ProductionJobRecord): SanitizedReleaseJob {
   const copy: any = { ...job };
   delete copy.internalNotes;
+  delete copy.assignedAdminId;
+  delete copy.intelligenceSnapshot;
+  if (copy.creativeDirection && typeof copy.creativeDirection === "object") {
+    const dirCopy = { ...copy.creativeDirection };
+    delete dirCopy.selectedBy;
+    copy.creativeDirection = dirCopy;
+  }
   if (Array.isArray(copy.deliverables)) {
     copy.deliverables = copy.deliverables.map((d: any) => ({
       ...d,

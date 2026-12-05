@@ -83,15 +83,22 @@ export interface BrandIndustryDefinition {
   }[];
 }
 
-export interface SanitizedProductionJob extends Omit<ProductionJobRecord, "internalNotes" | "assignedAdminId"> {
+export interface SanitizedProductionJob extends Omit<ProductionJobRecord, "internalNotes" | "assignedAdminId" | "intelligenceSnapshot"> {
   internalNotes?: never;
   assignedAdminId?: never;
+  intelligenceSnapshot?: never;
 }
 
 export function sanitizeJobForClient(job: ProductionJobRecord): SanitizedProductionJob {
   const copy: any = { ...job };
   delete copy.internalNotes;
   delete copy.assignedAdminId;
+  delete copy.intelligenceSnapshot;
+  if (copy.creativeDirection && typeof copy.creativeDirection === "object") {
+    const dirCopy = { ...copy.creativeDirection };
+    delete dirCopy.selectedBy;
+    copy.creativeDirection = dirCopy;
+  }
   if (Array.isArray(copy.deliverables)) {
     copy.deliverables = copy.deliverables
       .filter((d: any) => d.status !== "internal" && d.status !== "internal_review")

@@ -182,7 +182,7 @@ export const SystemHealthTab: React.FC = () => {
               <div className="space-y-2 text-xs font-mono">
                 <div className="flex justify-between py-1 border-b border-border/30">
                   <span className="text-muted-foreground">Active Model</span>
-                  <span className="text-foreground font-bold">gemini-2.5-flash</span>
+                  <span className="text-foreground font-bold">{health.activeTextModel || "Server Default"}</span>
                 </div>
                 <div className="flex justify-between py-1 border-b border-border/30">
                   <span className="text-muted-foreground">API Latency</span>

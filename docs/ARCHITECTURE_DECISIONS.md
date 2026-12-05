@@ -51,10 +51,10 @@
 - **Consequences:** Ensures visual consistency across announcement graphics, teasers, countdowns, Spotify Canvas/motion, social kits, and EPKs while synchronizing delivered assets to `AssetRecord.releaseId`.
 
 ## ADR-007: Brand DNA Token Integration & Anti-Template-Sameness Quality Principle
-- **Status:** Partially Implemented (Phase 4 Brand DNA Token & Planning OS Implemented; Phase 5 Anti-Repetition & Art-Direction Rubric Next)
+- **Status:** Accepted & Enforced (Phase 4 Brand DNA Token & Planning OS; Phase 5 Composition Families, Anti-Repetition & Quality Rubric)
 - **Context:** Generic recolored templates or repetitive AI outputs undermine KeedoHub's promise as an outsourced creative department.
-- **Decision:** Brand creative production must consume verified Brand DNA (logo, approved color palette, typography, voice, offers, positioning) and select across distinct art-direction and composition families with anti-repetition checks and grounded facts—never fabricated business claims or generic monthly greetings as strategy.
-- **Consequences:** Requires structured creative memory retrieval and a pre-delivery quality rubric in Phase 5.
+- **Decision:** Brand creative production consumes verified Brand DNA (logo, approved color palette, typography, voice, offers, positioning) and evaluates requests/jobs through distinct art-direction composition families, grounded anti-repetition analysis, retrieved creative memory, and advisory quality rubrics while preserving locked identity tokens as intentional continuity.
+- **Consequences:** Implemented end-to-end across Phase 4 (`brandCreativeOS.ts`) and Phase 5 (`creativeIntelligence.ts`, `memoryRetrievalService.ts`, `creativeIntelligenceService.ts`).
 
 ## ADR-008: Security & Persistence Source of Truth Baseline
 - **Status:** Accepted & Enforced (Locked in Phase 1)
@@ -71,7 +71,7 @@
 - **Decision:**
   1. **Customer-Only Demo Scope:** `POST /api/auth/demo` permits only `"artist"` and `"brand"` identities strictly bound to `systemRole = "user"`, rejects privileged roles (`403`), and is disabled in production unless `ALLOW_DEMO_MODE=true`. Admin bootstrap accounts (`ADMIN_BOOTSTRAP_EMAIL` / `ADMIN_BOOTSTRAP_PASSWORD`) originate exclusively at server startup.
   2. **Server-Authoritative Entitlements & Strict RBAC:** Client routes cannot mutate `membershipTier`, `ownerId`, `identityType`, or workspace `status` (`403`). `membershipEntitlement` is computed server-side on request creation, `support` cannot escalate into admin lifecycle/entitlement paths, studio quote pricing is server-derived, and centralized workspace RBAC enforces `viewer`, `client`, `collaborator`, and manager boundaries.
-  3. **Unified AI Security Gateway & Safe Media Inputs:** All `/api/ai/*` and AI helper routes live behind `requireAuth`, workspace RBAC checks, bounded conversation/tool/prompt validation, sliding-window rate limits (`429`), and the supported `gemini-2.5-flash` model tier. Asset URLs across all upload/release/studio/collaboration routes require `http(s):` or base64-only safe raster/audio/video/PDF data URIs (blocking SVG/HTML XSS and path traversal).
+  3. **Unified AI Security Gateway & Safe Media Inputs:** All `/api/ai/*` and AI helper routes live behind `requireAuth`, workspace RBAC checks, bounded conversation/tool/prompt validation, sliding-window rate limits (`429`), and centralized Gemini model configuration (`server/ai/geminiClient.ts` via `GEMINI_TEXT_MODEL`, defaulting to `gemini-2.5-flash` with parameter sanitization for Gemini 4 models). Asset URLs across all upload/release/studio/collaboration routes require `http(s):` or base64-only safe raster/audio/video/PDF data URIs (blocking SVG/HTML XSS and path traversal).
   4. **Immediate Session & Workspace Enforcement:** Account suspension or system-role updates immediately revoke active sessions (`revokeSessionsForUser`); suspended accounts and suspended workspaces are blocked across login, onboarding, and scoped endpoints.
 - **Consequences:** Establishes a verified multi-tenant security baseline for Phase 2 canonical workflow consolidation and Phase 7 paid billing integration.
 
@@ -103,5 +103,17 @@
   2. `brand_cores` and `brand_dna` bidirectionally synchronize shared positioning, identity, voice, colors, typography, and audience attributes without recursion; `creative_memories` summary fields synchronize deterministically with structured `creative_memory_items` keyed by `metadata.originKey`.
   3. `server/db/migrations.ts` (`runDomainMigrations`) runs deterministically and idempotently on startup (`initialize` / `reloadFromActiveStore`) to normalize legacy request stages, pair orphaned requests/jobs, stamp `identityType` safely, backfill project tasks, and sync Brand/Memory collections without destroying existing data.
   4. `db.deleteWorkspace()` performs complete cascading cleanup across all dependent workspace collections.
-- **Consequences:** Guarantees clean multi-vertical boundaries and consistent state prior to Phase 3 (Artist Release OS) and Phase 4 (Brand Creative Department). Phase 3 work remains unstarted.
+- **Consequences:** Guarantees clean multi-vertical boundaries and consistent state prior to Phase 3 (Artist Release OS) and Phase 4 (Brand Creative Department).
+
+## ADR-013: Phase 5 Creative Intelligence, Visual Composition Families, Anti-Repetition & Human Art Direction Authority
+- **Status:** Accepted & Enforced (Implemented in Phase 5)
+- **Context:** Phase 5 required making KeedoHub's Artist and Brand creative workflows more context-aware, compositionally diverse, original, and quality-consistent without introducing competing domain tables, DIY client Canvas tools, fabricated historical claims, or autonomous AI approvals/rejections.
+- **Decision:**
+  1. **Contextual Creative Memory (`server/ai/memoryRetrievalService.ts`):** Memory retrieval stays strictly scoped by `workspaceId` and `identityType`, distinguishes `confirmed` vs `inferred` provenance, flags opposing aesthetic directives (`conflicts`), honors `memory_block_rules`, redacts secrets/emails (`[REDACTED]`), excludes untouched workspace bootstrap defaults so sparse workspaces report `emptyHistory: true`, and captures real approval/revision outcomes automatically onto canonical `creative_memory_items`.
+  2. **10-Family Visual Composition Architecture (`server/domain/creativeIntelligence.ts`):** Structured creative directions organize into 10 canonical `COMPOSITION_FAMILIES` with format/aspect constraints (`1:1`, `4:5`, `9:16`, `16:9`, `print_a4`), rejecting unsuitable/aspect-incompatible pairings explicitly in `rejectedOrUnsuitable`.
+  3. **Grounded Continuity-Preserving Anti-Repetition:** `analyzeAntiRepetition` inspects deduplicated jobs, assets, requests, and active warnings with recency decay while keeping Brand/Artist locked palettes, typography systems, logo rules, and confirmed visual guardrails in `preservedIdentityConstants` exempt from repetition penalties.
+  4. **Advisory Quality Rubrics & Audited Human Override Authority:** `evaluateCreativeQualityRubric` cleanly separates objective `technicalRequirements` from subjective `artDirectionJudgments`, remains strictly advisory (`advisoryOnly: true`, `autoDecisionPerformed: false`), restricts job art-direction selection (`PUT /api/admin/production/jobs/:jobId/art-direction`) and rubric overrides (`POST /api/admin/production/jobs/:jobId/rubric-override`) to `super_admin`/`admin` with audit logs (`PRODUCTION_ART_DIRECTION_UPDATED`, `PRODUCTION_RUBRIC_OVERRIDE`), and strips `intelligenceSnapshot` and `creativeDirection.selectedBy` from customer responses.
+  5. **Centralized AI Provider Configuration & Migration v5 (`server/ai/geminiClient.ts`, `server/db/migrations.ts`):** All server AI calls resolve models through `getGeminiTextModel()` (`GEMINI_TEXT_MODEL`, default `gemini-2.5-flash`), and idempotent Migration `v5` backfills delivered asset composition metadata and normalizes memory tags/statuses.
+- **Consequences:** Elevates creative consistency and Studio Art Direction tooling while preserving human creative authority and strict multi-tenant security ahead of Phase 6 Studio Production Operations.
+
 

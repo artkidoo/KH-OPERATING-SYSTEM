@@ -3,7 +3,7 @@ import { useAuth } from "../context/AuthContext";
 import { useWorkspace } from "../context/WorkspaceContext";
 import { useMembership } from "../hooks/useMembership";
 import { api } from "../services/api";
-import { CreativeRequest } from "../types";
+import { CreativeRequest, ClientBriefDirectionAssist } from "../types";
 import {
   Inbox,
   Plus,
@@ -121,6 +121,28 @@ export function RequestsView({
   const [revisionNote, setRevisionNote] = useState("");
   const [loadError, setLoadError] = useState<string | null>(null);
 
+  // Phase 5: Optional advisory brief-direction preview
+  const [directionPreview, setDirectionPreview] = useState<ClientBriefDirectionAssist | null>(null);
+  const [evaluatingBrief, setEvaluatingBrief] = useState(false);
+
+  const handleEvaluateBrief = async () => {
+    if (!wsId) return;
+    setEvaluatingBrief(true);
+    try {
+      const res = await api.intelligence.evaluateBriefDirection(wsId, {
+        title: title.trim() || selectedType,
+        briefText: `${creativeDirection} ${referenceLinks}`.trim(),
+        serviceType: selectedType,
+        projectId: selectedProjectId || undefined,
+      });
+      setDirectionPreview(res.direction);
+    } catch (err: unknown) {
+      onNotify(err instanceof Error ? err.message : "Could not preview art direction.", "error");
+    } finally {
+      setEvaluatingBrief(false);
+    }
+  };
+
   const loadRequests = async () => {
     if (!wsId) return;
     setLoading(true);
@@ -168,6 +190,7 @@ export function RequestsView({
       setTitle("");
       setCreativeDirection("");
       setReferenceLinks("");
+      setDirectionPreview(null);
       setShowNewModal(false);
       onNotify("Creative request dispatched to KeedoHub Studio.", "success");
       loadRequests();
@@ -528,6 +551,54 @@ export function RequestsView({
                   placeholder="https://pinterest.com/..., https://drive.google.com/..."
                   className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)] focus:outline-none focus:border-[var(--accent-color)]"
                 />
+              </div>
+
+              {/* Advisory Brief Readiness & Art Direction Preview */}
+              <div className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-3.5 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="text-xs font-bold text-[var(--bento-text)]">Art Direction & Brief Readiness Preview</p>
+                    <p className="text-[11px] text-[var(--bento-muted)]">
+                      Inspect recommended visual framing, preserved workspace identity constants, and brief completeness before submitting.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleEvaluateBrief}
+                    disabled={evaluatingBrief}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--accent-border)] bg-[var(--accent-light)] px-3 py-1.5 text-[11px] font-bold text-[var(--accent-pill-text)] cursor-pointer disabled:opacity-50"
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    {evaluatingBrief ? "Checking..." : "Preview Direction"}
+                  </button>
+                </div>
+
+                {directionPreview && (
+                  <div className="space-y-2 pt-2 border-t border-[var(--bento-border)] text-[11px]">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-bold text-[var(--bento-text)]">
+                        Recommended Framing: {directionPreview.composition.recommended.family.name} ({directionPreview.composition.appliedAspectRatio})
+                      </span>
+                      <span className="font-semibold text-[var(--bento-muted)]">
+                        {directionPreview.briefReadiness.readinessVerdict.replace(/_/g, " ")}
+                      </span>
+                    </div>
+                    <p className="text-[var(--bento-muted)]">{directionPreview.composition.recommended.rationale.join(" ")}</p>
+                    <p className="text-[var(--bento-muted)]">{directionPreview.antiRepetition.explanations[0] || ""}</p>
+                    {directionPreview.antiRepetition.preservedIdentityConstants.length > 0 && (
+                      <p className="text-[var(--bento-subtle)]">
+                        Locked constants preserved: {directionPreview.antiRepetition.preservedIdentityConstants.join("; ")}
+                      </p>
+                    )}
+                    {directionPreview.briefReadiness.technicalRequirements
+                      .filter((t) => t.status !== "pass")
+                      .map((t) => (
+                        <p key={t.id} className="text-amber-600 dark:text-amber-400">
+                          • {t.label}: {t.detail}
+                        </p>
+                      ))}
+                  </div>
+                )}
               </div>
             </div>
 

@@ -231,12 +231,14 @@ export function WorkspaceInspect({ wsId, onClose, openRequest }: { wsId: string;
 // §12/§15 Production Detail — everything Admin needs to produce the work:
 // customer, workspace, DNA, request, project, brief, references, requirements,
 // notes, transitions, assignment, revisions, approvals, delivery.
-export function RequestDetail({ req, onClose, onRefresh, onError, openWorkspace }: {
+export function RequestDetail({ req, onClose, onRefresh, onError, openWorkspace, pairedJobId, openProduction }: {
   req: OpsReq;
   onClose: () => void;
   onRefresh: () => Promise<void>;
   onError: (m: string) => void;
   openWorkspace: (wsId: string) => void;
+  pairedJobId?: string;
+  openProduction?: (jobId: string) => void;
 }) {
   const prod = api.production as unknown as OpsProdApi;
   const status = req.lifecycleStatus || "SUBMITTED";
@@ -270,6 +272,9 @@ export function RequestDetail({ req, onClose, onRefresh, onError, openWorkspace 
         </div>
         <div className="flex items-center gap-2">
           <OpsPill v={status} />
+          {openProduction && pairedJobId && (
+            <button onClick={() => openProduction(pairedJobId)} className="rounded-lg bg-red-600 px-2.5 py-1 text-[11px] font-bold text-white cursor-pointer">Art Direction & Job →</button>
+          )}
           <button onClick={() => openWorkspace(req.workspaceId)} className="rounded-lg bg-zinc-800 px-2.5 py-1 text-[11px] font-bold text-white">Open workspace</button>
           <button onClick={onClose} className="rounded-lg bg-zinc-800 px-2.5 py-1 text-[11px] font-bold text-white">Close</button>
         </div>
@@ -1074,7 +1079,15 @@ export function OpsConsole({ section, canProduction, openProduction }: {
       {ops.error && <div className="rounded-2xl border border-red-500/40 bg-red-500/10 p-3 text-xs text-red-300">{ops.error} <button onClick={() => void ops.load()} className="ml-2 underline">Retry</button></div>}
 
       {detailReq ? (
-        <RequestDetail req={detailReq} onClose={() => setDetailReq(null)} onRefresh={async () => { await (ops.load as () => Promise<void>)(); }} onError={setNotice} openWorkspace={openWorkspaceFromDetail} />
+        <RequestDetail
+          req={detailReq}
+          onClose={() => setDetailReq(null)}
+          onRefresh={async () => { await (ops.load as () => Promise<void>)(); }}
+          onError={setNotice}
+          openWorkspace={openWorkspaceFromDetail}
+          pairedJobId={(ops.jobs as OpsJob[]).find((j) => j.requestId === detailReq.id)?.id}
+          openProduction={canProduction ? openProduction : undefined}
+        />
       ) : viewWs ? (
         <WorkspaceInspect wsId={viewWs} onClose={() => setViewWs(null)} openRequest={(r) => { setViewWs(null); setDetailReq(r); }} />
       ) : section === "operations" ? (
