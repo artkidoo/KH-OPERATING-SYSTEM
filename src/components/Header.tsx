@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from "react";
-import { ActiveTab, IdentityType } from "../types";
+import { ActiveTab } from "../types";
 import { useTheme } from "../context/ThemeContext";
 import { useAuth } from "../context/AuthContext";
 import { ThemeSelectorModal } from "./ThemeSelectorModal";
@@ -8,7 +8,6 @@ import { NotificationCenterModal } from "./NotificationCenterModal";
 import { KeedohubLogo } from "./KeedohubLogo";
 import { api } from "../services/api";
 import {
-  Sparkles,
   BookOpen,
   Search,
   Menu,
@@ -20,7 +19,6 @@ import {
   User as UserIcon,
   LogOut,
   Plus,
-  CheckCircle2,
   Bell,
   HardDrive,
   ShieldAlert,
@@ -41,7 +39,7 @@ export const Header: React.FC<HeaderProps> = ({
   openCommandPalette,
 }) => {
   const { themeMode, toggleThemeMode } = useTheme();
-  const { user, workspaces, activeWorkspace, switchWorkspace, logout, openOnboarding, isDemo } = useAuth();
+  const { user, activeWorkspace, logout, isDemo } = useAuth();
 
   const [isScrolled, setIsScrolled] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -50,10 +48,8 @@ export const Header: React.FC<HeaderProps> = ({
   const [authModalMode, setAuthModalMode] = useState<"login" | "signup">("login");
   const [isNotificationModalOpen, setIsNotificationModalOpen] = useState(false);
   const [unreadNotifCount, setUnreadNotifCount] = useState(0);
-  const [isWorkspaceDropdownOpen, setIsWorkspaceDropdownOpen] = useState(false);
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
 
-  const workspaceDropdownRef = useRef<HTMLDivElement>(null);
   const userMenuRef = useRef<HTMLDivElement>(null);
   const isPublicPage = isPublicTab(activeTab);
 
@@ -113,9 +109,6 @@ export const Header: React.FC<HeaderProps> = ({
   // Close dropdowns on outside click
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
-      if (workspaceDropdownRef.current && !workspaceDropdownRef.current.contains(e.target as Node)) {
-        setIsWorkspaceDropdownOpen(false);
-      }
       if (userMenuRef.current && !userMenuRef.current.contains(e.target as Node)) {
         setIsUserMenuOpen(false);
       }
@@ -128,30 +121,11 @@ export const Header: React.FC<HeaderProps> = ({
     const handleEscape = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
       setMobileMenuOpen(false);
-      setIsWorkspaceDropdownOpen(false);
       setIsUserMenuOpen(false);
     };
     window.addEventListener("keydown", handleEscape);
     return () => window.removeEventListener("keydown", handleEscape);
   }, []);
-
-  const getIdentityBadge = (type?: IdentityType) => {
-    switch (type) {
-      case "artist":
-        return (
-          <span className="px-1.5 py-0.5 rounded text-[9px] font-mono font-bold bg-red-500/15 text-[var(--accent-pill-text)]">
-            ARTIST
-          </span>
-        );
-      case "brand":
-      default:
-        return (
-          <span className="px-1.5 py-0.5 rounded text-[9px] font-mono font-bold bg-blue-500/15 text-blue-500">
-            BRAND
-          </span>
-        );
-    }
-  };
 
   return (
     <>
@@ -217,96 +191,6 @@ export const Header: React.FC<HeaderProps> = ({
                 </div>
               </button>
 
-              {/* Workspace Switcher Pill (Signed-in only; yields at 1024px lg so desktop nav stays single-row) */}
-              {user && (
-                <div className="relative hidden sm:block lg:hidden xl:block" ref={workspaceDropdownRef}>
-                  <button
-                    type="button"
-                    onClick={() => setIsWorkspaceDropdownOpen(!isWorkspaceDropdownOpen)}
-                    className="flex items-center gap-2 px-2.5 py-1.5 rounded-xl bg-[var(--bento-card)] hover:bg-[var(--bento-elevated)] border border-[var(--bento-border)] text-xs text-[var(--bento-text)] transition-all cursor-pointer max-w-[155px] xl:max-w-[180px]"
-                    aria-expanded={isWorkspaceDropdownOpen}
-                    aria-controls="header-workspace-menu"
-                    aria-label={`Switch workspace, current workspace ${activeWorkspace?.name || "My Workspace"}`}
-                  >
-                    <span className="w-2 h-2 rounded-full bg-red-500 shrink-0" />
-                    <span className="truncate font-semibold text-[var(--bento-text)]">
-                      {activeWorkspace?.name || "My Workspace"}
-                    </span>
-                    <ChevronDown className="w-3.5 h-3.5 text-[var(--bento-muted)] shrink-0" />
-                  </button>
-
-                  {isWorkspaceDropdownOpen && (
-                    <div
-                      id="header-workspace-menu"
-                      aria-label="Workspaces"
-                      className="absolute left-0 mt-2 w-64 bg-[var(--bento-card)] border border-[var(--bento-border)] rounded-2xl shadow-2xl p-2 z-50 animate-fade-in space-y-1"
-                    >
-                      <div className="px-2.5 py-1.5 text-[10px] font-mono font-bold text-[var(--bento-muted)] uppercase tracking-wider">
-                        Active Workspaces ({workspaces.length})
-                      </div>
-
-                      <div className="space-y-1 max-h-48 overflow-y-auto">
-                        {workspaces.map((ws) => {
-                          const isCurrent = ws.id === activeWorkspace?.id;
-                          return (
-                            <button
-                              key={ws.id}
-                              type="button"
-                              onClick={() => {
-                                switchWorkspace(ws.id);
-                                setIsWorkspaceDropdownOpen(false);
-                              }}
-                              className={`w-full flex items-center justify-between p-2 rounded-xl text-left text-xs transition-colors cursor-pointer ${
-                                isCurrent
-                                  ? "bg-[var(--accent-light)] text-[var(--bento-text)] border border-[var(--accent-border)] font-bold"
-                                  : "text-[var(--bento-muted)] hover:bg-[var(--bento-elevated)] hover:text-[var(--bento-text)]"
-                              }`}
-                            >
-                              <div className="flex items-center gap-2 min-w-0">
-                                <span className="w-2 h-2 rounded-full bg-red-500 shrink-0" />
-                                <span className="truncate">{ws.name}</span>
-                              </div>
-                              <div className="flex items-center gap-1.5">
-                                {getIdentityBadge(ws.identityType)}
-                                {isCurrent && <CheckCircle2 className="w-3.5 h-3.5 text-[var(--accent-pill-text)]" />}
-                              </div>
-                            </button>
-                          );
-                        })}
-                      </div>
-
-                      <div className="pt-2 border-t border-[var(--bento-border)] space-y-1">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setIsWorkspaceDropdownOpen(false);
-                            openOnboarding({
-                              isNewAccount: false,
-                              defaultIdentity: activeWorkspace?.identityType || "artist",
-                            });
-                          }}
-                          className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-xl text-xs text-amber-500 hover:bg-[var(--bento-elevated)] transition-colors font-semibold cursor-pointer"
-                        >
-                          <Sparkles className="w-3.5 h-3.5" />
-                          <span>Run OS Setup Wizard</span>
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setIsWorkspaceDropdownOpen(false);
-                            openAuthModal("login");
-                          }}
-                          className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-xl text-xs text-[var(--accent-pill-text)] hover:bg-[var(--bento-elevated)] transition-colors font-semibold cursor-pointer"
-                        >
-                          <Plus className="w-3.5 h-3.5" />
-                          <span>Switch account</span>
-                        </button>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              )}
             </div>
 
             {/* Center: Desktop Primary Navigation */}

@@ -840,6 +840,8 @@ export interface NotificationItem {
   id: string;
   workspaceId: string;
   userId?: string;
+  identityContext?: 'artist' | 'brand' | 'all';
+  eventType?: string;
   fingerprint?: string;
   title: string;
   message: string;
@@ -855,9 +857,39 @@ export interface NotificationItem {
   entityType?: string;
   entityId?: string;
   entityTitle?: string;
+  expiresAt?: string;
+  deliveryChannels?: ('in_app' | 'email')[];
+  deliveryStatus?: {
+    in_app: 'delivered';
+    email?: 'pending' | 'sent' | 'failed' | 'disabled' | 'skipped';
+  };
   metadata?: Record<string, any>;
   createdAt: string;
   timestamp?: string;
+}
+
+export interface NotificationOutboxItem {
+  id: string;
+  workspaceId: string;
+  notificationId?: string;
+  userId?: string;
+  recipientEmail?: string;
+  recipientName?: string;
+  channel: 'in_app' | 'email';
+  eventType: string;
+  title: string;
+  message: string;
+  status: 'pending' | 'delivered' | 'failed' | 'disabled' | 'skipped';
+  attempts: number;
+  maxAttempts: number;
+  nextAttemptAt?: string;
+  lastAttemptAt?: string;
+  deliveredAt?: string;
+  lastError?: string;
+  idempotencyKey: string;
+  metadata?: Record<string, any>;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface ActivityLog {
@@ -934,6 +966,9 @@ export interface WorkspaceNotificationPreferences {
   revisionAlerts: boolean;
   deliveryAlerts: boolean;
   blockedAlerts: boolean;
+  billingAlerts?: boolean;
+  releaseAlerts?: boolean;
+  emailNotifications?: boolean;
 }
 
 export interface BriefClarification {

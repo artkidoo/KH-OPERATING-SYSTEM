@@ -66,6 +66,7 @@ const ARRAY_COLLECTIONS = [
   "billing_webhook_events",
   "billing_audit_logs",
   "email_verifications",
+  "notification_outbox",
 ] as const;
 
 export type ArrayCollectionKey = (typeof ARRAY_COLLECTIONS)[number];
@@ -122,6 +123,7 @@ export function createEmptyDatabase(): DatabaseSchema {
     billing_webhook_events: [],
     billing_audit_logs: [],
     email_verifications: [],
+    notification_outbox: [],
     platform_settings: {
       id: "global",
       maintenanceMode: false,

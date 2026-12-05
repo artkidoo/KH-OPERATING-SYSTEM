@@ -367,7 +367,7 @@ export function WorkspaceShell({
       </aside>
 
       {/* Main Workspace Stage */}
-      <main className="workspace-main min-w-0 pb-20 lg:pb-0 space-y-5">
+      <main className="workspace-main min-w-0 space-y-5">
         {/* Workspace Top Bar & Dynamic Breadcrumbs */}
         <div className="workspace-toolbar">
           <div className="flex items-center gap-2 min-w-0 flex-1">
@@ -538,44 +538,6 @@ export function WorkspaceShell({
             </div>
           ))}
 
-        {/* Compact Studio Brief CTA below content on tablet/mobile (<1280px) */}
-        <div className="xl:hidden pt-2">
-          <div className="bento-card p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div className="space-y-1">
-              <div className="flex items-center gap-2">
-                <Sparkles className="w-4 h-4 text-[var(--accent-pill-text)]" />
-                <span className="text-[11px] font-mono uppercase tracking-wider text-[var(--bento-muted)]">
-                  KeedoHub Production Studio
-                </span>
-              </div>
-              <h3 className="text-sm font-bold text-[var(--bento-text)]">
-                {identity === "artist"
-                  ? "Ready to commission release artwork, visualizers, or promo?"
-                  : "Need campaign visuals, pitch decks, or brand design assets?"}
-              </h3>
-              <p className="text-xs text-[var(--bento-muted)]">
-                Submit a brief directly from your workspace and review every draft inside My Work.
-              </p>
-            </div>
-            <div className="flex items-center gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={() => navTo("requests")}
-                className="px-4 py-2 rounded-xl bg-theme-accent text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
-              >
-                <span>Submit Studio Brief</span>
-                <ArrowRight className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => navTo("my-work")}
-                className="px-3.5 py-2 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] text-xs font-semibold text-[var(--bento-text)] hover:bg-[var(--bento-card-hover)] cursor-pointer"
-              >
-                My Work
-              </button>
-            </div>
-          </div>
-        </div>
       </main>
 
       {/* Right Workspace Context Rail (>=1280px) */}

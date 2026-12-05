@@ -148,6 +148,7 @@ export function runDomainMigrations(data: DatabaseSchema): MigrationReport {
     "feature_flags",
     "support_tickets",
     "production_jobs",
+    "notification_outbox",
   ] as any;
 
   for (const key of arrayKeys) {
@@ -1136,8 +1137,41 @@ export function runDomainMigrations(data: DatabaseSchema): MigrationReport {
     appliedSteps.push("migrate_v8_audio_foundation");
   }
 
+  // ---- Migration v9: Notification Outbox & Connected Workflows additive normalization (idempotent) ----
+  let v9Touched = false;
+  if (!Array.isArray((data as any).notification_outbox)) {
+    (data as any).notification_outbox = [];
+    v9Touched = true;
+  }
+
+  for (const ws of data.workspaces || []) {
+    const wsAny = ws as any;
+    if (wsAny.settings) {
+      const prefs = wsAny.settings.notificationPreferences;
+      if (prefs && typeof prefs === "object") {
+        if (typeof prefs.billingAlerts !== "boolean") {
+          prefs.billingAlerts = true;
+          v9Touched = true;
+        }
+        if (typeof prefs.releaseAlerts !== "boolean") {
+          prefs.releaseAlerts = true;
+          v9Touched = true;
+        }
+        if (typeof prefs.emailNotifications !== "boolean") {
+          prefs.emailNotifications = false;
+          v9Touched = true;
+        }
+      }
+    }
+  }
+
+  if (v9Touched) {
+    changed = true;
+    appliedSteps.push("migrate_v9_notifications_outbox");
+  }
+
   return {
-    version: 8,
+    version: 9,
     appliedSteps,
     changed,
     stats,

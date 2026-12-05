@@ -1,6 +1,7 @@
 import crypto from "crypto";
 import type { Router, Request, Response, NextFunction } from "express";
 import { db } from "../db";
+import { notificationService } from "../notifications/notificationService";
 import type {
   UserRecord,
   PaymentTransactionRecord,
@@ -141,6 +142,23 @@ function applyVerifiedPaymentSuccess(params: {
         "membership",
         params.tx.userId
       );
+      void notificationService.emit({
+        workspaceId: ws.id,
+        eventType: "billing.payment_confirmed",
+        title: "Membership Payment Confirmed",
+        message: `Your ${subscription.planCode.replace("_", " ").toUpperCase()} subscription (${params.tx.currency} ${params.tx.amount}) has been confirmed and is active through ${periodEnd.slice(0, 10)}.`,
+        category: "billing",
+        severity: "medium",
+        type: "success",
+        userId: params.tx.userId,
+        entityType: "subscription",
+        entityId: subscription.id,
+        entityTitle: subscription.planCode,
+        actionTab: "membership",
+        actionLabel: "View Membership",
+        idempotencyKey: `billing.payment_confirmed:${params.tx.id}`,
+        channels: ["in_app", "email"],
+      });
       db.logActivity(
         ws.id,
         params.actorUserId,
@@ -215,6 +233,24 @@ function applyFailedOrGracePayment(params: {
       metadata: { reference: params.tx.reference, transactionId: updatedTx.id },
     });
   }
+
+  void notificationService.emit({
+    workspaceId: params.tx.workspaceId,
+    eventType: sub && sub.status === "grace_period" ? "billing.subscription_grace_period" : "billing.payment_failed",
+    title: sub && sub.status === "grace_period" ? "Payment Failed — 5-Day Grace Period Active" : "Membership Payment Failed",
+    message: `Payment attempt of ${params.tx.currency} ${params.tx.amount} failed (${params.reason}). ${sub && sub.status === "grace_period" ? "You have entered a 5-day grace period to retain Pro access." : "Please check your payment method and retry."}`,
+    category: "billing",
+    severity: "high",
+    type: "warning",
+    userId: params.tx.userId,
+    entityType: "subscription",
+    entityId: sub?.id,
+    actionTab: "membership",
+    actionLabel: "Resolve Billing",
+    idempotencyKey: `billing.failed:${params.tx.id}`,
+    channels: ["in_app", "email"],
+  });
+
   void nowIso;
   return updatedTx;
 }
@@ -479,6 +515,23 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
           newStatus: pendingSub.status,
           reason: `Initiated ${provider} checkout (${normalizedCurrency} ${serverAmount}) for ${cleanPlanCode}.`,
           metadata: { reference, transactionId: tx.id },
+        });
+
+        void notificationService.emit({
+          workspaceId,
+          eventType: "billing.checkout_initiated",
+          title: "Membership Checkout Initiated",
+          message: `Checkout session created for ${cleanPlanCode.replace("_", " ").toUpperCase()} (${normalizedCurrency} ${serverAmount}) via ${provider.toUpperCase()}.`,
+          category: "billing",
+          severity: "low",
+          type: "info",
+          userId: user.id,
+          entityType: "subscription",
+          entityId: pendingSub.id,
+          actionTab: "membership",
+          actionLabel: "View Billing",
+          idempotencyKey: `billing.checkout:${reference}`,
+          channels: ["in_app"],
         });
 
         return res.status(201).json({
@@ -816,6 +869,25 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
         previousStatus: prevStatus,
         newStatus: "cancelled",
         reason: cleanReason,
+      });
+
+      void notificationService.emit({
+        workspaceId,
+        eventType: "billing.subscription_cancelled",
+        title: "Subscription Cancelled",
+        message: hasRemainingPaidWindow
+          ? `Your subscription renewal was cancelled. Pro entitlements remain active until ${sub.currentPeriodEnd?.slice(0, 10)}.`
+          : `Your workspace subscription has been cancelled and returned to the Free plan.`,
+        category: "billing",
+        severity: "medium",
+        type: "info",
+        userId: user.id,
+        entityType: "subscription",
+        entityId: updatedSub.id,
+        actionTab: "membership",
+        actionLabel: "View Plan",
+        idempotencyKey: `billing.cancelled:${updatedSub.id}:${nowIso.slice(0, 10)}`,
+        channels: ["in_app", "email"],
       });
 
       res.json({

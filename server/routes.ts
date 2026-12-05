@@ -13,6 +13,7 @@ import { analyticsService } from "./analytics/analyticsService";
 import { WorkflowEngine } from "./workflow/workflowEngine";
 import { serverIntegrationService } from "./integrations/serverIntegrationService";
 import { registerBillingRoutes } from "./billing/billingRoutes";
+import { notificationService } from "./notifications/notificationService";
 import { getDefaultCanonicalPlan, sanitizePlanConfigUpdates } from "./domain/membershipBilling";
 import {
   mintAudioAccessToken,
@@ -603,6 +604,24 @@ apiRouter.post("/auth/verification/request", requireAuth, authRateLimit, (req: A
     return res.json({ alreadyVerified: true, emailVerified: true, message: "Email address is already verified." });
   }
   const verif = db.createEmailVerificationToken(user.id, user.email);
+  if (user.defaultWorkspaceId) {
+    void notificationService.emit({
+      workspaceId: user.defaultWorkspaceId,
+      eventType: "security.email_verification",
+      title: "Email Verification Token Issued",
+      message: `A verification token was requested for account email ${user.email}. Complete verification to secure your workspace.`,
+      category: "security",
+      severity: "medium",
+      type: "info",
+      userId: user.id,
+      entityType: "user",
+      entityId: user.id,
+      actionTab: "profile",
+      actionLabel: "Verify Email",
+      idempotencyKey: `security.email_verif:${user.id}:${new Date().toISOString().slice(0, 10)}`,
+      channels: ["in_app", "email"],
+    });
+  }
   const isProd = (process.env.NODE_ENV || "").toLowerCase().trim() === "production";
   res.status(201).json({
     emailVerified: false,
@@ -1690,6 +1709,25 @@ apiRouter.post("/workspaces/:workspaceId/releases", requireAuth, requireWorkspac
       req.user!.id
     );
 
+    void notificationService.emit({
+      workspaceId: req.params.workspaceId,
+      eventType: "release.created",
+      title: `Release Created: ${release.title}`,
+      message: `Artist release '${release.title}' planned for ${release.releaseDate}.`,
+      category: "release",
+      severity: "low",
+      type: "info",
+      identityContext: "artist",
+      userId: req.user!.id,
+      entityType: "release",
+      entityId: release.id,
+      entityTitle: release.title,
+      actionTab: "music",
+      actionLabel: "View Release",
+      idempotencyKey: `release.created:${release.id}`,
+      channels: ["in_app"],
+    });
+
     res.status(201).json({ release });
   } catch (err: any) {
     res.status(400).json({ error: err.message || "Failed to create release" });
@@ -1748,6 +1786,45 @@ function handleUpdateRelease(req: AuthenticatedRequest, res: Response) {
 
   try {
     const updated = db.updateRelease(req.params.releaseId, req.params.workspaceId, req.body);
+    if (updated.coverStatus === "approved") {
+      void notificationService.emit({
+        workspaceId: req.params.workspaceId,
+        eventType: "release.cover_approved",
+        title: `Release Cover Approved: ${updated.title}`,
+        message: `Milestone 1 cover artwork approved for '${updated.title}'. Asset kit production unlocked.`,
+        category: "release",
+        severity: "medium",
+        type: "success",
+        identityContext: "artist",
+        userId: req.user!.id,
+        entityType: "release",
+        entityId: updated.id,
+        entityTitle: updated.title,
+        actionTab: "music",
+        actionLabel: "View Release",
+        idempotencyKey: `release.cover_approved:${updated.id}`,
+        channels: ["in_app"],
+      });
+    } else {
+      void notificationService.emit({
+        workspaceId: req.params.workspaceId,
+        eventType: "release.updated",
+        title: `Release Updated: ${updated.title}`,
+        message: `Release details updated for '${updated.title}'.`,
+        category: "release",
+        severity: "low",
+        type: "info",
+        identityContext: "artist",
+        userId: req.user!.id,
+        entityType: "release",
+        entityId: updated.id,
+        entityTitle: updated.title,
+        actionTab: "music",
+        actionLabel: "View Release",
+        idempotencyKey: `release.updated:${updated.id}:${Date.now()}`,
+        channels: ["in_app"],
+      });
+    }
     res.json({ release: updated });
   } catch (err: any) {
     const status =
@@ -1904,6 +1981,25 @@ apiRouter.post(
       releaseId,
       `Uploaded ${metaCheck.formatLabel} master audio '${metaCheck.safeName}' for '${release.title}'`
     );
+
+    void notificationService.emit({
+      workspaceId,
+      eventType: "release.audio_uploaded",
+      title: "Master Audio Track Uploaded",
+      message: `Master audio '${metaCheck.safeName}' (${metaCheck.formatLabel}, ${(stored.sizeBytes / (1024 * 1024)).toFixed(1)} MB) attached to '${release.title}'.`,
+      category: "release",
+      severity: "low",
+      type: "success",
+      identityContext: "artist",
+      userId: req.user!.id,
+      entityType: "release",
+      entityId: release.id,
+      entityTitle: release.title,
+      actionTab: "music",
+      actionLabel: "View Release",
+      idempotencyKey: `release.audio:${release.id}:${result.asset.id}`,
+      channels: ["in_app"],
+    });
 
     res.status(201).json({
       asset: result.asset,
@@ -4240,6 +4336,26 @@ apiRouter.post("/workspaces/:workspaceId/creative-requests", requireAuth, requir
   } as any);
 
   try {
+    const isBrand = ws?.identityType === "brand";
+    void notificationService.emit({
+      workspaceId: req.params.workspaceId,
+      eventType: isBrand ? "brand.request_submitted" : "production.request_submitted",
+      title: isBrand ? "Brand Creative Brief Submitted" : "Creative Request Submitted",
+      message: `Your request for '${labelCheck.value}' was received and queued for studio production.`,
+      category: isBrand ? "brand" : "production",
+      severity: "low",
+      type: "info",
+      identityContext: isBrand ? "brand" : "artist",
+      userId: req.user!.id,
+      entityType: "creative_request",
+      entityId: creativeRequest.id,
+      entityTitle: labelCheck.value,
+      actionTab: "requests",
+      actionLabel: "View Request",
+      idempotencyKey: `${isBrand ? "brand" : "production"}.submitted:${creativeRequest.id}`,
+      channels: ["in_app", "email"],
+    });
+
     db.emitOperationalNotification(req.params.workspaceId, {
       eventType: "lifecycleUpdates",
       fingerprint: `pjob_submitted:${createdJob.id}`,
@@ -4390,6 +4506,23 @@ apiRouter.post("/workspaces/:workspaceId/creative-requests/:requestId/clarify", 
       actor: { id: req.user!.id, name: req.user!.fullName || req.user!.email, role: "client" },
     });
     db.resolveNotificationsByFingerprintPrefix(req.params.workspaceId, `pjob_clarify:${pairedJob.id}`);
+    void notificationService.emit({
+      workspaceId: req.params.workspaceId,
+      eventType: "production.clarification_received",
+      title: "Brief Clarification Received",
+      message: `Clarification response submitted for '${pairedJob.serviceName}'. Production queue resumed.`,
+      category: "production",
+      severity: "low",
+      type: "info",
+      userId: req.user!.id,
+      entityType: "production_job",
+      entityId: pairedJob.id,
+      entityTitle: pairedJob.serviceName,
+      actionTab: "my-work",
+      actionLabel: "View Job",
+      idempotencyKey: `pjob_clarify_recv:${pairedJob.id}:${result.clarification.id}`,
+      channels: ["in_app"],
+    });
     db.logActivity(
       req.params.workspaceId,
       req.user!.id,
@@ -4526,6 +4659,23 @@ apiRouter.post("/workspaces/:workspaceId/production-jobs/:jobId/clarify", requir
       actor: { id: req.user!.id, name: req.user!.fullName || req.user!.email, role: "client" },
     });
     db.resolveNotificationsByFingerprintPrefix(req.params.workspaceId, `pjob_clarify:${job.id}`);
+    void notificationService.emit({
+      workspaceId: req.params.workspaceId,
+      eventType: "production.clarification_received",
+      title: "Brief Clarification Received",
+      message: `Clarification response submitted for '${job.serviceName}'. Production queue resumed.`,
+      category: "production",
+      severity: "low",
+      type: "info",
+      userId: req.user!.id,
+      entityType: "production_job",
+      entityId: job.id,
+      entityTitle: job.serviceName,
+      actionTab: "my-work",
+      actionLabel: "View Job",
+      idempotencyKey: `pjob_clarify_recv:${job.id}:${result.clarification.id}`,
+      channels: ["in_app"],
+    });
     db.logActivity(
       req.params.workspaceId,
       req.user!.id,
@@ -9539,6 +9689,38 @@ apiRouter.post(
     } catch (err: any) {
       console.error("[Create Support Ticket Error]", err);
       res.status(500).json({ error: "Failed to submit support ticket" });
+    }
+  }
+);
+
+// 22. Admin Notification & Outbox Telemetry HQ (Phase 8)
+apiRouter.get(
+  "/admin/notifications/health",
+  requireAuth,
+  requireAdmin(["super_admin", "admin", "support"]),
+  (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const health = notificationService.getAdminHealth();
+      const outboxRecords = db.getAllNotificationOutboxRecords().slice(0, 100);
+      res.json({ success: true, health, outboxRecords });
+    } catch (err: any) {
+      console.error("[Admin Notification Health Error]", err);
+      res.status(500).json({ error: "Failed to retrieve notification telemetry" });
+    }
+  }
+);
+
+apiRouter.post(
+  "/admin/notifications/retry",
+  requireAuth,
+  requireAdmin(["super_admin", "admin"]),
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const result = await notificationService.retryFailedDeliveries();
+      res.json({ success: true, ...result });
+    } catch (err: any) {
+      console.error("[Admin Retry Deliveries Error]", err);
+      res.status(500).json({ error: "Failed to retry outbox deliveries" });
     }
   }
 );

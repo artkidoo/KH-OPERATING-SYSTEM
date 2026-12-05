@@ -857,6 +857,8 @@ export interface NotificationRecord {
   id: string;
   workspaceId: string;
   userId?: string;
+  identityContext?: 'artist' | 'brand' | 'all';
+  eventType?: string;
   fingerprint?: string;
   title: string;
   message: string;
@@ -872,7 +874,38 @@ export interface NotificationRecord {
   entityId?: string;
   entityTitle?: string;
   link?: string;
+  expiresAt?: string;
+  deliveryChannels?: ('in_app' | 'email')[];
+  deliveryStatus?: {
+    in_app: 'delivered';
+    email?: 'pending' | 'sent' | 'failed' | 'disabled' | 'skipped';
+  };
+  metadata?: Record<string, any>;
   createdAt: string;
+}
+
+export interface NotificationOutboxRecord {
+  id: string;
+  workspaceId: string;
+  notificationId?: string;
+  userId?: string;
+  recipientEmail?: string;
+  recipientName?: string;
+  channel: 'in_app' | 'email';
+  eventType: string;
+  title: string;
+  message: string;
+  status: 'pending' | 'delivered' | 'failed' | 'disabled' | 'skipped';
+  attempts: number;
+  maxAttempts: number;
+  nextAttemptAt?: string;
+  lastAttemptAt?: string;
+  deliveredAt?: string;
+  lastError?: string;
+  idempotencyKey: string;
+  metadata?: Record<string, any>;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface ActivityLogRecord {
@@ -1023,6 +1056,9 @@ export interface WorkspaceNotificationPreferences {
   revisionAlerts: boolean;
   deliveryAlerts: boolean;
   blockedAlerts: boolean;
+  billingAlerts?: boolean;
+  releaseAlerts?: boolean;
+  emailNotifications?: boolean;
 }
 
 export const DEFAULT_NOTIFICATION_PREFERENCES: WorkspaceNotificationPreferences = {
@@ -1032,6 +1068,9 @@ export const DEFAULT_NOTIFICATION_PREFERENCES: WorkspaceNotificationPreferences 
   revisionAlerts: true,
   deliveryAlerts: true,
   blockedAlerts: true,
+  billingAlerts: true,
+  releaseAlerts: true,
+  emailNotifications: false,
 };
 
 export interface BriefClarificationRecord {
@@ -1903,6 +1942,7 @@ export interface DatabaseSchema {
   billing_webhook_events: BillingWebhookEventRecord[];
   billing_audit_logs: BillingAuditLogRecord[];
   email_verifications: EmailVerificationRecord[];
+  notification_outbox: NotificationOutboxRecord[];
   platform_settings: PlatformSettingsRecord;
 }
 
@@ -4666,6 +4706,9 @@ export class Database {
       revisionAlerts: typeof patch.revisionAlerts === "boolean" ? patch.revisionAlerts : current.revisionAlerts,
       deliveryAlerts: typeof patch.deliveryAlerts === "boolean" ? patch.deliveryAlerts : current.deliveryAlerts,
       blockedAlerts: typeof patch.blockedAlerts === "boolean" ? patch.blockedAlerts : current.blockedAlerts,
+      billingAlerts: typeof patch.billingAlerts === "boolean" ? patch.billingAlerts : current.billingAlerts ?? true,
+      releaseAlerts: typeof patch.releaseAlerts === "boolean" ? patch.releaseAlerts : current.releaseAlerts ?? true,
+      emailNotifications: typeof patch.emailNotifications === "boolean" ? patch.emailNotifications : current.emailNotifications ?? false,
     };
     ws.settings = {
       ...(ws.settings || {}),
@@ -4676,10 +4719,76 @@ export class Database {
     return next;
   }
 
-  public getNotifications(workspaceId: string, userId?: string): NotificationRecord[] {
-    return this.data.notifications
-      .filter((n) => n.workspaceId === workspaceId && (!n.userId || n.userId === userId))
-      .slice(0, 80);
+  public getNotifications(
+    workspaceId: string,
+    userId?: string,
+    options?: {
+      category?: string;
+      severity?: string;
+      unreadOnly?: boolean;
+      resolved?: boolean;
+      limit?: number;
+      offset?: number;
+    }
+  ): NotificationRecord[] {
+    let list = (this.data.notifications || []).filter(
+      (n) => n.workspaceId === workspaceId && (!n.userId || !userId || n.userId === userId)
+    );
+
+    if (options?.category) {
+      list = list.filter((n) => n.category === options.category);
+    }
+    if (options?.severity) {
+      list = list.filter((n) => n.severity === options.severity);
+    }
+    if (options?.unreadOnly === true) {
+      list = list.filter((n) => !n.read);
+    }
+    if (options?.resolved !== undefined) {
+      list = list.filter((n) => Boolean(n.resolved) === options.resolved);
+    }
+
+    const offset = Math.max(0, options?.offset || 0);
+    const limit = Math.min(100, Math.max(1, options?.limit || 80));
+    return list.slice(offset, offset + limit);
+  }
+
+  public getNotificationOutbox(workspaceId: string): NotificationOutboxRecord[] {
+    if (!this.data.notification_outbox) this.data.notification_outbox = [];
+    return this.data.notification_outbox.filter((o) => o.workspaceId === workspaceId);
+  }
+
+  public getAllNotificationOutboxRecords(): NotificationOutboxRecord[] {
+    if (!this.data.notification_outbox) this.data.notification_outbox = [];
+    return this.data.notification_outbox;
+  }
+
+  public getNotificationOutboxRecordById(id: string): NotificationOutboxRecord | undefined {
+    if (!this.data.notification_outbox) this.data.notification_outbox = [];
+    return this.data.notification_outbox.find((o) => o.id === id);
+  }
+
+  public addNotificationOutboxRecord(record: NotificationOutboxRecord): void {
+    if (!this.data.notification_outbox) this.data.notification_outbox = [];
+    this.data.notification_outbox.unshift(record);
+    if (this.data.notification_outbox.length > 500) {
+      this.data.notification_outbox = this.data.notification_outbox.slice(0, 500);
+    }
+    this.save();
+  }
+
+  public updateNotificationOutboxRecord(
+    id: string,
+    patch: Partial<NotificationOutboxRecord>
+  ): NotificationOutboxRecord | undefined {
+    if (!this.data.notification_outbox) this.data.notification_outbox = [];
+    const item = this.data.notification_outbox.find((o) => o.id === id);
+    if (item) {
+      Object.assign(item, patch, { updatedAt: new Date().toISOString() });
+      this.save();
+      return item;
+    }
+    return undefined;
   }
 
   public emitOperationalNotification(
@@ -4702,7 +4811,8 @@ export class Database {
     }
   ): NotificationRecord | null {
     const prefs = this.getWorkspaceNotificationPreferences(workspaceId);
-    if (!prefs[params.eventType]) {
+    const prefKey = params.eventType as keyof WorkspaceNotificationPreferences;
+    if (prefKey && prefKey in prefs && prefs[prefKey] === false) {
       return null;
     }
 

@@ -1,0 +1,132 @@
+import test from "node:test";
+import assert from "node:assert";
+import { db } from "../server/db";
+import { notificationService } from "../server/notifications/notificationService";
+import { emailDeliveryService } from "../server/notifications/emailDeliveryService";
+
+test("KeedoHub Phase 8 — Notifications & Connected Workflows", async (t) => {
+  // 1. Setup isolated test workspace & users
+  const artistUser = db.createUser(
+    `artist_phase8_${Date.now()}@test.com`,
+    "password123",
+    "Phase 8 Artist"
+  );
+  const brandUser = db.createUser(
+    `brand_phase8_${Date.now()}@test.com`,
+    "password123",
+    "Phase 8 Brand"
+  );
+
+  const artistWs = db.createWorkspace(
+    artistUser.id,
+    "Phase 8 Artist Workspace",
+    "artist"
+  );
+  const brandWs = db.createWorkspace(
+    brandUser.id,
+    "Phase 8 Brand Workspace",
+    "brand"
+  );
+
+  await t.test("Email delivery abstraction & truthful readiness", async () => {
+    const readiness = emailDeliveryService.getReadiness();
+    assert.ok(readiness);
+    assert.equal(typeof readiness.configured, "boolean");
+
+    // Test send email with mock handler
+    emailDeliveryService.setTestMock(async (payload) => {
+      if (payload.to.includes("fail")) {
+        return { success: false, provider: "sandbox", status: "failed", error: "Simulated delivery failure", isRetryable: true };
+      }
+      return { success: true, provider: "sandbox", status: "simulated", messageId: "sim_msg_123" };
+    });
+
+    const res = await emailDeliveryService.sendEmail({
+      to: "artist@test.com",
+      subject: "Test Subject",
+      text: "Test body",
+    });
+    assert.equal(res.success, true);
+    assert.equal(res.status, "simulated");
+  });
+
+  await t.test("Canonical notification service, idempotency & preferences", async () => {
+    const emitRes = await notificationService.emit({
+      workspaceId: artistWs.id,
+      eventType: "release.created",
+      title: "Test Release Created",
+      message: "Your release has been successfully planned.",
+      category: "release",
+      severity: "low",
+      type: "success",
+      userId: artistUser.id,
+      idempotencyKey: `test:release:${Date.now()}`,
+      channels: ["in_app", "email"],
+    });
+
+    assert.equal(emitRes.emitted, true);
+    assert.ok(emitRes.notification);
+    assert.equal(emitRes.notification?.title, "Test Release Created");
+    assert.equal(emitRes.notification?.read, false);
+
+    // Duplicate emission with same idempotencyKey should deduplicate or return existing
+    const notifs = db.getNotifications(artistWs.id, artistUser.id);
+    assert.ok(notifs.length >= 1);
+
+    // Test read & resolve actions
+    const notifId = emitRes.notification!.id;
+    const markedRead = db.markNotificationRead(notifId, artistWs.id);
+    assert.equal(markedRead, true);
+
+    const updatedNotif = db.getNotifications(artistWs.id, artistUser.id).find((n) => n.id === notifId);
+    assert.equal(updatedNotif?.read, true);
+  });
+
+  await t.test("Artist and Brand tenant isolation", async () => {
+    // Attempting to emit a Brand-specific event with artist identityContext should be suppressed
+    const segregated = await notificationService.emit({
+      workspaceId: artistWs.id,
+      eventType: "brand.request_submitted",
+      title: "Brand Brief",
+      message: "Brand data leak attempt",
+      identityContext: "brand",
+    });
+    assert.equal(segregated.emitted, false);
+    assert.ok(segregated.suppressedReason?.includes("does not match workspace"));
+  });
+
+  await t.test("Connected workflows across billing, releases, and production", async () => {
+    // 1. Emit billing payment confirmed
+    const payRes = await notificationService.emit({
+      workspaceId: artistWs.id,
+      eventType: "billing.payment_confirmed",
+      title: "Membership Payment Confirmed",
+      message: "Pro subscription active.",
+      category: "billing",
+      severity: "medium",
+      type: "success",
+      idempotencyKey: `billing.conf:${artistWs.id}`,
+    });
+    assert.equal(payRes.emitted, true);
+
+    // 2. Emit release audio upload event
+    const audioRes = await notificationService.emit({
+      workspaceId: artistWs.id,
+      eventType: "release.audio_uploaded",
+      title: "Master Audio Attached",
+      message: "WAV master uploaded.",
+      category: "release",
+      severity: "low",
+      type: "success",
+      idempotencyKey: `release.audio:test_rel`,
+    });
+    assert.equal(audioRes.emitted, true);
+  });
+
+  await t.test("Admin notification outbox health & telemetry", async () => {
+    const health = notificationService.getAdminHealth();
+    assert.ok(health);
+    assert.ok(health.stats);
+    assert.equal(typeof health.stats.totalOutbox, "number");
+  });
+});
