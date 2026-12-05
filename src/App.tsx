@@ -63,12 +63,20 @@ const LazyFallback = (
 function MainAppContent() {
   const [activeTab, setActiveTabState] = useState<ActiveTab>(() => {
     if (typeof window !== "undefined") {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get("view") === "membership" || params.get("billingCallback") === "1") {
+        return "command-center";
+      }
       return getTabFromPath(window.location.pathname);
     }
     return "overview";
   });
   const [workspaceSection, setWorkspaceSection] = useState<ShellSection>(() => {
     if (typeof window !== "undefined") {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get("view") === "membership" || params.get("billingCallback") === "1") {
+        return "membership";
+      }
       return getSectionFromPath(window.location.pathname) as ShellSection;
     }
     return "home";

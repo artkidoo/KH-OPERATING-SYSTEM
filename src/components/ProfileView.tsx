@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from "react";
 import { useAuth } from "../context/AuthContext";
+import { useMembership } from "../hooks/useMembership";
 import { api } from "../services/api";
 import { WorkspaceNotificationPreferences } from "../types";
-import { Bell, User } from "lucide-react";
+import { Bell, CheckCircle2, Crown, MailCheck, Save, ShieldAlert, User } from "lucide-react";
 
 const PREF_ITEMS: Array<{
   key: keyof WorkspaceNotificationPreferences;
@@ -17,11 +18,30 @@ const PREF_ITEMS: Array<{
   { key: "lifecycleUpdates", label: "Workspace & lifecycle signals", desc: "Stage updates, studio notes, and Radar reminders." },
 ];
 
-export function ProfileView() {
-  const { user, activeWorkspace } = useAuth();
+export function ProfileView({
+  onNavigateSection,
+}: {
+  onNavigateSection?: (section: string) => void;
+}) {
+  const { user, activeWorkspace, refreshUserData } = useAuth();
+  const { plan, tier } = useMembership();
+
+  const [fullName, setFullName] = useState(user?.fullName || "");
+  const [savingAccount, setSavingAccount] = useState(false);
+  const [accountMsg, setAccountMsg] = useState<string | null>(null);
+
+  const [verifTokenInput, setVerifTokenInput] = useState("");
+  const [verifPreview, setVerifPreview] = useState<string | null>(null);
+  const [verifBusy, setVerifBusy] = useState(false);
+  const [verifMsg, setVerifMsg] = useState<string | null>(null);
+
   const [prefs, setPrefs] = useState<WorkspaceNotificationPreferences | null>(null);
   const [saving, setSaving] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    setFullName(user?.fullName || "");
+  }, [user?.fullName]);
 
   useEffect(() => {
     if (!activeWorkspace?.id) return;
@@ -30,6 +50,60 @@ export function ProfileView() {
       .then((res) => setPrefs(res.preferences))
       .catch(() => setPrefs(null));
   }, [activeWorkspace?.id]);
+
+  const handleSaveAccount = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!fullName.trim()) return;
+    setSavingAccount(true);
+    setAccountMsg(null);
+    try {
+      await api.auth.updateProfile({ fullName: fullName.trim() });
+      await refreshUserData();
+      setAccountMsg("Account profile updated.");
+    } catch (err: any) {
+      setAccountMsg(err?.message || "Failed to update account profile.");
+    } finally {
+      setSavingAccount(false);
+    }
+  };
+
+  const handleRequestVerification = async () => {
+    setVerifBusy(true);
+    setVerifMsg(null);
+    try {
+      const res = await api.auth.requestVerification();
+      setVerifMsg(res.message);
+      if (res.verificationTokenPreview) {
+        setVerifPreview(res.verificationTokenPreview);
+        setVerifTokenInput(res.verificationTokenPreview);
+      }
+      if (res.alreadyVerified) {
+        await refreshUserData();
+      }
+    } catch (err: any) {
+      setVerifMsg(err?.message || "Failed to issue verification token.");
+    } finally {
+      setVerifBusy(false);
+    }
+  };
+
+  const handleConfirmVerification = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!verifTokenInput.trim()) return;
+    setVerifBusy(true);
+    setVerifMsg(null);
+    try {
+      const res = await api.auth.confirmVerification(verifTokenInput.trim());
+      setVerifMsg(res.message);
+      setVerifPreview(null);
+      setVerifTokenInput("");
+      await refreshUserData();
+    } catch (err: any) {
+      setVerifMsg(err?.message || "Verification failed.");
+    } finally {
+      setVerifBusy(false);
+    }
+  };
 
   const updatePref = async (patch: Partial<WorkspaceNotificationPreferences>) => {
     if (!activeWorkspace?.id) return;
@@ -47,31 +121,166 @@ export function ProfileView() {
   };
 
   return (
-    <div className="workspace-page max-w-4xl mx-auto space-y-5">
+    <div className="workspace-page max-w-5xl mx-auto space-y-5">
       <div className="flex items-center gap-3">
         <div className="w-10 h-10 rounded-xl bg-[var(--bento-elevated)] border border-[var(--bento-border)] flex items-center justify-center">
           <User className="w-5 h-5 text-[var(--bento-text)]" />
         </div>
         <div>
-          <h1 className="text-xl font-bold text-[var(--bento-text)]">Profile</h1>
-          <p className="text-xs text-[var(--bento-muted)]">Your creative headquarters identity &amp; preferences.</p>
+          <h2 className="text-lg font-bold text-[var(--bento-text)]">Account &amp; Workspace Preferences</h2>
+          <p className="text-xs text-[var(--bento-muted)]">
+            Manage account verification, membership status, and studio alert settings.
+          </p>
         </div>
       </div>
 
-      <div className="bento-card p-5 space-y-2">
-        <p className="text-sm text-[var(--bento-text)] font-bold">{user?.fullName || "Member"}</p>
-        <p className="text-xs text-[var(--bento-muted)]">{user?.email}</p>
-        <p className="text-xs text-[var(--bento-subtle)]">
-          Workspace: {activeWorkspace?.name} ({activeWorkspace?.identityType})
-        </p>
+      {/* Account & Email Verification */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <form onSubmit={handleSaveAccount} className="bento-card p-5 space-y-3">
+          <div className="flex items-center justify-between">
+            <h3 className="text-sm font-bold text-[var(--bento-text)]">Account Identity</h3>
+            <span className="text-[11px] font-semibold text-[var(--bento-muted)] capitalize">
+              {activeWorkspace?.identityType || "artist"} workspace
+            </span>
+          </div>
+
+          <div>
+            <label className="block text-[11px] font-bold text-[var(--bento-muted)] mb-1">Full Name</label>
+            <input
+              type="text"
+              value={fullName}
+              onChange={(e) => setFullName(e.target.value)}
+              className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)] focus:outline-none focus:border-[var(--accent-color)]"
+            />
+          </div>
+
+          <div>
+            <label className="block text-[11px] font-bold text-[var(--bento-muted)] mb-1">Account Email</label>
+            <p className="text-xs font-medium text-[var(--bento-text)]">{user?.email}</p>
+          </div>
+
+          <div className="flex items-center justify-between gap-2 pt-1">
+            {accountMsg ? <p className="text-[11px] text-emerald-600 dark:text-emerald-400 font-medium">{accountMsg}</p> : <span />}
+            <button
+              type="submit"
+              disabled={savingAccount}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-theme-accent text-xs font-bold cursor-pointer disabled:opacity-50"
+            >
+              <Save className="w-3.5 h-3.5" />
+              <span>{savingAccount ? "Saving..." : "Save Name"}</span>
+            </button>
+          </div>
+        </form>
+
+        <div className="bento-card p-5 space-y-3">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              {user?.emailVerified ? (
+                <MailCheck className="w-4 h-4 text-emerald-500" />
+              ) : (
+                <ShieldAlert className="w-4 h-4 text-amber-500" />
+              )}
+              <h3 className="text-sm font-bold text-[var(--bento-text)]">Email Verification</h3>
+            </div>
+            <span
+              className={`px-2 py-0.5 rounded-md text-[10px] font-bold border ${
+                user?.emailVerified
+                  ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30"
+                  : "bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30"
+              }`}
+            >
+              {user?.emailVerified ? "Verified" : "Pending Verification"}
+            </span>
+          </div>
+
+          {user?.emailVerified ? (
+            <div className="space-y-2 text-xs text-[var(--bento-muted)]">
+              <p className="flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400 font-semibold">
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                <span>Your email ownership is verified for billing &amp; studio alerts.</span>
+              </p>
+              {user.emailVerifiedAt && (
+                <p className="text-[11px]">Verified on {user.emailVerifiedAt.slice(0, 10)}</p>
+              )}
+            </div>
+          ) : (
+            <div className="space-y-2.5">
+              <p className="text-xs text-[var(--bento-muted)]">
+                Verify your account email to secure receipts, billing notifications, and ownership recovery.
+              </p>
+              <button
+                type="button"
+                onClick={handleRequestVerification}
+                disabled={verifBusy}
+                className="px-3.5 py-2 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] hover:bg-[var(--bento-bg)] text-xs font-bold text-[var(--bento-text)] cursor-pointer disabled:opacity-50"
+              >
+                {verifBusy ? "Issuing..." : "Request Verification Token"}
+              </button>
+
+              {verifPreview && (
+                <p className="text-[11px] font-mono bg-[var(--bento-elevated)] border border-[var(--bento-border)] rounded-lg px-2.5 py-1.5 text-[var(--bento-text)]">
+                  Dev token: {verifPreview}
+                </p>
+              )}
+
+              <form onSubmit={handleConfirmVerification} className="flex gap-2">
+                <input
+                  type="text"
+                  value={verifTokenInput}
+                  onChange={(e) => setVerifTokenInput(e.target.value)}
+                  placeholder="Paste verification token..."
+                  className="flex-1 rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-1.5 text-xs text-[var(--bento-text)] font-mono"
+                />
+                <button
+                  type="submit"
+                  disabled={verifBusy || !verifTokenInput.trim()}
+                  className="px-3 py-1.5 rounded-xl bg-theme-accent text-xs font-bold cursor-pointer disabled:opacity-50"
+                >
+                  Verify
+                </button>
+              </form>
+            </div>
+          )}
+
+          {verifMsg && <p className="text-[11px] text-[var(--accent-pill-text)] font-medium">{verifMsg}</p>}
+        </div>
       </div>
 
+      {/* Membership Snapshot */}
+      <div className="bento-card p-5 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <div className="w-9 h-9 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center">
+            <Crown className="w-4 h-4 text-amber-500" />
+          </div>
+          <div>
+            <p className="text-xs font-bold text-[var(--bento-text)]">
+              Current Plan: {plan.replace("_", " ").toUpperCase()}
+            </p>
+            <p className="text-[11px] text-[var(--bento-muted)]">
+              {tier === "pro"
+                ? "Pro infrastructure, 50 GB vault, and 5 studio revision rounds active."
+                : "Starter infrastructure active. Upgrade anytime for Pro capacity."}
+            </p>
+          </div>
+        </div>
+        {onNavigateSection && (
+          <button
+            type="button"
+            onClick={() => onNavigateSection("membership")}
+            className="px-4 py-2 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] hover:bg-[var(--bento-bg)] text-xs font-bold text-[var(--bento-text)] cursor-pointer"
+          >
+            Manage Membership &amp; Billing
+          </button>
+        )}
+      </div>
+
+      {/* Notification Preferences */}
       {activeWorkspace?.id && (
         <div className="bento-card p-5 space-y-4">
           <div className="flex items-center gap-2">
             <Bell className="w-4 h-4 text-[var(--accent-pill-text)]" />
             <div>
-              <h2 className="text-sm font-bold text-[var(--bento-text)]">Notification Preferences</h2>
+              <h3 className="text-sm font-bold text-[var(--bento-text)]">Notification Preferences</h3>
               <p className="text-xs text-[var(--bento-muted)]">Choose which operational studio alerts are emitted for this workspace.</p>
             </div>
           </div>

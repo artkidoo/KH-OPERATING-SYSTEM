@@ -10,9 +10,9 @@
 
 | Metric | Value |
 |---|---|
-| **Active / Closing Phase** | **Phase 6 — Studio Production Operations** (**Completed**) |
-| **Next Approved Phase** | **Phase 7 — Membership & Customer Experience** (**Planned**) |
-| **Overall Codebase Baseline** | Vite + React + TypeScript + Express API (`server.ts`, `server/app.ts`, `server/routes.ts`); Phase 1 security baseline locked (`18/18`), Phase 2 consolidation verified (`7/7`), Phase 3 Artist Release OS verified (`8/8`), Phase 4 Brand Creative Department OS verified (`16/16`), Experience Architecture + Grid/Skeleton pass verified (`7/7`), Phase 5 Creative Intelligence verified (`5/5`), and **Phase 6 Studio Production Operations** verified (`8/8`; total `69/69` tests passing across 17 suites, `tsc --noEmit`, and `npm run build`). |
+| **Active / Closing Phase** | **Phase 7 — Membership & Customer Experience** (**Completed**) |
+| **Next Approved Phase** | **Phase 8 — Notifications & Connected Workflows** (**Planned**) |
+| **Overall Codebase Baseline** | Vite + React + TypeScript + Express API (`server.ts`, `server/app.ts`, `server/routes.ts`, `server/billing/*`); Phase 1 security baseline locked (`18/18`), Phase 2 consolidation verified (`7/7`), Phase 3 Artist Release OS verified (`8/8`), Phase 4 Brand Creative Department OS verified (`16/16`), Experience Architecture + Grid/Skeleton pass verified (`7/7`), Phase 5 Creative Intelligence verified (`5/5`), Phase 6 Studio Production Operations verified (`8/8`), and **Phase 7 Membership & Customer Experience** verified (`8/8`; total `77/77` tests passing across 18 suites, `tsc --noEmit`, `compile_applet`, and `npm run build`). |
 
 ---
 
@@ -27,8 +27,8 @@
 | **Phase 4** | Brand Creative Department | **Completed** | Phase 2 | Brand DNA token injection, 11-industry taxonomy, Moments, Kits & Brand Planning OS (`ADR-007`) |
 | **Phase 5** | Creative Intelligence & Art Direction | **Completed** | Phases 2, 3, 4 | Contextual Memory, 10 Composition Families, Anti-Repetition, Quality Rubrics & Human Art Direction Authority (`ADR-013`) |
 | **Phase 6** | Studio Production Operations | **Completed** | Phases 1, 2, 3, 4, 5 | Monotonic lifecycle, brief clarification, internal QC gate, stale approval invalidation, 500MB media bounds, workload queues & delivery recovery (`ADR-014`) |
-| **Phase 7** | Membership & Customer Experience | **Planned** | Phases 1, 2, 6 | Server-authoritative tiers & verified billing |
-| **Phase 8** | Notifications & Connected Workflows | **Planned** | Phases 1, 3, 4, 6 | Consent-aware reminders & scoped integrations |
+| **Phase 7** | Membership & Customer Experience | **Completed** | Phases 1, 2, 6 | Server-authoritative subscriptions, Paystack/Flutterwave checkout & verified webhooks, canonical quota enforcement, onboarding/account polish & admin billing console (`ADR-015`) |
+| **Phase 8** | Notifications & Connected Workflows | **Planned** | Phases 1, 3, 4, 6, 7 | Consent-aware reminders & scoped integrations |
 | **Phase 9** | Quality, Performance & Scale | **Planned** | Phases 1–8 | Test suite, CI, object storage, & observability |
 | **Phase 10** | Launch Readiness | **Planned** | Phases 1–9 | Cross-system acceptance & production runbooks |
 
@@ -336,16 +336,34 @@
   8. **Migration v6 (`server/db/migrations.ts`):**
      - `reconcile_phase6_studio_ops` normalizes legacy jobs and requests: seeds `version: 1`, copies `originalBriefDetails`, clears fake "Dare Balogun" and "2026-11-01" fallbacks, maps legacy studio names ("design" -> "artwork"), and initializes `deliveryState` and empty arrays (`clarifications`, `collaborators`, `assignmentHistory`, `qcReviews`).
 - **Verification Evidence:**
-  - `npm test` (Full Phases 1–6 suite): **69/69 tests passed across 17 suites (0 failed)**:
-    - `tests/security.phase1.test.ts`: **18/18 passed** (6 suites).
-    - `tests/phase2.consolidation.test.ts`: **7/7 passed**.
-    - `tests/phase3.artistReleaseOS.test.ts`: **8/8 passed**.
-    - `tests/phase4.brandCreativeOS.test.ts`: **16/16 passed**.
-    - `tests/publicNavigation.test.ts`: **7/7 passed**.
-    - `tests/phase5.creativeIntelligence.test.ts`: **5/5 passed**.
-    - `tests/phase6.studioProductionOps.test.ts`: **8/8 passed** (Monotonic lifecycle & optimistic concurrency `409`; producer/studio assignment & real workload queues; brief readiness & clarification loop; internal QC gate & client payload sanitization; stale approval invalidation & Free `2` / Pro `5` revision caps; deliverable MIME validation, tenant access check & delivery retry recovery; preference-aware operational notifications; v6 migration idempotency).
+  - `npm test` (Full Phases 1–6 suite): **69/69 tests passed across 17 suites (0 failed)**.
   - `compile_applet` (`npm run build`) and `lint_applet` (`tsc --noEmit`): **passed (0 errors)**.
-  - Live HTTP health & dev server check against restarted server (`http://127.0.0.1:3000/api/health`): responded `200` with `status: online`; `data/keedohub_db.json` cleanly reset to 0 users, 0 sessions, 0 workspaces.
+
+---
+
+### Phase 7 — Membership & Customer Experience
+- **Status:** `Implemented` (**Completed**) — **Phase 8 has NOT started.**
+- **Dependencies:** Verified Phases 1–6 baseline (`ADR-001`–`ADR-014`).
+- **Implemented Capabilities:**
+  1. **Canonical Membership Catalog & Subscription Domain (`server/domain/membershipBilling.ts`, `server/db.ts`, `server/db/persistence.ts`):**
+     - Defines canonical Artist (`artist_free`, `artist_pro`) and Brand (`brand_free`, `brand_pro`) infrastructure plans alongside unpurchasable `coming_soon` tiers (`team`, `agency`, `label`, `enterprise`) with monthly/annual USD & NGN pricing, storage caps (`2048 MB` Free / `51200 MB` Pro), 30-day brief allowances (`3` Free / `100` Pro), and revision limits (`2` Free / `5` Pro).
+     - Adds persistent `subscriptions`, `payment_transactions`, `billing_webhook_events`, `billing_audit_logs`, and `email_verifications` collections with automatic runtime evaluation (`evaluateSubscriptionEntitlementState`) covering expiry, 5-day grace window, scheduled period-end cancellation, suspension, refund revocation, and audited `manualOverride` with non-destructive downgrade to Free.
+  2. **Payment Provider Gateway Reliability & Signature-Verified Webhooks (`server/billing/paymentProviders.ts`, `server/billing/billingRoutes.ts`, `server/app.ts`):**
+     - Supports server-authoritative Paystack and Flutterwave checkout initiation (`POST /api/workspaces/:workspaceId/billing/checkout`), explicit `503 PROVIDER_NOT_CONFIGURED` errors when runtime gateway credentials (`PAYSTACK_SECRET_KEY`, `FLW_SECRET_KEY`) are absent, verified redirect callback URL generation (`APP_BASE_URL` / request host), and strict server transaction verification (`POST /api/workspaces/:workspaceId/billing/verify`) checking status, currency, amount >= expected, and workspace metadata binding.
+     - Preserves raw JSON request bytes in `server/app.ts` (`req.rawBody`) for timing-safe HMAC SHA-512 Paystack (`x-paystack-signature`) and Flutterwave (`verif-hash`) webhook validation, replay deduplication (`billing_webhook_events`), renewal grace transitions (`charge.failed`), and immediate refund revocation (`refund.processed` / `charge.refunded`).
+  3. **Canonical Quota Enforcement, Account Verification & Onboarding Resilience (`server/routes.ts`, `server/db.ts`, `OnboardingModal.tsx`, `ProfileView.tsx`):**
+     - Enforces workspace storage byte limits (`403 STORAGE_QUOTA_EXCEEDED`), 30-day rolling brief request quotas (`429 PRODUCTION_REQUEST_QUOTA_EXCEEDED`), and canonical Pro/Free revision limits (`429`).
+     - Adds idempotent workspace onboarding (`idempotencyKey`), Brand `mainOffer` onboarding persistence, `localStorage` draft auto-save/restore, self-service profile name updates (`PATCH /api/auth/me` rejecting `systemRole`/`emailVerified` spoofing), and timing-safe account email verification (`POST /api/auth/verification/request` & `/confirm`).
+  4. **Customer Membership UX, Admin Billing Governance & Migration v7 (`MembershipView.tsx`, `BillingAdminTab.tsx`, `AdminDashboard.tsx`, `WorkspaceManagementTab.tsx`, `server/db/migrations.ts`):**
+     - `MembershipView.tsx` surfaces real subscription state, storage & request usage meters, Membership vs Studio production separation clarity, honest provider availability notices, checkout/callback verification recovery, and data-preserving downgrade/cancel flows.
+     - `BillingAdminTab.tsx` (in `AdminDashboard.tsx` `"billing"`) and `WorkspaceManagementTab.tsx` empower `super_admin`/`admin` (and read-only `support`) to monitor provider health, reconcile transactions against live gateways, edit catalog pricing/quotas, inspect audit trails, and grant/clear audited Pro overrides with mandatory rationale.
+     - Migration `v7` idempotently initializes new collections, normalizes plan catalog pricing without clobbering custom admin quotas, and backfills canonical `SubscriptionRecord`s for legacy Pro workspaces.
+- **Verification Evidence:**
+  - `npm test` (Full Phases 1–7 suite): **77/77 tests passed across 18 suites (0 failed)**:
+    - `tests/phase7.membershipBilling.test.ts`: **8/8 passed** (Catalog separation & unconfigured gateway honesty; Paystack checkout, tamper rejection & idempotent verification; Flutterwave checkout & verification; raw-body HMAC/verif-hash webhook validation, replay protection, grace period & refund revocation; expiry fallback, quota caps & data-preserving downgrade/cancel; onboarding idempotency, Brand `mainOffer`, profile edit guard & email verification; admin billing RBAC, catalog updates, provider reconciliation & audited overrides; Migration `v7` backfill & idempotency).
+  - `compile_applet` (`npm run build`) and `lint_applet` (`tsc --noEmit`): **passed (0 errors)**.
+  - Live HTTP verification against restarted dev server (`http://127.0.0.1:3000/api/health`, `/api/membership/catalog`, `/`): responded `200`; `data/keedohub_db.json` restored cleanly to 0 users, 0 sessions, 0 workspaces. (Note: headless Chromium binary is not installed in this container sandbox.)
+
 
 
 

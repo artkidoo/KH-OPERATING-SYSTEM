@@ -54,6 +54,7 @@ export interface OnboardingPayload {
   mainOffer?: string;
   saveAsMemory?: boolean;
   rawDescription?: string;
+  idempotencyKey?: string;
 }
 
 export interface OnboardingInitializationResult {
@@ -312,6 +313,8 @@ export interface User {
   status?: 'active' | 'suspended';
   suspendedReason?: string;
   lastLoginAt?: string;
+  emailVerified?: boolean;
+  emailVerifiedAt?: string | null;
   createdAt?: string;
 }
 
@@ -3467,4 +3470,196 @@ export interface AdminJobIntelligenceReport {
   rubric: CreativeQualityRubricResult;
   savedCreativeDirection?: ProductionJob['creativeDirection'];
 }
+
+// ==========================================
+// PHASE 7: MEMBERSHIP, BILLING & ACCOUNT LIFECYCLE
+// ==========================================
+
+export type SubscriptionLifecycleStatus =
+  | 'inactive'
+  | 'pending'
+  | 'active'
+  | 'past_due'
+  | 'grace_period'
+  | 'cancelled'
+  | 'expired'
+  | 'suspended'
+  | 'refunded';
+
+export type PaymentProviderId = 'paystack' | 'flutterwave';
+export type BillingCurrency = 'USD' | 'NGN';
+export type BillingInterval = 'monthly' | 'annual';
+
+export interface PaymentProviderStatusItem {
+  provider: PaymentProviderId;
+  label: string;
+  configured: boolean;
+  webhookConfigured: boolean;
+  mode: 'live' | 'test' | 'unconfigured';
+  missingEnvVars: string[];
+  supportedCurrencies: BillingCurrency[];
+  supportsDirectCheckout: boolean;
+  summary: string;
+}
+
+export interface PlanPricingSpec {
+  monthlyUSD: number;
+  annualUSD: number;
+  monthlyNGN: number;
+  annualNGN: number;
+}
+
+export interface CatalogPlanItem {
+  plan: string;
+  identityType: 'artist' | 'brand' | 'shared';
+  tier: 'free' | 'pro' | 'expansion';
+  availability: 'active' | 'coming_soon';
+  purchasable: boolean;
+  name: string;
+  label: string;
+  tagline: string;
+  audienceDescription: string;
+  pricing: PlanPricingSpec;
+  storageMB: number;
+  generations: number;
+  exports: number;
+  productionRequests: number;
+  revisions: number;
+  capabilities: string[];
+  features: string[];
+  studioServicesNote: string;
+  downgradePolicy: string;
+}
+
+export interface EvaluatedWorkspaceEntitlements {
+  workspaceId: string;
+  identityType: 'artist' | 'brand';
+  freePlanCode: string;
+  proPlanCode: string;
+  effectivePlanCode: string;
+  effectiveTier: 'free' | 'pro';
+  subscriptionStatus: SubscriptionLifecycleStatus;
+  hasPaidEntitlement: boolean;
+  inGracePeriod: boolean;
+  cancelAtPeriodEnd: boolean;
+  currentPeriodEnd?: string;
+  gracePeriodEndsAt?: string;
+  capabilities: string[];
+  limits: {
+    storageMB: number;
+    storageBytes: number;
+    generations: number;
+    exports: number;
+    productionRequests: number;
+    revisions: number;
+  };
+  entitlementReason: string;
+  renewalSummary: string;
+}
+
+export interface SubscriptionState {
+  id: string;
+  workspaceId: string;
+  userId: string;
+  identityType: 'artist' | 'brand';
+  planCode: string;
+  tier: 'free' | 'pro';
+  status: SubscriptionLifecycleStatus;
+  provider?: PaymentProviderId | 'manual' | 'legacy_migration';
+  billingInterval?: BillingInterval;
+  currency?: BillingCurrency;
+  amount?: number;
+  currentPeriodStart?: string;
+  currentPeriodEnd?: string;
+  gracePeriodEndsAt?: string;
+  cancelAtPeriodEnd?: boolean;
+  cancelledAt?: string;
+  cancellationReason?: string;
+  manualOverride?: {
+    tier: 'free' | 'pro';
+    planCode: string;
+    reason: string;
+    grantedByUserId: string;
+    grantedByEmail: string;
+    grantedAt: string;
+    expiresAt?: string;
+  } | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface WorkspaceUsageMetrics {
+  storageBytesUsed: number;
+  assetCount: number;
+  requestsUsedThisCycle: number;
+  activeRequestCount: number;
+}
+
+export interface PaymentTransactionItem {
+  id: string;
+  reference: string;
+  workspaceId: string;
+  workspaceName?: string;
+  userEmail?: string;
+  planCode: string;
+  billingInterval: BillingInterval;
+  provider: PaymentProviderId;
+  amount: number;
+  currency: BillingCurrency;
+  status: 'pending' | 'succeeded' | 'failed' | 'abandoned' | 'refunded' | 'disputed';
+  failureReason?: string;
+  verifiedAt?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface BillingAuditLogItem {
+  id: string;
+  workspaceId?: string;
+  subscriptionId?: string;
+  actorUserId?: string;
+  actorEmail?: string;
+  actorRole?: string;
+  action: string;
+  previousPlan?: string;
+  newPlan?: string;
+  previousStatus?: string;
+  newStatus?: string;
+  reason: string;
+  createdAt: string;
+}
+
+export interface WorkspaceMembershipResponse {
+  workspace: {
+    id: string;
+    name: string;
+    identityType: 'artist' | 'brand';
+  };
+  entitlements: EvaluatedWorkspaceEntitlements;
+  subscription: SubscriptionState | null;
+  usage: WorkspaceUsageMetrics;
+  availablePlans: CatalogPlanItem[];
+  transactions: PaymentTransactionItem[];
+  auditHistory: BillingAuditLogItem[];
+  providers: PaymentProviderStatusItem[];
+}
+
+export interface AdminBillingOverviewResponse {
+  providers: PaymentProviderStatusItem[];
+  catalog: CatalogPlanItem[];
+  subscriptions: Array<
+    SubscriptionState & {
+      workspaceName: string;
+      workspaceIdentity: 'artist' | 'brand';
+      ownerEmail: string;
+      ownerName: string;
+      effectivePlanCode: string;
+      effectiveTier: 'free' | 'pro';
+      entitlementReason: string;
+    }
+  >;
+  transactions: PaymentTransactionItem[];
+  auditLogs: BillingAuditLogItem[];
+}
+
 

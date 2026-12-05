@@ -959,8 +959,148 @@ export function runDomainMigrations(data: DatabaseSchema): MigrationReport {
     appliedSteps.push("reconcile_phase6_studio_ops");
   }
 
+  // ---- Phase 7: Membership, Billing & Email Verification Migration (v7) ----
+  const dataAny = data as any;
+  let phase7Touched = false;
+  for (const col of [
+    "subscriptions",
+    "payment_transactions",
+    "billing_webhook_events",
+    "billing_audit_logs",
+    "email_verifications",
+  ] as const) {
+    if (!Array.isArray(dataAny[col])) {
+      dataAny[col] = [];
+      phase7Touched = true;
+    }
+  }
+
+  // Ensure platform_settings.planConfigs includes normalized pricing & Phase 7 defaults without clobbering custom quotas
+  if (data.platform_settings) {
+    const existingConfigs = Array.isArray(data.platform_settings.planConfigs)
+      ? data.platform_settings.planConfigs
+      : [];
+    const defaults: Array<{
+      plan: string;
+      label: string;
+      blurb: string;
+      storageMB: number;
+      generations: number;
+      exports: number;
+      productionRequests: number;
+      revisions: number;
+      pricing: { monthlyUSD: number; annualUSD: number; monthlyNGN: number; annualNGN: number };
+    }> = [
+      {
+        plan: "artist_free",
+        label: "Artist Free",
+        blurb: "Workspace, projects, basic tools.",
+        storageMB: 2048,
+        generations: 20,
+        exports: 20,
+        productionRequests: 3,
+        revisions: 2,
+        pricing: { monthlyUSD: 0, annualUSD: 0, monthlyNGN: 0, annualNGN: 0 },
+      },
+      {
+        plan: "artist_pro",
+        label: "Artist Pro",
+        blurb: "Release builder, packages, motion, EPK, bulk export.",
+        storageMB: 51200,
+        generations: 1000,
+        exports: 1000,
+        productionRequests: 100,
+        revisions: 5,
+        pricing: { monthlyUSD: 19, annualUSD: 190, monthlyNGN: 25000, annualNGN: 250000 },
+      },
+      {
+        plan: "brand_free",
+        label: "Brand Free",
+        blurb: "Workspace, library, basic documents.",
+        storageMB: 2048,
+        generations: 20,
+        exports: 20,
+        productionRequests: 3,
+        revisions: 2,
+        pricing: { monthlyUSD: 0, annualUSD: 0, monthlyNGN: 0, annualNGN: 0 },
+      },
+      {
+        plan: "brand_pro",
+        label: "Brand Pro",
+        blurb: "Advanced library, documents, sharing, collaboration.",
+        storageMB: 51200,
+        generations: 1000,
+        exports: 1000,
+        productionRequests: 100,
+        revisions: 5,
+        pricing: { monthlyUSD: 49, annualUSD: 490, monthlyNGN: 65000, annualNGN: 650000 },
+      },
+    ];
+    let configsChanged = false;
+    const nextConfigs = [...existingConfigs];
+    for (const def of defaults) {
+      const idx = nextConfigs.findIndex((c: any) => c?.plan === def.plan);
+      if (idx === -1) {
+        nextConfigs.push({ ...def } as any);
+        configsChanged = true;
+      } else if (!(nextConfigs[idx] as any).pricing) {
+        (nextConfigs[idx] as any).pricing = { ...def.pricing };
+        configsChanged = true;
+      }
+    }
+    if (configsChanged) {
+      data.platform_settings.planConfigs = nextConfigs;
+      phase7Touched = true;
+    }
+  }
+
+  // Backfill canonical SubscriptionRecord for legacy workspaces already set to settings.membershipTier === "pro"
+  const subs: any[] = dataAny.subscriptions;
+  const nowIso = new Date().toISOString();
+  let backfilledSubs = 0;
+  for (const ws of data.workspaces || []) {
+    const legacyTier = (ws.settings as any)?.membershipTier;
+    if (legacyTier === "pro" && !subs.some((s) => s.workspaceId === ws.id)) {
+      const identity = ws.identityType === "brand" ? "brand" : "artist";
+      subs.push({
+        id: "sub_" + crypto.randomUUID().substring(0, 8),
+        workspaceId: ws.id,
+        userId: ws.ownerId,
+        identityType: identity,
+        planCode: identity === "brand" ? "brand_pro" : "artist_pro",
+        tier: "pro",
+        status: "active",
+        provider: "legacy_migration",
+        billingInterval: "monthly",
+        currentPeriodStart: ws.createdAt || nowIso,
+        currentPeriodEnd: new Date(Date.now() + 30 * 24 * 3600 * 1000).toISOString(),
+        cancelAtPeriodEnd: false,
+        createdAt: ws.createdAt || nowIso,
+        updatedAt: nowIso,
+      });
+      backfilledSubs += 1;
+      phase7Touched = true;
+    }
+  }
+
+  for (const user of data.users || []) {
+    if (typeof (user as any).emailVerified !== "boolean") {
+      (user as any).emailVerified = false;
+      phase7Touched = true;
+    }
+  }
+
+  if (phase7Touched) {
+    changed = true;
+    appliedSteps.push(
+      backfilledSubs > 0
+        ? `migrate_phase7_membership_billing_backfill_${backfilledSubs}`
+        : "migrate_phase7_membership_billing"
+    );
+  }
+
   return {
-    version: 6,
+    version: 7,
     appliedSteps,
     changed,
     stats,

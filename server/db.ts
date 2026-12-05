@@ -21,6 +21,16 @@ import {
   applyBrandDnaPatch,
   normalizeBrandDnaRecord,
 } from "./domain/brandCreativeOS";
+import {
+  CanonicalPlanCode,
+  CanonicalSubscriptionRecord,
+  BillingInterval,
+  EvaluatedEntitlementState,
+  SubscriptionStatus,
+  evaluateSubscriptionEntitlementState,
+  getDefaultCanonicalPlan,
+} from "./domain/membershipBilling";
+import type { BillingCurrency, PaymentProviderId } from "./billing/paymentProviders";
 
 dotenv.config();
 
@@ -120,6 +130,8 @@ export interface UserRecord {
   suspendedReason?: string;
   suspendedAt?: string;
   lastLoginAt?: string;
+  emailVerified?: boolean;
+  emailVerifiedAt?: string;
   createdAt: string;
 }
 
@@ -1755,6 +1767,70 @@ export interface BusinessDocumentRecord {
   updatedAt: string;
 }
 
+export type SubscriptionRecord = CanonicalSubscriptionRecord;
+
+export interface PaymentTransactionRecord {
+  id: string;
+  reference: string;
+  providerReference?: string;
+  workspaceId: string;
+  userId: string;
+  subscriptionId?: string;
+  planCode: CanonicalPlanCode;
+  billingInterval: BillingInterval;
+  provider: PaymentProviderId;
+  amount: number;
+  currency: BillingCurrency;
+  status: "pending" | "succeeded" | "failed" | "abandoned" | "refunded" | "disputed";
+  failureReason?: string;
+  verifiedAt?: string;
+  webhookEventId?: string;
+  metadata?: Record<string, any>;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface BillingWebhookEventRecord {
+  id: string;
+  provider: PaymentProviderId;
+  eventId: string;
+  eventType: string;
+  reference?: string;
+  signatureVerified: boolean;
+  processingStatus: "processed" | "ignored_duplicate" | "rejected" | "failed";
+  rawSummary: string;
+  receivedAt: string;
+  processedAt?: string;
+}
+
+export interface BillingAuditLogRecord {
+  id: string;
+  workspaceId: string;
+  subscriptionId?: string;
+  actorUserId: string;
+  actorEmail: string;
+  actorRole: string;
+  action: string;
+  previousPlan?: string;
+  newPlan?: string;
+  previousStatus?: string;
+  newStatus?: string;
+  reason: string;
+  metadata?: Record<string, any>;
+  createdAt: string;
+}
+
+export interface EmailVerificationRecord {
+  id: string;
+  userId: string;
+  email: string;
+  tokenHash: string;
+  status: "pending" | "verified" | "expired";
+  expiresAt: string;
+  verifiedAt?: string;
+  createdAt: string;
+}
+
 export interface DatabaseSchema {
   users: UserRecord[];
   sessions: SessionRecord[];
@@ -1797,6 +1873,11 @@ export interface DatabaseSchema {
   feature_flags: FeatureFlagRecord[];
   support_tickets: SupportTicketRecord[];
   production_jobs: ProductionJobRecord[];
+  subscriptions: SubscriptionRecord[];
+  payment_transactions: PaymentTransactionRecord[];
+  billing_webhook_events: BillingWebhookEventRecord[];
+  billing_audit_logs: BillingAuditLogRecord[];
+  email_verifications: EmailVerificationRecord[];
   platform_settings: PlatformSettingsRecord;
 }
 
@@ -2291,6 +2372,7 @@ export class Database {
       mainOffer?: string;
       saveAsMemory?: boolean;
       rawDescription?: string;
+      idempotencyKey?: string;
     }
   ): {
     workspace: WorkspaceRecord;
@@ -2301,9 +2383,28 @@ export class Database {
       pillars: number;
       memories: number;
     };
+    deduplicated?: boolean;
   } {
     let ws: WorkspaceRecord;
     const initialCounts = { releases: 0, campaigns: 0, projects: 0, pillars: 0, memories: 0 };
+
+    if (!data.workspaceId && data.idempotencyKey) {
+      const cleanKey = data.idempotencyKey.trim();
+      if (cleanKey) {
+        const existingMatch = (this.data.workspaces || []).find(
+          (w) =>
+            w.ownerId === userId &&
+            (w.settings as any)?.onboardingIdempotencyKey === cleanKey
+        );
+        if (existingMatch) {
+          return {
+            workspace: existingMatch,
+            initializedEntities: initialCounts,
+            deduplicated: true,
+          };
+        }
+      }
+    }
 
     if (data.workspaceId) {
       const existing = this.getWorkspaceById(data.workspaceId);
@@ -2323,7 +2424,8 @@ export class Database {
       ws.settings = {
         ...(ws.settings || {}),
         onboardingCompleted: true,
-        onboardingCompletedAt: new Date().toISOString(),
+        onboardingCompletedAt: (ws.settings as any)?.onboardingCompletedAt || new Date().toISOString(),
+        ...(data.idempotencyKey ? { onboardingIdempotencyKey: data.idempotencyKey.trim() } : {}),
         stage: data.stage,
         primaryGoal: data.primaryGoal,
         targetAudience: data.targetAudience,
@@ -2342,6 +2444,7 @@ export class Database {
         ...(ws.settings || {}),
         onboardingCompleted: true,
         onboardingCompletedAt: new Date().toISOString(),
+        ...(data.idempotencyKey ? { onboardingIdempotencyKey: data.idempotencyKey.trim() } : {}),
         stage: data.stage,
         primaryGoal: data.primaryGoal,
         targetAudience: data.targetAudience,
@@ -2632,6 +2735,7 @@ export class Database {
     this.data.approval_requests = (this.data.approval_requests || []).filter((a) => a.workspaceId !== workspaceId);
     this.data.revisions = (this.data.revisions || []).filter((r) => r.workspaceId !== workspaceId);
     this.data.support_tickets = (this.data.support_tickets || []).filter((t) => t.workspaceId !== workspaceId);
+    this.data.subscriptions = (this.data.subscriptions || []).filter((s) => s.workspaceId !== workspaceId);
 
     // Update user default workspace if it was deleted
     this.data.users.forEach((u) => {
@@ -8873,6 +8977,319 @@ export class Database {
 
     this.save();
     return { job, createdAssets };
+  }
+
+  // =========================================================================
+  // PHASE 7: USER ACCOUNT VERIFICATION, MEMBERSHIP & BILLING PERSISTENCE
+  // =========================================================================
+
+  public updateUserProfileSelf(
+    userId: string,
+    patch: { fullName?: string; avatarUrl?: string }
+  ): UserRecord | undefined {
+    const user = this.data.users.find((u) => u.id === userId);
+    if (!user) return undefined;
+    if (patch.fullName !== undefined) user.fullName = patch.fullName.trim();
+    if (patch.avatarUrl !== undefined) user.avatarUrl = patch.avatarUrl.trim();
+    this.save();
+    return user;
+  }
+
+  public createEmailVerificationToken(
+    userId: string,
+    email: string,
+    ttlHours = 24
+  ): { record: EmailVerificationRecord; rawToken: string } {
+    if (!this.data.email_verifications) this.data.email_verifications = [];
+    const nowIso = new Date().toISOString();
+    // Expire previous pending tokens for this user
+    for (const row of this.data.email_verifications) {
+      if (row.userId === userId && row.status === "pending") {
+        row.status = "expired";
+      }
+    }
+    const rawToken = `kdh_ver_${crypto.randomBytes(16).toString("hex")}`;
+    const tokenHash = crypto.createHash("sha256").update(rawToken).digest("hex");
+    const record: EmailVerificationRecord = {
+      id: "ev_" + crypto.randomUUID().substring(0, 8),
+      userId,
+      email: email.toLowerCase().trim(),
+      tokenHash,
+      status: "pending",
+      expiresAt: new Date(Date.now() + ttlHours * 3600 * 1000).toISOString(),
+      createdAt: nowIso,
+    };
+    this.data.email_verifications.unshift(record);
+    this.save();
+    return { record, rawToken };
+  }
+
+  public confirmEmailVerificationToken(
+    rawToken: string
+  ): { ok: boolean; user?: UserRecord; reason?: string } {
+    const clean = (rawToken || "").trim();
+    if (!clean) return { ok: false, reason: "Verification token is required." };
+    const candidateHash = crypto.createHash("sha256").update(clean).digest("hex");
+    const candidateBuf = Buffer.from(candidateHash, "hex");
+    const list = this.data.email_verifications || [];
+    const match = list.find((item) => {
+      if (item.status !== "pending") return false;
+      try {
+        const storedBuf = Buffer.from(item.tokenHash, "hex");
+        return storedBuf.length === candidateBuf.length && crypto.timingSafeEqual(storedBuf, candidateBuf);
+      } catch {
+        return false;
+      }
+    });
+    if (!match) {
+      return { ok: false, reason: "Verification token is invalid or has already been used." };
+    }
+    if (new Date(match.expiresAt).getTime() <= Date.now()) {
+      match.status = "expired";
+      this.save();
+      return { ok: false, reason: "Verification token has expired. Request a fresh token." };
+    }
+    const nowIso = new Date().toISOString();
+    match.status = "verified";
+    match.verifiedAt = nowIso;
+    const user = this.data.users.find((u) => u.id === match.userId);
+    if (user) {
+      user.emailVerified = true;
+      user.emailVerifiedAt = nowIso;
+    }
+    this.save();
+    return { ok: true, user };
+  }
+
+  public getSubscriptions(workspaceId?: string): SubscriptionRecord[] {
+    const all = this.data.subscriptions || [];
+    const filtered = workspaceId ? all.filter((s) => s.workspaceId === workspaceId) : [...all];
+    return filtered.sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
+  }
+
+  public getSubscriptionByWorkspace(workspaceId: string): SubscriptionRecord | undefined {
+    return (this.data.subscriptions || []).find((s) => s.workspaceId === workspaceId);
+  }
+
+  public getSubscriptionById(id: string): SubscriptionRecord | undefined {
+    return (this.data.subscriptions || []).find((s) => s.id === id);
+  }
+
+  public upsertWorkspaceSubscription(
+    workspaceId: string,
+    patch: Partial<SubscriptionRecord> & { userId?: string }
+  ): SubscriptionRecord {
+    const ws = this.getWorkspaceById(workspaceId);
+    if (!ws) throw new Error("Workspace not found");
+    if (!this.data.subscriptions) this.data.subscriptions = [];
+    const nowIso = new Date().toISOString();
+    const identity = ws.identityType === "brand" ? "brand" : "artist";
+    let existing = this.data.subscriptions.find((s) => s.workspaceId === workspaceId);
+    if (!existing) {
+      const nextTier: "free" | "pro" = patch.tier === "pro" ? "pro" : "free";
+      existing = {
+        id: "sub_" + crypto.randomUUID().substring(0, 8),
+        workspaceId,
+        userId: patch.userId || ws.ownerId,
+        identityType: identity,
+        planCode: patch.planCode || getDefaultCanonicalPlan(identity, nextTier),
+        tier: nextTier,
+        status: patch.status || "inactive",
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      };
+      this.data.subscriptions.unshift(existing);
+    }
+
+    const { id: _ignoreId, workspaceId: _ignoreWs, createdAt: _ignoreCreated, ...safePatch } = patch as any;
+    Object.assign(existing, safePatch, {
+      identityType: identity,
+      updatedAt: nowIso,
+    });
+
+    // Keep workspace.settings.membershipTier aligned with evaluated state
+    const evaluated = evaluateSubscriptionEntitlementState({
+      workspaceId,
+      identityType: identity,
+      legacyMembershipTier: (ws.settings as any)?.membershipTier,
+      subscription: existing,
+      platformPlanConfigs: this.getPlatformSettings().planConfigs,
+    });
+    ws.settings = {
+      ...(ws.settings || {}),
+      membershipTier: evaluated.effectiveTier,
+    };
+    ws.updatedAt = nowIso;
+    this.save();
+    return existing;
+  }
+
+  public getWorkspaceEntitlements(
+    workspaceId: string,
+    persistExpirySync = true
+  ): EvaluatedEntitlementState | null {
+    const ws = this.getWorkspaceById(workspaceId);
+    if (!ws) return null;
+    const sub = this.getSubscriptionByWorkspace(workspaceId) || null;
+    const ps = this.getPlatformSettings();
+    const evaluated = evaluateSubscriptionEntitlementState({
+      workspaceId,
+      identityType: ws.identityType,
+      legacyMembershipTier: (ws.settings as any)?.membershipTier,
+      subscription: sub,
+      platformPlanConfigs: ps.planConfigs,
+    });
+
+    if (persistExpirySync) {
+      let dirty = false;
+      const nowIso = new Date().toISOString();
+      if (sub && evaluated.nextStatusIfExpired && sub.status !== evaluated.nextStatusIfExpired) {
+        sub.status = evaluated.nextStatusIfExpired;
+        sub.tier = "free";
+        sub.planCode = evaluated.freePlanCode;
+        sub.updatedAt = nowIso;
+        dirty = true;
+      }
+      const currentSettingsTier = (ws.settings as any)?.membershipTier === "pro" ? "pro" : "free";
+      if (currentSettingsTier !== evaluated.effectiveTier) {
+        ws.settings = {
+          ...(ws.settings || {}),
+          membershipTier: evaluated.effectiveTier,
+        };
+        ws.updatedAt = nowIso;
+        dirty = true;
+      }
+      if (dirty) {
+        this.save();
+      }
+    }
+
+    return evaluated;
+  }
+
+  public getWorkspaceUsageMetrics(workspaceId: string): {
+    storageBytesUsed: number;
+    assetCount: number;
+    requestsUsedThisCycle: number;
+    activeRequestCount: number;
+  } {
+    const assets = (this.data.assets || []).filter((a) => a.workspaceId === workspaceId);
+    let storageBytesUsed = 0;
+    for (const asset of assets) {
+      const declared = Number(asset.size || 0);
+      if (declared > 0) {
+        storageBytesUsed += declared;
+      } else if (typeof asset.url === "string" && asset.url.startsWith("data:")) {
+        storageBytesUsed += Math.round(asset.url.length * 0.75);
+      }
+    }
+
+    const thirtyDaysAgo = Date.now() - 30 * 24 * 60 * 60 * 1000;
+    const creativeReqs = (this.data.creative_requests || []).filter((r) => r.workspaceId === workspaceId);
+    const studioReqs = (this.data.studio_requests || []).filter((r) => r.workspaceId === workspaceId);
+    const recentCreative = creativeReqs.filter(
+      (r) => new Date(r.createdAt).getTime() >= thirtyDaysAgo && r.lifecycleStatus !== "CANCELLED"
+    );
+    const recentStudio = studioReqs.filter(
+      (r) => new Date(r.createdAt).getTime() >= thirtyDaysAgo && r.status !== "CANCELLED"
+    );
+    const activeRequests = creativeReqs.filter(
+      (r) => !["COMPLETED", "DELIVERED", "CANCELLED"].includes(String(r.lifecycleStatus || "").toUpperCase())
+    );
+
+    return {
+      storageBytesUsed,
+      assetCount: assets.length,
+      requestsUsedThisCycle: recentCreative.length + recentStudio.length,
+      activeRequestCount: activeRequests.length,
+    };
+  }
+
+  public getPaymentTransactions(workspaceId?: string): PaymentTransactionRecord[] {
+    const all = this.data.payment_transactions || [];
+    const filtered = workspaceId ? all.filter((t) => t.workspaceId === workspaceId) : [...all];
+    return filtered.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+  }
+
+  public getPaymentTransactionById(id: string): PaymentTransactionRecord | undefined {
+    return (this.data.payment_transactions || []).find((t) => t.id === id);
+  }
+
+  public getPaymentTransactionByReference(reference: string): PaymentTransactionRecord | undefined {
+    const clean = (reference || "").trim();
+    if (!clean) return undefined;
+    return (this.data.payment_transactions || []).find((t) => t.reference === clean);
+  }
+
+  public createPaymentTransaction(
+    input: Omit<PaymentTransactionRecord, "id" | "createdAt" | "updatedAt">
+  ): PaymentTransactionRecord {
+    if (!this.data.payment_transactions) this.data.payment_transactions = [];
+    const nowIso = new Date().toISOString();
+    const tx: PaymentTransactionRecord = {
+      ...input,
+      id: "ptx_" + crypto.randomUUID().substring(0, 8),
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+    this.data.payment_transactions.unshift(tx);
+    this.save();
+    return tx;
+  }
+
+  public updatePaymentTransaction(
+    id: string,
+    patch: Partial<PaymentTransactionRecord>
+  ): PaymentTransactionRecord | undefined {
+    const tx = this.getPaymentTransactionById(id);
+    if (!tx) return undefined;
+    const { id: _ignoreId, createdAt: _ignoreCreated, ...safe } = patch as any;
+    Object.assign(tx, safe, { updatedAt: new Date().toISOString() });
+    this.save();
+    return tx;
+  }
+
+  public getBillingWebhookEvent(
+    provider: PaymentProviderId,
+    eventId: string
+  ): BillingWebhookEventRecord | undefined {
+    return (this.data.billing_webhook_events || []).find(
+      (e) => e.provider === provider && e.eventId === eventId
+    );
+  }
+
+  public recordBillingWebhookEvent(
+    input: Omit<BillingWebhookEventRecord, "id" | "receivedAt">
+  ): BillingWebhookEventRecord {
+    if (!this.data.billing_webhook_events) this.data.billing_webhook_events = [];
+    const rec: BillingWebhookEventRecord = {
+      ...input,
+      id: "bwh_" + crypto.randomUUID().substring(0, 8),
+      receivedAt: new Date().toISOString(),
+    };
+    this.data.billing_webhook_events.unshift(rec);
+    this.save();
+    return rec;
+  }
+
+  public createBillingAuditLog(
+    input: Omit<BillingAuditLogRecord, "id" | "createdAt">
+  ): BillingAuditLogRecord {
+    if (!this.data.billing_audit_logs) this.data.billing_audit_logs = [];
+    const entry: BillingAuditLogRecord = {
+      ...input,
+      id: "baud_" + crypto.randomUUID().substring(0, 8),
+      createdAt: new Date().toISOString(),
+    };
+    this.data.billing_audit_logs.unshift(entry);
+    this.save();
+    return entry;
+  }
+
+  public getBillingAuditLogs(workspaceId?: string): BillingAuditLogRecord[] {
+    const all = this.data.billing_audit_logs || [];
+    const filtered = workspaceId ? all.filter((l) => l.workspaceId === workspaceId) : [...all];
+    return filtered.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
   }
 }
 

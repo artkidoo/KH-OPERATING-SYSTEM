@@ -81,6 +81,15 @@ import {
   InternalQcReview,
   ProductionCollaborator,
   ProductionQueuesAndWorkload,
+  CatalogPlanItem,
+  PaymentProviderStatusItem,
+  WorkspaceMembershipResponse,
+  BillingInterval,
+  BillingCurrency,
+  PaymentProviderId,
+  SubscriptionState,
+  EvaluatedWorkspaceEntitlements,
+  AdminBillingOverviewResponse,
 } from "../types";
 
 const TOKEN_KEY = "keedohub_session_token";
@@ -199,6 +208,37 @@ export const api = {
         setStoredToken(res.token);
       }
       return res;
+    },
+
+    updateProfile: async (patch: { fullName?: string; avatarUrl?: string }) => {
+      return request<{ user: User }>("/api/auth/me", {
+        method: "PATCH",
+        body: JSON.stringify(patch),
+      });
+    },
+
+    requestVerification: async () => {
+      return request<{
+        alreadyVerified?: boolean;
+        emailVerified: boolean;
+        expiresAt?: string;
+        message: string;
+        verificationTokenPreview?: string;
+      }>("/api/auth/verification/request", {
+        method: "POST",
+      });
+    },
+
+    confirmVerification: async (token: string) => {
+      return request<{
+        verified: boolean;
+        emailVerified: boolean;
+        emailVerifiedAt?: string;
+        message: string;
+      }>("/api/auth/verification/confirm", {
+        method: "POST",
+        body: JSON.stringify({ token }),
+      });
     },
 
     logout: async () => {
@@ -2339,6 +2379,146 @@ export const api = {
       return request<{ health: IntegrationsHealthOverview }>(
         `/api/workspaces/${encodeURIComponent(workspaceId)}/integrations/health`
       );
+    },
+  },
+
+  billing: {
+    getCatalog: async (identityType?: "artist" | "brand") => {
+      const qs = identityType ? `?identityType=${encodeURIComponent(identityType)}` : "";
+      return request<{
+        plans: CatalogPlanItem[];
+        providers: PaymentProviderStatusItem[];
+        pricingNote: string;
+      }>(`/api/membership/catalog${qs}`);
+    },
+
+    getWorkspaceMembership: async (workspaceId: string) => {
+      return request<WorkspaceMembershipResponse>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/membership`
+      );
+    },
+
+    startCheckout: async (
+      workspaceId: string,
+      payload: {
+        planCode: string;
+        billingInterval: BillingInterval;
+        currency: BillingCurrency;
+        provider: PaymentProviderId;
+      }
+    ) => {
+      return request<{
+        reference: string;
+        provider: PaymentProviderId;
+        authorizationUrl: string;
+        accessCode?: string;
+        transaction: any;
+      }>(`/api/workspaces/${encodeURIComponent(workspaceId)}/billing/checkout`, {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+    },
+
+    verifyPayment: async (
+      workspaceId: string,
+      payload: { reference?: string; providerTransactionId?: string }
+    ) => {
+      return request<{
+        verified: boolean;
+        outcome: "succeeded" | "failed" | "pending" | "refunded";
+        transaction: any;
+        subscription: SubscriptionState | null;
+        entitlements: EvaluatedWorkspaceEntitlements;
+        message?: string;
+      }>(`/api/workspaces/${encodeURIComponent(workspaceId)}/billing/verify`, {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+    },
+
+    downgrade: async (
+      workspaceId: string,
+      payload: { confirm: boolean; immediate?: boolean; reason?: string }
+    ) => {
+      return request<{
+        success: boolean;
+        subscription: SubscriptionState;
+        entitlements: EvaluatedWorkspaceEntitlements;
+        dataPreservedNote: string;
+      }>(`/api/workspaces/${encodeURIComponent(workspaceId)}/billing/downgrade`, {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+    },
+
+    cancel: async (
+      workspaceId: string,
+      payload: { confirm?: boolean; resume?: boolean; reason?: string }
+    ) => {
+      return request<{
+        success: boolean;
+        subscription: SubscriptionState;
+        entitlements: EvaluatedWorkspaceEntitlements;
+      }>(`/api/workspaces/${encodeURIComponent(workspaceId)}/billing/cancel`, {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+    },
+
+    adminOverview: async () => {
+      return request<AdminBillingOverviewResponse>("/api/admin/billing/overview");
+    },
+
+    adminUpdateCatalog: async (planConfigs: any[]) => {
+      return request<{ plans: CatalogPlanItem[]; planConfigs: any[] }>("/api/admin/billing/catalog", {
+        method: "PUT",
+        body: JSON.stringify({ planConfigs }),
+      });
+    },
+
+    adminReconcileTransaction: async (transactionId: string) => {
+      return request<{
+        reconciled: boolean;
+        outcome: "succeeded" | "failed" | "pending";
+        transaction: any;
+        subscription?: SubscriptionState;
+        message?: string;
+      }>(`/api/admin/billing/transactions/${encodeURIComponent(transactionId)}/reconcile`, {
+        method: "POST",
+      });
+    },
+
+    adminSubscriptionAction: async (
+      subscriptionId: string,
+      payload: {
+        action: "suspend" | "reactivate" | "cancel" | "revoke_refund" | "grant_pro_override" | "clear_override";
+        reason: string;
+        expiresAt?: string;
+      }
+    ) => {
+      return request<{
+        success: boolean;
+        subscription: SubscriptionState;
+        entitlements: EvaluatedWorkspaceEntitlements;
+      }>(`/api/admin/billing/subscriptions/${encodeURIComponent(subscriptionId)}/action`, {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+    },
+
+    adminSetWorkspaceMembership: async (
+      workspaceId: string,
+      payload: { tier: "free" | "pro"; reason?: string; expiresAt?: string }
+    ) => {
+      return request<{
+        success: boolean;
+        workspace: Workspace;
+        subscription: SubscriptionState;
+        entitlements: EvaluatedWorkspaceEntitlements;
+      }>(`/api/admin/workspaces/${encodeURIComponent(workspaceId)}/membership`, {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
     },
   },
 };

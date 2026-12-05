@@ -1,0 +1,817 @@
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  AlertTriangle,
+  CheckCircle2,
+  CreditCard,
+  Crown,
+  History,
+  RefreshCw,
+  Save,
+  Search,
+  Server,
+  ShieldAlert,
+  ShieldCheck,
+  X,
+} from "lucide-react";
+import { api } from "../../services/api";
+import type {
+  AdminBillingOverviewResponse,
+  CatalogPlanItem,
+  SystemAdminRole,
+} from "../../types";
+
+interface BillingAdminTabProps {
+  currentUserRole: SystemAdminRole;
+  onRefreshStats?: () => void;
+}
+
+type BillingSubView = "subscriptions" | "transactions" | "catalog" | "audit";
+type SubscriptionAdminActionType =
+  | "grant_pro_override"
+  | "clear_override"
+  | "suspend"
+  | "reactivate"
+  | "cancel"
+  | "revoke_refund";
+
+export const BillingAdminTab: React.FC<BillingAdminTabProps> = ({
+  currentUserRole,
+  onRefreshStats,
+}) => {
+  const [data, setData] = useState<AdminBillingOverviewResponse | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [subView, setSubView] = useState<BillingSubView>("subscriptions");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [notice, setNotice] = useState<{ type: "success" | "error"; message: string } | null>(
+    null
+  );
+
+  // Audited subscription action modal
+  const [actionTarget, setActionTarget] = useState<
+    AdminBillingOverviewResponse["subscriptions"][number] | null
+  >(null);
+  const [actionType, setActionType] = useState<SubscriptionAdminActionType>("grant_pro_override");
+  const [actionReason, setActionReason] = useState("");
+  const [actionExpiresAt, setActionExpiresAt] = useState("");
+  const [actionBusy, setActionBusy] = useState(false);
+
+  // Reconcile state
+  const [reconcilingTxId, setReconcilingTxId] = useState<string | null>(null);
+
+  // Editable catalog draft
+  const [catalogDraft, setCatalogDraft] = useState<CatalogPlanItem[]>([]);
+  const [savingCatalog, setSavingCatalog] = useState(false);
+
+  const canMutate = currentUserRole === "super_admin" || currentUserRole === "admin";
+
+  const loadBilling = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await api.billing.adminOverview();
+      setData(res);
+      setCatalogDraft(res.catalog || []);
+    } catch (err: any) {
+      setNotice({
+        type: "error",
+        message: err?.message || "Failed to load admin billing overview.",
+      });
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadBilling();
+  }, [loadBilling]);
+
+  const filteredSubscriptions = useMemo(() => {
+    const list = data?.subscriptions || [];
+    const q = searchQuery.trim().toLowerCase();
+    return list.filter((s) => {
+      if (statusFilter !== "all" && s.status !== statusFilter) return false;
+      if (!q) return true;
+      return (
+        s.workspaceName.toLowerCase().includes(q) ||
+        s.ownerEmail.toLowerCase().includes(q) ||
+        s.planCode.toLowerCase().includes(q) ||
+        s.workspaceId.toLowerCase().includes(q)
+      );
+    });
+  }, [data?.subscriptions, searchQuery, statusFilter]);
+
+  const filteredTransactions = useMemo(() => {
+    const list = data?.transactions || [];
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return list;
+    return list.filter(
+      (t) =>
+        t.reference.toLowerCase().includes(q) ||
+        t.workspaceName.toLowerCase().includes(q) ||
+        t.userEmail.toLowerCase().includes(q) ||
+        t.provider.toLowerCase().includes(q)
+    );
+  }, [data?.transactions, searchQuery]);
+
+  const metrics = useMemo(() => {
+    const subs = data?.subscriptions || [];
+    const txs = data?.transactions || [];
+    return {
+      totalSubs: subs.length,
+      activePro: subs.filter((s) => s.effectiveTier === "pro" && s.status === "active").length,
+      graceOrPastDue: subs.filter((s) => s.status === "grace_period" || s.status === "past_due")
+        .length,
+      manualOverrides: subs.filter((s) => Boolean(s.manualOverride)).length,
+      succeededTx: txs.filter((t) => t.status === "succeeded").length,
+    };
+  }, [data]);
+
+  const openActionModal = (
+    sub: AdminBillingOverviewResponse["subscriptions"][number],
+    initialAction: SubscriptionAdminActionType = "grant_pro_override"
+  ) => {
+    setActionTarget(sub);
+    setActionType(initialAction);
+    setActionReason("");
+    setActionExpiresAt("");
+  };
+
+  const handleSubmitSubscriptionAction = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!actionTarget) return;
+    if (actionReason.trim().length < 5) {
+      setNotice({
+        type: "error",
+        message: "Audit rationale of at least 5 characters is required for every billing override.",
+      });
+      return;
+    }
+    setActionBusy(true);
+    try {
+      await api.billing.adminSubscriptionAction(actionTarget.id, {
+        action: actionType,
+        reason: actionReason.trim(),
+        expiresAt:
+          actionType === "grant_pro_override" && actionExpiresAt
+            ? new Date(actionExpiresAt).toISOString()
+            : undefined,
+      });
+      setNotice({
+        type: "success",
+        message: `Audited action "${actionType}" applied to ${actionTarget.workspaceName}.`,
+      });
+      setActionTarget(null);
+      await loadBilling();
+      onRefreshStats?.();
+    } catch (err: any) {
+      setNotice({
+        type: "error",
+        message: err?.message || "Failed to execute subscription action.",
+      });
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
+  const handleReconcileTx = async (txId: string) => {
+    setReconcilingTxId(txId);
+    setNotice(null);
+    try {
+      const res = await api.billing.adminReconcileTransaction(txId);
+      setNotice({
+        type: res.reconciled ? "success" : "error",
+        message:
+          res.message ||
+          `Provider check returned outcome "${res.outcome}" for transaction ${txId}.`,
+      });
+      await loadBilling();
+      onRefreshStats?.();
+    } catch (err: any) {
+      setNotice({
+        type: "error",
+        message: err?.message || "Provider reconciliation failed.",
+      });
+    } finally {
+      setReconcilingTxId(null);
+    }
+  };
+
+  const updateCatalogField = (
+    planCode: string,
+    field:
+      | "storageMB"
+      | "productionRequests"
+      | "revisions"
+      | "monthlyUSD"
+      | "annualUSD"
+      | "monthlyNGN"
+      | "annualNGN",
+    val: number
+  ) => {
+    setCatalogDraft((prev) =>
+      prev.map((item) => {
+        if (item.plan !== planCode) return item;
+        if (field === "storageMB" || field === "productionRequests" || field === "revisions") {
+          return { ...item, [field]: Number.isFinite(val) ? Math.max(0, val) : 0 };
+        }
+        return {
+          ...item,
+          pricing: {
+            ...item.pricing,
+            [field]: Number.isFinite(val) ? Math.max(0, val) : 0,
+          },
+        };
+      })
+    );
+  };
+
+  const handleSaveCatalog = async () => {
+    setSavingCatalog(true);
+    setNotice(null);
+    try {
+      const payload = catalogDraft.map((p) => ({
+        plan: p.plan,
+        label: p.label,
+        storageMB: p.storageMB,
+        generations: p.generations,
+        exports: p.exports,
+        productionRequests: p.productionRequests,
+        revisions: p.revisions,
+        pricing: p.pricing,
+      }));
+      await api.billing.adminUpdateCatalog(payload);
+      setNotice({
+        type: "success",
+        message: "Membership catalog pricing and entitlement limits saved.",
+      });
+      await loadBilling();
+    } catch (err: any) {
+      setNotice({
+        type: "error",
+        message: err?.message || "Failed to update membership catalog.",
+      });
+    } finally {
+      setSavingCatalog(false);
+    }
+  };
+
+  return (
+    <div className="space-y-6 animate-fadeIn">
+      {notice && (
+        <div
+          className={`p-3 rounded-xl text-xs font-semibold flex items-center justify-between border ${
+            notice.type === "success"
+              ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-400"
+              : "bg-rose-500/10 border-rose-500/30 text-rose-400"
+          }`}
+        >
+          <span>{notice.message}</span>
+          <button
+            type="button"
+            onClick={() => setNotice(null)}
+            className="p-1 hover:opacity-75 cursor-pointer"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* Read-only notice for support */}
+      {!canMutate && (
+        <div className="p-3 rounded-xl border border-amber-500/30 bg-amber-500/10 text-amber-300 text-xs flex items-center gap-2">
+          <ShieldCheck className="w-4 h-4 shrink-0" />
+          <span>
+            Support read-only billing inspection mode. Overrides, catalog updates, and provider
+            reconciliation require <span className="font-mono font-bold">admin</span> or{" "}
+            <span className="font-mono font-bold">super_admin</span>.
+          </span>
+        </div>
+      )}
+
+      {/* Header & Refresh */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h2 className="text-lg font-bold text-theme-main flex items-center gap-2">
+            <CreditCard className="w-5 h-5 text-theme-accent" />
+            Membership, Billing &amp; Entitlements Governance
+          </h2>
+          <p className="text-xs text-theme-muted mt-0.5">
+            Inspect payment gateway health, reconcile transactions with Paystack/Flutterwave, manage
+            audited Pro overrides, and configure catalog pricing.
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={loadBilling}
+          disabled={loading}
+          className="self-start sm:self-auto px-3 py-1.5 rounded-xl border border-theme-main hover:bg-theme-elevated text-xs font-semibold text-theme-muted hover:text-theme-main flex items-center gap-1.5 cursor-pointer"
+        >
+          <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
+          Refresh Billing
+        </button>
+      </div>
+
+      {/* Payment Provider Runtime Readiness */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        {(data?.providers || []).map((prov) => (
+          <div
+            key={prov.provider}
+            className="rounded-2xl border border-theme-main bg-theme-card p-4 space-y-2.5"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Server className="w-4 h-4 text-theme-accent" />
+                <span className="text-sm font-bold text-theme-main">{prov.label} Gateway</span>
+              </div>
+              <span
+                className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold border ${
+                  prov.configured
+                    ? "bg-emerald-500/15 text-emerald-400 border-emerald-500/30"
+                    : "bg-amber-500/15 text-amber-400 border-amber-500/30"
+                }`}
+              >
+                {prov.configured ? `${prov.mode.toUpperCase()} READY` : "UNCONFIGURED"}
+              </span>
+            </div>
+            <p className="text-xs text-theme-muted">{prov.summary}</p>
+            <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono">
+              <span className="px-2 py-0.5 rounded bg-theme-elevated text-theme-muted">
+                Currencies: {prov.supportedCurrencies.join(", ")}
+              </span>
+              <span className="px-2 py-0.5 rounded bg-theme-elevated text-theme-muted">
+                Webhooks: {prov.webhookConfigured ? "Verified" : "Missing Secret"}
+              </span>
+              {prov.missingEnvVars.length > 0 && (
+                <span className="px-2 py-0.5 rounded bg-rose-500/15 text-rose-400">
+                  Missing: {prov.missingEnvVars.join(", ")}
+                </span>
+              )}
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {/* KPI Strip */}
+      <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+        {[
+          { label: "Subscriptions", value: metrics.totalSubs },
+          { label: "Active Paid Pro", value: metrics.activePro },
+          { label: "Grace / Past Due", value: metrics.graceOrPastDue },
+          { label: "Manual Overrides", value: metrics.manualOverrides },
+          { label: "Verified Payments", value: metrics.succeededTx },
+        ].map((kpi) => (
+          <div
+            key={kpi.label}
+            className="rounded-xl border border-theme-main bg-theme-card p-3 text-center"
+          >
+            <p className="text-[11px] text-theme-muted">{kpi.label}</p>
+            <p className="text-xl font-extrabold text-theme-main mt-0.5">{kpi.value}</p>
+          </div>
+        ))}
+      </div>
+
+      {/* Sub-view Switcher & Search */}
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {(
+            [
+              { id: "subscriptions", label: "Subscriptions & Overrides" },
+              { id: "transactions", label: "Payment Transactions" },
+              { id: "catalog", label: "Catalog Pricing & Quotas" },
+              { id: "audit", label: "Billing Audit Log" },
+            ] as { id: BillingSubView; label: string }[]
+          ).map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setSubView(tab.id)}
+              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-colors cursor-pointer ${
+                subView === tab.id
+                  ? "bg-theme-accent text-white"
+                  : "border border-theme-main bg-theme-card text-theme-muted hover:text-theme-main"
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+
+        {(subView === "subscriptions" || subView === "transactions") && (
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-theme-muted" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search workspace, email, ref..."
+                className="pl-8 pr-3 py-1.5 rounded-xl border border-theme-main bg-theme-card text-xs text-theme-main focus:outline-none focus:border-theme-accent"
+              />
+            </div>
+            {subView === "subscriptions" && (
+              <select
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value)}
+                className="px-2.5 py-1.5 rounded-xl border border-theme-main bg-theme-card text-xs text-theme-main"
+              >
+                <option value="all">All Statuses</option>
+                <option value="active">Active</option>
+                <option value="grace_period">Grace Period</option>
+                <option value="past_due">Past Due</option>
+                <option value="cancelled">Cancelled</option>
+                <option value="expired">Expired</option>
+                <option value="suspended">Suspended</option>
+                <option value="refunded">Refunded</option>
+                <option value="inactive">Inactive</option>
+              </select>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* SUBSCRIPTIONS TABLE */}
+      {subView === "subscriptions" && (
+        <div className="rounded-2xl border border-theme-main bg-theme-card overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs border-collapse">
+              <thead>
+                <tr className="border-b border-theme-main bg-theme-elevated/40 text-theme-muted font-semibold">
+                  <th className="py-3 px-4">Workspace &amp; Owner</th>
+                  <th className="py-3 px-4">Plan &amp; Effective</th>
+                  <th className="py-3 px-4">Status</th>
+                  <th className="py-3 px-4">Period / Override</th>
+                  <th className="py-3 px-4 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-theme-main/50">
+                {loading ? (
+                  <tr>
+                    <td colSpan={5} className="py-10 text-center text-theme-muted">
+                      Loading workspace subscriptions…
+                    </td>
+                  </tr>
+                ) : filteredSubscriptions.length === 0 ? (
+                  <tr>
+                    <td colSpan={5} className="py-10 text-center text-theme-muted">
+                      No matching subscriptions found.
+                    </td>
+                  </tr>
+                ) : (
+                  filteredSubscriptions.map((sub) => (
+                    <tr key={sub.id} className="hover:bg-theme-elevated/30">
+                      <td className="py-3 px-4">
+                        <div className="font-bold text-theme-main">{sub.workspaceName}</div>
+                        <div className="text-[11px] text-theme-muted font-mono">
+                          {sub.ownerEmail || sub.workspaceId} • {sub.workspaceIdentity.toUpperCase()}
+                        </div>
+                      </td>
+                      <td className="py-3 px-4 font-mono">
+                        <div className="font-bold text-theme-main flex items-center gap-1.5">
+                          {sub.effectiveTier === "pro" && (
+                            <Crown className="w-3.5 h-3.5 text-amber-400" />
+                          )}
+                          <span>{sub.effectivePlanCode}</span>
+                        </div>
+                        <div className="text-[10px] text-theme-muted">{sub.entitlementReason}</div>
+                      </td>
+                      <td className="py-3 px-4">
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold border border-theme-main bg-theme-elevated text-theme-main uppercase">
+                          {sub.status}
+                        </span>
+                      </td>
+                      <td className="py-3 px-4 text-[11px] text-theme-muted">
+                        {sub.manualOverride ? (
+                          <div className="text-amber-300 font-semibold">
+                            Override: {sub.manualOverride.tier.toUpperCase()} —{" "}
+                            {sub.manualOverride.reason}
+                          </div>
+                        ) : sub.currentPeriodEnd ? (
+                          <span>Ends {new Date(sub.currentPeriodEnd).toLocaleDateString()}</span>
+                        ) : (
+                          <span>Starter / No active cycle</span>
+                        )}
+                      </td>
+                      <td className="py-3 px-4 text-right">
+                        {canMutate && (
+                          <button
+                            type="button"
+                            onClick={() => openActionModal(sub)}
+                            className="px-2.5 py-1 rounded-lg border border-theme-main hover:border-theme-accent text-xs font-semibold text-theme-main cursor-pointer"
+                          >
+                            Manage / Override
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* TRANSACTIONS TABLE */}
+      {subView === "transactions" && (
+        <div className="rounded-2xl border border-theme-main bg-theme-card overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs border-collapse">
+              <thead>
+                <tr className="border-b border-theme-main bg-theme-elevated/40 text-theme-muted font-semibold">
+                  <th className="py-3 px-4">Reference &amp; Provider</th>
+                  <th className="py-3 px-4">Workspace &amp; Plan</th>
+                  <th className="py-3 px-4">Amount</th>
+                  <th className="py-3 px-4">Status</th>
+                  <th className="py-3 px-4 text-right">Reconcile</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-theme-main/50">
+                {filteredTransactions.length === 0 ? (
+                  <tr>
+                    <td colSpan={5} className="py-10 text-center text-theme-muted">
+                      No payment transactions recorded yet.
+                    </td>
+                  </tr>
+                ) : (
+                  filteredTransactions.map((tx) => (
+                    <tr key={tx.id} className="hover:bg-theme-elevated/30">
+                      <td className="py-3 px-4">
+                        <div className="font-mono font-bold text-theme-main">{tx.reference}</div>
+                        <div className="text-[11px] text-theme-muted uppercase">
+                          {tx.provider} • {new Date(tx.createdAt).toLocaleString()}
+                        </div>
+                      </td>
+                      <td className="py-3 px-4">
+                        <div className="font-semibold text-theme-main">{tx.workspaceName}</div>
+                        <div className="text-[11px] text-theme-muted font-mono">
+                          {tx.planCode} ({tx.billingInterval})
+                        </div>
+                      </td>
+                      <td className="py-3 px-4 font-mono font-bold text-theme-main">
+                        {tx.currency} {tx.amount.toLocaleString()}
+                      </td>
+                      <td className="py-3 px-4">
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold border border-theme-main bg-theme-elevated uppercase">
+                          {tx.status}
+                        </span>
+                        {tx.failureReason && (
+                          <div className="text-[10px] text-rose-400 mt-0.5 max-w-[220px] truncate">
+                            {tx.failureReason}
+                          </div>
+                        )}
+                      </td>
+                      <td className="py-3 px-4 text-right">
+                        {canMutate && (
+                          <button
+                            type="button"
+                            onClick={() => handleReconcileTx(tx.id)}
+                            disabled={reconcilingTxId === tx.id}
+                            className="px-2.5 py-1 rounded-lg border border-theme-main hover:border-theme-accent text-xs font-semibold text-theme-main disabled:opacity-50 cursor-pointer"
+                          >
+                            {reconcilingTxId === tx.id ? "Checking…" : "Reconcile"}
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* CATALOG PRICING & QUOTAS */}
+      {subView === "catalog" && (
+        <div className="rounded-2xl border border-theme-main bg-theme-card overflow-hidden">
+          <div className="px-4 py-3 border-b border-theme-main flex items-center justify-between">
+            <div>
+              <h3 className="text-sm font-bold text-theme-main">
+                Membership Plan Pricing &amp; Quota Catalog
+              </h3>
+              <p className="text-[11px] text-theme-muted">
+                All prices and quotas saved here govern live checkout calculations and server
+                enforcement.
+              </p>
+            </div>
+            {canMutate && (
+              <button
+                type="button"
+                onClick={handleSaveCatalog}
+                disabled={savingCatalog}
+                className="px-3.5 py-1.5 rounded-xl bg-theme-accent text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                <Save className="w-3.5 h-3.5" />
+                {savingCatalog ? "Saving…" : "Save Catalog"}
+              </button>
+            )}
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs border-collapse">
+              <thead>
+                <tr className="border-b border-theme-main bg-theme-elevated/40 text-theme-muted font-semibold">
+                  <th className="py-2.5 px-3">Plan</th>
+                  <th className="py-2.5 px-3">Availability</th>
+                  <th className="py-2.5 px-3 text-right">USD/mo</th>
+                  <th className="py-2.5 px-3 text-right">USD/yr</th>
+                  <th className="py-2.5 px-3 text-right">NGN/mo</th>
+                  <th className="py-2.5 px-3 text-right">NGN/yr</th>
+                  <th className="py-2.5 px-3 text-right">Storage MB</th>
+                  <th className="py-2.5 px-3 text-right">Briefs</th>
+                  <th className="py-2.5 px-3 text-right">Revisions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-theme-main/50">
+                {catalogDraft.map((item) => (
+                  <tr key={item.plan}>
+                    <td className="py-2.5 px-3">
+                      <div className="font-mono font-bold text-theme-main">{item.plan}</div>
+                      <div className="text-[10px] text-theme-muted">{item.label}</div>
+                    </td>
+                    <td className="py-2.5 px-3">
+                      <span
+                        className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold ${
+                          item.availability === "active"
+                            ? "bg-emerald-500/15 text-emerald-400"
+                            : "bg-theme-elevated text-theme-muted"
+                        }`}
+                      >
+                        {item.availability}
+                      </span>
+                    </td>
+                    {(
+                      [
+                        ["monthlyUSD", item.pricing.monthlyUSD],
+                        ["annualUSD", item.pricing.annualUSD],
+                        ["monthlyNGN", item.pricing.monthlyNGN],
+                        ["annualNGN", item.pricing.annualNGN],
+                        ["storageMB", item.storageMB],
+                        ["productionRequests", item.productionRequests],
+                        ["revisions", item.revisions],
+                      ] as const
+                    ).map(([field, value]) => (
+                      <td key={field} className="py-2.5 px-3 text-right">
+                        <input
+                          type="number"
+                          min={0}
+                          disabled={!canMutate || item.availability !== "active"}
+                          value={value}
+                          onChange={(e) =>
+                            updateCatalogField(item.plan, field, Number(e.target.value))
+                          }
+                          className="w-20 text-right bg-theme-elevated/50 border border-theme-main rounded-lg px-2 py-1 text-xs font-mono text-theme-main disabled:opacity-50"
+                        />
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* BILLING AUDIT LOG */}
+      {subView === "audit" && (
+        <div className="rounded-2xl border border-theme-main bg-theme-card p-4 space-y-3">
+          <div className="flex items-center gap-2 text-sm font-bold text-theme-main">
+            <History className="w-4 h-4 text-theme-accent" />
+            Immutable Billing &amp; Override Audit Trail
+          </div>
+          {(data?.auditLogs || []).length === 0 ? (
+            <p className="text-xs text-theme-muted py-4">No billing audit events recorded yet.</p>
+          ) : (
+            <div className="space-y-2 max-h-[480px] overflow-y-auto">
+              {(data?.auditLogs || []).map((log) => (
+                <div
+                  key={log.id}
+                  className="p-3 rounded-xl border border-theme-main bg-theme-elevated/30 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                >
+                  <div className="space-y-0.5">
+                    <div className="font-bold text-theme-main flex items-center gap-2">
+                      <span className="font-mono text-theme-accent">{log.action}</span>
+                      <span className="text-[11px] font-normal text-theme-muted">
+                        by {log.actorEmail} ({log.actorRole})
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-theme-muted">{log.reason}</p>
+                    {(log.previousPlan || log.newPlan) && (
+                      <p className="text-[10px] font-mono text-theme-muted">
+                        {log.previousPlan || "—"} ({log.previousStatus || "—"}) →{" "}
+                        {log.newPlan || "—"} ({log.newStatus || "—"})
+                      </p>
+                    )}
+                  </div>
+                  <div className="text-[10px] font-mono text-theme-muted shrink-0">
+                    {new Date(log.createdAt).toLocaleString()}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* AUDITED SUBSCRIPTION OVERRIDE / LIFECYCLE MODAL */}
+      {actionTarget && (
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+          <form
+            onSubmit={handleSubmitSubscriptionAction}
+            className="w-full max-w-md rounded-2xl border border-theme-main bg-theme-card p-6 space-y-4 shadow-2xl"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-bold text-theme-main flex items-center gap-2">
+                <ShieldAlert className="w-4 h-4 text-amber-400" />
+                Audited Subscription Control
+              </h3>
+              <button
+                type="button"
+                onClick={() => setActionTarget(null)}
+                className="p-1 rounded-lg hover:bg-theme-elevated text-theme-muted cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-3 rounded-xl bg-theme-elevated/50 border border-theme-main text-xs space-y-0.5">
+              <div className="font-bold text-theme-main">{actionTarget.workspaceName}</div>
+              <div className="text-[11px] text-theme-muted font-mono">
+                Current: {actionTarget.effectivePlanCode} • Status: {actionTarget.status}
+              </div>
+            </div>
+
+            <div className="space-y-1">
+              <label className="text-xs font-semibold text-theme-muted block">Action</label>
+              <select
+                value={actionType}
+                onChange={(e) => setActionType(e.target.value as SubscriptionAdminActionType)}
+                className="w-full px-3 py-2 rounded-xl border border-theme-main bg-theme-main text-xs text-theme-main"
+              >
+                <option value="grant_pro_override">Grant Audited Pro Override</option>
+                <option value="clear_override">Clear Manual Override</option>
+                <option value="suspend">Suspend Subscription</option>
+                <option value="reactivate">Reactivate Subscription</option>
+                <option value="cancel">Cancel Subscription</option>
+                <option value="revoke_refund">Revoke for Refund / Chargeback</option>
+              </select>
+            </div>
+
+            {actionType === "grant_pro_override" && (
+              <div className="space-y-1">
+                <label className="text-xs font-semibold text-theme-muted block">
+                  Override Expiration Date (Optional)
+                </label>
+                <input
+                  type="date"
+                  value={actionExpiresAt}
+                  onChange={(e) => setActionExpiresAt(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-theme-main bg-theme-main text-xs text-theme-main"
+                />
+              </div>
+            )}
+
+            <div className="space-y-1">
+              <label className="text-xs font-semibold text-theme-muted block">
+                Required Audit Rationale <span className="text-rose-400">*</span>
+              </label>
+              <textarea
+                required
+                minLength={5}
+                rows={3}
+                value={actionReason}
+                onChange={(e) => setActionReason(e.target.value)}
+                placeholder="Document why this membership state or override is being applied..."
+                className="w-full px-3 py-2 rounded-xl border border-theme-main bg-theme-main text-xs text-theme-main"
+              />
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setActionTarget(null)}
+                disabled={actionBusy}
+                className="px-3.5 py-2 rounded-xl border border-theme-main text-xs font-semibold text-theme-muted cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={actionBusy || actionReason.trim().length < 5}
+                className="px-4 py-2 rounded-xl bg-theme-accent text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                {actionBusy ? (
+                  "Applying…"
+                ) : (
+                  <>
+                    <CheckCircle2 className="w-3.5 h-3.5" /> Commit Audited Change
+                  </>
+                )}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+};

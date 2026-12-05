@@ -86,6 +86,8 @@ export const OnboardingModal: React.FC = () => {
   const [projectTargetDate, setProjectTargetDate] = useState("");
 
   const [mainOffer, setMainOffer] = useState("");
+  const [idempotencyKey, setIdempotencyKey] = useState("");
+  const [draftRestored, setDraftRestored] = useState(false);
 
   // AI Prompt Interpreter
   const [naturalLanguageInput, setNaturalLanguageInput] = useState("");
@@ -96,24 +98,134 @@ export const OnboardingModal: React.FC = () => {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const draftStorageKey = `keedohub_onboarding_draft_${user?.id || "anon"}`;
+
+  const makeIdempotencyKey = () =>
+    `onb_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+
   useEffect(() => {
-    if (isOnboardingOpen) {
-      const defaultId = onboardingOptions.defaultIdentity || activeWorkspace?.identityType || "artist";
+    if (!isOnboardingOpen) return;
+
+    const defaultId = onboardingOptions.defaultIdentity || activeWorkspace?.identityType || "artist";
+    let restored = false;
+
+    try {
+      const raw = localStorage.getItem(draftStorageKey);
+      if (raw) {
+        const saved = JSON.parse(raw);
+        if (saved && typeof saved === "object" && (!onboardingOptions.defaultIdentity || saved.selectedIdentity === onboardingOptions.defaultIdentity)) {
+          setSelectedIdentity(saved.selectedIdentity || defaultId);
+          setWorkspaceName(saved.workspaceName || activeWorkspace?.name || (user?.fullName ? `${user.fullName}'s OS` : ""));
+          setGenreOrNiche(saved.genreOrNiche ?? activeWorkspace?.genreOrNiche ?? "");
+          setStage(saved.stage || "Emerging & Active");
+          setPrimaryGoal(saved.primaryGoal || "");
+          setTargetAudience(saved.targetAudience || "");
+          setPositioning(saved.positioning ?? activeWorkspace?.bio ?? "");
+          setSelectedPlatforms(
+            Array.isArray(saved.selectedPlatforms) && saved.selectedPlatforms.length > 0
+              ? saved.selectedPlatforms
+              : defaultId === "artist"
+              ? ["spotify", "instagram", "tiktok", "youtube"]
+              : ["instagram", "linkedin", "tiktok", "youtube"]
+          );
+          setReleaseTitle(saved.releaseTitle || "");
+          setReleaseFormat(saved.releaseFormat || "Single");
+          setReleaseDate(saved.releaseDate || "");
+          setProjectTitle(saved.projectTitle || "");
+          setProjectDescription(saved.projectDescription || "");
+          setProjectTargetDate(saved.projectTargetDate || "");
+          setMainOffer(saved.mainOffer || "");
+          setNaturalLanguageInput(saved.naturalLanguageInput || "");
+          setStep(saved.step && [1, 2, 3, 4].includes(saved.step) ? saved.step : 1);
+          setIdempotencyKey(typeof saved.idempotencyKey === "string" && saved.idempotencyKey ? saved.idempotencyKey : makeIdempotencyKey());
+          restored = true;
+        }
+      }
+    } catch {
+      restored = false;
+    }
+
+    if (!restored) {
       setSelectedIdentity(defaultId);
       setWorkspaceName(activeWorkspace?.name || (user?.fullName ? `${user.fullName}'s OS` : ""));
       setGenreOrNiche(activeWorkspace?.genreOrNiche || "");
       setPositioning(activeWorkspace?.bio || "");
-
-      // Pre-select popular platforms based on identity
-      if (defaultId === "artist") {
-        setSelectedPlatforms(["spotify", "instagram", "tiktok", "youtube"]);
-      } else {
-        setSelectedPlatforms(["instagram", "linkedin", "tiktok", "youtube"]);
-      }
+      setStage("Emerging & Active");
+      setPrimaryGoal("");
+      setTargetAudience("");
+      setReleaseTitle("");
+      setReleaseFormat("Single");
+      setReleaseDate("");
+      setProjectTitle("");
+      setProjectDescription("");
+      setProjectTargetDate("");
+      setMainOffer("");
+      setNaturalLanguageInput("");
+      setSelectedPlatforms(
+        defaultId === "artist"
+          ? ["spotify", "instagram", "tiktok", "youtube"]
+          : ["instagram", "linkedin", "tiktok", "youtube"]
+      );
       setStep(1);
-      setError(null);
+      setIdempotencyKey(makeIdempotencyKey());
     }
-  }, [isOnboardingOpen, onboardingOptions, activeWorkspace, user]);
+
+    setDraftRestored(restored);
+    setError(null);
+  }, [isOnboardingOpen, onboardingOptions, activeWorkspace, user, draftStorageKey]);
+
+  // Persist draft automatically while modal is open
+  useEffect(() => {
+    if (!isOnboardingOpen || !idempotencyKey) return;
+    try {
+      localStorage.setItem(
+        draftStorageKey,
+        JSON.stringify({
+          step,
+          selectedIdentity,
+          workspaceName,
+          genreOrNiche,
+          stage,
+          primaryGoal,
+          targetAudience,
+          positioning,
+          selectedPlatforms,
+          releaseTitle,
+          releaseFormat,
+          releaseDate,
+          projectTitle,
+          projectDescription,
+          projectTargetDate,
+          mainOffer,
+          naturalLanguageInput,
+          idempotencyKey,
+        })
+      );
+    } catch {
+      // Ignore storage quota issues
+    }
+  }, [
+    isOnboardingOpen,
+    draftStorageKey,
+    idempotencyKey,
+    step,
+    selectedIdentity,
+    workspaceName,
+    genreOrNiche,
+    stage,
+    primaryGoal,
+    targetAudience,
+    positioning,
+    selectedPlatforms,
+    releaseTitle,
+    releaseFormat,
+    releaseDate,
+    projectTitle,
+    projectDescription,
+    projectTargetDate,
+    mainOffer,
+    naturalLanguageInput,
+  ]);
 
   if (!isOnboardingOpen) return null;
 
@@ -180,6 +292,8 @@ export const OnboardingModal: React.FC = () => {
       targetAudience: targetAudience.trim(),
       positioning: positioning.trim(),
       platforms: selectedPlatforms,
+      mainOffer: selectedIdentity === "brand" ? mainOffer.trim() || undefined : undefined,
+      idempotencyKey: idempotencyKey || makeIdempotencyKey(),
       saveAsMemory: true,
       rawDescription: naturalLanguageInput.trim(),
     };
@@ -200,10 +314,36 @@ export const OnboardingModal: React.FC = () => {
 
     try {
       await completeOnboarding(payload);
+      try {
+        localStorage.removeItem(draftStorageKey);
+      } catch {
+        // Ignore
+      }
     } catch (err: any) {
       setError(err.message || "Failed to finalize workspace setup");
+    } finally {
       setIsSubmitting(false);
     }
+  };
+
+  const handleResetDraft = () => {
+    try {
+      localStorage.removeItem(draftStorageKey);
+    } catch {
+      // Ignore
+    }
+    setDraftRestored(false);
+    setStep(1);
+    setPrimaryGoal("");
+    setTargetAudience("");
+    setReleaseTitle("");
+    setReleaseDate("");
+    setProjectTitle("");
+    setProjectDescription("");
+    setProjectTargetDate("");
+    setMainOffer("");
+    setNaturalLanguageInput("");
+    setIdempotencyKey(makeIdempotencyKey());
   };
 
   return (
@@ -585,19 +725,32 @@ export const OnboardingModal: React.FC = () => {
               {selectedIdentity === "brand" && (
                 <div className="space-y-3.5 p-4 rounded-xl bg-zinc-950 border border-zinc-800">
                   <div className="flex items-center gap-2 text-xs font-semibold text-blue-400 uppercase tracking-wider">
-                    <Building2 className="h-4 w-4" /> Next Brand Project
+                    <Building2 className="h-4 w-4" /> Next Brand Project & Offer
                   </div>
 
-                  <div className="space-y-1">
-                    <label className="text-[11px] text-zinc-400">Project Title</label>
-                    <input
-                      type="text"
-                      id="input-project-title"
-                      value={projectTitle}
-                      onChange={(e) => setProjectTitle(e.target.value)}
-                      placeholder="e.g. Brand Identity System, Summer Capsule Launch"
-                      className="w-full bg-zinc-900 border border-zinc-800 rounded-lg px-3 py-2 text-xs text-zinc-200 focus:outline-none focus:border-blue-500"
-                    />
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="space-y-1">
+                      <label className="text-[11px] text-zinc-400">Project Title</label>
+                      <input
+                        type="text"
+                        id="input-project-title"
+                        value={projectTitle}
+                        onChange={(e) => setProjectTitle(e.target.value)}
+                        placeholder="e.g. Brand Identity System, Summer Capsule Launch"
+                        className="w-full bg-zinc-900 border border-zinc-800 rounded-lg px-3 py-2 text-xs text-zinc-200 focus:outline-none focus:border-blue-500"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="text-[11px] text-zinc-400">Main Product / Flagship Offer</label>
+                      <input
+                        type="text"
+                        id="input-main-offer"
+                        value={mainOffer}
+                        onChange={(e) => setMainOffer(e.target.value)}
+                        placeholder="e.g. Bespoke Skincare Collection, SaaS Growth Retainer"
+                        className="w-full bg-zinc-900 border border-zinc-800 rounded-lg px-3 py-2 text-xs text-zinc-200 focus:outline-none focus:border-blue-500"
+                      />
+                    </div>
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -700,9 +853,18 @@ export const OnboardingModal: React.FC = () => {
                 <ArrowLeft className="h-3.5 w-3.5" /> Back
               </button>
             ) : (
-              <span className="text-[11px] text-zinc-500 hidden sm:inline">
-                You can adjust settings anytime in your Workspace Config.
-              </span>
+              <div className="hidden sm:flex items-center gap-3 text-[11px] text-zinc-500">
+                <span>Draft auto-saved. Adjust anytime in Workspace Settings.</span>
+                {draftRestored && (
+                  <button
+                    type="button"
+                    onClick={handleResetDraft}
+                    className="text-zinc-400 hover:text-zinc-200 underline cursor-pointer"
+                  >
+                    Reset draft
+                  </button>
+                )}
+              </div>
             )}
           </div>
 

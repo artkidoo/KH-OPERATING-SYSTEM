@@ -4,7 +4,7 @@ import {
   LifeBuoy, Cpu, Sliders, Settings, RefreshCw, Sparkles, Lock, ArrowLeft, FileText,
   Factory, PanelLeftClose, PanelLeftOpen, Search, FolderOpen, Music, AudioLines,
   Database, Eye, Clock, Boxes, LogIn, LogOut, Info, KeyRound, CheckCircle2,
-  Menu, X
+  Menu, X, CreditCard
 } from "lucide-react";
 import { useAuth } from "../../context/AuthContext";
 import { api } from "../../services/api";
@@ -20,6 +20,7 @@ import { FeatureFlagsTab } from "./FeatureFlagsTab";
 import { PlatformSettingsTab } from "./PlatformSettingsTab";
 import { DocumentTemplateManagementTab } from "./DocumentTemplateManagementTab";
 import { ProductionConfigTab } from "./ProductionConfigTab";
+import { BillingAdminTab } from "./BillingAdminTab";
 import { ProductionCenter } from "../ProductionCenter";
 import { hasAdminAccess, hasFullAdminAccess, getEffectiveAdminRole } from "../../utils/adminAccess";
 import { OpsConsole, OpsSection } from "./OpsConsole";
@@ -34,6 +35,7 @@ export type AdminSubTab =
   | OpsSection
   | "users"
   | "ws-mgmt"
+  | "billing"
   | "overview"
   | "production-jobs"
   | "production-config"
@@ -49,9 +51,10 @@ const SUB_TAB_PATH: Record<AdminSubTab, string> = {
   requests: "requests", projects: "projects", queue: "production", review: "review",
   deliveries: "deliveries", library: "library", studio: "studio", audio: "audio",
   attention: "attention", search: "search", users: "account", "ws-mgmt": "workspace-mgmt",
-  overview: "pulse", "production-jobs": "production-engine", "production-config": "services",
-  "document-templates": "templates", activity: "activity", support: "support",
-  "system-health": "system-health", "feature-flags": "feature-flags", settings: "settings",
+  billing: "billing", overview: "pulse", "production-jobs": "production-engine",
+  "production-config": "services", "document-templates": "templates", activity: "activity",
+  support: "support", "system-health": "system-health", "feature-flags": "feature-flags",
+  settings: "settings",
 };
 const PATH_TO_SUB_TAB: Record<string, AdminSubTab> = Object.fromEntries(
   Object.entries(SUB_TAB_PATH).map(([k, v]) => [v, k as AdminSubTab])
@@ -242,6 +245,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToApp }) =
       { id: "overview", label: "Operations Pulse", icon: <Activity className="w-4 h-4" /> },
       { id: "users", label: "Customer Accounts", icon: <Users className="w-4 h-4" /> },
       { id: "ws-mgmt", label: "Workspace Management", icon: <HardDrive className="w-4 h-4" /> },
+      { id: "billing", label: "Billing & Plans", icon: <CreditCard className="w-4 h-4" /> },
       { id: "production-config", label: "Services, Plans & Usage", icon: <Sparkles className="w-4 h-4" /> },
       { id: "production-jobs", label: "Version Engine", icon: <Factory className="w-4 h-4" />, productionOnly: true },
       { id: "document-templates", label: "Documents & Templates", icon: <FileText className="w-4 h-4" /> },
@@ -269,6 +273,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToApp }) =
     search: { title: "Admin Search", category: "Studio", description: "Global operational index across users, workspaces, requests and files" },
     users: { title: "Customer Accounts", category: "System", description: "User system roles, elevation, suspension & access control" },
     "ws-mgmt": { title: "Workspace Management", category: "System", description: "Tenant administration, storage quotas & member governance" },
+    billing: { title: "Billing & Plans", category: "System", description: "Paystack/Flutterwave gateway readiness, transaction reconciliation, subscriptions & audited overrides" },
     overview: { title: "Operations Pulse", category: "System", description: "Macro platform analytics, resource utilization & performance metrics" },
     "production-jobs": { title: "Version Engine", category: "System", description: "Automated engine orchestration, builds & job distribution" },
     "production-config": { title: "Services, Plans & Usage", category: "System", description: "Service catalogue, pricing rules & workspace quota ceilings" },
@@ -548,6 +553,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToApp }) =
             )}
             {activeSubTab === "ws-mgmt" && (
               <WorkspaceManagementTab
+                currentUserRole={effectiveRole}
+                onRefreshStats={fetchOverviewStats}
+              />
+            )}
+            {activeSubTab === "billing" && (
+              <BillingAdminTab
                 currentUserRole={effectiveRole}
                 onRefreshStats={fetchOverviewStats}
               />

@@ -8,10 +8,12 @@ export type ServerMembershipPlan = "artist_free" | "artist_pro" | "brand_free" |
  * Never trusts client-supplied entitlement claims.
  */
 export function resolveServerWorkspacePlan(
-  workspace: Pick<WorkspaceRecord, "identityType" | "settings"> | undefined | null
+  workspace: Pick<WorkspaceRecord, "identityType" | "settings"> | undefined | null,
+  evaluatedTier?: "free" | "pro"
 ): ServerMembershipPlan {
   const identity: IdentityType = workspace?.identityType === "brand" ? "brand" : "artist";
-  const rawTier = (workspace?.settings as Record<string, unknown> | undefined)?.membershipTier;
+  const rawTier =
+    evaluatedTier || (workspace?.settings as Record<string, unknown> | undefined)?.membershipTier;
   const tier = rawTier === "pro" ? "pro" : "free";
   return `${identity}_${tier}` as ServerMembershipPlan;
 }

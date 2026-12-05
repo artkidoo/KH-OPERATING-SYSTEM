@@ -12,6 +12,8 @@ import { commandCenterService } from "./command/commandCenterService";
 import { analyticsService } from "./analytics/analyticsService";
 import { WorkflowEngine } from "./workflow/workflowEngine";
 import { serverIntegrationService } from "./integrations/serverIntegrationService";
+import { registerBillingRoutes } from "./billing/billingRoutes";
+import { getDefaultCanonicalPlan, sanitizePlanConfigUpdates } from "./domain/membershipBilling";
 import {
   resolveServerWorkspacePlan,
   isDemoModeEnabled,
@@ -449,10 +451,15 @@ apiRouter.post("/auth/signup", authRateLimit, (req: Request, res: Response) => {
     const initialType: IdentityType = identityType || "artist";
     const initialName = wsNameCheck.value || `${nameCheck.value.split(" ")[0]}'s ${initialType.charAt(0).toUpperCase() + initialType.slice(1)} OS`;
     const workspace = db.createWorkspace(user.id, initialName, initialType, bioCheck.value, nicheCheck.value);
+    const verif = db.createEmailVerificationToken(user.id, user.email);
+    const isProd = (process.env.NODE_ENV || "").toLowerCase().trim() === "production";
 
     res.status(201).json({
       message: "Account created successfully",
       token: session.token,
+      verificationRequired: true,
+      emailVerificationStatus: "pending",
+      ...(!isProd ? { verificationTokenPreview: verif.rawToken } : {}),
       user: {
         id: user.id,
         email: user.email,
@@ -461,6 +468,8 @@ apiRouter.post("/auth/signup", authRateLimit, (req: Request, res: Response) => {
         defaultWorkspaceId: workspace.id,
         systemRole: "user",
         status: user.status || "active",
+        emailVerified: Boolean(user.emailVerified),
+        emailVerifiedAt: user.emailVerifiedAt || null,
       },
       activeWorkspace: workspace,
       workspaces: [{ ...workspace, role: "owner" }],
@@ -501,6 +510,8 @@ apiRouter.post("/auth/login", authRateLimit, (req: Request, res: Response) => {
       defaultWorkspaceId: user.defaultWorkspaceId,
       systemRole: user.systemRole || "user",
       status: user.status || "active",
+      emailVerified: Boolean(user.emailVerified),
+      emailVerifiedAt: user.emailVerifiedAt || null,
     },
     workspaces,
     activeWorkspace,
@@ -526,9 +537,82 @@ apiRouter.get("/auth/me", requireAuth, (req: AuthenticatedRequest, res: Response
       defaultWorkspaceId: user.defaultWorkspaceId,
       systemRole: user.systemRole || "user",
       status: user.status || "active",
+      emailVerified: Boolean(user.emailVerified),
+      emailVerifiedAt: user.emailVerifiedAt || null,
     },
     workspaces,
     activeWorkspace,
+  });
+});
+
+apiRouter.patch("/auth/me", requireAuth, (req: AuthenticatedRequest, res: Response) => {
+  const body = req.body || {};
+  const disallowed = ["systemRole", "role", "status", "emailVerified", "emailVerifiedAt", "defaultWorkspaceId", "passwordHash", "id", "email"];
+  for (const key of disallowed) {
+    if (body[key] !== undefined) {
+      return res.status(403).json({ error: `Forbidden: '${key}' cannot be modified via self-service profile` });
+    }
+  }
+  const { fullName, avatarUrl } = body;
+  const nameCheck = fullName !== undefined
+    ? validateBoundedString(fullName, "fullName", { required: true, minLength: 2, maxLength: 120 })
+    : null;
+  if (nameCheck && !nameCheck.ok) {
+    return res.status(400).json({ error: nameCheck.error });
+  }
+  const avatarCheck = avatarUrl !== undefined ? validateAssetUrlField(avatarUrl, "avatarUrl") : null;
+  if (avatarCheck && !avatarCheck.ok) {
+    return res.status(400).json({ error: avatarCheck.error });
+  }
+  const updated = db.updateUserProfileSelf(req.user!.id, {
+    ...(nameCheck ? { fullName: nameCheck.value } : {}),
+    ...(avatarCheck && avatarCheck.value ? { avatarUrl: avatarCheck.value } : {}),
+  });
+  if (!updated) return res.status(404).json({ error: "User not found" });
+  res.json({
+    user: {
+      id: updated.id,
+      email: updated.email,
+      fullName: updated.fullName,
+      avatarUrl: updated.avatarUrl,
+      defaultWorkspaceId: updated.defaultWorkspaceId,
+      systemRole: updated.systemRole || "user",
+      status: updated.status || "active",
+      emailVerified: Boolean(updated.emailVerified),
+      emailVerifiedAt: updated.emailVerifiedAt || null,
+    },
+  });
+});
+
+apiRouter.post("/auth/verification/request", requireAuth, authRateLimit, (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  if (user.emailVerified) {
+    return res.json({ alreadyVerified: true, emailVerified: true, message: "Email address is already verified." });
+  }
+  const verif = db.createEmailVerificationToken(user.id, user.email);
+  const isProd = (process.env.NODE_ENV || "").toLowerCase().trim() === "production";
+  res.status(201).json({
+    emailVerified: false,
+    expiresAt: verif.record.expiresAt,
+    message: "Verification token issued. Confirm your token to verify account ownership.",
+    ...(!isProd ? { verificationTokenPreview: verif.rawToken } : {}),
+  });
+});
+
+apiRouter.post("/auth/verification/confirm", authRateLimit, (req: Request, res: Response) => {
+  const { token } = req.body || {};
+  if (typeof token !== "string" || !token.trim()) {
+    return res.status(400).json({ error: "Verification token is required" });
+  }
+  const result = db.confirmEmailVerificationToken(token);
+  if (!result.ok || !result.user) {
+    return res.status(400).json({ error: result.reason || "Invalid or expired verification token" });
+  }
+  res.json({
+    verified: true,
+    emailVerified: true,
+    emailVerifiedAt: result.user.emailVerifiedAt,
+    message: "Email address verified successfully.",
   });
 });
 
@@ -847,6 +931,11 @@ apiRouter.post("/onboarding/initialize", requireAuth, (req: AuthenticatedRequest
   }
 
   try {
+    const { idempotencyKey } = req.body || {};
+    const idemCheck = validateBoundedString(idempotencyKey, "idempotencyKey", { maxLength: 120 });
+    if (!idemCheck.ok) {
+      return res.status(400).json({ error: idemCheck.error });
+    }
     const result = db.initializeOnboardedWorkspace(req.user!.id, {
       workspaceId: resolvedWorkspaceId,
       identityType,
@@ -862,6 +951,7 @@ apiRouter.post("/onboarding/initialize", requireAuth, (req: AuthenticatedRequest
       mainOffer: offerCheck.value || undefined,
       saveAsMemory,
       rawDescription: descCheck.value || undefined,
+      idempotencyKey: idemCheck.value || undefined,
     });
 
     const role = getEffectiveWorkspaceMember(req.user!, result.workspace.id)?.role || "owner";
@@ -869,6 +959,7 @@ apiRouter.post("/onboarding/initialize", requireAuth, (req: AuthenticatedRequest
       message: "Creative Operating System initialized successfully",
       workspace: { ...result.workspace, role },
       initializedEntities: result.initializedEntities,
+      deduplicated: Boolean(result.deduplicated),
     });
   } catch (err: any) {
     const msg = err?.message || "Failed to initialize workspace onboarding";
@@ -1408,6 +1499,24 @@ apiRouter.post("/workspaces/:workspaceId/assets", requireAuth, requireWorkspaceA
   const parsedSize = Number(size) || 0;
   if (parsedSize < 0 || parsedSize > maxBytes || (typeof url === "string" && url.length > maxBytes * 1.4)) {
     return res.status(413).json({ error: `Asset exceeds maximum workspace upload limit of ${maxMb} MB` });
+  }
+
+  const entitlements = db.getWorkspaceEntitlements(req.params.workspaceId, true);
+  if (entitlements) {
+    const usage = db.getWorkspaceUsageMetrics(req.params.workspaceId);
+    const estimatedIncoming =
+      parsedSize > 0
+        ? parsedSize
+        : typeof url === "string" && url.startsWith("data:")
+        ? Math.round(url.length * 0.75)
+        : 0;
+    if (usage.storageBytesUsed + estimatedIncoming > entitlements.limits.storageBytes) {
+      return res.status(403).json({
+        error: `Workspace storage limit (${entitlements.limits.storageMB} MB) reached on ${entitlements.effectivePlanCode}. Upgrade to Pro to unlock expanded asset storage.`,
+        code: "STORAGE_QUOTA_EXCEEDED",
+        limitMB: entitlements.limits.storageMB,
+      });
+    }
   }
 
   const asset = db.createAsset(req.params.workspaceId, {
@@ -1962,7 +2071,17 @@ apiRouter.post("/workspaces/:workspaceId/brand-os/opportunities/:opportunityId/d
     });
 
     const ws = db.getWorkspaceById(workspaceId)!;
-    const serverEntitlement = resolveServerWorkspacePlan(ws);
+    const entitlements = db.getWorkspaceEntitlements(workspaceId, true);
+    if (entitlements) {
+      const usage = db.getWorkspaceUsageMetrics(workspaceId);
+      if (usage.requestsUsedThisCycle >= entitlements.limits.productionRequests) {
+        return res.status(429).json({
+          error: `Monthly studio brief allowance reached (${usage.requestsUsedThisCycle}/${entitlements.limits.productionRequests}) on your current plan. Upgrade to Pro for expanded brief volume.`,
+          code: "PRODUCTION_REQUEST_QUOTA_EXCEEDED",
+        });
+      }
+    }
+    const serverEntitlement = entitlements?.effectivePlanCode || resolveServerWorkspacePlan(ws);
     const parsedBudget = Number(budget);
     const safeBudget = Number.isFinite(parsedBudget) && parsedBudget >= 0 ? parsedBudget : 0;
 
@@ -3783,7 +3902,18 @@ apiRouter.post("/workspaces/:workspaceId/creative-requests", requireAuth, requir
     };
   }
 
-  const serverEntitlement = resolveServerWorkspacePlan(ws);
+  const entitlements = db.getWorkspaceEntitlements(req.params.workspaceId, true);
+  if (entitlements) {
+    const usage = db.getWorkspaceUsageMetrics(req.params.workspaceId);
+    if (usage.requestsUsedThisCycle >= entitlements.limits.productionRequests) {
+      return res.status(429).json({
+        error: `Monthly studio brief allowance reached (${usage.requestsUsedThisCycle}/${entitlements.limits.productionRequests}) on your current plan. Upgrade to Pro for expanded capacity.`,
+        code: "PRODUCTION_REQUEST_QUOTA_EXCEEDED",
+      });
+    }
+  }
+
+  const serverEntitlement = entitlements?.effectivePlanCode || resolveServerWorkspacePlan(ws);
   const parsedBudget = Number(budget);
   const safeBudget = Number.isFinite(parsedBudget) && parsedBudget >= 0 ? parsedBudget : 0;
 
@@ -4039,8 +4169,13 @@ apiRouter.post("/workspaces/:workspaceId/creative-requests/:requestId/revision",
     return res.status(409).json({ error: "This request is not in a review state yet. Revisions open when work moves into review." });
   }
   const ws = db.getWorkspaceById(req.params.workspaceId);
-  const plan = ws ? resolveServerWorkspacePlan(ws) : ((found.membershipEntitlement as string) || "artist_free");
-  const revLimit = (plan.endsWith("_pro") || plan === "agency" || plan === "label" || plan === "enterprise") ? 5 : 2;
+  const entitlements = db.getWorkspaceEntitlements(req.params.workspaceId, true);
+  const revLimit = entitlements
+    ? entitlements.limits.revisions
+    : (() => {
+        const plan = ws ? resolveServerWorkspacePlan(ws) : ((found.membershipEntitlement as string) || "artist_free");
+        return (plan.endsWith("_pro") || plan === "agency" || plan === "label" || plan === "enterprise") ? 5 : 2;
+      })();
   const used = Math.max(found.revisionCount || 0, found.revisions?.length || 0);
   if (used >= revLimit) {
     return res.status(429).json({ error: `Revision limit reached for your current membership (${used}/${revLimit}). Upgrade to Pro for a higher allowance.` });
@@ -4216,8 +4351,13 @@ apiRouter.post(["/workspaces/:workspaceId/production-jobs/:jobId/revision", "/wo
 
   const ws = db.getWorkspaceById(req.params.workspaceId);
   const linkedReq = job.requestId ? db.getCreativeRequestById(job.requestId) : undefined;
-  const plan = ws ? resolveServerWorkspacePlan(ws) : (linkedReq?.membershipEntitlement || "artist_free");
-  const revLimit = (plan.endsWith("_pro") || plan === "agency" || plan === "label" || plan === "enterprise") ? 5 : 2;
+  const entitlements = db.getWorkspaceEntitlements(req.params.workspaceId, true);
+  const revLimit = entitlements
+    ? entitlements.limits.revisions
+    : (() => {
+        const plan = ws ? resolveServerWorkspacePlan(ws) : (linkedReq?.membershipEntitlement || "artist_free");
+        return (plan.endsWith("_pro") || plan === "agency" || plan === "label" || plan === "enterprise") ? 5 : 2;
+      })();
   const used = Math.max(linkedReq?.revisionCount || 0, job.revisions?.length || 0);
   if (used >= revLimit) {
     return res.status(429).json({ error: `Revision limit reached for your current membership (${used}/${revLimit}). Upgrade to Pro for a higher allowance.` });
@@ -5492,7 +5632,9 @@ apiRouter.put("/admin/platform/plan-config", requireAuth, requireAdmin(["super_a
   if (!Array.isArray(planConfigs) || planConfigs.length === 0) {
     return res.status(400).json({ error: "planConfigs array is required" });
   }
-  const ps = db.updatePlatformSettings({ planConfigs });
+  const existing = db.getPlatformSettings().planConfigs || [];
+  const sanitized = sanitizePlanConfigUpdates(planConfigs, existing);
+  const ps = db.updatePlatformSettings({ planConfigs: sanitized, updatedBy: req.user!.id });
   res.json({ planConfigs: ps.planConfigs || [] });
 });
 
@@ -5601,6 +5743,17 @@ apiRouter.post("/workspaces/:workspaceId/studio/requests", requireAuth, requireW
       if (refLink && !isSafeAssetUrl(refLink)) {
         return res.status(400).json({ error: "Invalid reference link URL in studio brief" });
       }
+    }
+  }
+
+  const entitlements = db.getWorkspaceEntitlements(req.params.workspaceId, true);
+  if (entitlements) {
+    const usage = db.getWorkspaceUsageMetrics(req.params.workspaceId);
+    if (usage.requestsUsedThisCycle >= entitlements.limits.productionRequests) {
+      return res.status(429).json({
+        error: `Monthly studio brief allowance reached (${usage.requestsUsedThisCycle}/${entitlements.limits.productionRequests}) on your current plan. Upgrade to Pro for expanded capacity.`,
+        code: "PRODUCTION_REQUEST_QUOTA_EXCEEDED",
+      });
     }
   }
 
@@ -8816,7 +8969,7 @@ apiRouter.post(
   requireAdmin(["super_admin", "admin"]),
   (req: AuthenticatedRequest, res: Response) => {
     try {
-      const { tier } = req.body || {};
+      const { tier, reason, expiresAt } = req.body || {};
       if (tier !== "free" && tier !== "pro") {
         return res.status(400).json({ error: "Membership tier must be 'free' or 'pro'" });
       }
@@ -8826,8 +8979,58 @@ apiRouter.post(
         return res.status(404).json({ error: "Workspace not found" });
       }
 
+      const existingSub = db.getSubscriptionByWorkspace(ws.id);
       const prevTier = (ws.settings as any)?.membershipTier === "pro" ? "pro" : "free";
+      const prevPlan = existingSub?.planCode || getDefaultCanonicalPlan(ws.identityType, prevTier);
+      const prevStatus = existingSub?.status || "inactive";
+      const targetPlan = getDefaultCanonicalPlan(ws.identityType, tier);
+      const cleanReason =
+        typeof reason === "string" && reason.trim()
+          ? reason.trim().slice(0, 500)
+          : `Admin manual entitlement override (${prevTier} -> ${tier})`;
+      const nowIso = new Date().toISOString();
+      const validExp =
+        typeof expiresAt === "string" && expiresAt.trim() && !Number.isNaN(new Date(expiresAt).getTime())
+          ? new Date(expiresAt).toISOString()
+          : undefined;
+
+      const subscription = db.upsertWorkspaceSubscription(ws.id, {
+        userId: ws.ownerId,
+        planCode: targetPlan,
+        tier,
+        status: tier === "pro" ? "active" : "cancelled",
+        provider: existingSub?.provider || "manual",
+        manualOverride:
+          tier === "pro"
+            ? {
+                tier: "pro",
+                planCode: targetPlan,
+                reason: cleanReason,
+                grantedByUserId: req.user!.id,
+                grantedByEmail: req.user!.email,
+                grantedAt: nowIso,
+                ...(validExp ? { expiresAt: validExp } : {}),
+              }
+            : null,
+        cancelAtPeriodEnd: false,
+      });
+
       const updated = db.updateWorkspaceMembershipTier(ws.id, tier);
+
+      db.createBillingAuditLog({
+        workspaceId: ws.id,
+        subscriptionId: subscription.id,
+        actorUserId: req.user!.id,
+        actorEmail: req.user!.email,
+        actorRole: req.user!.systemRole || "super_admin",
+        action: tier === "pro" ? "ADMIN_MANUAL_PRO_OVERRIDE" : "ADMIN_MANUAL_DOWNGRADE_FREE",
+        previousPlan: prevPlan,
+        newPlan: targetPlan,
+        previousStatus: prevStatus,
+        newStatus: subscription.status,
+        reason: cleanReason,
+        metadata: { previousTier: prevTier, newTier: tier, ...(validExp ? { expiresAt: validExp } : {}) },
+      });
 
       db.createAdminAuditLog({
         adminUserId: req.user!.id,
@@ -8838,12 +9041,17 @@ apiRouter.post(
         targetType: "workspace",
         targetId: ws.id,
         targetName: ws.name,
-        details: { previousTier: prevTier, newTier: tier },
+        details: { previousTier: prevTier, newTier: tier, reason: cleanReason },
         ipAddress: req.ip || "127.0.0.1",
         result: "success",
       });
 
-      res.json({ success: true, workspace: updated });
+      res.json({
+        success: true,
+        workspace: updated,
+        subscription,
+        entitlements: db.getWorkspaceEntitlements(ws.id, true),
+      });
     } catch (err: any) {
       console.error("[Admin Workspace Membership Error]", err?.name || "AdminError");
       res.status(500).json({ error: "Failed to update workspace membership tier" });
@@ -9391,6 +9599,15 @@ apiRouter.get(
     }
   }
 );
+
+registerBillingRoutes(apiRouter, {
+  requireAuth,
+  requireWorkspaceAccess,
+  requireAdmin,
+  canManageWorkspace,
+  authRateLimit,
+});
+
 
 
 

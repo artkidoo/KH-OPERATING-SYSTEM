@@ -61,6 +61,11 @@ const ARRAY_COLLECTIONS = [
   "feature_flags",
   "support_tickets",
   "production_jobs",
+  "subscriptions",
+  "payment_transactions",
+  "billing_webhook_events",
+  "billing_audit_logs",
+  "email_verifications",
 ] as const;
 
 export type ArrayCollectionKey = (typeof ARRAY_COLLECTIONS)[number];
@@ -112,6 +117,11 @@ export function createEmptyDatabase(): DatabaseSchema {
     feature_flags: [],
     support_tickets: [],
     production_jobs: [],
+    subscriptions: [],
+    payment_transactions: [],
+    billing_webhook_events: [],
+    billing_audit_logs: [],
+    email_verifications: [],
     platform_settings: {
       id: "global",
       maintenanceMode: false,

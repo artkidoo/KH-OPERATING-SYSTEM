@@ -77,8 +77,12 @@ export function createApiApp() {
     next();
   });
 
+  const captureRawBody = (req: Request, _res: Response, buf: Buffer) => {
+    (req as Request & { rawBody?: Buffer }).rawBody = buf;
+  };
+
   // Scoped higher limit solely for media/asset upload & delivery endpoints
-  const largeMediaJsonParser = express.json({ limit: "35mb" });
+  const largeMediaJsonParser = express.json({ limit: "35mb", verify: captureRawBody });
   app.use(LARGE_MEDIA_ROUTES, (req: Request, res: Response, next: NextFunction) => {
     if (req.method === "POST" || req.method === "PUT" || req.method === "PATCH") {
       return largeMediaJsonParser(req, res, next);
@@ -87,7 +91,7 @@ export function createApiApp() {
   });
 
   // Compact default limits for all standard API routes
-  app.use(express.json({ limit: "2mb" }));
+  app.use(express.json({ limit: "2mb", verify: captureRawBody }));
   app.use(express.urlencoded({ extended: true, limit: "2mb" }));
 
   // Mount Keedohub Persistent Creative OS REST API

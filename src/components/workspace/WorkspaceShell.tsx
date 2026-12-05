@@ -97,6 +97,20 @@ export function WorkspaceShell({
     if (initialSection && initialSection !== section) setSection(initialSection);
   }, [initialSection]);
 
+  React.useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const cbWsId = params.get("workspaceId");
+    if (
+      params.get("billingCallback") === "1" &&
+      cbWsId &&
+      activeWorkspace?.id !== cbWsId &&
+      workspaces.some((w) => w.id === cbWsId)
+    ) {
+      switchWorkspace(cbWsId);
+    }
+  }, [activeWorkspace?.id, workspaces, switchWorkspace]);
+
   const nav = workspaceNavFor(identity);
 
   // Everything in Brand Creative ultimately creates structured requests with Brand DNA metadata.
@@ -511,14 +525,17 @@ export function WorkspaceShell({
 
         {section === "profile" &&
           (identity === "artist" ? (
-            <ArtistProfileView onNotify={onNotify} />
+            <div className="space-y-6">
+              <ArtistProfileView onNotify={onNotify} />
+              <ProfileView onNavigateSection={(s) => navTo(s as ShellSection)} />
+            </div>
           ) : (
             <div className="space-y-6">
               <BrandProfileView
                 onNotify={onNotify}
                 onNavigateSection={(s) => navTo(s as ShellSection)}
               />
-              <ProfileView />
+              <ProfileView onNavigateSection={(s) => navTo(s as ShellSection)} />
             </div>
           ))}
 

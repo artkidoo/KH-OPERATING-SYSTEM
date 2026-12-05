@@ -22,6 +22,7 @@ import {
   Briefcase,
   BrainCircuit,
   Radio,
+  Crown,
 } from "lucide-react";
 import { api } from "../../services/api";
 import { IdentityType, SystemAdminRole } from "../../types";
@@ -57,6 +58,13 @@ export const WorkspaceManagementTab: React.FC<WorkspaceManagementTabProps> = ({
   const [nextStatus, setNextStatus] = useState<"active" | "archived" | "suspended">("active");
   const [statusReason, setStatusReason] = useState("");
   const [actionLoading, setActionLoading] = useState(false);
+
+  // Membership Override Modal State
+  const [membershipModalOpen, setMembershipModalOpen] = useState(false);
+  const [overrideTier, setOverrideTier] = useState<"free" | "pro">("pro");
+  const [overrideReason, setOverrideReason] = useState("");
+  const [overrideExpiresAt, setOverrideExpiresAt] = useState("");
+  const [membershipLoading, setMembershipLoading] = useState(false);
 
   const [notification, setNotification] = useState<{ type: "success" | "error"; message: string } | null>(null);
 
@@ -144,6 +152,50 @@ export const WorkspaceManagementTab: React.FC<WorkspaceManagementTabProps> = ({
       setNotification({ type: "error", message: err.message || "Failed to update workspace status" });
     } finally {
       setActionLoading(false);
+    }
+  };
+
+  const handleOpenMembershipModal = (ws: any) => {
+    setTargetWs(ws);
+    setOverrideTier(ws.settings?.membershipTier === "pro" ? "free" : "pro");
+    setOverrideReason("");
+    setOverrideExpiresAt("");
+    setMembershipModalOpen(true);
+  };
+
+  const handleConfirmMembershipOverride = async () => {
+    if (!targetWs) return;
+    if (overrideReason.trim().length < 5) {
+      setNotification({
+        type: "error",
+        message: "Audit rationale (minimum 5 characters) is required for membership overrides.",
+      });
+      return;
+    }
+    setMembershipLoading(true);
+    try {
+      await api.billing.adminSetWorkspaceMembership(targetWs.id, {
+        tier: overrideTier,
+        reason: overrideReason.trim(),
+        expiresAt:
+          overrideTier === "pro" && overrideExpiresAt
+            ? new Date(overrideExpiresAt).toISOString()
+            : undefined,
+      });
+      setNotification({
+        type: "success",
+        message: `Workspace "${targetWs.name}" membership updated to ${overrideTier.toUpperCase()} with audit log.`,
+      });
+      setMembershipModalOpen(false);
+      fetchWorkspaces();
+      onRefreshStats();
+    } catch (err: any) {
+      setNotification({
+        type: "error",
+        message: err.message || "Failed to update workspace membership",
+      });
+    } finally {
+      setMembershipLoading(false);
     }
   };
 
@@ -336,9 +388,16 @@ export const WorkspaceManagementTab: React.FC<WorkspaceManagementTabProps> = ({
                           <Eye className="w-3 h-3 text-muted-foreground" /> Inspect
                         </button>
 
-                        {/* Status Controls */}
+                        {/* Status & Membership Controls */}
                         {canModifyWorkspaces && (
                           <>
+                            <button
+                              onClick={() => handleOpenMembershipModal(ws)}
+                              title="Audited Membership Override"
+                              className="px-2 py-1 rounded-md border border-amber-500/40 bg-amber-500/10 text-amber-400 hover:bg-amber-500/20 text-[11px] font-medium flex items-center gap-1 transition-colors"
+                            >
+                              <Crown className="w-3 h-3" /> Plan
+                            </button>
                             {ws.status === "active" ? (
                               <button
                                 onClick={() => handleOpenStatusModal(ws, "suspended")}
@@ -618,6 +677,76 @@ export const WorkspaceManagementTab: React.FC<WorkspaceManagementTabProps> = ({
                 className="px-4 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold flex items-center gap-1.5"
               >
                 {actionLoading ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : "Confirm Update"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* AUDITED MEMBERSHIP OVERRIDE MODAL */}
+      {membershipModalOpen && targetWs && (
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="w-full max-w-md bg-card border border-border/80 rounded-2xl p-6 space-y-4 shadow-2xl animate-scaleUp">
+            <h3 className="text-base font-bold text-foreground flex items-center gap-2">
+              <Crown className="w-5 h-5 text-amber-400" />
+              Audited Membership Override
+            </h3>
+            <p className="text-xs text-muted-foreground">
+              Assign or revoke manual membership entitlement for <strong>{targetWs.name}</strong>.
+              Every change is written to both billing and admin audit logs.
+            </p>
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-muted-foreground block">
+                Target Plan Tier
+              </label>
+              <select
+                value={overrideTier}
+                onChange={(e) => setOverrideTier(e.target.value as "free" | "pro")}
+                className="w-full p-2.5 rounded-xl border border-border/60 bg-card text-xs text-foreground"
+              >
+                <option value="pro">Pro Membership (Manual Override)</option>
+                <option value="free">Starter Free Tier (Clear Override)</option>
+              </select>
+            </div>
+            {overrideTier === "pro" && (
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-muted-foreground block">
+                  Override Expiry (Optional)
+                </label>
+                <input
+                  type="date"
+                  value={overrideExpiresAt}
+                  onChange={(e) => setOverrideExpiresAt(e.target.value)}
+                  className="w-full p-2.5 rounded-xl border border-border/60 bg-card text-xs text-foreground"
+                />
+              </div>
+            )}
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-muted-foreground block">
+                Required Audit Rationale <span className="text-rose-400">*</span>
+              </label>
+              <textarea
+                value={overrideReason}
+                onChange={(e) => setOverrideReason(e.target.value)}
+                rows={3}
+                placeholder="e.g., Partner studio pilot granted for 60 days..."
+                className="w-full p-2.5 rounded-xl border border-border/60 bg-card text-xs text-foreground"
+              />
+            </div>
+            <div className="flex items-center justify-end gap-2.5 pt-2">
+              <button
+                onClick={() => setMembershipModalOpen(false)}
+                disabled={membershipLoading}
+                className="px-3.5 py-1.5 rounded-xl border border-border/60 hover:bg-accent text-xs font-semibold"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleConfirmMembershipOverride}
+                disabled={membershipLoading || overrideReason.trim().length < 5}
+                className="px-4 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white text-xs font-semibold"
+              >
+                {membershipLoading ? "Applying..." : "Commit Override"}
               </button>
             </div>
           </div>
