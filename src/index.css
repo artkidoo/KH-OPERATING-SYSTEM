@@ -523,9 +523,16 @@ html.light select {
   flex-direction: column;
 }
 
-@media (max-width: 768px) {
-  #admin-container {
-    grid-template-columns: 68px minmax(0, 1fr) !important;
+@media (max-width: 1023px) {
+  #admin-container:not(.is-collapsed) {
+    grid-template-columns: 224px minmax(0, 1fr) !important;
+  }
+}
+
+@media (max-width: 767px) {
+  #admin-container,
+  #admin-container:not(.is-collapsed) {
+    grid-template-columns: 64px minmax(0, 1fr) !important;
   }
 }
 

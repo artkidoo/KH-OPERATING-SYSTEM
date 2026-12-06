@@ -641,7 +641,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToApp }) =
               return (
                 <div key={group.label} className="space-y-1">
                   {!sidebarCollapsed && (
-                    <div className="px-2.5 pt-2 pb-1 text-[10px] font-mono font-bold uppercase tracking-wider text-theme-muted">
+                    <div className="hidden md:block px-2.5 pt-2 pb-1 text-[10px] font-mono font-bold uppercase tracking-wider text-theme-muted truncate">
                       {group.label}
                     </div>
                   )}
@@ -655,7 +655,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToApp }) =
                         title={tab.label}
                         aria-current={isActive ? "page" : undefined}
                         className={`w-full group flex items-center rounded-xl transition-all cursor-pointer ${
-                          sidebarCollapsed ? "justify-center p-2.5" : "justify-between px-3 py-2"
+                          sidebarCollapsed
+                            ? "justify-center p-2.5"
+                            : "justify-center md:justify-between p-2.5 md:px-3 md:py-2"
                         } ${
                           isActive
                             ? "bg-theme-accent text-white shadow-md font-semibold"
@@ -671,13 +673,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToApp }) =
                             {tab.icon}
                           </span>
                           {!sidebarCollapsed && (
-                            <span className="text-xs font-medium truncate">{tab.label}</span>
+                            <span className="hidden md:inline text-xs font-medium truncate">
+                              {tab.label}
+                            </span>
                           )}
                         </div>
 
                         {!sidebarCollapsed && tab.badge && (
                           <span
-                            className={`px-1.5 py-0.5 rounded text-[9px] font-mono tabular-nums font-bold shrink-0 ${
+                            className={`hidden md:inline-block px-1.5 py-0.5 rounded text-[9px] font-mono tabular-nums font-bold shrink-0 ${
                               isActive
                                 ? "bg-white/20 text-white"
                                 : "bg-theme-elevated text-theme-muted group-hover:text-theme-main"

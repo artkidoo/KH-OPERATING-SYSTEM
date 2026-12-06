@@ -330,6 +330,48 @@ export function WorkspaceShell({
   const isIdentitySection =
     section === "profile" || section === "brand-profile" || section === "brand";
 
+  if (!activeWorkspace) {
+    const isAdminAccount =
+      user?.systemRole === "super_admin" ||
+      user?.systemRole === "admin" ||
+      user?.systemRole === "support";
+    return (
+      <div className="bento-card mx-auto max-w-xl p-8 text-center space-y-4 my-8">
+        <p className="text-[11px] font-bold tracking-[0.2em] text-[var(--accent-pill-text)] uppercase">
+          {isAdminAccount ? "Operator Account" : "Workspace Setup"}
+        </p>
+        <h2 className="text-xl font-bold text-[var(--bento-text)]">
+          {isAdminAccount
+            ? "No personal tenant workspace is attached to this operator account"
+            : "Select or create a workspace to begin"}
+        </h2>
+        <p className="text-xs text-[var(--bento-muted)] leading-relaxed">
+          {isAdminAccount
+            ? "Platform Owner and Admin accounts manage all Artist and Brand tenants from Admin HQ. To explore a customer workspace UI directly, sign in with an Artist/Brand account or launch Sandbox Demo from the Customer portal."
+            : "Your session is active, but no active Artist or Brand workspace is selected yet."}
+        </p>
+        <div className="flex flex-wrap items-center justify-center gap-2.5 pt-2">
+          {isAdminAccount && (
+            <button
+              type="button"
+              onClick={() => onNavigateTab("admin")}
+              className="px-4 py-2.5 rounded-xl bg-theme-accent text-white text-xs font-bold cursor-pointer"
+            >
+              Open Admin HQ
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => onNavigateTab("overview")}
+            className="px-4 py-2.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] text-xs font-semibold text-[var(--bento-text)] cursor-pointer"
+          >
+            Return to Home
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="workspace-container workspace-shell-grid">
       {/* Left Navigation Sidebar — 5 Cohesive Primary Destinations + Identity Card */}

@@ -80,7 +80,7 @@ export const BrandRoomTab: React.FC<BrandRoomTabProps> = ({ currentUserRole, onR
   const [formatId, setFormatId] = useState<BrandRoomFormatId>("ig_feed");
   const [layoutId, setLayoutId] = useState<BrandRoomLayoutId>("swiss_editorial");
   const [paletteId, setPaletteId] = useState<string>("keedo_crimson_obsidian");
-  const [eyebrow, setEyebrow] = useState("KEEDOHUB // CREATIVE OS");
+  const [eyebrow, setEyebrow] = useState("KEEDOHUB · CREATIVE OS");
   const [headline, setHeadline] = useState("One Creative OS for Releases, Briefs & Brand Assets.");
   const [subheadline, setSubheadline] = useState(
     "Persistent DNA, studio production, and release sequencing inside a unified workspace."
@@ -335,6 +335,42 @@ export const BrandRoomTab: React.FC<BrandRoomTabProps> = ({ currentUserRole, onR
       onRefreshStats?.();
     } catch (err: any) {
       setNotice({ type: "error", text: err?.message || "Delete failed." });
+    }
+  };
+
+  const handleDuplicateAsset = async (asset: BrandRoomAsset) => {
+    if (!canMutate) return;
+    setNotice(null);
+    try {
+      const res = await api.admin.brandRoom.createAsset({
+        title: `${asset.title} (Copy)`,
+        collectionId: asset.collectionId,
+        category: asset.category,
+        objective: asset.objective,
+        targetAudience: asset.targetAudience,
+        topic: asset.topic,
+        keyMessage: asset.keyMessage,
+        formatId: asset.formatId,
+        layoutId: asset.layoutId,
+        paletteId: asset.paletteId,
+        eyebrow: asset.eyebrow,
+        headline: asset.headline,
+        subheadline: asset.subheadline,
+        bodyCopy: asset.bodyCopy,
+        ctaLabel: asset.ctaLabel,
+        caption: asset.caption,
+        hashtags: asset.hashtags,
+        altText: asset.altText,
+        aiAssisted: asset.aiAssisted,
+        aiSource: asset.aiSource,
+        variants: asset.variants,
+      });
+      setAssets((prev) => [res.asset, ...prev]);
+      loadAssetIntoStudio(res.asset);
+      setNotice({ type: "success", text: `Duplicated "${asset.title}" as a fresh draft in Studio.` });
+      onRefreshStats?.();
+    } catch (err: any) {
+      setNotice({ type: "error", text: err?.message || "Duplicate failed." });
     }
   };
 
@@ -1002,6 +1038,16 @@ export const BrandRoomTab: React.FC<BrandRoomTabProps> = ({ currentUserRole, onR
                       </button>
                     )}
 
+                    {editingAsset && (editingAsset.status === "in_review" || editingAsset.status === "approved") && (
+                      <button
+                        type="button"
+                        onClick={() => void handleStatusChange(editingAsset.id, "draft")}
+                        className="px-3 py-2 rounded-xl border border-theme-main bg-theme-elevated text-theme-main text-xs font-semibold cursor-pointer"
+                      >
+                        Return to Draft
+                      </button>
+                    )}
+
                     {editingAsset && (editingAsset.status === "draft" || editingAsset.status === "in_review") && (
                       <button
                         type="button"
@@ -1009,6 +1055,17 @@ export const BrandRoomTab: React.FC<BrandRoomTabProps> = ({ currentUserRole, onR
                         className="px-3 py-2 rounded-xl border border-emerald-500/40 bg-emerald-500/10 text-emerald-300 text-xs font-semibold cursor-pointer"
                       >
                         Approve Asset
+                      </button>
+                    )}
+
+                    {editingAsset && (
+                      <button
+                        type="button"
+                        onClick={() => void handleDuplicateAsset(editingAsset)}
+                        className="px-3 py-2 rounded-xl border border-theme-main bg-theme-main/60 hover:bg-theme-elevated text-theme-main text-xs font-semibold cursor-pointer flex items-center gap-1.5"
+                      >
+                        <Copy className="w-3.5 h-3.5" />
+                        <span>Duplicate</span>
                       </button>
                     )}
                   </div>
@@ -1255,6 +1312,14 @@ export const BrandRoomTab: React.FC<BrandRoomTabProps> = ({ currentUserRole, onR
 
                         {canMutate && (
                           <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => void handleDuplicateAsset(asset)}
+                              title="Duplicate Asset"
+                              className="p-1.5 rounded-lg border border-theme-main text-theme-muted hover:text-theme-main cursor-pointer"
+                            >
+                              <Copy className="w-3.5 h-3.5" />
+                            </button>
                             {asset.status === "draft" && (
                               <button
                                 type="button"

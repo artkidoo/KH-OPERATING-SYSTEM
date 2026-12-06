@@ -149,6 +149,7 @@ export function runDomainMigrations(data: DatabaseSchema): MigrationReport {
     "feature_flags",
     "support_tickets",
     "production_jobs",
+    "password_resets",
     "notification_outbox",
   ] as any;
 
@@ -293,7 +294,7 @@ export function runDomainMigrations(data: DatabaseSchema): MigrationReport {
         serviceName: req.serviceName || req.title || "Studio Service",
         deliverables,
         assignedStudio: req.assignedStudio || "artwork",
-        assignedProducer: req.assignedProducer || "Dare Balogun",
+        assignedProducer: req.assignedProducer && req.assignedProducer !== "Dare Balogun" ? req.assignedProducer : "",
         assignedAdminId: req.assignedAdminId,
         priority: (req.priority as any) || "medium",
         dueDate: req.deadline || "Flexible",

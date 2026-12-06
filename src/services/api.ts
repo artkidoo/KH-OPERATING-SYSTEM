@@ -278,6 +278,53 @@ export const api = {
       setStoredToken(res.token);
       return res;
     },
+
+    setupStatus: async () => {
+      return request<{
+        ownerAdminClaimed: boolean;
+        envBootstrapConfigured: boolean;
+        allowFirstRunClaim: boolean;
+        demoEnabled: boolean;
+      }>("/api/auth/setup-status");
+    },
+
+    claimInitialOwner: async (data: {
+      email: string;
+      password: string;
+      fullName: string;
+    }) => {
+      const res = await request<{
+        token: string;
+        user: User;
+        workspaces: Workspace[];
+        activeWorkspace: Workspace | null;
+        isDemo?: boolean;
+      }>("/api/auth/bootstrap-owner", {
+        method: "POST",
+        body: JSON.stringify(data),
+      });
+      setStoredToken(res.token);
+      return res;
+    },
+
+    requestPasswordReset: async (email: string) => {
+      return request<{
+        ok: boolean;
+        message: string;
+        resetTokenPreview?: string;
+        expiresAt?: string;
+      }>("/api/auth/password-reset/request", {
+        method: "POST",
+        body: JSON.stringify({ email }),
+      });
+    },
+
+    confirmPasswordReset: async (data: { token: string; newPassword: string }) => {
+      return request<{ ok: boolean; message: string }>("/api/auth/password-reset/confirm", {
+        method: "POST",
+        body: JSON.stringify(data),
+      });
+    },
   },
 
   workspaces: {
@@ -2491,6 +2538,13 @@ export const api = {
           { method: "DELETE" }
         );
       },
+    },
+
+    resetDemoSandbox: async () => {
+      return request<{ success: boolean; removedUsers: number; removedWorkspaces: number }>(
+        "/api/admin/demo/reset",
+        { method: "POST" }
+      );
     },
   },
 

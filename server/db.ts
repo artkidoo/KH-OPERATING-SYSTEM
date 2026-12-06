@@ -1905,6 +1905,17 @@ export interface EmailVerificationRecord {
   createdAt: string;
 }
 
+export interface PasswordResetRecord {
+  id: string;
+  userId: string;
+  email: string;
+  tokenHash: string;
+  status: "pending" | "used" | "expired";
+  expiresAt: string;
+  usedAt?: string;
+  createdAt: string;
+}
+
 export interface DatabaseSchema {
   users: UserRecord[];
   sessions: SessionRecord[];
@@ -1952,6 +1963,7 @@ export interface DatabaseSchema {
   billing_webhook_events: BillingWebhookEventRecord[];
   billing_audit_logs: BillingAuditLogRecord[];
   email_verifications: EmailVerificationRecord[];
+  password_resets: PasswordResetRecord[];
   notification_outbox: NotificationOutboxRecord[];
   brand_room_collections: BrandRoomCollection[];
   brand_room_assets: BrandRoomAsset[];
@@ -2232,6 +2244,19 @@ export class Database {
     return true;
   }
 
+  public hasSuperAdmin(): boolean {
+    return (this.data.users || []).some(
+      (u) => u.systemRole === "super_admin" && u.status !== "suspended"
+    );
+  }
+
+  public isEnvAdminBootstrapConfigured(): boolean {
+    return Boolean(
+      (process.env.ADMIN_BOOTSTRAP_EMAIL || "").trim() &&
+        (process.env.ADMIN_BOOTSTRAP_PASSWORD || "").trim()
+    );
+  }
+
   public seedBootstrapAdmin(): UserRecord | null {
     const email = (process.env.ADMIN_BOOTSTRAP_EMAIL || "").toLowerCase().trim();
     const password = process.env.ADMIN_BOOTSTRAP_PASSWORD || "";
@@ -2245,14 +2270,147 @@ export class Database {
       let dirty = false;
       if (existing.systemRole !== "super_admin") { existing.systemRole = "super_admin"; dirty = true; }
       if (existing.status !== "active") { existing.status = "active"; dirty = true; }
+      if (!existing.emailVerified) {
+        existing.emailVerified = true;
+        existing.emailVerifiedAt = new Date().toISOString();
+        dirty = true;
+      }
       if (dirty) this.save();
       return existing;
     }
     const created = this.createUser(email, password, process.env.ADMIN_BOOTSTRAP_NAME || "KeedoHub Operations");
     created.systemRole = "super_admin";
     created.status = "active";
+    created.emailVerified = true;
+    created.emailVerifiedAt = new Date().toISOString();
     this.save();
     return created;
+  }
+
+  /**
+   * First-run atomic initial owner provisioning.
+   * Allowed ONLY when:
+   * - zero super_admin accounts exist in the active store
+   * - ADMIN_BOOTSTRAP_EMAIL/PASSWORD env vars are not controlling bootstrap
+   * - the email does not belong to an existing ordinary user (never silently elevates)
+   */
+  public claimInitialOwnerAdmin(input: {
+    email: string;
+    password: string;
+    fullName: string;
+    ipAddress?: string;
+  }): { user: UserRecord; session: SessionRecord } {
+    if (this.hasSuperAdmin()) {
+      throw new Error("Platform owner administrator has already been provisioned.");
+    }
+    if (this.isEnvAdminBootstrapConfigured()) {
+      throw new Error("Administrator provisioning is controlled by server environment configuration.");
+    }
+    const normalizedEmail = String(input.email || "").toLowerCase().trim();
+    const cleanName = String(input.fullName || "").trim();
+    const rawPassword = String(input.password || "");
+    const weakList = new Set([
+      "password",
+      "password123",
+      "password1234",
+      "admin",
+      "admin1234567",
+      "changeme",
+      "changeme1234",
+      "12345678",
+      "123456789012",
+      "superadmin123",
+      "keedohub1234",
+    ]);
+    if (rawPassword.length < 12 || rawPassword.length > 256 || weakList.has(rawPassword.toLowerCase().trim())) {
+      throw new Error("Owner password must be at least 12 non-default characters.");
+    }
+    if (this.getUserByEmail(normalizedEmail)) {
+      throw new Error("An ordinary account with this email already exists and cannot be elevated via first-run setup.");
+    }
+
+    const nowIso = new Date().toISOString();
+    const user: UserRecord = {
+      id: "usr_" + crypto.randomUUID().substring(0, 8),
+      email: normalizedEmail,
+      passwordHash: hashPassword(rawPassword),
+      fullName: cleanName || "KeedoHub Owner",
+      avatarUrl: `https://api.dicebear.com/7.x/shapes/svg?seed=${encodeURIComponent(cleanName || "Owner")}`,
+      systemRole: "super_admin",
+      status: "active",
+      emailVerified: true,
+      emailVerifiedAt: nowIso,
+      lastLoginAt: nowIso,
+      createdAt: nowIso,
+    };
+    this.data.users.push(user);
+    this.save();
+
+    const session = this.createSession(user.id);
+    this.createAdminAuditLog({
+      adminUserId: user.id,
+      adminEmail: user.email,
+      adminName: user.fullName,
+      adminRole: "super_admin",
+      action: "OWNER_ADMIN_CLAIMED",
+      targetType: "security",
+      targetId: user.id,
+      targetName: user.email,
+      details: { mechanism: "first_run_bootstrap" },
+      ipAddress: input.ipAddress || "127.0.0.1",
+      result: "success",
+    });
+
+    return { user, session };
+  }
+
+  /**
+   * Local CLI-only super_admin provisioning helper for platform operators.
+   * Never silently elevates an existing regular user unless forceResetPassword is false/explicit.
+   */
+  public provisionSuperAdminFromCli(input: {
+    email: string;
+    password: string;
+    fullName?: string;
+  }): { user: UserRecord; created: boolean } {
+    const email = String(input.email || "").toLowerCase().trim();
+    const password = String(input.password || "");
+    if (!email || !password || password.length < 12) {
+      throw new Error("Valid email and password (>= 12 chars) are required to provision a Super Admin.");
+    }
+    const existing = this.getUserByEmail(email);
+    if (existing) {
+      if (existing.systemRole !== "super_admin") {
+        throw new Error(
+          `Refusing to silently elevate existing ordinary account '${email}'. Use a dedicated admin email address.`
+        );
+      }
+      existing.passwordHash = hashPassword(password);
+      existing.status = "active";
+      existing.emailVerified = true;
+      existing.emailVerifiedAt = existing.emailVerifiedAt || new Date().toISOString();
+      if (input.fullName?.trim()) existing.fullName = input.fullName.trim();
+      this.revokeSessionsForUser(existing.id);
+      this.save();
+      return { user: existing, created: false };
+    }
+
+    const nowIso = new Date().toISOString();
+    const user: UserRecord = {
+      id: "usr_" + crypto.randomUUID().substring(0, 8),
+      email,
+      passwordHash: hashPassword(password),
+      fullName: (input.fullName || "KeedoHub Platform Owner").trim(),
+      avatarUrl: `https://api.dicebear.com/7.x/shapes/svg?seed=${encodeURIComponent(input.fullName || "Owner")}`,
+      systemRole: "super_admin",
+      status: "active",
+      emailVerified: true,
+      emailVerifiedAt: nowIso,
+      createdAt: nowIso,
+    };
+    this.data.users.push(user);
+    this.save();
+    return { user, created: true };
   }
 
   // --- Workspaces ---
@@ -9823,6 +9981,105 @@ export class Database {
       user.emailVerifiedAt = nowIso;
     }
     this.save();
+    return { ok: true, user };
+  }
+
+  public createPasswordResetToken(
+    email: string,
+    ttlMinutes = 30
+  ): { issued: boolean; record?: PasswordResetRecord; rawToken?: string; user?: UserRecord } {
+    const cleanEmail = (email || "").toLowerCase().trim();
+    if (!cleanEmail) return { issued: false };
+    const user = this.getUserByEmail(cleanEmail);
+    if (!user || user.status === "suspended") {
+      return { issued: false };
+    }
+    if (!this.data.password_resets) this.data.password_resets = [];
+    const nowIso = new Date().toISOString();
+    for (const row of this.data.password_resets) {
+      if (row.userId === user.id && row.status === "pending") {
+        row.status = "expired";
+      }
+    }
+    const rawToken = `kdh_rst_${crypto.randomBytes(18).toString("hex")}`;
+    const tokenHash = crypto.createHash("sha256").update(rawToken).digest("hex");
+    const record: PasswordResetRecord = {
+      id: "rst_" + crypto.randomUUID().substring(0, 8),
+      userId: user.id,
+      email: user.email,
+      tokenHash,
+      status: "pending",
+      expiresAt: new Date(Date.now() + ttlMinutes * 60 * 1000).toISOString(),
+      createdAt: nowIso,
+    };
+    this.data.password_resets.unshift(record);
+    this.save();
+    return { issued: true, record, rawToken, user };
+  }
+
+  public confirmPasswordResetToken(
+    rawToken: string,
+    newPassword: string
+  ): { ok: boolean; user?: UserRecord; reason?: string } {
+    const cleanToken = (rawToken || "").trim();
+    if (!cleanToken) return { ok: false, reason: "Reset token is required." };
+    if (typeof newPassword !== "string" || newPassword.length < 8 || newPassword.length > 256) {
+      return { ok: false, reason: "New password must be between 8 and 256 characters." };
+    }
+
+    const candidateHash = crypto.createHash("sha256").update(cleanToken).digest("hex");
+    const candidateBuf = Buffer.from(candidateHash, "hex");
+    const list = this.data.password_resets || [];
+    const match = list.find((item) => {
+      if (item.status !== "pending") return false;
+      try {
+        const storedBuf = Buffer.from(item.tokenHash, "hex");
+        return storedBuf.length === candidateBuf.length && crypto.timingSafeEqual(storedBuf, candidateBuf);
+      } catch {
+        return false;
+      }
+    });
+
+    if (!match) {
+      return { ok: false, reason: "Reset token is invalid or has already been used." };
+    }
+    if (new Date(match.expiresAt).getTime() <= Date.now()) {
+      match.status = "expired";
+      this.save();
+      return { ok: false, reason: "Reset token has expired. Request a new recovery code." };
+    }
+
+    const user = this.data.users.find((u) => u.id === match.userId);
+    if (!user) {
+      return { ok: false, reason: "Account not found." };
+    }
+    if ((user.systemRole === "super_admin" || user.systemRole === "admin") && newPassword.length < 12) {
+      return { ok: false, reason: "Staff and owner passwords must be at least 12 characters." };
+    }
+
+    const nowIso = new Date().toISOString();
+    match.status = "used";
+    match.usedAt = nowIso;
+    user.passwordHash = hashPassword(newPassword);
+    // Revoke all active sessions after password recovery so prior sessions cannot persist
+    this.revokeSessionsForUser(user.id);
+    this.save();
+
+    if (user.systemRole === "super_admin" || user.systemRole === "admin" || user.systemRole === "support") {
+      this.createAdminAuditLog({
+        adminUserId: user.id,
+        adminEmail: user.email,
+        adminName: user.fullName,
+        adminRole: user.systemRole,
+        action: "STAFF_PASSWORD_RECOVERED",
+        targetType: "security",
+        targetId: user.id,
+        targetName: user.email,
+        details: { sessionsRevoked: true },
+        result: "success",
+      });
+    }
+
     return { ok: true, user };
   }
 

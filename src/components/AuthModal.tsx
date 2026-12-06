@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { useAuth } from "../context/AuthContext";
-import { IdentityType } from "../types";
+import { api } from "../services/api";
+import { IdentityType, User } from "../types";
 import {
   X,
   Sparkles,
@@ -9,19 +10,24 @@ import {
   Building2,
   CheckCircle2,
   ShieldCheck,
+  ShieldAlert,
   Eye,
   EyeOff,
   HelpCircle,
+  KeyRound,
+  ArrowLeft,
 } from "lucide-react";
 
 interface AuthModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onSuccess?: () => void;
+  onSuccess?: (user?: User) => void;
   initialMode?: "login" | "signup";
   initialIdentity?: "artist" | "brand";
   adminContext?: boolean;
 }
+
+type ModalMode = "login" | "signup" | "forgot" | "claim_owner";
 
 export function AuthModal({
   isOpen,
@@ -31,10 +37,10 @@ export function AuthModal({
   initialIdentity = "artist",
   adminContext = false,
 }: AuthModalProps) {
-  const { login, demoLogin, signup, isLoading } = useAuth();
-  const [mode, setMode] = useState<"login" | "signup">(initialMode);
+  const { login, demoLogin, signup, claimOwnerAdmin, isLoading } = useAuth();
+  const [mode, setMode] = useState<ModalMode>(initialMode);
 
-  // Streamlined auth fields (4 essentials on signup; detailed workspace setup happens in OnboardingModal)
+  // Auth form fields
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -42,6 +48,22 @@ export function AuthModal({
   const [identityType, setIdentityType] = useState<IdentityType>(initialIdentity);
   const [showHelpNote, setShowHelpNote] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [successNotice, setSuccessNotice] = useState<string | null>(null);
+
+  // First-run / demo setup status from server
+  const [setupStatus, setSetupStatus] = useState<{
+    ownerAdminClaimed: boolean;
+    envBootstrapConfigured: boolean;
+    allowFirstRunClaim: boolean;
+    demoEnabled: boolean;
+  } | null>(null);
+
+  // Password recovery state
+  const [resetRequested, setResetRequested] = useState(false);
+  const [resetToken, setResetToken] = useState("");
+  const [resetNewPassword, setResetNewPassword] = useState("");
+  const [resetPreviewCode, setResetPreviewCode] = useState<string | null>(null);
+  const [recoverySubmitting, setRecoverySubmitting] = useState(false);
 
   const dialogRef = useRef<HTMLDivElement>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
@@ -51,7 +73,25 @@ export function AuthModal({
     setMode(initialMode);
     setIdentityType(initialIdentity);
     setError(null);
+    setSuccessNotice(null);
     setShowHelpNote(false);
+    setResetRequested(false);
+    setResetToken("");
+    setResetNewPassword("");
+    setResetPreviewCode(null);
+
+    let cancelled = false;
+    api.auth
+      .setupStatus()
+      .then((res) => {
+        if (!cancelled) setSetupStatus(res);
+      })
+      .catch(() => {
+        if (!cancelled) setSetupStatus(null);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [initialIdentity, initialMode, isOpen]);
 
   useEffect(() => {
@@ -68,7 +108,7 @@ export function AuthModal({
   useEffect(() => {
     if (!isOpen) return;
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !isLoading) {
+      if (event.key === "Escape" && !isLoading && !recoverySubmitting) {
         onClose();
         return;
       }
@@ -91,20 +131,87 @@ export function AuthModal({
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isLoading, isOpen, onClose]);
+  }, [isLoading, recoverySubmitting, isOpen, onClose]);
 
   if (!isOpen) return null;
 
   const trimmedEmail = email.trim();
   const isEmailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail);
   const isSignupPasswordValid = password.length >= 8;
+  const isOwnerPasswordValid = password.length >= 12;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    setSuccessNotice(null);
 
     if (!isEmailValid) {
       setError("Please enter a valid email address.");
+      return;
+    }
+
+    if (mode === "forgot") {
+      setRecoverySubmitting(true);
+      try {
+        if (!resetRequested) {
+          const res = await api.auth.requestPasswordReset(trimmedEmail);
+          setResetRequested(true);
+          if (res.resetTokenPreview) {
+            setResetPreviewCode(res.resetTokenPreview);
+            setResetToken(res.resetTokenPreview);
+          }
+          setSuccessNotice(
+            res.message || "If an account matches that email, a reset token has been issued."
+          );
+        } else {
+          if (!resetToken.trim() || resetToken.trim().length < 8) {
+            setError("Enter the valid recovery code.");
+            return;
+          }
+          if (resetNewPassword.length < 8) {
+            setError("New password must be at least 8 characters (12+ for admin accounts).");
+            return;
+          }
+          const res = await api.auth.confirmPasswordReset({
+            token: resetToken.trim(),
+            newPassword: resetNewPassword,
+          });
+          setMode("login");
+          setPassword("");
+          setResetRequested(false);
+          setResetToken("");
+          setResetNewPassword("");
+          setResetPreviewCode(null);
+          setSuccessNotice(res.message || "Password updated. Sign in with your new password.");
+        }
+      } catch (err: any) {
+        setError(err.message || "Password recovery failed.");
+      } finally {
+        setRecoverySubmitting(false);
+      }
+      return;
+    }
+
+    if (mode === "claim_owner") {
+      if (!fullName.trim() || fullName.trim().length < 2) {
+        setError("Please enter your full name for the owner account.");
+        return;
+      }
+      if (!isOwnerPasswordValid) {
+        setError("Owner administrator password must be at least 12 characters long.");
+        return;
+      }
+      try {
+        const ownerUser = await claimOwnerAdmin({
+          email: trimmedEmail,
+          password,
+          fullName: fullName.trim(),
+        });
+        onSuccess?.(ownerUser);
+        onClose();
+      } catch (err: any) {
+        setError(err.message || "Initial owner setup failed.");
+      }
       return;
     }
 
@@ -120,17 +227,18 @@ export function AuthModal({
     }
 
     try {
+      let authedUser: User;
       if (mode === "login") {
-        await login({ email: trimmedEmail, password });
+        authedUser = await login({ email: trimmedEmail, password });
       } else {
-        await signup({
+        authedUser = await signup({
           email: trimmedEmail,
           password,
           fullName: fullName.trim(),
           identityType,
         });
       }
-      onSuccess?.();
+      onSuccess?.(authedUser);
       onClose();
     } catch (err: any) {
       setError(err.message || "Authentication failed. Please check your credentials.");
@@ -139,9 +247,10 @@ export function AuthModal({
 
   const handleDemoLogin = async (type: "artist" | "brand") => {
     setError(null);
+    setSuccessNotice(null);
     try {
-      await demoLogin(type);
-      onSuccess?.();
+      const demoUser = await demoLogin(type);
+      onSuccess?.(demoUser);
       onClose();
     } catch (err: any) {
       setError(err.message || "Demo session failed. Please try again.");
@@ -162,6 +271,34 @@ export function AuthModal({
       desc: "Brand DNA, offers, documents & marketing kits",
     },
   ];
+
+  const headerTitle =
+    mode === "claim_owner"
+      ? "Initial Owner Setup"
+      : mode === "forgot"
+      ? "Recover Account Access"
+      : mode === "signup"
+      ? "Create Your Account"
+      : adminContext
+      ? "Sign In to Admin HQ"
+      : "Sign In to KeedoHub";
+
+  const headerSubtitle =
+    mode === "claim_owner"
+      ? "Provision the platform's primary Super Admin account"
+      : mode === "forgot"
+      ? "Verify your email and issue a fresh password"
+      : mode === "signup"
+      ? "4 quick details — set up your workspace next"
+      : adminContext
+      ? "Authorized KeedoHub operations access"
+      : "Access your Artist, Brand, or Admin HQ session";
+
+  const showDemoCards =
+    mode === "login" &&
+    !isLoading &&
+    !adminContext &&
+    (setupStatus ? setupStatus.demoEnabled : true);
 
   return (
     <div
@@ -184,19 +321,9 @@ export function AuthModal({
             </div>
             <div>
               <h3 id="auth-modal-title" className="text-base font-bold text-white tracking-tight">
-                {mode === "login"
-                  ? adminContext
-                    ? "Sign In to Admin HQ"
-                    : "Sign In to KeedoHub"
-                  : "Create Your Account"}
+                {headerTitle}
               </h3>
-              <p className="text-xs text-zinc-400">
-                {mode === "login"
-                  ? adminContext
-                    ? "Authorized KeedoHub operations access"
-                    : "Access your Artist or Brand workspace"
-                  : "4 quick details — set up your workspace next"}
-              </p>
+              <p className="text-xs text-zinc-400">{headerSubtitle}</p>
             </div>
           </div>
           <button
@@ -209,16 +336,17 @@ export function AuthModal({
           </button>
         </div>
 
-        {/* Single Unified Scrollable Body (Form + Assistance + Demo Cards scroll together cleanly) */}
+        {/* Unified Scrollable Body */}
         <div className="p-5 sm:p-6 overflow-y-auto space-y-5 flex-1">
-          {/* Compact Mode Switcher Tabs (Customer contexts) */}
-          {!adminContext && (
+          {/* Customer Mode Switcher */}
+          {!adminContext && (mode === "login" || mode === "signup") && (
             <div className="grid grid-cols-2 p-1 rounded-xl bg-zinc-900 border border-zinc-800 text-xs font-semibold">
               <button
                 type="button"
                 onClick={() => {
                   setMode("login");
                   setError(null);
+                  setSuccessNotice(null);
                 }}
                 className={`py-2 rounded-lg transition-colors cursor-pointer ${
                   mode === "login" ? "bg-zinc-800 text-white shadow-sm" : "text-zinc-400 hover:text-zinc-200"
@@ -231,6 +359,7 @@ export function AuthModal({
                 onClick={() => {
                   setMode("signup");
                   setError(null);
+                  setSuccessNotice(null);
                 }}
                 className={`py-2 rounded-lg transition-colors cursor-pointer ${
                   mode === "signup" ? "bg-zinc-800 text-white shadow-sm" : "text-zinc-400 hover:text-zinc-200"
@@ -239,6 +368,47 @@ export function AuthModal({
                 Create Account
               </button>
             </div>
+          )}
+
+          {/* First-Run Owner Setup Banner when no Super Admin exists yet */}
+          {setupStatus?.allowFirstRunClaim && mode !== "claim_owner" && mode !== "forgot" && (
+            <div className="p-3.5 rounded-xl border border-purple-500/40 bg-purple-950/30 space-y-2">
+              <div className="flex items-center gap-2 text-xs font-bold text-purple-200">
+                <ShieldAlert className="w-4 h-4 text-purple-400 shrink-0" />
+                <span>No Owner Super Admin provisioned yet</span>
+              </div>
+              <p className="text-[11px] text-zinc-300 leading-relaxed">
+                Claim the platform&apos;s initial Owner account once to access Admin HQ and Brand Room Studio. This option permanently locks after setup.
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setMode("claim_owner");
+                  setError(null);
+                  setSuccessNotice(null);
+                }}
+                className="w-full py-2 px-3 rounded-lg bg-purple-600 hover:bg-purple-500 text-white text-xs font-bold cursor-pointer transition-colors"
+              >
+                Set Up Owner Admin Account
+              </button>
+            </div>
+          )}
+
+          {/* Sub-navigation back link for Recovery or Claim Owner */}
+          {(mode === "forgot" || mode === "claim_owner") && (
+            <button
+              type="button"
+              onClick={() => {
+                setMode("login");
+                setError(null);
+                setSuccessNotice(null);
+                setResetRequested(false);
+              }}
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-400 hover:text-white cursor-pointer"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>Back to Sign In</span>
+            </button>
           )}
 
           <form onSubmit={handleSubmit} className="space-y-4">
@@ -252,68 +422,78 @@ export function AuthModal({
               </div>
             )}
 
-            {mode === "signup" && (
-              <>
-                <div>
-                  <label
-                    htmlFor="auth-full-name"
-                    className="block text-xs font-semibold text-zinc-300 mb-1.5"
-                  >
-                    Full Name or Artist Name
-                  </label>
-                  <input
-                    id="auth-full-name"
-                    type="text"
-                    required
-                    autoFocus
-                    value={fullName}
-                    onChange={(e) => setFullName(e.target.value)}
-                    placeholder="e.g. Tems, Vector, or Acme Studio"
-                    className="w-full px-3.5 py-2.5 bg-zinc-900/80 border border-zinc-800 rounded-xl text-white text-sm focus:outline-none focus:border-red-500 transition-colors"
-                  />
-                </div>
+            {successNotice && (
+              <div
+                role="status"
+                className="p-3 bg-emerald-950/40 border border-emerald-500/40 rounded-xl text-emerald-200 text-xs flex items-start gap-2"
+              >
+                <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+                <span>{successNotice}</span>
+              </div>
+            )}
 
-                <div>
-                  <label className="block text-xs font-semibold text-zinc-300 mb-1.5">
-                    Workspace Type
-                  </label>
-                  <div className="grid grid-cols-2 gap-2.5">
-                    {identities.map((item) => {
-                      const Icon = item.icon;
-                      const isSelected = identityType === item.id;
-                      return (
-                        <button
-                          key={item.id}
-                          type="button"
-                          onClick={() => setIdentityType(item.id)}
-                          className={`flex items-start gap-2 p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
-                            isSelected
-                              ? "bg-red-950/30 border-red-500/60 text-white shadow-sm"
-                              : "bg-zinc-900/40 border-zinc-800/80 text-zinc-400 hover:border-zinc-700 hover:text-zinc-200"
+            {(mode === "signup" || mode === "claim_owner") && (
+              <div>
+                <label
+                  htmlFor="auth-full-name"
+                  className="block text-xs font-semibold text-zinc-300 mb-1.5"
+                >
+                  {mode === "claim_owner" ? "Owner Full Name" : "Full Name or Artist Name"}
+                </label>
+                <input
+                  id="auth-full-name"
+                  type="text"
+                  required
+                  autoFocus
+                  value={fullName}
+                  onChange={(e) => setFullName(e.target.value)}
+                  placeholder={mode === "claim_owner" ? "e.g. Platform Owner" : "e.g. Luna Vance or Kinetix Labs"}
+                  className="w-full px-3.5 py-2.5 bg-zinc-900/80 border border-zinc-800 rounded-xl text-white text-sm focus:outline-none focus:border-red-500 transition-colors"
+                />
+              </div>
+            )}
+
+            {mode === "signup" && (
+              <div>
+                <label className="block text-xs font-semibold text-zinc-300 mb-1.5">
+                  Workspace Type
+                </label>
+                <div className="grid grid-cols-2 gap-2.5">
+                  {identities.map((item) => {
+                    const Icon = item.icon;
+                    const isSelected = identityType === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => setIdentityType(item.id)}
+                        className={`flex items-start gap-2 p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
+                          isSelected
+                            ? "bg-red-950/30 border-red-500/60 text-white shadow-sm"
+                            : "bg-zinc-900/40 border-zinc-800/80 text-zinc-400 hover:border-zinc-700 hover:text-zinc-200"
+                        }`}
+                      >
+                        <div
+                          className={`p-1.5 rounded-lg shrink-0 ${
+                            isSelected ? "bg-red-500 text-white" : "bg-zinc-800 text-zinc-400"
                           }`}
                         >
-                          <div
-                            className={`p-1.5 rounded-lg shrink-0 ${
-                              isSelected ? "bg-red-500 text-white" : "bg-zinc-800 text-zinc-400"
-                            }`}
-                          >
-                            <Icon className="w-3.5 h-3.5" />
+                          <Icon className="w-3.5 h-3.5" />
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <div className="text-xs font-bold text-white flex items-center justify-between gap-1">
+                            <span className="truncate">{item.label}</span>
+                            {isSelected && <CheckCircle2 className="w-3 h-3 text-red-400 shrink-0" />}
                           </div>
-                          <div className="flex-1 min-w-0">
-                            <div className="text-xs font-bold text-white flex items-center justify-between gap-1">
-                              <span className="truncate">{item.label}</span>
-                              {isSelected && <CheckCircle2 className="w-3 h-3 text-red-400 shrink-0" />}
-                            </div>
-                            <div className="text-[10px] text-zinc-400 leading-tight mt-0.5 line-clamp-2">
-                              {item.desc}
-                            </div>
+                          <div className="text-[10px] text-zinc-400 leading-tight mt-0.5 line-clamp-2">
+                            {item.desc}
                           </div>
-                        </button>
-                      );
-                    })}
-                  </div>
+                        </div>
+                      </button>
+                    );
+                  })}
                 </div>
-              </>
+              </div>
             )}
 
             <div>
@@ -327,83 +507,184 @@ export function AuthModal({
                 id="auth-email"
                 type="email"
                 required
-                autoFocus={mode === "login"}
+                autoFocus={mode === "login" || mode === "forgot"}
+                disabled={mode === "forgot" && resetRequested}
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="you@domain.com"
-                className="w-full px-3.5 py-2.5 bg-zinc-900/80 border border-zinc-800 rounded-xl text-white text-sm focus:outline-none focus:border-red-500 transition-colors"
+                className="w-full px-3.5 py-2.5 bg-zinc-900/80 border border-zinc-800 rounded-xl text-white text-sm focus:outline-none focus:border-red-500 transition-colors disabled:opacity-70"
               />
             </div>
 
-            <div>
-              <div className="flex items-center justify-between mb-1.5">
-                <label
-                  htmlFor="auth-password"
-                  className="block text-xs font-semibold text-zinc-300"
-                >
-                  Password
-                </label>
-                {mode === "signup" && (
-                  <span
-                    className={`text-[11px] font-mono ${
-                      password.length === 0
-                        ? "text-zinc-500"
-                        : isSignupPasswordValid
-                        ? "text-emerald-400"
-                        : "text-amber-400"
-                    }`}
+            {mode !== "forgot" ? (
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label
+                    htmlFor="auth-password"
+                    className="block text-xs font-semibold text-zinc-300"
                   >
-                    8+ characters
-                  </span>
-                )}
+                    Password
+                  </label>
+                  {mode === "signup" && (
+                    <span
+                      className={`text-[11px] font-mono ${
+                        password.length === 0
+                          ? "text-zinc-500"
+                          : isSignupPasswordValid
+                          ? "text-emerald-400"
+                          : "text-amber-400"
+                      }`}
+                    >
+                      8+ characters
+                    </span>
+                  )}
+                  {mode === "claim_owner" && (
+                    <span
+                      className={`text-[11px] font-mono ${
+                        password.length === 0
+                          ? "text-zinc-500"
+                          : isOwnerPasswordValid
+                          ? "text-emerald-400"
+                          : "text-amber-400"
+                      }`}
+                    >
+                      12+ characters
+                    </span>
+                  )}
+                </div>
+                <div className="relative">
+                  <input
+                    id="auth-password"
+                    type={showPassword ? "text" : "password"}
+                    required
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="••••••••••••"
+                    className="w-full pl-3.5 pr-10 py-2.5 bg-zinc-900/80 border border-zinc-800 rounded-xl text-white text-sm focus:outline-none focus:border-red-500 transition-colors"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((v) => !v)}
+                    aria-label={showPassword ? "Hide password" : "Show password"}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-zinc-400 hover:text-zinc-200 cursor-pointer"
+                  >
+                    {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
               </div>
-              <div className="relative">
-                <input
-                  id="auth-password"
-                  type={showPassword ? "text" : "password"}
-                  required
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="••••••••••••"
-                  className="w-full pl-3.5 pr-10 py-2.5 bg-zinc-900/80 border border-zinc-800 rounded-xl text-white text-sm focus:outline-none focus:border-red-500 transition-colors"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword((v) => !v)}
-                  aria-label={showPassword ? "Hide password" : "Show password"}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-zinc-400 hover:text-zinc-200 cursor-pointer"
-                >
-                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                </button>
-              </div>
-            </div>
+            ) : (
+              resetRequested && (
+                <div className="space-y-3 pt-1">
+                  {resetPreviewCode && (
+                    <div className="p-3 rounded-xl border border-amber-500/35 bg-amber-950/30 text-[11px] text-amber-200 space-y-1">
+                      <div className="font-bold uppercase tracking-wider text-[10px] text-amber-400">
+                        Development Recovery Code Preview
+                      </div>
+                      <div className="font-mono text-xs text-white select-all">{resetPreviewCode}</div>
+                    </div>
+                  )}
+                  <div>
+                    <label
+                      htmlFor="auth-reset-token"
+                      className="block text-xs font-semibold text-zinc-300 mb-1.5"
+                    >
+                      Recovery Code
+                    </label>
+                    <input
+                      id="auth-reset-token"
+                      type="text"
+                      required
+                      value={resetToken}
+                      onChange={(e) => setResetToken(e.target.value)}
+                      placeholder="Paste recovery token"
+                      className="w-full px-3.5 py-2.5 bg-zinc-900/80 border border-zinc-800 rounded-xl text-white text-sm font-mono focus:outline-none focus:border-red-500"
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="auth-reset-new-password"
+                      className="block text-xs font-semibold text-zinc-300 mb-1.5"
+                    >
+                      New Password
+                    </label>
+                    <input
+                      id="auth-reset-new-password"
+                      type="password"
+                      required
+                      value={resetNewPassword}
+                      onChange={(e) => setResetNewPassword(e.target.value)}
+                      placeholder="Min 8 chars (12+ for staff)"
+                      className="w-full px-3.5 py-2.5 bg-zinc-900/80 border border-zinc-800 rounded-xl text-white text-sm focus:outline-none focus:border-red-500"
+                    />
+                  </div>
+                </div>
+              )
+            )}
 
             {mode === "login" && (
               <div className="flex items-center justify-between text-xs">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode("forgot");
+                    setError(null);
+                    setSuccessNotice(null);
+                  }}
+                  className="text-red-400 hover:text-red-300 flex items-center gap-1 cursor-pointer font-medium"
+                >
+                  <KeyRound className="w-3.5 h-3.5" />
+                  <span>Forgot password?</span>
+                </button>
+
                 <button
                   type="button"
                   onClick={() => setShowHelpNote((v) => !v)}
                   className="text-zinc-400 hover:text-zinc-200 flex items-center gap-1 cursor-pointer"
                 >
                   <HelpCircle className="w-3.5 h-3.5" />
-                  <span>Need help signing in?</span>
+                  <span>Sign-in help</span>
                 </button>
               </div>
             )}
 
             {mode === "login" && showHelpNote && (
-              <div className="p-3 rounded-xl border border-zinc-800 bg-zinc-900/70 text-[11px] text-zinc-300 leading-relaxed">
-                Password resets are verified directly with KeedoHub support so accounts and master workspace files remain protected. Contact support from the public Contact page or ask an organization administrator.
+              <div className="p-3 rounded-xl border border-zinc-800 bg-zinc-900/70 text-[11px] text-zinc-300 leading-relaxed space-y-1.5">
+                <p>
+                  All staff (<code>super_admin</code>, <code>admin</code>, <code>support</code>) and regular Artist/Brand accounts authenticate directly through this sign-in form.
+                </p>
+                {setupStatus?.allowFirstRunClaim ? (
+                  <p className="text-purple-300">
+                    No owner administrator exists yet — click <strong>Set Up Owner Admin Account</strong> above to claim first-run admin control.
+                  </p>
+                ) : (
+                  <p className="text-zinc-400">
+                    Owner/admin accounts are already provisioned. Use <strong>Forgot password?</strong> or contact a Super Admin if you need role access.
+                  </p>
+                )}
               </div>
             )}
 
             <button
               type="submit"
-              disabled={isLoading}
-              className="w-full py-3 px-4 bg-red-600 hover:bg-red-500 active:scale-[0.99] text-white font-bold text-sm rounded-xl shadow-lg shadow-red-950/60 transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+              disabled={isLoading || recoverySubmitting}
+              className={`w-full py-3 px-4 text-white font-bold text-sm rounded-xl shadow-lg transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 ${
+                mode === "claim_owner"
+                  ? "bg-purple-600 hover:bg-purple-500 shadow-purple-950/60"
+                  : "bg-red-600 hover:bg-red-500 active:scale-[0.99] shadow-red-950/60"
+              }`}
             >
-              {isLoading ? (
+              {isLoading || recoverySubmitting ? (
                 <span className="inline-block w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
+              ) : mode === "claim_owner" ? (
+                <>
+                  <ShieldAlert className="w-4 h-4" />
+                  <span>Claim Owner Admin &amp; Enter HQ</span>
+                </>
+              ) : mode === "forgot" ? (
+                <>
+                  <KeyRound className="w-4 h-4" />
+                  <span>{resetRequested ? "Confirm New Password" : "Request Recovery Code"}</span>
+                </>
               ) : mode === "login" ? (
                 <>
                   <LogIn className="w-4 h-4" />
@@ -418,8 +699,8 @@ export function AuthModal({
             </button>
           </form>
 
-          {/* Demo Preview Buttons (Customer login only — inside unified scroll container) */}
-          {mode === "login" && !isLoading && !adminContext && (
+          {/* Instant Sandbox Demo Cards (non-production customer sign-in only) */}
+          {showDemoCards && (
             <div className="space-y-3 pt-1">
               <div className="relative">
                 <div className="absolute inset-0 flex items-center">
@@ -471,12 +752,13 @@ export function AuthModal({
             <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
             <span>Isolated workspace security</span>
           </div>
-          {!adminContext && (
+          {!adminContext && (mode === "login" || mode === "signup") && (
             <button
               type="button"
               onClick={() => {
                 setMode(mode === "login" ? "signup" : "login");
                 setError(null);
+                setSuccessNotice(null);
               }}
               className="text-red-400 hover:text-red-300 font-semibold cursor-pointer underline underline-offset-4"
             >

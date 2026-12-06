@@ -138,8 +138,12 @@ export const Header: React.FC<HeaderProps> = ({
         isOpen={isAuthModalOpen}
         onClose={() => setIsAuthModalOpen(false)}
         initialMode={authModalMode}
-        onSuccess={() => {
+        onSuccess={(authedUser) => {
           setIsAuthModalOpen(false);
+          if (hasAdminAccess(authedUser?.systemRole)) {
+            setActiveTab("admin");
+            return;
+          }
           if (isPublicPage) setActiveTab("command-center");
         }}
       />

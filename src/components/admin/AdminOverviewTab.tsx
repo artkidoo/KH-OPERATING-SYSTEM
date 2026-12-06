@@ -211,7 +211,7 @@ export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({
             <span className="text-xs font-medium">Platform Store</span>
             <ShieldCheck className="w-4 h-4 text-emerald-400" />
           </div>
-          <div className="text-base font-bold text-emerald-400 uppercase tracking-wide mt-0.5">
+          <div className="text-sm font-bold text-emerald-400 uppercase tracking-tight truncate mt-0.5">
             Operational
           </div>
           <div className="text-[11px] text-theme-muted mt-1.5 font-mono tabular-nums">

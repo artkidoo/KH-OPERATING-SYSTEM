@@ -413,7 +413,7 @@ export function composeBrandRoomBrief(input: {
       recommendedPaletteId = "keedo_crimson_obsidian";
   }
 
-  const eyebrow = `KEEDOHUB // ${cat.label.toUpperCase()}`;
+  const eyebrow = `KEEDOHUB · ${cat.label.toUpperCase()}`;
   const headline =
     topic.length <= 58
       ? topic

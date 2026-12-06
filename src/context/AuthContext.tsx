@@ -21,8 +21,9 @@ interface AuthContextType {
   openOnboarding: (options?: OnboardingModalOptions) => void;
   closeOnboarding: () => void;
   completeOnboarding: (payload: OnboardingPayload) => Promise<Workspace>;
-  login: (credentials: { email: string; password: string }) => Promise<void>;
-  demoLogin: (demoType: "artist" | "brand") => Promise<void>;
+  login: (credentials: { email: string; password: string }) => Promise<User>;
+  demoLogin: (demoType: "artist" | "brand") => Promise<User>;
+  claimOwnerAdmin: (data: { email: string; password: string; fullName: string }) => Promise<User>;
   signup: (data: {
     email: string;
     password: string;
@@ -31,7 +32,7 @@ interface AuthContextType {
     workspaceName?: string;
     bio?: string;
     genreOrNiche?: string;
-  }) => Promise<void>;
+  }) => Promise<User>;
   logout: () => Promise<void>;
   switchWorkspace: (workspaceId: string) => void;
   refreshUserData: () => Promise<void>;
@@ -130,7 +131,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return initializedWs;
   };
 
-  const login = async (credentials: { email: string; password: string }) => {
+  const login = async (credentials: { email: string; password: string }): Promise<User> => {
     setIsLoading(true);
     try {
       const res = await api.auth.login(credentials);
@@ -139,13 +140,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setActiveWorkspace(res.activeWorkspace);
       setToken(getStoredToken());
       setIsDemo(Boolean(res.isDemo));
+      return res.user;
     } finally {
       setIsLoading(false);
     }
   };
 
   // Demo preview mode - creates temporary session with sample data (customer identities only)
-  const demoLogin = async (demoType: "artist" | "brand") => {
+  const demoLogin = async (demoType: "artist" | "brand"): Promise<User> => {
     setIsLoading(true);
     try {
       const res = await api.auth.demo(demoType);
@@ -155,9 +157,29 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setToken(getStoredToken());
       // Mark as demo in state for UI labeling
       setIsDemo(true);
+      return res.user;
     } catch (err: any) {
       console.error("[Auth] Demo login failed:", err);
       throw err;
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const claimOwnerAdmin = async (data: {
+    email: string;
+    password: string;
+    fullName: string;
+  }): Promise<User> => {
+    setIsLoading(true);
+    try {
+      const res = await api.auth.claimInitialOwner(data);
+      setUser(res.user);
+      setWorkspaces(res.workspaces || []);
+      setActiveWorkspace(res.activeWorkspace || null);
+      setToken(getStoredToken());
+      setIsDemo(false);
+      return res.user;
     } finally {
       setIsLoading(false);
     }
@@ -171,7 +193,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     workspaceName?: string;
     bio?: string;
     genreOrNiche?: string;
-  }) => {
+  }): Promise<User> => {
     setIsLoading(true);
     try {
       const res = await api.auth.signup(data);
@@ -188,6 +210,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         existingWorkspaceId: res.activeWorkspace?.id,
       });
       setIsOnboardingOpen(true);
+      return res.user;
     } finally {
       setIsLoading(false);
     }
@@ -254,6 +277,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         completeOnboarding,
         login,
         demoLogin,
+        claimOwnerAdmin,
         signup,
         logout,
         switchWorkspace,

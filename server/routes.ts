@@ -27,6 +27,7 @@ import {
   isValidBrandRoomPalette,
 } from "./domain/brandRoom";
 import { notificationService } from "./notifications/notificationService";
+import { makeInlineArtworkPngDataUri, resetDemoData } from "./seed/devSeed";
 import { getDefaultCanonicalPlan, sanitizePlanConfigUpdates } from "./domain/membershipBilling";
 import {
   AudioSigningConfigurationError,
@@ -428,7 +429,141 @@ registerDomainAiRoutes(apiRouter, {
 });
 
 // --- Auth Routes ---
-apiRouter.post("/auth/bootstrap-status", requireAuth, requireAdmin(["super_admin"]), (req, res) => { res.json({ bootstrapConfigured: Boolean((process.env.ADMIN_BOOTSTRAP_EMAIL || "").trim() && (process.env.ADMIN_BOOTSTRAP_PASSWORD || "").trim()) }); });
+apiRouter.get("/auth/setup-status", (_req: Request, res: Response) => {
+  const hasSuperAdmin = db.hasSuperAdmin();
+  const envBootstrapConfigured = db.isEnvAdminBootstrapConfigured();
+  res.json({
+    ownerAdminClaimed: hasSuperAdmin,
+    envBootstrapConfigured,
+    allowFirstRunClaim: !hasSuperAdmin && !envBootstrapConfigured,
+    demoEnabled: isDemoModeEnabled(),
+  });
+});
+
+apiRouter.post("/auth/bootstrap-owner", authRateLimit, (req: Request, res: Response) => {
+  if (db.hasSuperAdmin()) {
+    return res.status(403).json({
+      error: "Forbidden: Platform owner administrator has already been claimed.",
+    });
+  }
+  if (db.isEnvAdminBootstrapConfigured()) {
+    return res.status(403).json({
+      error: "Forbidden: Administrator provisioning is managed by server environment configuration.",
+    });
+  }
+
+  const { email, password, fullName } = req.body || {};
+  if (!isValidEmailFormat(email)) {
+    return res.status(400).json({ error: "A valid email address is required" });
+  }
+  const nameCheck = validateBoundedString(fullName, "fullName", {
+    required: true,
+    minLength: 2,
+    maxLength: 120,
+  });
+  if (!nameCheck.ok) {
+    return res.status(400).json({ error: nameCheck.error });
+  }
+  if (typeof password !== "string" || password.length < 12 || password.length > 256) {
+    return res.status(400).json({
+      error: "Owner password must be between 12 and 256 non-default characters",
+    });
+  }
+
+  try {
+    const { user, session } = db.claimInitialOwnerAdmin({
+      email,
+      password,
+      fullName: nameCheck.value,
+      ipAddress: req.ip || "127.0.0.1",
+    });
+    res.status(201).json({
+      message: "Owner administrator account created successfully",
+      token: session.token,
+      user: {
+        id: user.id,
+        email: user.email,
+        fullName: user.fullName,
+        avatarUrl: user.avatarUrl,
+        defaultWorkspaceId: user.defaultWorkspaceId,
+        systemRole: user.systemRole,
+        status: user.status || "active",
+        emailVerified: true,
+        emailVerifiedAt: user.emailVerifiedAt || null,
+      },
+      workspaces: [],
+      activeWorkspace: null,
+      isDemo: false,
+    });
+  } catch (err: any) {
+    const msg = err?.message || "Failed to provision initial owner administrator";
+    const status = msg.toLowerCase().includes("already") ? 403 : 400;
+    res.status(status).json({ error: msg });
+  }
+});
+
+apiRouter.post("/auth/password-reset/request", authRateLimit, (req: Request, res: Response) => {
+  const { email } = req.body || {};
+  if (!isValidEmailFormat(email)) {
+    return res.status(400).json({ error: "A valid email address is required" });
+  }
+
+  const isProd = (process.env.NODE_ENV || "").toLowerCase().trim() === "production";
+  const result = db.createPasswordResetToken(email, 30);
+
+  if (result.issued && result.user?.defaultWorkspaceId) {
+    void notificationService.emit({
+      workspaceId: result.user.defaultWorkspaceId,
+      eventType: "security.profile_updated",
+      title: "Password Recovery Requested",
+      message: `A password reset token was generated for ${result.user.email}. If this was not you, contact your administrator immediately.`,
+      category: "security",
+      severity: "high",
+      type: "warning",
+      userId: result.user.id,
+      entityType: "user",
+      entityId: result.user.id,
+      actionTab: "profile",
+      actionLabel: "Account Security",
+      idempotencyKey: `security.pwd_reset:${result.user.id}:${result.record?.id || Date.now()}`,
+      channels: ["in_app", "email"],
+    });
+  }
+
+  res.json({
+    ok: true,
+    message:
+      "If an active account matches that email address, recovery instructions and a temporary reset code have been issued.",
+    ...(!isProd && result.issued && result.rawToken
+      ? {
+          resetTokenPreview: result.rawToken,
+          expiresAt: result.record?.expiresAt,
+        }
+      : {}),
+  });
+});
+
+apiRouter.post("/auth/password-reset/confirm", authRateLimit, (req: Request, res: Response) => {
+  const { token, newPassword } = req.body || {};
+  if (typeof token !== "string" || !token.trim()) {
+    return res.status(400).json({ error: "Reset token is required" });
+  }
+  if (typeof newPassword !== "string" || newPassword.length < 8 || newPassword.length > 256) {
+    return res.status(400).json({ error: "New password must be between 8 and 256 characters" });
+  }
+
+  const result = db.confirmPasswordResetToken(token, newPassword);
+  if (!result.ok || !result.user) {
+    return res.status(400).json({ error: result.reason || "Invalid or expired reset token" });
+  }
+
+  res.json({
+    ok: true,
+    message: "Password updated successfully. All prior sessions have been signed out.",
+  });
+});
+
+apiRouter.post("/auth/bootstrap-status", requireAuth, requireAdmin(["super_admin"]), (req, res) => { res.json({ bootstrapConfigured: db.isEnvAdminBootstrapConfigured(), ownerAdminClaimed: db.hasSuperAdmin() }); });
 apiRouter.post("/auth/signup", authRateLimit, (req: Request, res: Response) => {
   const settings = db.getPlatformSettings();
   if (settings?.maintenanceMode) {
@@ -721,17 +856,21 @@ apiRouter.post("/auth/demo", authRateLimit, async (req: Request, res: Response) 
     db.updateDefaultWorkspaceId(persistedDemoUser.id, demoWorkspace.id);
     persistedDemoUser.defaultWorkspaceId = demoWorkspace.id;
     
-    // Seed demo data
+    // Seed demo data (self-contained inline artwork — zero external hotlinks)
+    const demoCoverPng = makeInlineArtworkPngDataUri([11, 12, 18], [28, 16, 36], [225, 29, 72]);
+    const demoPromoPng = makeInlineArtworkPngDataUri([16, 24, 39], [28, 25, 42], [245, 158, 11]);
+    const demoBrandPng = makeInlineArtworkPngDataUri([8, 18, 38], [16, 30, 58], [37, 99, 235]);
+
     if (isArtist) {
       const project = db.createProject(demoWorkspace.id, {
-        title: "Summer Album 2026",
+        title: "Midnight in Lagos 2026 Rollout",
         description: "New Afrobeats single with full creative package",
         category: "music",
         status: "in-progress",
         priority: "high",
         budget: 0,
         currency: "USD",
-        deadline: "2026-09-30",
+        deadline: "2026-11-30",
         tags: ["release", "music"],
         tasks: [],
       });
@@ -740,9 +879,10 @@ apiRouter.post("/auth/demo", authRateLimit, async (req: Request, res: Response) 
         title: "Midnight in Lagos",
         artistName: "Demo Artist",
         genre: "Afro-Fusion",
-        releaseType: "single",
-        releaseDate: "2026-10-15",
+        releaseType: "Single",
+        releaseDate: "2026-12-15",
         status: "ready",
+        coverUrl: demoCoverPng,
         narrative: "A late-night drive through Lagos streets.",
         phases: [],
         checklist: [],
@@ -751,21 +891,29 @@ apiRouter.post("/auth/demo", authRateLimit, async (req: Request, res: Response) 
       db.createAsset(demoWorkspace.id, {
         name: "Album Cover Art",
         category: "cover",
-        url: "https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=800",
-        size: 2048000,
-        mimeType: "image/jpeg",
+        url: demoCoverPng,
+        size: 184000,
+        mimeType: "image/png",
         tags: ["cover", "artwork"],
         metadata: { approved: true, favorite: true },
+        assetKind: "cover",
       });
       
       db.createAsset(demoWorkspace.id, {
         name: "Social Media Kit",
         category: "image",
-        url: "https://images.unsplash.com/photo-1493225457124-a3eb161ffa5f?w=800",
-        size: 1500000,
-        mimeType: "image/jpeg",
+        url: demoPromoPng,
+        size: 142000,
+        mimeType: "image/png",
         tags: ["social", "promotion"],
         metadata: { approved: false },
+      });
+
+      db.createBusinessDocument(demoWorkspace.id, {
+        documentType: "company_letter",
+        status: "draft",
+        title: "Midnight in Lagos — Demo Producer Split Sheet",
+        content: { html: "<p>Sample split sheet for Midnight in Lagos single release.</p>" },
       });
       
       db.createCreativeRequest(demoWorkspace.id, {
@@ -792,7 +940,7 @@ apiRouter.post("/auth/demo", authRateLimit, async (req: Request, res: Response) 
         serviceName: "Master Cover Artwork & Single Packaging",
         budget: 280,
         currency: "USD",
-        deadline: "2026-09-25",
+        deadline: "2026-11-25",
         briefDetails: "High-impact 3000x3000px single packaging artwork and social kit.",
         status: "review",
         title: "Master Cover Artwork & Single Packaging",
@@ -800,17 +948,35 @@ apiRouter.post("/auth/demo", authRateLimit, async (req: Request, res: Response) 
         lifecycleStatus: "CLIENT_REVIEW",
         membershipEntitlement: "artist_free",
         assignedStudio: "artwork",
-        assignedProducer: "Dare Balogun",
+        assignedProducer: "KeedoHub Studio Director",
         priority: "high",
         clientVisibleNotes: "Version 1 sleeve concept is now ready for your review. Please inspect lighting, title typography, and let us know if revisions are required.",
       });
       const seededArtistJob = db.getProductionJobByRequestId(activeArtistReq.id);
       if (seededArtistJob) {
         db.updateProductionJob(seededArtistJob.id, {
-          dueDate: "2026-09-25",
+          dueDate: "2026-11-25",
           clientVisibleNotes: "Version 1 sleeve concept is now ready for your review. Please inspect lighting, title typography, and let us know if revisions are required.",
         });
+        if (seededArtistJob.deliverables[0]) {
+          db.addDeliverableVersion(seededArtistJob.id, seededArtistJob.deliverables[0].id, {
+            title: "Midnight in Lagos — Cover v1 Proof",
+            previewUrl: demoCoverPng,
+            fileUrl: demoCoverPng,
+            fileType: "image/png",
+            fileSize: "1.84 MB",
+            notes: "Studio proof v1 prepared for client review.",
+            uploadedBy: "KeedoHub Studio Director",
+            status: "client_review",
+          });
+        }
       }
+      db.addNotification(
+        demoWorkspace.id,
+        "Demo Cover Proof Ready",
+        "Version 1 sleeve concept for 'Midnight in Lagos' is ready for your review.",
+        "request"
+      );
     } else {
       const project = db.createProject(demoWorkspace.id, {
         title: "Brand Refresh 2026",
@@ -845,8 +1011,8 @@ apiRouter.post("/auth/demo", authRateLimit, async (req: Request, res: Response) 
       db.createAsset(demoWorkspace.id, {
         name: "Brand Logo",
         category: "brand",
-        url: "https://images.unsplash.com/photo-1561070791-2526d30994b5?w=800",
-        size: 500000,
+        url: demoBrandPng,
+        size: 164000,
         mimeType: "image/png",
         tags: ["logo", "brand"],
         metadata: { approved: true, favorite: true },
@@ -858,7 +1024,7 @@ apiRouter.post("/auth/demo", authRateLimit, async (req: Request, res: Response) 
         serviceName: "Brand Identity",
         budget: 500,
         currency: "USD",
-        deadline: "2026-11-01",
+        deadline: "2026-11-28",
         briefDetails: "Complete brand identity package",
         status: "completed",
         title: "Brand Identity Package",
@@ -876,7 +1042,7 @@ apiRouter.post("/auth/demo", authRateLimit, async (req: Request, res: Response) 
         serviceName: "Brand Identity System & Vector Suite",
         budget: 450,
         currency: "USD",
-        deadline: "2026-11-15",
+        deadline: "2026-12-15",
         briefDetails: "Executive brand guidelines, vector marks, and typography tokens.",
         status: "review",
         title: "Brand Identity System & Vector Suite",
@@ -884,17 +1050,35 @@ apiRouter.post("/auth/demo", authRateLimit, async (req: Request, res: Response) 
         lifecycleStatus: "CLIENT_REVIEW",
         membershipEntitlement: "brand_free",
         assignedStudio: "brand_asset",
-        assignedProducer: "Dare Balogun",
+        assignedProducer: "KeedoHub Studio Director",
         priority: "high",
         clientVisibleNotes: "Brand guidelines v1 is ready for executive review. You may approve or submit specific revision feedback directly.",
       });
       const seededBrandJob = db.getProductionJobByRequestId(activeBrandReq.id);
       if (seededBrandJob) {
         db.updateProductionJob(seededBrandJob.id, {
-          dueDate: "2026-11-15",
+          dueDate: "2026-12-15",
           clientVisibleNotes: "Brand guidelines v1 is ready for executive review. You may approve or submit specific revision feedback directly.",
         });
+        if (seededBrandJob.deliverables[0]) {
+          db.addDeliverableVersion(seededBrandJob.id, seededBrandJob.deliverables[0].id, {
+            title: "Brand Identity System v1 Proof",
+            previewUrl: demoBrandPng,
+            fileUrl: demoBrandPng,
+            fileType: "image/png",
+            fileSize: "1.42 MB",
+            notes: "Vector mark system and token sheet v1 ready for review.",
+            uploadedBy: "KeedoHub Studio Director",
+            status: "client_review",
+          });
+        }
       }
+      db.addNotification(
+        demoWorkspace.id,
+        "Brand Guidelines v1 Ready",
+        "Demo Brand Co. identity system v1 is ready for review.",
+        "request"
+      );
     }
     
     db.save();
@@ -10991,6 +11175,36 @@ apiRouter.delete(
       result: "success",
     });
     res.json({ success: true });
+  }
+);
+
+apiRouter.post(
+  "/admin/demo/reset",
+  requireAuth,
+  requireAdmin(["super_admin"]),
+  async (req: AuthenticatedRequest, res: Response) => {
+    if (!isDemoModeEnabled()) {
+      return res.status(403).json({ error: "Demo mode is disabled in this environment." });
+    }
+    try {
+      const result = await resetDemoData();
+      db.createAdminAuditLog({
+        adminUserId: req.user!.id,
+        adminEmail: req.user!.email,
+        adminName: req.user!.fullName,
+        adminRole: req.user!.systemRole || "super_admin",
+        action: "DEMO_SANDBOX_RESET",
+        targetType: "system",
+        targetId: "demo_sandbox",
+        targetName: "Ephemeral Demo Users",
+        details: result,
+        ipAddress: req.ip || "127.0.0.1",
+        result: "success",
+      });
+      res.json({ success: true, ...result });
+    } catch (err: any) {
+      res.status(500).json({ error: err?.message || "Failed to reset demo data" });
+    }
   }
 );
 

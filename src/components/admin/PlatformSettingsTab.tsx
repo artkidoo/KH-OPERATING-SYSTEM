@@ -37,10 +37,17 @@ export const PlatformSettingsTab: React.FC<PlatformSettingsTabProps> = ({
   const [noticeMessage, setNoticeMessage] = useState("");
   const [noticeLevel, setNoticeLevel] = useState<"info" | "warning" | "critical">("info");
 
+  const [demoEnabled, setDemoEnabled] = useState(false);
+  const [resettingDemo, setResettingDemo] = useState(false);
+
   const fetchSettings = async () => {
     setLoading(true);
     try {
-      const res = await api.admin.getPlatformSettings();
+      const [res, setupRes] = await Promise.all([
+        api.admin.getPlatformSettings(),
+        api.auth.setupStatus().catch(() => null),
+      ]);
+      if (setupRes) setDemoEnabled(Boolean(setupRes.demoEnabled));
       if (res.settings) {
         setSettings(res.settings);
         setMaintenanceMode(res.settings.maintenanceMode);
@@ -56,6 +63,22 @@ export const PlatformSettingsTab: React.FC<PlatformSettingsTabProps> = ({
       console.error("Failed to load settings", err);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleResetDemoSandbox = async () => {
+    setResettingDemo(true);
+    setNotification(null);
+    try {
+      const res = await api.admin.resetDemoSandbox();
+      setNotification({
+        type: "success",
+        message: `Demo sandbox reset complete (${res.removedUsers} demo user(s) purged; real and dev accounts preserved).`,
+      });
+    } catch (err: any) {
+      setNotification({ type: "error", message: err?.message || "Failed to reset demo sandbox." });
+    } finally {
+      setResettingDemo(false);
     }
   };
 
@@ -176,6 +199,32 @@ export const PlatformSettingsTab: React.FC<PlatformSettingsTabProps> = ({
                 />
               </div>
             )}
+          </div>
+
+          {/* Public Signup Gate Card */}
+          <div className="p-5 rounded-2xl border border-border/60 bg-card/60 flex items-center justify-between gap-4">
+            <div className="space-y-1">
+              <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
+                <Lock className="w-4 h-4 text-emerald-500" />
+                Allow New Public Signups
+              </h3>
+              <p className="text-xs text-muted-foreground">
+                When disabled, new customer self-registrations are blocked while existing users and admins can still sign in.
+              </p>
+            </div>
+
+            <label className="relative inline-flex items-center cursor-pointer shrink-0">
+              <input
+                id="platform-allow-signups-toggle"
+                type="checkbox"
+                checked={openSignups}
+                onChange={(e) => setOpenSignups(e.target.checked)}
+                disabled={!isSuperAdmin}
+                aria-label="Allow New Public Signups"
+                className="sr-only peer"
+              />
+              <div className="w-11 h-6 bg-accent peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-600"></div>
+            </label>
           </div>
 
           {/* Global Broadcast Notice Banner */}

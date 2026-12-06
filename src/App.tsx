@@ -334,14 +334,16 @@ function MainAppContent() {
         initialMode={authModalMode}
         initialIdentity={authIdentity}
         adminContext={isAdminRoute}
-        onSuccess={() => {
+        onSuccess={(authedUser) => {
+          const isAdminUser = hasAdminAccess(authedUser?.systemRole);
           if (authEntryActive.current) {
-            const target = authEntryRedirect.current || "/workspace";
+            const explicitRedirect = authEntryRedirect.current;
+            const target = explicitRedirect || (isAdminUser ? "/admin" : "/workspace");
             authEntryActive.current = false;
             authEntryRedirect.current = null;
             const targetUrl = new URL(target, window.location.origin);
             if (targetUrl.origin !== window.location.origin) {
-              setActiveTab("command-center");
+              setActiveTab(isAdminUser ? "admin" : "command-center");
               return;
             }
             setActiveTab(getTabFromPath(targetUrl.pathname), getSectionFromPath(targetUrl.pathname) as ShellSection);
@@ -350,6 +352,10 @@ function MainAppContent() {
           if (authSuccessDestination) {
             setAuthSuccessDestination(null);
             setActiveTab(authSuccessDestination);
+            return;
+          }
+          if (isAdminUser && (isPublicRoute || isAdminRoute)) {
+            setActiveTab("admin");
             return;
           }
           if (isPublicRoute) setActiveTab("command-center");
