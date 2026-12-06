@@ -3,8 +3,8 @@ import {
   ShieldAlert, ShieldCheck, Shield, LayoutDashboard, Users, HardDrive, Activity,
   LifeBuoy, Cpu, Sliders, Settings, RefreshCw, Sparkles, Lock, ArrowLeft, FileText,
   Factory, PanelLeftClose, PanelLeftOpen, Search, FolderOpen, Music, AudioLines,
-  Database, Eye, Clock, Boxes, LogIn, LogOut, Info, KeyRound, CheckCircle2,
-  Menu, X, CreditCard
+  Database, Eye, Clock, Boxes, LogIn, LogOut, Info,
+  Menu, X, CreditCard, Wand2, FileEdit, MailCheck, AlertTriangle
 } from "lucide-react";
 import { useAuth } from "../../context/AuthContext";
 import { api } from "../../services/api";
@@ -21,15 +21,12 @@ import { PlatformSettingsTab } from "./PlatformSettingsTab";
 import { DocumentTemplateManagementTab } from "./DocumentTemplateManagementTab";
 import { ProductionConfigTab } from "./ProductionConfigTab";
 import { BillingAdminTab } from "./BillingAdminTab";
+import { BrandRoomTab } from "./BrandRoomTab";
+import { CmsAdminTab } from "./CmsAdminTab";
+import { OutboxIntegrationsTab } from "./OutboxIntegrationsTab";
 import { ProductionCenter } from "../ProductionCenter";
 import { hasAdminAccess, hasFullAdminAccess, getEffectiveAdminRole } from "../../utils/adminAccess";
 import { OpsConsole, OpsSection } from "./OpsConsole";
-
-// ============================================================
-// KEEDOHUB ADMIN / STUDIO OPERATIONS SHELL
-// ONE canonical admin environment (§6-§7). Customer workspace stays separate:
-// Admin ≠ customer workspace. Deep-linkable canonical sub-paths (§6).
-// ============================================================
 
 export type AdminSubTab =
   | OpsSection
@@ -40,6 +37,9 @@ export type AdminSubTab =
   | "production-jobs"
   | "production-config"
   | "document-templates"
+  | "brand-room"
+  | "cms"
+  | "comms-integrations"
   | "activity"
   | "support"
   | "system-health"
@@ -47,30 +47,70 @@ export type AdminSubTab =
   | "settings";
 
 const SUB_TAB_PATH: Record<AdminSubTab, string> = {
-  operations: "command-center", customers: "customers", workspaces: "workspaces",
-  requests: "requests", projects: "projects", queue: "production", review: "review",
-  deliveries: "deliveries", library: "library", studio: "studio", audio: "audio",
-  attention: "attention", search: "search", users: "account", "ws-mgmt": "workspace-mgmt",
-  billing: "billing", overview: "pulse", "production-jobs": "production-engine",
-  "production-config": "services", "document-templates": "templates", activity: "activity",
-  support: "support", "system-health": "system-health", "feature-flags": "feature-flags",
+  operations: "command-center",
+  customers: "customers",
+  workspaces: "workspaces",
+  requests: "requests",
+  projects: "projects",
+  queue: "production",
+  review: "review",
+  deliveries: "deliveries",
+  library: "library",
+  studio: "studio",
+  audio: "audio",
+  attention: "attention",
+  search: "search",
+  users: "account",
+  "ws-mgmt": "workspace-mgmt",
+  billing: "billing",
+  overview: "pulse",
+  "production-jobs": "production-engine",
+  "production-config": "services",
+  "document-templates": "templates",
+  "brand-room": "brand-room",
+  cms: "cms",
+  "comms-integrations": "integrations",
+  activity: "activity",
+  support: "support",
+  "system-health": "system-health",
+  "feature-flags": "feature-flags",
   settings: "settings",
 };
+
 const PATH_TO_SUB_TAB: Record<string, AdminSubTab> = Object.fromEntries(
   Object.entries(SUB_TAB_PATH).map(([k, v]) => [v, k as AdminSubTab])
 );
-const OPS_SECTIONS: OpsSection[] = ["operations", "customers", "workspaces", "requests", "projects", "queue", "review", "deliveries", "library", "studio", "audio", "attention", "search"];
+
+const OPS_SECTIONS: OpsSection[] = [
+  "operations",
+  "customers",
+  "workspaces",
+  "requests",
+  "projects",
+  "queue",
+  "review",
+  "deliveries",
+  "library",
+  "studio",
+  "audio",
+  "attention",
+  "search",
+];
 
 function subTabFromPath(path: string): AdminSubTab {
   const slug = path.replace(/^\/+/, "").replace(/\/+$/, "").split("/")[1] || "";
-  return PATH_TO_SUB_TAB[slug] || "operations";
+  return PATH_TO_SUB_TAB[slug] || "overview";
 }
 
-interface AdminDashboardProps { onBackToApp?: () => void; }
+interface AdminDashboardProps {
+  onBackToApp?: () => void;
+}
 
 export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToApp }) => {
   const { user, isLoading, logout } = useAuth();
-  const [activeSubTab, setActiveSubTabState] = useState<AdminSubTab>(() => (typeof window !== "undefined" ? subTabFromPath(window.location.pathname) : "operations"));
+  const [activeSubTab, setActiveSubTabState] = useState<AdminSubTab>(() =>
+    typeof window !== "undefined" ? subTabFromPath(window.location.pathname) : "overview"
+  );
   const [pendingJobId, setPendingJobId] = useState<string | null>(null);
   const [stats, setStats] = useState<AdminOverviewStats | null>(null);
   const [loading, setLoading] = useState(true);
@@ -79,7 +119,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToApp }) =
   const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState(false);
   const [navSearch, setNavSearch] = useState("");
 
-  // System role derived strictly from the authenticated user's assigned role.
   const effectiveRole: SystemAdminRole = getEffectiveAdminRole(user?.systemRole);
   const canAccessProduction = hasFullAdminAccess(effectiveRole);
 
@@ -87,9 +126,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToApp }) =
     setActiveSubTabState(tab);
     if (typeof window !== "undefined") {
       const target = "/admin/" + SUB_TAB_PATH[tab];
-      if (window.location.pathname !== target) window.history.pushState({ tab: "admin", sub: tab }, "", target);
+      if (window.location.pathname !== target) {
+        window.history.pushState({ tab: "admin", sub: tab }, "", target);
+      }
     }
   };
+
   useEffect(() => {
     const handleBack = (e: PopStateEvent) => {
       const sub = (e.state && e.state.sub) || subTabFromPath(window.location.pathname);
@@ -110,6 +152,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToApp }) =
       </main>
     );
   }
+
   if (!hasAdminAccess(effectiveRole)) {
     return (
       <main className="min-h-screen bg-theme-main text-theme-main flex items-center justify-center p-4 sm:p-6">
@@ -131,7 +174,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToApp }) =
             </p>
           </div>
 
-          {/* Current Session Banner */}
           <div className="p-3.5 rounded-xl bg-zinc-900/70 border border-zinc-800 text-left text-xs space-y-1.5">
             <div className="flex items-center justify-between">
               <span className="text-theme-muted font-medium">Currently signed in:</span>
@@ -144,7 +186,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToApp }) =
             </div>
           </div>
 
-          {/* Primary Actions */}
           <div className="flex flex-col sm:flex-row items-center gap-2.5 pt-1">
             <button
               onClick={() => setIsAuthModalOpen(true)}
@@ -177,7 +218,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToApp }) =
             </div>
           )}
 
-          {/* How Admin Authentication Works Guide */}
           <div className="pt-4 border-t border-theme-border/40 text-left">
             <h2 className="text-xs font-bold uppercase tracking-wider text-theme-muted mb-2 flex items-center gap-1.5">
               <Info className="w-3.5 h-3.5 text-theme-accent" />
@@ -207,96 +247,302 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToApp }) =
 
   const fetchOverviewStats = async () => {
     setLoading(true);
-    try { const res = await api.admin.getOverviewStats(); if (res.stats) setStats(res.stats); }
-    catch (err) { console.error("Failed to fetch admin stats", err); }
-    finally { setLoading(false); }
-  };
-  useEffect(() => { if (hasAdminAccess(effectiveRole)) void fetchOverviewStats(); }, [effectiveRole]);
-
-  const getRoleBadge = (role: SystemAdminRole) => {
-    switch (role) {
-      case "super_admin": return (<span className="px-2.5 py-1 rounded-full text-xs font-bold font-mono bg-purple-500/20 text-purple-400 border border-purple-500/40 flex items-center gap-1.5 shadow-sm"><ShieldAlert className="w-3.5 h-3.5" /> SUPER ADMIN</span>);
-      case "admin": return (<span className="px-2.5 py-1 rounded-full text-xs font-bold font-mono bg-blue-500/20 text-blue-400 border border-blue-500/40 flex items-center gap-1.5 shadow-sm"><Shield className="w-3.5 h-3.5" /> ADMIN</span>);
-      case "support": return (<span className="px-2.5 py-1 rounded-full text-xs font-bold font-mono bg-amber-500/20 text-amber-400 border border-amber-500/40 flex items-center gap-1.5 shadow-sm"><ShieldCheck className="w-3.5 h-3.5" /> SUPPORT TIER</span>);
-      default: return (<span className="px-2.5 py-1 rounded-full text-xs font-mono text-muted-foreground bg-accent/40 border border-border/40">STANDARD USER</span>);
+    try {
+      const res = await api.admin.getOverviewStats();
+      if (res.stats) setStats(res.stats);
+    } catch (err) {
+      console.error("Failed to fetch admin stats", err);
+    } finally {
+      setLoading(false);
     }
   };
 
-  const navGroups: { label: string; items: { id: AdminSubTab; label: string; icon: React.ReactNode; badge?: string; productionOnly?: boolean }[] }[] = [
-    { label: "Command Center", items: [{ id: "operations", label: "Command Center", icon: <LayoutDashboard className="w-4 h-4" />, badge: "LIVE" }] },
-    { label: "Customers", items: [
-      { id: "customers", label: "Customers", icon: <Users className="w-4 h-4" />, badge: stats ? `${stats.totalUsers}` : undefined },
-      { id: "workspaces", label: "Workspaces", icon: <HardDrive className="w-4 h-4" />, badge: stats ? `${stats.totalWorkspaces}` : undefined },
-    ] },
-    { label: "Production", items: [
-      { id: "requests", label: "Requests", icon: <FolderOpen className="w-4 h-4" /> },
-      { id: "projects", label: "Projects", icon: <Eye className="w-4 h-4" /> },
-      { id: "queue", label: "Production Queue", icon: <Factory className="w-4 h-4" />, productionOnly: true },
-      { id: "review", label: "Review", icon: <Clock className="w-4 h-4" /> },
-      { id: "deliveries", label: "Deliveries", icon: <Boxes className="w-4 h-4" /> },
-    ] },
-    { label: "Studio", items: [
-      { id: "studio", label: "Creative Engines", icon: <Music className="w-4 h-4" /> },
-      { id: "audio", label: "Audio QA", icon: <AudioLines className="w-4 h-4" /> },
-      { id: "search", label: "Admin Search", icon: <Search className="w-4 h-4" /> },
-    ] },
-    { label: "Library", items: [{ id: "library", label: "Assets", icon: <Database className="w-4 h-4" /> }] },
-    { label: "System", items: [
-      { id: "overview", label: "Operations Pulse", icon: <Activity className="w-4 h-4" /> },
-      { id: "users", label: "Customer Accounts", icon: <Users className="w-4 h-4" /> },
-      { id: "ws-mgmt", label: "Workspace Management", icon: <HardDrive className="w-4 h-4" /> },
-      { id: "billing", label: "Billing & Plans", icon: <CreditCard className="w-4 h-4" /> },
-      { id: "production-config", label: "Services, Plans & Usage", icon: <Sparkles className="w-4 h-4" /> },
-      { id: "production-jobs", label: "Version Engine", icon: <Factory className="w-4 h-4" />, productionOnly: true },
-      { id: "document-templates", label: "Documents & Templates", icon: <FileText className="w-4 h-4" /> },
-      { id: "activity", label: "Logs & Activity", icon: <Activity className="w-4 h-4" /> },
-      { id: "support", label: "Support", icon: <LifeBuoy className="w-4 h-4" />, badge: stats && stats.openSupportTickets > 0 ? `${stats.openSupportTickets}` : undefined },
-      { id: "system-health", label: "System Health", icon: <Cpu className="w-4 h-4" /> },
-      { id: "feature-flags", label: "Feature Flags", icon: <Sliders className="w-4 h-4" /> },
-      { id: "settings", label: "Settings", icon: <Settings className="w-4 h-4" /> },
-    ] },
+  useEffect(() => {
+    if (hasAdminAccess(effectiveRole)) void fetchOverviewStats();
+  }, [effectiveRole]);
+
+  const getRoleBadge = (role: SystemAdminRole) => {
+    switch (role) {
+      case "super_admin":
+        return (
+          <span className="px-2.5 py-1 rounded-full text-xs font-bold font-mono bg-purple-500/20 text-purple-400 border border-purple-500/40 flex items-center gap-1.5 shadow-sm">
+            <ShieldAlert className="w-3.5 h-3.5" /> SUPER ADMIN
+          </span>
+        );
+      case "admin":
+        return (
+          <span className="px-2.5 py-1 rounded-full text-xs font-bold font-mono bg-blue-500/20 text-blue-400 border border-blue-500/40 flex items-center gap-1.5 shadow-sm">
+            <Shield className="w-3.5 h-3.5" /> ADMIN
+          </span>
+        );
+      case "support":
+        return (
+          <span className="px-2.5 py-1 rounded-full text-xs font-bold font-mono bg-amber-500/20 text-amber-400 border border-amber-500/40 flex items-center gap-1.5 shadow-sm">
+            <ShieldCheck className="w-3.5 h-3.5" /> SUPPORT TIER
+          </span>
+        );
+      default:
+        return (
+          <span className="px-2.5 py-1 rounded-full text-xs font-mono text-muted-foreground bg-accent/40 border border-border/40">
+            STANDARD USER
+          </span>
+        );
+    }
+  };
+
+  const alertsCount = stats?.operationalAlerts?.length || 0;
+
+  // Consolidated 5-group Information Architecture (all legacy SUB_TAB_PATH deep links preserved)
+  const navGroups: {
+    label: string;
+    items: {
+      id: AdminSubTab;
+      label: string;
+      icon: React.ReactNode;
+      badge?: string;
+      productionOnly?: boolean;
+    }[];
+  }[] = [
+    {
+      label: "Operations HQ",
+      items: [
+        { id: "overview", label: "Operations Overview", icon: <Activity className="w-4 h-4" /> },
+        { id: "operations", label: "Production Pipeline", icon: <LayoutDashboard className="w-4 h-4" /> },
+        {
+          id: "attention",
+          label: "Attention Queue",
+          icon: <AlertTriangle className="w-4 h-4" />,
+          badge: alertsCount > 0 ? `${alertsCount}` : undefined,
+        },
+        { id: "search", label: "Admin Search", icon: <Search className="w-4 h-4" /> },
+      ],
+    },
+    {
+      label: "Customers & Workspaces",
+      items: [
+        {
+          id: "users",
+          label: "User Accounts & Roles",
+          icon: <Users className="w-4 h-4" />,
+          badge: stats ? `${stats.totalUsers}` : undefined,
+        },
+        {
+          id: "ws-mgmt",
+          label: "Workspaces & Governance",
+          icon: <HardDrive className="w-4 h-4" />,
+          badge: stats ? `${stats.totalWorkspaces}` : undefined,
+        },
+        { id: "customers", label: "Tenant Directory", icon: <Eye className="w-4 h-4" /> },
+      ],
+    },
+    {
+      label: "Production & Studio",
+      items: [
+        { id: "requests", label: "Creative Requests", icon: <FolderOpen className="w-4 h-4" /> },
+        { id: "projects", label: "Production Projects", icon: <Boxes className="w-4 h-4" /> },
+        { id: "queue", label: "Production Queue", icon: <Factory className="w-4 h-4" />, productionOnly: true },
+        { id: "review", label: "QC & Client Review", icon: <Clock className="w-4 h-4" /> },
+        { id: "deliveries", label: "Deliveries & Vault", icon: <Database className="w-4 h-4" /> },
+        { id: "studio", label: "Creative Engines", icon: <Music className="w-4 h-4" /> },
+        { id: "audio", label: "Audio QA", icon: <AudioLines className="w-4 h-4" /> },
+        { id: "production-jobs", label: "Version Engine", icon: <Factory className="w-4 h-4" />, productionOnly: true },
+        { id: "production-config", label: "Services & Quotas", icon: <Sparkles className="w-4 h-4" /> },
+      ],
+    },
+    {
+      label: "Growth & Content",
+      items: [
+        {
+          id: "brand-room",
+          label: "Brand Room Studio",
+          icon: <Wand2 className="w-4 h-4" />,
+          badge: stats?.brandRoomSummary ? `${stats.brandRoomSummary.totalAssets}` : undefined,
+        },
+        { id: "cms", label: "Blog & Public CMS", icon: <FileEdit className="w-4 h-4" /> },
+        { id: "document-templates", label: "Documents & Templates", icon: <FileText className="w-4 h-4" /> },
+      ],
+    },
+    {
+      label: "Billing, Support & System",
+      items: [
+        { id: "billing", label: "Billing & Plans", icon: <CreditCard className="w-4 h-4" /> },
+        {
+          id: "support",
+          label: "Support Queue",
+          icon: <LifeBuoy className="w-4 h-4" />,
+          badge: stats && stats.openSupportTickets > 0 ? `${stats.openSupportTickets}` : undefined,
+        },
+        {
+          id: "comms-integrations",
+          label: "Outbox & Integrations",
+          icon: <MailCheck className="w-4 h-4" />,
+          badge:
+            stats?.operationalQueues && stats.operationalQueues.outboxFailed > 0
+              ? `${stats.operationalQueues.outboxFailed}`
+              : undefined,
+        },
+        { id: "activity", label: "Audit & Activity", icon: <Activity className="w-4 h-4" /> },
+        { id: "feature-flags", label: "Feature Flags", icon: <Sliders className="w-4 h-4" /> },
+        { id: "system-health", label: "System Health", icon: <Cpu className="w-4 h-4" /> },
+        { id: "settings", label: "Platform Settings", icon: <Settings className="w-4 h-4" /> },
+      ],
+    },
   ];
 
   const TAB_METADATA: Record<string, { title: string; category: string; description: string }> = {
-    operations: { title: "Command Center", category: "Command Center", description: "Real-time production pipeline, live requests & operations telemetry" },
-    customers: { title: "Customers", category: "Customers", description: "Customer roster, user profiles & subscription tier tracking" },
-    workspaces: { title: "Workspaces", category: "Customers", description: "Multi-tenant studio & brand workspaces overview" },
-    requests: { title: "Creative Requests", category: "Production", description: "Client project and asset requests pending operations triage" },
-    projects: { title: "Production Projects", category: "Production", description: "Active multi-discipline artist & brand production initiatives" },
-    queue: { title: "Production Queue", category: "Production", description: "Live jobs passing through automated & engineer production pipelines" },
-    review: { title: "Quality Review", category: "Production", description: "Asset approvals, QA checks, client revisions & final sign-offs" },
-    deliveries: { title: "Deliveries", category: "Production", description: "Delivered releases, brand kits and client asset bundles" },
-    library: { title: "Asset Vault", category: "Library", description: "Centralized repository of master audio, vectors, covers & documents" },
-    studio: { title: "Creative Engines", category: "Studio", description: "Internal operations tooling: audio engine, stems & cover automation" },
-    audio: { title: "Audio QA & DSP", category: "Studio", description: "LUFS normalization, True Peak analysis & delivery validation" },
-    attention: { title: "Needs Attention", category: "Operations", description: "Bottlenecks, stale revisions, unassigned jobs & SLA alerts" },
-    search: { title: "Admin Search", category: "Studio", description: "Global operational index across users, workspaces, requests and files" },
-    users: { title: "Customer Accounts", category: "System", description: "User system roles, elevation, suspension & access control" },
-    "ws-mgmt": { title: "Workspace Management", category: "System", description: "Tenant administration, storage quotas & member governance" },
-    billing: { title: "Billing & Plans", category: "System", description: "Paystack/Flutterwave gateway readiness, transaction reconciliation, subscriptions & audited overrides" },
-    overview: { title: "Operations Pulse", category: "System", description: "Macro platform analytics, resource utilization & performance metrics" },
-    "production-jobs": { title: "Version Engine", category: "System", description: "Automated engine orchestration, builds & job distribution" },
-    "production-config": { title: "Services, Plans & Usage", category: "System", description: "Service catalogue, pricing rules & workspace quota ceilings" },
-    "document-templates": { title: "Documents & Templates", category: "System", description: "Official contracts, brand guidelines & document generator presets" },
-    activity: { title: "Logs & Activity", category: "System", description: "Immutable audit trail of staff actions, role updates & file events" },
-    support: { title: "Support Console", category: "System", description: "Ticket queues, customer inquiries & operations dispute resolution" },
-    "system-health": { title: "System Health", category: "System", description: "API gateways, database connectivity & service worker heartbeats" },
-    "feature-flags": { title: "Feature Flags", category: "System", description: "Runtime operational toggles and canary rollout toggles" },
-    settings: { title: "Platform Settings", category: "System", description: "Global environment variables, branding and studio constants" },
+    overview: {
+      title: "Operations Overview",
+      category: "Operations HQ",
+      description: "Live operational queues, alerts, Brand Room readiness, and administrative audit activity",
+    },
+    operations: {
+      title: "Production Pipeline",
+      category: "Operations HQ",
+      description: "Real-time production pipeline, active studio requests, and operations dispatch",
+    },
+    attention: {
+      title: "Attention Queue",
+      category: "Operations HQ",
+      description: "Bottlenecks, stale revisions, unassigned jobs, and operational alerts",
+    },
+    search: {
+      title: "Admin Search",
+      category: "Operations HQ",
+      description: "Global operational index across users, workspaces, requests, and delivered files",
+    },
+    customers: {
+      title: "Tenant Directory",
+      category: "Customers & Workspaces",
+      description: "Cross-tenant inspection roster for customers and active workspaces",
+    },
+    workspaces: {
+      title: "Workspaces",
+      category: "Customers & Workspaces",
+      description: "Multi-tenant studio and brand workspaces summary",
+    },
+    users: {
+      title: "User Accounts & Roles",
+      category: "Customers & Workspaces",
+      description: "System roles, staff privilege controls, account status, and workspace links",
+    },
+    "ws-mgmt": {
+      title: "Workspaces & Governance",
+      category: "Customers & Workspaces",
+      description: "Tenant administration, storage quotas, diagnostics, and suspension governance",
+    },
+    requests: {
+      title: "Creative Requests",
+      category: "Production & Studio",
+      description: "Client project and asset requests pending triage and studio assignment",
+    },
+    projects: {
+      title: "Production Projects",
+      category: "Production & Studio",
+      description: "Active multi-discipline Artist and Brand production initiatives",
+    },
+    queue: {
+      title: "Production Queue",
+      category: "Production & Studio",
+      description: "Live jobs passing through human & automated studio pipelines",
+    },
+    review: {
+      title: "QC & Client Review",
+      category: "Production & Studio",
+      description: "Asset approvals, QA checks, client revisions, and final sign-offs",
+    },
+    deliveries: {
+      title: "Deliveries & Vault",
+      category: "Production & Studio",
+      description: "Delivered releases, brand kits, and client asset vault records",
+    },
+    library: {
+      title: "Asset Vault",
+      category: "Production & Studio",
+      description: "Centralized repository of master audio, vectors, covers, and documents",
+    },
+    studio: {
+      title: "Creative Engines",
+      category: "Production & Studio",
+      description: "Internal operations tooling: audio analysis, stems, and cover pipeline",
+    },
+    audio: {
+      title: "Audio QA",
+      category: "Production & Studio",
+      description: "LUFS normalization, True Peak analysis, and master delivery validation",
+    },
+    "production-jobs": {
+      title: "Version Engine",
+      category: "Production & Studio",
+      description: "Deliverable version orchestration, QA checks, and client finalization",
+    },
+    "production-config": {
+      title: "Services & Quotas",
+      category: "Production & Studio",
+      description: "Service catalog, pricing rules, SLA targets, and membership quota ceilings",
+    },
+    "brand-room": {
+      title: "Brand Room Studio",
+      category: "Growth & Content",
+      description: "Internal KeedoHub creative marketing studio: art-directed multi-format visuals, copy packs, exports & distribution log",
+    },
+    cms: {
+      title: "Blog & Public CMS",
+      category: "Growth & Content",
+      description: "Manage public /blog editorial articles and site-wide announcement banners",
+    },
+    "document-templates": {
+      title: "Documents & Templates",
+      category: "Growth & Content",
+      description: "Official contracts, brand guidelines, and document generator presets",
+    },
+    billing: {
+      title: "Billing & Plans",
+      category: "Billing, Support & System",
+      description: "Paystack/Flutterwave reconciliation, subscriptions, refunds, and audited tier overrides",
+    },
+    support: {
+      title: "Support Queue",
+      category: "Billing, Support & System",
+      description: "Customer support tickets, inquiries, and operations resolution",
+    },
+    "comms-integrations": {
+      title: "Outbox & Integrations",
+      category: "Billing, Support & System",
+      description: "Notification email outbox retries, payment gateways, AI readiness, and social publishing status",
+    },
+    activity: {
+      title: "Audit & Activity",
+      category: "Billing, Support & System",
+      description: "Immutable audit trail of administrative actions, role updates, and workspace logs",
+    },
+    "feature-flags": {
+      title: "Feature Flags",
+      category: "Billing, Support & System",
+      description: "Runtime capability toggles and controlled feature rollouts",
+    },
+    "system-health": {
+      title: "System Health",
+      category: "Billing, Support & System",
+      description: "Runtime diagnostics, persistence engine telemetry, and AI availability",
+    },
+    settings: {
+      title: "Platform Settings",
+      category: "Billing, Support & System",
+      description: "Global platform flags, upload ceilings, branding, and maintenance governance",
+    },
   };
 
   const currentMeta = TAB_METADATA[activeSubTab] || {
     title: activeSubTab,
-    category: "Operations",
+    category: "Operations HQ",
     description: "Operational management and system administration",
   };
 
   return (
     <div className="min-h-screen bg-theme-main text-theme-main flex flex-col antialiased">
-      {/* 1. TOP HEADER BAR */}
+      {/* TOP HEADER BAR */}
       <header className="sticky top-0 z-40 border-b border-theme-main bg-theme-card/95 backdrop-blur-md px-3 sm:px-6 py-2.5 flex items-center justify-between gap-3 shadow-sm">
         <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
-          {/* Mobile Hamburger to expand drawer */}
           <button
             onClick={() => setIsMobileDrawerOpen(true)}
             className="p-2 rounded-xl border border-theme-main hover:bg-theme-elevated text-theme-muted hover:text-theme-main lg:hidden transition-colors cursor-pointer shrink-0"
@@ -324,23 +570,21 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToApp }) =
           <div className="min-w-0">
             <div className="flex items-center gap-1.5 sm:gap-2">
               <h1 className="text-xs sm:text-sm font-extrabold tracking-tight text-theme-main uppercase font-['Space_Grotesk'] truncate">
-                KEEDOHUB OPERATIONS
+                KEEDOHUB ADMIN HQ
               </h1>
               <span className="px-1.5 py-0.5 rounded text-[9px] font-mono font-bold bg-purple-500/20 text-purple-400 border border-purple-500/30 shrink-0">
-                ADMIN
+                CONTROL
               </span>
             </div>
             <p className="text-[10px] text-theme-muted truncate hidden sm:block">
-              Internal studio production control & system console
+              Platform control, studio production, Brand Room &amp; governance
             </p>
           </div>
         </div>
 
-        {/* Header Right: Active view pill + Role badge */}
         <div className="flex items-center gap-2 shrink-0">
           <div className="hidden md:flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-theme-card border border-theme-main text-[11px] text-theme-main">
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-            <span className="text-theme-muted">Tab:</span>
+            <span className="text-theme-muted">Section:</span>
             <span className="font-semibold text-theme-main">{currentMeta.title}</span>
           </div>
 
@@ -350,19 +594,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToApp }) =
         </div>
       </header>
 
-      {/* 2. MAIN ADMIN GRID: DEDICATED SIDE-NAVIGATION COLUMN AND MAIN CONTENT AREA */}
+      {/* MAIN ADMIN SHELL */}
       <div
         id="admin-container"
         className={`flex-1 w-full overflow-hidden grid transition-all duration-200 ${
           sidebarCollapsed ? "is-collapsed" : ""
         }`}
       >
-        {/* DEDICATED SIDE-NAVIGATION COLUMN (ALWAYS ON THE LEFT) */}
         <aside
           id="admin-sidebar"
           className="w-full min-w-0 border-r border-theme-main bg-theme-card flex flex-col h-[calc(100vh-57px)] sticky top-[57px] overflow-hidden z-20"
         >
-          {/* Top of Sidebar: Expand/Collapse button */}
           <div className="p-2 sm:p-2.5 border-b border-theme-main flex items-center justify-between gap-1">
             <button
               onClick={() => setIsMobileDrawerOpen(true)}
@@ -375,7 +617,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToApp }) =
             <div className="hidden md:flex items-center justify-between w-full">
               {!sidebarCollapsed && (
                 <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-theme-muted pl-1">
-                  Ops Navigation
+                  Admin Control
                 </span>
               )}
               <button
@@ -384,16 +626,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToApp }) =
                 title={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
                 aria-label={sidebarCollapsed ? "Expand admin navigation" : "Collapse admin navigation"}
               >
-                {sidebarCollapsed ? (
-                  <PanelLeftOpen className="w-4 h-4" />
-                ) : (
-                  <PanelLeftClose className="w-4 h-4" />
-                )}
+                {sidebarCollapsed ? <PanelLeftOpen className="w-4 h-4" /> : <PanelLeftClose className="w-4 h-4" />}
               </button>
             </div>
           </div>
 
-          {/* Nav Items List: Dedicated side rail on the left, scrollable */}
           <div className="flex-1 overflow-y-auto p-1.5 sm:p-2 space-y-4 scrollbar-thin">
             {navGroups.map((group) => {
               const visibleItems = group.items.filter(
@@ -418,9 +655,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToApp }) =
                         title={tab.label}
                         aria-current={isActive ? "page" : undefined}
                         className={`w-full group flex items-center rounded-xl transition-all cursor-pointer ${
-                          sidebarCollapsed
-                            ? "justify-center p-2.5"
-                            : "justify-between px-3 py-2.5"
+                          sidebarCollapsed ? "justify-center p-2.5" : "justify-between px-3 py-2"
                         } ${
                           isActive
                             ? "bg-theme-accent text-white shadow-md font-semibold"
@@ -436,15 +671,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToApp }) =
                             {tab.icon}
                           </span>
                           {!sidebarCollapsed && (
-                            <span className="text-xs font-medium truncate">
-                              {tab.label}
-                            </span>
+                            <span className="text-xs font-medium truncate">{tab.label}</span>
                           )}
                         </div>
 
                         {!sidebarCollapsed && tab.badge && (
                           <span
-                            className={`px-1.5 py-0.5 rounded text-[9px] font-mono font-bold shrink-0 ${
+                            className={`px-1.5 py-0.5 rounded text-[9px] font-mono tabular-nums font-bold shrink-0 ${
                               isActive
                                 ? "bg-white/20 text-white"
                                 : "bg-theme-elevated text-theme-muted group-hover:text-theme-main"
@@ -461,7 +694,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToApp }) =
             })}
           </div>
 
-          {/* Authority Scope summary */}
           {!sidebarCollapsed && (
             <div className="p-3 border-t border-theme-main bg-theme-card/60 text-[11px] text-theme-muted space-y-1">
               <div className="flex items-center gap-1.5 font-bold text-theme-main">
@@ -469,40 +701,31 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToApp }) =
                 <span>Role Scope</span>
               </div>
               <p className="text-[10px] text-theme-muted leading-tight">
-                {effectiveRole === "super_admin" && "Full root operations access active."}
-                {effectiveRole === "admin" && "Standard production operations control."}
-                {effectiveRole === "support" && "Telemetry and support tier inspection."}
+                {effectiveRole === "super_admin" && "Root governance, role elevation, settings & billing."}
+                {effectiveRole === "admin" && "Operations, Brand Room studio, CMS & production control."}
+                {effectiveRole === "support" && "Support queue & read-only operations inspection."}
               </p>
             </div>
           )}
         </aside>
 
-        {/* DEDICATED MAIN CONTENT AREA (GRID COLUMN 2 ON THE RIGHT) */}
         <main
           id="admin-main-content"
           className="w-full min-w-0 h-[calc(100vh-57px)] overflow-y-auto bg-theme-main flex flex-col"
         >
-          {/* Top Breadcrumb & Section Header of Display */}
           <div className="border-b border-theme-main bg-theme-card/40 px-4 sm:px-8 py-3.5 flex flex-wrap items-center justify-between gap-3 shrink-0">
             <div>
               <div className="flex items-center gap-1.5 text-xs text-theme-muted font-medium">
-                <span>Operations</span>
+                <span>Admin HQ</span>
                 <span>/</span>
                 <span className="text-theme-muted">{currentMeta.category}</span>
                 <span>/</span>
                 <span className="text-theme-accent font-semibold">{currentMeta.title}</span>
               </div>
-              <h2 className="text-lg sm:text-xl font-bold font-['Space_Grotesk'] text-theme-main mt-0.5 tracking-tight flex items-center gap-2">
-                <span>{currentMeta.title}</span>
-                {activeSubTab === "operations" && (
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
-                    LIVE PIPELINE
-                  </span>
-                )}
+              <h2 className="text-lg sm:text-xl font-bold font-['Space_Grotesk'] text-theme-main mt-0.5 tracking-tight">
+                {currentMeta.title}
               </h2>
-              <p className="text-xs text-theme-muted mt-0.5">
-                {currentMeta.description}
-              </p>
+              <p className="text-xs text-theme-muted mt-0.5">{currentMeta.description}</p>
             </div>
 
             <div className="flex items-center gap-2">
@@ -518,7 +741,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToApp }) =
             </div>
           </div>
 
-          {/* Active Tab View Body */}
           <div className="flex-1 p-3 sm:p-6 lg:p-8 space-y-6">
             {OPS_SECTIONS.includes(activeSubTab as OpsSection) && (
               <OpsConsole
@@ -537,6 +759,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToApp }) =
                 onRefresh={fetchOverviewStats}
                 onNavigateTab={(tabId) => setActiveSubTab(tabId as AdminSubTab)}
               />
+            )}
+            {activeSubTab === "brand-room" && (
+              <BrandRoomTab currentUserRole={effectiveRole} onRefreshStats={fetchOverviewStats} />
+            )}
+            {activeSubTab === "cms" && (
+              <CmsAdminTab currentUserRole={effectiveRole} onRefreshStats={fetchOverviewStats} />
+            )}
+            {activeSubTab === "comms-integrations" && (
+              <OutboxIntegrationsTab currentUserRole={effectiveRole} onRefreshStats={fetchOverviewStats} />
             )}
             {activeSubTab === "production-jobs" && (
               <ProductionCenter
@@ -586,16 +817,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToApp }) =
         </main>
       </div>
 
-      {/* 3. MOBILE SLIDE-OVER DRAWER (For full labels & search on phone/tablet) */}
+      {/* MOBILE DRAWER */}
       {isMobileDrawerOpen && (
         <div className="fixed inset-0 z-50 flex lg:hidden">
-          {/* Dark Backdrop */}
           <div
             className="fixed inset-0 bg-black/80 backdrop-blur-sm transition-opacity"
             onClick={() => setIsMobileDrawerOpen(false)}
           />
 
-          {/* Drawer Container */}
           <div className="relative w-72 max-w-[85vw] bg-theme-card border-r border-theme-main flex flex-col h-full shadow-2xl z-10">
             <div className="p-4 border-b border-theme-main flex items-center justify-between">
               <div className="flex items-center gap-2">
@@ -618,7 +847,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToApp }) =
               </button>
             </div>
 
-            {/* Quick search inside mobile drawer */}
             <div className="p-3 border-b border-theme-main">
               <div className="relative">
                 <Search className="w-3.5 h-3.5 text-theme-muted absolute left-2.5 top-1/2 -translate-y-1/2" />
@@ -632,7 +860,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToApp }) =
               </div>
             </div>
 
-            {/* Drawer Items */}
             <div className="flex-1 overflow-y-auto p-3 space-y-4">
               {navGroups.map((group) => {
                 const visibleItems = group.items.filter(
@@ -670,7 +897,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToApp }) =
                           </div>
                           {tab.badge && (
                             <span
-                              className={`px-1.5 py-0.5 rounded text-[9px] font-mono font-bold ${
+                              className={`px-1.5 py-0.5 rounded text-[9px] font-mono tabular-nums font-bold ${
                                 isActive
                                   ? "bg-white/20 text-white"
                                   : "bg-theme-elevated text-theme-muted"

@@ -20,6 +20,7 @@ import {
   MOMENT_CATEGORIES,
   normalizeBrandDnaRecord,
 } from "../domain/brandCreativeOS";
+import { DEFAULT_CMS_BLOG_POSTS } from "../domain/brandRoom";
 
 export interface MigrationReport {
   version: number;
@@ -1170,8 +1171,27 @@ export function runDomainMigrations(data: DatabaseSchema): MigrationReport {
     appliedSteps.push("migrate_v9_notifications_outbox");
   }
 
+  // ---- Migration v10: Brand Room & Public Blog CMS collections (idempotent) ----
+  let v10Touched = false;
+  if (!Array.isArray((data as any).brand_room_collections)) {
+    (data as any).brand_room_collections = [];
+    v10Touched = true;
+  }
+  if (!Array.isArray((data as any).brand_room_assets)) {
+    (data as any).brand_room_assets = [];
+    v10Touched = true;
+  }
+  if (!Array.isArray((data as any).cms_blog_posts)) {
+    (data as any).cms_blog_posts = DEFAULT_CMS_BLOG_POSTS.map((p) => ({ ...p }));
+    v10Touched = true;
+  }
+  if (v10Touched) {
+    changed = true;
+    appliedSteps.push("migrate_v10_brand_room_and_cms");
+  }
+
   return {
-    version: 9,
+    version: 10,
     appliedSteps,
     changed,
     stats,

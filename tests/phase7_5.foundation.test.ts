@@ -577,11 +577,11 @@ describe("KeedoHub Pre-Phase-8 Refinement Foundation", () => {
       db.updatePlatformSettings({ planConfigs: origConfigs } as any);
     }
 
-    // Verify Migration v9 runs cleanly & idempotently
+    // Verify Migration v9+ runs cleanly & idempotently
     const mig1 = runDomainMigrations((db as any).data);
-    assert.equal(mig1.version, 9);
+    assert.ok(mig1.version >= 9);
     const mig2 = runDomainMigrations((db as any).data);
-    assert.equal(mig2.version, 9);
+    assert.equal(mig2.version, mig1.version);
     assert.equal(mig2.changed, false);
   });
 });

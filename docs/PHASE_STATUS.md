@@ -10,9 +10,9 @@
 
 | Metric | Value |
 |---|---|
-| **Active / Closing Phase** | **Phase 11 — Staging Cutover & Live Infrastructure Verification** (**Accepted with Caveats for Codebase/Staging Readiness; Blocked for Live Traffic Pending Operator-Supplied Infrastructure**) |
-| **Next Approved Action** | **Operator Provisions Staging Infrastructure** (`DATABASE_URL`, persistent audio POSIX volume mount, sandbox provider keys) per [`PRODUCTION_DEPLOYMENT_RUNBOOK.md`](./PRODUCTION_DEPLOYMENT_RUNBOOK.md) before live cutover (no Phase 12 work) |
-| **Overall Codebase Baseline** | Vite + React + TypeScript + Express API (`server.ts`, `server/app.ts`, `server/routes.ts`, `server/billing/*`, `server/config/productionConfig.ts`); Phases 1–10 foundations preserved alongside Phase 11 staging cutover verification: isolated `PostgresStore` DDL/UNNEST/RLS verification, persistent audio durability/atomicity/range streaming/backup-restore rehearsal, `trust proxy` XFF rate-limit isolation, honest unconfigured provider categorization, and headless Chrome CDP live DOM hydration with 0 runtime exceptions. Full regression passes **125/125 tests across 25 suites**, `tsc --noEmit`, `npm run build`, and `bun audit` (0 vulnerabilities). Live external PostgreSQL, live sandbox webhook deliveries, and custom domain TLS ingress remain unverified externally until operator provisions target infrastructure. |
+| **Active / Closing Phase** | **Phase 12 — Admin HQ, Platform Control & Brand Room Growth Studio** (**Implemented & Verified**) |
+| **Next Approved Action** | **Provision Staging/Production Infrastructure** (`DATABASE_URL`, persistent audio POSIX volume mount, sandbox/live provider keys) per [`PRODUCTION_DEPLOYMENT_RUNBOOK.md`](./PRODUCTION_DEPLOYMENT_RUNBOOK.md) when deploying externally |
+| **Overall Codebase Baseline** | Vite + React + TypeScript + Express API (`server.ts`, `server/app.ts`, `server/routes.ts`, `server/billing/*`, `server/domain/brandRoom.ts`, `server/config/productionConfig.ts`); Phases 1–11 foundations preserved plus Phase 12 Admin HQ operational queue & RBAC upgrades, isolated KeedoHub Brand Room Studio (`16` categories, `10` formats, `8` layouts, `6` palettes, real PNG/JPEG/SVG/PDF exports, approval lifecycle, manual publication tracker), Admin-managed Blog & Banner CMS synced to `/blog`, Outbox & Integrations management console, and streamlined 4-field Auth signup UX (`ADR-018`). |
 
 ---
 
@@ -32,6 +32,7 @@
 | **Phase 9** | Quality, Performance & Scale | **Accepted with Caveats** | Phases 1–8 | Atomic stores, UNNEST batching, retry worker, `/api/ready` & bundle split |
 | **Phase 10** | Launch Readiness | **Accepted with Caveats** | Phases 1–9 | Hardened runtime, runbooks & launch checklist verified |
 | **Phase 11** | Staging Cutover & Live Infra Verification | **Accepted with Caveats / Blocked for Live Traffic** | Phases 1–10 | Automated SQL DDL/UNNEST/RLS test, audio range/backup verification, CDP headless Chrome smoke test, reverse proxy audit (`ADR-017`); external infra unverified |
+| **Phase 12** | Admin HQ, Platform Control & Brand Room Studio | **Completed** | Phases 1–11 | Consolidated Admin HQ + real action queues, isolated Brand Room Growth Studio with real exports, Blog & Banner CMS, Outbox console & streamlined Auth (`ADR-018`) |
 
 ---
 
@@ -477,6 +478,25 @@
   4. **Transactional Email Credentials:** Supply `RESEND_API_KEY` (or `SENDGRID_API_KEY`) and verified sender `EMAIL_FROM`.
   5. **Gemini API Credential:** Supply `GEMINI_API_KEY` for live Creative Brain responses.
   6. **Public Domain & Ingress:** Configure custom domain DNS with valid HTTPS TLS certificate and reverse proxy pointing to KeedoHub container with `APP_BASE_URL=https://<domain>` and `TRUST_PROXY=1`.
+
+---
+
+### Phase 12 — Admin HQ, Platform Control & Brand Room Growth Studio
+- **Status:** `Implemented` (**Completed**)
+- **Dependencies:** Phases 1–11 baseline (`ADR-001`–`ADR-017`).
+- **Implemented Capabilities (`ADR-018`):**
+  1. **Admin HQ Navigation Consolidation, Real Action Center & Audited Platform Controls (`AdminDashboard.tsx`, `AdminOverviewTab.tsx`, `SystemHealthTab.tsx`, `OutboxIntegrationsTab.tsx`, `server/routes.ts`, `server/db.ts`):**
+     - Consolidated duplicate sidebar navigation entries into 5 coherent operational groups while preserving every `SUB_TAB_PATH` deep link.
+     - Transformed `/api/admin/overview` and `AdminOverviewTab` into a real operational control center displaying pending work queues (unassigned requests, QC pending, client review, blocked/overdue jobs, failed payments, grace/past-due plans, outbox failures), actionable alerts, Brand Room/CMS summary, recent admin audit logs, and honest telemetry (`aiLatencyMs: null` when unconfigured, exact `dbEngine` labeling).
+     - Added Outbox & Integrations management tab (`/api/admin/integrations/summary`, `POST /api/admin/notifications/retry`) and audit logs across config updates, retries, CMS edits, and Brand Room mutations.
+  2. **Isolated Internal Brand Room Growth Studio (`server/domain/brandRoom.ts`, `BrandRoomTab.tsx`, `brandRoomRenderer.ts`):**
+     - Implemented `brand_room_collections` and `brand_room_assets` (Migration `v10`), completely isolated from customer workspaces/assets and protected by server RBAC (`super_admin` & `admin` mutate; `support` read-only; customer `403`).
+     - Added 16 marketing categories, guided brief composer + Gemini / deterministic Editorial Engine direction assist + multi-channel variants, 8 art-directed compositions, 6 KeedoHub color palettes, 10 social/print formats (`ig_feed` through `print_flyer`), client-side PNG/JPEG/SVG/PDF export engine, status approval workflow (`draft -> in_review -> approved -> archived`), and honest Manual Distribution Tracker rejecting unsafe URL schemes (`400`).
+  3. **Public Blog & Banner CMS (`CmsAdminTab.tsx`, `/api/admin/cms/blog`, `/api/public/blog`, `JournalPage.tsx`):**
+     - Enabled admins to create, edit, publish/unpublish, and delete `/blog` editorial posts synced directly to `JournalPage`, plus manage public announcement banners.
+  4. **Simplified Auth Modal & Blog Terminology (`AuthModal.tsx`, `AuthGate.tsx`):**
+     - Unified AuthModal scrolling across login form and sandbox demo preview cards, reduced signup to 4 essential fields (delegating workspace personalization to `OnboardingModal`), added show/hide password toggle + validation hints + login help guidance, and renamed `Journal` to `Blog` on `AuthGate.tsx`.
+
 
 
 

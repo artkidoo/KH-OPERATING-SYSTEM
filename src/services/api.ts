@@ -90,6 +90,17 @@ import {
   SubscriptionState,
   EvaluatedWorkspaceEntitlements,
   AdminBillingOverviewResponse,
+  BrandRoomAsset,
+  BrandRoomCollection,
+  BrandRoomCategoryMeta,
+  BrandRoomFormatMeta,
+  BrandRoomLayoutMeta,
+  BrandRoomPaletteMeta,
+  BrandRoomCategoryId,
+  BrandRoomFormatId,
+  BrandRoomLayoutId,
+  BrandRoomAssetStatus,
+  CmsBlogPost,
 } from "../types";
 
 const TOKEN_KEY = "keedohub_session_token";
@@ -2281,6 +2292,215 @@ export const api = {
         success: boolean;
         health: any;
       }>("/api/admin/system/health");
+    },
+
+    notifications: {
+      getHealth: async () => {
+        return request<{ success: boolean; health: any; outboxRecords: any[] }>(
+          "/api/admin/notifications/health"
+        );
+      },
+      retryFailed: async () => {
+        return request<{ success: boolean; retried: number; sent: number; failed: number }>(
+          "/api/admin/notifications/retry",
+          { method: "POST" }
+        );
+      },
+    },
+
+    getIntegrationsSummary: async () => {
+      return request<{
+        success: boolean;
+        summary: {
+          paymentProviders: PaymentProviderStatusItem[];
+          aiProvider: { configured: boolean; activeTextModel: string };
+          emailHealth: any;
+          outboxRecords: any[];
+          socialAutoPublishSupported: boolean;
+          socialAutoPublishNote: string;
+        };
+      }>("/api/admin/integrations/summary");
+    },
+
+    cms: {
+      listBlog: async () => {
+        return request<{ success: boolean; posts: CmsBlogPost[]; total: number }>("/api/admin/cms/blog");
+      },
+      createBlog: async (data: Partial<CmsBlogPost>) => {
+        return request<{ success: boolean; post: CmsBlogPost }>("/api/admin/cms/blog", {
+          method: "POST",
+          body: JSON.stringify(data),
+        });
+      },
+      updateBlog: async (postId: string, updates: Partial<CmsBlogPost>) => {
+        return request<{ success: boolean; post: CmsBlogPost }>(
+          `/api/admin/cms/blog/${encodeURIComponent(postId)}`,
+          {
+            method: "PUT",
+            body: JSON.stringify(updates),
+          }
+        );
+      },
+      deleteBlog: async (postId: string) => {
+        return request<{ success: boolean }>(`/api/admin/cms/blog/${encodeURIComponent(postId)}`, {
+          method: "DELETE",
+        });
+      },
+    },
+
+    brandRoom: {
+      getMeta: async () => {
+        return request<{
+          success: boolean;
+          categories: BrandRoomCategoryMeta[];
+          formats: BrandRoomFormatMeta[];
+          layouts: BrandRoomLayoutMeta[];
+          palettes: BrandRoomPaletteMeta[];
+        }>("/api/admin/brand-room/meta");
+      },
+      listCollections: async () => {
+        return request<{ success: boolean; collections: BrandRoomCollection[]; total: number }>(
+          "/api/admin/brand-room/collections"
+        );
+      },
+      createCollection: async (data: {
+        name: string;
+        category: BrandRoomCategoryId;
+        description?: string;
+        targetChannel?: string;
+      }) => {
+        return request<{ success: boolean; collection: BrandRoomCollection }>(
+          "/api/admin/brand-room/collections",
+          {
+            method: "POST",
+            body: JSON.stringify(data),
+          }
+        );
+      },
+      deleteCollection: async (collectionId: string) => {
+        return request<{ success: boolean }>(
+          `/api/admin/brand-room/collections/${encodeURIComponent(collectionId)}`,
+          { method: "DELETE" }
+        );
+      },
+      listAssets: async (params?: {
+        category?: string;
+        status?: string;
+        collectionId?: string;
+        formatId?: string;
+        search?: string;
+      }) => {
+        const sp = new URLSearchParams();
+        if (params?.category) sp.set("category", params.category);
+        if (params?.status) sp.set("status", params.status);
+        if (params?.collectionId) sp.set("collectionId", params.collectionId);
+        if (params?.formatId) sp.set("formatId", params.formatId);
+        if (params?.search) sp.set("search", params.search);
+        const qs = sp.toString();
+        return request<{ success: boolean; assets: BrandRoomAsset[]; total: number }>(
+          `/api/admin/brand-room/assets${qs ? `?${qs}` : ""}`
+        );
+      },
+      aiCompose: async (data: {
+        category: BrandRoomCategoryId;
+        topic: string;
+        objective?: string;
+        targetAudience?: string;
+        keyMessage?: string;
+        formatId?: BrandRoomFormatId;
+        layoutId?: BrandRoomLayoutId;
+      }) => {
+        return request<{
+          success: boolean;
+          source: "gemini" | "editorial_engine";
+          composition: {
+            eyebrow: string;
+            headline: string;
+            subheadline: string;
+            bodyCopy: string;
+            ctaLabel: string;
+            caption: string;
+            hashtags: string[];
+            recommendedLayoutId: BrandRoomLayoutId;
+            recommendedPaletteId: string;
+            artDirectionNote: string;
+            variants: any[];
+          };
+        }>("/api/admin/brand-room/ai-compose", {
+          method: "POST",
+          body: JSON.stringify(data),
+        });
+      },
+      createAsset: async (data: Partial<BrandRoomAsset>) => {
+        return request<{ success: boolean; asset: BrandRoomAsset }>("/api/admin/brand-room/assets", {
+          method: "POST",
+          body: JSON.stringify(data),
+        });
+      },
+      updateAsset: async (assetId: string, updates: Partial<BrandRoomAsset>) => {
+        return request<{ success: boolean; asset: BrandRoomAsset }>(
+          `/api/admin/brand-room/assets/${encodeURIComponent(assetId)}`,
+          {
+            method: "PUT",
+            body: JSON.stringify(updates),
+          }
+        );
+      },
+      updateStatus: async (assetId: string, status: BrandRoomAssetStatus, reviewNotes?: string) => {
+        return request<{ success: boolean; asset: BrandRoomAsset }>(
+          `/api/admin/brand-room/assets/${encodeURIComponent(assetId)}/status`,
+          {
+            method: "POST",
+            body: JSON.stringify({ status, reviewNotes }),
+          }
+        );
+      },
+      recordExport: async (
+        assetId: string,
+        data: { format: "png" | "jpeg" | "svg" | "pdf" | "copy_pack"; width?: number; height?: number }
+      ) => {
+        return request<{ success: boolean; asset: BrandRoomAsset }>(
+          `/api/admin/brand-room/assets/${encodeURIComponent(assetId)}/export`,
+          {
+            method: "POST",
+            body: JSON.stringify(data),
+          }
+        );
+      },
+      recordPublication: async (
+        assetId: string,
+        data: {
+          platform: string;
+          status: "scheduled_manual" | "published_manual";
+          scheduledFor?: string;
+          publishedUrl?: string;
+          notes?: string;
+        }
+      ) => {
+        return request<{ success: boolean; asset: BrandRoomAsset }>(
+          `/api/admin/brand-room/assets/${encodeURIComponent(assetId)}/publish`,
+          {
+            method: "POST",
+            body: JSON.stringify(data),
+          }
+        );
+      },
+      deleteAsset: async (assetId: string) => {
+        return request<{ success: boolean }>(
+          `/api/admin/brand-room/assets/${encodeURIComponent(assetId)}`,
+          { method: "DELETE" }
+        );
+      },
+    },
+  },
+
+  publicContent: {
+    getBlog: async () => {
+      return request<{
+        success: boolean;
+        posts: CmsBlogPost[];
+        systemNoticeBanner: { enabled: boolean; type: "info" | "warning" | "critical"; text: string } | null;
+      }>("/api/public/blog");
     },
   },
 

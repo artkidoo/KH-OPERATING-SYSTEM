@@ -88,7 +88,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
             className="hover:text-[var(--accent-pill-text)] transition-colors cursor-pointer flex items-center gap-1"
           >
             <BookOpen className="w-3.5 h-3.5 text-[var(--accent-pill-text)]" />
-            <span>Journal</span>
+            <span>Blog</span>
           </button>
         </div>
       </div>

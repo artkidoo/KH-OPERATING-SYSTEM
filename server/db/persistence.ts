@@ -67,6 +67,9 @@ const ARRAY_COLLECTIONS = [
   "billing_audit_logs",
   "email_verifications",
   "notification_outbox",
+  "brand_room_collections",
+  "brand_room_assets",
+  "cms_blog_posts",
 ] as const;
 
 export type ArrayCollectionKey = (typeof ARRAY_COLLECTIONS)[number];
@@ -124,6 +127,9 @@ export function createEmptyDatabase(): DatabaseSchema {
     billing_audit_logs: [],
     email_verifications: [],
     notification_outbox: [],
+    brand_room_collections: [],
+    brand_room_assets: [],
+    cms_blog_posts: [],
     platform_settings: {
       id: "global",
       maintenanceMode: false,

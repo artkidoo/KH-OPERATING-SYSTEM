@@ -4,7 +4,6 @@ import {
   HardDrive,
   Disc3,
   Layers,
-  Sparkles,
   AlertTriangle,
   LifeBuoy,
   ShieldCheck,
@@ -15,6 +14,12 @@ import {
   RefreshCw,
   Server,
   Zap,
+  Sparkles,
+  FileText,
+  Clock,
+  CreditCard,
+  MailCheck,
+  Factory,
 } from "lucide-react";
 import { AdminOverviewStats } from "../../types";
 
@@ -34,142 +39,384 @@ export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({
   if (loading && !stats) {
     return (
       <div className="flex items-center justify-center py-20">
-        <RefreshCw className="w-8 h-8 animate-spin text-purple-500" />
+        <RefreshCw className="w-8 h-8 animate-spin text-theme-accent" />
       </div>
     );
   }
 
   if (!stats) return null;
 
+  const queues = stats.operationalQueues;
+  const alerts = stats.operationalAlerts || [];
+  const brandRoom = stats.brandRoomSummary;
+  const catalog = stats.catalogHealth;
+  const auditLogs = stats.recentAuditLogs || [];
+
+  const dbEngineLabel =
+    stats.systemHealth?.dbEngine === "postgres" ? "PostgreSQL" : "JSON Store";
+  const aiConfigured = stats.systemHealth?.aiStatus === "healthy";
+  const latencyDisplay =
+    stats.systemHealth?.aiLatencyMs !== null && stats.systemHealth?.aiLatencyMs !== undefined
+      ? `${stats.systemHealth.aiLatencyMs} ms`
+      : aiConfigured
+      ? "Measured on ping"
+      : "N/A";
+
   return (
-    <div className="space-y-8 animate-fadeIn">
-      {/* Top Header & Quick Metrics */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-border/40">
+    <div className="space-y-6 animate-fadeIn">
+      {/* Header */}
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-theme-main">
         <div>
-          <h2 className="text-xl font-bold text-foreground flex items-center gap-2">
-            <Activity className="w-5 h-5 text-purple-500" />
-            Platform Pulse & Executive Telemetry
+          <h2 className="text-xl font-bold font-['Space_Grotesk'] text-theme-main flex items-center gap-2">
+            <Activity className="w-5 h-5 text-theme-accent" />
+            Platform Operations Overview
           </h2>
-          <p className="text-xs text-muted-foreground mt-0.5">
-            Real-time aggregate status across all active tenants, releases, and platform infrastructure
+          <p className="text-xs text-theme-muted mt-0.5">
+            Live work queues, billing reconciliation, Brand Room studio pipeline, and administrative audit activity
           </p>
         </div>
         <button
+          type="button"
           onClick={onRefresh}
           disabled={loading}
-          className="self-start md:self-auto px-3.5 py-1.5 rounded-lg border border-border/60 bg-card hover:bg-accent text-xs font-semibold flex items-center gap-2 transition-colors disabled:opacity-50"
+          className="self-start md:self-auto px-3.5 py-1.5 rounded-xl border border-theme-main bg-theme-card hover:bg-theme-elevated text-xs font-semibold flex items-center gap-2 transition-colors disabled:opacity-50 cursor-pointer"
         >
-          <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin text-purple-500" : ""}`} />
-          Refresh Pulse
+          <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin text-theme-accent" : ""}`} />
+          Refresh Overview
         </button>
       </div>
 
-      {/* KPI Cards Grid */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
-        {/* Total Users */}
-        <div
+      {/* Actionable Operational Alerts */}
+      {alerts.length > 0 && (
+        <div className="rounded-2xl border border-amber-500/30 bg-amber-950/15 p-4 space-y-2.5">
+          <div className="text-xs font-bold uppercase tracking-wider text-amber-300 flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4" />
+            <span>Operational Alerts Requiring Attention ({alerts.length})</span>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5">
+            {alerts.map((alert) => (
+              <button
+                key={alert.id}
+                type="button"
+                onClick={() => onNavigateTab(alert.targetTab)}
+                className="p-3 rounded-xl border border-theme-main bg-theme-card hover:border-theme-accent/60 text-left flex items-start justify-between gap-2 transition-colors cursor-pointer"
+              >
+                <div className="space-y-0.5 min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    <span
+                      className={`px-1.5 py-0.5 rounded text-[9px] font-mono font-bold uppercase ${
+                        alert.severity === "critical"
+                          ? "bg-rose-500/20 text-rose-300"
+                          : alert.severity === "warning"
+                          ? "bg-amber-500/20 text-amber-300"
+                          : "bg-blue-500/20 text-blue-300"
+                      }`}
+                    >
+                      {alert.severity}
+                    </span>
+                    <span className="text-xs font-bold text-theme-main truncate">{alert.title}</span>
+                  </div>
+                  <p className="text-[11px] text-theme-muted line-clamp-2">{alert.detail}</p>
+                </div>
+                <ArrowUpRight className="w-4 h-4 text-theme-muted shrink-0 mt-0.5" />
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Primary Core Metrics */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3.5">
+        <button
+          type="button"
           onClick={() => onNavigateTab("users")}
-          className="p-4 rounded-xl border border-border/60 bg-card/60 hover:border-purple-500/50 cursor-pointer transition-all hover:shadow-md group"
+          className="p-4 rounded-xl border border-theme-main bg-theme-card hover:border-theme-accent/50 text-left transition-all cursor-pointer group"
         >
-          <div className="flex items-center justify-between text-muted-foreground mb-2">
-            <span className="text-xs font-medium">Total Users</span>
-            <Users className="w-4 h-4 text-purple-400 group-hover:text-purple-500 transition-colors" />
+          <div className="flex items-center justify-between text-theme-muted mb-2">
+            <span className="text-xs font-medium">Users</span>
+            <Users className="w-4 h-4 text-purple-400" />
           </div>
-          <div className="text-2xl font-bold text-foreground">{stats.totalUsers}</div>
-          <div className="text-[11px] text-emerald-400 font-medium mt-1 flex items-center gap-1">
-            <span>+{stats.newUsersLast7Days} this week</span>
+          <div className="text-2xl font-bold font-mono tabular-nums text-theme-main">{stats.totalUsers}</div>
+          <div className="text-[11px] text-emerald-400 font-medium mt-1 tabular-nums">
+            +{stats.newUsersLast7Days} this week
           </div>
-        </div>
+        </button>
 
-        {/* Workspaces */}
-        <div
-          onClick={() => onNavigateTab("workspaces")}
-          className="p-4 rounded-xl border border-border/60 bg-card/60 hover:border-blue-500/50 cursor-pointer transition-all hover:shadow-md group"
+        <button
+          type="button"
+          onClick={() => onNavigateTab("ws-mgmt")}
+          className="p-4 rounded-xl border border-theme-main bg-theme-card hover:border-blue-500/50 text-left transition-all cursor-pointer group"
         >
-          <div className="flex items-center justify-between text-muted-foreground mb-2">
+          <div className="flex items-center justify-between text-theme-muted mb-2">
             <span className="text-xs font-medium">Workspaces</span>
-            <HardDrive className="w-4 h-4 text-blue-400 group-hover:text-blue-500 transition-colors" />
+            <HardDrive className="w-4 h-4 text-blue-400" />
           </div>
-          <div className="text-2xl font-bold text-foreground">{stats.totalWorkspaces}</div>
-          <div className="text-[11px] text-muted-foreground mt-1">
-            {stats.activeWorkspaces} active tenants
+          <div className="text-2xl font-bold font-mono tabular-nums text-theme-main">{stats.totalWorkspaces}</div>
+          <div className="text-[11px] text-theme-muted mt-1 tabular-nums">
+            {stats.activeWorkspaces} active
           </div>
-        </div>
+        </button>
 
-        {/* Active Releases */}
-        <div
-          onClick={() => onNavigateTab("workspaces")}
-          className="p-4 rounded-xl border border-border/60 bg-card/60 hover:border-emerald-500/50 cursor-pointer transition-all hover:shadow-md group"
+        <button
+          type="button"
+          onClick={() => onNavigateTab("requests")}
+          className="p-4 rounded-xl border border-theme-main bg-theme-card hover:border-emerald-500/50 text-left transition-all cursor-pointer group"
         >
-          <div className="flex items-center justify-between text-muted-foreground mb-2">
+          <div className="flex items-center justify-between text-theme-muted mb-2">
             <span className="text-xs font-medium">Releases</span>
-            <Disc3 className="w-4 h-4 text-emerald-400 group-hover:text-emerald-500 transition-colors" />
+            <Disc3 className="w-4 h-4 text-emerald-400" />
           </div>
-          <div className="text-2xl font-bold text-foreground">{stats.activeReleases}</div>
-          <div className="text-[11px] text-muted-foreground mt-1">
-            {stats.activeCampaigns} campaigns
+          <div className="text-2xl font-bold font-mono tabular-nums text-theme-main">{stats.activeReleases}</div>
+          <div className="text-[11px] text-theme-muted mt-1 tabular-nums">
+            {stats.activeProjects} active projects
           </div>
-        </div>
+        </button>
 
-        {/* Studio Deliverables */}
-        <div
-          onClick={() => onNavigateTab("workspaces")}
-          className="p-4 rounded-xl border border-border/60 bg-card/60 hover:border-amber-500/50 cursor-pointer transition-all hover:shadow-md group"
+        <button
+          type="button"
+          onClick={() => onNavigateTab("review")}
+          className="p-4 rounded-xl border border-theme-main bg-theme-card hover:border-amber-500/50 text-left transition-all cursor-pointer group"
         >
-          <div className="flex items-center justify-between text-muted-foreground mb-2">
-            <span className="text-xs font-medium">Studio Assets</span>
-            <Layers className="w-4 h-4 text-amber-400 group-hover:text-amber-500 transition-colors" />
+          <div className="flex items-center justify-between text-theme-muted mb-2">
+            <span className="text-xs font-medium">Deliverables</span>
+            <Layers className="w-4 h-4 text-amber-400" />
           </div>
-          <div className="text-2xl font-bold text-foreground">{stats.totalDeliverables}</div>
-          <div className="text-[11px] text-amber-400 font-medium mt-1">
+          <div className="text-2xl font-bold font-mono tabular-nums text-theme-main">{stats.totalDeliverables}</div>
+          <div className="text-[11px] text-amber-400 font-medium mt-1 tabular-nums">
             {stats.pendingApprovals} pending review
           </div>
-        </div>
+        </button>
 
-        {/* Support Tickets */}
-        <div
+        <button
+          type="button"
           onClick={() => onNavigateTab("support")}
-          className="p-4 rounded-xl border border-border/60 bg-card/60 hover:border-rose-500/50 cursor-pointer transition-all hover:shadow-md group"
+          className="p-4 rounded-xl border border-theme-main bg-theme-card hover:border-rose-500/50 text-left transition-all cursor-pointer group"
         >
-          <div className="flex items-center justify-between text-muted-foreground mb-2">
+          <div className="flex items-center justify-between text-theme-muted mb-2">
             <span className="text-xs font-medium">Support Queue</span>
-            <LifeBuoy className="w-4 h-4 text-rose-400 group-hover:text-rose-500 transition-colors" />
+            <LifeBuoy className="w-4 h-4 text-rose-400" />
           </div>
-          <div className="text-2xl font-bold text-foreground">{stats.openSupportTickets}</div>
-          <div className="text-[11px] text-rose-400 font-medium mt-1">
+          <div className="text-2xl font-bold font-mono tabular-nums text-theme-main">{stats.openSupportTickets}</div>
+          <div className="text-[11px] text-rose-400 font-medium mt-1 tabular-nums">
             {stats.criticalTicketsCount} critical
           </div>
-        </div>
+        </button>
 
-        {/* System Health */}
-        <div
+        <button
+          type="button"
           onClick={() => onNavigateTab("system-health")}
-          className="p-4 rounded-xl border border-border/60 bg-card/60 hover:border-emerald-500/50 cursor-pointer transition-all hover:shadow-md group"
+          className="p-4 rounded-xl border border-theme-main bg-theme-card hover:border-emerald-500/50 text-left transition-all cursor-pointer group"
         >
-          <div className="flex items-center justify-between text-muted-foreground mb-2">
-            <span className="text-xs font-medium">Platform Health</span>
-            <ShieldCheck className="w-4 h-4 text-emerald-400 group-hover:text-emerald-500 transition-colors" />
+          <div className="flex items-center justify-between text-theme-muted mb-2">
+            <span className="text-xs font-medium">Platform Store</span>
+            <ShieldCheck className="w-4 h-4 text-emerald-400" />
           </div>
-          <div className="text-lg font-bold text-emerald-400 uppercase tracking-wider flex items-center gap-1.5 mt-0.5">
-            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
+          <div className="text-base font-bold text-emerald-400 uppercase tracking-wide mt-0.5">
             Operational
           </div>
-          <div className="text-[11px] text-muted-foreground mt-1.5">
-            {stats.systemHealth?.dbRecordsCount || 0} db records
+          <div className="text-[11px] text-theme-muted mt-1.5 font-mono tabular-nums">
+            {dbEngineLabel} · {stats.systemHealth?.dbRecordsCount || 0} rows
           </div>
+        </button>
+      </div>
+
+      {/* Live Work Queues & Brand Room / CMS Readiness */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+        {/* Work Queues */}
+        <div className="p-5 rounded-2xl border border-theme-main bg-theme-card space-y-4">
+          <div className="flex items-center justify-between">
+            <h3 className="text-sm font-bold text-theme-main flex items-center gap-2">
+              <Factory className="w-4 h-4 text-theme-accent" />
+              Production &amp; Billing Queues
+            </h3>
+            <button
+              type="button"
+              onClick={() => onNavigateTab("attention")}
+              className="text-[11px] text-theme-accent hover:underline font-semibold cursor-pointer"
+            >
+              Attention Queue →
+            </button>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2.5 text-xs">
+            <button
+              type="button"
+              onClick={() => onNavigateTab("requests")}
+              className="p-3 rounded-xl border border-theme-main bg-theme-main/40 hover:border-theme-accent/50 text-left cursor-pointer"
+            >
+              <div className="text-[11px] text-theme-muted">Unassigned Briefs</div>
+              <div className="text-lg font-bold font-mono tabular-nums text-theme-main mt-0.5">
+                {queues?.unassignedRequests ?? 0}
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onNavigateTab("review")}
+              className="p-3 rounded-xl border border-theme-main bg-theme-main/40 hover:border-theme-accent/50 text-left cursor-pointer"
+            >
+              <div className="text-[11px] text-theme-muted">Internal QC Pending</div>
+              <div className="text-lg font-bold font-mono tabular-nums text-amber-400 mt-0.5">
+                {queues?.pendingQcJobs ?? 0}
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onNavigateTab("queue")}
+              className="p-3 rounded-xl border border-theme-main bg-theme-main/40 hover:border-theme-accent/50 text-left cursor-pointer"
+            >
+              <div className="text-[11px] text-theme-muted">Blocked / Overdue</div>
+              <div className="text-lg font-bold font-mono tabular-nums text-rose-400 mt-0.5">
+                {(queues?.blockedJobs ?? 0) + (queues?.overdueJobs ?? 0)}
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onNavigateTab("billing")}
+              className="p-3 rounded-xl border border-theme-main bg-theme-main/40 hover:border-theme-accent/50 text-left cursor-pointer"
+            >
+              <div className="text-[11px] text-theme-muted flex items-center gap-1">
+                <CreditCard className="w-3 h-3" /> Failed / Grace
+              </div>
+              <div className="text-lg font-bold font-mono tabular-nums text-theme-main mt-0.5">
+                {(queues?.failedPayments ?? 0) +
+                  (queues?.graceSubscriptions ?? 0) +
+                  (queues?.pastDueSubscriptions ?? 0)}
+              </div>
+            </button>
+          </div>
+        </div>
+
+        {/* Brand Room & Blog CMS Summary */}
+        <div className="p-5 rounded-2xl border border-theme-main bg-theme-card space-y-4">
+          <div className="flex items-center justify-between">
+            <h3 className="text-sm font-bold text-theme-main flex items-center gap-2">
+              <Sparkles className="w-4 h-4 text-rose-400" />
+              Growth Studio &amp; Public CMS
+            </h3>
+            <span className="text-[10px] font-mono text-theme-muted uppercase">Internal</span>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2.5 text-xs">
+            <button
+              type="button"
+              onClick={() => onNavigateTab("brand-room")}
+              className="p-3 rounded-xl border border-theme-main bg-theme-main/40 hover:border-rose-500/50 text-left cursor-pointer"
+            >
+              <div className="text-[11px] text-theme-muted">Brand Room Assets</div>
+              <div className="text-lg font-bold font-mono tabular-nums text-theme-main mt-0.5">
+                {brandRoom?.totalAssets ?? 0}
+              </div>
+              <div className="text-[10px] text-emerald-400">
+                {brandRoom?.approvedAssets ?? 0} approved
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onNavigateTab("cms")}
+              className="p-3 rounded-xl border border-theme-main bg-theme-main/40 hover:border-blue-500/50 text-left cursor-pointer"
+            >
+              <div className="text-[11px] text-theme-muted flex items-center gap-1">
+                <FileText className="w-3 h-3" /> Published Blog Posts
+              </div>
+              <div className="text-lg font-bold font-mono tabular-nums text-theme-main mt-0.5">
+                {catalog?.publishedBlogPosts ?? queues?.cmsPublishedPosts ?? 0}
+              </div>
+              <div className="text-[10px] text-theme-muted">Synced to /blog</div>
+            </button>
+          </div>
+
+          <div className="flex items-center justify-between gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => onNavigateTab("brand-room")}
+              className="flex-1 py-2 px-3 rounded-xl bg-theme-accent text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              <span>Open Brand Room</span>
+              <ArrowUpRight className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigateTab("comms-integrations")}
+              className="py-2 px-3 rounded-xl border border-theme-main bg-theme-elevated text-xs font-semibold text-theme-main flex items-center gap-1.5 cursor-pointer"
+            >
+              <MailCheck className="w-3.5 h-3.5 text-blue-400" />
+              <span className="font-mono tabular-nums">{queues?.outboxFailed ?? 0}</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Real Runtime Telemetry */}
+        <div className="p-5 rounded-2xl border border-theme-main bg-theme-card space-y-4">
+          <div className="flex items-center justify-between">
+            <h3 className="text-sm font-bold text-theme-main flex items-center gap-2">
+              <Cpu className="w-4 h-4 text-blue-400" />
+              Infrastructure &amp; AI State
+            </h3>
+            <span className="px-2 py-0.5 rounded text-[10px] font-mono bg-emerald-500/10 text-emerald-400 font-bold">
+              {stats.systemHealth?.status?.toUpperCase() || "OPERATIONAL"}
+            </span>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2.5 text-xs">
+            <div className="p-3 rounded-xl border border-theme-main bg-theme-main/40">
+              <div className="text-theme-muted text-[11px] mb-1 flex items-center gap-1.5">
+                <Server className="w-3.5 h-3.5 text-purple-400" /> Uptime
+              </div>
+              <div className="font-mono font-bold tabular-nums text-theme-main">
+                {Math.floor((stats.systemHealth?.uptimeSeconds || 0) / 60)} mins
+              </div>
+            </div>
+
+            <div className="p-3 rounded-xl border border-theme-main bg-theme-main/40">
+              <div className="text-theme-muted text-[11px] mb-1 flex items-center gap-1.5">
+                <Database className="w-3.5 h-3.5 text-blue-400" /> {dbEngineLabel}
+              </div>
+              <div className="font-mono font-bold tabular-nums text-theme-main">
+                {stats.systemHealth?.databaseSizeKb || 0} KB
+              </div>
+            </div>
+
+            <div className="p-3 rounded-xl border border-theme-main bg-theme-main/40">
+              <div className="text-theme-muted text-[11px] mb-1 flex items-center gap-1.5">
+                <Zap className="w-3.5 h-3.5 text-amber-400" /> AI Model
+              </div>
+              <div className="font-mono font-semibold text-[11px] text-theme-main truncate">
+                {aiConfigured
+                  ? stats.systemHealth?.activeTextModel || "Gemini Configured"
+                  : "Editorial Engine"}
+              </div>
+            </div>
+
+            <div className="p-3 rounded-xl border border-theme-main bg-theme-main/40">
+              <div className="text-theme-muted text-[11px] mb-1 flex items-center gap-1.5">
+                <Activity className="w-3.5 h-3.5 text-emerald-400" /> AI Latency
+              </div>
+              <div className="font-mono font-bold tabular-nums text-theme-main">
+                {latencyDisplay}
+              </div>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => onNavigateTab("system-health")}
+            className="w-full py-2 rounded-xl border border-theme-main bg-theme-elevated hover:bg-theme-main text-xs font-semibold text-theme-main transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
+          >
+            Inspect System Health &amp; Diagnostics <ArrowUpRight className="w-3.5 h-3.5" />
+          </button>
         </div>
       </div>
 
-      {/* Main Breakdown Section: Workspace Distribution & Operational Pillars */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Workspace Identity Distribution */}
-        <div className="p-5 rounded-2xl border border-border/60 bg-card/40 space-y-4">
+      {/* Bottom Split: Tenant Identities + Recent Audit Stream */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <div className="lg:col-span-4 p-5 rounded-2xl border border-theme-main bg-theme-card space-y-4">
           <div className="flex items-center justify-between">
-            <h3 className="text-sm font-semibold text-foreground flex items-center gap-2">
-              <Sparkles className="w-4 h-4 text-purple-400" />
-              Tenant Identities Breakdown
-            </h3>
-            <span className="text-xs text-muted-foreground font-mono">
+            <h3 className="text-sm font-bold text-theme-main">Tenant Identities</h3>
+            <span className="text-xs font-mono tabular-nums text-theme-muted">
               {stats.totalWorkspaces} Total
             </span>
           </div>
@@ -179,28 +426,19 @@ export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({
               const numericCount = typeof count === "number" ? count : Number(count) || 0;
               const total = stats.totalWorkspaces || 1;
               const percent = Math.round((numericCount / total) * 100);
-              const getIdentityColor = (t: string) => {
-                switch (t) {
-                  case "artist":
-                    return "bg-red-500 text-red-400";
-                  case "brand":
-                  default:
-                    return "bg-blue-500 text-blue-400";
-                }
-              };
-
+              const barColor = type === "artist" ? "bg-rose-500" : "bg-blue-500";
               return (
                 <div key={type} className="space-y-1.5">
                   <div className="flex items-center justify-between text-xs">
-                    <span className="capitalize font-medium text-foreground">{type} OS</span>
-                    <span className="text-muted-foreground font-mono">
-                      {count} ({percent}%)
+                    <span className="capitalize font-medium text-theme-main">{type} OS</span>
+                    <span className="text-theme-muted font-mono tabular-nums">
+                      {numericCount} ({percent}%)
                     </span>
                   </div>
-                  <div className="w-full h-2 rounded-full bg-accent overflow-hidden">
+                  <div className="w-full h-2 rounded-full bg-theme-elevated overflow-hidden">
                     <div
-                      className={`h-full rounded-full ${getIdentityColor(type).split(" ")[0]}`}
-                      style={{ width: `${Math.max(percent, 4)}%` }}
+                      className={`h-full rounded-full ${barColor}`}
+                      style={{ width: `${Math.max(percent, numericCount > 0 ? 4 : 0)}%` }}
                     />
                   </div>
                 </div>
@@ -209,118 +447,51 @@ export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({
           </div>
         </div>
 
-        {/* Live Operational Health & Gemini Engine */}
-        <div className="p-5 rounded-2xl border border-border/60 bg-card/40 space-y-4">
+        <div className="lg:col-span-8 p-5 rounded-2xl border border-theme-main bg-theme-card space-y-3">
           <div className="flex items-center justify-between">
-            <h3 className="text-sm font-semibold text-foreground flex items-center gap-2">
-              <Cpu className="w-4 h-4 text-blue-400" />
-              Operational Health & AI Engine
+            <h3 className="text-sm font-bold text-theme-main flex items-center gap-2">
+              <Clock className="w-4 h-4 text-emerald-400" />
+              Recent Administrative Audit Stream ({stats.totalAuditEventsCount} total)
             </h3>
-            <span className="px-2 py-0.5 rounded text-[10px] font-mono bg-emerald-500/10 text-emerald-400 font-bold">
-              HEALTHY
-            </span>
-          </div>
-
-          <div className="grid grid-cols-2 gap-3 text-xs">
-            <div className="p-3 rounded-xl border border-border/40 bg-accent/20">
-              <div className="text-muted-foreground text-[11px] mb-1 flex items-center gap-1.5">
-                <Server className="w-3.5 h-3.5 text-purple-400" /> Uptime
-              </div>
-              <div className="font-mono font-bold text-foreground">
-                {Math.floor((stats.systemHealth?.uptimeSeconds || 0) / 60)} mins
-              </div>
-            </div>
-
-            <div className="p-3 rounded-xl border border-border/40 bg-accent/20">
-              <div className="text-muted-foreground text-[11px] mb-1 flex items-center gap-1.5">
-                <Database className="w-3.5 h-3.5 text-blue-400" /> DB Payload
-              </div>
-              <div className="font-mono font-bold text-foreground">
-                {stats.systemHealth?.databaseSizeKb || 0} KB
-              </div>
-            </div>
-
-            <div className="p-3 rounded-xl border border-border/40 bg-accent/20">
-              <div className="text-muted-foreground text-[11px] mb-1 flex items-center gap-1.5">
-                <Zap className="w-3.5 h-3.5 text-amber-400" /> Creative AI
-              </div>
-              <div className="font-bold text-foreground flex items-center gap-1">
-                <span className="w-2 h-2 rounded-full bg-emerald-400" />
-                Gemini 2.5 Flash
-              </div>
-            </div>
-
-            <div className="p-3 rounded-xl border border-border/40 bg-accent/20">
-              <div className="text-muted-foreground text-[11px] mb-1 flex items-center gap-1.5">
-                <Activity className="w-3.5 h-3.5 text-emerald-400" /> Latency
-              </div>
-              <div className="font-mono font-bold text-emerald-400">
-                {stats.systemHealth?.aiLatencyMs || 38} ms
-              </div>
-            </div>
-          </div>
-
-          <button
-            onClick={() => onNavigateTab("system-health")}
-            className="w-full py-2 rounded-lg border border-border/60 bg-accent/30 hover:bg-accent text-xs font-semibold text-foreground transition-colors flex items-center justify-center gap-1.5"
-          >
-            Inspect Detailed System Telemetry <ArrowUpRight className="w-3.5 h-3.5" />
-          </button>
-        </div>
-
-        {/* Quick Admin Actions & Feature Controls */}
-        <div className="p-5 rounded-2xl border border-border/60 bg-card/40 space-y-4">
-          <h3 className="text-sm font-semibold text-foreground flex items-center gap-2">
-            <ShieldCheck className="w-4 h-4 text-emerald-400" />
-            Quick Admin Operations
-          </h3>
-
-          <div className="space-y-2">
             <button
-              onClick={() => onNavigateTab("users")}
-              className="w-full p-2.5 rounded-xl border border-border/40 bg-accent/10 hover:bg-accent/30 text-left transition-colors flex items-center justify-between group"
-            >
-              <div>
-                <div className="text-xs font-semibold text-foreground group-hover:text-purple-400 transition-colors">
-                  User & Identity Roster
-                </div>
-                <div className="text-[11px] text-muted-foreground">
-                  Inspect users, role assignments, and workspace links
-                </div>
-              </div>
-              <ArrowUpRight className="w-4 h-4 text-muted-foreground group-hover:text-purple-400" />
-            </button>
-
-            <button
-              onClick={() => onNavigateTab("feature-flags")}
-              className="w-full p-2.5 rounded-xl border border-border/40 bg-accent/10 hover:bg-accent/30 text-left transition-colors flex items-center justify-between group"
-            >
-              <div>
-                <div className="text-xs font-semibold text-foreground group-hover:text-blue-400 transition-colors">
-                  Feature Flags & Rollouts
-                </div>
-                <div className="text-[11px] text-muted-foreground">
-                  Safely gate AI tools, approval workflows, and new features
-                </div>
-              </div>
-              <ArrowUpRight className="w-4 h-4 text-muted-foreground group-hover:text-blue-400" />
-            </button>
-
-            <button
+              type="button"
               onClick={() => onNavigateTab("activity")}
-              className="w-full p-2.5 rounded-xl border border-border/40 bg-accent/10 hover:bg-accent/30 text-left transition-colors flex items-center justify-between group"
+              className="text-[11px] text-theme-accent hover:underline font-semibold cursor-pointer"
             >
-              <div>
-                <div className="text-xs font-semibold text-foreground group-hover:text-emerald-400 transition-colors">
-                  Security & Audit Stream
-                </div>
-                <div className="text-[11px] text-muted-foreground">
-                  {stats.totalAuditEventsCount} auditable actions logged
-                </div>
-              </div>
-              <ArrowUpRight className="w-4 h-4 text-muted-foreground group-hover:text-emerald-400" />
+              Full Audit Log →
             </button>
           </div>
+
+          {auditLogs.length === 0 ? (
+            <p className="text-xs text-theme-muted py-6 text-center">
+              No administrative mutations recorded yet.
+            </p>
+          ) : (
+            <div className="divide-y divide-theme-main/60">
+              {auditLogs.slice(0, 6).map((log) => (
+                <div
+                  key={log.id}
+                  className="py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-1 text-xs"
+                >
+                  <div className="min-w-0">
+                    <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-theme-elevated text-theme-main mr-2">
+                      {log.action}
+                    </span>
+                    <span className="text-theme-main">
+                      {typeof log.details === "string"
+                        ? log.details
+                        : log.details
+                        ? JSON.stringify(log.details)
+                        : log.targetId}
+                    </span>
+                  </div>
+                  <div className="text-[10px] font-mono text-theme-muted shrink-0">
+                    {log.adminEmail} · {new Date(log.createdAt).toLocaleString()}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       </div>
     </div>

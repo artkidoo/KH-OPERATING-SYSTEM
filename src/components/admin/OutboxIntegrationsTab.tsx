@@ -1,0 +1,272 @@
+import React, { useEffect, useState } from "react";
+import {
+  MailCheck,
+  RefreshCw,
+  CreditCard,
+  Zap,
+  Share2,
+  AlertTriangle,
+  CheckCircle2,
+  RotateCcw,
+} from "lucide-react";
+import { api } from "../../services/api";
+import { PaymentProviderStatusItem, SystemAdminRole } from "../../types";
+
+interface OutboxIntegrationsTabProps {
+  currentUserRole: SystemAdminRole;
+  onRefreshStats?: () => void;
+}
+
+export const OutboxIntegrationsTab: React.FC<OutboxIntegrationsTabProps> = ({
+  currentUserRole,
+  onRefreshStats,
+}) => {
+  const canRetry = currentUserRole === "super_admin" || currentUserRole === "admin";
+  const [loading, setLoading] = useState(true);
+  const [retrying, setRetrying] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [summary, setSummary] = useState<{
+    paymentProviders: PaymentProviderStatusItem[];
+    aiProvider: { configured: boolean; activeTextModel: string };
+    emailHealth: any;
+    outboxRecords: any[];
+    socialAutoPublishSupported: boolean;
+    socialAutoPublishNote: string;
+  } | null>(null);
+
+  const loadSummary = async () => {
+    setLoading(true);
+    try {
+      const res = await api.admin.getIntegrationsSummary();
+      setSummary(res.summary);
+    } catch (err: any) {
+      setNotice(err?.message || "Failed to load integration diagnostics.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    void loadSummary();
+  }, []);
+
+  const handleRetryFailed = async () => {
+    if (!canRetry) return;
+    setRetrying(true);
+    setNotice(null);
+    try {
+      const res = await api.admin.notifications.retryFailed();
+      setNotice(
+        `Retried ${res.retried} failed deliveries (${res.sent} sent, ${res.failed} remaining failed).`
+      );
+      await loadSummary();
+      onRefreshStats?.();
+    } catch (err: any) {
+      setNotice(err?.message || "Retry request failed.");
+    } finally {
+      setRetrying(false);
+    }
+  };
+
+  if (loading && !summary) {
+    return (
+      <div className="py-16 flex items-center justify-center gap-2 text-xs text-theme-muted">
+        <RefreshCw className="w-4 h-4 animate-spin text-theme-accent" />
+        <span>Inspecting platform integrations and outbox queue…</span>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-6 animate-fadeIn">
+      {notice && (
+        <div className="px-4 py-3 rounded-xl border border-blue-500/40 bg-blue-950/30 text-blue-200 text-xs flex items-center justify-between">
+          <span>{notice}</span>
+          <button
+            type="button"
+            onClick={() => setNotice(null)}
+            className="text-[11px] opacity-80 hover:opacity-100 cursor-pointer"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      {/* Integration Cards */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        {/* Payment Gateways */}
+        <div className="rounded-2xl border border-theme-main bg-theme-card p-5 space-y-3">
+          <div className="flex items-center justify-between">
+            <h3 className="text-sm font-bold text-theme-main flex items-center gap-2">
+              <CreditCard className="w-4 h-4 text-emerald-400" />
+              <span>Payment Providers</span>
+            </h3>
+          </div>
+          <div className="space-y-2 text-xs">
+            {(summary?.paymentProviders || []).map((p) => (
+              <div
+                key={p.provider}
+                className="flex items-center justify-between py-1.5 border-b border-theme-main/60 last:border-0"
+              >
+                <div>
+                  <div className="font-semibold text-theme-main capitalize">{p.provider}</div>
+                  <div className="text-[10px] text-theme-muted">{p.mode}</div>
+                </div>
+                <span
+                  className={`px-2 py-0.5 rounded font-mono text-[10px] font-bold uppercase ${
+                    p.configured
+                      ? "bg-emerald-500/15 text-emerald-400"
+                      : "bg-amber-500/15 text-amber-400"
+                  }`}
+                >
+                  {p.configured ? "LIVE READY" : "NOT CONFIGURED"}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* AI Studio Connectivity */}
+        <div className="rounded-2xl border border-theme-main bg-theme-card p-5 space-y-3">
+          <h3 className="text-sm font-bold text-theme-main flex items-center gap-2">
+            <Zap className="w-4 h-4 text-amber-400" />
+            <span>Creative AI Provider</span>
+          </h3>
+          <div className="space-y-2 text-xs">
+            <div className="flex items-center justify-between py-1.5 border-b border-theme-main/60">
+              <span className="text-theme-muted">Status</span>
+              <span
+                className={`font-mono font-bold text-[11px] ${
+                  summary?.aiProvider?.configured ? "text-emerald-400" : "text-amber-400"
+                }`}
+              >
+                {summary?.aiProvider?.configured ? "CONFIGURED" : "EDITORIAL ENGINE FALLBACK"}
+              </span>
+            </div>
+            <div className="flex items-center justify-between py-1.5">
+              <span className="text-theme-muted">Configured Model</span>
+              <span className="font-mono text-theme-main text-[11px]">
+                {summary?.aiProvider?.activeTextModel || "None"}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {/* Brand Room External Social OAuth Status */}
+        <div className="rounded-2xl border border-theme-main bg-theme-card p-5 space-y-3">
+          <h3 className="text-sm font-bold text-theme-main flex items-center gap-2">
+            <Share2 className="w-4 h-4 text-blue-400" />
+            <span>Social Auto-Publishing</span>
+          </h3>
+          <div className="space-y-2 text-xs">
+            <span className="inline-block px-2 py-0.5 rounded font-mono text-[10px] font-bold uppercase bg-zinc-500/15 text-zinc-300 border border-zinc-600/40">
+              {summary?.socialAutoPublishSupported ? "OAUTH CONNECTED" : "MANUAL TRACKER ACTIVE"}
+            </span>
+            <p className="text-[11px] text-theme-muted leading-relaxed">
+              {summary?.socialAutoPublishNote ||
+                "External social APIs are not auto-posting. Use Brand Room exports + Distribution Tracker."}
+            </p>
+          </div>
+        </div>
+      </div>
+
+      {/* Email Notification Outbox Table */}
+      <div className="rounded-2xl border border-theme-main bg-theme-card p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-theme-main pb-3">
+          <div>
+            <h3 className="text-sm font-bold text-theme-main flex items-center gap-2">
+              <MailCheck className="w-4 h-4 text-theme-accent" />
+              <span>Notification &amp; Email Dispatch Outbox</span>
+            </h3>
+            <p className="text-xs text-theme-muted">
+              Transport mode: <span className="font-mono text-theme-main">{summary?.emailHealth?.transportMode || "logged"}</span> · Failed:{" "}
+              <span className="font-mono tabular-nums text-rose-400">{summary?.emailHealth?.failed || 0}</span> · Pending:{" "}
+              <span className="font-mono tabular-nums text-amber-400">{summary?.emailHealth?.pending || 0}</span> · Delivered:{" "}
+              <span className="font-mono tabular-nums text-emerald-400">{summary?.emailHealth?.delivered || 0}</span>
+            </p>
+          </div>
+
+          <div className="flex items-center gap-2">
+            {canRetry && (
+              <button
+                type="button"
+                disabled={retrying}
+                onClick={() => void handleRetryFailed()}
+                className="px-3.5 py-1.5 rounded-xl bg-theme-accent text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                <RotateCcw className={`w-3.5 h-3.5 ${retrying ? "animate-spin" : ""}`} />
+                <span>{retrying ? "Retrying…" : "Retry Failed Deliveries"}</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => void loadSummary()}
+              className="px-3 py-1.5 rounded-xl border border-theme-main text-xs font-semibold text-theme-muted hover:text-theme-main flex items-center gap-1.5 cursor-pointer"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
+              <span>Refresh</span>
+            </button>
+          </div>
+        </div>
+
+        {(summary?.outboxRecords || []).length === 0 ? (
+          <div className="py-10 text-center text-xs text-theme-muted space-y-1">
+            <CheckCircle2 className="w-6 h-6 mx-auto text-emerald-400" />
+            <div>Outbox queue is clear — no queued or failed dispatches recorded.</div>
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead>
+                <tr className="border-b border-theme-main text-[11px] uppercase text-theme-muted">
+                  <th className="py-2 pr-3">Event</th>
+                  <th className="py-2 pr-3">Recipient</th>
+                  <th className="py-2 pr-3">Status</th>
+                  <th className="py-2 pr-3">Attempts</th>
+                  <th className="py-2">Updated</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-theme-main/50">
+                {summary?.outboxRecords.slice(0, 25).map((rec) => (
+                  <tr key={rec.id}>
+                    <td className="py-2.5 pr-3">
+                      <div className="font-semibold text-theme-main">{rec.title || rec.eventType}</div>
+                      {rec.lastError && (
+                        <div className="text-[10px] text-rose-400 flex items-center gap-1 mt-0.5">
+                          <AlertTriangle className="w-3 h-3 shrink-0" />
+                          <span>{rec.lastError}</span>
+                        </div>
+                      )}
+                    </td>
+                    <td className="py-2.5 pr-3 font-mono text-[11px] text-theme-muted">
+                      {rec.recipientEmail || rec.channel}
+                    </td>
+                    <td className="py-2.5 pr-3">
+                      <span
+                        className={`px-2 py-0.5 rounded font-mono text-[10px] font-bold uppercase ${
+                          rec.status === "delivered"
+                            ? "bg-emerald-500/15 text-emerald-400"
+                            : rec.status === "failed"
+                            ? "bg-rose-500/15 text-rose-400"
+                            : "bg-amber-500/15 text-amber-400"
+                        }`}
+                      >
+                        {rec.status}
+                      </span>
+                    </td>
+                    <td className="py-2.5 pr-3 font-mono tabular-nums text-theme-muted">
+                      {rec.attempts}/{rec.maxAttempts}
+                    </td>
+                    <td className="py-2.5 font-mono text-[11px] text-theme-muted">
+                      {rec.updatedAt ? new Date(rec.updatedAt).toLocaleString() : "—"}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};

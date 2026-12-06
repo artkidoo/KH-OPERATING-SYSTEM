@@ -1,4 +1,5 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
+import { api } from "../../services/api";
 import {
   BookOpen,
   Sparkles,
@@ -29,6 +30,7 @@ export interface JournalArticle {
   subtitle: string;
   readTime: string;
   publishedAt: string;
+  thumbnailSvg: string;
   author: {
     name: string;
     role: string;
@@ -52,6 +54,7 @@ export const JOURNAL_ARTICLES: JournalArticle[] = [
     subtitle: "Stop treating release day as the finish line. How modern independent artists build perpetual catalog momentum.",
     readTime: "6 min read",
     publishedAt: "September 2026",
+    thumbnailSvg: "release",
     author: {
       name: "Dami Vanguard",
       role: "Lead Artist Architect, Keedohub",
@@ -82,6 +85,7 @@ export const JOURNAL_ARTICLES: JournalArticle[] = [
     subtitle: "The exact framework Spotify for Artists and Apple Music editorial curators look for in 500-word pitches.",
     readTime: "5 min read",
     publishedAt: "August 2026",
+    thumbnailSvg: "dsp",
     author: {
       name: "Marcus Cole",
       role: "Editorial & Music Curator",
@@ -112,6 +116,7 @@ export const JOURNAL_ARTICLES: JournalArticle[] = [
     subtitle: "When your positioning, business documents, contracts, and marketing share the same DNA, execution accelerates 10x.",
     readTime: "7 min read",
     publishedAt: "September 2026",
+    thumbnailSvg: "brand",
     author: {
       name: "Elena Rostova",
       role: "Brand Strategy Director",
@@ -142,6 +147,7 @@ export const JOURNAL_ARTICLES: JournalArticle[] = [
     subtitle: "The future of generative systems isn't writing longer prompts; it is feeding persistent operating memory into intelligent engines.",
     readTime: "8 min read",
     publishedAt: "September 2026",
+    thumbnailSvg: "ai",
     author: {
       name: "Kaelen Vance",
       role: "AI & Creative Technology Lead",
@@ -172,14 +178,37 @@ interface JournalPageProps {
 export const JournalPage: React.FC<JournalPageProps> = ({ onOpenAuth, onNavigateTab }) => {
   const [selectedPillar, setSelectedPillar] = useState<JournalPillar>("all");
   const [searchQuery, setSearchQuery] = useState("");
+  const [articles, setArticles] = useState<JournalArticle[]>(JOURNAL_ARTICLES);
+  const [siteNotice, setSiteNotice] = useState<{ enabled: boolean; type: string; text: string } | null>(null);
   const [activeArticle, setActiveArticle] = useState<JournalArticle | null>(null);
 
-  const filteredArticles = JOURNAL_ARTICLES.filter((article) => {
+  useEffect(() => {
+    let active = true;
+    api.publicContent
+      .getBlog()
+      .then((res) => {
+        if (!active) return;
+        if (Array.isArray(res.posts) && res.posts.length > 0) {
+          setArticles(res.posts);
+        }
+        if (res.systemNoticeBanner?.enabled && res.systemNoticeBanner.text) {
+          setSiteNotice(res.systemNoticeBanner);
+        }
+      })
+      .catch(() => {
+        // Retain static baseline articles cleanly if offline
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const filteredArticles = articles.filter((article) => {
     const matchesPillar = selectedPillar === "all" || article.pillar === selectedPillar;
     const matchesSearch =
       article.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
       article.subtitle.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      article.tags.some((t) => t.toLowerCase().includes(searchQuery.toLowerCase()));
+      (article.tags || []).some((t) => t.toLowerCase().includes(searchQuery.toLowerCase()));
     return matchesPillar && matchesSearch;
   });
 
@@ -194,89 +223,89 @@ export const JournalPage: React.FC<JournalPageProps> = ({ onOpenAuth, onNavigate
   return (
     <div className="w-full min-h-screen text-[var(--bento-text)] selection:bg-red-600 selection:text-white pb-20">
       {/* Top Editorial Banner */}
-      <div className="relative rounded-3xl border border-[var(--bento-border)] bg-gradient-to-b from-[var(--bento-card)] to-[var(--bento-bg)] px-6 sm:px-10 py-12 sm:py-16 overflow-hidden">
+      <div className="relative rounded-3xl border border-[var(--bento-border)] bg-gradient-to-b from-[var(--bento-card)] to-[var(--bento-bg)] px-6 sm:px-10 py-10 sm:py-14 overflow-hidden">
         <div className="absolute -top-24 -right-24 w-96 h-96 bg-red-600/10 rounded-full blur-3xl pointer-events-none" />
         <div className="absolute top-1/2 -left-20 w-80 h-80 bg-purple-600/10 rounded-full blur-3xl pointer-events-none" />
 
-        <div className="max-w-5xl mx-auto space-y-6 relative z-10 text-left">
-          <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-semibold uppercase tracking-wider bg-[var(--accent-light)] border border-[var(--accent-border)] text-[var(--accent-pill-text)]">
+        <div className="max-w-5xl mx-auto space-y-5 relative z-10 text-left">
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-semibold uppercase tracking-wider bg-[var(--accent-light)] border border-[var(--accent-border)] text-[var(--accent-pill-text)]">
             <BookOpen className="w-3.5 h-3.5" />
             <span>The Keedohub Blog & Intelligence</span>
           </div>
 
-          <h1 className="font-['Space_Grotesk'] text-3xl sm:text-5xl font-extrabold tracking-tight text-[var(--bento-text)] leading-tight">
+          <h1 className="font-['Space_Grotesk'] text-2xl sm:text-4xl font-extrabold tracking-tight text-[var(--bento-text)] leading-tight">
             The Blueprint for Modern Music Artists & Creative Brands.
           </h1>
 
-          <p className="text-base sm:text-lg text-[var(--bento-muted)] max-w-3xl leading-relaxed">
-            In-depth operational essays, release strategies, positioning frameworks, and creative intelligence. Written by practitioners for independent innovators.
+          <p className="text-sm sm:text-base text-[var(--bento-muted)] max-w-2xl leading-relaxed">
+            In-depth operational essays, release strategies, and creative intelligence for independent innovators.
           </p>
 
           {/* Search & Pillar Filtering */}
-          <div className="pt-6 flex flex-col sm:flex-row gap-4 items-center justify-between border-t border-[var(--bento-border)]">
+          <div className="pt-4 flex flex-col sm:flex-row gap-3 items-center justify-between border-t border-[var(--bento-border)]">
             {/* Pillars */}
             <div className="flex flex-wrap gap-2 w-full sm:w-auto">
               <button
                 type="button"
                 onClick={() => setSelectedPillar("all")}
-                className={`px-4 py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
+                className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
                   selectedPillar === "all"
-                    ? "bg-theme-accent text-white shadow-sm"
+                    ? "bg-theme-accent text-white shadow-xs"
                     : "bg-[var(--bento-elevated)] border border-[var(--bento-border)] text-[var(--bento-muted)] hover:text-[var(--bento-text)]"
                 }`}
               >
-                All Editorial
+                All
               </button>
 
               <button
                 type="button"
                 onClick={() => setSelectedPillar("artist")}
-                className={`px-4 py-2 rounded-xl text-xs font-semibold transition-all flex items-center gap-1.5 cursor-pointer ${
+                className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all flex items-center gap-1.5 cursor-pointer ${
                   selectedPillar === "artist"
-                    ? "bg-red-600 text-white shadow-sm"
+                    ? "bg-red-600 text-white shadow-xs"
                     : "bg-[var(--bento-elevated)] border border-[var(--bento-border)] text-[var(--bento-muted)] hover:text-[var(--bento-text)]"
                 }`}
               >
-                <Disc3 className="w-3.5 h-3.5 text-red-400" />
-                Artist Operating System
+                <Disc3 className="w-3 h-3 text-red-400" />
+                Artists
               </button>
 
               <button
                 type="button"
                 onClick={() => setSelectedPillar("brand")}
-                className={`px-4 py-2 rounded-xl text-xs font-semibold transition-all flex items-center gap-1.5 cursor-pointer ${
+                className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all flex items-center gap-1.5 cursor-pointer ${
                   selectedPillar === "brand"
-                    ? "bg-blue-600 text-white shadow-sm"
+                    ? "bg-blue-600 text-white shadow-xs"
                     : "bg-[var(--bento-elevated)] border border-[var(--bento-border)] text-[var(--bento-muted)] hover:text-[var(--bento-text)]"
                 }`}
               >
-                <Building2 className="w-3.5 h-3.5 text-blue-400" />
-                Brand Operating System
+                <Building2 className="w-3 h-3 text-blue-400" />
+                Brands
               </button>
 
               <button
                 type="button"
                 onClick={() => setSelectedPillar("creative_intelligence")}
-                className={`px-4 py-2 rounded-xl text-xs font-semibold transition-all flex items-center gap-1.5 cursor-pointer ${
+                className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all flex items-center gap-1.5 cursor-pointer ${
                   selectedPillar === "creative_intelligence"
-                    ? "bg-purple-600 text-white shadow-sm"
+                    ? "bg-purple-600 text-white shadow-xs"
                     : "bg-[var(--bento-elevated)] border border-[var(--bento-border)] text-[var(--bento-muted)] hover:text-[var(--bento-text)]"
                 }`}
               >
-                <Brain className="w-3.5 h-3.5 text-purple-400" />
-                Creative Intelligence
+                <Brain className="w-3 h-3 text-purple-400" />
+                AI & Intelligence
               </button>
             </div>
 
             {/* Search Input */}
-            <div className="relative w-full sm:w-72">
-              <Search className="w-4 h-4 text-[var(--bento-subtle)] absolute left-3 top-1/2 -translate-y-1/2" />
+            <div className="relative w-full sm:w-64">
+              <Search className="w-3.5 h-3.5 text-[var(--bento-subtle)] absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search frameworks..."
-                className="w-full pl-9 pr-4 py-2 bg-[var(--bento-input)] border border-[var(--bento-border)] rounded-xl text-xs text-[var(--bento-text)] placeholder-[var(--bento-subtle)] focus:outline-none focus:border-red-500 transition-colors"
+                placeholder="Search articles..."
+                className="w-full pl-8 pr-3 py-1.5 bg-[var(--bento-input)] border border-[var(--bento-border)] rounded-xl text-xs text-[var(--bento-text)] placeholder-[var(--bento-subtle)] focus:outline-none focus:border-red-500 transition-colors"
               />
             </div>
           </div>
@@ -284,9 +313,14 @@ export const JournalPage: React.FC<JournalPageProps> = ({ onOpenAuth, onNavigate
       </div>
 
       {/* Main Content Area */}
-      <div className="pt-8 sm:pt-10 text-left">
-        {/* Article Grid (2-column grid on mobile and up) */}
-        <div className="grid grid-cols-2 gap-3 sm:gap-6 lg:gap-8">
+      <div className="pt-6 sm:pt-8 text-left space-y-5">
+        {siteNotice?.enabled && siteNotice.text && (
+          <div className="rounded-2xl border border-[var(--accent-border)] bg-[var(--accent-light)] px-4 py-3 text-xs font-medium text-[var(--bento-text)]">
+            {siteNotice.text}
+          </div>
+        )}
+        {/* Article Grid (2-column compact grid) */}
+        <div className="grid grid-cols-2 gap-3 sm:gap-5 lg:gap-6">
           {filteredArticles.map((article) => {
             const isArtist = article.pillar === "artist";
             const isBrand = article.pillar === "brand";
@@ -294,80 +328,82 @@ export const JournalPage: React.FC<JournalPageProps> = ({ onOpenAuth, onNavigate
             return (
               <article
                 key={article.id}
-                className="group bento-card relative flex flex-col justify-between rounded-3xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-6 sm:p-8 transition-all duration-300 shadow-sm"
+                className="group bento-card relative flex flex-col justify-between rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] overflow-hidden transition-all duration-300 shadow-xs hover:border-[var(--accent-border)]"
               >
-                <div className="space-y-4">
-                  {/* Pillar Badge */}
-                  <div className="flex items-center justify-between">
-                    <span
-                      className={`inline-flex items-center gap-1.5 text-[11px] font-bold px-2.5 py-1 rounded-full border ${
-                        isArtist
-                          ? "bg-red-500/10 text-[var(--accent-pill-text)] border-red-500/30"
-                          : isBrand
-                          ? "bg-blue-500/10 text-blue-500 border-blue-500/30"
-                          : "bg-purple-500/10 text-purple-500 border-purple-500/30"
-                      }`}
-                    >
-                      {isArtist && <Disc3 className="w-3 h-3" />}
-                      {isBrand && <Building2 className="w-3 h-3" />}
-                      {!isArtist && !isBrand && <Brain className="w-3 h-3" />}
+                {/* Thumbnail Graphic Banner */}
+                <div className="relative aspect-[16/9] w-full overflow-hidden bg-gradient-to-br from-zinc-900 to-zinc-950 flex items-center justify-center p-4">
+                  <div className="absolute inset-0 bg-bento-grid opacity-20" />
+                  <div className="relative z-10 flex flex-col items-center text-center space-y-1.5">
+                    {article.thumbnailSvg === "release" && <Disc3 className="w-8 h-8 text-red-500" />}
+                    {article.thumbnailSvg === "dsp" && <TrendingUp className="w-8 h-8 text-emerald-500" />}
+                    {article.thumbnailSvg === "brand" && <Building2 className="w-8 h-8 text-blue-500" />}
+                    {article.thumbnailSvg === "ai" && <Brain className="w-8 h-8 text-purple-500" />}
+                    <span className="font-['Space_Grotesk'] text-[11px] sm:text-xs font-bold text-white tracking-wide line-clamp-1 px-2">
                       {article.pillarLabel}
                     </span>
-
-                    <div className="flex items-center gap-2 text-xs text-[var(--bento-subtle)] font-mono">
-                      <Clock className="w-3.5 h-3.5" />
-                      <span>{article.readTime}</span>
-                    </div>
                   </div>
 
-                  {/* Title & Subtitle */}
-                  <h2
-                    onClick={() => setActiveArticle(article)}
-                    className="font-['Space_Grotesk'] text-xl sm:text-2xl font-bold text-[var(--bento-text)] group-hover:text-[var(--accent-pill-text)] transition-colors cursor-pointer leading-snug"
-                  >
-                    {article.title}
-                  </h2>
-
-                  <p className="text-sm text-[var(--bento-muted)] leading-relaxed">
-                    {article.subtitle}
-                  </p>
-
-                  {/* Tags */}
-                  <div className="flex flex-wrap gap-1.5 pt-2">
-                    {article.tags.map((tag) => (
-                      <span
-                        key={tag}
-                        className="text-[10px] font-medium px-2 py-0.5 rounded-md bg-[var(--bento-elevated)] text-[var(--bento-muted)]"
-                      >
-                        #{tag}
-                      </span>
-                    ))}
+                  <div className="absolute top-2.5 left-2.5">
+                    <span
+                      className={`inline-flex items-center gap-1 text-[9px] font-bold px-2 py-0.5 rounded-full border shadow-sm ${
+                        isArtist
+                          ? "bg-red-950/80 text-red-300 border-red-500/40"
+                          : isBrand
+                          ? "bg-blue-950/80 text-blue-300 border-blue-500/40"
+                          : "bg-purple-950/80 text-purple-300 border-purple-500/40"
+                      }`}
+                    >
+                      {isArtist && <Disc3 className="w-2.5 h-2.5" />}
+                      {isBrand && <Building2 className="w-2.5 h-2.5" />}
+                      {!isArtist && !isBrand && <Brain className="w-2.5 h-2.5" />}
+                      <span className="truncate max-w-[90px] sm:max-w-none">{article.pillarLabel}</span>
+                    </span>
                   </div>
                 </div>
 
-                {/* Footer & Read Link */}
-                <div className="pt-6 mt-6 border-t border-[var(--bento-border)] flex items-center justify-between">
-                  <div className="flex items-center gap-2.5">
-                    <span
-                      aria-hidden="true"
-                      className="w-7 h-7 rounded-full border border-[var(--bento-border)] bg-[var(--bento-elevated)] text-[var(--bento-text)] flex items-center justify-center text-[10px] font-mono font-bold shrink-0"
-                    >
-                      {article.author.initials}
-                    </span>
-                    <div>
-                      <p className="text-xs font-semibold text-[var(--bento-text)]">{article.author.name}</p>
-                      <p className="text-[10px] text-[var(--bento-subtle)]">{article.publishedAt}</p>
+                <div className="p-3.5 sm:p-5 space-y-2 flex-1 flex flex-col justify-between">
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between text-[10px] text-[var(--bento-subtle)] font-mono">
+                      <span>{article.publishedAt}</span>
+                      <span className="flex items-center gap-1">
+                        <Clock className="w-3 h-3" />
+                        {article.readTime}
+                      </span>
                     </div>
+
+                    <h2
+                      onClick={() => setActiveArticle(article)}
+                      className="font-['Space_Grotesk'] text-xs sm:text-sm font-bold text-[var(--bento-text)] group-hover:text-[var(--accent-pill-text)] transition-colors cursor-pointer leading-snug line-clamp-2"
+                    >
+                      {article.title}
+                    </h2>
+
+                    <p className="text-[11px] sm:text-xs text-[var(--bento-muted)] leading-relaxed line-clamp-2">
+                      {article.subtitle}
+                    </p>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => setActiveArticle(article)}
-                    className="inline-flex items-center gap-1.5 text-xs font-bold text-[var(--accent-pill-text)] hover:underline transition-colors cursor-pointer"
-                  >
-                    <span>Read Analysis</span>
-                    <ArrowRight className="w-3.5 h-3.5" />
-                  </button>
+                  {/* Footer & Read Link */}
+                  <div className="pt-2.5 mt-2.5 border-t border-[var(--bento-border)] flex items-center justify-between">
+                    <div className="flex items-center gap-1.5">
+                      <span
+                        aria-hidden="true"
+                        className="w-5 h-5 rounded-full border border-[var(--bento-border)] bg-[var(--bento-elevated)] text-[var(--bento-text)] flex items-center justify-center text-[8px] font-mono font-bold shrink-0"
+                      >
+                        {article.author.initials}
+                      </span>
+                      <span className="text-[10px] sm:text-[11px] font-medium text-[var(--bento-text)] truncate max-w-[80px] sm:max-w-none">{article.author.name}</span>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => setActiveArticle(article)}
+                      className="inline-flex items-center gap-1 text-[11px] font-bold text-[var(--accent-pill-text)] hover:underline transition-colors cursor-pointer shrink-0"
+                    >
+                      <span>Read</span>
+                      <ArrowRight className="w-3 h-3" />
+                    </button>
+                  </div>
                 </div>
               </article>
             );
@@ -375,37 +411,37 @@ export const JournalPage: React.FC<JournalPageProps> = ({ onOpenAuth, onNavigate
         </div>
 
         {/* Acquisition Banner */}
-        <div className="mt-12 relative overflow-hidden rounded-3xl border border-[var(--accent-border)] bg-[var(--accent-light)] p-8 sm:p-12 text-center shadow-sm">
-          <div className="max-w-2xl mx-auto space-y-4 relative z-10">
+        <div className="mt-8 relative overflow-hidden rounded-3xl border border-[var(--accent-border)] bg-[var(--accent-light)] p-6 sm:p-10 text-center shadow-sm">
+          <div className="max-w-xl mx-auto space-y-3 relative z-10">
             <span className="bento-pill text-xs uppercase tracking-wider">
               Ready to Operationalize
             </span>
 
-            <h3 className="font-['Space_Grotesk'] text-2xl sm:text-3xl font-bold text-[var(--bento-text)] tracking-tight">
-              Stop juggling scattered files. Step into your dedicated Workspace.
+            <h3 className="font-['Space_Grotesk'] text-xl sm:text-2xl font-bold text-[var(--bento-text)] tracking-tight">
+              Step into your dedicated Workspace.
             </h3>
 
-            <p className="text-sm text-[var(--bento-muted)] leading-relaxed">
-              Define your Artist DNA or Brand DNA once. Keedohub fuses your positioning with release lifecycles, operations, and contextual creative support.
+            <p className="text-xs sm:text-sm text-[var(--bento-muted)] leading-relaxed">
+              Define your Artist DNA or Brand DNA once. Keedohub fuses positioning with release lifecycles and creative support.
             </p>
 
-            <div className="pt-4 flex flex-col sm:flex-row items-center justify-center gap-3">
+            <div className="pt-2 flex flex-col sm:flex-row items-center justify-center gap-2.5">
               <button
                 type="button"
                 onClick={() => onOpenAuth ? onOpenAuth("signup", "artist") : onNavigateTab?.("command-center")}
-                className="w-full sm:w-auto px-6 py-3 rounded-xl bg-theme-accent text-white font-bold text-xs tracking-wide transition-all shadow-sm cursor-pointer flex items-center justify-center gap-2"
+                className="w-full sm:w-auto px-5 py-2 rounded-xl bg-theme-accent text-white font-bold text-xs tracking-wide transition-all shadow-sm cursor-pointer flex items-center justify-center gap-2"
               >
-                <Disc3 className="w-4 h-4" />
-                <span>Create Artist Workspace</span>
+                <Disc3 className="w-3.5 h-3.5" />
+                <span>Artist Workspace</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => onOpenAuth ? onOpenAuth("signup", "brand") : onNavigateTab?.("command-center")}
-                className="w-full sm:w-auto px-6 py-3 rounded-xl bg-[var(--bento-card)] hover:bg-[var(--bento-elevated)] text-[var(--bento-text)] font-bold text-xs tracking-wide transition-all border border-[var(--bento-border)] cursor-pointer flex items-center justify-center gap-2"
+                className="w-full sm:w-auto px-5 py-2 rounded-xl bg-[var(--bento-card)] hover:bg-[var(--bento-elevated)] text-[var(--bento-text)] font-bold text-xs tracking-wide transition-all border border-[var(--bento-border)] cursor-pointer flex items-center justify-center gap-2"
               >
-                <Building2 className="w-4 h-4 text-blue-500" />
-                <span>Create Business Workspace</span>
+                <Building2 className="w-3.5 h-3.5 text-blue-500" />
+                <span>Business Workspace</span>
               </button>
             </div>
           </div>
@@ -415,24 +451,24 @@ export const JournalPage: React.FC<JournalPageProps> = ({ onOpenAuth, onNavigate
       {/* Article Detail Modal */}
       {activeArticle && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-fadeIn" onClick={() => setActiveArticle(null)}>
-          <div className="relative w-full max-w-3xl max-h-[90vh] overflow-y-auto rounded-3xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-6 sm:p-10 shadow-2xl space-y-6 text-left" onClick={(e) => e.stopPropagation()}>
+          <div className="relative w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-3xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-6 sm:p-8 shadow-2xl space-y-5 text-left" onClick={(e) => e.stopPropagation()}>
             <button
               type="button"
               onClick={() => setActiveArticle(null)}
               aria-label="Close article"
-              className="absolute top-6 right-6 p-2 rounded-xl bg-[var(--bento-elevated)] text-[var(--bento-muted)] hover:text-[var(--bento-text)] transition-colors cursor-pointer"
+              className="absolute top-5 right-5 p-2 rounded-xl bg-[var(--bento-elevated)] text-[var(--bento-muted)] hover:text-[var(--bento-text)] transition-colors cursor-pointer"
             >
               ✕
             </button>
 
-            <div className="space-y-3 pr-10">
+            <div className="space-y-2.5 pr-8">
               <span className="text-xs font-bold uppercase tracking-wider text-[var(--accent-pill-text)]">
                 {activeArticle.pillarLabel} • {activeArticle.readTime}
               </span>
-              <h2 className="font-['Space_Grotesk'] text-2xl sm:text-3xl font-bold text-[var(--bento-text)] leading-tight">
+              <h2 className="font-['Space_Grotesk'] text-xl sm:text-2xl font-bold text-[var(--bento-text)] leading-snug">
                 {activeArticle.title}
               </h2>
-              <p className="text-base text-[var(--bento-muted)] italic">
+              <p className="text-sm text-[var(--bento-muted)] italic">
                 {activeArticle.subtitle}
               </p>
             </div>
@@ -440,7 +476,7 @@ export const JournalPage: React.FC<JournalPageProps> = ({ onOpenAuth, onNavigate
             <div className="flex items-center gap-3 p-3 rounded-2xl bg-[var(--bento-bg)] border border-[var(--bento-border)]">
               <span
                 aria-hidden="true"
-                className="w-10 h-10 rounded-full border border-[var(--bento-border)] bg-[var(--bento-elevated)] text-[var(--bento-text)] flex items-center justify-center text-xs font-mono font-bold shrink-0"
+                className="w-9 h-9 rounded-full border border-[var(--bento-border)] bg-[var(--bento-elevated)] text-[var(--bento-text)] flex items-center justify-center text-xs font-mono font-bold shrink-0"
               >
                 {activeArticle.author.initials}
               </span>
@@ -450,30 +486,30 @@ export const JournalPage: React.FC<JournalPageProps> = ({ onOpenAuth, onNavigate
               </div>
             </div>
 
-            <div className="space-y-4 text-sm text-[var(--bento-text)] leading-relaxed border-t border-[var(--bento-border)] pt-4">
+            <div className="space-y-3.5 text-xs sm:text-sm text-[var(--bento-text)] leading-relaxed border-t border-[var(--bento-border)] pt-4">
               {activeArticle.content.map((paragraph, idx) => (
                 <p key={idx}>{paragraph}</p>
               ))}
             </div>
 
-            <div className="rounded-2xl border border-[var(--accent-border)] bg-[var(--accent-light)] p-5 space-y-3">
+            <div className="rounded-2xl border border-[var(--accent-border)] bg-[var(--accent-light)] p-4 space-y-2.5">
               <h4 className="text-xs font-bold text-[var(--accent-pill-text)] uppercase tracking-wider flex items-center gap-2">
-                <Sparkles className="w-4 h-4" />
+                <Sparkles className="w-3.5 h-3.5" />
                 Operational Takeaways
               </h4>
-              <ul className="space-y-2 text-xs text-[var(--bento-text)]">
+              <ul className="space-y-1.5 text-xs text-[var(--bento-text)]">
                 {activeArticle.takeaways.map((item, idx) => (
                   <li key={idx} className="flex items-start gap-2">
-                    <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
+                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0 mt-0.5" />
                     <span>{item}</span>
                   </li>
                 ))}
               </ul>
             </div>
 
-            <div className="pt-4 flex flex-col sm:flex-row items-center justify-between gap-4 border-t border-[var(--bento-border)]">
-              <div className="text-xs text-[var(--bento-muted)]">
-                Apply this framework directly inside your Keedohub workspace.
+            <div className="pt-3 flex flex-col sm:flex-row items-center justify-between gap-3 border-t border-[var(--bento-border)]">
+              <div className="text-[11px] text-[var(--bento-muted)]">
+                Apply this framework inside your workspace.
               </div>
               <button
                 type="button"
@@ -481,7 +517,7 @@ export const JournalPage: React.FC<JournalPageProps> = ({ onOpenAuth, onNavigate
                   handleCtaClick(activeArticle);
                   setActiveArticle(null);
                 }}
-                className="w-full sm:w-auto px-6 py-3 rounded-xl bg-theme-accent text-white font-bold text-xs tracking-wide transition-all shadow-sm cursor-pointer flex items-center justify-center gap-2"
+                className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-theme-accent text-white font-bold text-xs tracking-wide transition-all shadow-sm cursor-pointer flex items-center justify-center gap-2"
               >
                 <span>{activeArticle.ctaText}</span>
                 <ArrowRight className="w-3.5 h-3.5" />
@@ -493,3 +529,5 @@ export const JournalPage: React.FC<JournalPageProps> = ({ onOpenAuth, onNavigate
     </div>
   );
 };
+
+export default JournalPage;

@@ -13,6 +13,19 @@ import { analyticsService } from "./analytics/analyticsService";
 import { WorkflowEngine } from "./workflow/workflowEngine";
 import { serverIntegrationService } from "./integrations/serverIntegrationService";
 import { registerBillingRoutes } from "./billing/billingRoutes";
+import { getPaymentProviderStatuses } from "./billing/paymentProviders";
+import { getDatabaseStore } from "./db/persistence";
+import {
+  BRAND_ROOM_CATEGORIES,
+  BRAND_ROOM_FORMATS,
+  BRAND_ROOM_LAYOUTS,
+  BRAND_ROOM_PALETTES,
+  composeBrandRoomBrief,
+  isValidBrandRoomCategory,
+  isValidBrandRoomFormat,
+  isValidBrandRoomLayout,
+  isValidBrandRoomPalette,
+} from "./domain/brandRoom";
 import { notificationService } from "./notifications/notificationService";
 import { getDefaultCanonicalPlan, sanitizePlanConfigUpdates } from "./domain/membershipBilling";
 import {
@@ -6117,6 +6130,19 @@ apiRouter.put("/admin/platform/plan-config", requireAuth, requireAdmin(["super_a
   const existing = db.getPlatformSettings().planConfigs || [];
   const sanitized = sanitizePlanConfigUpdates(planConfigs, existing);
   const ps = db.updatePlatformSettings({ planConfigs: sanitized, updatedBy: req.user!.id });
+  db.createAdminAuditLog({
+    adminUserId: req.user!.id,
+    adminEmail: req.user!.email,
+    adminName: req.user!.fullName,
+    adminRole: req.user!.systemRole || "admin",
+    action: "PLAN_CONFIG_UPDATED",
+    targetType: "system",
+    targetId: "plan_config",
+    targetName: "Membership Plan Configuration",
+    details: { planCount: sanitized.length },
+    ipAddress: req.ip || "127.0.0.1",
+    result: "success",
+  });
   res.json({ planConfigs: ps.planConfigs || [] });
 });
 
@@ -6130,7 +6156,20 @@ apiRouter.put("/admin/platform/production-config", requireAuth, requireAdmin(["s
   if (!productionConfig || typeof productionConfig !== "object") {
     return res.status(400).json({ error: "productionConfig object is required" });
   }
-  const ps = db.updatePlatformSettings({ productionConfig });
+  const ps = db.updatePlatformSettings({ productionConfig, updatedBy: req.user!.id });
+  db.createAdminAuditLog({
+    adminUserId: req.user!.id,
+    adminEmail: req.user!.email,
+    adminName: req.user!.fullName,
+    adminRole: req.user!.systemRole || "admin",
+    action: "PRODUCTION_CONFIG_UPDATED",
+    targetType: "system",
+    targetId: "production_config",
+    targetName: "Studio Production Configuration",
+    details: { keys: Object.keys(productionConfig) },
+    ipAddress: req.ip || "127.0.0.1",
+    result: "success",
+  });
   res.json({ productionConfig: ps.productionConfig || null });
 });
 
@@ -9793,6 +9832,19 @@ apiRouter.post(
   async (req: AuthenticatedRequest, res: Response) => {
     try {
       const result = await notificationService.retryFailedDeliveries();
+      db.createAdminAuditLog({
+        adminUserId: req.user!.id,
+        adminEmail: req.user!.email,
+        adminName: req.user!.fullName,
+        adminRole: req.user!.systemRole || "admin",
+        action: "NOTIFICATION_OUTBOX_RETRY",
+        targetType: "system",
+        targetId: "notification_outbox",
+        targetName: "Notification Outbox",
+        details: result as unknown as Record<string, any>,
+        ipAddress: req.ip || "127.0.0.1",
+        result: "success",
+      });
       res.json({ success: true, ...result });
     } catch (err: any) {
       console.error("[Admin Retry Deliveries Error]", err);
@@ -9941,7 +9993,7 @@ apiRouter.get(
       const stats = db.getAdminOverviewStats();
 
       // Test live Gemini model connectivity if key is present
-      let aiLatency = 0;
+      let aiLatency: number | null = null;
       let aiStatus: "healthy" | "unconfigured" | "error" = "unconfigured";
       const providerSummary = getGeminiProviderSummary();
       const ai = getGeminiClient();
@@ -9949,7 +10001,6 @@ apiRouter.get(
       if (ai) {
         const start = Date.now();
         try {
-          // Minimal lightweight ping
           const response = await generateGeminiContent({
             contents: "Ping check. Reply with PONG.",
           });
@@ -9957,19 +10008,23 @@ apiRouter.get(
             aiLatency = Date.now() - start;
             aiStatus = "healthy";
           }
-        } catch (aiErr) {
+        } catch {
           aiStatus = "error";
           aiLatency = Date.now() - start;
         }
       }
 
+      const store = getDatabaseStore();
+
       res.json({
         success: true,
         health: {
           ...stats.systemHealth,
+          dbEngine: store.kind,
+          dbLabel: store.label,
           aiStatus,
           activeTextModel: providerSummary.activeTextModel,
-          aiLatencyMs: aiLatency || 38,
+          aiLatencyMs: aiLatency,
           timestamp: new Date().toISOString(),
         },
       });
@@ -10144,6 +10199,801 @@ registerBillingRoutes(apiRouter, {
   canManageWorkspace,
   authRateLimit,
 });
+
+// ==========================================
+// PHASE 12: PUBLIC BLOG & CMS + INTEGRATIONS SUMMARY
+// ==========================================
+
+apiRouter.get("/public/blog", (_req: Request, res: Response) => {
+  const posts = db.getCmsBlogPosts(true);
+  const ps = db.getPlatformSettings();
+  res.json({
+    success: true,
+    posts,
+    systemNoticeBanner: ps.systemNoticeBanner?.enabled ? ps.systemNoticeBanner : null,
+  });
+});
+
+apiRouter.get(
+  "/admin/integrations/summary",
+  requireAuth,
+  requireAdmin(["super_admin", "admin", "support"]),
+  (_req: AuthenticatedRequest, res: Response) => {
+    try {
+      const paymentProviders = getPaymentProviderStatuses();
+      const aiProvider = getGeminiProviderSummary();
+      const emailHealth = notificationService.getAdminHealth();
+      const outboxRecords = db.getAllNotificationOutboxRecords().slice(0, 100);
+      res.json({
+        success: true,
+        summary: {
+          paymentProviders,
+          aiProvider,
+          emailHealth,
+          outboxRecords,
+          socialAutoPublishSupported: false,
+          socialAutoPublishNote:
+            "Automated social posting requires platform OAuth credentials per destination; Brand Room tracks verified exports and manual schedule/live URLs.",
+        },
+      });
+    } catch (err: any) {
+      console.error("[Admin Integrations Summary Error]", err);
+      res.status(500).json({ error: "Failed to load platform integrations summary" });
+    }
+  }
+);
+
+apiRouter.get(
+  "/admin/cms/blog",
+  requireAuth,
+  requireAdmin(["super_admin", "admin", "support"]),
+  (_req: AuthenticatedRequest, res: Response) => {
+    const posts = db.getCmsBlogPosts(false);
+    res.json({ success: true, posts, total: posts.length });
+  }
+);
+
+apiRouter.post(
+  "/admin/cms/blog",
+  requireAuth,
+  requireAdmin(["super_admin", "admin"]),
+  (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const body = req.body || {};
+      const titleCheck = validateBoundedString(body.title, "title", { required: true, minLength: 4, maxLength: 180 });
+      if (!titleCheck.ok) return res.status(400).json({ error: titleCheck.error });
+      const subCheck = validateBoundedString(body.subtitle, "subtitle", { required: true, minLength: 4, maxLength: 280 });
+      if (!subCheck.ok) return res.status(400).json({ error: subCheck.error });
+
+      const pillar = ["artist", "brand", "creative_intelligence"].includes(body.pillar)
+        ? (body.pillar as "artist" | "brand" | "creative_intelligence")
+        : "artist";
+      const pillarLabel =
+        validateBoundedString(body.pillarLabel, "pillarLabel", { maxLength: 60 }).value ||
+        (pillar === "artist"
+          ? "Artist Operating System"
+          : pillar === "brand"
+          ? "Brand Operating System"
+          : "Creative Intelligence");
+      const thumb = ["release", "dsp", "brand", "ai"].includes(body.thumbnailSvg)
+        ? (body.thumbnailSvg as "release" | "dsp" | "brand" | "ai")
+        : pillar === "brand"
+        ? "brand"
+        : pillar === "creative_intelligence"
+        ? "ai"
+        : "release";
+
+      const rawAuthor = body.author && typeof body.author === "object" ? body.author : {};
+      const authorName = validateBoundedString(rawAuthor.name, "author.name", { maxLength: 80 }).value || req.user!.fullName;
+      const authorRole = validateBoundedString(rawAuthor.role, "author.role", { maxLength: 80 }).value || "Keedohub Editorial";
+      const initials =
+        authorName
+          .split(/\s+/)
+          .filter(Boolean)
+          .slice(0, 2)
+          .map((part) => part[0]?.toUpperCase() || "")
+          .join("") || "KH";
+
+      const content = Array.isArray(body.content)
+        ? body.content.map((p: unknown) => String(p || "").trim()).filter(Boolean).slice(0, 20)
+        : [subCheck.value];
+      const takeaways = Array.isArray(body.takeaways)
+        ? body.takeaways.map((t: unknown) => String(t || "").trim()).filter(Boolean).slice(0, 10)
+        : [];
+      const tags = Array.isArray(body.tags)
+        ? body.tags.map((t: unknown) => String(t || "").trim()).filter(Boolean).slice(0, 8)
+        : [];
+
+      const slugBase = titleCheck.value
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-|-$/g, "")
+        .slice(0, 72);
+
+      const post = db.createCmsBlogPost({
+        slug: validateBoundedString(body.slug, "slug", { maxLength: 90 }).value || slugBase || `article-${Date.now()}`,
+        pillar,
+        pillarLabel,
+        title: titleCheck.value,
+        subtitle: subCheck.value,
+        readTime: validateBoundedString(body.readTime, "readTime", { maxLength: 30 }).value || "5 min read",
+        publishedAt:
+          validateBoundedString(body.publishedAt, "publishedAt", { maxLength: 40 }).value ||
+          new Date().toLocaleDateString("en-US", { month: "long", year: "numeric" }),
+        thumbnailSvg: thumb,
+        author: { name: authorName, role: authorRole, initials },
+        tags,
+        excerpt: validateBoundedString(body.excerpt, "excerpt", { maxLength: 500 }).value || subCheck.value,
+        content: content.length > 0 ? content : [subCheck.value],
+        takeaways,
+        ctaText:
+          validateBoundedString(body.ctaText, "ctaText", { maxLength: 100 }).value ||
+          (pillar === "brand" ? "Open Brand Workspace" : "Launch Artist Workspace"),
+        ctaAction: body.ctaAction === "brand_signup" || pillar === "brand" ? "brand_signup" : "artist_signup",
+        status: body.status === "draft" ? "draft" : "published",
+        updatedBy: req.user!.id,
+      });
+
+      db.createAdminAuditLog({
+        adminUserId: req.user!.id,
+        adminEmail: req.user!.email,
+        adminName: req.user!.fullName,
+        adminRole: req.user!.systemRole || "admin",
+        action: "CMS_BLOG_CREATED",
+        targetType: "cms",
+        targetId: post.id,
+        targetName: post.title,
+        details: { status: post.status, pillar: post.pillar },
+        ipAddress: req.ip || "127.0.0.1",
+        result: "success",
+      });
+
+      res.status(201).json({ success: true, post });
+    } catch (err: any) {
+      console.error("[Admin CMS Create Error]", err);
+      res.status(500).json({ error: "Failed to create blog article" });
+    }
+  }
+);
+
+apiRouter.put(
+  "/admin/cms/blog/:postId",
+  requireAuth,
+  requireAdmin(["super_admin", "admin"]),
+  (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const existing = db.getCmsBlogPostById(req.params.postId);
+      if (!existing) {
+        return res.status(404).json({ error: "Blog article not found" });
+      }
+      const body = req.body || {};
+      const updates: Record<string, any> = { updatedBy: req.user!.id };
+
+      if (body.title !== undefined) {
+        const c = validateBoundedString(body.title, "title", { required: true, minLength: 4, maxLength: 180 });
+        if (!c.ok) return res.status(400).json({ error: c.error });
+        updates.title = c.value;
+      }
+      if (body.subtitle !== undefined) {
+        const c = validateBoundedString(body.subtitle, "subtitle", { required: true, minLength: 4, maxLength: 280 });
+        if (!c.ok) return res.status(400).json({ error: c.error });
+        updates.subtitle = c.value;
+      }
+      if (body.excerpt !== undefined) {
+        const c = validateBoundedString(body.excerpt, "excerpt", { maxLength: 500 });
+        if (!c.ok) return res.status(400).json({ error: c.error });
+        updates.excerpt = c.value;
+      }
+      if (body.pillar !== undefined && ["artist", "brand", "creative_intelligence"].includes(body.pillar)) {
+        updates.pillar = body.pillar;
+      }
+      if (body.pillarLabel !== undefined) {
+        const c = validateBoundedString(body.pillarLabel, "pillarLabel", { maxLength: 60 });
+        if (!c.ok) return res.status(400).json({ error: c.error });
+        updates.pillarLabel = c.value;
+      }
+      if (body.thumbnailSvg !== undefined && ["release", "dsp", "brand", "ai"].includes(body.thumbnailSvg)) {
+        updates.thumbnailSvg = body.thumbnailSvg;
+      }
+      if (body.readTime !== undefined) {
+        updates.readTime = validateBoundedString(body.readTime, "readTime", { maxLength: 30 }).value || existing.readTime;
+      }
+      if (body.publishedAt !== undefined) {
+        updates.publishedAt = validateBoundedString(body.publishedAt, "publishedAt", { maxLength: 40 }).value || existing.publishedAt;
+      }
+      if (Array.isArray(body.content)) {
+        updates.content = body.content.map((p: unknown) => String(p || "").trim()).filter(Boolean).slice(0, 20);
+      }
+      if (Array.isArray(body.takeaways)) {
+        updates.takeaways = body.takeaways.map((t: unknown) => String(t || "").trim()).filter(Boolean).slice(0, 10);
+      }
+      if (Array.isArray(body.tags)) {
+        updates.tags = body.tags.map((t: unknown) => String(t || "").trim()).filter(Boolean).slice(0, 8);
+      }
+      if (body.ctaText !== undefined) {
+        updates.ctaText = validateBoundedString(body.ctaText, "ctaText", { maxLength: 100 }).value || existing.ctaText;
+      }
+      if (body.ctaAction === "artist_signup" || body.ctaAction === "brand_signup") {
+        updates.ctaAction = body.ctaAction;
+      }
+      if (body.status === "published" || body.status === "draft") {
+        updates.status = body.status;
+      }
+
+      const updated = db.updateCmsBlogPost(req.params.postId, updates);
+      db.createAdminAuditLog({
+        adminUserId: req.user!.id,
+        adminEmail: req.user!.email,
+        adminName: req.user!.fullName,
+        adminRole: req.user!.systemRole || "admin",
+        action: "CMS_BLOG_UPDATED",
+        targetType: "cms",
+        targetId: req.params.postId,
+        targetName: updated?.title || existing.title,
+        details: { status: updated?.status },
+        ipAddress: req.ip || "127.0.0.1",
+        result: "success",
+      });
+      res.json({ success: true, post: updated });
+    } catch (err: any) {
+      console.error("[Admin CMS Update Error]", err);
+      res.status(500).json({ error: "Failed to update blog article" });
+    }
+  }
+);
+
+apiRouter.delete(
+  "/admin/cms/blog/:postId",
+  requireAuth,
+  requireAdmin(["super_admin", "admin"]),
+  (req: AuthenticatedRequest, res: Response) => {
+    const existing = db.getCmsBlogPostById(req.params.postId);
+    if (!existing) return res.status(404).json({ error: "Blog article not found" });
+    const removed = db.deleteCmsBlogPost(req.params.postId);
+    if (!removed) return res.status(404).json({ error: "Blog article not found" });
+    db.createAdminAuditLog({
+      adminUserId: req.user!.id,
+      adminEmail: req.user!.email,
+      adminName: req.user!.fullName,
+      adminRole: req.user!.systemRole || "admin",
+      action: "CMS_BLOG_DELETED",
+      targetType: "cms",
+      targetId: existing.id,
+      targetName: existing.title,
+      details: { slug: existing.slug },
+      ipAddress: req.ip || "127.0.0.1",
+      result: "success",
+    });
+    res.json({ success: true });
+  }
+);
+
+// ==========================================
+// PHASE 12: KEEDOHUB BRAND ROOM (ISOLATED INTERNAL STUDIO)
+// Strict separation from customer tenants & workspace assets.
+// ==========================================
+
+apiRouter.get(
+  "/admin/brand-room/meta",
+  requireAuth,
+  requireAdmin(["super_admin", "admin", "support"]),
+  (_req: AuthenticatedRequest, res: Response) => {
+    res.json({
+      success: true,
+      categories: BRAND_ROOM_CATEGORIES,
+      formats: BRAND_ROOM_FORMATS,
+      layouts: BRAND_ROOM_LAYOUTS,
+      palettes: BRAND_ROOM_PALETTES,
+    });
+  }
+);
+
+apiRouter.get(
+  "/admin/brand-room/collections",
+  requireAuth,
+  requireAdmin(["super_admin", "admin", "support"]),
+  (_req: AuthenticatedRequest, res: Response) => {
+    const collections = db.getBrandRoomCollections();
+    res.json({ success: true, collections, total: collections.length });
+  }
+);
+
+apiRouter.post(
+  "/admin/brand-room/collections",
+  requireAuth,
+  requireAdmin(["super_admin", "admin"]),
+  (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { name, category, description, targetChannel } = req.body || {};
+      const nameCheck = validateBoundedString(name, "name", { required: true, minLength: 2, maxLength: 100 });
+      if (!nameCheck.ok) return res.status(400).json({ error: nameCheck.error });
+      if (!isValidBrandRoomCategory(category)) {
+        return res.status(400).json({ error: "Valid Brand Room category is required" });
+      }
+      const descCheck = validateBoundedString(description, "description", { maxLength: 400 });
+      if (!descCheck.ok) return res.status(400).json({ error: descCheck.error });
+
+      const collection = db.createBrandRoomCollection({
+        name: nameCheck.value,
+        category,
+        description: descCheck.value,
+        targetChannel: validateBoundedString(targetChannel, "targetChannel", { maxLength: 60 }).value || undefined,
+        createdBy: req.user!.id,
+      });
+
+      db.createAdminAuditLog({
+        adminUserId: req.user!.id,
+        adminEmail: req.user!.email,
+        adminName: req.user!.fullName,
+        adminRole: req.user!.systemRole || "admin",
+        action: "BRAND_ROOM_COLLECTION_CREATED",
+        targetType: "brand_room",
+        targetId: collection.id,
+        targetName: collection.name,
+        details: { category: collection.category },
+        ipAddress: req.ip || "127.0.0.1",
+        result: "success",
+      });
+
+      res.status(201).json({ success: true, collection });
+    } catch (err: any) {
+      console.error("[Brand Room Collection Create Error]", err);
+      res.status(500).json({ error: "Failed to create Brand Room collection" });
+    }
+  }
+);
+
+apiRouter.delete(
+  "/admin/brand-room/collections/:collectionId",
+  requireAuth,
+  requireAdmin(["super_admin", "admin"]),
+  (req: AuthenticatedRequest, res: Response) => {
+    const existing = db.getBrandRoomCollectionById(req.params.collectionId);
+    if (!existing) return res.status(404).json({ error: "Collection not found" });
+    db.deleteBrandRoomCollection(existing.id);
+    db.createAdminAuditLog({
+      adminUserId: req.user!.id,
+      adminEmail: req.user!.email,
+      adminName: req.user!.fullName,
+      adminRole: req.user!.systemRole || "admin",
+      action: "BRAND_ROOM_COLLECTION_DELETED",
+      targetType: "brand_room",
+      targetId: existing.id,
+      targetName: existing.name,
+      details: {},
+      ipAddress: req.ip || "127.0.0.1",
+      result: "success",
+    });
+    res.json({ success: true });
+  }
+);
+
+apiRouter.get(
+  "/admin/brand-room/assets",
+  requireAuth,
+  requireAdmin(["super_admin", "admin", "support"]),
+  (req: AuthenticatedRequest, res: Response) => {
+    const q = req.query as Record<string, string | undefined>;
+    const assets = db.getBrandRoomAssets({
+      category: q.category,
+      status: q.status,
+      collectionId: q.collectionId,
+      formatId: q.formatId,
+      search: q.search,
+    });
+    res.json({ success: true, assets, total: assets.length });
+  }
+);
+
+apiRouter.post(
+  "/admin/brand-room/ai-compose",
+  requireAuth,
+  requireAdmin(["super_admin", "admin"]),
+  aiRateLimit,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { category, topic, objective, targetAudience, keyMessage, formatId, layoutId } = req.body || {};
+      const safeCategory = isValidBrandRoomCategory(category) ? category : "platform_awareness";
+      const safeTopic = validateBoundedString(topic, "topic", { maxLength: 160 }).value || "KeedoHub Creative Operating System";
+      const safeObjective = validateBoundedString(objective, "objective", { maxLength: 240 }).value;
+      const safeAudience = validateBoundedString(targetAudience, "targetAudience", { maxLength: 120 }).value;
+      const safeMessage = validateBoundedString(keyMessage, "keyMessage", { maxLength: 320 }).value;
+      const safeFormat = isValidBrandRoomFormat(formatId) ? formatId : "ig_feed";
+      const safeLayout = isValidBrandRoomLayout(layoutId) ? layoutId : undefined;
+
+      const baseline = composeBrandRoomBrief({
+        category: safeCategory,
+        topic: safeTopic,
+        objective: safeObjective || undefined,
+        targetAudience: safeAudience || undefined,
+        keyMessage: safeMessage || undefined,
+        formatId: safeFormat,
+        layoutId: safeLayout,
+      });
+
+      const ai = getGeminiClient();
+      if (ai) {
+        try {
+          const prompt = [
+            "You are the internal Creative Director for KeedoHub (Creative Operating System for Music Artists and Brands).",
+            "Generate sharp, contemporary, editorial marketing copy and art direction for an internal Brand Room asset.",
+            "Avoid generic corporate buzzwords or AI slop. Keep headlines crisp and authoritative.",
+            `Category: ${safeCategory}`,
+            `Topic: ${safeTopic}`,
+            `Objective: ${safeObjective || baseline.bodyCopy}`,
+            `Target Audience: ${safeAudience || "Artists and Brands"}`,
+            `Core Message: ${safeMessage || baseline.subheadline}`,
+            `Target Format: ${safeFormat}`,
+            'Return strict JSON with keys: "eyebrow" (max 45 chars), "headline" (max 64 chars), "subheadline" (max 130 chars), "bodyCopy" (max 220 chars), "ctaLabel" (max 32 chars), "caption" (social caption up to 600 chars), "hashtags" (array of 4-6 strings), "artDirectionNote" (max 200 chars).',
+          ].join("\n");
+
+          const response = await generateGeminiContent({
+            contents: prompt,
+            config: { responseMimeType: "application/json" },
+          });
+          const text = (response.text || "").trim();
+          const parsed = text ? JSON.parse(text) : null;
+          if (parsed && typeof parsed.headline === "string" && parsed.headline.trim()) {
+            return res.json({
+              success: true,
+              source: "gemini",
+              composition: {
+                ...baseline,
+                eyebrow: String(parsed.eyebrow || baseline.eyebrow).slice(0, 60),
+                headline: String(parsed.headline).slice(0, 100),
+                subheadline: String(parsed.subheadline || baseline.subheadline).slice(0, 180),
+                bodyCopy: String(parsed.bodyCopy || baseline.bodyCopy).slice(0, 320),
+                ctaLabel: String(parsed.ctaLabel || baseline.ctaLabel).slice(0, 48),
+                caption: String(parsed.caption || baseline.caption).slice(0, 1200),
+                hashtags: Array.isArray(parsed.hashtags)
+                  ? parsed.hashtags.map((h: unknown) => String(h).trim()).filter(Boolean).slice(0, 8)
+                  : baseline.hashtags,
+                artDirectionNote: String(parsed.artDirectionNote || baseline.artDirectionNote).slice(0, 260),
+              },
+            });
+          }
+        } catch {
+          // Graceful fallback to deterministic Brand Room composition engine
+        }
+      }
+
+      return res.json({
+        success: true,
+        source: "editorial_engine",
+        composition: baseline,
+      });
+    } catch (err: any) {
+      console.error("[Brand Room Compose Error]", err);
+      res.status(500).json({ error: "Failed to compose Brand Room creative brief" });
+    }
+  }
+);
+
+apiRouter.post(
+  "/admin/brand-room/assets",
+  requireAuth,
+  requireAdmin(["super_admin", "admin"]),
+  (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const b = req.body || {};
+      const titleCheck = validateBoundedString(b.title, "title", { required: true, minLength: 2, maxLength: 140 });
+      if (!titleCheck.ok) return res.status(400).json({ error: titleCheck.error });
+      if (!isValidBrandRoomCategory(b.category)) {
+        return res.status(400).json({ error: "Valid Brand Room category is required" });
+      }
+      if (!isValidBrandRoomFormat(b.formatId)) {
+        return res.status(400).json({ error: "Valid social or print formatId is required" });
+      }
+      if (!isValidBrandRoomLayout(b.layoutId)) {
+        return res.status(400).json({ error: "Valid art-direction layoutId is required" });
+      }
+      const paletteId = isValidBrandRoomPalette(b.paletteId) ? b.paletteId : BRAND_ROOM_PALETTES[0].id;
+      const headlineCheck = validateBoundedString(b.headline, "headline", { required: true, minLength: 2, maxLength: 140 });
+      if (!headlineCheck.ok) return res.status(400).json({ error: headlineCheck.error });
+
+      const bgUrlCheck = validateAssetUrlField(b.backgroundImageUrl, "backgroundImageUrl", { required: false });
+      if (!bgUrlCheck.ok) return res.status(400).json({ error: bgUrlCheck.error });
+
+      if (b.collectionId && !db.getBrandRoomCollectionById(String(b.collectionId))) {
+        return res.status(404).json({ error: "Referenced Brand Room collection not found" });
+      }
+
+      const asset = db.createBrandRoomAsset({
+        title: titleCheck.value,
+        collectionId: b.collectionId ? String(b.collectionId) : undefined,
+        category: b.category,
+        objective: validateBoundedString(b.objective, "objective", { maxLength: 240 }).value || "Platform Growth",
+        targetAudience: validateBoundedString(b.targetAudience, "targetAudience", { maxLength: 120 }).value || "Artists & Brands",
+        topic: validateBoundedString(b.topic, "topic", { maxLength: 160 }).value || titleCheck.value,
+        keyMessage: validateBoundedString(b.keyMessage, "keyMessage", { maxLength: 320 }).value || "",
+        formatId: b.formatId,
+        layoutId: b.layoutId,
+        paletteId,
+        eyebrow: validateBoundedString(b.eyebrow, "eyebrow", { maxLength: 80 }).value || "KEEDOHUB STUDIO",
+        headline: headlineCheck.value,
+        subheadline: validateBoundedString(b.subheadline, "subheadline", { maxLength: 240 }).value || "",
+        bodyCopy: validateBoundedString(b.bodyCopy, "bodyCopy", { maxLength: 500 }).value || "",
+        ctaLabel: validateBoundedString(b.ctaLabel, "ctaLabel", { maxLength: 60 }).value || "Explore KeedoHub",
+        visualAccent: validateBoundedString(b.visualAccent, "visualAccent", { maxLength: 80 }).value || undefined,
+        backgroundImageUrl: bgUrlCheck.value,
+        caption: validateBoundedString(b.caption, "caption", { maxLength: 2200 }).value || "",
+        hashtags: Array.isArray(b.hashtags)
+          ? b.hashtags.map((h: unknown) => String(h || "").trim()).filter(Boolean).slice(0, 15)
+          : ["#KeedoHub"],
+        altText: validateBoundedString(b.altText, "altText", { maxLength: 240 }).value || undefined,
+        status: b.status === "in_review" ? "in_review" : "draft",
+        aiAssisted: Boolean(b.aiAssisted),
+        aiSource: b.aiSource === "gemini" || b.aiSource === "editorial_engine" ? b.aiSource : "manual",
+        variants: Array.isArray(b.variants) ? b.variants.slice(0, 12) : [],
+        exportHistory: [],
+        publicationLog: [],
+        createdBy: req.user!.id,
+        createdByName: req.user!.fullName,
+      });
+
+      db.createAdminAuditLog({
+        adminUserId: req.user!.id,
+        adminEmail: req.user!.email,
+        adminName: req.user!.fullName,
+        adminRole: req.user!.systemRole || "admin",
+        action: "BRAND_ROOM_ASSET_CREATED",
+        targetType: "brand_room",
+        targetId: asset.id,
+        targetName: asset.title,
+        details: { category: asset.category, formatId: asset.formatId, layoutId: asset.layoutId },
+        ipAddress: req.ip || "127.0.0.1",
+        result: "success",
+      });
+
+      res.status(201).json({ success: true, asset });
+    } catch (err: any) {
+      console.error("[Brand Room Asset Create Error]", err);
+      res.status(500).json({ error: "Failed to create Brand Room asset" });
+    }
+  }
+);
+
+apiRouter.put(
+  "/admin/brand-room/assets/:assetId",
+  requireAuth,
+  requireAdmin(["super_admin", "admin"]),
+  (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const existing = db.getBrandRoomAssetById(req.params.assetId);
+      if (!existing) return res.status(404).json({ error: "Brand Room asset not found" });
+      const b = req.body || {};
+      const updates: Record<string, any> = {};
+
+      if (b.title !== undefined) {
+        const c = validateBoundedString(b.title, "title", { required: true, minLength: 2, maxLength: 140 });
+        if (!c.ok) return res.status(400).json({ error: c.error });
+        updates.title = c.value;
+      }
+      if (b.category !== undefined) {
+        if (!isValidBrandRoomCategory(b.category)) return res.status(400).json({ error: "Invalid Brand Room category" });
+        updates.category = b.category;
+      }
+      if (b.formatId !== undefined) {
+        if (!isValidBrandRoomFormat(b.formatId)) return res.status(400).json({ error: "Invalid formatId" });
+        updates.formatId = b.formatId;
+      }
+      if (b.layoutId !== undefined) {
+        if (!isValidBrandRoomLayout(b.layoutId)) return res.status(400).json({ error: "Invalid layoutId" });
+        updates.layoutId = b.layoutId;
+      }
+      if (b.paletteId !== undefined) {
+        if (!isValidBrandRoomPalette(b.paletteId)) return res.status(400).json({ error: "Invalid paletteId" });
+        updates.paletteId = b.paletteId;
+      }
+      if (b.collectionId !== undefined) {
+        if (b.collectionId && !db.getBrandRoomCollectionById(String(b.collectionId))) {
+          return res.status(404).json({ error: "Referenced Brand Room collection not found" });
+        }
+        updates.collectionId = b.collectionId || undefined;
+      }
+      if (b.backgroundImageUrl !== undefined) {
+        const bgCheck = validateAssetUrlField(b.backgroundImageUrl, "backgroundImageUrl", { required: false });
+        if (!bgCheck.ok) return res.status(400).json({ error: bgCheck.error });
+        updates.backgroundImageUrl = bgCheck.value;
+      }
+      for (const [k, maxLen] of [
+        ["objective", 240],
+        ["targetAudience", 120],
+        ["topic", 160],
+        ["keyMessage", 320],
+        ["eyebrow", 80],
+        ["headline", 140],
+        ["subheadline", 240],
+        ["bodyCopy", 500],
+        ["ctaLabel", 60],
+        ["visualAccent", 80],
+        ["caption", 2200],
+        ["altText", 240],
+      ] as const) {
+        if (b[k] !== undefined) {
+          const check = validateBoundedString(b[k], k, { maxLength: maxLen });
+          if (!check.ok) return res.status(400).json({ error: check.error });
+          updates[k] = check.value;
+        }
+      }
+      if (Array.isArray(b.hashtags)) {
+        updates.hashtags = b.hashtags.map((h: unknown) => String(h || "").trim()).filter(Boolean).slice(0, 15);
+      }
+      if (Array.isArray(b.variants)) {
+        updates.variants = b.variants.slice(0, 12);
+      }
+
+      const updated = db.updateBrandRoomAsset(existing.id, updates);
+      db.createAdminAuditLog({
+        adminUserId: req.user!.id,
+        adminEmail: req.user!.email,
+        adminName: req.user!.fullName,
+        adminRole: req.user!.systemRole || "admin",
+        action: "BRAND_ROOM_ASSET_UPDATED",
+        targetType: "brand_room",
+        targetId: existing.id,
+        targetName: updated?.title || existing.title,
+        details: { updatedFields: Object.keys(updates) },
+        ipAddress: req.ip || "127.0.0.1",
+        result: "success",
+      });
+      res.json({ success: true, asset: updated });
+    } catch (err: any) {
+      console.error("[Brand Room Asset Update Error]", err);
+      res.status(500).json({ error: "Failed to update Brand Room asset" });
+    }
+  }
+);
+
+apiRouter.post(
+  "/admin/brand-room/assets/:assetId/status",
+  requireAuth,
+  requireAdmin(["super_admin", "admin"]),
+  (req: AuthenticatedRequest, res: Response) => {
+    const existing = db.getBrandRoomAssetById(req.params.assetId);
+    if (!existing) return res.status(404).json({ error: "Brand Room asset not found" });
+    const { status, reviewNotes } = req.body || {};
+    if (!["draft", "in_review", "approved", "archived"].includes(status)) {
+      return res.status(400).json({ error: "status must be draft, in_review, approved, or archived" });
+    }
+    const notesCheck = validateBoundedString(reviewNotes, "reviewNotes", { maxLength: 500 });
+    if (!notesCheck.ok) return res.status(400).json({ error: notesCheck.error });
+
+    const updated = db.updateBrandRoomAsset(existing.id, {
+      status,
+      ...(notesCheck.value ? { reviewNotes: notesCheck.value } : {}),
+      ...(status === "approved"
+        ? { approvedBy: req.user!.fullName, approvedAt: new Date().toISOString() }
+        : {}),
+    });
+
+    db.createAdminAuditLog({
+      adminUserId: req.user!.id,
+      adminEmail: req.user!.email,
+      adminName: req.user!.fullName,
+      adminRole: req.user!.systemRole || "admin",
+      action: "BRAND_ROOM_ASSET_STATUS",
+      targetType: "brand_room",
+      targetId: existing.id,
+      targetName: existing.title,
+      details: { previousStatus: existing.status, newStatus: status, reviewNotes: notesCheck.value },
+      ipAddress: req.ip || "127.0.0.1",
+      result: "success",
+    });
+    res.json({ success: true, asset: updated });
+  }
+);
+
+apiRouter.post(
+  "/admin/brand-room/assets/:assetId/export",
+  requireAuth,
+  requireAdmin(["super_admin", "admin"]),
+  (req: AuthenticatedRequest, res: Response) => {
+    const existing = db.getBrandRoomAssetById(req.params.assetId);
+    if (!existing) return res.status(404).json({ error: "Brand Room asset not found" });
+    const { format, width, height } = req.body || {};
+    if (!["png", "jpeg", "svg", "pdf", "copy_pack"].includes(format)) {
+      return res.status(400).json({ error: "Export format must be png, jpeg, svg, pdf, or copy_pack" });
+    }
+    const updated = db.recordBrandRoomExport(existing.id, {
+      format,
+      width: typeof width === "number" ? width : undefined,
+      height: typeof height === "number" ? height : undefined,
+      exportedBy: req.user!.id,
+      exportedByEmail: req.user!.email,
+    });
+    db.createAdminAuditLog({
+      adminUserId: req.user!.id,
+      adminEmail: req.user!.email,
+      adminName: req.user!.fullName,
+      adminRole: req.user!.systemRole || "admin",
+      action: "BRAND_ROOM_ASSET_EXPORTED",
+      targetType: "brand_room",
+      targetId: existing.id,
+      targetName: existing.title,
+      details: { format, width, height },
+      ipAddress: req.ip || "127.0.0.1",
+      result: "success",
+    });
+    res.json({ success: true, asset: updated });
+  }
+);
+
+apiRouter.post(
+  "/admin/brand-room/assets/:assetId/publish",
+  requireAuth,
+  requireAdmin(["super_admin", "admin"]),
+  (req: AuthenticatedRequest, res: Response) => {
+    const existing = db.getBrandRoomAssetById(req.params.assetId);
+    if (!existing) return res.status(404).json({ error: "Brand Room asset not found" });
+    const { platform, status, scheduledFor, publishedUrl, notes } = req.body || {};
+
+    const platformCheck = validateBoundedString(platform, "platform", { required: true, minLength: 2, maxLength: 60 });
+    if (!platformCheck.ok) return res.status(400).json({ error: platformCheck.error });
+    if (status !== "scheduled_manual" && status !== "published_manual") {
+      return res.status(400).json({ error: "status must be scheduled_manual or published_manual" });
+    }
+
+    let safeUrl: string | undefined;
+    if (publishedUrl !== undefined && publishedUrl !== null && String(publishedUrl).trim() !== "") {
+      const rawUrl = String(publishedUrl).trim();
+      if (!isSafeAssetUrl(rawUrl) || !/^https?:\/\//i.test(rawUrl)) {
+        return res.status(400).json({ error: "publishedUrl must be a valid http(s) URL" });
+      }
+      safeUrl = rawUrl;
+    }
+
+    const updated = db.recordBrandRoomPublication(existing.id, {
+      platform: platformCheck.value,
+      status,
+      scheduledFor: validateBoundedString(scheduledFor, "scheduledFor", { maxLength: 60 }).value || undefined,
+      publishedUrl: safeUrl,
+      notes: validateBoundedString(notes, "notes", { maxLength: 400 }).value || undefined,
+      recordedBy: req.user!.fullName,
+    });
+
+    db.createAdminAuditLog({
+      adminUserId: req.user!.id,
+      adminEmail: req.user!.email,
+      adminName: req.user!.fullName,
+      adminRole: req.user!.systemRole || "admin",
+      action: "BRAND_ROOM_PUBLICATION_LOGGED",
+      targetType: "brand_room",
+      targetId: existing.id,
+      targetName: existing.title,
+      details: { platform: platformCheck.value, status, publishedUrl: safeUrl },
+      ipAddress: req.ip || "127.0.0.1",
+      result: "success",
+    });
+    res.json({ success: true, asset: updated });
+  }
+);
+
+apiRouter.delete(
+  "/admin/brand-room/assets/:assetId",
+  requireAuth,
+  requireAdmin(["super_admin", "admin"]),
+  (req: AuthenticatedRequest, res: Response) => {
+    const existing = db.getBrandRoomAssetById(req.params.assetId);
+    if (!existing) return res.status(404).json({ error: "Brand Room asset not found" });
+    db.deleteBrandRoomAsset(existing.id);
+    db.createAdminAuditLog({
+      adminUserId: req.user!.id,
+      adminEmail: req.user!.email,
+      adminName: req.user!.fullName,
+      adminRole: req.user!.systemRole || "admin",
+      action: "BRAND_ROOM_ASSET_DELETED",
+      targetType: "brand_room",
+      targetId: existing.id,
+      targetName: existing.title,
+      details: { category: existing.category },
+      ipAddress: req.ip || "127.0.0.1",
+      result: "success",
+    });
+    res.json({ success: true });
+  }
+);
+
 
 
 

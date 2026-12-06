@@ -32,6 +32,15 @@ import {
 } from "./domain/membershipBilling";
 import type { BillingCurrency, PaymentProviderId } from "./billing/paymentProviders";
 import { deletePrivateAudioFile } from "./audio/audioStorage";
+import { getGeminiTextModel } from "./ai/geminiClient";
+import type {
+  BrandRoomAsset,
+  BrandRoomCollection,
+  BrandRoomExportEntry,
+  BrandRoomPublicationEntry,
+  CmsBlogPost,
+} from "../src/types";
+import { DEFAULT_CMS_BLOG_POSTS } from "./domain/brandRoom";
 
 dotenv.config();
 
@@ -166,7 +175,7 @@ export interface AdminAuditLogRecord {
   adminName: string;
   adminRole: SystemAdminRole;
   action: string;
-  targetType: 'user' | 'workspace' | 'feature_flag' | 'system' | 'support' | 'security' | 'creative_request' | 'production_job' | 'asset';
+  targetType: 'user' | 'workspace' | 'feature_flag' | 'system' | 'support' | 'security' | 'brand_room' | 'cms' | 'creative_request' | 'production_job' | 'asset' | 'billing';
   targetId: string;
   targetName?: string;
   details: string | Record<string, any>;
@@ -228,6 +237,7 @@ export interface PlatformSettingsRecord {
   // ---- Phase 3 — admin-configurable production + plans (persisted) ----
   planConfigs?: ProductionPlanConfigRecord[];
   productionConfig?: ProductionConfigRecord;
+  cmsBlogInitialized?: boolean;
 }
 
 export interface MemberPermissions {
@@ -1943,6 +1953,9 @@ export interface DatabaseSchema {
   billing_audit_logs: BillingAuditLogRecord[];
   email_verifications: EmailVerificationRecord[];
   notification_outbox: NotificationOutboxRecord[];
+  brand_room_collections: BrandRoomCollection[];
+  brand_room_assets: BrandRoomAsset[];
+  cms_blog_posts: CmsBlogPost[];
   platform_settings: PlatformSettingsRecord;
 }
 
@@ -7414,6 +7427,15 @@ export class Database {
     const approvals = this.data.approval_requests || [];
     const supportTickets = this.data.support_tickets || [];
     const auditLogs = this.data.admin_audit_logs || [];
+    const requests = this.data.creative_requests || [];
+    const productionJobs = this.data.production_jobs || [];
+    const transactions = this.data.payment_transactions || [];
+    const subscriptions = this.data.subscriptions || [];
+    const outbox = this.data.notification_outbox || [];
+    const brandRoomAssets = this.data.brand_room_assets || [];
+    const brandRoomCollections = this.data.brand_room_collections || [];
+    const products = this.data.products || [];
+    const flags = this.data.feature_flags || [];
 
     const activeUsers = users.filter((u) => (u.status || "active") === "active").length;
     const suspendedUsers = users.filter((u) => u.status === "suspended").length;
@@ -7429,6 +7451,7 @@ export class Database {
     ).length;
 
     const activeWorkspaces = workspaces.filter((w) => (w.status || "active") === "active").length;
+    const suspendedWorkspaces = workspaces.filter((w) => w.status === "suspended").length;
 
     const workspacesByIdentity: Record<IdentityType, number> = {
       artist: workspaces.filter((w) => w.identityType === "artist").length,
@@ -7439,6 +7462,108 @@ export class Database {
     const openSupportTickets = supportTickets.filter((t) => t.status === "open" || t.status === "in_progress").length;
     const criticalTicketsCount = supportTickets.filter((t) => t.priority === "critical" && t.status !== "resolved").length;
 
+    // Actionable operational queues derived strictly from real records
+    const unassignedRequests = requests.filter(
+      (r) => !isTerminalRequestStatus(r.lifecycleStatus || r.status) && !r.assignedAdminId && !r.assignedProducer
+    ).length;
+    const pendingQcJobs = productionJobs.filter((j) => j.status === "INTERNAL_REVIEW").length;
+    const clientReviewJobs = productionJobs.filter((j) => j.status === "CLIENT_REVIEW").length;
+    const blockedJobs = productionJobs.filter(
+      (j) => j.status === "BLOCKED" || j.status === "AWAITING_CLARIFICATION"
+    ).length;
+    const nowMs = Date.now();
+    const overdueJobs = productionJobs.filter((j) => {
+      if (isTerminalJobStatus(j.status) || !j.dueDate || j.dueDate === "Flexible") return false;
+      const dueMs = new Date(j.dueDate).getTime();
+      return Number.isFinite(dueMs) && dueMs < nowMs;
+    }).length;
+
+    const failedPayments = transactions.filter((t) => t.status === "failed" || t.status === "disputed").length;
+    const pendingPayments = transactions.filter((t) => t.status === "pending").length;
+    const graceSubscriptions = subscriptions.filter((s) => s.status === "grace_period").length;
+    const pastDueSubscriptions = subscriptions.filter((s) => s.status === "past_due").length;
+
+    const outboxFailed = outbox.filter((o) => o.status === "failed" || o.status === "dead_letter").length;
+    const outboxPending = outbox.filter((o) => o.status === "pending" || o.status === "processing").length;
+
+    const brandRoomDrafts = brandRoomAssets.filter((a) => a.status === "draft" || a.status === "in_review").length;
+    const brandRoomApproved = brandRoomAssets.filter((a) => a.status === "approved").length;
+    const manualPublishedCount = brandRoomAssets.reduce(
+      (acc, a) => acc + (Array.isArray(a.publicationLog) ? a.publicationLog.length : 0),
+      0
+    );
+    const cmsPublishedPosts = this.getCmsBlogPosts(true).length;
+
+    const operationalAlerts: Array<{
+      id: string;
+      severity: "critical" | "warning" | "info";
+      title: string;
+      detail: string;
+      targetTab: string;
+      count: number;
+    }> = [];
+
+    if (criticalTicketsCount > 0) {
+      operationalAlerts.push({
+        id: "alert_critical_tickets",
+        severity: "critical",
+        title: `${criticalTicketsCount} critical support ticket${criticalTicketsCount === 1 ? "" : "s"}`,
+        detail: "Open customer escalations marked critical require triage.",
+        targetTab: "support",
+        count: criticalTicketsCount,
+      });
+    }
+    if (failedPayments > 0 || pastDueSubscriptions > 0) {
+      operationalAlerts.push({
+        id: "alert_billing_issues",
+        severity: "critical",
+        title: `${failedPayments + pastDueSubscriptions} billing & subscription alert${failedPayments + pastDueSubscriptions === 1 ? "" : "s"}`,
+        detail: `${failedPayments} failed/disputed payment(s), ${pastDueSubscriptions} past-due plan(s).`,
+        targetTab: "billing",
+        count: failedPayments + pastDueSubscriptions,
+      });
+    }
+    if (unassignedRequests > 0) {
+      operationalAlerts.push({
+        id: "alert_unassigned_requests",
+        severity: "warning",
+        title: `${unassignedRequests} unassigned production brief${unassignedRequests === 1 ? "" : "s"}`,
+        detail: "Creative briefs waiting for studio producer assignment.",
+        targetTab: "requests",
+        count: unassignedRequests,
+      });
+    }
+    if (pendingQcJobs > 0 || blockedJobs > 0 || overdueJobs > 0) {
+      operationalAlerts.push({
+        id: "alert_production_attention",
+        severity: overdueJobs > 0 || blockedJobs > 0 ? "warning" : "info",
+        title: `${pendingQcJobs} in QC · ${blockedJobs} blocked · ${overdueJobs} overdue`,
+        detail: "Review deliverables awaiting internal QC or resolve blocked briefs.",
+        targetTab: "attention",
+        count: pendingQcJobs + blockedJobs + overdueJobs,
+      });
+    }
+    if (outboxFailed > 0) {
+      operationalAlerts.push({
+        id: "alert_outbox_failures",
+        severity: "warning",
+        title: `${outboxFailed} failed notification delivery item${outboxFailed === 1 ? "" : "s"}`,
+        detail: "Email/notification outbox contains failed or dead-letter jobs.",
+        targetTab: "comms-integrations",
+        count: outboxFailed,
+      });
+    }
+    if (suspendedUsers > 0 || suspendedWorkspaces > 0) {
+      operationalAlerts.push({
+        id: "alert_suspensions",
+        severity: "info",
+        title: `${suspendedUsers} suspended user(s) · ${suspendedWorkspaces} suspended workspace(s)`,
+        detail: "Inspect account or tenant suspension status in Account & Workspace governance.",
+        targetTab: "users",
+        count: suspendedUsers + suspendedWorkspaces,
+      });
+    }
+
     // Database entity count
     let dbRecordsCount = 0;
     Object.values(this.data).forEach((collection) => {
@@ -7447,13 +7572,11 @@ export class Database {
       }
     });
 
+    const store = getDatabaseStore();
     let dbSizeKb = 0;
     try {
-      // Only report the JSON file size when the JSON store is actually active.
-      // In Postgres mode this file is not the source of truth and must not be
-      // read (or faked) for system-health reporting.
       const jsonFilePath = getJsonFilePath();
-      if (getDatabaseStore().kind === "json" && fs.existsSync(jsonFilePath)) {
+      if (store.kind === "json" && fs.existsSync(jsonFilePath)) {
         const stat = fs.statSync(jsonFilePath);
         dbSizeKb = Math.round(stat.size / 1024);
       }
@@ -7462,6 +7585,7 @@ export class Database {
     }
 
     const memoryUsage = process.memoryUsage();
+    const settings = this.getPlatformSettings();
 
     return {
       totalUsers: users.length,
@@ -7481,14 +7605,48 @@ export class Database {
       openSupportTickets,
       criticalTicketsCount,
       totalAuditEventsCount: auditLogs.length,
+      operationalQueues: {
+        unassignedRequests,
+        pendingQcJobs,
+        clientReviewJobs,
+        blockedJobs,
+        overdueJobs,
+        failedPayments,
+        pendingPayments,
+        graceSubscriptions,
+        pastDueSubscriptions,
+        suspendedUsers,
+        suspendedWorkspaces,
+        outboxFailed,
+        outboxPending,
+        brandRoomDrafts,
+        brandRoomApproved,
+        cmsPublishedPosts,
+      },
+      operationalAlerts,
+      recentAuditLogs: auditLogs.slice(0, 12),
+      brandRoomSummary: {
+        totalAssets: brandRoomAssets.length,
+        approvedAssets: brandRoomApproved,
+        draftAssets: brandRoomDrafts,
+        collectionsCount: brandRoomCollections.length,
+        manualPublishedCount,
+      },
+      catalogHealth: {
+        totalProductsServices: products.length,
+        publishedBlogPosts: cmsPublishedPosts,
+        activeFeatureFlags: flags.filter((f) => f.enabled).length,
+      },
       systemHealth: {
-        status: "operational" as const,
+        status: settings.maintenanceMode ? ("maintenance" as const) : ("operational" as const),
         uptimeSeconds: Math.floor(process.uptime()),
         memoryUsageMb: Math.round(memoryUsage.rss / (1024 * 1024)),
         dbRecordsCount,
         lastPingAt: new Date().toISOString(),
         aiStatus: process.env.GEMINI_API_KEY ? ("healthy" as const) : ("unconfigured" as const),
-        aiLatencyMs: 42,
+        aiLatencyMs: null,
+        activeTextModel: getGeminiTextModel(),
+        dbEngine: store.kind,
         databaseSizeKb: dbSizeKb,
         nodeVersion: process.version,
       },
@@ -7531,6 +7689,229 @@ export class Database {
     this.data.admin_audit_logs.unshift(newLog);
     this.persist();
     return newLog;
+  }
+
+  // ==========================================
+  // PHASE 12: BRAND ROOM (ISOLATED INTERNAL STUDIO)
+  // ==========================================
+
+  public getBrandRoomCollections(): BrandRoomCollection[] {
+    return [...(this.data.brand_room_collections || [])].sort((a, b) =>
+      (b.updatedAt || b.createdAt).localeCompare(a.updatedAt || a.createdAt)
+    );
+  }
+
+  public getBrandRoomCollectionById(id: string): BrandRoomCollection | undefined {
+    return (this.data.brand_room_collections || []).find((c) => c.id === id);
+  }
+
+  public createBrandRoomCollection(
+    input: Omit<BrandRoomCollection, "id" | "createdAt" | "updatedAt">
+  ): BrandRoomCollection {
+    if (!this.data.brand_room_collections) this.data.brand_room_collections = [];
+    const now = new Date().toISOString();
+    const record: BrandRoomCollection = {
+      id: "brc_" + crypto.randomUUID().substring(0, 8),
+      ...input,
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.data.brand_room_collections.unshift(record);
+    this.persist();
+    return record;
+  }
+
+  public deleteBrandRoomCollection(id: string): boolean {
+    const before = (this.data.brand_room_collections || []).length;
+    this.data.brand_room_collections = (this.data.brand_room_collections || []).filter((c) => c.id !== id);
+    if (this.data.brand_room_collections.length === before) return false;
+    (this.data.brand_room_assets || []).forEach((a) => {
+      if (a.collectionId === id) a.collectionId = undefined;
+    });
+    this.persist();
+    return true;
+  }
+
+  public getBrandRoomAssets(filter?: {
+    category?: string;
+    status?: string;
+    collectionId?: string;
+    formatId?: string;
+    search?: string;
+  }): BrandRoomAsset[] {
+    let list = [...(this.data.brand_room_assets || [])];
+    if (filter?.category && filter.category !== "all") {
+      list = list.filter((a) => a.category === filter.category);
+    }
+    if (filter?.status && filter.status !== "all") {
+      list = list.filter((a) => a.status === filter.status);
+    }
+    if (filter?.collectionId && filter.collectionId !== "all") {
+      list = list.filter((a) => a.collectionId === filter.collectionId);
+    }
+    if (filter?.formatId && filter.formatId !== "all") {
+      list = list.filter((a) => a.formatId === filter.formatId);
+    }
+    if (filter?.search && filter.search.trim()) {
+      const q = filter.search.trim().toLowerCase();
+      list = list.filter(
+        (a) =>
+          a.title.toLowerCase().includes(q) ||
+          a.headline.toLowerCase().includes(q) ||
+          a.topic.toLowerCase().includes(q) ||
+          a.caption.toLowerCase().includes(q)
+      );
+    }
+    return list.sort((a, b) => (b.updatedAt || b.createdAt).localeCompare(a.updatedAt || a.createdAt));
+  }
+
+  public getBrandRoomAssetById(id: string): BrandRoomAsset | undefined {
+    return (this.data.brand_room_assets || []).find((a) => a.id === id);
+  }
+
+  public createBrandRoomAsset(
+    input: Omit<BrandRoomAsset, "id" | "createdAt" | "updatedAt">
+  ): BrandRoomAsset {
+    if (!this.data.brand_room_assets) this.data.brand_room_assets = [];
+    const now = new Date().toISOString();
+    const record: BrandRoomAsset = {
+      id: "bra_" + crypto.randomUUID().substring(0, 8),
+      ...input,
+      variants: input.variants || [],
+      exportHistory: input.exportHistory || [],
+      publicationLog: input.publicationLog || [],
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.data.brand_room_assets.unshift(record);
+    this.persist();
+    return record;
+  }
+
+  public updateBrandRoomAsset(
+    id: string,
+    updates: Partial<Omit<BrandRoomAsset, "id" | "createdAt" | "createdBy">>
+  ): BrandRoomAsset | undefined {
+    const existing = this.getBrandRoomAssetById(id);
+    if (!existing) return undefined;
+    Object.assign(existing, updates, { updatedAt: new Date().toISOString() });
+    this.persist();
+    return existing;
+  }
+
+  public recordBrandRoomExport(
+    id: string,
+    entry: Omit<BrandRoomExportEntry, "id" | "exportedAt">
+  ): BrandRoomAsset | undefined {
+    const existing = this.getBrandRoomAssetById(id);
+    if (!existing) return undefined;
+    existing.exportHistory = [
+      {
+        id: "brexp_" + crypto.randomUUID().substring(0, 8),
+        ...entry,
+        exportedAt: new Date().toISOString(),
+      },
+      ...(existing.exportHistory || []),
+    ].slice(0, 40);
+    existing.updatedAt = new Date().toISOString();
+    this.persist();
+    return existing;
+  }
+
+  public recordBrandRoomPublication(
+    id: string,
+    entry: Omit<BrandRoomPublicationEntry, "id" | "recordedAt">
+  ): BrandRoomAsset | undefined {
+    const existing = this.getBrandRoomAssetById(id);
+    if (!existing) return undefined;
+    existing.publicationLog = [
+      {
+        id: "brpub_" + crypto.randomUUID().substring(0, 8),
+        ...entry,
+        recordedAt: new Date().toISOString(),
+      },
+      ...(existing.publicationLog || []),
+    ].slice(0, 40);
+    existing.updatedAt = new Date().toISOString();
+    this.persist();
+    return existing;
+  }
+
+  public deleteBrandRoomAsset(id: string): boolean {
+    const before = (this.data.brand_room_assets || []).length;
+    this.data.brand_room_assets = (this.data.brand_room_assets || []).filter((a) => a.id !== id);
+    if (this.data.brand_room_assets.length === before) return false;
+    this.persist();
+    return true;
+  }
+
+  // ==========================================
+  // PHASE 12: PUBLIC BLOG CMS
+  // ==========================================
+
+  private ensureCmsBlogSeededForMutation(): void {
+    const ps = this.getPlatformSettings();
+    if (!Array.isArray(this.data.cms_blog_posts)) {
+      this.data.cms_blog_posts = [];
+    }
+    if (this.data.cms_blog_posts.length === 0 && !ps.cmsBlogInitialized) {
+      this.data.cms_blog_posts = DEFAULT_CMS_BLOG_POSTS.map((p) => ({ ...p }));
+      this.updatePlatformSettings({ cmsBlogInitialized: true });
+    } else if (!ps.cmsBlogInitialized) {
+      this.updatePlatformSettings({ cmsBlogInitialized: true });
+    }
+  }
+
+  public getCmsBlogPosts(onlyPublished = false): CmsBlogPost[] {
+    const ps = this.getPlatformSettings();
+    const raw = this.data.cms_blog_posts || [];
+    const list =
+      raw.length === 0 && !ps.cmsBlogInitialized
+        ? DEFAULT_CMS_BLOG_POSTS.map((p) => ({ ...p }))
+        : [...raw];
+    const filtered = onlyPublished ? list.filter((p) => p.status === "published") : list;
+    return filtered.sort((a, b) => (b.updatedAt || b.createdAt).localeCompare(a.updatedAt || a.createdAt));
+  }
+
+  public getCmsBlogPostById(id: string): CmsBlogPost | undefined {
+    return this.getCmsBlogPosts(false).find((p) => p.id === id);
+  }
+
+  public createCmsBlogPost(
+    input: Omit<CmsBlogPost, "id" | "createdAt" | "updatedAt">
+  ): CmsBlogPost {
+    this.ensureCmsBlogSeededForMutation();
+    const now = new Date().toISOString();
+    const post: CmsBlogPost = {
+      id: "blog_" + crypto.randomUUID().substring(0, 8),
+      ...input,
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.data.cms_blog_posts.unshift(post);
+    this.persist();
+    return post;
+  }
+
+  public updateCmsBlogPost(
+    id: string,
+    updates: Partial<Omit<CmsBlogPost, "id" | "createdAt">>
+  ): CmsBlogPost | undefined {
+    this.ensureCmsBlogSeededForMutation();
+    const post = (this.data.cms_blog_posts || []).find((p) => p.id === id);
+    if (!post) return undefined;
+    Object.assign(post, updates, { updatedAt: new Date().toISOString() });
+    this.persist();
+    return post;
+  }
+
+  public deleteCmsBlogPost(id: string): boolean {
+    this.ensureCmsBlogSeededForMutation();
+    const before = (this.data.cms_blog_posts || []).length;
+    this.data.cms_blog_posts = (this.data.cms_blog_posts || []).filter((p) => p.id !== id);
+    if (this.data.cms_blog_posts.length === before) return false;
+    this.persist();
+    return true;
   }
 
   public getPlatformActivityLogs(filter?: { workspaceId?: string; limit?: number }) {

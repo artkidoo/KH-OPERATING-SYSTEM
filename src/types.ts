@@ -3062,7 +3062,7 @@ export interface AdminAuditLogItem {
   adminName: string;
   adminRole: SystemAdminRole;
   action: string;
-  targetType: 'user' | 'workspace' | 'feature_flag' | 'system' | 'support' | 'security';
+  targetType: 'user' | 'workspace' | 'feature_flag' | 'system' | 'support' | 'security' | 'brand_room' | 'cms' | 'creative_request' | 'production_job' | 'asset' | 'billing';
   targetId: string;
   targetName?: string;
   details: string | Record<string, any>;
@@ -3155,9 +3155,50 @@ export interface AdminOverviewStats {
     dbRecordsCount: number;
     lastPingAt: string;
     aiStatus: 'healthy' | 'unconfigured' | 'error';
-    aiLatencyMs: number;
+    aiLatencyMs: number | null;
+    activeTextModel?: string;
+    dbEngine?: 'postgres' | 'json';
     databaseSizeKb: number;
     nodeVersion: string;
+  };
+  operationalQueues?: {
+    unassignedRequests: number;
+    pendingQcJobs: number;
+    clientReviewJobs: number;
+    blockedJobs: number;
+    overdueJobs: number;
+    failedPayments: number;
+    pendingPayments: number;
+    graceSubscriptions: number;
+    pastDueSubscriptions: number;
+    suspendedUsers: number;
+    suspendedWorkspaces: number;
+    outboxFailed: number;
+    outboxPending: number;
+    brandRoomDrafts: number;
+    brandRoomApproved: number;
+    cmsPublishedPosts: number;
+  };
+  operationalAlerts?: Array<{
+    id: string;
+    severity: 'critical' | 'warning' | 'info';
+    title: string;
+    detail: string;
+    targetTab: string;
+    count: number;
+  }>;
+  recentAuditLogs?: AdminAuditLogItem[];
+  brandRoomSummary?: {
+    totalAssets: number;
+    approvedAssets: number;
+    draftAssets: number;
+    collectionsCount: number;
+    manualPublishedCount: number;
+  };
+  catalogHealth?: {
+    totalProductsServices: number;
+    publishedBlogPosts: number;
+    activeFeatureFlags: number;
   };
 }
 
@@ -3711,5 +3752,194 @@ export interface AdminBillingOverviewResponse {
   transactions: PaymentTransactionItem[];
   auditLogs: BillingAuditLogItem[];
 }
+
+// ==========================================
+// PHASE 12: KEEDOHUB BRAND ROOM & PUBLIC CMS
+// ==========================================
+
+export type BrandRoomCategoryId =
+  | 'platform_awareness'
+  | 'product_announcement'
+  | 'feature_launch'
+  | 'membership_promotion'
+  | 'artist_focused'
+  | 'brand_focused'
+  | 'creative_education'
+  | 'creative_inspiration'
+  | 'behind_the_scenes'
+  | 'showcase_portfolio'
+  | 'testimonials_stories'
+  | 'promotional_offer'
+  | 'launch_campaign'
+  | 'seasonal_content'
+  | 'community_engagement'
+  | 'thought_leadership';
+
+export type BrandRoomFormatId =
+  | 'ig_feed'
+  | 'ig_carousel'
+  | 'ig_story'
+  | 'ig_reel_cover'
+  | 'tiktok_cover'
+  | 'x_post'
+  | 'linkedin_post'
+  | 'og_banner'
+  | 'youtube_thumb'
+  | 'print_flyer';
+
+export type BrandRoomLayoutId =
+  | 'swiss_editorial'
+  | 'kinetic_poster'
+  | 'split_showcase'
+  | 'monolith_quote'
+  | 'product_release_grid'
+  | 'cinematic_banner'
+  | 'manifesto_column'
+  | 'spotlight_metric';
+
+export type BrandRoomAssetStatus = 'draft' | 'in_review' | 'approved' | 'archived';
+
+export interface BrandRoomCategoryMeta {
+  id: BrandRoomCategoryId;
+  label: string;
+  description: string;
+  defaultObjective: string;
+  defaultAudience: 'Artists' | 'Brands & Businesses' | 'Creators & Agencies' | 'All Audiences';
+}
+
+export interface BrandRoomFormatMeta {
+  id: BrandRoomFormatId;
+  label: string;
+  channel: string;
+  aspectRatio: string;
+  width: number;
+  height: number;
+  usageNote: string;
+}
+
+export interface BrandRoomLayoutMeta {
+  id: BrandRoomLayoutId;
+  label: string;
+  description: string;
+  mood: string;
+}
+
+export interface BrandRoomPaletteMeta {
+  id: string;
+  name: string;
+  background: string;
+  surface: string;
+  accent: string;
+  textPrimary: string;
+  textMuted: string;
+}
+
+export interface BrandRoomExportEntry {
+  id: string;
+  format: 'png' | 'jpeg' | 'svg' | 'pdf' | 'copy_pack';
+  width?: number;
+  height?: number;
+  exportedBy: string;
+  exportedByEmail: string;
+  exportedAt: string;
+}
+
+export interface BrandRoomPublicationEntry {
+  id: string;
+  platform: string;
+  status: 'scheduled_manual' | 'published_manual';
+  scheduledFor?: string;
+  publishedUrl?: string;
+  notes?: string;
+  recordedBy: string;
+  recordedAt: string;
+}
+
+export interface BrandRoomVariantSpec {
+  id: string;
+  formatId: BrandRoomFormatId;
+  layoutId: BrandRoomLayoutId;
+  headline: string;
+  subheadline: string;
+  ctaLabel: string;
+  caption?: string;
+  createdAt: string;
+}
+
+export interface BrandRoomCollection {
+  id: string;
+  name: string;
+  category: BrandRoomCategoryId;
+  description: string;
+  targetChannel?: string;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface BrandRoomAsset {
+  id: string;
+  title: string;
+  collectionId?: string;
+  category: BrandRoomCategoryId;
+  objective: string;
+  targetAudience: string;
+  topic: string;
+  keyMessage: string;
+  formatId: BrandRoomFormatId;
+  layoutId: BrandRoomLayoutId;
+  paletteId: string;
+  eyebrow: string;
+  headline: string;
+  subheadline: string;
+  bodyCopy: string;
+  ctaLabel: string;
+  visualAccent?: string;
+  backgroundImageUrl?: string;
+  caption: string;
+  hashtags: string[];
+  altText?: string;
+  status: BrandRoomAssetStatus;
+  reviewNotes?: string;
+  approvedBy?: string;
+  approvedAt?: string;
+  aiAssisted?: boolean;
+  aiSource?: 'gemini' | 'editorial_engine' | 'manual';
+  variants: BrandRoomVariantSpec[];
+  exportHistory: BrandRoomExportEntry[];
+  publicationLog: BrandRoomPublicationEntry[];
+  createdBy: string;
+  createdByName: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CmsBlogPost {
+  id: string;
+  slug: string;
+  pillar: 'artist' | 'brand' | 'creative_intelligence';
+  pillarLabel: string;
+  title: string;
+  subtitle: string;
+  readTime: string;
+  publishedAt: string;
+  thumbnailSvg: 'release' | 'dsp' | 'brand' | 'ai';
+  author: {
+    name: string;
+    role: string;
+    initials: string;
+  };
+  tags: string[];
+  excerpt: string;
+  content: string[];
+  takeaways: string[];
+  ctaText: string;
+  ctaAction: 'artist_signup' | 'brand_signup';
+  status: 'published' | 'draft';
+  updatedBy?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 
 
