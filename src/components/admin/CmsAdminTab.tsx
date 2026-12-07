@@ -8,9 +8,22 @@ import {
   RefreshCw,
   Megaphone,
   ShieldAlert,
+  Briefcase,
+  Music2,
+  Building2,
+  Lock,
+  ExternalLink,
+  Star,
 } from "lucide-react";
 import { api } from "../../services/api";
-import { CmsBlogPost, SystemAdminRole } from "../../types";
+import {
+  CmsBlogPost,
+  PortfolioCaseStudy,
+  PortfolioStatus,
+  PortfolioTrack,
+  PortfolioVisibility,
+  SystemAdminRole,
+} from "../../types";
 
 interface CmsAdminTabProps {
   currentUserRole: SystemAdminRole;
@@ -18,13 +31,36 @@ interface CmsAdminTabProps {
 }
 
 export const CmsAdminTab: React.FC<CmsAdminTabProps> = ({ currentUserRole, onRefreshStats }) => {
-  const canMutateBlog = currentUserRole === "super_admin" || currentUserRole === "admin";
+  const canMutateCms = currentUserRole === "super_admin" || currentUserRole === "admin";
   const isSuperAdmin = currentUserRole === "super_admin";
 
+  const [cmsMode, setCmsMode] = useState<"portfolio" | "blog">("portfolio");
   const [posts, setPosts] = useState<CmsBlogPost[]>([]);
+  const [portfolioItems, setPortfolioItems] = useState<PortfolioCaseStudy[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<{ type: "success" | "error"; text: string } | null>(null);
+
+  // Portfolio Filter & Editor State
+  const [portfolioTrackFilter, setPortfolioTrackFilter] = useState<"all" | PortfolioTrack>("all");
+  const [pEditingId, setPEditingId] = useState<string | null>(null);
+  const [pTitle, setPTitle] = useState("");
+  const [pSlug, setPSlug] = useState("");
+  const [pTrack, setPTrack] = useState<PortfolioTrack>("artist");
+  const [pCategory, setPCategory] = useState("Release Artwork Direction");
+  const [pClientLabel, setPClientLabel] = useState("");
+  const [pVisibility, setPVisibility] = useState<PortfolioVisibility>("public");
+  const [pClientApproval, setPClientApproval] = useState(false);
+  const [pFeatured, setPFeatured] = useState(false);
+  const [pDisplayOrder, setPDisplayOrder] = useState(0);
+  const [pStatus, setPStatus] = useState<PortfolioStatus>("draft");
+  const [pSummary, setPSummary] = useState("");
+  const [pChallenge, setPChallenge] = useState("");
+  const [pApproach, setPApproach] = useState("");
+  const [pDeliverablesText, setPDeliverablesText] = useState("");
+  const [pOutcomeSummary, setPOutcomeSummary] = useState("");
+  const [pTagsText, setPTagsText] = useState("");
+  const [pImageUrl, setPImageUrl] = useState("");
 
   // Selected / New Blog Post Editor State
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -53,11 +89,13 @@ export const CmsAdminTab: React.FC<CmsAdminTabProps> = ({ currentUserRole, onRef
   const loadData = async () => {
     setLoading(true);
     try {
-      const [blogRes, settingsRes] = await Promise.all([
+      const [blogRes, portfolioRes, settingsRes] = await Promise.all([
         api.admin.cms.listBlog(),
+        api.admin.cms.listPortfolio(),
         api.admin.getSettings(),
       ]);
       setPosts(blogRes.posts || []);
+      setPortfolioItems(portfolioRes.items || []);
       const b = settingsRes.settings?.systemNoticeBanner;
       if (b) {
         setBannerEnabled(Boolean(b.enabled));
@@ -75,6 +113,148 @@ export const CmsAdminTab: React.FC<CmsAdminTabProps> = ({ currentUserRole, onRef
     void loadData();
   }, []);
 
+  // =========================================================================
+  // PORTFOLIO CASE STUDIES HANDLERS
+  // =========================================================================
+  const resetPortfolioForm = () => {
+    setPEditingId(null);
+    setPTitle("");
+    setPSlug("");
+    setPTrack("artist");
+    setPCategory("Release Artwork Direction");
+    setPClientLabel("");
+    setPVisibility("public");
+    setPClientApproval(false);
+    setPFeatured(false);
+    setPDisplayOrder(0);
+    setPStatus("draft");
+    setPSummary("");
+    setPChallenge("");
+    setPApproach("");
+    setPDeliverablesText("");
+    setPOutcomeSummary("");
+    setPTagsText("");
+    setPImageUrl("");
+  };
+
+  const loadPortfolioForEdit = (item: PortfolioCaseStudy) => {
+    setPEditingId(item.id);
+    setPTitle(item.title);
+    setPSlug(item.slug);
+    setPTrack(item.track);
+    setPCategory(item.category);
+    setPClientLabel(item.clientLabel);
+    setPVisibility(item.visibility);
+    setPClientApproval(Boolean(item.clientApproval));
+    setPFeatured(Boolean(item.featured));
+    setPDisplayOrder(item.displayOrder || 0);
+    setPStatus(item.status);
+    setPSummary(item.summary || "");
+    setPChallenge(item.challenge || "");
+    setPApproach(item.approach || "");
+    setPDeliverablesText((item.deliverables || []).join("\n"));
+    setPOutcomeSummary(item.outcomeSummary || "");
+    setPTagsText((item.tags || []).join(", "));
+    setPImageUrl(item.imageUrl || "");
+  };
+
+  const portfolioPublishBlocked =
+    pStatus === "published" && (pVisibility === "confidential" || !pClientApproval);
+
+  const handleSavePortfolio = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!canMutateCms) return;
+    if (portfolioPublishBlocked) {
+      setNotice({
+        type: "error",
+        text: "Confidential or unapproved projects cannot be published to the public showcase.",
+      });
+      return;
+    }
+    setSaving(true);
+    setNotice(null);
+    try {
+      const payload: Partial<PortfolioCaseStudy> = {
+        title: pTitle.trim(),
+        slug: pSlug.trim() || undefined,
+        track: pTrack,
+        category: pCategory.trim() || "General Direction",
+        clientLabel: pClientLabel.trim() || (pVisibility === "anonymized" ? "Confidential Client (Anonymized)" : "Client Project"),
+        visibility: pVisibility,
+        clientApproval: pClientApproval,
+        featured: pFeatured,
+        displayOrder: Number(pDisplayOrder) || 0,
+        status: pStatus,
+        summary: pSummary.trim(),
+        challenge: pChallenge.trim(),
+        approach: pApproach.trim(),
+        deliverables: pDeliverablesText
+          .split("\n")
+          .map((d) => d.trim())
+          .filter(Boolean),
+        outcomeSummary: pOutcomeSummary.trim() || undefined,
+        tags: pTagsText
+          .split(",")
+          .map((t) => t.trim())
+          .filter(Boolean),
+        imageUrl: pImageUrl.trim() || undefined,
+      };
+
+      if (pEditingId) {
+        const res = await api.admin.cms.updatePortfolio(pEditingId, payload);
+        setPortfolioItems((prev) => prev.map((it) => (it.id === res.item.id ? res.item : it)));
+        setNotice({ type: "success", text: `Updated portfolio case study "${res.item.title}".` });
+      } else {
+        const res = await api.admin.cms.createPortfolio(payload);
+        setPortfolioItems((prev) => [res.item, ...prev]);
+        setPEditingId(res.item.id);
+        setPSlug(res.item.slug);
+        setNotice({ type: "success", text: `Created portfolio case study "${res.item.title}".` });
+      }
+      onRefreshStats?.();
+    } catch (err: any) {
+      setNotice({ type: "error", text: err?.message || "Failed to save portfolio case study." });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleTogglePortfolioStatus = async (item: PortfolioCaseStudy) => {
+    if (!canMutateCms) return;
+    const nextStatus: PortfolioStatus = item.status === "published" ? "draft" : "published";
+    try {
+      const res = await api.admin.cms.updatePortfolio(item.id, { status: nextStatus });
+      setPortfolioItems((prev) => prev.map((it) => (it.id === res.item.id ? res.item : it)));
+      setNotice({
+        type: "success",
+        text: `"${res.item.title}" is now ${nextStatus}.`,
+      });
+      onRefreshStats?.();
+    } catch (err: any) {
+      setNotice({ type: "error", text: err?.message || "Cannot publish case study." });
+    }
+  };
+
+  const handleDeletePortfolio = async (item: PortfolioCaseStudy) => {
+    if (!canMutateCms) return;
+    try {
+      await api.admin.cms.deletePortfolio(item.id);
+      setPortfolioItems((prev) => prev.filter((it) => it.id !== item.id));
+      if (pEditingId === item.id) resetPortfolioForm();
+      setNotice({ type: "success", text: `Deleted case study "${item.title}".` });
+      onRefreshStats?.();
+    } catch (err: any) {
+      setNotice({ type: "error", text: err?.message || "Failed to delete case study." });
+    }
+  };
+
+  const filteredPortfolio = portfolioItems.filter(
+    (item) => portfolioTrackFilter === "all" || item.track === portfolioTrackFilter
+  );
+
+  // =========================================================================
+  // BLOG HANDLERS
+  // =========================================================================
   const resetForm = () => {
     setEditingId(null);
     setTitle("");
@@ -115,15 +295,16 @@ export const CmsAdminTab: React.FC<CmsAdminTabProps> = ({ currentUserRole, onRef
 
   const handleSavePost = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!canMutateBlog) return;
+    if (!canMutateCms) return;
     setSaving(true);
     setNotice(null);
     try {
-      const initials = authorName
-        .split(/\s+/)
-        .map((w) => w[0]?.toUpperCase() || "")
-        .join("")
-        .slice(0, 2) || "KH";
+      const initials =
+        authorName
+          .split(/\s+/)
+          .map((w) => w[0]?.toUpperCase() || "")
+          .join("")
+          .slice(0, 2) || "KH";
       const payload: Partial<CmsBlogPost> = {
         title: title.trim(),
         subtitle: subtitle.trim(),
@@ -166,7 +347,7 @@ export const CmsAdminTab: React.FC<CmsAdminTabProps> = ({ currentUserRole, onRef
   };
 
   const handleToggleStatus = async (post: CmsBlogPost) => {
-    if (!canMutateBlog) return;
+    if (!canMutateCms) return;
     const nextStatus = post.status === "published" ? "draft" : "published";
     try {
       const res = await api.admin.cms.updateBlog(post.id, { status: nextStatus });
@@ -182,7 +363,7 @@ export const CmsAdminTab: React.FC<CmsAdminTabProps> = ({ currentUserRole, onRef
   };
 
   const handleDeletePost = async (post: CmsBlogPost) => {
-    if (!canMutateBlog) return;
+    if (!canMutateCms) return;
     try {
       await api.admin.cms.deleteBlog(post.id);
       setPosts((prev) => prev.filter((p) => p.id !== post.id));
@@ -214,14 +395,18 @@ export const CmsAdminTab: React.FC<CmsAdminTabProps> = ({ currentUserRole, onRef
     }
   };
 
+  const publicPortfolioCount = portfolioItems.filter(
+    (p) => p.status === "published" && p.clientApproval && p.visibility !== "confidential"
+  ).length;
+
   return (
     <div className="space-y-6 animate-fadeIn">
       {notice && (
         <div
           className={`px-4 py-3 rounded-xl border text-xs flex items-center justify-between ${
             notice.type === "error"
-              ? "bg-rose-950/30 border-rose-500/40 text-rose-200"
-              : "bg-emerald-950/30 border-emerald-500/40 text-emerald-200"
+              ? "bg-rose-500/15 border-rose-500/40 text-rose-500"
+              : "bg-emerald-500/15 border-emerald-500/40 text-emerald-500"
           }`}
         >
           <span>{notice.text}</span>
@@ -235,329 +420,393 @@ export const CmsAdminTab: React.FC<CmsAdminTabProps> = ({ currentUserRole, onRef
         </div>
       )}
 
-      {/* Public Announcement Banner Control */}
-      <form
-        onSubmit={handleSaveBanner}
-        className="rounded-2xl border border-theme-main bg-theme-card p-5 space-y-3"
-      >
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h3 className="text-sm font-bold text-theme-main flex items-center gap-2">
-              <Megaphone className="w-4 h-4 text-theme-accent" />
-              <span>Public Platform Announcement Banner</span>
-            </h3>
-            <p className="text-xs text-theme-muted">
-              Controls the top public announcement banner fetched alongside `/api/public/blog`.
-            </p>
-          </div>
-          {!isSuperAdmin && (
-            <span className="text-[11px] font-mono text-amber-400 flex items-center gap-1">
-              <ShieldAlert className="w-3.5 h-3.5" />
-              <span>Super Admin required to modify global banner</span>
-            </span>
-          )}
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-center">
-          <label className="md:col-span-2 flex items-center gap-2 text-xs text-theme-main cursor-pointer">
-            <input
-              type="checkbox"
-              checked={bannerEnabled}
-              disabled={!isSuperAdmin}
-              onChange={(e) => setBannerEnabled(e.target.checked)}
-              className="rounded border-theme-main"
-            />
-            <span>Enabled</span>
-          </label>
-
-          <select
-            value={bannerType}
-            disabled={!isSuperAdmin}
-            onChange={(e) => setBannerType(e.target.value as "info" | "warning" | "critical")}
-            className="md:col-span-2 px-3 py-2 rounded-xl bg-theme-input border border-theme-main text-xs text-theme-main"
+      {/* Dual CMS Workspace Switcher */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-theme-main bg-theme-card p-3">
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setCmsMode("portfolio")}
+            className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 cursor-pointer transition-colors ${
+              cmsMode === "portfolio"
+                ? "bg-theme-accent text-white shadow-sm"
+                : "text-theme-muted hover:text-theme-main hover:bg-theme-elevated"
+            }`}
           >
-            <option value="info">Info</option>
-            <option value="warning">Warning</option>
-            <option value="critical">Critical</option>
-          </select>
-
-          <input
-            type="text"
-            value={bannerText}
-            disabled={!isSuperAdmin}
-            onChange={(e) => setBannerText(e.target.value)}
-            placeholder="Optional public announcement copy..."
-            className="md:col-span-6 px-3 py-2 rounded-xl bg-theme-input border border-theme-main text-xs text-theme-main"
-          />
-
-          {isSuperAdmin && (
-            <button
-              type="submit"
-              disabled={savingBanner}
-              className="md:col-span-2 py-2 px-3 rounded-xl bg-theme-accent text-white text-xs font-bold cursor-pointer disabled:opacity-50"
-            >
-              {savingBanner ? "Saving…" : "Update Banner"}
-            </button>
-          )}
+            <Briefcase className="w-3.5 h-3.5" />
+            <span>
+              Portfolio Case Studies ({portfolioItems.length} · {publicPortfolioCount} live)
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setCmsMode("blog")}
+            className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 cursor-pointer transition-colors ${
+              cmsMode === "blog"
+                ? "bg-theme-accent text-white shadow-sm"
+                : "text-theme-muted hover:text-theme-main hover:bg-theme-elevated"
+            }`}
+          >
+            <FileEdit className="w-3.5 h-3.5" />
+            <span>Blog &amp; Journal Articles ({posts.length})</span>
+          </button>
         </div>
-      </form>
 
-      {/* Blog Articles CMS */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
-        {/* Article List */}
-        <div className="xl:col-span-5 rounded-2xl border border-theme-main bg-theme-card p-5 space-y-4">
-          <div className="flex items-center justify-between">
-            <div>
-              <h3 className="text-sm font-bold text-theme-main">Blog Articles ({posts.length})</h3>
-              <p className="text-[11px] text-theme-muted">Synced directly to `/blog`</p>
-            </div>
-            <div className="flex items-center gap-2">
-              {canMutateBlog && (
-                <button
-                  type="button"
-                  onClick={resetForm}
-                  className="px-2.5 py-1.5 rounded-lg bg-theme-accent text-white text-xs font-semibold flex items-center gap-1 cursor-pointer"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>New Article</span>
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => void loadData()}
-                className="p-1.5 rounded-lg border border-theme-main text-theme-muted hover:text-theme-main cursor-pointer"
-                title="Refresh articles"
-              >
-                <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
-              </button>
-            </div>
-          </div>
+        <a
+          href={cmsMode === "portfolio" ? "/portfolio" : "/journal"}
+          target="_blank"
+          rel="noreferrer"
+          className="px-3 py-1.5 rounded-xl border border-theme-main text-xs font-semibold text-theme-muted hover:text-theme-main flex items-center gap-1.5"
+        >
+          <span>Open Public {cmsMode === "portfolio" ? "/portfolio" : "/journal"}</span>
+          <ExternalLink className="w-3.5 h-3.5" />
+        </a>
+      </div>
 
-          <div className="space-y-2.5 max-h-[560px] overflow-y-auto pr-1">
-            {posts.map((post) => (
-              <div
-                key={post.id}
-                className={`p-3.5 rounded-xl border transition-colors space-y-2 ${
-                  editingId === post.id
-                    ? "border-theme-accent bg-theme-accent/10"
-                    : "border-theme-main bg-theme-main/40"
-                }`}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[10px] font-mono uppercase text-theme-muted">{post.pillarLabel}</span>
-                  <span
-                    className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold uppercase ${
-                      post.status === "published"
-                        ? "bg-emerald-500/15 text-emerald-400"
-                        : "bg-amber-500/15 text-amber-400"
-                    }`}
-                  >
-                    {post.status}
-                  </span>
-                </div>
-                <div className="text-xs font-bold text-theme-main line-clamp-2">{post.title}</div>
-                <div className="text-[11px] text-theme-muted flex items-center justify-between">
-                  <span>{post.author.name} · {post.readTime}</span>
-                  <span>{post.publishedAt}</span>
-                </div>
-                <div className="pt-2 border-t border-theme-main/60 flex items-center justify-between gap-2">
+      {cmsMode === "portfolio" ? (
+        <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+          {/* Portfolio Case Studies Roster */}
+          <div className="xl:col-span-5 rounded-2xl border border-theme-main bg-theme-card p-5 space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-bold text-theme-main">
+                  Case Studies ({filteredPortfolio.length})
+                </h3>
+                <p className="text-[11px] text-theme-muted">
+                  Only approved &amp; non-confidential items appear on /portfolio &amp; sitemap
+                </p>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                {canMutateCms && (
                   <button
                     type="button"
-                    onClick={() => loadPostForEdit(post)}
-                    className="px-2.5 py-1 rounded-lg bg-theme-elevated text-[11px] font-semibold text-theme-main flex items-center gap-1 cursor-pointer"
+                    onClick={resetPortfolioForm}
+                    className="px-2.5 py-1.5 rounded-lg bg-theme-accent text-white text-xs font-semibold flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
                   >
-                    <FileEdit className="w-3 h-3" />
-                    <span>{canMutateBlog ? "Edit" : "Inspect"}</span>
+                    <Plus className="w-3.5 h-3.5 shrink-0" />
+                    <span>New Case Study</span>
                   </button>
-                  {canMutateBlog && (
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => void handleToggleStatus(post)}
-                        title={post.status === "published" ? "Unpublish to Draft" : "Publish"}
-                        className="px-2 py-1 rounded-lg border border-theme-main text-[11px] text-theme-main flex items-center gap-1 cursor-pointer"
-                      >
-                        {post.status === "published" ? (
-                          <Clock className="w-3 h-3 text-amber-400" />
-                        ) : (
-                          <CheckCircle2 className="w-3 h-3 text-emerald-400" />
-                        )}
-                        <span>{post.status === "published" ? "Unpublish" : "Publish"}</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => void handleDeletePost(post)}
-                        title="Delete article"
-                        className="p-1.5 rounded-lg border border-rose-500/30 text-rose-400 hover:bg-rose-500/10 cursor-pointer"
-                      >
-                        <Trash2 className="w-3 h-3" />
-                      </button>
-                    </div>
-                  )}
+                )}
+                <button
+                  type="button"
+                  onClick={() => void loadData()}
+                  className="p-1.5 rounded-lg border border-theme-main text-theme-muted hover:text-theme-main cursor-pointer"
+                  title="Refresh portfolio"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
+                </button>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              {(["all", "artist", "brand"] as const).map((tr) => (
+                <button
+                  key={tr}
+                  type="button"
+                  onClick={() => setPortfolioTrackFilter(tr)}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer ${
+                    portfolioTrackFilter === tr
+                      ? "bg-theme-accent text-white"
+                      : "bg-theme-main/40 border border-theme-main text-theme-muted hover:text-theme-main"
+                  }`}
+                >
+                  {tr === "all" ? "All Tracks" : tr === "artist" ? "Artist Track" : "Business Track"}
+                </button>
+              ))}
+            </div>
+
+            <div className="space-y-2.5 max-h-[600px] overflow-y-auto pr-1">
+              {filteredPortfolio.length === 0 ? (
+                <div className="p-6 rounded-xl border border-dashed border-theme-main text-center text-xs text-theme-muted space-y-1">
+                  <div>No case studies created in this track yet.</div>
+                  <div className="text-[11px]">
+                    Public /portfolio honestly shows Illustrative Format Specimens until approved work is published.
+                  </div>
                 </div>
-              </div>
-            ))}
-          </div>
-        </div>
+              ) : (
+                filteredPortfolio.map((item) => {
+                  const isLivePublic =
+                    item.status === "published" &&
+                    item.clientApproval &&
+                    item.visibility !== "confidential";
+                  return (
+                    <div
+                      key={item.id}
+                      className={`p-3.5 rounded-xl border transition-colors space-y-2 ${
+                        pEditingId === item.id
+                          ? "border-theme-accent bg-theme-accent/10"
+                          : "border-theme-main bg-theme-main/40"
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-1.5">
+                        <span className="inline-flex items-center gap-1 text-[10px] font-mono uppercase text-theme-muted">
+                          {item.track === "artist" ? (
+                            <Music2 className="w-3 h-3 text-rose-500" />
+                          ) : (
+                            <Building2 className="w-3 h-3 text-blue-500" />
+                          )}
+                          <span>
+                            {item.track} · {item.category}
+                          </span>
+                        </span>
+                        <div className="flex items-center gap-1">
+                          {item.featured && (
+                            <span className="px-1.5 py-0.5 rounded text-[9px] font-mono font-bold uppercase bg-amber-500/15 text-amber-500">
+                              Featured
+                            </span>
+                          )}
+                          <span
+                            className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold uppercase ${
+                              isLivePublic
+                                ? "bg-emerald-500/15 text-emerald-500"
+                                : "bg-theme-elevated text-theme-muted"
+                            }`}
+                          >
+                            {isLivePublic ? "Public Live" : item.status}
+                          </span>
+                        </div>
+                      </div>
 
-        {/* Article Composer / Editor */}
-        <form
-          onSubmit={handleSavePost}
-          className="xl:col-span-7 rounded-2xl border border-theme-main bg-theme-card p-5 space-y-4"
-        >
-          <div className="flex items-center justify-between border-b border-theme-main pb-3">
-            <h3 className="text-sm font-bold text-theme-main">
-              {editingId ? "Edit Blog Article" : "Publish New Blog Article"}
-            </h3>
-            {!canMutateBlog && (
-              <span className="text-[11px] text-amber-400 font-mono">Support Tier: Read Only</span>
+                      <div className="text-xs font-bold text-theme-main line-clamp-2">{item.title}</div>
+
+                      <div className="text-[11px] text-theme-muted flex flex-wrap items-center justify-between gap-2">
+                        <span>Client: {item.clientLabel}</span>
+                        <span className="font-mono text-[10px]">
+                          {item.visibility} · {item.clientApproval ? "Approved" : "Unapproved"}
+                        </span>
+                      </div>
+
+                      <div className="pt-2 border-t border-theme-main/60 flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => loadPortfolioForEdit(item)}
+                            className="px-2.5 py-1 rounded-lg bg-theme-elevated text-[11px] font-semibold text-theme-main flex items-center gap-1 cursor-pointer"
+                          >
+                            <FileEdit className="w-3 h-3" />
+                            <span>{canMutateCms ? "Edit" : "Inspect"}</span>
+                          </button>
+                          {isLivePublic && (
+                            <a
+                              href={`/portfolio/${encodeURIComponent(item.slug)}`}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="px-2 py-1 rounded-lg border border-theme-main text-[11px] text-theme-muted hover:text-theme-main flex items-center gap-1"
+                            >
+                              <ExternalLink className="w-3 h-3" />
+                            </a>
+                          )}
+                        </div>
+
+                        {canMutateCms && (
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => void handleTogglePortfolioStatus(item)}
+                              className="px-2 py-1 rounded-lg border border-theme-main text-[11px] text-theme-main flex items-center gap-1 cursor-pointer"
+                            >
+                              {item.status === "published" ? (
+                                <Clock className="w-3 h-3 text-amber-500" />
+                              ) : (
+                                <CheckCircle2 className="w-3 h-3 text-emerald-500" />
+                              )}
+                              <span>{item.status === "published" ? "Unpublish" : "Publish"}</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void handleDeletePortfolio(item)}
+                              title="Delete case study"
+                              className="p-1.5 rounded-lg border border-rose-500/30 text-rose-500 hover:bg-rose-500/10 cursor-pointer"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </div>
+
+          {/* Portfolio Case Study Editor */}
+          <form
+            onSubmit={handleSavePortfolio}
+            className="xl:col-span-7 rounded-2xl border border-theme-main bg-theme-card p-5 space-y-4"
+          >
+            <div className="flex items-center justify-between border-b border-theme-main pb-3">
+              <h3 className="text-sm font-bold text-theme-main">
+                {pEditingId ? "Edit Portfolio Case Study" : "Create Portfolio Case Study"}
+              </h3>
+              {!canMutateCms && (
+                <span className="text-[11px] text-amber-500 font-mono">Support Tier: Read Only</span>
+              )}
+            </div>
+
+            {portfolioPublishBlocked && (
+              <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-600 dark:text-amber-300 flex items-center gap-2">
+                <Lock className="w-4 h-4 shrink-0" />
+                <span>
+                  Confidentiality Guard: Public showcase items must have{" "}
+                  <strong>Client Approval checked</strong> and visibility set to{" "}
+                  <strong>Public</strong> or <strong>Anonymized</strong>.
+                </span>
+              </div>
             )}
-          </div>
 
-          <div className="space-y-3">
-            <div>
-              <label className="block text-[11px] font-semibold uppercase text-theme-muted mb-1">
-                Headline
-              </label>
-              <input
-                type="text"
-                required
-                disabled={!canMutateBlog}
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                placeholder="Article title shown on /blog cards"
-                className="w-full px-3 py-2 rounded-xl bg-theme-input border border-theme-main text-xs text-theme-main"
-              />
-            </div>
-
-            <div>
-              <label className="block text-[11px] font-semibold uppercase text-theme-muted mb-1">
-                Subtitle
-              </label>
-              <input
-                type="text"
-                disabled={!canMutateBlog}
-                value={subtitle}
-                onChange={(e) => setSubtitle(e.target.value)}
-                placeholder="Concise summary shown beneath the card title"
-                className="w-full px-3 py-2 rounded-xl bg-theme-input border border-theme-main text-xs text-theme-main"
-              />
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="block text-[11px] font-semibold uppercase text-theme-muted mb-1">
-                  Pillar
-                </label>
-                <select
-                  value={pillar}
-                  disabled={!canMutateBlog}
-                  onChange={(e) =>
-                    setPillar(e.target.value as "artist" | "brand" | "creative_intelligence")
-                  }
-                  className="w-full px-3 py-2 rounded-xl bg-theme-input border border-theme-main text-xs text-theme-main"
-                >
-                  <option value="artist">Artist OS</option>
-                  <option value="brand">Brand OS</option>
-                  <option value="creative_intelligence">Creative Intelligence</option>
-                </select>
-              </div>
-              <div>
-                <label className="block text-[11px] font-semibold uppercase text-theme-muted mb-1">
-                  Card Label
+                  Case Study Title
                 </label>
                 <input
                   type="text"
-                  disabled={!canMutateBlog}
-                  value={pillarLabel}
-                  onChange={(e) => setPillarLabel(e.target.value)}
+                  required
+                  disabled={!canMutateCms}
+                  value={pTitle}
+                  onChange={(e) => setPTitle(e.target.value)}
+                  placeholder="e.g.Midnight Lagos Single Artwork & Rollout Kit"
                   className="w-full px-3 py-2 rounded-xl bg-theme-input border border-theme-main text-xs text-theme-main"
                 />
               </div>
               <div>
                 <label className="block text-[11px] font-semibold uppercase text-theme-muted mb-1">
-                  Status
+                  URL Slug (Optional auto-generated)
                 </label>
-                <select
-                  value={status}
-                  disabled={!canMutateBlog}
-                  onChange={(e) => setStatus(e.target.value as "published" | "draft")}
-                  className="w-full px-3 py-2 rounded-xl bg-theme-input border border-theme-main text-xs text-theme-main"
-                >
-                  <option value="published">Published (Live)</option>
-                  <option value="draft">Draft (Hidden)</option>
-                </select>
+                <input
+                  type="text"
+                  disabled={!canMutateCms}
+                  value={pSlug}
+                  onChange={(e) => setPSlug(e.target.value)}
+                  placeholder="midnight-lagos-rollout"
+                  className="w-full px-3 py-2 rounded-xl bg-theme-input border border-theme-main text-xs font-mono text-theme-main"
+                />
               </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
                 <label className="block text-[11px] font-semibold uppercase text-theme-muted mb-1">
-                  Author Name
-                </label>
-                <input
-                  type="text"
-                  disabled={!canMutateBlog}
-                  value={authorName}
-                  onChange={(e) => setAuthorName(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl bg-theme-input border border-theme-main text-xs text-theme-main"
-                />
-              </div>
-              <div>
-                <label className="block text-[11px] font-semibold uppercase text-theme-muted mb-1">
-                  Read Time
-                </label>
-                <input
-                  type="text"
-                  disabled={!canMutateBlog}
-                  value={readTime}
-                  onChange={(e) => setReadTime(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl bg-theme-input border border-theme-main text-xs text-theme-main"
-                />
-              </div>
-              <div>
-                <label className="block text-[11px] font-semibold uppercase text-theme-muted mb-1">
-                  Thumbnail Motif
+                  Track
                 </label>
                 <select
-                  value={thumbnailSvg}
-                  disabled={!canMutateBlog}
-                  onChange={(e) => setThumbnailSvg(e.target.value as "release" | "dsp" | "brand" | "ai")}
+                  value={pTrack}
+                  disabled={!canMutateCms}
+                  onChange={(e) => setPTrack(e.target.value as PortfolioTrack)}
                   className="w-full px-3 py-2 rounded-xl bg-theme-input border border-theme-main text-xs text-theme-main"
                 >
-                  <option value="release">Release Engine</option>
-                  <option value="dsp">DSP Analytics</option>
-                  <option value="brand">Brand Architecture</option>
-                  <option value="ai">Creative Intelligence</option>
+                  <option value="artist">Artist Track</option>
+                  <option value="brand">Business / Brand Track</option>
                 </select>
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold uppercase text-theme-muted mb-1">
+                  Category
+                </label>
+                <input
+                  type="text"
+                  disabled={!canMutateCms}
+                  value={pCategory}
+                  onChange={(e) => setPCategory(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl bg-theme-input border border-theme-main text-xs text-theme-main"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold uppercase text-theme-muted mb-1">
+                  Client / Anonymized Label
+                </label>
+                <input
+                  type="text"
+                  disabled={!canMutateCms}
+                  value={pClientLabel}
+                  onChange={(e) => setPClientLabel(e.target.value)}
+                  placeholder="Client Name or Emerging Fintech Studio"
+                  className="w-full px-3 py-2 rounded-xl bg-theme-input border border-theme-main text-xs text-theme-main"
+                />
               </div>
             </div>
 
-            <div>
-              <label className="block text-[11px] font-semibold uppercase text-theme-muted mb-1">
-                Article Body Paragraphs (Separate paragraphs with a blank line)
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label className="block text-[11px] font-semibold uppercase text-theme-muted mb-1">
+                  Confidentiality Visibility
+                </label>
+                <select
+                  value={pVisibility}
+                  disabled={!canMutateCms}
+                  onChange={(e) => setPVisibility(e.target.value as PortfolioVisibility)}
+                  className="w-full px-3 py-2 rounded-xl bg-theme-input border border-theme-main text-xs text-theme-main"
+                >
+                  <option value="public">Public (Named Client)</option>
+                  <option value="anonymized">Anonymized Client</option>
+                  <option value="confidential">Confidential (Blocked)</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold uppercase text-theme-muted mb-1">
+                  Publication Status
+                </label>
+                <select
+                  value={pStatus}
+                  disabled={!canMutateCms}
+                  onChange={(e) => setPStatus(e.target.value as PortfolioStatus)}
+                  className="w-full px-3 py-2 rounded-xl bg-theme-input border border-theme-main text-xs text-theme-main"
+                >
+                  <option value="draft">Draft (Internal Only)</option>
+                  <option value="published">Published (Live Showcase)</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold uppercase text-theme-muted mb-1">
+                  Display Order
+                </label>
+                <input
+                  type="number"
+                  disabled={!canMutateCms}
+                  value={pDisplayOrder}
+                  onChange={(e) => setPDisplayOrder(Number(e.target.value))}
+                  className="w-full px-3 py-2 rounded-xl bg-theme-input border border-theme-main text-xs font-mono text-theme-main"
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-6 py-1">
+              <label className="flex items-center gap-2 text-xs text-theme-main cursor-pointer">
+                <input
+                  type="checkbox"
+                  disabled={!canMutateCms}
+                  checked={pClientApproval}
+                  onChange={(e) => setPClientApproval(e.target.checked)}
+                  className="rounded border-theme-main"
+                />
+                <span>Client explicitly approved public showcase</span>
               </label>
-              <textarea
-                rows={5}
-                required
-                disabled={!canMutateBlog}
-                value={bodyParagraphs}
-                onChange={(e) => setBodyParagraphs(e.target.value)}
-                placeholder="Write clear editorial paragraphs..."
-                className="w-full px-3 py-2 rounded-xl bg-theme-input border border-theme-main text-xs text-theme-main"
-              />
+
+              <label className="flex items-center gap-2 text-xs text-theme-main cursor-pointer">
+                <input
+                  type="checkbox"
+                  disabled={!canMutateCms}
+                  checked={pFeatured}
+                  onChange={(e) => setPFeatured(e.target.checked)}
+                  className="rounded border-theme-main"
+                />
+                <span className="flex items-center gap-1">
+                  <Star className="w-3.5 h-3.5 text-amber-500" /> Feature on homepage / sitemap priority
+                </span>
+              </label>
             </div>
 
             <div>
               <label className="block text-[11px] font-semibold uppercase text-theme-muted mb-1">
-                Operational Takeaways (One per line)
+                Executive Summary
               </label>
               <textarea
-                rows={3}
-                disabled={!canMutateBlog}
-                value={takeawaysText}
-                onChange={(e) => setTakeawaysText(e.target.value)}
-                placeholder="First takeaway&#10;Second takeaway"
+                rows={2}
+                required
+                disabled={!canMutateCms}
+                value={pSummary}
+                onChange={(e) => setPSummary(e.target.value)}
+                placeholder="Clear 1-2 sentence overview shown on Portfolio cards..."
                 className="w-full px-3 py-2 rounded-xl bg-theme-input border border-theme-main text-xs text-theme-main"
               />
             </div>
@@ -565,45 +814,101 @@ export const CmsAdminTab: React.FC<CmsAdminTabProps> = ({ currentUserRole, onRef
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="block text-[11px] font-semibold uppercase text-theme-muted mb-1">
-                  CTA Button Text
+                  Context &amp; Challenge
                 </label>
-                <input
-                  type="text"
-                  disabled={!canMutateBlog}
-                  value={ctaText}
-                  onChange={(e) => setCtaText(e.target.value)}
+                <textarea
+                  rows={3}
+                  disabled={!canMutateCms}
+                  value={pChallenge}
+                  onChange={(e) => setPChallenge(e.target.value)}
                   className="w-full px-3 py-2 rounded-xl bg-theme-input border border-theme-main text-xs text-theme-main"
                 />
               </div>
               <div>
                 <label className="block text-[11px] font-semibold uppercase text-theme-muted mb-1">
-                  CTA Signup Track
+                  Studio Approach
                 </label>
-                <select
-                  value={ctaAction}
-                  disabled={!canMutateBlog}
-                  onChange={(e) => setCtaAction(e.target.value as "artist_signup" | "brand_signup")}
+                <textarea
+                  rows={3}
+                  disabled={!canMutateCms}
+                  value={pApproach}
+                  onChange={(e) => setPApproach(e.target.value)}
                   className="w-full px-3 py-2 rounded-xl bg-theme-input border border-theme-main text-xs text-theme-main"
-                >
-                  <option value="artist_signup">Artist Workspace Signup</option>
-                  <option value="brand_signup">Business / Brand Signup</option>
-                </select>
+                />
               </div>
             </div>
 
-            {canMutateBlog && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-[11px] font-semibold uppercase text-theme-muted mb-1">
+                  Deliverables Included (One per line)
+                </label>
+                <textarea
+                  rows={3}
+                  disabled={!canMutateCms}
+                  value={pDeliverablesText}
+                  onChange={(e) => setPDeliverablesText(e.target.value)}
+                  placeholder="3000x3000 Master Cover&#10;Rollout Story Suite"
+                  className="w-full px-3 py-2 rounded-xl bg-theme-input border border-theme-main text-xs text-theme-main"
+                />
+              </div>
+              <div className="space-y-3">
+                <div>
+                  <label className="block text-[11px] font-semibold uppercase text-theme-muted mb-1">
+                    Outcome / Benchmark Summary
+                  </label>
+                  <input
+                    type="text"
+                    disabled={!canMutateCms}
+                    value={pOutcomeSummary}
+                    onChange={(e) => setPOutcomeSummary(e.target.value)}
+                    placeholder="Delivered 14 days ahead of launch window"
+                    className="w-full px-3 py-2 rounded-xl bg-theme-input border border-theme-main text-xs text-theme-main"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold uppercase text-theme-muted mb-1">
+                    Artwork / Case Image URL (Optional)
+                  </label>
+                  <input
+                    type="text"
+                    disabled={!canMutateCms}
+                    value={pImageUrl}
+                    onChange={(e) => setPImageUrl(e.target.value)}
+                    placeholder="https://... or /assets/..."
+                    className="w-full px-3 py-2 rounded-xl bg-theme-input border border-theme-main text-xs text-theme-main"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-semibold uppercase text-theme-muted mb-1">
+                Tags (Comma-separated)
+              </label>
+              <input
+                type="text"
+                disabled={!canMutateCms}
+                value={pTagsText}
+                onChange={(e) => setPTagsText(e.target.value)}
+                placeholder="Cover Art, DSP Press Kit, Brand System"
+                className="w-full px-3 py-2 rounded-xl bg-theme-input border border-theme-main text-xs text-theme-main"
+              />
+            </div>
+
+            {canMutateCms && (
               <div className="pt-2 flex items-center gap-2">
                 <button
                   type="submit"
-                  disabled={saving}
+                  disabled={saving || portfolioPublishBlocked}
                   className="px-4 py-2 rounded-xl bg-theme-accent text-white text-xs font-bold cursor-pointer disabled:opacity-50"
                 >
-                  {saving ? "Saving…" : editingId ? "Save Article Changes" : "Create Article"}
+                  {saving ? "Saving…" : pEditingId ? "Save Case Study Changes" : "Create Case Study"}
                 </button>
-                {editingId && (
+                {pEditingId && (
                   <button
                     type="button"
-                    onClick={resetForm}
+                    onClick={resetPortfolioForm}
                     className="px-3 py-2 rounded-xl border border-theme-main text-xs font-semibold text-theme-muted hover:text-theme-main cursor-pointer"
                   >
                     Cancel Edit
@@ -611,9 +916,395 @@ export const CmsAdminTab: React.FC<CmsAdminTabProps> = ({ currentUserRole, onRef
                 )}
               </div>
             )}
+          </form>
+        </div>
+      ) : (
+        <>
+          {/* Public Announcement Banner Control */}
+          <form
+            onSubmit={handleSaveBanner}
+            className="rounded-2xl border border-theme-main bg-theme-card p-5 space-y-3"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-bold text-theme-main flex items-center gap-2">
+                  <Megaphone className="w-4 h-4 text-theme-accent" />
+                  <span>Public Platform Announcement Banner</span>
+                </h3>
+                <p className="text-xs text-theme-muted">
+                  Controls the top public announcement banner fetched alongside `/api/public/blog`.
+                </p>
+              </div>
+              {!isSuperAdmin && (
+                <span className="text-[11px] font-mono text-amber-500 flex items-center gap-1">
+                  <ShieldAlert className="w-3.5 h-3.5" />
+                  <span>Super Admin required to modify global banner</span>
+                </span>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-center">
+              <label className="md:col-span-2 flex items-center gap-2 text-xs text-theme-main cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={bannerEnabled}
+                  disabled={!isSuperAdmin}
+                  onChange={(e) => setBannerEnabled(e.target.checked)}
+                  className="rounded border-theme-main"
+                />
+                <span>Enabled</span>
+              </label>
+
+              <select
+                value={bannerType}
+                disabled={!isSuperAdmin}
+                onChange={(e) => setBannerType(e.target.value as "info" | "warning" | "critical")}
+                className="md:col-span-2 px-3 py-2 rounded-xl bg-theme-input border border-theme-main text-xs text-theme-main"
+              >
+                <option value="info">Info</option>
+                <option value="warning">Warning</option>
+                <option value="critical">Critical</option>
+              </select>
+
+              <input
+                type="text"
+                value={bannerText}
+                disabled={!isSuperAdmin}
+                onChange={(e) => setBannerText(e.target.value)}
+                placeholder="Optional public announcement copy..."
+                className="md:col-span-6 px-3 py-2 rounded-xl bg-theme-input border border-theme-main text-xs text-theme-main"
+              />
+
+              {isSuperAdmin && (
+                <button
+                  type="submit"
+                  disabled={savingBanner}
+                  className="md:col-span-2 py-2 px-3 rounded-xl bg-theme-accent text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+                >
+                  {savingBanner ? "Saving…" : "Update Banner"}
+                </button>
+              )}
+            </div>
+          </form>
+
+          {/* Blog Articles CMS */}
+          <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+            {/* Article List */}
+            <div className="xl:col-span-5 rounded-2xl border border-theme-main bg-theme-card p-5 space-y-4">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h3 className="text-sm font-bold text-theme-main">Blog Articles ({posts.length})</h3>
+                  <p className="text-[11px] text-theme-muted">Synced directly to `/journal` &amp; `/blog`</p>
+                </div>
+                <div className="flex items-center gap-2">
+                  {canMutateCms && (
+                    <button
+                      type="button"
+                      onClick={resetForm}
+                      className="px-2.5 py-1.5 rounded-lg bg-theme-accent text-white text-xs font-semibold flex items-center gap-1 cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>New Article</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => void loadData()}
+                    className="p-1.5 rounded-lg border border-theme-main text-theme-muted hover:text-theme-main cursor-pointer"
+                    title="Refresh articles"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
+                  </button>
+                </div>
+              </div>
+
+              <div className="space-y-2.5 max-h-[560px] overflow-y-auto pr-1">
+                {posts.map((post) => (
+                  <div
+                    key={post.id}
+                    className={`p-3.5 rounded-xl border transition-colors space-y-2 ${
+                      editingId === post.id
+                        ? "border-theme-accent bg-theme-accent/10"
+                        : "border-theme-main bg-theme-main/40"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[10px] font-mono uppercase text-theme-muted">{post.pillarLabel}</span>
+                      <span
+                        className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold uppercase ${
+                          post.status === "published"
+                            ? "bg-emerald-500/15 text-emerald-500"
+                            : "bg-amber-500/15 text-amber-500"
+                        }`}
+                      >
+                        {post.status}
+                      </span>
+                    </div>
+                    <div className="text-xs font-bold text-theme-main line-clamp-2">{post.title}</div>
+                    <div className="text-[11px] text-theme-muted flex items-center justify-between">
+                      <span>
+                        {post.author.name} · {post.readTime}
+                      </span>
+                      <span>{post.publishedAt}</span>
+                    </div>
+                    <div className="pt-2 border-t border-theme-main/60 flex items-center justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={() => loadPostForEdit(post)}
+                        className="px-2.5 py-1 rounded-lg bg-theme-elevated text-[11px] font-semibold text-theme-main flex items-center gap-1 cursor-pointer"
+                      >
+                        <FileEdit className="w-3 h-3" />
+                        <span>{canMutateCms ? "Edit" : "Inspect"}</span>
+                      </button>
+                      {canMutateCms && (
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => void handleToggleStatus(post)}
+                            title={post.status === "published" ? "Unpublish to Draft" : "Publish"}
+                            className="px-2 py-1 rounded-lg border border-theme-main text-[11px] text-theme-main flex items-center gap-1 cursor-pointer"
+                          >
+                            {post.status === "published" ? (
+                              <Clock className="w-3 h-3 text-amber-500" />
+                            ) : (
+                              <CheckCircle2 className="w-3 h-3 text-emerald-500" />
+                            )}
+                            <span>{post.status === "published" ? "Unpublish" : "Publish"}</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void handleDeletePost(post)}
+                            title="Delete article"
+                            className="p-1.5 rounded-lg border border-rose-500/30 text-rose-500 hover:bg-rose-500/10 cursor-pointer"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Article Composer / Editor */}
+            <form
+              onSubmit={handleSavePost}
+              className="xl:col-span-7 rounded-2xl border border-theme-main bg-theme-card p-5 space-y-4"
+            >
+              <div className="flex items-center justify-between border-b border-theme-main pb-3">
+                <h3 className="text-sm font-bold text-theme-main">
+                  {editingId ? "Edit Blog Article" : "Publish New Blog Article"}
+                </h3>
+                {!canMutateCms && (
+                  <span className="text-[11px] text-amber-500 font-mono">Support Tier: Read Only</span>
+                )}
+              </div>
+
+              <div className="space-y-3">
+                <div>
+                  <label className="block text-[11px] font-semibold uppercase text-theme-muted mb-1">
+                    Headline
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    disabled={!canMutateCms}
+                    value={title}
+                    onChange={(e) => setTitle(e.target.value)}
+                    placeholder="Article title shown on /journal cards"
+                    className="w-full px-3 py-2 rounded-xl bg-theme-input border border-theme-main text-xs text-theme-main"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-semibold uppercase text-theme-muted mb-1">
+                    Subtitle
+                  </label>
+                  <input
+                    type="text"
+                    disabled={!canMutateCms}
+                    value={subtitle}
+                    onChange={(e) => setSubtitle(e.target.value)}
+                    placeholder="Concise summary shown beneath the card title"
+                    className="w-full px-3 py-2 rounded-xl bg-theme-input border border-theme-main text-xs text-theme-main"
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-semibold uppercase text-theme-muted mb-1">
+                      Pillar
+                    </label>
+                    <select
+                      value={pillar}
+                      disabled={!canMutateCms}
+                      onChange={(e) =>
+                        setPillar(e.target.value as "artist" | "brand" | "creative_intelligence")
+                      }
+                      className="w-full px-3 py-2 rounded-xl bg-theme-input border border-theme-main text-xs text-theme-main"
+                    >
+                      <option value="artist">Artist OS</option>
+                      <option value="brand">Brand OS</option>
+                      <option value="creative_intelligence">Creative Intelligence</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold uppercase text-theme-muted mb-1">
+                      Card Label
+                    </label>
+                    <input
+                      type="text"
+                      disabled={!canMutateCms}
+                      value={pillarLabel}
+                      onChange={(e) => setPillarLabel(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl bg-theme-input border border-theme-main text-xs text-theme-main"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold uppercase text-theme-muted mb-1">
+                      Status
+                    </label>
+                    <select
+                      value={status}
+                      disabled={!canMutateCms}
+                      onChange={(e) => setStatus(e.target.value as "published" | "draft")}
+                      className="w-full px-3 py-2 rounded-xl bg-theme-input border border-theme-main text-xs text-theme-main"
+                    >
+                      <option value="published">Published (Live)</option>
+                      <option value="draft">Draft (Hidden)</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-semibold uppercase text-theme-muted mb-1">
+                      Author Name
+                    </label>
+                    <input
+                      type="text"
+                      disabled={!canMutateCms}
+                      value={authorName}
+                      onChange={(e) => setAuthorName(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl bg-theme-input border border-theme-main text-xs text-theme-main"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold uppercase text-theme-muted mb-1">
+                      Read Time
+                    </label>
+                    <input
+                      type="text"
+                      disabled={!canMutateCms}
+                      value={readTime}
+                      onChange={(e) => setReadTime(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl bg-theme-input border border-theme-main text-xs text-theme-main"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold uppercase text-theme-muted mb-1">
+                      Thumbnail Motif
+                    </label>
+                    <select
+                      value={thumbnailSvg}
+                      disabled={!canMutateCms}
+                      onChange={(e) =>
+                        setThumbnailSvg(e.target.value as "release" | "dsp" | "brand" | "ai")
+                      }
+                      className="w-full px-3 py-2 rounded-xl bg-theme-input border border-theme-main text-xs text-theme-main"
+                    >
+                      <option value="release">Release Engine</option>
+                      <option value="dsp">DSP Analytics</option>
+                      <option value="brand">Brand Architecture</option>
+                      <option value="ai">Creative Intelligence</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-semibold uppercase text-theme-muted mb-1">
+                    Article Body Paragraphs (Separate paragraphs with a blank line)
+                  </label>
+                  <textarea
+                    rows={5}
+                    required
+                    disabled={!canMutateCms}
+                    value={bodyParagraphs}
+                    onChange={(e) => setBodyParagraphs(e.target.value)}
+                    placeholder="Write clear editorial paragraphs..."
+                    className="w-full px-3 py-2 rounded-xl bg-theme-input border border-theme-main text-xs text-theme-main"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-semibold uppercase text-theme-muted mb-1">
+                    Operational Takeaways (One per line)
+                  </label>
+                  <textarea
+                    rows={3}
+                    disabled={!canMutateCms}
+                    value={takeawaysText}
+                    onChange={(e) => setTakeawaysText(e.target.value)}
+                    placeholder="First takeaway&#10;Second takeaway"
+                    className="w-full px-3 py-2 rounded-xl bg-theme-input border border-theme-main text-xs text-theme-main"
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-semibold uppercase text-theme-muted mb-1">
+                      CTA Button Text
+                    </label>
+                    <input
+                      type="text"
+                      disabled={!canMutateCms}
+                      value={ctaText}
+                      onChange={(e) => setCtaText(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl bg-theme-input border border-theme-main text-xs text-theme-main"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold uppercase text-theme-muted mb-1">
+                      CTA Signup Track
+                    </label>
+                    <select
+                      value={ctaAction}
+                      disabled={!canMutateCms}
+                      onChange={(e) => setCtaAction(e.target.value as "artist_signup" | "brand_signup")}
+                      className="w-full px-3 py-2 rounded-xl bg-theme-input border border-theme-main text-xs text-theme-main"
+                    >
+                      <option value="artist_signup">Artist Workspace Signup</option>
+                      <option value="brand_signup">Business / Brand Signup</option>
+                    </select>
+                  </div>
+                </div>
+
+                {canMutateCms && (
+                  <div className="pt-2 flex items-center gap-2">
+                    <button
+                      type="submit"
+                      disabled={saving}
+                      className="px-4 py-2 rounded-xl bg-theme-accent text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+                    >
+                      {saving ? "Saving…" : editingId ? "Save Article Changes" : "Create Article"}
+                    </button>
+                    {editingId && (
+                      <button
+                        type="button"
+                        onClick={resetForm}
+                        className="px-3 py-2 rounded-xl border border-theme-main text-xs font-semibold text-theme-muted hover:text-theme-main cursor-pointer"
+                      >
+                        Cancel Edit
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+            </form>
           </div>
-        </form>
-      </div>
+        </>
+      )}
     </div>
   );
 };

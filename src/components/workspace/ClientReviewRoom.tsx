@@ -3,6 +3,7 @@ import { useAuth } from "../../context/AuthContext";
 import { useWorkspace } from "../../context/WorkspaceContext";
 import { useMembership } from "../../hooks/useMembership";
 import { api } from "../../services/api";
+import { ReviewRoomSkeleton } from "../skeletons/ModuleSkeletons";
 import {
   ProductionJob,
   ProductionDeliverable,
@@ -337,12 +338,7 @@ export function ClientReviewRoom({
   };
 
   if (loading && jobs.length === 0) {
-    return (
-      <div className="bento-card rounded-3xl p-8 text-center">
-        <RefreshCw className="mx-auto h-6 w-6 animate-spin text-[var(--bento-subtle)] mb-2" />
-        <p className="text-xs font-semibold text-[var(--bento-muted)]">Loading Studio Review Room...</p>
-      </div>
-    );
+    return <ReviewRoomSkeleton />;
   }
 
   if (loadError && jobs.length === 0) {

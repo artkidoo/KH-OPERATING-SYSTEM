@@ -8,23 +8,28 @@ import {
   AlertTriangle,
   CheckCircle2,
   RotateCcw,
+  Boxes,
+  ArrowUpRight,
 } from "lucide-react";
 import { api } from "../../services/api";
-import { PaymentProviderStatusItem, SystemAdminRole } from "../../types";
+import { PaymentProviderStatusItem, SystemAdminRole, SystemInventoryReport } from "../../types";
 
 interface OutboxIntegrationsTabProps {
   currentUserRole: SystemAdminRole;
   onRefreshStats?: () => void;
+  onOpenInventory?: () => void;
 }
 
 export const OutboxIntegrationsTab: React.FC<OutboxIntegrationsTabProps> = ({
   currentUserRole,
   onRefreshStats,
+  onOpenInventory,
 }) => {
   const canRetry = currentUserRole === "super_admin" || currentUserRole === "admin";
   const [loading, setLoading] = useState(true);
   const [retrying, setRetrying] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [inventorySummary, setInventorySummary] = useState<SystemInventoryReport["totals"] | null>(null);
   const [summary, setSummary] = useState<{
     paymentProviders: PaymentProviderStatusItem[];
     aiProvider: { configured: boolean; activeTextModel: string };
@@ -37,8 +42,14 @@ export const OutboxIntegrationsTab: React.FC<OutboxIntegrationsTabProps> = ({
   const loadSummary = async () => {
     setLoading(true);
     try {
-      const res = await api.admin.getIntegrationsSummary();
+      const [res, invRes] = await Promise.all([
+        api.admin.getIntegrationsSummary(),
+        api.admin.getConnectionsInventory().catch(() => null),
+      ]);
       setSummary(res.summary);
+      if (invRes?.inventory?.totals) {
+        setInventorySummary(invRes.inventory.totals);
+      }
     } catch (err: any) {
       setNotice(err?.message || "Failed to load integration diagnostics.");
     } finally {
@@ -80,7 +91,7 @@ export const OutboxIntegrationsTab: React.FC<OutboxIntegrationsTabProps> = ({
   return (
     <div className="space-y-6 animate-fadeIn">
       {notice && (
-        <div className="px-4 py-3 rounded-xl border border-blue-500/40 bg-blue-950/30 text-blue-200 text-xs flex items-center justify-between">
+        <div className="px-4 py-3 rounded-xl border border-blue-500/40 bg-blue-500/10 text-theme-main text-xs flex items-center justify-between">
           <span>{notice}</span>
           <button
             type="button"
@@ -91,6 +102,31 @@ export const OutboxIntegrationsTab: React.FC<OutboxIntegrationsTabProps> = ({
           </button>
         </div>
       )}
+
+      {/* Full Platform Systems Inventory Banner */}
+      <div className="rounded-2xl border border-theme-main bg-theme-card p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="space-y-1">
+          <div className="flex items-center gap-2 text-sm font-bold text-theme-main">
+            <Boxes className="w-4 h-4 text-theme-accent" />
+            <span>Complete Platform Systems Inventory</span>
+          </div>
+          <p className="text-xs text-theme-muted">
+            {inventorySummary
+              ? `${inventorySummary.total} repository subsystems discovered (${inventorySummary.operational} operational, ${inventorySummary.notConfigured} missing credentials, ${inventorySummary.metadataOnly} metadata descriptors).`
+              : "Inspect Core Platform, Infrastructure, Payments, AI, Creative Studio, Discoverability & Connector readiness."}
+          </p>
+        </div>
+        {onOpenInventory && (
+          <button
+            type="button"
+            onClick={onOpenInventory}
+            className="px-4 py-2 rounded-xl bg-theme-accent text-white text-xs font-bold flex items-center gap-1.5 shrink-0 cursor-pointer hover:opacity-95"
+          >
+            <span>Open Systems Inventory</span>
+            <ArrowUpRight className="w-3.5 h-3.5" />
+          </button>
+        )}
+      </div>
 
       {/* Integration Cards */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">

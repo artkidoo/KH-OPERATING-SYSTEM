@@ -63,7 +63,9 @@ import { ProductionConfigTab } from "./ProductionConfigTab";
 import { BillingAdminTab } from "./BillingAdminTab";
 import { BrandRoomTab } from "./BrandRoomTab";
 import { CmsAdminTab } from "./CmsAdminTab";
+import { SeoDiscoverabilityTab } from "./SeoDiscoverabilityTab";
 import { OutboxIntegrationsTab } from "./OutboxIntegrationsTab";
+import { SystemInventoryTab } from "./SystemInventoryTab";
 import { ProductionCenter } from "../ProductionCenter";
 import { hasAdminAccess, hasFullAdminAccess, getEffectiveAdminRole } from "../../utils/adminAccess";
 import { OpsConsole, OpsSection } from "./OpsConsole";
@@ -79,7 +81,9 @@ export type AdminSubTab =
   | "document-templates"
   | "brand-room"
   | "cms"
+  | "seo"
   | "comms-integrations"
+  | "systems-inventory"
   | "activity"
   | "support"
   | "system-health"
@@ -118,7 +122,9 @@ const SUB_TAB_PATH: Record<AdminSubTab, string> = {
   "document-templates": "templates",
   "brand-room": "brand-room",
   cms: "cms",
+  seo: "seo",
   "comms-integrations": "integrations",
+  "systems-inventory": "inventory",
   activity: "activity",
   support: "support",
   "system-health": "system-health",
@@ -506,10 +512,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           },
           {
             id: "cms",
-            label: "Blog & Public CMS",
+            label: "Portfolio & Blog CMS",
             shortLabel: "Public CMS",
             icon: <FileEdit className="w-3.5 h-3.5" />,
-            description: "Manage public /blog articles, editorial visibility, and site announcements",
+            description: "Manage Portfolio Case Studies, confidentiality guards, public /journal articles & announcements",
+          },
+          {
+            id: "seo",
+            label: "SEO & Discoverability",
+            shortLabel: "SEO / GEO",
+            icon: <Search className="w-3.5 h-3.5" />,
+            description: "Canonical URLs, per-route metadata, Schema.org JSON-LD, /robots.txt & /sitemap.xml audits",
           },
         ],
       },
@@ -555,6 +568,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             shortLabel: "Audit Log",
             icon: <Activity className="w-3.5 h-3.5" />,
             description: "Immutable trail of admin actions, role updates, and workspace events",
+          },
+          {
+            id: "systems-inventory",
+            label: "Platform Systems Inventory",
+            shortLabel: "Inventory",
+            icon: <Boxes className="w-3.5 h-3.5" />,
+            description: "Complete repository subsystems, dependency chains, credentials presence & safe verification checks",
           },
           {
             id: "comms-integrations",
@@ -1056,15 +1076,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           </nav>
 
           {!sidebarCollapsed && (
-            <div className="p-3 border-t border-theme-main bg-theme-card/80 text-[11px] text-theme-muted space-y-1">
-              <div className="flex items-center justify-between font-bold text-theme-main">
-                <span className="flex items-center gap-1.5">
-                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
-                  <span>{effectiveRole.replace("_", " ").toUpperCase()}</span>
-                </span>
-                <span className="text-[10px] font-mono text-theme-muted truncate max-w-[110px]">
-                  {user?.email}
-                </span>
+            <div className="p-3 border-t border-theme-main bg-theme-card/80 text-[11px] text-theme-muted space-y-1.5">
+              <div className="flex items-center gap-1.5 font-bold text-theme-main">
+                <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                <span>{effectiveRole.replace("_", " ").toUpperCase()}</span>
+              </div>
+              <div
+                title={user?.email || ""}
+                className="text-[10px] font-mono text-theme-muted break-all leading-snug"
+              >
+                {user?.email}
               </div>
               <p className="text-[10px] text-theme-muted leading-tight">
                 Use top domain tabs or {isMac ? "⌘K" : "Ctrl+K"} to switch between tools cleanly.
@@ -1200,8 +1221,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             {safeSubTab === "cms" && (
               <CmsAdminTab currentUserRole={effectiveRole} onRefreshStats={fetchOverviewStats} />
             )}
+            {safeSubTab === "seo" && (
+              <SeoDiscoverabilityTab currentUserRole={effectiveRole} onRefreshStats={fetchOverviewStats} />
+            )}
+            {safeSubTab === "systems-inventory" && (
+              <SystemInventoryTab currentUserRole={effectiveRole} />
+            )}
             {safeSubTab === "comms-integrations" && (
-              <OutboxIntegrationsTab currentUserRole={effectiveRole} onRefreshStats={fetchOverviewStats} />
+              <OutboxIntegrationsTab
+                currentUserRole={effectiveRole}
+                onRefreshStats={fetchOverviewStats}
+                onOpenInventory={() => setActiveSubTab("systems-inventory")}
+              />
             )}
             {safeSubTab === "production-jobs" && (
               <ProductionCenter

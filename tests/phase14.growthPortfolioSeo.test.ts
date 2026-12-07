@@ -338,22 +338,39 @@ describe("KEEDOHUB — PHASE 14: GROWTH, DISCOVERABILITY, PORTFOLIO CMS & CREATI
       });
       assert.equal(supportEdit.status, 403);
 
-      // Admin update -> 200
+      // Admin update including per-route override -> 200
       const adminEdit = await apiFetch("/api/admin/seo/config", {
         method: "PUT",
         token: adminToken,
         body: {
           googleSiteVerification: "google-test-token-phase14",
           ga4MeasurementId: "G-PHASE14TEST",
+          routeOverrides: {
+            "/portfolio": {
+              title: "KeedoHub Verified Studio Portfolio",
+              description: "Verified artist release systems and brand identities built by KeedoHub Studio.",
+              robots: "index, follow",
+            },
+          },
         },
       });
       assert.equal(adminEdit.status, 200);
       assert.equal(adminEdit.json.config.googleSiteVerification, "google-test-token-phase14");
+      assert.equal(
+        adminEdit.json.config.routeOverrides["/portfolio"].title,
+        "KeedoHub Verified Studio Portfolio"
+      );
 
-      // Verify audit reflects the updated verification code
+      // Verify audit reflects the updated verification code, routeEntries, contentAudit, and brokenLinks
       const auditRes = await apiFetch("/api/admin/seo/audit", { token: supportToken });
       assert.equal(auditRes.status, 200);
       assert.ok(auditRes.json.audit.checks.some((c: any) => c.id === "google_verification" && c.status === "pass"));
+      assert.ok(typeof auditRes.json.audit.seoScore === "number");
+      assert.ok(Array.isArray(auditRes.json.audit.routeEntries));
+      assert.ok(auditRes.json.audit.contentAudit && typeof auditRes.json.audit.contentAudit.totalPortfolioItems === "number");
+      assert.ok(Array.isArray(auditRes.json.audit.brokenLinks));
+      assert.ok(typeof auditRes.json.robotsPreview === "string");
+      assert.ok(typeof auditRes.json.sitemapPreview === "string");
     });
   });
 
@@ -451,7 +468,7 @@ describe("KEEDOHUB — PHASE 14: GROWTH, DISCOVERABILITY, PORTFOLIO CMS & CREATI
       assert.equal(adminDelete.status, 200);
     });
 
-    it("aiCompose accurately reports editorial_engine fallback when Gemini API key is unset", async () => {
+    it("aiCompose accurately reports editorial_engine fallback and similarity metadata when Gemini API key is unset", async () => {
       const res = await apiFetch("/api/admin/brand-room/ai-compose", {
         method: "POST",
         token: adminToken,
@@ -464,6 +481,68 @@ describe("KEEDOHUB — PHASE 14: GROWTH, DISCOVERABILITY, PORTFOLIO CMS & CREATI
       assert.equal(res.json.source, "editorial_engine");
       assert.equal(res.json.geminiConfigured, false);
       assert.ok(res.json.composition.headline);
+      assert.ok(Array.isArray(res.json.similarityWarnings));
+      assert.equal(typeof res.json.similarityScore, "number");
+    });
+
+    it("exposes 4-layer generationStatus, combinatorial ideas API, and asset repurposing workflow", async () => {
+      const metaRes = await apiFetch("/api/admin/brand-room/meta", {
+        token: supportToken,
+      });
+      assert.equal(metaRes.status, 200);
+      assert.ok(metaRes.json.generationStatus);
+      assert.equal(metaRes.json.generationStatus.layerA.status, "active");
+      assert.equal(metaRes.json.generationStatus.layerB.status, "not_configured");
+      assert.equal(metaRes.json.generationStatus.layerC.status, "active");
+      assert.equal(metaRes.json.generationStatus.layerD.status, "active");
+      assert.ok(metaRes.json.memoryDiagnostics);
+
+      const combRes = await apiFetch("/api/admin/brand-room/ideas", {
+        method: "POST",
+        token: adminToken,
+        body: {
+          mode: "combinatorial",
+          category: "artist_focused",
+          count: 4,
+          seedOffset: 2,
+        },
+      });
+      assert.equal(combRes.status, 200);
+      assert.equal(combRes.json.mode, "combinatorial");
+      assert.equal(combRes.json.ideas.length, 4);
+      assert.ok(combRes.json.ideas[0].id.startsWith("idea_comb_"));
+      assert.ok(Array.isArray(combRes.json.ideas[0].similarityWarnings));
+      assert.ok(combRes.json.memoryDiagnostics);
+
+      // List existing seeded Brand Room assets and repurpose the first one
+      const assetsRes = await apiFetch("/api/admin/brand-room/assets", { token: supportToken });
+      assert.equal(assetsRes.status, 200);
+      assert.ok(assetsRes.json.assets.length > 0);
+      const targetAsset = assetsRes.json.assets[0];
+
+      // Support role blocked from repurposing -> 403
+      const supportRepurpose = await apiFetch(`/api/admin/brand-room/assets/${targetAsset.id}/repurpose`, {
+        method: "POST",
+        token: supportToken,
+        body: { targetFormatId: "x_post", createSeparateAsset: true },
+      });
+      assert.equal(supportRepurpose.status, 403);
+
+      // Admin repurposes into X Visual and clones standalone draft -> 200
+      const adminRepurpose = await apiFetch(`/api/admin/brand-room/assets/${targetAsset.id}/repurpose`, {
+        method: "POST",
+        token: adminToken,
+        body: {
+          targetFormatId: "x_post",
+          targetLayoutId: "split_showcase",
+          createSeparateAsset: true,
+        },
+      });
+      assert.equal(adminRepurpose.status, 200);
+      assert.equal(adminRepurpose.json.variant.formatId, "x_post");
+      assert.ok(adminRepurpose.json.clonedAsset);
+      assert.equal(adminRepurpose.json.clonedAsset.status, "draft");
+      assert.equal(adminRepurpose.json.clonedAsset.formatId, "x_post");
     });
   });
 
@@ -510,17 +589,18 @@ describe("KEEDOHUB — PHASE 14: GROWTH, DISCOVERABILITY, PORTFOLIO CMS & CREATI
   });
 
   describe("6. Admin Connected Systems Inventory & Verification Actions", () => {
-    it("compiles honest inventory report covering all 7 system categories", async () => {
+    it("compiles honest inventory report covering all 8 platform domains with dependency metadata and zero secret leaks", async () => {
       const res = await apiFetch("/api/admin/connections/inventory", {
         token: supportToken,
       });
       assert.equal(res.status, 200);
       const inv = res.json.inventory;
-      assert.ok(inv.totals.total >= 30);
-      assert.ok(inv.totals.operational >= 6);
+      assert.ok(inv.totals.total >= 35);
+      assert.ok(inv.totals.operational >= 10);
 
-      // Verify presence of core categories
+      // Verify presence of all 8 categories including Core Platform
       const categories = new Set(inv.items.map((i: any) => i.category));
+      assert.ok(categories.has("Core Platform"));
       assert.ok(categories.has("Infrastructure"));
       assert.ok(categories.has("Payments"));
       assert.ok(categories.has("AI"));
@@ -528,6 +608,20 @@ describe("KEEDOHUB — PHASE 14: GROWTH, DISCOVERABILITY, PORTFOLIO CMS & CREATI
       assert.ok(categories.has("Creative Studio"));
       assert.ok(categories.has("Discoverability"));
       assert.ok(categories.has("External Workspace Connectors"));
+
+      // Verify credentialPresence & dependencies structure and ensure no secret values leak
+      const rawJson = JSON.stringify(inv);
+      assert.doesNotMatch(rawJson, /Phase14SuperPassword!99/);
+      assert.doesNotMatch(rawJson, /phase14_test_audio_secret/);
+      inv.items.forEach((item: any) => {
+        assert.ok(item.id && item.name && item.purpose);
+        assert.ok(Array.isArray(item.dependencies));
+        assert.ok(
+          ["Configured", "Not Set", "Managed Internally", "Not Required"].includes(
+            item.credentialPresence
+          )
+        );
+      });
     });
 
     it("runs safe connection test for active subsystems and enforces RBAC", async () => {

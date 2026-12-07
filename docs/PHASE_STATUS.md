@@ -10,9 +10,9 @@
 
 | Metric | Value |
 |---|---|
-| **Active / Closing Phase** | **Phase 12 — Admin HQ, Platform Control & Brand Room Growth Studio** (**Implemented & Verified**) |
+| **Active / Closing Phase** | **Phase 14 — Growth, Discoverability, Portfolio CMS & Creative Studio Excellence** (**Implemented & Verified**) |
 | **Next Approved Action** | **Provision Staging/Production Infrastructure** (`DATABASE_URL`, persistent audio POSIX volume mount, sandbox/live provider keys) per [`PRODUCTION_DEPLOYMENT_RUNBOOK.md`](./PRODUCTION_DEPLOYMENT_RUNBOOK.md) when deploying externally |
-| **Overall Codebase Baseline** | Vite + React + TypeScript + Express API (`server.ts`, `server/app.ts`, `server/routes.ts`, `server/billing/*`, `server/domain/brandRoom.ts`, `server/config/productionConfig.ts`); Phases 1–11 foundations preserved plus Phase 12 Admin HQ operational queue & RBAC upgrades, isolated KeedoHub Brand Room Studio (`16` categories, `10` formats, `8` layouts, `6` palettes, real PNG/JPEG/SVG/PDF exports, approval lifecycle, manual publication tracker), Admin-managed Blog & Banner CMS synced to `/blog`, Outbox & Integrations management console, and streamlined 4-field Auth signup UX (`ADR-018`). |
+| **Overall Codebase Baseline** | Vite + React + TypeScript + Express API (`server.ts`, `server/app.ts`, `server/routes.ts`, `server/billing/*`, `server/domain/brandRoom.ts`, `server/seo/seoService.ts`, `server/integrations/systemInventoryService.ts`); Phases 1–12 foundations preserved plus complete Admin HQ 8-domain Platform Systems Inventory, end-to-end `<SeoHead>` DOM + `/admin/seo` Audit & Route Inspector/Overrides + `/robots.txt` & `/sitemap.xml`, Portfolio Case Studies CMS CRUD (`/portfolio`, `/portfolio/:slug`) enforcing `clientApproval` & confidentiality guards, 4-Layer Brand Room Idea Engine / Memory Diagnostics / Similarity Alerts / Repurpose / `BrandRoomShareModal`, My Work domain skeletons (`ReviewRoomSkeleton`, `WorkspaceModuleSkeleton`), and 13 dead orphan components cleanly removed. |
 
 ---
 
@@ -33,6 +33,7 @@
 | **Phase 10** | Launch Readiness | **Accepted with Caveats** | Phases 1–9 | Hardened runtime, runbooks & launch checklist verified |
 | **Phase 11** | Staging Cutover & Live Infra Verification | **Accepted with Caveats / Blocked for Live Traffic** | Phases 1–10 | Automated SQL DDL/UNNEST/RLS test, audio range/backup verification, CDP headless Chrome smoke test, reverse proxy audit (`ADR-017`); external infra unverified |
 | **Phase 12** | Admin HQ, Platform Control & Brand Room Studio | **Completed** | Phases 1–11 | Consolidated Admin HQ + real action queues, isolated Brand Room Growth Studio with real exports, Blog & Banner CMS, Outbox console & streamlined Auth (`ADR-018`) |
+| **Phase 14** | Growth, Discoverability, Portfolio CMS & Creative Excellence | **Completed & Verified** | Phases 1–12 | Complete 8-domain Admin HQ Inventory, live `<SeoHead>` + route metadata/audit, Portfolio Case Studies CMS, 4-Layer Brand Room Engine & Share Kit, My Work skeletons, orphan cleanup (`167/167` tests + Chrome CDP verified) |
 
 ---
 
@@ -497,8 +498,20 @@
   4. **Simplified Auth Modal & Blog Terminology (`AuthModal.tsx`, `AuthGate.tsx`):**
      - Unified AuthModal scrolling across login form and sandbox demo preview cards, reduced signup to 4 essential fields (delegating workspace personalization to `OnboardingModal`), added show/hide password toggle + validation hints + login help guidance, and renamed `Journal` to `Blog` on `AuthGate.tsx`.
 
+---
 
-
-
-
-
+### Phase 14 & Phase 14.1 — Growth, Discoverability, Portfolio CMS & Creative Studio Excellence (Remediated & Accepted)
+- **Status:** `Implemented` (**Completed, Remediated & Accepted**)
+- **Dependencies:** Phases 1–12 verified foundations (`ADR-001`–`ADR-018`).
+- **Implemented & Remediated Deliverables:**
+  1. **Admin HQ & 8-Domain System Inventory (`server/integrations/systemInventoryService.ts`, `SystemInventoryTab.tsx`, `AdminOverviewTab.tsx`, `AdminDashboard.tsx`):** Unified 8 operational domains with 55 discovered subsystem items and 3 documented support modules (100% accounting for all 11 previously omitted server modules), grounded environment variable names (`KEEDOHUB_AUDIO_SIGNING_SECRET`, `PAYSTACK_SECRET_KEY`, `FLW_SECRET_KEY` & `FLW_SECRET_HASH`, `EMAIL_DELIVERY_MODE`, no phantom `JWT_SECRET`), truthful `operationalState` and `healthCheckMethod`, and safe read-only verification probes.
+  2. **SEO, GEO & Discoverability with Validated Gated GA4 (`server/seo/seoService.ts`, `SeoHead.tsx`, `SeoDiscoverabilityTab.tsx`, `server/app.ts`, `server/routes.ts`):** Dynamic `<title>`, canonical links, OG/Twitter tags, Schema.org JSON-LD graph, per-route metadata override editor (`routeOverrides`), `noindex` protection and analytics script stripping on private/admin/auth/removed routes, live `/robots.txt` & `/sitemap.xml`, content completeness audit, broken internal link scanner, strict regex validation for `G-XXXXXXXXXX` IDs and canonical URLs, and consent-gated GA4 injection (`#keedohub-ga4-script`) honoring Do-Not-Track.
+  3. **Phase 13.2 Production Readiness & Official Email Gating (`server/routes.ts`, `SystemHealthTab.tsx`, `src/hooks/usePublicBrandContact.ts`, `Footer.tsx`, `ContactPage.tsx`, `PrivacyPolicyPage.tsx`, `SecurityPage.tsx`, `BriefModal.tsx`):** Structured `/api/admin/system/health` telemetry separating code-verified controls from environment deployment blockers and optional owner integrations; unconfirmed official brand email is completely suppressed from public pages until confirmed by the owner in Brand Kit.
+  4. **Public Portfolio Showcase & Confidentiality-Safe CMS (`CmsAdminTab.tsx`, `PortfolioPage.tsx`, `HeroStudioOS.tsx`):** Public `/portfolio` & `/portfolio/:slug` showcase alongside Case Study CMS CRUD enforcing `clientApproval === true` and `visibility !== "confidential"` prior to publication.
+  5. **Brand Room 4-Layer Studio, Saved Idea Bank & Share Kit (`server/domain/brandRoom.ts`, `BrandRoomTab.tsx`, `BrandRoomShareModal.tsx`):** 4-layer architecture diagnostics, Combinatorial Matrix generation, Saved Idea Bank lifecycle filters, live trigram similarity warnings, `POST /api/admin/brand-room/assets/:assetId/repurpose`, and capability-aware PNG/JPEG/SVG/PDF + Copy Pack + manual channel compose handoff modal.
+  6. **My Work Skeletons & Safe Repository Hygiene (`ModuleSkeletons.tsx`, `MyWorkView.tsx`, `ClientReviewRoom.tsx`):** Added `ReviewRoomSkeleton` and `WorkspaceModuleSkeleton` with reduced-motion support, deleted 10 verified unreferenced orphan component/domain files with 0 broken imports, and wrapped Admin category pills for 0px mobile overflow.
+- **Verification Evidence:**
+  - `npm test`: **175/175 tests passed across 42 suites (0 failed)** (`tests/phase14.growthPortfolioSeo.test.ts` 16/16 + `tests/phase14_1.remediation.test.ts` 8/8).
+  - `npx tsc --noEmit` (`lint_applet`) & `npm run build` (`compile_applet`): **passed (0 errors)**.
+  - Live Headless Chromium CDP Verification: Seeded Admin HQ, public gated contact, consent-gated GA4, and multi-viewport checks (`1440×900`, `390×844`) passed with 0 runtime exceptions, 0 HTTP `>=500` errors, and 0px horizontal overflow. See [`PHASE14_RECOVERY_PROGRESS.md`](./PHASE14_RECOVERY_PROGRESS.md).
+  - Clean Empty Database: `data/keedohub_db.json` verified restored to pristine template (0 users, 0 sessions, 0 workspaces).

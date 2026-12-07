@@ -180,7 +180,33 @@ export const JournalPage: React.FC<JournalPageProps> = ({ onOpenAuth, onNavigate
   const [searchQuery, setSearchQuery] = useState("");
   const [articles, setArticles] = useState<JournalArticle[]>(JOURNAL_ARTICLES);
   const [siteNotice, setSiteNotice] = useState<{ enabled: boolean; type: string; text: string } | null>(null);
-  const [activeArticle, setActiveArticle] = useState<JournalArticle | null>(null);
+  const [activeArticleSlug, setActiveArticleSlug] = useState<string | null>(() => {
+    if (typeof window === "undefined") return null;
+    const match = window.location.pathname.match(/^\/(?:journal|blog)\/([^/]+)\/?$/i);
+    return match ? decodeURIComponent(match[1]) : null;
+  });
+
+  const activeArticle = activeArticleSlug
+    ? articles.find((a) => a.slug === activeArticleSlug) || null
+    : null;
+
+  const openArticle = (article: JournalArticle) => {
+    setActiveArticleSlug(article.slug);
+    if (typeof window !== "undefined") {
+      window.history.pushState(
+        { tab: "journal", slug: article.slug },
+        "",
+        `/journal/${encodeURIComponent(article.slug)}`
+      );
+    }
+  };
+
+  const closeArticle = () => {
+    setActiveArticleSlug(null);
+    if (typeof window !== "undefined") {
+      window.history.pushState({ tab: "journal" }, "", "/journal");
+    }
+  };
 
   useEffect(() => {
     let active = true;
@@ -198,8 +224,15 @@ export const JournalPage: React.FC<JournalPageProps> = ({ onOpenAuth, onNavigate
       .catch(() => {
         // Retain static baseline articles cleanly if offline
       });
+
+    const onPopState = () => {
+      const match = window.location.pathname.match(/^\/(?:journal|blog)\/([^/]+)\/?$/i);
+      setActiveArticleSlug(match ? decodeURIComponent(match[1]) : null);
+    };
+    window.addEventListener("popstate", onPopState);
     return () => {
       active = false;
+      window.removeEventListener("popstate", onPopState);
     };
   }, []);
 
@@ -319,8 +352,8 @@ export const JournalPage: React.FC<JournalPageProps> = ({ onOpenAuth, onNavigate
             {siteNotice.text}
           </div>
         )}
-        {/* Article Grid (2-column compact grid) */}
-        <div className="grid grid-cols-2 gap-3 sm:gap-5 lg:gap-6">
+        {/* Article Grid (responsive 1-col mobile, 2-col tablet+) */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-5 lg:gap-6">
           {filteredArticles.map((article) => {
             const isArtist = article.pillar === "artist";
             const isBrand = article.pillar === "brand";
@@ -372,7 +405,7 @@ export const JournalPage: React.FC<JournalPageProps> = ({ onOpenAuth, onNavigate
                     </div>
 
                     <h2
-                      onClick={() => setActiveArticle(article)}
+                      onClick={() => openArticle(article)}
                       className="font-['Space_Grotesk'] text-xs sm:text-sm font-bold text-[var(--bento-text)] group-hover:text-[var(--accent-pill-text)] transition-colors cursor-pointer leading-snug line-clamp-2"
                     >
                       {article.title}
@@ -397,7 +430,7 @@ export const JournalPage: React.FC<JournalPageProps> = ({ onOpenAuth, onNavigate
 
                     <button
                       type="button"
-                      onClick={() => setActiveArticle(article)}
+                      onClick={() => openArticle(article)}
                       className="inline-flex items-center gap-1 text-[11px] font-bold text-[var(--accent-pill-text)] hover:underline transition-colors cursor-pointer shrink-0"
                     >
                       <span>Read</span>
@@ -450,11 +483,11 @@ export const JournalPage: React.FC<JournalPageProps> = ({ onOpenAuth, onNavigate
 
       {/* Article Detail Modal */}
       {activeArticle && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-fadeIn" onClick={() => setActiveArticle(null)}>
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-fadeIn" onClick={closeArticle}>
           <div className="relative w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-3xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-6 sm:p-8 shadow-2xl space-y-5 text-left" onClick={(e) => e.stopPropagation()}>
             <button
               type="button"
-              onClick={() => setActiveArticle(null)}
+              onClick={closeArticle}
               aria-label="Close article"
               className="absolute top-5 right-5 p-2 rounded-xl bg-[var(--bento-elevated)] text-[var(--bento-muted)] hover:text-[var(--bento-text)] transition-colors cursor-pointer"
             >
@@ -515,7 +548,7 @@ export const JournalPage: React.FC<JournalPageProps> = ({ onOpenAuth, onNavigate
                 type="button"
                 onClick={() => {
                   handleCtaClick(activeArticle);
-                  setActiveArticle(null);
+                  closeArticle();
                 }}
                 className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-theme-accent text-white font-bold text-xs tracking-wide transition-all shadow-sm cursor-pointer flex items-center justify-center gap-2"
               >

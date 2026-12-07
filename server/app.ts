@@ -139,8 +139,8 @@ export function createApiApp() {
   app.use((req: Request, res: Response, next: NextFunction) => {
     const isProd = process.env.NODE_ENV === "production";
     const scriptSrc = isProd
-      ? ["'self'", INDEX_INLINE_SCRIPT_HASH].filter(Boolean).join(" ")
-      : "'self' 'unsafe-inline' 'unsafe-eval'";
+      ? ["'self'", INDEX_INLINE_SCRIPT_HASH, "https://www.googletagmanager.com"].filter(Boolean).join(" ")
+      : "'self' 'unsafe-inline' 'unsafe-eval' https://www.googletagmanager.com";
 
     const csp = [
       "default-src 'self'",

@@ -1457,46 +1457,114 @@ const COMBINATORIAL_TEMPLATES = [
     caption: "When your team grows, design integrity fractures without centralized rules. Brand OS keeps every deck, email, and social asset aligned to your core mark.",
     pillar: "Contextual Creative Intelligence",
   },
+  {
+    category: "creative_education" as BrandRoomCategoryId,
+    headline: "From creative brief to final studio master without chat thread chaos",
+    subheadline: "Structured request scoping, internal QC gates, and permanent vault delivery.",
+    caption: "Every creative department needs repeatable checkpoints. KeedoHub routes each brief through production, QC verification, and client sign-off cleanly.",
+    pillar: "Release Execution & DSP Standards",
+    layoutId: "diagram_explainer" as BrandRoomLayoutId,
+    illustrationId: "creative_ops_pipeline" as BrandRoomIllustrationId,
+    paletteId: "keedo_warm_bone",
+  },
+  {
+    category: "feature_launch" as BrandRoomCategoryId,
+    headline: "Persistent creative memory beats disposable one-off prompts every time",
+    subheadline: "Wire your sound, ICP, and past launches into Creative Brain.",
+    caption: "Instead of re-explaining your artist story or company positioning each week, Creative Brain references living workspace DNA automatically.",
+    pillar: "Contextual Creative Intelligence",
+    layoutId: "collage_poster" as BrandRoomLayoutId,
+    illustrationId: "creative_brain_network" as BrandRoomIllustrationId,
+    paletteId: "keedo_cobalt_brand",
+  },
+  {
+    category: "behind_the_scenes" as BrandRoomCategoryId,
+    headline: "Audio versioning & LUFS checks built for streaming clarity",
+    subheadline: "Protect your master dynamic range across headphones, club systems, and DSPs.",
+    caption: "Keep demo passes, mixes, and final masters versioned cleanly inside your private KeedoHub audio vault before distribution.",
+    pillar: "Release Execution & DSP Standards",
+    layoutId: "split_showcase" as BrandRoomLayoutId,
+    illustrationId: "audio_mastering_waveform" as BrandRoomIllustrationId,
+    paletteId: "keedo_emerald_studio",
+  },
+  {
+    category: "community_engagement" as BrandRoomCategoryId,
+    headline: "African talent doesn't lack ambition—it multiplies with creative infrastructure",
+    subheadline: "Built for ambitious independent musicians, founders, and cultural studios.",
+    caption: "World-class African releases and modern brands require organized identity systems, reliable release workflows, and disciplined execution.",
+    pillar: "Visual Identity & Consistency",
+    layoutId: "kinetic_poster" as BrandRoomLayoutId,
+    illustrationId: "african_creative_futures" as BrandRoomIllustrationId,
+    paletteId: "keedo_onyx_gold",
+  },
 ];
 
 export function generateEvergreenCombinatorialIdeas(options?: {
   count?: number;
   category?: string;
+  formatId?: BrandRoomFormatId;
+  targetAudience?: string;
+  seedOffset?: number;
 }): { ideas: BrandRoomIdeaRecord[] } {
-  const count = Math.max(1, Math.min(options?.count || 5, 20));
+  const count = Math.max(1, Math.min(options?.count || 6, 20));
+  const seed = Math.abs(Number(options?.seedOffset) || 0);
   const ideas: BrandRoomIdeaRecord[] = [];
   const now = new Date().toISOString();
 
+  const pool =
+    options?.category && isValidBrandRoomCategory(options.category)
+      ? COMBINATORIAL_TEMPLATES.filter((t) => t.category === options.category)
+      : COMBINATORIAL_TEMPLATES;
+  const activePool = pool.length > 0 ? pool : COMBINATORIAL_TEMPLATES;
+  const targetFormat: BrandRoomFormatId =
+    options?.formatId && isValidBrandRoomFormat(options.formatId) ? options.formatId : "ig_feed";
+
   for (let i = 0; i < count; i++) {
-    const template = COMBINATORIAL_TEMPLATES[i % COMBINATORIAL_TEMPLATES.length];
-    const pillar = COMBINATORIAL_PILLARS[i % COMBINATORIAL_PILLARS.length];
-    const problemSolved = COMBINATORIAL_PROBLEMS[i % COMBINATORIAL_PROBLEMS.length];
-    const culturalContext = COMBINATORIAL_CONTEXTS[i % COMBINATORIAL_CONTEXTS.length];
+    const template = activePool[(i + seed) % activePool.length] as typeof COMBINATORIAL_TEMPLATES[number] & {
+      layoutId?: BrandRoomLayoutId;
+      illustrationId?: BrandRoomIllustrationId;
+      paletteId?: string;
+    };
+    const pillar = COMBINATORIAL_PILLARS[(i + seed) % COMBINATORIAL_PILLARS.length];
+    const problemSolved = COMBINATORIAL_PROBLEMS[(i + seed * 2) % COMBINATORIAL_PROBLEMS.length];
+    const culturalContext = COMBINATORIAL_CONTEXTS[(i + seed * 3) % COMBINATORIAL_CONTEXTS.length];
+    const palette = BRAND_ROOM_PALETTES[(i + seed) % BRAND_ROOM_PALETTES.length];
+    const resolvedCategory =
+      options?.category && isValidBrandRoomCategory(options.category) ? options.category : template.category;
+    const layoutId: BrandRoomLayoutId =
+      template.layoutId || BRAND_ROOM_LAYOUTS[(i + seed) % BRAND_ROOM_LAYOUTS.length].id;
+    const illustrationId: BrandRoomIllustrationId =
+      template.illustrationId || pickDefaultIllustrationForCategory(resolvedCategory);
     const id = `idea_comb_${crypto.randomUUID().substring(0, 8)}`;
 
     ideas.push({
       id,
-      title: `${pillar} · Specimen ${i + 1}`,
-      category: template.category,
+      title: `${pillar} · Angle ${i + 1}`,
+      category: resolvedCategory,
       seriesTitle: "Evergreen Platform Matrix",
-      angle: "editorial_provocation",
+      angle: "Combinatorial Strategy Matrix",
       objective: "Drive qualified engagement and demonstrate creative authority",
-      targetAudience: template.category === "artist_focused" ? "Independent Artists & Managers" : "Business Founders & Brand Leads",
+      targetAudience:
+        options?.targetAudience && options.targetAudience !== "All Audiences"
+          ? options.targetAudience
+          : resolvedCategory === "artist_focused"
+          ? "Independent Artists & Managers"
+          : "Business Founders & Brand Leads",
       topic: pillar,
       keyMessage: template.headline,
-      formatId: "ig_feed",
-      layoutId: "swiss_editorial",
-      illustrationId: "artist_studio_session",
-      paletteId: "lagos_noir",
-      contactTreatment: "website_strip",
+      formatId: targetFormat,
+      layoutId,
+      illustrationId,
+      paletteId: template.paletteId || palette.id,
+      contactTreatment: pickDefaultContactForCategory(resolvedCategory),
       eyebrow: "KEEDOHUB STUDIO",
       headline: template.headline,
       subheadline: template.subheadline,
-      bodyCopy: `${problemSolved}. Tailored for the ${culturalContext}.`,
+      bodyCopy: `${problemSolved}. Tailored for ${culturalContext}.`,
       ctaLabel: "Open Workspace",
       caption: `${template.caption}\n\n#KeedoHub #CreativeInfrastructure #DesignSystem`,
-      hashtags: ["KeedoHub", "CreativeDepartment", "DesignOS", "LagosCreative"],
-      suggestedTiming: "Prime Distribution Window",
+      hashtags: ["#KeedoHub", "#CreativeDepartment", "#CreativeInfrastructure", "#LagosCreative"],
+      suggestedTiming: "Tuesday / Thursday · Prime Window",
       status: "idea",
       pillar,
       problemSolved,
@@ -1546,11 +1614,39 @@ export function analyzeBrandRoomMemory(
     }
   }
 
-  const allCategories = ["platform_awareness", "artist_focused", "brand_focused", "feature_spotlight", "culture_and_trends"];
-  const underrepresentedCategories = allCategories.filter((c) => (usedCategoryCounts[c] || 0) < 2);
+  const coreCategories = [
+    "platform_awareness",
+    "artist_focused",
+    "brand_focused",
+    "creative_education",
+    "feature_launch",
+    "behind_the_scenes",
+    "community_engagement",
+  ];
+  const underrepresentedCategories = coreCategories.filter((c) => (usedCategoryCounts[c] || 0) < 2);
+
+  // Check if any saved assets repeat very similar headlines
+  let staleTopicsCount = 0;
+  for (let i = 0; i < safeAssets.length; i++) {
+    for (let j = i + 1; j < safeAssets.length; j++) {
+      if (computeDiceCoefficient(safeAssets[i].headline || "", safeAssets[j].headline || "") > 0.65) {
+        staleTopicsCount++;
+        break;
+      }
+    }
+  }
 
   const total = safeAssets.length + safeIdeas.length;
-  const freshnessPercent = total > 0 ? Math.min(100, Math.max(20, Math.round(100 - (underrepresentedCategories.length * 15)))) : 85;
+  const freshnessPercent =
+    total > 0
+      ? Math.min(
+          100,
+          Math.max(
+            25,
+            Math.round(100 - underrepresentedCategories.length * 8 - staleTopicsCount * 5)
+          )
+        )
+      : 85;
 
   return {
     totalSavedAssets: safeAssets.length,
@@ -1558,7 +1654,7 @@ export function analyzeBrandRoomMemory(
     usedCategoryCounts,
     underrepresentedCategories,
     usedSeriesCounts,
-    staleTopicsCount: 0,
+    staleTopicsCount,
     freshnessPercent,
   };
 }

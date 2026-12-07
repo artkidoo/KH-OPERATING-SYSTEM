@@ -9,6 +9,7 @@ import { HeroStudioOS } from "./components/HeroStudioOS";
 import { Footer } from "./components/Footer";
 import { CommandPalette } from "./components/CommandPalette";
 import { BriefModal } from "./components/BriefModal";
+import { SeoHead } from "./components/seo/SeoHead";
 // Resilient lazy-loader helper with automatic retry for transient chunk fetch failures.
 function lazyWithRetry<T extends React.ComponentType<any>>(
   factory: () => Promise<{ default: T }>,
@@ -82,6 +83,9 @@ const TrendingPage = lazyWithRetry(() =>
 );
 const JournalPage = lazyWithRetry(() =>
   import("./components/pages/JournalPage").then((m) => ({ default: m.JournalPage }))
+);
+const PortfolioPage = lazyWithRetry(() =>
+  import("./components/pages/PortfolioPage").then((m) => ({ default: m.PortfolioPage }))
 );
 import { AuthGate } from "./components/auth/AuthGate";
 import { AuthModal } from "./components/AuthModal";
@@ -301,6 +305,7 @@ function MainAppContent() {
 
   return (
     <div className="min-h-screen bg-[var(--bento-bg)] text-[var(--bento-text)] flex flex-col font-['Plus_Jakarta_Sans'] selection:bg-[var(--accent-color)] selection:text-[var(--accent-text)] transition-colors duration-200">
+      <SeoHead activeTab={activeTab} />
       {/* Global Command Palette */}
       <CommandPalette
         isOpen={isCommandOpen}
@@ -427,6 +432,16 @@ function MainAppContent() {
                     onOpenAuth={(mode) => {
                       setAuthModalMode(mode || "signup");
                       setIsAuthModalOpen(true);
+                    }}
+                  />
+                )}
+
+                {activeTab === "portfolio" && (
+                  <PortfolioPage
+                    onNavigateTab={setActiveTab}
+                    openBriefModal={(identity) => {
+                      if (identity) setBriefProjectType(identity);
+                      setIsBriefOpen(true);
                     }}
                   />
                 )}

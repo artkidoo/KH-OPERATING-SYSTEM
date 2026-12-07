@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import { X, Send, ShieldCheck, Music2, BriefcaseBusiness, Sparkles } from "lucide-react";
+import { usePublicBrandContact } from "../hooks/usePublicBrandContact";
 
 interface BriefModalProps {
   isOpen: boolean;
@@ -21,6 +22,7 @@ const PROJECT_LABELS = {
 } as const;
 
 export const BriefModal: React.FC<BriefModalProps> = ({ isOpen, onClose, onNotify, initialProjectType = "artist" }) => {
+  const publicContact = usePublicBrandContact();
   const [name, setName] = useState("");
   const [contact, setContact] = useState("");
   const [projectType, setProjectType] = useState<"artist" | "brand" | "other">(initialProjectType);
@@ -66,9 +68,14 @@ ${details || "Standard high-priority production request."}
 
 — Sent via Keedohub OS Quick Brief Portal`;
 
-    const whatsappWindow = window.open(`https://wa.me/2348104465924?text=${encodeURIComponent(message)}`, "_blank");
+    const whatsappWindow = window.open(`${publicContact.whatsappHref}?text=${encodeURIComponent(message)}`, "_blank");
     if (!whatsappWindow) {
-      onNotify("Your browser blocked WhatsApp. Allow pop-ups to continue, or contact official_keedohub@gmail.com.", "error");
+      onNotify(
+        publicContact.officialEmail
+          ? `Your browser blocked WhatsApp. Allow pop-ups to continue, or contact ${publicContact.officialEmail}.`
+          : "Your browser blocked WhatsApp. Allow pop-ups to continue, or submit an inquiry on our Contact page.",
+        "error"
+      );
       return;
     }
     whatsappWindow.opener = null;

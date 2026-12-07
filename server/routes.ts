@@ -3,7 +3,16 @@ import { Router, Request, Response, NextFunction } from "express";
 import { db, IdentityType, MemberRole, UserRecord, SessionRecord, AssetCategory, CreativeMemoryCategory, CreativeMemoryScope, ProductionDeliverableRecord } from "./db";
 import type { AdminAuditLogRecord } from "./db";
 import { getGeminiClient, getGeminiProviderSummary, generateGeminiContent, isGeminiConfigured } from "./ai/geminiClient";
-import { runSeoAudit } from "./seo/seoService";
+import {
+  PUBLIC_ROUTE_DEFAULTS,
+  buildRobotsTxt,
+  buildSitemapXml,
+  runSeoAudit,
+  validateGa4MeasurementId,
+  validateSeoSiteUrl,
+} from "./seo/seoService";
+import { validateProductionConfig } from "./config/productionConfig";
+import { getAudioStorageReadiness } from "./audio/audioStorage";
 import { getSystemConnectionsInventory, testConnectionService } from "./integrations/systemInventoryService";
 import { defaultBusinessDocumentTemplates } from "../src/data/businessDocuments";
 import { CreativeBrainService, compileWorkspaceContext, executeBrainTool } from "./ai/creativeBrainService";
@@ -26,8 +35,10 @@ import {
   BRAND_ROOM_LAYOUTS,
   BRAND_ROOM_PALETTES,
   BRAND_ROOM_SERIES,
+  analyzeBrandRoomMemory,
   composeBrandRoomBrief,
   generateBrandRoomIdeas,
+  generateEvergreenCombinatorialIdeas,
   isValidBrandRoomCategory,
   isValidBrandRoomContactTreatment,
   isValidBrandRoomFormat,
@@ -36,6 +47,7 @@ import {
   isValidBrandRoomPalette,
   pickDefaultContactForCategory,
   pickDefaultIllustrationForCategory,
+  scoreContentSimilarity,
 } from "./domain/brandRoom";
 import { notificationService } from "./notifications/notificationService";
 import { makeInlineArtworkPngDataUri, resetDemoData } from "./seed/devSeed";
@@ -10334,6 +10346,110 @@ apiRouter.get(
       }
 
       const store = getDatabaseStore();
+      const prodConfig = validateProductionConfig();
+      const audioReadiness = getAudioStorageReadiness();
+      const emailHealth = notificationService.getAdminHealth();
+      const paymentStatuses = getPaymentProviderStatuses();
+      const seoCfg = db.getSeoConfig();
+      const brandKit = db.getBrandRoomBrandKit();
+
+      const deploymentBlockers: Array<{ id: string; label: string; detail: string; severity: "blocker" | "warning" }> = [];
+      if (prodConfig.summary.persistenceEngine !== "postgres") {
+        deploymentBlockers.push({
+          id: "db_postgres",
+          label: "PostgreSQL Database (DATABASE_URL)",
+          detail: "Currently running local JSON fallback; production requires PostgreSQL (DATABASE_URL & DB_ENGINE=postgres).",
+          severity: "blocker",
+        });
+      }
+      if (!audioReadiness.configuredSecret) {
+        deploymentBlockers.push({
+          id: "audio_signing_secret",
+          label: "Durable Signing Secret (KEEDOHUB_AUDIO_SIGNING_SECRET / SESSION_SECRET)",
+          detail: "Ephemeral signing secret active; configure a >= 32-character secret for production stability.",
+          severity: "blocker",
+        });
+      }
+      if (!prodConfig.summary.appBaseUrlValid) {
+        deploymentBlockers.push({
+          id: "app_base_url",
+          label: "Canonical HTTPS App Base URL (APP_BASE_URL)",
+          detail: "APP_BASE_URL is unset or non-HTTPS; required for verified payment callbacks and canonical origins.",
+          severity: "blocker",
+        });
+      }
+      if (!prodConfig.summary.privateAudioDirConfigured) {
+        deploymentBlockers.push({
+          id: "audio_persistent_volume",
+          label: "Persistent Audio Mount (KEEDOHUB_PRIVATE_AUDIO_DIR)",
+          detail: "Defaulting to local storage directory; ensure a persistent POSIX volume mount or object store in production containers.",
+          severity: "warning",
+        });
+      }
+      if (!brandKit.emailConfirmedByOwner) {
+        deploymentBlockers.push({
+          id: "owner_email_confirmation",
+          label: "Owner Official Email Confirmation",
+          detail: "Brand Kit email (official_keedohub@gmail.com) is pending owner verification and suppressed from public pages.",
+          severity: "warning",
+        });
+      }
+
+      const codeVerifiedControls = [
+        "scrypt authentication, session revocation & super_admin/admin/support RBAC isolation",
+        "Strict Artist vs Brand workspace boundary & Cover-First Milestone 1 guards",
+        "Monotonic 1:1 request-to-production lifecycle with internal QC & confidential proof stripping",
+        "Confined Private Audio Vault with HMAC-SHA256 Range streaming",
+        "Scoped CSP (script-src allowlist), conditional HSTS & payload size limits",
+        "Server-authoritative billing entitlements with Paystack/Flutterwave webhook HMAC verification",
+        "Portfolio clientApproval & confidentiality guards + dynamic /robots.txt & /sitemap.xml",
+      ];
+
+      const optionalOwnerIntegrations = [
+        {
+          id: "gemini_ai",
+          label: "Gemini AI (GEMINI_API_KEY)",
+          configured: prodConfig.summary.geminiConfigured,
+          detail: prodConfig.summary.geminiConfigured
+            ? `Key present (${providerSummary.activeTextModel})`
+            : "Unset — deterministic editorial engines handle AI workflows",
+        },
+        {
+          id: "transactional_email",
+          label: "Email Delivery (RESEND_API_KEY / SENDGRID_API_KEY)",
+          configured: prodConfig.summary.emailConfigured,
+          detail: prodConfig.summary.emailConfigured
+            ? `Provider=${emailHealth.activeProvider}`
+            : `Outbox mode=${emailHealth.activeProvider} (external delivery disabled)`,
+        },
+        {
+          id: "paystack",
+          label: "Paystack Checkout (PAYSTACK_SECRET_KEY)",
+          configured: Boolean(paymentStatuses.find((p) => p.provider === "paystack")?.configured),
+          detail:
+            paymentStatuses.find((p) => p.provider === "paystack")?.summary ||
+            "PAYSTACK_SECRET_KEY unset",
+        },
+        {
+          id: "flutterwave",
+          label: "Flutterwave Checkout (FLW_SECRET_KEY + FLW_SECRET_HASH)",
+          configured: Boolean(
+            paymentStatuses.find((p) => p.provider === "flutterwave")?.configured &&
+              paymentStatuses.find((p) => p.provider === "flutterwave")?.webhookConfigured
+          ),
+          detail:
+            paymentStatuses.find((p) => p.provider === "flutterwave")?.summary ||
+            "FLW_SECRET_KEY / FLW_SECRET_HASH unset",
+        },
+        {
+          id: "seo_search_tokens",
+          label: "Google Search Console & GA4",
+          configured: Boolean((seoCfg.googleSiteVerification || "").trim() && (seoCfg.ga4MeasurementId || "").trim()),
+          detail: `GSC=${seoCfg.googleSiteVerification ? "set" : "unset"}, GA4=${
+            seoCfg.ga4MeasurementId ? seoCfg.ga4MeasurementId : "unset"
+          }`,
+        },
+      ];
 
       res.json({
         success: true,
@@ -10345,6 +10461,15 @@ apiRouter.get(
           activeTextModel: providerSummary.activeTextModel,
           aiLatencyMs: aiLatency,
           timestamp: new Date().toISOString(),
+          productionReadiness: {
+            runtimeMode: prodConfig.mode,
+            strictProductionReady: prodConfig.strictProductionReady,
+            errors: prodConfig.errors,
+            warnings: prodConfig.warnings,
+            codeVerifiedControls,
+            deploymentBlockers,
+            optionalOwnerIntegrations,
+          },
         },
       });
     } catch (err: any) {
@@ -10797,6 +10922,11 @@ apiRouter.get(
   requireAuth,
   requireAdmin(["super_admin", "admin", "support"]),
   (_req: AuthenticatedRequest, res: Response) => {
+    const geminiConfigured = isGeminiConfigured();
+    const memoryDiagnostics = analyzeBrandRoomMemory(
+      db.getBrandRoomAssets(),
+      db.getBrandRoomIdeas()
+    );
     res.json({
       success: true,
       categories: BRAND_ROOM_CATEGORIES,
@@ -10807,6 +10937,30 @@ apiRouter.get(
       contactTreatments: BRAND_ROOM_CONTACT_TREATMENTS,
       series: BRAND_ROOM_SERIES,
       brandKit: db.getBrandRoomBrandKit(),
+      generationStatus: {
+        layerA: {
+          label: "Curated Editorial & Combinatorial Idea Engine",
+          status: "active",
+        },
+        layerB: {
+          label: "Gemini AI Creative Director",
+          status: geminiConfigured ? "active" : "not_configured",
+          detail: geminiConfigured
+            ? "Live GEMINI_API_KEY configured for AI-assisted art direction"
+            : "GEMINI_API_KEY not set — deterministic Editorial Engine active",
+        },
+        layerC: {
+          label: "Brand Kit & Vector Layout Renderer",
+          status: "active",
+        },
+        layerD: {
+          label: "Memory Freshness & Multi-Format Export Engine",
+          status: "active",
+        },
+        activeSource: geminiConfigured ? "gemini" : "editorial_engine",
+        geminiConfigured,
+      },
+      memoryDiagnostics,
     });
   }
 );
@@ -10914,16 +11068,52 @@ apiRouter.post(
   requireAdmin(["super_admin", "admin", "support"]),
   (req: AuthenticatedRequest, res: Response) => {
     const b = req.body || {};
-    const existingHeadlines = db.getBrandRoomAssets().map((a) => a.headline);
-    const ideas = generateBrandRoomIdeas({
-      category: b.category,
-      seriesTitle: b.seriesTitle,
-      targetAudience: b.targetAudience,
-      formatId: b.formatId,
-      count: b.count,
-      existingHeadlines,
+    const existingAssets = db.getBrandRoomAssets();
+    const existingIdeas = db.getBrandRoomIdeas();
+    const existingCorpus = [
+      ...existingAssets.map((a) => ({ id: a.id, title: a.title, headline: a.headline })),
+      ...existingIdeas.map((i) => ({ id: i.id, title: i.title, headline: i.headline })),
+    ];
+    const existingHeadlines = existingCorpus.map((item) => item.headline);
+    const mode = b.mode === "combinatorial" ? "combinatorial" : "curated_library";
+
+    const rawIdeas =
+      mode === "combinatorial"
+        ? generateEvergreenCombinatorialIdeas({
+            category: b.category,
+            targetAudience: b.targetAudience,
+            formatId: b.formatId,
+            count: b.count,
+            seedOffset: b.seedOffset,
+          }).ideas
+        : generateBrandRoomIdeas({
+            category: b.category,
+            seriesTitle: b.seriesTitle,
+            targetAudience: b.targetAudience,
+            formatId: b.formatId,
+            count: b.count,
+            existingHeadlines,
+          });
+
+    const scoredIdeas = rawIdeas.map((idea) => {
+      const similarityWarnings = scoreContentSimilarity(idea.headline, existingCorpus);
+      const similarityScore = similarityWarnings.length > 0 ? similarityWarnings[0].similarityScore : 0;
+      return {
+        ...idea,
+        source: (idea as any).source || (mode === "combinatorial" ? "combinatorial_engine" : "curated_library"),
+        similarityScore,
+        similarityWarnings,
+      };
     });
-    res.json({ success: true, ideas, total: ideas.length });
+
+    const memoryDiagnostics = analyzeBrandRoomMemory(existingAssets, existingIdeas);
+    res.json({
+      success: true,
+      ideas: scoredIdeas,
+      total: scoredIdeas.length,
+      mode,
+      memoryDiagnostics,
+    });
   }
 );
 
@@ -11051,6 +11241,11 @@ apiRouter.post(
         layoutId: safeLayout,
       });
 
+      const existingCorpus = [
+        ...db.getBrandRoomAssets().map((a) => ({ id: a.id, title: a.title, headline: a.headline })),
+        ...db.getBrandRoomIdeas().map((i) => ({ id: i.id, title: i.title, headline: i.headline })),
+      ];
+
       const ai = getGeminiClient();
       if (ai) {
         try {
@@ -11074,23 +11269,28 @@ apiRouter.post(
           const text = (response.text || "").trim();
           const parsed = text ? JSON.parse(text) : null;
           if (parsed && typeof parsed.headline === "string" && parsed.headline.trim()) {
+            const finalComposition = {
+              ...baseline,
+              eyebrow: String(parsed.eyebrow || baseline.eyebrow).slice(0, 60),
+              headline: String(parsed.headline).slice(0, 100),
+              subheadline: String(parsed.subheadline || baseline.subheadline).slice(0, 180),
+              bodyCopy: String(parsed.bodyCopy || baseline.bodyCopy).slice(0, 320),
+              ctaLabel: String(parsed.ctaLabel || baseline.ctaLabel).slice(0, 48),
+              caption: String(parsed.caption || baseline.caption).slice(0, 1200),
+              hashtags: Array.isArray(parsed.hashtags)
+                ? parsed.hashtags.map((h: unknown) => String(h).trim()).filter(Boolean).slice(0, 8)
+                : baseline.hashtags,
+              artDirectionNote: String(parsed.artDirectionNote || baseline.artDirectionNote).slice(0, 260),
+            };
+            const similarityWarnings = scoreContentSimilarity(finalComposition.headline, existingCorpus);
+            const similarityScore = similarityWarnings.length > 0 ? similarityWarnings[0].similarityScore : 0;
             return res.json({
               success: true,
               source: "gemini",
               geminiConfigured: true,
-              composition: {
-                ...baseline,
-                eyebrow: String(parsed.eyebrow || baseline.eyebrow).slice(0, 60),
-                headline: String(parsed.headline).slice(0, 100),
-                subheadline: String(parsed.subheadline || baseline.subheadline).slice(0, 180),
-                bodyCopy: String(parsed.bodyCopy || baseline.bodyCopy).slice(0, 320),
-                ctaLabel: String(parsed.ctaLabel || baseline.ctaLabel).slice(0, 48),
-                caption: String(parsed.caption || baseline.caption).slice(0, 1200),
-                hashtags: Array.isArray(parsed.hashtags)
-                  ? parsed.hashtags.map((h: unknown) => String(h).trim()).filter(Boolean).slice(0, 8)
-                  : baseline.hashtags,
-                artDirectionNote: String(parsed.artDirectionNote || baseline.artDirectionNote).slice(0, 260),
-              },
+              similarityScore,
+              similarityWarnings,
+              composition: finalComposition,
             });
           }
         } catch {
@@ -11098,10 +11298,14 @@ apiRouter.post(
         }
       }
 
+      const similarityWarnings = scoreContentSimilarity(baseline.headline, existingCorpus);
+      const similarityScore = similarityWarnings.length > 0 ? similarityWarnings[0].similarityScore : 0;
       return res.json({
         success: true,
         source: "editorial_engine",
         geminiConfigured: isGeminiConfigured(),
+        similarityScore,
+        similarityWarnings,
         composition: baseline,
       });
     } catch (err: any) {
@@ -11431,6 +11635,99 @@ apiRouter.post(
   }
 );
 
+apiRouter.post(
+  "/admin/brand-room/assets/:assetId/repurpose",
+  requireAuth,
+  requireAdmin(["super_admin", "admin"]),
+  (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const existing = db.getBrandRoomAssetById(req.params.assetId);
+      if (!existing) return res.status(404).json({ error: "Brand Room asset not found" });
+      const { targetFormatId, targetLayoutId, createSeparateAsset } = req.body || {};
+      if (!isValidBrandRoomFormat(targetFormatId)) {
+        return res.status(400).json({ error: "Valid targetFormatId is required" });
+      }
+      const nextLayout = isValidBrandRoomLayout(targetLayoutId) ? targetLayoutId : existing.layoutId;
+      const newVariant = {
+        id: `var_${Math.random().toString(36).slice(2, 8)}`,
+        formatId: targetFormatId,
+        layoutId: nextLayout,
+        illustrationId: existing.illustrationId,
+        headline: existing.headline,
+        subheadline: existing.subheadline,
+        ctaLabel: existing.ctaLabel,
+        caption: existing.caption,
+        createdAt: new Date().toISOString(),
+      };
+
+      const nextVariants = [
+        ...(existing.variants || []).filter((v) => v.formatId !== targetFormatId),
+        newVariant,
+      ].slice(0, 12);
+
+      const updated = db.updateBrandRoomAsset(existing.id, { variants: nextVariants });
+
+      let clonedAsset = null;
+      if (createSeparateAsset) {
+        const targetFmtMeta = BRAND_ROOM_FORMATS.find((f) => f.id === targetFormatId);
+        clonedAsset = db.createBrandRoomAsset({
+          title: `${existing.title} (${targetFmtMeta?.aspectRatio || targetFormatId})`,
+          collectionId: existing.collectionId,
+          category: existing.category,
+          objective: existing.objective,
+          targetAudience: existing.targetAudience,
+          topic: existing.topic,
+          keyMessage: existing.keyMessage,
+          formatId: targetFormatId,
+          layoutId: nextLayout,
+          illustrationId: existing.illustrationId,
+          contactTreatment: existing.contactTreatment,
+          paletteId: existing.paletteId,
+          eyebrow: existing.eyebrow,
+          headline: existing.headline,
+          subheadline: existing.subheadline,
+          bodyCopy: existing.bodyCopy,
+          ctaLabel: existing.ctaLabel,
+          visualAccent: existing.visualAccent,
+          backgroundImageUrl: existing.backgroundImageUrl,
+          caption: existing.caption,
+          hashtags: existing.hashtags,
+          altText: existing.altText,
+          seriesTitle: existing.seriesTitle,
+          suggestedTiming: existing.suggestedTiming,
+          status: "draft",
+          aiAssisted: existing.aiAssisted,
+          aiSource: existing.aiSource,
+          variants: [],
+          exportHistory: [],
+          publicationLog: [],
+          createdBy: req.user!.id,
+          createdByName: req.user!.fullName,
+        });
+      }
+
+      db.createAdminAuditLog({
+        adminUserId: req.user!.id,
+        adminEmail: req.user!.email,
+        adminName: req.user!.fullName,
+        adminRole: req.user!.systemRole || "admin",
+        action: "BRAND_ROOM_ASSET_REPURPOSED",
+        targetType: "brand_room",
+        targetId: existing.id,
+        targetName: existing.title,
+        details: { targetFormatId, targetLayoutId: nextLayout, createSeparateAsset: Boolean(createSeparateAsset) },
+        ipAddress: req.ip || "127.0.0.1",
+        result: "success",
+      });
+
+      res.json({ success: true, asset: updated || existing, variant: newVariant, clonedAsset });
+    } catch (err: any) {
+      console.error("[Brand Room Repurpose Error]", err);
+      res.status(500).json({ error: "Failed to repurpose Brand Room asset" });
+    }
+  }
+);
+
 apiRouter.delete(
   "/admin/brand-room/assets/:assetId",
   requireAuth,
@@ -11659,16 +11956,36 @@ apiRouter.delete(
 // =============================================================================
 apiRouter.get("/public/seo", (_req: Request, res: Response) => {
   const seo = db.getSeoConfig();
-  res.json({ success: true, seo });
+  const kit = db.getBrandRoomBrandKit();
+  const emailConfirmedByOwner = Boolean(kit.emailConfirmedByOwner);
+  const whatsappClean = (kit.whatsappNumber || "+234-810-446-5924").trim();
+  const whatsappDigits = whatsappClean.replace(/[^0-9]/g, "") || "2348104465924";
+  res.json({
+    success: true,
+    seo,
+    routeDefaults: PUBLIC_ROUTE_DEFAULTS,
+    publicContact: {
+      emailConfirmedByOwner,
+      officialEmail: emailConfirmedByOwner ? (kit.officialEmail || "").trim() || null : null,
+      whatsappNumber: whatsappClean,
+      whatsappHref: `https://wa.me/${whatsappDigits}`,
+      websiteUrl: (kit.websiteUrl || "https://keedohub.com.ng").trim(),
+      location: seo.organizationLocation || "Lagos, Nigeria",
+    },
+  });
 });
 
 apiRouter.get(
   "/admin/seo/audit",
   requireAuth,
   requireAdmin(["super_admin", "admin", "support"]),
-  (_req: AuthenticatedRequest, res: Response) => {
-    const audit = runSeoAudit();
-    res.json({ success: true, audit });
+  (req: AuthenticatedRequest, res: Response) => {
+    const requestOrigin = req.get("host") ? `${req.protocol}://${req.get("host")}` : undefined;
+    const config = db.getSeoConfig();
+    const audit = runSeoAudit(requestOrigin);
+    const robotsPreview = buildRobotsTxt(requestOrigin);
+    const sitemapPreview = buildSitemapXml(requestOrigin);
+    res.json({ success: true, config, audit, robotsPreview, sitemapPreview });
   }
 );
 
@@ -11679,7 +11996,29 @@ apiRouter.put(
   (req: AuthenticatedRequest, res: Response) => {
     try {
       const b = req.body || {};
-      const updated = db.updateSeoConfig(b, req.user!.email);
+      const patch: Record<string, any> = { ...b };
+
+      if (b.ga4MeasurementId !== undefined) {
+        const ga4Check = validateGa4MeasurementId(b.ga4MeasurementId);
+        if (!ga4Check.valid) {
+          return res.status(400).json({ error: ga4Check.error });
+        }
+        patch.ga4MeasurementId = ga4Check.normalized;
+      }
+
+      if (b.siteUrl !== undefined) {
+        const urlCheck = validateSeoSiteUrl(b.siteUrl);
+        if (!urlCheck.valid) {
+          return res.status(400).json({ error: urlCheck.error });
+        }
+        patch.siteUrl = urlCheck.normalized;
+      }
+
+      const updated = db.updateSeoConfig(patch, req.user!.email);
+      const requestOrigin = req.get("host") ? `${req.protocol}://${req.get("host")}` : undefined;
+      const audit = runSeoAudit(requestOrigin);
+      const robotsPreview = buildRobotsTxt(requestOrigin);
+      const sitemapPreview = buildSitemapXml(requestOrigin);
 
       db.createAdminAuditLog({
         adminUserId: req.user!.id,
@@ -11695,7 +12034,7 @@ apiRouter.put(
         result: "success",
       });
 
-      res.json({ success: true, config: updated });
+      res.json({ success: true, config: updated, audit, robotsPreview, sitemapPreview });
     } catch (err: any) {
       console.error("[SEO Config Update Error]", err);
       res.status(500).json({ error: "Failed to update SEO configuration" });
@@ -11717,7 +12056,8 @@ apiRouter.get(
       status: q.status,
       onlyFavorites: q.onlyFavorites === "true",
     });
-    res.json({ success: true, ideas, total: ideas.length });
+    const memoryDiagnostics = analyzeBrandRoomMemory(db.getBrandRoomAssets(), db.getBrandRoomIdeas());
+    res.json({ success: true, ideas, total: ideas.length, memoryDiagnostics });
   }
 );
 
@@ -11728,8 +12068,15 @@ apiRouter.post(
   (req: AuthenticatedRequest, res: Response) => {
     try {
       const b = req.body || {};
+      const titleCheck = validateBoundedString(b.title, "title", { required: true, minLength: 2, maxLength: 160 });
+      if (!titleCheck.ok) return res.status(400).json({ error: titleCheck.error });
+      const headlineCheck = validateBoundedString(b.headline, "headline", { required: true, minLength: 2, maxLength: 200 });
+      if (!headlineCheck.ok) return res.status(400).json({ error: headlineCheck.error });
+
       const idea = db.createBrandRoomIdea({
         ...b,
+        title: titleCheck.value,
+        headline: headlineCheck.value,
         createdBy: req.user!.email,
       });
 

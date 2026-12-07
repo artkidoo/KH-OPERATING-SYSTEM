@@ -118,6 +118,7 @@ import {
   BrandRoomMemoryDiagnostics,
   GenerationStatusInfo,
   SeoPlatformConfig,
+  SeoPublicRouteDefault,
   SeoAuditReport,
   SystemInventoryReport,
   SystemConnectionItem,
@@ -2800,7 +2801,19 @@ export const api = {
       );
     },
     getSeo: async () => {
-      return request<{ success: boolean; seo: SeoPlatformConfig }>("/api/public/seo");
+      return request<{
+        success: boolean;
+        seo: SeoPlatformConfig;
+        routeDefaults?: SeoPublicRouteDefault[];
+        publicContact?: {
+          emailConfirmedByOwner: boolean;
+          officialEmail: string | null;
+          whatsappNumber: string;
+          whatsappHref: string;
+          websiteUrl: string;
+          location: string;
+        };
+      }>("/api/public/seo");
     },
     getDocumentTemplates: async () => {
       return request<{ success: boolean; templates: any[] | null }>("/api/public/document-templates");

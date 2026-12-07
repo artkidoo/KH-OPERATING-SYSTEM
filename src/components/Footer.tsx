@@ -1,6 +1,7 @@
 import React from "react";
 import { ActiveTab } from "../types";
 import { KeedohubLogo } from "./KeedohubLogo";
+import { usePublicBrandContact } from "../hooks/usePublicBrandContact";
 import {
   Send,
   PhoneCall,
@@ -14,6 +15,7 @@ interface FooterProps {
 }
 
 export const Footer: React.FC<FooterProps> = ({ setActiveTab, openBriefModal }) => {
+  const publicContact = usePublicBrandContact();
   const handleNavigate = (tab: ActiveTab) => {
     setActiveTab(tab);
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -60,7 +62,7 @@ export const Footer: React.FC<FooterProps> = ({ setActiveTab, openBriefModal }) 
               <span>Share a project brief</span>
             </button>
             <a
-              href="https://wa.me/2348104465924"
+              href={publicContact.whatsappHref}
               target="_blank"
               rel="noopener noreferrer"
               className="px-3 py-2 rounded-xl bg-[var(--bento-input)] hover:bg-[var(--bento-card-hover)] text-[var(--bento-text)] text-xs font-medium border border-[var(--bento-border)] flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
@@ -84,15 +86,26 @@ export const Footer: React.FC<FooterProps> = ({ setActiveTab, openBriefModal }) 
               A creative ecosystem for artists and businesses: professionally curated resources and managed production, organized around your work.
             </p>
             <div className="space-y-1 pt-1 text-[11px] font-mono text-[var(--bento-muted)]">
-              <div>HQ: Lagos, Nigeria • Serving Global Creators</div>
+              <div>HQ: {publicContact.location} • Serving Global Creators</div>
               <div className="flex items-center gap-2 pt-1">
-                <a
-                  href="mailto:official_keedohub@gmail.com"
-                  className="hover:text-[var(--bento-text)] transition-colors inline-flex items-center gap-1.5 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-pill-text)]"
-                >
-                  <Mail className="w-3 h-3 text-red-500 shrink-0" />
-                  <span>official_keedohub@gmail.com</span>
-                </a>
+                {publicContact.officialEmail ? (
+                  <a
+                    href={`mailto:${publicContact.officialEmail}`}
+                    className="hover:text-[var(--bento-text)] transition-colors inline-flex items-center gap-1.5 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-pill-text)]"
+                  >
+                    <Mail className="w-3 h-3 text-red-500 shrink-0" />
+                    <span>{publicContact.officialEmail}</span>
+                  </a>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => handleNavigate("contact")}
+                    className="hover:text-[var(--bento-text)] transition-colors inline-flex items-center gap-1.5 rounded cursor-pointer text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-pill-text)]"
+                  >
+                    <Mail className="w-3 h-3 text-red-500 shrink-0" />
+                    <span>Studio Contact Desk (Official Email Pending Confirmation)</span>
+                  </button>
+                )}
               </div>
             </div>
           </div>
@@ -147,12 +160,32 @@ export const Footer: React.FC<FooterProps> = ({ setActiveTab, openBriefModal }) 
                 </li>
                 <li>
                   <button
+                    id="footer-link-portfolio"
+                    type="button"
+                    onClick={() => handleNavigate("portfolio")}
+                    className="hover:text-[var(--accent-pill-text)] transition-colors cursor-pointer text-left inline-block rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-pill-text)]"
+                  >
+                    Portfolio
+                  </button>
+                </li>
+                <li>
+                  <button
                     id="footer-link-resources"
                     type="button"
                     onClick={() => handleNavigate("resources")}
                     className="hover:text-[var(--accent-pill-text)] transition-colors cursor-pointer text-left inline-block rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-pill-text)]"
                   >
                     Resources
+                  </button>
+                </li>
+                <li>
+                  <button
+                    id="footer-link-journal"
+                    type="button"
+                    onClick={() => handleNavigate("journal")}
+                    className="hover:text-[var(--accent-pill-text)] transition-colors cursor-pointer text-left inline-block rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-pill-text)]"
+                  >
+                    Blog &amp; Intelligence
                   </button>
                 </li>
               </ul>

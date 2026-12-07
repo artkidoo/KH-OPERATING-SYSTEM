@@ -85,10 +85,24 @@ export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({
           </button>
           <button
             type="button"
-            onClick={() => onNavigateTab("requests")}
+            onClick={() => onNavigateTab("seo")}
             className="px-3.5 py-1.5 rounded-lg border border-theme-main bg-theme-card hover:bg-theme-elevated text-xs font-semibold text-theme-main cursor-pointer"
           >
-            Creative Requests
+            SEO &amp; Discoverability
+          </button>
+          <button
+            type="button"
+            onClick={() => onNavigateTab("cms")}
+            className="px-3.5 py-1.5 rounded-lg border border-theme-main bg-theme-card hover:bg-theme-elevated text-xs font-semibold text-theme-main cursor-pointer"
+          >
+            Portfolio &amp; Blog CMS
+          </button>
+          <button
+            type="button"
+            onClick={() => onNavigateTab("systems-inventory")}
+            className="px-3.5 py-1.5 rounded-lg border border-theme-main bg-theme-card hover:bg-theme-elevated text-xs font-semibold text-theme-main cursor-pointer"
+          >
+            Systems Inventory
           </button>
           <button
             type="button"
@@ -104,8 +118,8 @@ export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({
 
       {/* Actionable Operational Alerts */}
       {alerts.length > 0 && (
-        <div className="rounded-xl border border-amber-500/30 bg-amber-950/15 p-4 space-y-2.5">
-          <div className="text-xs font-bold uppercase tracking-wider text-amber-300 flex items-center gap-2">
+        <div className="rounded-xl border border-amber-500/35 bg-amber-500/10 p-4 space-y-2.5">
+          <div className="text-xs font-bold uppercase tracking-wider text-amber-600 dark:text-amber-300 flex items-center gap-2">
             <AlertTriangle className="w-4 h-4" />
             <span>Attention Required ({alerts.length})</span>
           </div>
@@ -351,16 +365,28 @@ export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({
               onClick={() => onNavigateTab("brand-room")}
               className="flex-1 py-2 px-3 rounded-xl bg-theme-accent text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
             >
-              <span>Open Brand Room</span>
+              <span>Brand Room</span>
               <ArrowUpRight className="w-3.5 h-3.5" />
             </button>
             <button
               type="button"
-              onClick={() => onNavigateTab("comms-integrations")}
-              className="py-2 px-3 rounded-xl border border-theme-main bg-theme-elevated text-xs font-semibold text-theme-main flex items-center gap-1.5 cursor-pointer"
+              onClick={() => onNavigateTab("seo")}
+              className="py-2 px-3 rounded-xl border border-theme-main bg-theme-elevated text-xs font-semibold text-theme-main cursor-pointer"
             >
-              <MailCheck className="w-3.5 h-3.5 text-blue-400" />
-              <span className="font-mono tabular-nums">{queues?.outboxFailed ?? 0}</span>
+              SEO Audit
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigateTab("comms-integrations")}
+              className="py-2 px-3 rounded-xl border border-theme-main bg-theme-elevated text-xs font-semibold text-theme-main flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+              title="Outbox & Integrations"
+              aria-label="Open Outbox and Integrations"
+            >
+              <MailCheck className="w-3.5 h-3.5 text-blue-400 shrink-0" />
+              <span>Outbox</span>
+              <span className="font-mono tabular-nums text-[11px] px-1.5 py-0.5 rounded bg-theme-main/60 border border-theme-main">
+                {queues?.outboxFailed ?? 0}
+              </span>
             </button>
           </div>
         </div>
@@ -417,13 +443,22 @@ export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={() => onNavigateTab("system-health")}
-            className="w-full py-2 rounded-xl border border-theme-main bg-theme-elevated hover:bg-theme-main text-xs font-semibold text-theme-main transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
-          >
-            Inspect System Health &amp; Diagnostics <ArrowUpRight className="w-3.5 h-3.5" />
-          </button>
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => onNavigateTab("system-health")}
+              className="py-2 rounded-xl border border-theme-main bg-theme-elevated hover:bg-theme-main text-xs font-semibold text-theme-main transition-colors flex items-center justify-center gap-1 cursor-pointer"
+            >
+              Health <ArrowUpRight className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigateTab("systems-inventory")}
+              className="py-2 rounded-xl border border-theme-main bg-theme-elevated hover:bg-theme-main text-xs font-semibold text-theme-main transition-colors flex items-center justify-center gap-1 cursor-pointer"
+            >
+              Systems Inventory <ArrowUpRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
         </div>
       </div>
 

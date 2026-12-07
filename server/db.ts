@@ -2189,6 +2189,7 @@ export class Database {
       avatarUrl: avatarUrl || `https://api.dicebear.com/7.x/shapes/svg?seed=${encodeURIComponent(fullName)}`,
       systemRole: "user",
       status: "active",
+      emailVerified: false,
       createdAt: new Date().toISOString(),
     };
     this.data.users.push(user);

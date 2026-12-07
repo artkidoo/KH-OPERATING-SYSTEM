@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import { ActiveTab } from "../../types";
+import { usePublicBrandContact } from "../../hooks/usePublicBrandContact";
 import {
   ArrowRight,
   CheckCircle2,
@@ -18,6 +19,7 @@ interface PageProps {
 }
 
 export const ContactPage: React.FC<PageProps> = ({ onNavigateTab, openBriefModal }) => {
+  const publicContact = usePublicBrandContact();
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [subject, setSubject] = useState("Artist Workspace Setup");
@@ -156,21 +158,35 @@ export const ContactPage: React.FC<PageProps> = ({ onNavigateTab, openBriefModal
               Direct channels
             </h2>
             <div className="space-y-3">
-              <a
-                href="mailto:official_keedohub@gmail.com"
-                className="group flex items-center gap-3 rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-3.5 transition-colors hover:border-[var(--accent-border)]"
-              >
-                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-red-500/10 text-red-400">
-                  <Mail className="h-4 w-4" />
+              {publicContact.officialEmail ? (
+                <a
+                  href={`mailto:${publicContact.officialEmail}`}
+                  className="group flex items-center gap-3 rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-3.5 transition-colors hover:border-[var(--accent-border)]"
+                >
+                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-red-500/10 text-red-400">
+                    <Mail className="h-4 w-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold text-[var(--bento-text)] group-hover:text-theme-accent">Email</div>
+                    <div className="text-[11px] text-[var(--bento-muted)] truncate">{publicContact.officialEmail}</div>
+                  </div>
+                </a>
+              ) : (
+                <div className="flex items-center gap-3 rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-3.5">
+                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-amber-500/10 text-amber-400">
+                    <Mail className="h-4 w-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold text-[var(--bento-text)]">Studio Email Desk</div>
+                    <div className="text-[11px] text-[var(--bento-muted)]">
+                      Pending owner verification — use direct dispatch form or WhatsApp
+                    </div>
+                  </div>
                 </div>
-                <div className="min-w-0">
-                  <div className="text-xs font-bold text-[var(--bento-text)] group-hover:text-theme-accent">Email</div>
-                  <div className="text-[11px] text-[var(--bento-muted)] truncate">official_keedohub@gmail.com</div>
-                </div>
-              </a>
+              )}
 
               <a
-                href="https://wa.me/2348104465924"
+                href={publicContact.whatsappHref}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="group flex items-center gap-3 rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-3.5 transition-colors hover:border-emerald-500/40"
@@ -180,7 +196,7 @@ export const ContactPage: React.FC<PageProps> = ({ onNavigateTab, openBriefModal
                 </div>
                 <div className="min-w-0">
                   <div className="text-xs font-bold text-[var(--bento-text)] group-hover:text-emerald-400">WhatsApp hotline</div>
-                  <div className="text-[11px] text-[var(--bento-muted)] truncate">+234-810-446-5924</div>
+                  <div className="text-[11px] text-[var(--bento-muted)] truncate">{publicContact.whatsappNumber}</div>
                 </div>
               </a>
 
@@ -190,7 +206,7 @@ export const ContactPage: React.FC<PageProps> = ({ onNavigateTab, openBriefModal
                 </div>
                 <div className="min-w-0">
                   <div className="text-xs font-bold text-[var(--bento-text)]">Location</div>
-                  <div className="text-[11px] text-[var(--bento-muted)] truncate">Lagos, Nigeria</div>
+                  <div className="text-[11px] text-[var(--bento-muted)] truncate">{publicContact.location}</div>
                 </div>
               </div>
             </div>

@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import zlib from "node:zlib";
 import { db } from "../db";
+import { runDomainMigrations } from "../db/migrations";
 import type {
   BrandRoomAssetStatus,
   BrandRoomCategoryId,
@@ -1767,6 +1768,7 @@ export async function seedDevelopmentData(options: { forceProd?: boolean } = {})
     seededBrandRoomAssets += 1;
   }
 
+  runDomainMigrations((db as any).data);
   db.save();
 
   return {

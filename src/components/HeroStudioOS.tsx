@@ -1,7 +1,8 @@
-import React, { useState } from "react";
-import { ActiveTab } from "../types";
+import React, { useEffect, useState } from "react";
+import { ActiveTab, PortfolioCaseStudy } from "../types";
 import { useTheme } from "../context/ThemeContext";
 import { useAuth } from "../context/AuthContext";
+import { api } from "../services/api";
 import {
   ArrowRight,
   Check,
@@ -40,6 +41,23 @@ export const HeroStudioOS: React.FC<HeroStudioOSProps> = ({
   const { currentThemeConfig } = useTheme();
   const { user, workspaces, activeWorkspace, switchWorkspace } = useAuth();
   const [activeRole, setActiveRole] = useState<"artist" | "brand">("artist");
+  const [publishedPortfolio, setPublishedPortfolio] = useState<PortfolioCaseStudy[]>([]);
+
+  useEffect(() => {
+    let active = true;
+    api.publicContent
+      .getPortfolio()
+      .then((res) => {
+        if (!active) return;
+        if (Array.isArray(res.items)) setPublishedPortfolio(res.items);
+      })
+      .catch(() => {
+        // Offline/fallback cleanly keeps illustrative specimens
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const roleConfigs = {
     artist: {
@@ -384,7 +402,7 @@ export const HeroStudioOS: React.FC<HeroStudioOSProps> = ({
             </article>
           </section>
 
-          {/* Studio Direction & Format Specimens (Portfolio Grid) */}
+          {/* Studio Direction & Format Specimens / Published Portfolio Showcase */}
           <section
             id="studio-specimens"
             className="scroll-mt-28 rounded-3xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-4 sm:p-7 text-left space-y-4 sm:space-y-5"
@@ -392,78 +410,138 @@ export const HeroStudioOS: React.FC<HeroStudioOSProps> = ({
             <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
               <div className="max-w-2xl">
                 <p className="bento-pill mb-2 text-[10px]">
-                  ILLUSTRATIVE FORMAT SPECIMENS · KEEDOHUB STUDIO OUTPUT BENCHMARKS
+                  {publishedPortfolio.length > 0
+                    ? "CLIENT-APPROVED PORTFOLIO · KEEDOHUB STUDIO PRODUCTION"
+                    : "ILLUSTRATIVE FORMAT SPECIMENS · KEEDOHUB STUDIO OUTPUT BENCHMARKS"}
                 </p>
                 <h2 className="font-['Space_Grotesk'] text-xl font-bold text-[var(--bento-text)] sm:text-3xl">
-                  Selected Studio Direction &amp; Format Specimens
+                  {publishedPortfolio.length > 0
+                    ? "Selected Client Work & Studio Direction"
+                    : "Selected Studio Direction & Format Specimens"}
                 </h2>
                 <p className="mt-1.5 sm:mt-2 text-xs sm:text-sm leading-relaxed text-[var(--bento-muted)]">
-                  Reference output formats produced inside KeedoHub Studio for{" "}
-                  {activeRole === "artist"
-                    ? "upcoming music releases and artist campaigns"
-                    : "business identities, executive decks, and brand launches"}
-                  .
+                  {publishedPortfolio.length > 0
+                    ? "Published projects cleared by client approval and confidentiality guardrails."
+                    : `Reference output formats produced inside KeedoHub Studio for ${
+                        activeRole === "artist"
+                          ? "upcoming music releases and artist campaigns"
+                          : "business identities, executive decks, and brand launches"
+                      }.`}
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => openBriefModal(activeRole)}
-                className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-3.5 py-2 text-xs font-bold text-[var(--bento-text)] hover:border-red-500/40 transition-colors cursor-pointer self-start sm:self-auto"
-              >
-                <Send className="w-3.5 h-3.5 text-[var(--accent-pill-text)]" />
-                <span>Request similar direction</span>
-              </button>
+              <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setActiveTab("portfolio")}
+                  className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] px-3.5 py-2 text-xs font-bold text-[var(--bento-text)] hover:border-red-500/40 transition-colors cursor-pointer"
+                >
+                  <span>View full portfolio</span>
+                  <ArrowRight className="w-3.5 h-3.5 text-[var(--accent-pill-text)]" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openBriefModal(activeRole)}
+                  className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-3.5 py-2 text-xs font-bold text-[var(--bento-text)] hover:border-red-500/40 transition-colors cursor-pointer"
+                >
+                  <Send className="w-3.5 h-3.5 text-[var(--accent-pill-text)]" />
+                  <span>Request similar direction</span>
+                </button>
+              </div>
             </div>
 
             {isLoading ? (
               <PortfolioGridSkeleton />
             ) : (
-              <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4">
-                {[
-                  {
-                    id: "cover-art",
-                    track: "artist" as const,
-                    tag: "Artist Release · 3000×3000",
-                    title: "Master Cover Artwork Direction",
-                    subtitle: "DSP-ready single & EP sleeve architecture with clean typographic lockups.",
-                    image: coverArtSpecimen,
-                    alt: "Illustrative cover artwork direction specimen for single or EP release",
-                  },
-                  {
-                    id: "release-campaign",
-                    track: "artist" as const,
-                    tag: "Artist Rollout · Multi-Format",
-                    title: "Release Campaign Asset Suite",
-                    subtitle: "Coordinated countdown posts, canvas loops, and press story visuals.",
-                    image: releaseCampaignSpecimen,
-                    alt: "Illustrative release campaign visual kit specimen across social formats",
-                  },
-                  {
-                    id: "brand-identity",
-                    track: "brand" as const,
-                    tag: "Business Identity · Vector System",
-                    title: "Brand Identity & Style System",
-                    subtitle: "Primary marks, color calibration tokens, typography rules, and packaging.",
-                    image: brandIdentitySpecimen,
-                    alt: "Illustrative brand identity system specimen with color tokens and stationery",
-                  },
-                  {
-                    id: "executive-dossier",
-                    track: "brand" as const,
-                    tag: "Business Documents · Executive Deck",
-                    title: "Executive Dossier & Pitch Kit",
-                    subtitle: "Editorial company profiles, proposals, and investor presentation layouts.",
-                    image: executiveDossierSpecimen,
-                    alt: "Illustrative executive dossier and presentation specimen layout",
-                  },
-                ]
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+                {(publishedPortfolio.length > 0
+                  ? publishedPortfolio.slice(0, 4).map((p, idx) => ({
+                      id: p.id,
+                      slug: p.slug,
+                      track: p.track,
+                      tag: `${p.track === "artist" ? "Artist Track" : "Business Track"} · ${p.category}`,
+                      title: p.title,
+                      subtitle: p.summary,
+                      image:
+                        p.imageUrl ||
+                        (p.track === "artist"
+                          ? idx % 2 === 0
+                            ? coverArtSpecimen
+                            : releaseCampaignSpecimen
+                          : idx % 2 === 0
+                            ? brandIdentitySpecimen
+                            : executiveDossierSpecimen),
+                      alt: p.title,
+                      badgeText:
+                        p.visibility === "anonymized" ? "Anonymized Client Work" : "Approved Client Work",
+                    }))
+                  : [
+                      {
+                        id: "cover-art",
+                        slug: "specimen-master-cover-artwork",
+                        track: "artist" as const,
+                        tag: "Artist Release · 3000×3000",
+                        title: "Master Cover Artwork Direction",
+                        subtitle:
+                          "DSP-ready single & EP sleeve architecture with clean typographic lockups.",
+                        image: coverArtSpecimen,
+                        alt: "Illustrative cover artwork direction specimen for single or EP release",
+                        badgeText: "Illustrative Specimen",
+                      },
+                      {
+                        id: "release-campaign",
+                        slug: "specimen-release-campaign-suite",
+                        track: "artist" as const,
+                        tag: "Artist Rollout · Multi-Format",
+                        title: "Release Campaign Asset Suite",
+                        subtitle:
+                          "Coordinated countdown posts, canvas loops, and press story visuals.",
+                        image: releaseCampaignSpecimen,
+                        alt: "Illustrative release campaign visual kit specimen across social formats",
+                        badgeText: "Illustrative Specimen",
+                      },
+                      {
+                        id: "brand-identity",
+                        slug: "specimen-brand-identity-system",
+                        track: "brand" as const,
+                        tag: "Business Identity · Vector System",
+                        title: "Brand Identity & Style System",
+                        subtitle:
+                          "Primary marks, color calibration tokens, typography rules, and packaging.",
+                        image: brandIdentitySpecimen,
+                        alt: "Illustrative brand identity system specimen with color tokens and stationery",
+                        badgeText: "Illustrative Specimen",
+                      },
+                      {
+                        id: "executive-dossier",
+                        slug: "specimen-executive-dossier-kit",
+                        track: "brand" as const,
+                        tag: "Business Documents · Executive Deck",
+                        title: "Executive Dossier & Pitch Kit",
+                        subtitle:
+                          "Editorial company profiles, proposals, and investor presentation layouts.",
+                        image: executiveDossierSpecimen,
+                        alt: "Illustrative executive dossier and presentation specimen layout",
+                        badgeText: "Illustrative Specimen",
+                      },
+                    ]
+                )
                   .sort((a, b) => (a.track === activeRole ? -1 : b.track === activeRole ? 1 : 0))
                   .map((item) => {
                     const isHighlightedTrack = item.track === activeRole;
                     return (
                       <article
                         key={item.id}
-                        className={`group rounded-2xl border overflow-hidden flex flex-col justify-between bg-[var(--bento-bg)] transition-colors ${
+                        onClick={() => {
+                          if (typeof window !== "undefined") {
+                            window.history.pushState(
+                              { tab: "portfolio", slug: item.slug },
+                              "",
+                              `/portfolio/${encodeURIComponent(item.slug)}`
+                            );
+                          }
+                          setActiveTab("portfolio");
+                        }}
+                        className={`group cursor-pointer rounded-2xl border overflow-hidden flex flex-col justify-between bg-[var(--bento-bg)] transition-colors ${
                           isHighlightedTrack
                             ? "border-[var(--accent-border)]"
                             : "border-[var(--bento-border)] opacity-90 hover:opacity-100"
@@ -488,8 +566,9 @@ export const HeroStudioOS: React.FC<HeroStudioOSProps> = ({
                               {item.subtitle}
                             </p>
                           </div>
-                          <div className="pt-1.5 text-[9px] sm:text-[10px] font-mono text-[var(--bento-subtle)] uppercase">
-                            Illustrative Specimen
+                          <div className="pt-1.5 text-[9px] sm:text-[10px] font-mono text-[var(--bento-subtle)] uppercase flex items-center justify-between gap-1">
+                            <span>{item.badgeText}</span>
+                            <ArrowRight className="w-3 h-3 opacity-60 group-hover:opacity-100" />
                           </div>
                         </div>
                       </article>

@@ -244,6 +244,20 @@ export const Header: React.FC<HeaderProps> = ({
               </button>
 
               <button
+                id="header-nav-portfolio"
+                type="button"
+                onClick={() => setActiveTab("portfolio")}
+                aria-current={activeTab === "portfolio" ? "page" : undefined}
+                className={`px-2.5 xl:px-3 py-1.5 rounded-full text-xs transition-all duration-200 cursor-pointer whitespace-nowrap ${
+                  activeTab === "portfolio"
+                    ? "bg-theme-accent text-white font-bold shadow-xs"
+                    : "text-[var(--bento-muted)] hover:text-[var(--bento-text)] hover:bg-[var(--bento-elevated)]"
+                }`}
+              >
+                Portfolio
+              </button>
+
+              <button
                 id="header-nav-resources"
                 type="button"
                 onClick={() => setActiveTab("resources")}
@@ -562,6 +576,18 @@ export const Header: React.FC<HeaderProps> = ({
             className="px-3 py-1 rounded-full text-xs text-[var(--bento-muted)] hover:text-[var(--bento-text)] bg-[var(--bento-card)] border border-[var(--bento-border)] transition-all cursor-pointer"
           >
             How it works
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab("portfolio")}
+            aria-current={activeTab === "portfolio" ? "page" : undefined}
+            className={`px-3 py-1 rounded-full text-xs transition-all cursor-pointer ${
+              activeTab === "portfolio"
+                ? "bg-theme-accent text-white font-bold shadow-xs"
+                : "text-[var(--bento-muted)] hover:text-[var(--bento-text)] bg-[var(--bento-card)] border border-[var(--bento-border)]"
+            }`}
+          >
+            Portfolio
           </button>
           <button
             type="button"

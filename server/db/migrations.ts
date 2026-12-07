@@ -1226,8 +1226,6 @@ export function runDomainMigrations(data: DatabaseSchema): MigrationReport {
   if (v11Touched && (needsPortfolio || needsIdeas || needsSeo)) {
     changed = true;
     appliedSteps.push("migrate_v11_portfolio_brand_room_and_seo");
-  } else {
-    changed = false;
   }
 
   return {

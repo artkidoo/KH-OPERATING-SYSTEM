@@ -4137,6 +4137,36 @@ export interface GenerationStatusInfo {
   geminiConfigured: boolean;
 }
 
+export interface SeoRouteOverride {
+  title?: string;
+  description?: string;
+  keywords?: string;
+  noindex?: boolean;
+  ogTitle?: string;
+  ogDescription?: string;
+}
+
+export interface SeoPublicRouteDefault {
+  path: string;
+  label: string;
+  defaultTitle: string;
+  defaultDescription: string;
+  schemaType: string;
+  priority: string;
+  changefreq: string;
+}
+
+export interface SeoRouteAuditEntry {
+  path: string;
+  label: string;
+  title: string;
+  description: string;
+  schemaType: string;
+  indexable: boolean;
+  status: 'complete' | 'needs_attention';
+  issues: string[];
+}
+
 export interface SeoPlatformConfig {
   siteUrl: string;
   defaultTitle: string;
@@ -4147,6 +4177,7 @@ export interface SeoPlatformConfig {
   ga4MeasurementId?: string;
   organizationName: string;
   organizationLocation: string;
+  routeOverrides?: Record<string, SeoRouteOverride>;
   updatedAt?: string;
   updatedBy?: string;
 }
@@ -4158,8 +4189,26 @@ export interface SeoAuditCheckItem {
   detail: string;
 }
 
+export interface SeoActionableIssue {
+  id: string;
+  severity: 'critical' | 'warning' | 'info';
+  title: string;
+  affectedRoutes: string[];
+  remediation: string;
+}
+
+export interface SeoVerificationStates {
+  googleSearchConsole: 'configured_meta_tag' | 'not_configured';
+  bingWebmaster: 'configured_meta_tag' | 'not_configured';
+  ga4Analytics: 'not_configured' | 'invalid_id' | 'configured_public_consent_gated';
+  externalApiTelemetryConnected: boolean;
+  note: string;
+}
+
 export interface SeoAuditReport {
   checkedAt: string;
+  seoScore: number;
+  operationalStatus?: 'healthy' | 'needs_attention';
   publicRoutesCount: number;
   publishedBlogPostsCount: number;
   publishedPortfolioCount: number;
@@ -4169,9 +4218,25 @@ export interface SeoAuditReport {
   sitemapConfigured: boolean;
   structuredDataTypes: string[];
   checks: SeoAuditCheckItem[];
+  actionableIssues?: SeoActionableIssue[];
+  verificationStates?: SeoVerificationStates;
+  routeEntries: SeoRouteAuditEntry[];
+  contentAudit: {
+    totalBlogPosts: number;
+    publishedBlogPosts: number;
+    blogMissingMetadataCount: number;
+    totalPortfolioItems: number;
+    publishedPortfolioItems: number;
+    portfolioMissingMetadataCount: number;
+    unapprovedOrConfidentialCount: number;
+  };
+  brokenLinks: Array<{ source: string; target: string; issue: string }>;
+  verifiedNavigationPaths: string[];
+  disallowedCrawlPrefixes: string[];
 }
 
 export type SystemConnectionCategory =
+  | 'Core Platform'
   | 'Infrastructure'
   | 'Payments'
   | 'AI'
@@ -4191,6 +4256,24 @@ export type SystemConnectionStatus =
   | 'Missing Key'
   | 'Error';
 
+export type SystemOperationalState =
+  | 'Operational'
+  | 'Configured, Unverified'
+  | 'Missing Configuration'
+  | 'Fallback Mode'
+  | 'Metadata Only'
+  | 'Manual Operation'
+  | 'Disabled'
+  | 'Degraded'
+  | 'Failed Health Check';
+
+export type SystemHealthCheckMethod =
+  | 'runtime_probe'
+  | 'env_presence'
+  | 'db_query'
+  | 'static_declaration'
+  | 'none';
+
 export interface SystemConnectionItem {
   id: string;
   name: string;
@@ -4202,8 +4285,25 @@ export interface SystemConnectionItem {
   frontendSurface: string;
   persistence: string;
   status: SystemConnectionStatus;
+  operationalState?: SystemOperationalState;
+  healthCheckMethod?: SystemHealthCheckMethod;
+  capabilities?: string[];
+  remediationGuidance?: string;
   canTestSafe: boolean;
   honestNote: string;
+  provider?: string;
+  environmentMode?: string;
+  credentialPresence?: 'Configured' | 'Not Set' | 'Not Required' | 'Managed Internally';
+  dependencies?: string[];
+  operationalLimitations?: string;
+  lastVerifiedAt?: string;
+}
+
+export interface DocumentedSupportModule {
+  module: string;
+  role: string;
+  classification: 'inventory_orchestrator' | 'schema_types' | 'dev_seed_fixture';
+  note: string;
 }
 
 export interface SystemInventoryReport {
@@ -4213,6 +4313,13 @@ export interface SystemInventoryReport {
     operational: number;
     notConfigured: number;
     metadataOnly: number;
+    configuredUnverified?: number;
+    fallbackMode?: number;
+    manualOperation?: number;
+    documentedSupportModules?: number;
   };
+  categoryCounts?: Record<string, number>;
   items: SystemConnectionItem[];
+  documentedModules?: DocumentedSupportModule[];
 }
+

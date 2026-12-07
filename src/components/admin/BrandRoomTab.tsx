@@ -32,6 +32,11 @@ import {
   MapPin,
   Globe,
   AlertCircle,
+  Share2,
+  Bookmark,
+  Star,
+  Repeat,
+  Activity,
 } from "lucide-react";
 import { api } from "../../services/api";
 import {
@@ -46,12 +51,17 @@ import {
   BrandRoomContentIdea,
   BrandRoomFormatId,
   BrandRoomFormatMeta,
+  BrandRoomIdeaRecord,
+  BrandRoomIdeaStatus,
   BrandRoomIllustrationId,
   BrandRoomIllustrationMeta,
   BrandRoomLayoutId,
   BrandRoomLayoutMeta,
+  BrandRoomMemoryDiagnostics,
   BrandRoomPaletteMeta,
   BrandRoomSeriesMeta,
+  BrandRoomSimilarityWarning,
+  GenerationStatusInfo,
   SystemAdminRole,
 } from "../../types";
 import { KeedohubBrandCard } from "../KeedohubLogo";
@@ -62,6 +72,7 @@ import {
   downloadBrandRoomPng,
   downloadBrandRoomSvg,
 } from "./brandRoomRenderer";
+import { BrandRoomShareModal } from "./BrandRoomShareModal";
 
 interface BrandRoomTabProps {
   currentUserRole: SystemAdminRole;
@@ -228,17 +239,26 @@ export const BrandRoomTab: React.FC<BrandRoomTabProps> = ({
 
   const [collections, setCollections] = useState<BrandRoomCollection[]>([]);
   const [assets, setAssets] = useState<BrandRoomAsset[]>([]);
+  const [savedIdeas, setSavedIdeas] = useState<BrandRoomIdeaRecord[]>([]);
+  const [generationStatus, setGenerationStatus] = useState<GenerationStatusInfo | null>(null);
+  const [memoryDiagnostics, setMemoryDiagnostics] = useState<BrandRoomMemoryDiagnostics | null>(null);
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [savingKit, setSavingKit] = useState(false);
   const [composing, setComposing] = useState(false);
+  const [repurposing, setRepurposing] = useState(false);
   const [generatingIdeas, setGeneratingIdeas] = useState(false);
+  const [savingIdeaId, setSavingIdeaId] = useState<string | null>(null);
   const [exportingFormat, setExportingFormat] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ type: "success" | "error" | "info"; text: string } | null>(
     null
   );
+
+  // Share & Export Modal State
+  const [shareModalOpen, setShareModalOpen] = useState(false);
+  const [shareTargetAsset, setShareTargetAsset] = useState<BrandRoomAsset | null>(null);
 
   // Studio Composer Form State
   const [editingAssetId, setEditingAssetId] = useState<string | null>(null);
@@ -278,6 +298,7 @@ export const BrandRoomTab: React.FC<BrandRoomTabProps> = ({
   const [scheduledDate, setScheduledDate] = useState("");
   const [aiSource, setAiSource] = useState<"gemini" | "editorial_engine" | "manual">("manual");
   const [variants, setVariants] = useState<BrandRoomAsset["variants"]>([]);
+  const [similarityWarnings, setSimilarityWarnings] = useState<BrandRoomSimilarityWarning[]>([]);
   const [showGuides, setShowGuides] = useState(false);
 
   // Library Filters
@@ -289,11 +310,23 @@ export const BrandRoomTab: React.FC<BrandRoomTabProps> = ({
   const [searchQuery, setSearchQuery] = useState("");
 
   // Idea Engine State
-  const [ideas, setIdeas] = useState<BrandRoomContentIdea[]>([]);
+  type GeneratedIdeaItem = BrandRoomContentIdea & {
+    pillar?: string;
+    problemSolved?: string;
+    culturalContext?: string;
+    similarityScore?: number;
+    similarityWarnings?: BrandRoomSimilarityWarning[];
+    source?: string;
+  };
+  const [ideas, setIdeas] = useState<GeneratedIdeaItem[]>([]);
+  const [ideaMode, setIdeaMode] = useState<"combinatorial" | "curated_library">("combinatorial");
+  const [ideaSeedOffset, setIdeaSeedOffset] = useState<number>(0);
   const [ideaCategory, setIdeaCategory] = useState<BrandRoomCategoryId | "">("");
   const [ideaSeriesId, setIdeaSeriesId] = useState<string>("");
   const [ideaAudience, setIdeaAudience] = useState<string>("All Audiences");
   const [ideaFormatId, setIdeaFormatId] = useState<BrandRoomFormatId | "">("");
+  const [savedIdeaFilterStatus, setSavedIdeaFilterStatus] = useState<string>("all");
+  const [savedIdeaOnlyFavorites, setSavedIdeaOnlyFavorites] = useState<boolean>(false);
 
   // Quick Collection Creator
   const [showCollectionModal, setShowCollectionModal] = useState(false);
@@ -319,11 +352,12 @@ export const BrandRoomTab: React.FC<BrandRoomTabProps> = ({
   const loadAll = async () => {
     setLoading(true);
     try {
-      const [metaRes, colRes, assetRes, kitRes] = await Promise.all([
+      const [metaRes, colRes, assetRes, kitRes, savedRes] = await Promise.all([
         api.admin.brandRoom.getMeta(),
         api.admin.brandRoom.listCollections(),
         api.admin.brandRoom.listAssets(),
         api.admin.brandRoom.getBrandKit(),
+        api.admin.brandRoom.listSavedIdeas(),
       ]);
       setCategories(metaRes.categories || []);
       setFormats(metaRes.formats || []);
@@ -332,11 +366,14 @@ export const BrandRoomTab: React.FC<BrandRoomTabProps> = ({
       setContactTreatments(metaRes.contactTreatments || []);
       setSeriesList(metaRes.series || []);
       setPalettes(metaRes.palettes || []);
+      setGenerationStatus(metaRes.generationStatus || null);
+      setMemoryDiagnostics(savedRes.memoryDiagnostics || metaRes.memoryDiagnostics || null);
       const resolvedKit = kitRes.brandKit || metaRes.brandKit || FALLBACK_KIT;
       setBrandKit(resolvedKit);
       setKitForm(resolvedKit);
       setCollections(colRes.collections || []);
       setAssets(assetRes.assets || []);
+      setSavedIdeas(savedRes.ideas || []);
       if (assetRes.assets?.length && !pubAssetId) {
         setPubAssetId(assetRes.assets[0].id);
       }
@@ -439,17 +476,20 @@ export const BrandRoomTab: React.FC<BrandRoomTabProps> = ({
     setLayoutId(idea.layoutId);
     setIllustrationId(idea.illustrationId);
     setContactTreatment(idea.contactTreatment);
-    setPaletteId(idea.paletteId);
+    if (palettes.some((p) => p.id === idea.paletteId)) {
+      setPaletteId(idea.paletteId);
+    }
     setEyebrow(`${brandKit.brandName || "KEEDOHUB"} · ${idea.seriesTitle.toUpperCase()}`);
     setHeadline(idea.headline);
     setSubheadline(idea.subheadline);
-    setBodyCopy(idea.keyMessage);
-    setCtaLabel("Explore KeedoHub");
+    setBodyCopy(idea.bodyCopy || idea.keyMessage);
+    setCtaLabel(idea.ctaLabel || "Explore KeedoHub");
     setCaption(idea.caption);
     setHashtagsText(idea.hashtags.join(", "));
     setAltText(`${idea.title} editorial artwork`);
     setSeriesTitle(idea.seriesTitle);
     setSuggestedTiming(idea.suggestedTiming);
+    setSimilarityWarnings((idea as any).similarityWarnings || []);
     setAiSource("editorial_engine");
     setVariants([]);
     setSubView("studio");
@@ -464,6 +504,7 @@ export const BrandRoomTab: React.FC<BrandRoomTabProps> = ({
     setTitle("New KeedoHub Campaign Visual");
     if (targetSeriesId !== undefined) setCollectionId(targetSeriesId);
     if (defaultCat) setCategory(defaultCat);
+    setSimilarityWarnings([]);
     setAiSource("manual");
     setVariants([]);
     setInspectorSection("brief");
@@ -471,23 +512,78 @@ export const BrandRoomTab: React.FC<BrandRoomTabProps> = ({
     setNotice({ type: "info", text: "Started a fresh Studio composition." });
   };
 
-  const handleGenerateIdeas = async () => {
+  const handleGenerateIdeas = async (
+    overrideCategory?: BrandRoomCategoryId | "",
+    overrideMode?: "combinatorial" | "curated_library",
+    bumpSeed = false
+  ) => {
     setGeneratingIdeas(true);
     setNotice(null);
+    const activeCat = overrideCategory !== undefined ? overrideCategory : ideaCategory;
+    const activeMode = overrideMode || ideaMode;
+    const nextSeed = bumpSeed ? ideaSeedOffset + 1 : ideaSeedOffset;
+    if (bumpSeed) setIdeaSeedOffset(nextSeed);
     try {
       const selectedSeriesName = seriesList.find((s) => s.id === ideaSeriesId)?.name;
       const res = await api.admin.brandRoom.generateIdeas({
-        category: ideaCategory || undefined,
+        category: activeCat || undefined,
         seriesTitle: selectedSeriesName || undefined,
         targetAudience: ideaAudience || undefined,
         formatId: ideaFormatId || undefined,
-        count: 8,
+        count: 6,
+        mode: activeMode,
+        seedOffset: nextSeed,
       });
       setIdeas(res.ideas || []);
+      if (res.memoryDiagnostics) setMemoryDiagnostics(res.memoryDiagnostics);
     } catch (err: any) {
       setNotice({ type: "error", text: err?.message || "Failed to generate content ideas." });
     } finally {
       setGeneratingIdeas(false);
+    }
+  };
+
+  const handleSaveIdeaToBank = async (idea: BrandRoomContentIdea) => {
+    if (!canMutate) return;
+    setSavingIdeaId(idea.id);
+    setNotice(null);
+    try {
+      const res = await api.admin.brandRoom.saveIdea({
+        ...idea,
+        status: "idea",
+      });
+      setSavedIdeas((prev) => [res.idea, ...prev]);
+      const refreshed = await api.admin.brandRoom.listSavedIdeas();
+      if (refreshed.memoryDiagnostics) setMemoryDiagnostics(refreshed.memoryDiagnostics);
+      setNotice({ type: "success", text: `Saved "${res.idea.title}" to Saved Idea Bank.` });
+    } catch (err: any) {
+      setNotice({ type: "error", text: err?.message || "Failed to save idea to bank." });
+    } finally {
+      setSavingIdeaId(null);
+    }
+  };
+
+  const handleUpdateSavedIdea = async (
+    ideaId: string,
+    patch: { status?: BrandRoomIdeaStatus; isFavorite?: boolean; isPinned?: boolean }
+  ) => {
+    if (!canMutate) return;
+    try {
+      const res = await api.admin.brandRoom.updateSavedIdea(ideaId, patch);
+      setSavedIdeas((prev) => prev.map((it) => (it.id === res.idea.id ? res.idea : it)));
+    } catch (err: any) {
+      setNotice({ type: "error", text: err?.message || "Failed to update saved idea." });
+    }
+  };
+
+  const handleDeleteSavedIdea = async (ideaId: string) => {
+    if (!canMutate) return;
+    try {
+      await api.admin.brandRoom.deleteSavedIdea(ideaId);
+      setSavedIdeas((prev) => prev.filter((it) => it.id !== ideaId));
+      setNotice({ type: "info", text: "Removed idea from Saved Idea Bank." });
+    } catch (err: any) {
+      setNotice({ type: "error", text: err?.message || "Failed to remove saved idea." });
     }
   };
 
@@ -525,6 +621,7 @@ export const BrandRoomTab: React.FC<BrandRoomTabProps> = ({
       if (c.recommendedContactTreatment) setContactTreatment(c.recommendedContactTreatment);
       if (c.recommendedPaletteId) setPaletteId(c.recommendedPaletteId);
       if (Array.isArray(c.variants)) setVariants(c.variants);
+      setSimilarityWarnings(res.similarityWarnings || []);
       setAiSource(res.source);
       setNotice({
         type: "success",
@@ -539,6 +636,38 @@ export const BrandRoomTab: React.FC<BrandRoomTabProps> = ({
       });
     } finally {
       setComposing(false);
+    }
+  };
+
+  const handleRepurposeAsset = async (
+    targetFormatId: BrandRoomFormatId,
+    createSeparateAsset = false
+  ) => {
+    if (!canMutate || !editingAssetId) return;
+    setRepurposing(true);
+    setNotice(null);
+    try {
+      const res = await api.admin.brandRoom.repurposeAsset(editingAssetId, {
+        targetFormatId,
+        targetLayoutId: layoutId,
+        createSeparateAsset,
+      });
+      setAssets((prev) => {
+        const next = prev.map((a) => (a.id === res.asset.id ? res.asset : a));
+        return res.clonedAsset ? [res.clonedAsset, ...next] : next;
+      });
+      setVariants(res.asset.variants || []);
+      setFormatId(targetFormatId);
+      setNotice({
+        type: "success",
+        text: res.clonedAsset
+          ? `Repurposed & cloned into standalone ${targetFormatId} draft "${res.clonedAsset.title}".`
+          : `Added ${targetFormatId} variant and switched live stage preview.`,
+      });
+    } catch (err: any) {
+      setNotice({ type: "error", text: err?.message || "Format repurpose failed." });
+    } finally {
+      setRepurposing(false);
     }
   };
 
@@ -824,6 +953,9 @@ export const BrandRoomTab: React.FC<BrandRoomTabProps> = ({
       const res = await api.admin.brandRoom.updateBrandKit(kitForm);
       setBrandKit(res.brandKit);
       setKitForm(res.brandKit);
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new CustomEvent("keedohub:brand-kit-updated"));
+      }
       setNotice({
         type: "success",
         text: "Saved official KeedoHub Brand Kit & verified contacts across all Brand Room artboards.",
@@ -1014,7 +1146,7 @@ export const BrandRoomTab: React.FC<BrandRoomTabProps> = ({
             }`}
           >
             <Lightbulb className="w-3.5 h-3.5" />
-            <span>Idea Engine</span>
+            <span>Idea Engine ({savedIdeas.length})</span>
           </button>
           <button
             type="button"
@@ -1498,22 +1630,15 @@ export const BrandRoomTab: React.FC<BrandRoomTabProps> = ({
                           </button>
                           <button
                             type="button"
-                            onClick={() =>
-                              void copyCaptionPack(
-                                asset.id,
-                                asset.headline,
-                                asset.caption,
-                                (asset.hashtags || []).join(" ")
-                              )
-                            }
-                            title="Copy caption & hashtags"
-                            className="px-2 py-1.5 rounded-lg border border-theme-main bg-theme-elevated text-xs font-medium text-theme-main cursor-pointer flex items-center gap-1"
+                            onClick={() => {
+                              setShareTargetAsset(asset);
+                              setShareModalOpen(true);
+                            }}
+                            title="Open Share & Export Distribution Kit"
+                            className="px-2.5 py-1.5 rounded-lg border border-theme-main bg-theme-elevated text-xs font-medium text-theme-main cursor-pointer flex items-center gap-1 hover:border-theme-accent/50"
                           >
-                            {copiedId === asset.id ? (
-                              <Check className="w-3 h-3 text-emerald-400" />
-                            ) : (
-                              <Copy className="w-3 h-3" />
-                            )}
+                            <Share2 className="w-3 h-3 text-sky-400" />
+                            <span>Share</span>
                           </button>
                           <button
                             type="button"
@@ -1559,29 +1684,148 @@ export const BrandRoomTab: React.FC<BrandRoomTabProps> = ({
         </div>
       )}
 
-      {/* VIEW 3: ALWAYS-ON NON-DUPLICATE IDEA ENGINE & SERIES */}
+      {/* VIEW 3: 4-LAYER ALWAYS-ON IDEA ENGINE, MEMORY DIAGNOSTICS & SAVED BANK */}
       {subView === "ideas" && (
         <div className="space-y-5">
+          {/* 4-Layer Architecture & Memory Freshness Panel */}
+          {(generationStatus || memoryDiagnostics) && (
+            <div className="rounded-xl border border-theme-main bg-theme-card p-4 sm:p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2">
+                  <Activity className="w-4 h-4 text-emerald-400" />
+                  <h4 className="text-xs sm:text-sm font-bold text-theme-main uppercase tracking-wider">
+                    4-Layer Brand Room Engine &amp; Memory Diagnostics
+                  </h4>
+                </div>
+                {memoryDiagnostics && (
+                  <div className="flex items-center gap-3 text-xs font-mono tabular-nums">
+                    <span className="text-theme-muted">
+                      Saved Bank: <strong className="text-theme-main">{memoryDiagnostics.totalSavedIdeas}</strong>
+                    </span>
+                    <span
+                      className={`px-2 py-0.5 rounded font-bold ${
+                        memoryDiagnostics.freshnessPercent >= 75
+                          ? "bg-emerald-500/15 text-emerald-400"
+                          : "bg-amber-500/15 text-amber-400"
+                      }`}
+                    >
+                      Freshness {memoryDiagnostics.freshnessPercent}%
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              {generationStatus && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                  {[
+                    generationStatus.layerA,
+                    generationStatus.layerB,
+                    generationStatus.layerC,
+                    generationStatus.layerD,
+                  ].map((layer, idx) => (
+                    <div
+                      key={layer.label}
+                      className="rounded-lg border border-theme-main bg-theme-main/40 p-2.5 space-y-1"
+                    >
+                      <div className="flex items-center justify-between text-[10px] font-mono">
+                        <span className="text-theme-muted">LAYER {String.fromCharCode(65 + idx)}</span>
+                        <span
+                          className={
+                            layer.status === "active"
+                              ? "text-emerald-400 font-bold"
+                              : "text-amber-400 font-bold"
+                          }
+                        >
+                          {layer.status === "active" ? "ACTIVE" : "FALLBACK MODE"}
+                        </span>
+                      </div>
+                      <div className="text-xs font-semibold text-theme-main leading-snug">
+                        {layer.label}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {memoryDiagnostics && memoryDiagnostics.underrepresentedCategories.length > 0 && (
+                <div className="pt-2 border-t border-theme-main flex flex-wrap items-center gap-2">
+                  <span className="text-[11px] font-semibold text-theme-muted">
+                    Underrepresented Pillars (click to focus batch):
+                  </span>
+                  {memoryDiagnostics.underrepresentedCategories.map((catId) => {
+                    const catMeta = categories.find((c) => c.id === catId);
+                    return (
+                      <button
+                        key={catId}
+                        type="button"
+                        onClick={() => {
+                          setIdeaCategory(catId as BrandRoomCategoryId);
+                          void handleGenerateIdeas(catId as BrandRoomCategoryId, "combinatorial", true);
+                        }}
+                        className="px-2.5 py-1 rounded-lg border border-amber-500/35 bg-amber-500/10 hover:bg-amber-500/20 text-[11px] font-medium text-amber-300 cursor-pointer"
+                      >
+                        + {catMeta?.label || catId.replace(/_/g, " ")}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Idea Generator Controls */}
           <div className="rounded-xl border border-theme-main bg-theme-card p-5 space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
               <div>
                 <h4 className="text-sm sm:text-base font-bold text-theme-main flex items-center gap-2">
                   <Lightbulb className="w-4 h-4 text-theme-accent" />
                   <span>Always-On Campaign &amp; Post Idea Generator</span>
                 </h4>
                 <p className="text-xs text-theme-muted mt-0.5">
-                  De-duplicated against existing Brand Room headlines so every batch produces fresh posts tailored to KeedoHub&apos;s real pillars and recurring series.
+                  Scored via trigram similarity against saved Brand Room headlines to keep every angle fresh.
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => void handleGenerateIdeas()}
-                disabled={generatingIdeas}
-                className="px-4 py-2 rounded-xl bg-theme-accent hover:opacity-95 text-white text-xs font-bold flex items-center gap-2 cursor-pointer disabled:opacity-50 shrink-0"
-              >
-                <Sparkles className={`w-3.5 h-3.5 ${generatingIdeas ? "animate-spin" : ""}`} />
-                <span>{generatingIdeas ? "Generating…" : "Generate Fresh Batch"}</span>
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="inline-flex rounded-lg border border-theme-main bg-theme-main/50 p-0.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIdeaMode("combinatorial");
+                      void handleGenerateIdeas(undefined, "combinatorial", false);
+                    }}
+                    className={`px-2.5 py-1 rounded-md text-xs font-semibold cursor-pointer ${
+                      ideaMode === "combinatorial"
+                        ? "bg-theme-accent text-white"
+                        : "text-theme-muted hover:text-theme-main"
+                    }`}
+                  >
+                    Combinatorial Matrix
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIdeaMode("curated_library");
+                      void handleGenerateIdeas(undefined, "curated_library", false);
+                    }}
+                    className={`px-2.5 py-1 rounded-md text-xs font-semibold cursor-pointer ${
+                      ideaMode === "curated_library"
+                        ? "bg-theme-accent text-white"
+                        : "text-theme-muted hover:text-theme-main"
+                    }`}
+                  >
+                    Curated Library
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void handleGenerateIdeas(undefined, undefined, true)}
+                  disabled={generatingIdeas}
+                  className="px-4 py-2 rounded-xl bg-theme-accent hover:opacity-95 text-white text-xs font-bold flex items-center gap-2 cursor-pointer disabled:opacity-50 shrink-0"
+                >
+                  <Sparkles className={`w-3.5 h-3.5 ${generatingIdeas ? "animate-spin" : ""}`} />
+                  <span>{generatingIdeas ? "Generating…" : "Generate Fresh Batch"}</span>
+                </button>
+              </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
@@ -1633,11 +1877,13 @@ export const BrandRoomTab: React.FC<BrandRoomTabProps> = ({
             </div>
           </div>
 
+          {/* Generated Idea Cards */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {ideas.map((idea) => {
               const catMeta = categories.find((c) => c.id === idea.category);
               const fmtMeta = formats.find((f) => f.id === idea.formatId) || currentFormat;
               const palMeta = palettes.find((p) => p.id === idea.paletteId) || currentPalette;
+              const hasSimWarn = (idea.similarityWarnings?.length || 0) > 0;
               return (
                 <div
                   key={idea.id}
@@ -1651,7 +1897,7 @@ export const BrandRoomTab: React.FC<BrandRoomTabProps> = ({
                           headline: idea.headline,
                           subheadline: idea.subheadline,
                           bodyCopy: idea.keyMessage,
-                          ctaLabel: "Explore KeedoHub",
+                          ctaLabel: idea.ctaLabel || "Explore KeedoHub",
                           layoutId: idea.layoutId,
                           illustrationId: idea.illustrationId,
                           contactTreatment: idea.contactTreatment,
@@ -1667,21 +1913,32 @@ export const BrandRoomTab: React.FC<BrandRoomTabProps> = ({
                         <span className="text-red-400 font-bold">{idea.seriesTitle}</span>
                         <span>·</span>
                         <span>{fmtMeta.aspectRatio}</span>
-                        <span>·</span>
-                        <span>{idea.suggestedTiming}</span>
+                        {idea.pillar && (
+                          <>
+                            <span>·</span>
+                            <span className="text-sky-400">{idea.pillar}</span>
+                          </>
+                        )}
                       </div>
                       <h5 className="text-sm font-bold text-theme-main leading-snug">
                         {idea.title}
                       </h5>
                       <p className="text-xs text-theme-muted line-clamp-2">{idea.headline}</p>
-                      <div className="text-[11px] font-mono text-theme-muted truncate">
-                        {idea.hashtags.join(" ")}
-                      </div>
+                      {(idea.problemSolved || idea.culturalContext) && (
+                        <p className="text-[11px] text-theme-muted line-clamp-2">
+                          {idea.problemSolved || idea.culturalContext}
+                        </p>
+                      )}
+                      {hasSimWarn && (
+                        <div className="px-2 py-1 rounded bg-amber-500/15 border border-amber-500/30 text-[10px] text-amber-300 font-mono">
+                          Similarity Alert ({Math.round((idea.similarityScore || 0) * 100)}% overlap with saved headline)
+                        </div>
+                      )}
                     </div>
                   </div>
 
                   <div className="pt-3 border-t border-theme-main flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       <button
                         type="button"
                         onClick={() => loadIdeaIntoStudio(idea)}
@@ -1691,13 +1948,24 @@ export const BrandRoomTab: React.FC<BrandRoomTabProps> = ({
                         <span>Open in Studio</span>
                       </button>
                       {canMutate && (
-                        <button
-                          type="button"
-                          onClick={() => void handleQuickSaveIdea(idea)}
-                          className="px-2.5 py-1.5 rounded-lg border border-theme-main bg-theme-elevated text-xs font-medium text-theme-main cursor-pointer"
-                        >
-                          Save Draft
-                        </button>
+                        <>
+                          <button
+                            type="button"
+                            disabled={savingIdeaId === idea.id}
+                            onClick={() => void handleSaveIdeaToBank(idea)}
+                            className="px-2.5 py-1.5 rounded-lg border border-theme-main bg-theme-elevated text-xs font-medium text-theme-main cursor-pointer flex items-center gap-1 disabled:opacity-50"
+                          >
+                            <Bookmark className="w-3 h-3 text-amber-400" />
+                            <span>{savingIdeaId === idea.id ? "Saving…" : "Save Idea"}</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void handleQuickSaveIdea(idea)}
+                            className="px-2.5 py-1.5 rounded-lg border border-theme-main bg-theme-main/40 text-xs font-medium text-theme-muted hover:text-theme-main cursor-pointer"
+                          >
+                            Save Draft
+                          </button>
+                        </>
                       )}
                     </div>
                     <button
@@ -1723,6 +1991,159 @@ export const BrandRoomTab: React.FC<BrandRoomTabProps> = ({
                 </div>
               );
             })}
+          </div>
+
+          {/* Saved Idea Bank & Pipeline Workflow */}
+          <div className="rounded-xl border border-theme-main bg-theme-card p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-theme-main pb-3">
+              <div>
+                <h4 className="text-sm font-bold text-theme-main flex items-center gap-2">
+                  <Bookmark className="w-4 h-4 text-amber-400" />
+                  <span>Saved Idea Bank ({savedIdeas.length})</span>
+                </h4>
+                <p className="text-xs text-theme-muted">
+                  Track ideas across brief, artwork production, review, and publication stages.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setSavedIdeaOnlyFavorites((v) => !v)}
+                  className={`px-2.5 py-1 rounded-lg border text-xs font-semibold cursor-pointer flex items-center gap-1 ${
+                    savedIdeaOnlyFavorites
+                      ? "border-amber-500/50 bg-amber-500/15 text-amber-300"
+                      : "border-theme-main text-theme-muted hover:text-theme-main"
+                  }`}
+                >
+                  <Star className="w-3.5 h-3.5" />
+                  <span>Favorites</span>
+                </button>
+                <select
+                  value={savedIdeaFilterStatus}
+                  onChange={(e) => setSavedIdeaFilterStatus(e.target.value)}
+                  className="px-2.5 py-1 rounded-lg bg-theme-input border border-theme-main text-xs text-theme-main"
+                >
+                  <option value="all">All Stages</option>
+                  <option value="idea">Idea</option>
+                  <option value="brief">Brief</option>
+                  <option value="draft">Draft</option>
+                  <option value="artwork">Artwork</option>
+                  <option value="review">Review</option>
+                  <option value="approved">Approved</option>
+                  <option value="scheduled">Scheduled</option>
+                  <option value="published">Published</option>
+                  <option value="archived">Archived</option>
+                </select>
+              </div>
+            </div>
+
+            {savedIdeas.length === 0 ? (
+              <p className="text-xs text-theme-muted py-6 text-center">
+                No ideas saved in your Idea Bank yet. Click &ldquo;Save Idea&rdquo; on any generated concept above.
+              </p>
+            ) : (
+              <div className="space-y-2.5">
+                {savedIdeas
+                  .filter((it) => {
+                    if (savedIdeaOnlyFavorites && !it.isFavorite) return false;
+                    if (savedIdeaFilterStatus !== "all" && it.status !== savedIdeaFilterStatus) return false;
+                    return true;
+                  })
+                  .map((saved) => (
+                    <div
+                      key={saved.id}
+                      className="rounded-xl border border-theme-main bg-theme-main/30 p-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-3"
+                    >
+                      <div className="space-y-1 min-w-0">
+                        <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono text-theme-muted">
+                          <span className="text-theme-accent font-bold uppercase">{saved.status}</span>
+                          <span>·</span>
+                          <span>{saved.pillar || saved.seriesTitle}</span>
+                          <span>·</span>
+                          <span>{saved.targetAudience}</span>
+                        </div>
+                        <div className="text-xs sm:text-sm font-bold text-theme-main truncate">
+                          {saved.title}
+                        </div>
+                        <div className="text-xs text-theme-muted line-clamp-1">
+                          {saved.headline}
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        {canMutate && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void handleUpdateSavedIdea(saved.id, { isFavorite: !saved.isFavorite })
+                              }
+                              title="Toggle favorite"
+                              className={`p-1.5 rounded-lg border cursor-pointer ${
+                                saved.isFavorite
+                                  ? "border-amber-500/50 bg-amber-500/15 text-amber-400"
+                                  : "border-theme-main text-theme-muted hover:text-theme-main"
+                              }`}
+                            >
+                              <Star className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void handleUpdateSavedIdea(saved.id, { isPinned: !saved.isPinned })
+                              }
+                              title="Pin idea"
+                              className={`p-1.5 rounded-lg border cursor-pointer ${
+                                saved.isPinned
+                                  ? "border-sky-500/50 bg-sky-500/15 text-sky-400"
+                                  : "border-theme-main text-theme-muted hover:text-theme-main"
+                              }`}
+                            >
+                              <Bookmark className="w-3.5 h-3.5" />
+                            </button>
+                            <select
+                              value={saved.status}
+                              onChange={(e) =>
+                                void handleUpdateSavedIdea(saved.id, {
+                                  status: e.target.value as BrandRoomIdeaStatus,
+                                })
+                              }
+                              className="px-2 py-1 rounded-lg bg-theme-input border border-theme-main text-xs text-theme-main"
+                            >
+                              <option value="idea">Idea</option>
+                              <option value="brief">Brief</option>
+                              <option value="draft">Draft</option>
+                              <option value="artwork">Artwork</option>
+                              <option value="review">Review</option>
+                              <option value="approved">Approved</option>
+                              <option value="scheduled">Scheduled</option>
+                              <option value="published">Published</option>
+                              <option value="archived">Archived</option>
+                            </select>
+                          </>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => loadIdeaIntoStudio(saved)}
+                          className="px-2.5 py-1 rounded-lg bg-theme-accent text-white text-xs font-semibold cursor-pointer"
+                        >
+                          Open in Studio
+                        </button>
+                        {canMutate && (
+                          <button
+                            type="button"
+                            onClick={() => void handleDeleteSavedIdea(saved.id)}
+                            className="p-1.5 rounded-lg border border-rose-500/30 text-rose-400 hover:bg-rose-500/10 cursor-pointer"
+                            title="Delete saved idea"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -1884,19 +2305,33 @@ export const BrandRoomTab: React.FC<BrandRoomTabProps> = ({
                   </div>
 
                   {canMutate && (
-                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                      <button
-                        type="button"
-                        onClick={() => void handleAiCompose()}
-                        disabled={composing}
-                        className="px-4 py-2 rounded-xl bg-theme-accent hover:opacity-95 text-white text-xs font-bold flex items-center gap-2 cursor-pointer disabled:opacity-50"
-                      >
-                        <Sparkles className={`w-3.5 h-3.5 ${composing ? "animate-spin" : ""}`} />
-                        <span>{composing ? "Composing…" : "Generate Art Direction + Variants"}</span>
-                      </button>
-                      <span className="text-[11px] font-mono text-theme-muted">
-                        Source: <strong className="text-theme-main">{aiSource}</strong>
-                      </span>
+                    <div className="space-y-2.5 pt-1">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <button
+                          type="button"
+                          onClick={() => void handleAiCompose()}
+                          disabled={composing}
+                          className="px-4 py-2 rounded-xl bg-theme-accent hover:opacity-95 text-white text-xs font-bold flex items-center gap-2 cursor-pointer disabled:opacity-50"
+                        >
+                          <Sparkles className={`w-3.5 h-3.5 ${composing ? "animate-spin" : ""}`} />
+                          <span>{composing ? "Composing…" : "Generate Art Direction + Variants"}</span>
+                        </button>
+                        <span className="text-[11px] font-mono text-theme-muted">
+                          Source: <strong className="text-theme-main">{aiSource}</strong>
+                        </span>
+                      </div>
+                      {similarityWarnings.length > 0 && (
+                        <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-2.5 text-xs text-amber-200 space-y-1">
+                          <div className="font-semibold flex items-center gap-1.5">
+                            <AlertCircle className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                            <span>Headline Similarity Alert</span>
+                          </div>
+                          <p className="text-[11px] text-amber-200/90">
+                            Matches &ldquo;{similarityWarnings[0].targetHeadline}&rdquo; (
+                            {Math.round(similarityWarnings[0].similarityScore * 100)}% overlap). Adjust topic hook for fresher differentiation.
+                          </p>
+                        </div>
+                      )}
                     </div>
                   )}
                 </>
@@ -2029,9 +2464,33 @@ export const BrandRoomTab: React.FC<BrandRoomTabProps> = ({
 
               {inspectorSection === "variants" && (
                 <div className="space-y-3">
-                  <p className="text-xs text-theme-muted">
-                    Preview and adapt copy across multi-channel formats while keeping your illustration &amp; Brand Kit lockup aligned.
-                  </p>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-xs text-theme-muted">
+                      Preview and adapt copy across multi-channel formats while keeping your illustration &amp; Brand Kit lockup aligned.
+                    </p>
+                    {canMutate && editingAssetId && (
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={repurposing}
+                          onClick={() => void handleRepurposeAsset("ig_story", false)}
+                          className="px-2.5 py-1 rounded-lg border border-theme-main bg-theme-elevated text-[11px] font-semibold text-theme-main flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                        >
+                          <Repeat className="w-3 h-3 text-sky-400" />
+                          <span>Add Story Variant</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={repurposing}
+                          onClick={() => void handleRepurposeAsset("linkedin_post", true)}
+                          className="px-2.5 py-1 rounded-lg border border-theme-main bg-theme-elevated text-[11px] font-semibold text-theme-main flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                        >
+                          <Repeat className="w-3 h-3 text-emerald-400" />
+                          <span>Clone LinkedIn Draft</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
                   {variants.length === 0 ? (
                     <div className="p-6 rounded-xl border border-theme-main bg-theme-main/30 text-center space-y-2">
                       <p className="text-xs text-theme-muted">
@@ -2285,9 +2744,22 @@ export const BrandRoomTab: React.FC<BrandRoomTabProps> = ({
                 </div>
               </div>
 
-              <div className="space-y-2 pt-1">
-                <div className="text-[11px] font-semibold uppercase tracking-wider text-theme-muted">
-                  Export Production Asset
+              <div className="space-y-2.5 pt-1">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-theme-muted">
+                    Export &amp; Distribute Production Asset
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShareTargetAsset(editingAsset);
+                      setShareModalOpen(true);
+                    }}
+                    className="px-3 py-1.5 rounded-lg bg-theme-accent hover:opacity-95 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Share2 className="w-3.5 h-3.5" />
+                    <span>Open Share Kit</span>
+                  </button>
                 </div>
                 <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
                   <button
@@ -2854,6 +3326,92 @@ export const BrandRoomTab: React.FC<BrandRoomTabProps> = ({
           </form>
         </div>
       )}
+
+      {/* Share, Export Pack & Manual Channel Handoff Modal */}
+      {(() => {
+        const modalFormat = shareTargetAsset
+          ? formats.find((f) => f.id === shareTargetAsset.formatId) || currentFormat
+          : currentFormat;
+        const modalPalette = shareTargetAsset
+          ? palettes.find((p) => p.id === shareTargetAsset.paletteId) || currentPalette
+          : currentPalette;
+        const modalCategory = shareTargetAsset
+          ? categories.find((c) => c.id === shareTargetAsset.category)
+          : currentCategoryMeta;
+        const modalAssetId = shareTargetAsset ? shareTargetAsset.id : editingAssetId;
+
+        return (
+          <BrandRoomShareModal
+            isOpen={shareModalOpen}
+            onClose={() => {
+              setShareModalOpen(false);
+              setShareTargetAsset(null);
+            }}
+            assetId={modalAssetId}
+            title={shareTargetAsset ? shareTargetAsset.title : title}
+            spec={
+              shareTargetAsset
+                ? {
+                    eyebrow: shareTargetAsset.eyebrow,
+                    headline: shareTargetAsset.headline,
+                    subheadline: shareTargetAsset.subheadline,
+                    bodyCopy: shareTargetAsset.bodyCopy,
+                    ctaLabel: shareTargetAsset.ctaLabel,
+                    layoutId: shareTargetAsset.layoutId,
+                    illustrationId: shareTargetAsset.illustrationId,
+                    contactTreatment: shareTargetAsset.contactTreatment,
+                    categoryLabel: modalCategory?.label,
+                  }
+                : {
+                    eyebrow,
+                    headline,
+                    subheadline,
+                    bodyCopy,
+                    ctaLabel,
+                    layoutId,
+                    illustrationId,
+                    contactTreatment,
+                    categoryLabel: modalCategory?.label,
+                  }
+            }
+            format={modalFormat}
+            palette={modalPalette}
+            brandKit={brandKit}
+            caption={shareTargetAsset ? shareTargetAsset.caption : caption}
+            hashtags={
+              shareTargetAsset
+                ? shareTargetAsset.hashtags || ["#KeedoHub"]
+                : hashtagsText
+                    .split(",")
+                    .map((s) => s.trim())
+                    .filter(Boolean)
+            }
+            altText={shareTargetAsset ? shareTargetAsset.altText : altText}
+            canMutate={canMutate}
+            onRecordExport={
+              modalAssetId && canMutate
+                ? async (kind) => {
+                    const res = await api.admin.brandRoom.recordExport(modalAssetId, {
+                      format: kind,
+                      width: modalFormat.width,
+                      height: modalFormat.height,
+                    });
+                    setAssets((prev) => prev.map((a) => (a.id === res.asset.id ? res.asset : a)));
+                  }
+                : undefined
+            }
+            onRecordPublication={
+              modalAssetId && canMutate
+                ? async (payload) => {
+                    const res = await api.admin.brandRoom.recordPublication(modalAssetId, payload);
+                    setAssets((prev) => prev.map((a) => (a.id === res.asset.id ? res.asset : a)));
+                    onRefreshStats?.();
+                  }
+                : undefined
+            }
+          />
+        );
+      })()}
     </div>
   );
 };

@@ -2,6 +2,11 @@ import React, { useEffect, useMemo, useState, Suspense, lazy } from "react";
 import { useWorkspace } from "../../context/WorkspaceContext";
 import { useAuth } from "../../context/AuthContext";
 import { api } from "../../services/api";
+import {
+  RequestListSkeleton,
+  ReviewRoomSkeleton,
+  WorkspaceModuleSkeleton,
+} from "../skeletons/ModuleSkeletons";
 
 const RequestsView = lazy(() =>
   import("../RequestsView").then((m) => ({ default: m.RequestsView }))
@@ -14,12 +19,6 @@ const LibraryView = lazy(() =>
 );
 const ClientReviewRoom = lazy(() =>
   import("./ClientReviewRoom").then((m) => ({ default: m.ClientReviewRoom }))
-);
-
-const MyWorkSubFallback = (
-  <div className="bento-card rounded-3xl p-10 text-center text-xs text-[var(--bento-muted)]">
-    Loading workspace module…
-  </div>
 );
 import {
   Send,
@@ -180,7 +179,17 @@ export function MyWorkView({
         </div>
       </div>
 
-      <Suspense fallback={MyWorkSubFallback}>
+      <Suspense
+        fallback={
+          subTab === "review" ? (
+            <ReviewRoomSkeleton />
+          ) : subTab === "requests" ? (
+            <RequestListSkeleton />
+          ) : (
+            <WorkspaceModuleSkeleton />
+          )
+        }
+      >
         {subTab === "requests" && <RequestsView onNotify={onNotify} />}
 
         {subTab === "review" && (

@@ -1,5 +1,6 @@
 import React from "react";
 import { ActiveTab } from "../../types";
+import { usePublicBrandContact } from "../../hooks/usePublicBrandContact";
 import { ShieldCheck, Lock, Eye, FileText, CheckCircle2 } from "lucide-react";
 
 interface PageProps {
@@ -8,6 +9,7 @@ interface PageProps {
 }
 
 export const PrivacyPolicyPage: React.FC<PageProps> = ({ onNavigateTab }) => {
+  const publicContact = usePublicBrandContact();
   return (
     <div className="space-y-12 sm:space-y-16 py-4 sm:py-8 animate-fade-in text-left">
       {/* Page Hero */}
@@ -70,7 +72,28 @@ export const PrivacyPolicyPage: React.FC<PageProps> = ({ onNavigateTab }) => {
         <div className="space-y-2">
           <h2 className="font-['Space_Grotesk'] text-xl font-bold">5. User Rights & Data Deletion</h2>
           <p className="text-xs sm:text-sm text-[var(--bento-muted)] leading-relaxed">
-            You retain full rights to request access to, correction of, or permanent deletion of your account and workspace records. You may initiate an account deletion or export request by contacting our legal desk at <a href="mailto:official_keedohub@gmail.com" className="text-red-400 underline">official_keedohub@gmail.com</a>.
+            You retain full rights to request access to, correction of, or permanent deletion of your account and workspace records. You may initiate an account deletion or export request{" "}
+            {publicContact.officialEmail ? (
+              <>
+                by contacting our legal desk at{" "}
+                <a href={`mailto:${publicContact.officialEmail}`} className="text-red-400 underline">
+                  {publicContact.officialEmail}
+                </a>
+                .
+              </>
+            ) : (
+              <>
+                through our{" "}
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab("contact")}
+                  className="text-red-400 underline cursor-pointer font-semibold"
+                >
+                  Studio Contact Desk
+                </button>
+                .
+              </>
+            )}
           </p>
         </div>
 

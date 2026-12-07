@@ -703,3 +703,120 @@ export const MembershipGridSkeleton: React.FC<{
     ))}
   </div>
 );
+
+export const ReviewRoomSkeleton: React.FC<{
+  count?: number;
+  className?: string;
+}> = ({ count = 2, className = "" }) => (
+  <div
+    className={`space-y-5 ${className}`}
+    aria-label="Loading Studio Review Room"
+    role="status"
+  >
+    {/* Active Job Header Strip */}
+    <div className="bento-card rounded-3xl p-5 sm:p-6 space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="space-y-2 flex-1 min-w-[200px]">
+          <div className="flex items-center gap-2">
+            <SkeletonRect className="w-24 h-5 rounded-lg" />
+            <SkeletonLine width="w-28" height="h-3" />
+          </div>
+          <SkeletonLine width="w-2/3 sm:w-1/2" height="h-5" />
+          <SkeletonLine width="w-full sm:w-3/4" height="h-3" />
+        </div>
+        <div className="flex items-center gap-2">
+          <SkeletonRect className="w-28 h-9 rounded-xl" />
+          <SkeletonRect className="w-32 h-9 rounded-xl" />
+        </div>
+      </div>
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-2 border-t border-[var(--bento-border)]">
+        {[1, 2, 3, 4].map((stat) => (
+          <div
+            key={stat}
+            className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-3 space-y-1.5"
+          >
+            <SkeletonLine width="w-16" height="h-2.5" />
+            <SkeletonLine width="w-24" height="h-4" />
+          </div>
+        ))}
+      </div>
+    </div>
+
+    {/* Deliverables Grid */}
+    <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+      {Array.from({ length: count }).map((_, idx) => (
+        <div key={idx} className="bento-card rounded-3xl overflow-hidden flex flex-col">
+          <div className="aspect-video w-full skeleton-shimmer motion-reduce:animate-none border-b border-[var(--bento-border)]" />
+          <div className="p-4 sm:p-5 space-y-4">
+            <div className="flex items-start justify-between gap-3">
+              <div className="space-y-1.5 flex-1">
+                <SkeletonLine width="w-3/5" height="h-4" />
+                <SkeletonLine width="w-2/5" height="h-3" />
+              </div>
+              <SkeletonRect className="w-20 h-6 rounded-lg" />
+            </div>
+
+            <div className="flex flex-wrap gap-2">
+              <SkeletonRect className="w-16 h-7 rounded-lg" />
+              <SkeletonRect className="w-16 h-7 rounded-lg" />
+            </div>
+
+            <div className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-3 space-y-2">
+              <SkeletonLine width="w-24" height="h-2.5" />
+              <SkeletonLine width="w-full" height="h-3" />
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--bento-border)]">
+              <div className="flex items-center gap-2">
+                <SkeletonRect className="w-24 h-8 rounded-xl" />
+                <SkeletonRect className="w-24 h-8 rounded-xl" />
+              </div>
+              <SkeletonRect className="w-28 h-8 rounded-xl" />
+            </div>
+          </div>
+        </div>
+      ))}
+    </div>
+  </div>
+);
+
+export const WorkspaceModuleSkeleton: React.FC<{
+  cards?: number;
+  className?: string;
+}> = ({ cards = 4, className = "" }) => (
+  <div
+    className={`space-y-4 ${className}`}
+    aria-label="Loading workspace module"
+    role="status"
+  >
+    <div className="bento-card rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+      <div className="space-y-1.5">
+        <SkeletonLine width="w-40" height="h-4" />
+        <SkeletonLine width="w-64" height="h-3" />
+      </div>
+      <div className="flex items-center gap-2">
+        <SkeletonRect className="w-28 h-9 rounded-xl" />
+        <SkeletonRect className="w-28 h-9 rounded-xl" />
+      </div>
+    </div>
+
+    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+      {Array.from({ length: cards }).map((_, i) => (
+        <div key={i} className="bento-card rounded-3xl p-5 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <SkeletonRect className="w-24 h-5 rounded-lg" />
+            <SkeletonLine width="w-16" height="h-3" />
+          </div>
+          <SkeletonLine width="w-3/4" height="h-5" />
+          <SkeletonLine width="w-full" height="h-3" />
+          <SkeletonLine width="w-5/6" height="h-3" />
+          <div className="pt-2 border-t border-[var(--bento-border)] flex items-center justify-between">
+            <SkeletonLine width="w-24" height="h-3" />
+            <SkeletonRect className="w-20 h-8 rounded-xl" />
+          </div>
+        </div>
+      ))}
+    </div>
+  </div>
+);
+

@@ -1,5 +1,6 @@
 import React from "react";
 import { ActiveTab } from "../../types";
+import { usePublicBrandContact } from "../../hooks/usePublicBrandContact";
 import { Shield, Lock, Server, Key, EyeOff, CheckCircle2, ArrowRight } from "lucide-react";
 
 interface PageProps {
@@ -8,6 +9,7 @@ interface PageProps {
 }
 
 export const SecurityPage: React.FC<PageProps> = ({ onNavigateTab }) => {
+  const publicContact = usePublicBrandContact();
   return (
     <div className="space-y-10 sm:space-y-14 py-3 sm:py-8 animate-fade-in text-left">
       {/* Page Hero */}
@@ -116,7 +118,27 @@ export const SecurityPage: React.FC<PageProps> = ({ onNavigateTab }) => {
             <div>
               <h4 className="font-bold text-[var(--bento-text)]">Responsible Disclosure</h4>
               <p className="text-xs text-[var(--bento-muted)] mt-1">
-                Security researchers can report findings directly to <a href="mailto:official_keedohub@gmail.com" className="text-emerald-400 underline">official_keedohub@gmail.com</a> for rapid verification and remediation.
+                {publicContact.officialEmail ? (
+                  <>
+                    Security researchers can report findings directly to{" "}
+                    <a href={`mailto:${publicContact.officialEmail}`} className="text-emerald-400 underline">
+                      {publicContact.officialEmail}
+                    </a>{" "}
+                    for rapid verification and remediation.
+                  </>
+                ) : (
+                  <>
+                    Security researchers can submit responsible disclosure notices via the{" "}
+                    <button
+                      type="button"
+                      onClick={() => onNavigateTab("contact")}
+                      className="text-emerald-400 underline cursor-pointer font-semibold"
+                    >
+                      Studio Contact Desk
+                    </button>{" "}
+                    for rapid verification and remediation.
+                  </>
+                )}
               </p>
             </div>
           </div>
