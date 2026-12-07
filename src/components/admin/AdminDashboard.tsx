@@ -146,6 +146,21 @@ const OPS_SECTIONS: OpsSection[] = [
   "search",
 ];
 
+const PRODUCTION_ONLY_TABS = new Set<AdminSubTab>([
+  "operations",
+  "requests",
+  "projects",
+  "queue",
+  "review",
+  "deliveries",
+  "library",
+  "studio",
+  "audio",
+  "attention",
+  "production-jobs",
+  "production-config",
+]);
+
 function subTabFromPath(path: string): AdminSubTab {
   const slug = path.replace(/^\/+/, "").replace(/\/+$/, "").split("/")[1] || "";
   return PATH_TO_SUB_TAB[slug] || "overview";
@@ -194,6 +209,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [selectedQuickIndex, setSelectedQuickIndex] = useState(0);
   const [navSearch, setNavSearch] = useState("");
   const [expandedDomain, setExpandedDomain] = useState<AdminDomainId | null>(null);
+  const [mobileExpandedDomain, setMobileExpandedDomain] = useState<
+    AdminDomainId | "__none__" | null
+  >(null);
+  const [adminNotice, setAdminNotice] = useState<{
+    msg: string;
+    type?: "success" | "error" | "info";
+  } | null>(null);
 
   const isMac = useMemo(
     () =>
@@ -206,23 +228,45 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const canAccessProduction = hasFullAdminAccess(effectiveRole);
 
   const setActiveSubTab = (tab: AdminSubTab) => {
-    setActiveSubTabState(tab);
+    const safeTab =
+      !canAccessProduction && PRODUCTION_ONLY_TABS.has(tab) ? "overview" : tab;
+    setActiveSubTabState(safeTab);
     if (typeof window !== "undefined") {
-      const target = "/admin/" + SUB_TAB_PATH[tab];
+      const target = "/admin/" + SUB_TAB_PATH[safeTab];
       if (window.location.pathname !== target) {
-        window.history.pushState({ tab: "admin", sub: tab }, "", target);
+        window.history.pushState({ tab: "admin", sub: safeTab }, "", target);
       }
     }
   };
 
   useEffect(() => {
     const handleBack = (e: PopStateEvent) => {
-      const sub = (e.state && e.state.sub) || subTabFromPath(window.location.pathname);
-      setActiveSubTabState(sub);
+      const sub: AdminSubTab = (e.state && e.state.sub) || subTabFromPath(window.location.pathname);
+      setActiveSubTabState(
+        !canAccessProduction && PRODUCTION_ONLY_TABS.has(sub) ? "overview" : sub
+      );
     };
     window.addEventListener("popstate", handleBack);
     return () => window.removeEventListener("popstate", handleBack);
-  }, []);
+  }, [canAccessProduction]);
+
+  useEffect(() => {
+    if (
+      !isLoading &&
+      hasAdminAccess(effectiveRole) &&
+      !canAccessProduction &&
+      PRODUCTION_ONLY_TABS.has(activeSubTab)
+    ) {
+      setActiveSubTabState("overview");
+      if (typeof window !== "undefined") {
+        window.history.replaceState(
+          { tab: "admin", sub: "overview" },
+          "",
+          "/admin/" + SUB_TAB_PATH.overview
+        );
+      }
+    }
+  }, [isLoading, effectiveRole, canAccessProduction, activeSubTab]);
 
   useEffect(() => {
     if (isQuickJumpOpen) {
@@ -333,6 +377,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             label: "Production Pipeline",
             shortLabel: "Pipeline",
             icon: <LayoutDashboard className="w-3.5 h-3.5" />,
+            productionOnly: true,
             description: "Live production dispatch and multi-stage queue visibility",
           },
           {
@@ -340,6 +385,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             label: "Creative Requests",
             shortLabel: "Requests",
             icon: <FolderOpen className="w-3.5 h-3.5" />,
+            productionOnly: true,
             description: "Client project and asset briefs awaiting studio triage",
           },
           {
@@ -347,6 +393,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             label: "Production Projects",
             shortLabel: "Projects",
             icon: <Boxes className="w-3.5 h-3.5" />,
+            productionOnly: true,
             description: "Active Artist and Brand production initiatives",
           },
           {
@@ -362,6 +409,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             label: "QC & Client Review",
             shortLabel: "QC & Review",
             icon: <Clock className="w-3.5 h-3.5" />,
+            productionOnly: true,
             description: "Proof reviews, quality checks, and client approvals",
           },
           {
@@ -369,6 +417,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             label: "Deliveries & Vault",
             shortLabel: "Deliveries",
             icon: <Database className="w-3.5 h-3.5" />,
+            productionOnly: true,
             description: "Finalized deliverables and encrypted vault transfers",
           },
           {
@@ -377,6 +426,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             shortLabel: "Alerts",
             icon: <AlertTriangle className="w-3.5 h-3.5" />,
             badge: alertsCount > 0 ? `${alertsCount}` : undefined,
+            productionOnly: true,
             description: "Stale revisions, unassigned briefs, and operational bottlenecks",
           },
           {
@@ -401,6 +451,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             label: "Creative Engines",
             shortLabel: "Engines",
             icon: <Music className="w-3.5 h-3.5" />,
+            productionOnly: true,
             description: "Internal operations tooling for audio analysis, stems, and cover workflow",
           },
           {
@@ -408,6 +459,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             label: "Audio QA",
             shortLabel: "Audio QA",
             icon: <AudioLines className="w-3.5 h-3.5" />,
+            productionOnly: true,
             description: "LUFS normalization, True Peak analysis, and master delivery checks",
           },
           {
@@ -415,6 +467,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             label: "Asset Vault",
             shortLabel: "Asset Vault",
             icon: <Database className="w-3.5 h-3.5" />,
+            productionOnly: true,
             description: "Repository of master audio, vectors, covers, and deliverables",
           },
           {
@@ -422,6 +475,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             label: "Services & Quotas",
             shortLabel: "Services",
             icon: <Sparkles className="w-3.5 h-3.5" />,
+            productionOnly: true,
             description: "Managed studio catalog, pricing rules, and membership quotas",
           },
           {
@@ -547,26 +601,38 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     [stats, alertsCount]
   );
 
-  // Filter items by role permission (`productionOnly`)
+  // Filter items by role permission (`productionOnly`) and omit empty hubs
   const visibleDomains = useMemo(
     () =>
-      domainHubs.map((hub) => ({
-        ...hub,
-        items: hub.items.filter((item) => canAccessProduction || !item.productionOnly),
-      })),
+      domainHubs
+        .map((hub) => {
+          const items = hub.items.filter((item) => canAccessProduction || !item.productionOnly);
+          const defaultTab = items.some((i) => i.id === hub.defaultTab)
+            ? hub.defaultTab
+            : items[0]?.id || hub.defaultTab;
+          return {
+            ...hub,
+            defaultTab,
+            items,
+          };
+        })
+        .filter((hub) => hub.items.length > 0),
     [domainHubs, canAccessProduction]
   );
 
+  const safeSubTab: AdminSubTab =
+    !canAccessProduction && PRODUCTION_ONLY_TABS.has(activeSubTab) ? "overview" : activeSubTab;
+
   const activeDomain = useMemo(() => {
     return (
-      visibleDomains.find((hub) => hub.items.some((item) => item.id === activeSubTab)) ||
+      visibleDomains.find((hub) => hub.items.some((item) => item.id === safeSubTab)) ||
       visibleDomains[0]
     );
-  }, [visibleDomains, activeSubTab]);
+  }, [visibleDomains, safeSubTab]);
 
   const activeItem = useMemo(
-    () => activeDomain.items.find((item) => item.id === activeSubTab) || activeDomain.items[0],
-    [activeDomain, activeSubTab]
+    () => activeDomain.items.find((item) => item.id === safeSubTab) || activeDomain.items[0],
+    [activeDomain, safeSubTab]
   );
 
   const allFlatItems = useMemo(
@@ -1001,7 +1067,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 </span>
               </div>
               <p className="text-[10px] text-theme-muted leading-tight">
-                Use top domain tabs or ⌘K to switch between tools cleanly.
+                Use top domain tabs or {isMac ? "⌘K" : "Ctrl+K"} to switch between tools cleanly.
               </p>
             </div>
           )}
@@ -1088,9 +1154,31 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           </div>
 
           <div className="flex-1 w-full max-w-[1600px] mx-auto p-4 sm:p-6 lg:p-8 space-y-6">
-            {OPS_SECTIONS.includes(activeSubTab as OpsSection) && (
+            {adminNotice && (
+              <div
+                role="status"
+                className={`rounded-xl border px-4 py-2.5 text-xs font-medium flex items-center justify-between gap-3 ${
+                  adminNotice.type === "error"
+                    ? "border-red-500/40 bg-red-500/10 text-red-300"
+                    : adminNotice.type === "success"
+                    ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
+                    : "border-theme-main bg-theme-card text-theme-main"
+                }`}
+              >
+                <span>{adminNotice.msg}</span>
+                <button
+                  type="button"
+                  onClick={() => setAdminNotice(null)}
+                  className="text-theme-muted hover:text-theme-main p-0.5 cursor-pointer"
+                  aria-label="Dismiss notification"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
+            {OPS_SECTIONS.includes(safeSubTab as OpsSection) && (
               <OpsConsole
-                section={activeSubTab as OpsSection}
+                section={safeSubTab as OpsSection}
                 canProduction={canAccessProduction}
                 openProduction={(jobId) => {
                   setPendingJobId(jobId);
@@ -1098,7 +1186,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 }}
               />
             )}
-            {activeSubTab === "overview" && (
+            {safeSubTab === "overview" && (
               <AdminOverviewTab
                 stats={stats}
                 loading={loading}
@@ -1106,68 +1194,73 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 onNavigateTab={(tabId) => setActiveSubTab(tabId as AdminSubTab)}
               />
             )}
-            {activeSubTab === "brand-room" && (
+            {safeSubTab === "brand-room" && (
               <BrandRoomTab currentUserRole={effectiveRole} onRefreshStats={fetchOverviewStats} />
             )}
-            {activeSubTab === "cms" && (
+            {safeSubTab === "cms" && (
               <CmsAdminTab currentUserRole={effectiveRole} onRefreshStats={fetchOverviewStats} />
             )}
-            {activeSubTab === "comms-integrations" && (
+            {safeSubTab === "comms-integrations" && (
               <OutboxIntegrationsTab currentUserRole={effectiveRole} onRefreshStats={fetchOverviewStats} />
             )}
-            {activeSubTab === "production-jobs" && (
+            {safeSubTab === "production-jobs" && (
               <ProductionCenter
-                onNotify={(_m, _t) => {}}
+                onNotify={(m, t) =>
+                  setAdminNotice({ msg: m, type: t === "error" || t === "success" ? t : "info" })
+                }
                 initialJobId={pendingJobId}
                 onClearJob={() => setPendingJobId(null)}
               />
             )}
-            {activeSubTab === "users" && (
+            {safeSubTab === "users" && (
               <UserManagementTab
                 currentUserRole={effectiveRole}
                 onRefreshStats={fetchOverviewStats}
               />
             )}
-            {activeSubTab === "ws-mgmt" && (
+            {safeSubTab === "ws-mgmt" && (
               <WorkspaceManagementTab
                 currentUserRole={effectiveRole}
                 onRefreshStats={fetchOverviewStats}
               />
             )}
-            {activeSubTab === "billing" && (
+            {safeSubTab === "billing" && (
               <BillingAdminTab
                 currentUserRole={effectiveRole}
                 onRefreshStats={fetchOverviewStats}
               />
             )}
-            {activeSubTab === "activity" && (
+            {safeSubTab === "activity" && (
               <PlatformActivityTab currentUserRole={effectiveRole} />
             )}
-            {activeSubTab === "support" && <SupportViewTab currentUserRole={effectiveRole} />}
-            {activeSubTab === "system-health" && <SystemHealthTab />}
-            {activeSubTab === "feature-flags" && (
+            {safeSubTab === "support" && <SupportViewTab currentUserRole={effectiveRole} />}
+            {safeSubTab === "system-health" && <SystemHealthTab />}
+            {safeSubTab === "feature-flags" && (
               <FeatureFlagsTab currentUserRole={effectiveRole} />
             )}
-            {activeSubTab === "settings" && (
+            {safeSubTab === "settings" && (
               <PlatformSettingsTab currentUserRole={effectiveRole} />
             )}
-            {activeSubTab === "document-templates" && (
+            {safeSubTab === "document-templates" && (
               <DocumentTemplateManagementTab currentUserRole={effectiveRole} />
             )}
-            {activeSubTab === "production-config" && (
+            {safeSubTab === "production-config" && (
               <ProductionConfigTab currentUserRole={effectiveRole} />
             )}
           </div>
         </main>
       </div>
 
-      {/* QUICK-JUMP COMMAND MODAL (⌘K) */}
+      {/* QUICK-JUMP COMMAND MODAL (⌘K / Ctrl+K) */}
       {isQuickJumpOpen && (
         <div
           className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-start justify-center pt-20 p-4"
           onClick={() => setIsQuickJumpOpen(false)}
         >
           <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Quick jump to Admin capabilities"
             className="w-full max-w-lg rounded-2xl border border-theme-main bg-theme-card shadow-2xl overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
@@ -1176,6 +1269,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               <input
                 type="text"
                 autoFocus
+                aria-label="Search Admin HQ capabilities"
                 value={navSearch}
                 onChange={(e) => {
                   setNavSearch(e.target.value);
@@ -1210,7 +1304,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 ESC
               </button>
             </div>
-            <div className="max-h-80 overflow-y-auto divide-y divide-theme-main/40">
+            <div
+              role="listbox"
+              aria-label="Matching Admin HQ modules"
+              className="max-h-80 overflow-y-auto divide-y divide-theme-main/40"
+            >
               {quickSearchMatches.length === 0 ? (
                 <div className="p-6 text-center text-xs text-theme-muted">
                   No Admin modules matched "{navSearch}".
@@ -1222,6 +1320,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     <button
                       key={item.id}
                       type="button"
+                      role="option"
+                      aria-selected={isSelected}
                       onClick={() => {
                         setActiveSubTab(item.id);
                         setIsQuickJumpOpen(false);
@@ -1258,7 +1358,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
       {/* MOBILE DRAWER (Compact 7 Domains + Accordion Expand) */}
       {isMobileDrawerOpen && (
-        <div className="fixed inset-0 z-50 flex md:hidden">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Admin HQ navigation menu"
+          className="fixed inset-0 z-50 flex md:hidden"
+        >
           <div
             className="fixed inset-0 bg-black/80 backdrop-blur-sm transition-opacity"
             onClick={() => setIsMobileDrawerOpen(false)}
@@ -1287,39 +1392,64 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             <div className="flex-1 overflow-y-auto p-3 space-y-1.5">
               {visibleDomains.map((hub) => {
                 const isHubActive = activeDomain.id === hub.id;
+                const isMobileExpanded =
+                  mobileExpandedDomain === "__none__"
+                    ? false
+                    : mobileExpandedDomain !== null
+                    ? mobileExpandedDomain === hub.id
+                    : isHubActive;
+                const hasMultiple = hub.items.length > 1;
                 return (
                   <div key={hub.id} className="space-y-1">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setActiveSubTab(hub.defaultTab);
-                        setIsMobileDrawerOpen(false);
-                      }}
-                      className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
-                        isHubActive
-                          ? "bg-theme-accent text-white shadow-md font-bold"
-                          : "text-theme-muted hover:text-theme-main hover:bg-theme-elevated"
-                      }`}
-                    >
-                      <div className="flex items-center gap-2.5">
-                        <span className={isHubActive ? "text-white" : "text-theme-muted"}>
-                          {hub.icon}
-                        </span>
-                        <span>{hub.label}</span>
-                      </div>
-                      {hub.badge && (
-                        <span
-                          className={`px-1.5 py-0.5 rounded text-[9px] font-mono tabular-nums font-bold ${
-                            isHubActive
-                              ? "bg-white/20 text-white"
-                              : "bg-theme-elevated text-theme-muted"
-                          }`}
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActiveSubTab(hub.defaultTab);
+                          setIsMobileDrawerOpen(false);
+                        }}
+                        className={`flex-1 flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
+                          isHubActive
+                            ? "bg-theme-accent text-white shadow-md font-bold"
+                            : "text-theme-muted hover:text-theme-main hover:bg-theme-elevated"
+                        }`}
+                      >
+                        <div className="flex items-center gap-2.5">
+                          <span className={isHubActive ? "text-white" : "text-theme-muted"}>
+                            {hub.icon}
+                          </span>
+                          <span>{hub.label}</span>
+                        </div>
+                        {hub.badge && (
+                          <span
+                            className={`px-1.5 py-0.5 rounded text-[9px] font-mono tabular-nums font-bold ${
+                              isHubActive
+                                ? "bg-white/20 text-white"
+                                : "bg-theme-elevated text-theme-muted"
+                            }`}
+                          >
+                            {hub.badge}
+                          </span>
+                        )}
+                      </button>
+                      {hasMultiple && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setMobileExpandedDomain(isMobileExpanded ? "__none__" : hub.id)
+                          }
+                          aria-label={`Toggle ${hub.label} sections`}
+                          className="p-2 rounded-lg text-theme-muted hover:text-theme-main hover:bg-theme-elevated cursor-pointer shrink-0"
                         >
-                          {hub.badge}
-                        </span>
+                          {isMobileExpanded ? (
+                            <ChevronDown className="w-3.5 h-3.5" />
+                          ) : (
+                            <ChevronRight className="w-3.5 h-3.5" />
+                          )}
+                        </button>
                       )}
-                    </button>
-                    {isHubActive && hub.items.length > 1 && (
+                    </div>
+                    {isMobileExpanded && hasMultiple && (
                       <div className="pl-4 space-y-1 border-l border-theme-main ml-3">
                         {hub.items.map((sub) => (
                           <button
@@ -1330,7 +1460,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                               setIsMobileDrawerOpen(false);
                             }}
                             className={`w-full text-left px-2.5 py-1.5 rounded-lg text-xs cursor-pointer ${
-                              activeSubTab === sub.id
+                              safeSubTab === sub.id
                                 ? "bg-theme-elevated text-theme-main font-semibold"
                                 : "text-theme-muted hover:text-theme-main"
                             }`}

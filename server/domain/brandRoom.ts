@@ -988,7 +988,7 @@ const IDEA_BANK: Array<Omit<BrandRoomContentIdea, "id">> = [
     targetAudience: "African Artists, Founders & Studios",
     topic: "Talent Is Abundant. Creative Infrastructure Multiplies It.",
     keyMessage: "World-class African music and brands deserve world-class operational systems.",
-    formatId: "ig_portrait" as any, // normalized below if needed
+    formatId: "ig_carousel",
     layoutId: "kinetic_poster",
     illustrationId: "african_creative_futures",
     paletteId: "keedo_onyx_gold",

@@ -2633,8 +2633,8 @@ export const BrandRoomTab: React.FC<BrandRoomTabProps> = ({
               <div className="rounded-xl border border-theme-main bg-theme-main/40 p-3.5 space-y-2 text-xs">
                 <div className="font-bold text-theme-main">Verified in Repository Codebase:</div>
                 <div className="flex items-center gap-2 text-theme-muted">
-                  <Mail className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                  <span className="font-mono text-theme-main">official_keedohub@gmail.com</span>
+                  <Globe className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                  <span className="font-mono text-theme-main">https://keedohub.com.ng</span>
                 </div>
                 <div className="flex items-center gap-2 text-theme-muted">
                   <PhoneCall className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
@@ -2644,10 +2644,14 @@ export const BrandRoomTab: React.FC<BrandRoomTabProps> = ({
                   <MapPin className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
                   <span className="text-theme-main">Lagos, Nigeria</span>
                 </div>
+                <div className="flex items-center gap-2 text-theme-muted">
+                  <Mail className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                  <span className="font-mono text-theme-main">official_keedohub@gmail.com (gated until confirmed)</span>
+                </div>
                 <div className="pt-1 flex items-start gap-2 text-amber-300/90 text-[11px]">
                   <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
                   <span>
-                    Website URL and social handles are left blank unless configured below—preventing unverified placeholder domains from printing onto campaign artwork.
+                    Email is withheld from artwork exports until owner-confirmed below, and social handles remain blank unless configured—keeping every exported contact strip accurate.
                   </span>
                 </div>
               </div>

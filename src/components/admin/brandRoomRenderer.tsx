@@ -65,28 +65,38 @@ export function wrapTextLines(text: string, maxCharsPerLine: number, maxLines: n
   const words = cleaned.split(" ");
   const lines: string[] = [];
   let current = "";
+  let truncated = false;
 
-  for (const word of words) {
+  for (let i = 0; i < words.length; i++) {
+    const word = words[i];
     const candidate = current ? `${current} ${word}` : word;
     if (candidate.length <= safeMaxChars) {
       current = candidate;
     } else {
       if (current) lines.push(current);
+      if (lines.length >= maxLines) {
+        truncated = true;
+        current = "";
+        break;
+      }
       if (word.length > safeMaxChars) {
         current = word.slice(0, Math.max(4, safeMaxChars - 1)) + "…";
+        truncated = true;
       } else {
         current = word;
       }
-      if (lines.length >= maxLines) break;
     }
   }
   if (current && lines.length < maxLines) {
     lines.push(current);
+  } else if (current && lines.length >= maxLines) {
+    truncated = true;
   }
-  if (lines.length === maxLines && words.join(" ").length > lines.join(" ").length + 4) {
-    const last = lines[maxLines - 1];
+  if (truncated && lines.length > 0) {
+    const lastIdx = lines.length - 1;
+    const last = lines[lastIdx];
     if (last && !last.endsWith("…")) {
-      lines[maxLines - 1] = last.replace(/[.,;:!?]?$/, "") + "…";
+      lines[lastIdx] = last.replace(/[.,;:!?]?$/, "") + "…";
     }
   }
   return lines;
@@ -320,8 +330,8 @@ function computeBrandRoomLayout(
     };
     illustrationFramed = true;
   } else if (layoutId === "monolith_quote" || layoutId === "spotlight_metric") {
-    const crestW = Math.round(contentInnerW * (isWide ? 0.28 : 0.44));
-    const crestH = Math.round((isWide ? 160 : 210) * scale);
+    const crestW = Math.round(contentInnerW * (isWide ? 0.24 : 0.44));
+    const crestH = Math.round((isWide ? 128 : 210) * scale);
     illustrationBox = {
       x: (w - crestW) / 2,
       y: contentAreaTop,
@@ -339,22 +349,35 @@ function computeBrandRoomLayout(
     };
     illustrationOpacity = 0.34;
     illustrationFramed = false;
+  } else if (isPortrait || isVertical9x16) {
+    // kinetic_poster on portrait/vertical: clean top visual stage above headline block
+    const stageH = Math.round(h * 0.27);
+    illustrationBox = {
+      x: padX,
+      y: contentAreaTop,
+      w: contentInnerW,
+      h: stageH,
+    };
+    illustrationOpacity = 0.9;
+    illustrationFramed = true;
   } else {
-    // kinetic_poster: subtle dynamic visual behind/right of headline without drowning text
-    const stageW = Math.round(contentInnerW * 0.48);
-    const stageH = Math.round((isWide ? 250 : 340) * scale);
+    // kinetic_poster on square/wide: right-column stage cleanly separated from left copy column
+    const stageW = Math.round(contentInnerW * (isWide ? 0.4 : 0.44));
+    const stageH = Math.round(
+      isWide ? footerY - contentAreaTop - Math.round(42 * scale) : 340 * scale
+    );
     illustrationBox = {
       x: w - padX - stageW,
-      y: contentAreaTop + Math.round(16 * scale),
+      y: contentAreaTop + Math.round(8 * scale),
       w: stageW,
       h: stageH,
     };
-    illustrationOpacity = 0.85;
+    illustrationOpacity = 0.88;
     illustrationFramed = false;
   }
 
   // Available horizontal text column
-  let textColumnX = isCentered ? padX : padX + manifestoGutterOffset;
+  const textColumnX = isCentered ? padX : padX + manifestoGutterOffset;
   let rightBoundary = w - padX;
 
   if (isSplit) {
@@ -362,7 +385,9 @@ function computeBrandRoomLayout(
   } else if (isWide && isTopVisual) {
     rightBoundary = illustrationBox.x - Math.round(30 * scale);
   } else if (isInsetVisual && !isPortrait && !isVertical9x16) {
-    rightBoundary = illustrationBox.x - Math.round(24 * scale);
+    rightBoundary = illustrationBox.x - Math.round(26 * scale);
+  } else if (layoutId === "kinetic_poster" && !isPortrait && !isVertical9x16) {
+    rightBoundary = illustrationBox.x - Math.round(28 * scale);
   }
 
   const availableTextWidth = Math.max(180, rightBoundary - textColumnX);
@@ -377,8 +402,10 @@ function computeBrandRoomLayout(
 
   const ctaH = Math.round((isWide ? 48 : 54) * scale);
   const ctaLabelText = cleanBrandCopy(spec.ctaLabel || "Explore KeedoHub");
+  const narrowCtaWidth =
+    isSplit || (isWide && (isTopVisual || layoutId === "kinetic_poster"));
   const ctaW = Math.min(
-    isSplit || (isWide && isTopVisual) ? availableTextWidth : contentInnerW,
+    narrowCtaWidth ? availableTextWidth : contentInnerW,
     Math.max(220 * scale, ctaLabelText.length * 12.5 * scale + 84 * scale)
   );
   const ctaY = (hasContactPanel ? contactBoxY : footerY - Math.round(28 * scale)) - Math.round(18 * scale) - ctaH;
@@ -392,16 +419,16 @@ function computeBrandRoomLayout(
   let contentMinTopY = contentAreaTop + Math.round(18 * scale);
   if (isTopVisual && !isWide) {
     contentMinTopY = illustrationBox.y + illustrationBox.h + Math.round(30 * scale);
-  } else if ((layoutId === "monolith_quote" || layoutId === "spotlight_metric") && !isWide) {
-    contentMinTopY = illustrationBox.y + illustrationBox.h + Math.round(28 * scale);
+  } else if (layoutId === "monolith_quote" || layoutId === "spotlight_metric") {
+    contentMinTopY = illustrationBox.y + illustrationBox.h + Math.round((isWide ? 18 : 28) * scale);
   } else if (layoutId === "cinematic_banner") {
     contentMinTopY = topRuleY + Math.round((isWide ? 48 : 165) * scale);
-  } else if (isInsetVisual && (isPortrait || isVertical9x16)) {
+  } else if ((isInsetVisual || layoutId === "kinetic_poster") && (isPortrait || isVertical9x16)) {
     contentMinTopY = illustrationBox.y + illustrationBox.h + Math.round(28 * scale);
   }
 
   let headlineSize = Math.round(
-    (isWide ? 50 : isVertical9x16 ? 62 : isPortrait ? 60 : 56) *
+    (isWide ? 46 : isVertical9x16 ? 62 : isPortrait ? 60 : 56) *
       scale *
       (layoutId === "brutalist_typo"
         ? 1.08
@@ -411,17 +438,17 @@ function computeBrandRoomLayout(
         ? 0.88
         : 1)
   );
-  const subSize = Math.round((isWide ? 22 : 26) * scale);
-  const bodySize = Math.round((isWide ? 17 : 20) * scale);
+  const subSize = Math.round((isWide ? 21 : 25) * scale);
+  const bodySize = Math.round((isWide ? 16.5 : 19.5) * scale);
   const eyebrowSize = Math.round((isWide ? 15 : 17) * scale);
 
   const eyebrowText = cleanBrandCopy(spec.eyebrow || "KEEDOHUB · CREATIVE OS").toUpperCase();
   const categoryHeaderLabel = cleanBrandCopy(spec.categoryLabel || "MARKETING STUDIO").toUpperCase();
 
-  // If inset visual in square/wide overlaps top copy column, narrow width dynamically; otherwise full width below inset
+  // Narrow text column whenever right-hand illustration occupies top-right zone
   const effectiveTextW =
-    isInsetVisual && !isPortrait && !isVertical9x16
-      ? Math.max(180, illustrationBox.x - textColumnX - Math.round(24 * scale))
+    (isInsetVisual || layoutId === "kinetic_poster") && !isPortrait && !isVertical9x16
+      ? Math.max(180, illustrationBox.x - textColumnX - Math.round(26 * scale))
       : availableTextWidth;
 
   const calcChars = (pxSize: number, avgGlyphFactor: number) =>
@@ -434,28 +461,31 @@ function computeBrandRoomLayout(
   let headlineLines: string[] = [];
   let subLines: string[] = [];
   let bodyLines: string[] = [];
-  let headlineLineHeight = Math.round(headlineSize * 1.1);
+  let headlineLineHeight = Math.round(headlineSize * 1.12);
   const subLineHeight = Math.round(subSize * 1.32);
   const bodyLineHeight = Math.round(bodySize * 1.36);
 
   const safeHeadline = cleanBrandCopy(spec.headline || "Creative Infrastructure Built to Ship.");
   const safeSub = cleanBrandCopy(spec.subheadline);
   const safeBody = cleanBrandCopy(spec.bodyCopy);
+  const afterHlGap = Math.round(14 * scale);
+  const afterSubGap = Math.round(14 * scale);
 
   for (let pass = 0; pass < 7; pass++) {
     const hlFactor = pass >= 5 ? 0.78 : pass >= 3 ? 0.88 : 1;
     const curHlSize = Math.round(headlineSize * hlFactor);
-    headlineLineHeight = Math.round(curHlSize * 1.1);
+    headlineLineHeight = Math.round(curHlSize * 1.12);
 
-    headlineLines = wrapTextLines(safeHeadline, calcChars(curHlSize, 0.55), maxHlLines);
-    subLines = wrapTextLines(safeSub, calcChars(subSize, 0.52), maxSubLines);
-    bodyLines = maxBodyLines > 0 ? wrapTextLines(safeBody, calcChars(bodySize, 0.5), maxBodyLines) : [];
+    headlineLines = wrapTextLines(safeHeadline, calcChars(curHlSize, 0.6), maxHlLines);
+    subLines = wrapTextLines(safeSub, calcChars(subSize, 0.57), maxSubLines);
+    bodyLines = maxBodyLines > 0 ? wrapTextLines(safeBody, calcChars(bodySize, 0.57), maxBodyLines) : [];
 
+    const eyebrowGap = Math.round(Math.max(46 * scale, curHlSize * 0.88));
     const totalNeeded =
-      Math.round(44 * scale) +
+      eyebrowGap +
       Math.max(1, headlineLines.length) * headlineLineHeight +
-      (subLines.length > 0 ? Math.round(14 * scale) + subLines.length * subLineHeight : 0) +
-      (bodyLines.length > 0 ? Math.round(14 * scale) + bodyLines.length * bodyLineHeight : 0);
+      (subLines.length > 0 ? afterHlGap + subLines.length * subLineHeight : 0) +
+      (bodyLines.length > 0 ? afterSubGap + bodyLines.length * bodyLineHeight : 0);
 
     if (contentMinTopY + totalNeeded <= maxTextBottomY || pass === 6) {
       headlineSize = curHlSize;
@@ -473,26 +503,27 @@ function computeBrandRoomLayout(
     }
   }
 
+  const finalEyebrowGap = Math.round(Math.max(46 * scale, headlineSize * 0.88));
   const stackHeight =
-    Math.round(44 * scale) +
+    finalEyebrowGap +
     Math.max(1, headlineLines.length) * headlineLineHeight +
-    (subLines.length > 0 ? Math.round(14 * scale) + subLines.length * subLineHeight : 0) +
-    (bodyLines.length > 0 ? Math.round(14 * scale) + bodyLines.length * bodyLineHeight : 0);
+    (subLines.length > 0 ? afterHlGap + subLines.length * subLineHeight : 0) +
+    (bodyLines.length > 0 ? afterSubGap + bodyLines.length * bodyLineHeight : 0);
 
   const availableZoneH = Math.max(0, maxTextBottomY - contentMinTopY);
   const eyebrowY =
     layoutId === "cinematic_banner"
       ? Math.round(Math.max(contentMinTopY, maxTextBottomY - stackHeight - Math.round(10 * scale)))
       : isCentered || isVertical9x16
-      ? Math.round(contentMinTopY + Math.max(0, availableZoneH - stackHeight) * 0.38)
+      ? Math.round(contentMinTopY + Math.max(0, availableZoneH - stackHeight) * 0.35)
       : Math.round(contentMinTopY + Math.max(0, availableZoneH - stackHeight) * 0.25);
 
-  const headlineStartY = eyebrowY + Math.round(44 * scale);
+  const headlineStartY = eyebrowY + finalEyebrowGap;
   const afterHeadlineY =
-    headlineStartY + Math.max(1, headlineLines.length) * headlineLineHeight + Math.round(10 * scale);
+    headlineStartY + Math.max(1, headlineLines.length) * headlineLineHeight + afterHlGap;
   const afterSubY =
     afterHeadlineY +
-    (subLines.length > 0 ? subLines.length * subLineHeight + Math.round(12 * scale) : 0);
+    (subLines.length > 0 ? subLines.length * subLineHeight + afterSubGap : 0);
 
   return {
     w,
@@ -1036,7 +1067,7 @@ export function buildBrandRoomSvgMarkup(
   const hlSvg = L.headlineLines
     .map(
       (line, idx) =>
-        `<text x="${L.anchorX}" y="${L.headlineStartY + idx * L.headlineLineHeight}" text-anchor="${L.textAnchor}" fill="${palette.textPrimary}" font-size="${L.headlineSize}" font-weight="800" font-family="Space Grotesk, Plus Jakarta Sans, sans-serif">${escapeXml(line)}</text>`
+        `<text x="${L.anchorX}" y="${L.headlineStartY + idx * L.headlineLineHeight}" text-anchor="${L.textAnchor}" fill="${palette.textPrimary}" font-size="${L.headlineSize}" font-weight="800" letter-spacing="${-1.0 * s}" font-family="Space Grotesk, Plus Jakarta Sans, sans-serif">${escapeXml(line)}</text>`
     )
     .join("\n  ");
 
@@ -1081,8 +1112,8 @@ export function buildBrandRoomSvgMarkup(
       ? `<text x="${L.padX}" y="${L.footerY}" fill="${palette.textMuted}" font-size="${12.5 * s}" font-family="monospace">${escapeXml(
           L.contactBoxH > 0 ? `${brandName} · CREATIVE OPERATING SYSTEM` : L.contactInfo.primary
         )}</text><text x="${L.w - L.padX}" y="${L.footerY}" text-anchor="end" fill="${palette.textMuted}" font-size="${12.5 * s}" font-family="monospace">${escapeXml(
-          L.contactBoxH > 0 ? `${L.w}x${L.h}PX` : L.contactInfo.secondary || `${L.w}x${L.h}PX`
-        )}</text>`
+          L.contactBoxH > 0 ? `${L.w}×${L.h}PX` : L.contactInfo.secondary || `${L.w}×${L.h}PX`
+      )}</text>`
       : `<text x="${L.w - L.padX}" y="${L.footerY}" text-anchor="end" fill="${palette.textMuted}" fill-opacity="0.45" font-size="${11.5 * s}" font-family="monospace">${escapeXml(brandName)}</text>`;
 
   return `<?xml version="1.0" encoding="UTF-8"?>
@@ -1107,10 +1138,10 @@ export function buildBrandRoomSvgMarkup(
   ${illustrationFrameXml}
   ${illustrationXml}
   ${logoXml}
-  <text x="${L.padX + 46 * s}" y="${L.topBarY + 18 * s}" fill="${palette.textPrimary}" font-size="${18 * s}" font-weight="800" font-family="Space Grotesk, Plus Jakarta Sans, sans-serif">${escapeXml(brandName)}</text>
+  <text x="${L.padX + 46 * s}" y="${L.topBarY + 18 * s}" fill="${palette.textPrimary}" font-size="${18 * s}" font-weight="800" letter-spacing="${2 * s}" font-family="Space Grotesk, Plus Jakarta Sans, sans-serif">${escapeXml(brandName)}</text>
   <text x="${L.w - L.padX}" y="${L.topBarY + 17 * s}" text-anchor="end" fill="${palette.textMuted}" font-size="${12.5 * s}" font-family="monospace">${escapeXml(format.aspectRatio)} · ${escapeXml(L.categoryHeaderLabel)}</text>
   <line x1="${L.padX}" y1="${L.topRuleY}" x2="${L.w - L.padX}" y2="${L.topRuleY}" stroke="${palette.textMuted}" stroke-opacity="0.25" stroke-width="${1.5 * s}" />
-  <text x="${L.anchorX}" y="${L.eyebrowY}" text-anchor="${L.textAnchor}" fill="${palette.accent}" font-size="${L.eyebrowSize}" font-weight="700" font-family="monospace">${escapeXml(L.eyebrowText)}</text>
+  <text x="${L.anchorX}" y="${L.eyebrowY}" text-anchor="${L.textAnchor}" fill="${palette.accent}" font-size="${L.eyebrowSize}" font-weight="700" letter-spacing="${1.8 * s}" font-family="monospace">${escapeXml(L.eyebrowText)}</text>
   ${hlSvg}
   ${subSvg}
   ${bodySvg}

@@ -4,7 +4,7 @@ import { api } from "../../services/api";
 // Ops data source for Admin Studio Operations. Uses the REAL admin production
 // endpoints — requests (creative requests) AND jobs (unified production
 // lifecycle engine). Never fabricates counts.
-export function useOpsData() {
+export function useOpsData(canProduction = true) {
   const [loading, setLoading] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [requests, setRequests] = React.useState<any[]>([]);
@@ -16,8 +16,12 @@ export function useOpsData() {
     setError(null);
     try {
       const [rr, jj, uu, ww] = await Promise.all([
-        (api.production as any).list().catch((e: any) => { throw e?.message ? e : new Error("Requests load failed"); }),
-        (api.production as any).jobs.list().catch(() => ({ jobs: [] })),
+        canProduction
+          ? (api.production as any).list().catch((e: any) => { throw e?.message ? e : new Error("Requests load failed"); })
+          : Promise.resolve({ requests: [] }),
+        canProduction
+          ? (api.production as any).jobs.list().catch(() => ({ jobs: [] }))
+          : Promise.resolve({ jobs: [] }),
         (api.admin as any).getUsers({ search: "" }).catch(() => ({ users: [] })),
         (api.admin as any).getWorkspaces({ search: "" }).catch(() => ({ workspaces: [] })),
       ]);
@@ -30,7 +34,7 @@ export function useOpsData() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [canProduction]);
   React.useEffect(() => { void load(); }, [load]);
   return { loading, error, setError, requests, jobs, customers, workspaces, load };
 }

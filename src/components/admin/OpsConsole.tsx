@@ -1047,7 +1047,7 @@ export function OpsConsole({ section, canProduction, openProduction }: {
   canProduction: boolean;
   openProduction?: (jobId: string) => void;
 }) {
-  const ops = useOpsData();
+  const ops = useOpsData(canProduction);
   const [detailReq, setDetailReq] = React.useState<OpsReq | null>(null);
   const [viewWs, setViewWs] = React.useState<string | null>(null);
   const [flash, setFlash] = React.useState<{ kind: "ok" | "err"; text: string } | null>(null);

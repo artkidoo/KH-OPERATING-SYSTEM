@@ -27,7 +27,10 @@ interface PlatformActivityTabProps {
 export const PlatformActivityTab: React.FC<PlatformActivityTabProps> = ({
   currentUserRole,
 }) => {
-  const [viewMode, setViewMode] = useState<"admin_audit" | "all_events">("admin_audit");
+  const canQueryAuditEndpoint = currentUserRole === "super_admin" || currentUserRole === "admin";
+  const [viewMode, setViewMode] = useState<"admin_audit" | "all_events">(
+    canQueryAuditEndpoint ? "admin_audit" : "all_events"
+  );
   const [auditLogs, setAuditLogs] = useState<AdminAuditLogItem[]>([]);
   const [platformLogs, setPlatformLogs] = useState<ActivityLog[]>([]);
   const [loading, setLoading] = useState(true);
@@ -114,16 +117,18 @@ export const PlatformActivityTab: React.FC<PlatformActivityTabProps> = ({
         {/* View Toggle */}
         <div className="flex items-center gap-2">
           <div className="p-1 rounded-xl bg-card border border-border/60 flex items-center">
-            <button
-              onClick={() => setViewMode("admin_audit")}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
-                viewMode === "admin_audit"
-                  ? "bg-theme-accent text-white shadow-sm"
-                  : "text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              Admin Audit Log
-            </button>
+            {canQueryAuditEndpoint && (
+              <button
+                onClick={() => setViewMode("admin_audit")}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                  viewMode === "admin_audit"
+                    ? "bg-theme-accent text-white shadow-sm"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                Admin Audit Log
+              </button>
+            )}
             <button
               onClick={() => setViewMode("all_events")}
               className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
