@@ -1,5 +1,6 @@
 import type { Request, Response, NextFunction } from "express";
 import type { WorkspaceRecord, IdentityType } from "../db";
+import { isDevTempDemoEnabled } from "../config/devDemoConfig";
 
 export type ServerMembershipPlan = "artist_free" | "artist_pro" | "brand_free" | "brand_pro";
 
@@ -21,12 +22,12 @@ export function resolveServerWorkspacePlan(
 /**
  * Demo authentication availability check.
  * Production disables demo authentication by default unless explicitly opted in via ALLOW_DEMO_MODE=true.
- * Even when enabled in dev/staging, demo mode NEVER allows administrative or support roles.
+ * Even when enabled in dev/staging, /api/auth/demo NEVER allows administrative or support roles.
  */
 export function isDemoModeEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
   const isProd = (env.NODE_ENV || "").toLowerCase().trim() === "production";
   if (!isProd) {
-    return (env.ALLOW_DEMO_MODE || "true").toLowerCase().trim() !== "false";
+    return isDevTempDemoEnabled(env);
   }
   return (env.ALLOW_DEMO_MODE || "").toLowerCase().trim() === "true";
 }

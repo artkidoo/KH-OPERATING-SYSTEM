@@ -280,6 +280,7 @@ function MainAppContent() {
   const isPublicRoute = isPublicTab(activeTab);
   const isAdminRoute = activeTab === "admin";
   const isAuthorizedAdmin = hasAdminAccess(user?.systemRole);
+  const isFullBleedAdmin = isAdminRoute && !isAuthLoading && isAuthorizedAdmin;
 
   React.useEffect(() => {
     if (isAuthLoading || !isAdminRoute) return;
@@ -358,181 +359,198 @@ function MainAppContent() {
             setActiveTab("admin");
             return;
           }
-          if (isPublicRoute) setActiveTab("command-center");
+          if (!isAdminUser && (isPublicRoute || isAdminRoute)) {
+            setActiveTab("command-center");
+          }
         }}
       />
 
       {/* Toast Notifications */}
       <Toast toasts={toasts} onDismiss={removeToast} />
 
-      {/* Sticky OS Header */}
-      <Header
-        activeTab={activeTab}
-        setActiveTab={setActiveTab}
-        openCommandPalette={() => setIsCommandOpen(true)}
-      />
-
-      {/* Main Content Viewport */}
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
-        {/* Private Route Protection: wait for persisted session hydration before deciding access. */}
-        {isAuthLoading && !isPublicRoute ? (
-          <div className="bento-card mx-auto flex min-h-48 max-w-xl items-center justify-center p-8 text-center">
-            <p className="text-sm text-theme-muted">Verifying your Keedohub session…</p>
-          </div>
-        ) : !user && !isPublicRoute ? (
-          <AuthGate
-            areaName={isAdminRoute ? "Admin / Operations Control Center" : activeTab}
-            adminContext={isAdminRoute}
-            onOpenAuth={(mode) => {
-              setAuthModalMode(mode || "login");
-              setIsAuthModalOpen(true);
-            }}
-            onNavigatePublic={setActiveTab}
+      {/* Full-bleed Admin HQ skips public chrome cleanly */}
+      {isFullBleedAdmin ? (
+        <Suspense fallback={LazyFallback}>
+          <AdminDashboard
+            onBackToApp={() => setActiveTab("command-center")}
+            onOpenPublicHome={() => setActiveTab("overview")}
           />
-        ) : (
-          <Suspense fallback={LazyFallback}>
-            <>
-            {activeTab === "overview" && (
-              <HeroStudioOS
-                setActiveTab={setActiveTab}
-                openBriefModal={(identity) => {
-                  setBriefProjectType(identity);
-                  setIsBriefOpen(true);
-                }}
-                openSignup={(identity, destination) => {
-                  setAuthIdentity(identity);
-                  setAuthModalMode("signup");
-                  setAuthSuccessDestination(destination || null);
-                  setIsAuthModalOpen(true);
-                }}
-              />
-            )}
+        </Suspense>
+      ) : (
+        <>
+          {/* Sticky OS Header */}
+          <Header
+            activeTab={activeTab}
+            setActiveTab={setActiveTab}
+            openCommandPalette={() => setIsCommandOpen(true)}
+          />
 
-            {activeTab === "journal" && (
-              <JournalPage
-                onNavigateTab={(tab: string) => setActiveTab(tab as ActiveTab)}
+          {/* Main Content Viewport */}
+          <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
+            {/* Private Route Protection: wait for persisted session hydration before deciding access. */}
+            {isAuthLoading && !isPublicRoute ? (
+              <div className="bento-card mx-auto flex min-h-48 max-w-xl items-center justify-center p-8 text-center">
+                <p className="text-sm text-theme-muted">Verifying your Keedohub session…</p>
+              </div>
+            ) : !user && !isPublicRoute ? (
+              <AuthGate
+                areaName={isAdminRoute ? "Admin / Operations Control Center" : activeTab}
+                adminContext={isAdminRoute}
                 onOpenAuth={(mode) => {
-                  setAuthModalMode(mode || "signup");
+                  setAuthModalMode(mode || "login");
                   setIsAuthModalOpen(true);
                 }}
+                onNavigatePublic={setActiveTab}
+              />
+            ) : (
+              <Suspense fallback={LazyFallback}>
+                <>
+                {activeTab === "overview" && (
+                  <HeroStudioOS
+                    setActiveTab={setActiveTab}
+                    openBriefModal={(identity) => {
+                      setBriefProjectType(identity);
+                      setIsBriefOpen(true);
+                    }}
+                    openSignup={(identity, destination) => {
+                      setAuthIdentity(identity);
+                      setAuthModalMode("signup");
+                      setAuthSuccessDestination(destination || null);
+                      setIsAuthModalOpen(true);
+                    }}
+                  />
+                )}
+
+                {activeTab === "journal" && (
+                  <JournalPage
+                    onNavigateTab={(tab: string) => setActiveTab(tab as ActiveTab)}
+                    onOpenAuth={(mode) => {
+                      setAuthModalMode(mode || "signup");
+                      setIsAuthModalOpen(true);
+                    }}
+                  />
+                )}
+
+                {activeTab === "removed" && <RemovedTools />}
+
+                {(activeTab === "command-center" ||
+              activeTab === "workspace-hub" ||
+              activeTab === "artist-os" ||
+              activeTab === "brand-os" ||
+              activeTab === "project-console" ||
+              activeTab === "resource-vault" ||
+              activeTab === "requests" ||
+              activeTab === "membership" ||
+              activeTab === "profile") && (
+              <WorkspaceShell
+                onNotify={addNotification}
+                onNavigateTab={setActiveTab}
+                initialSection={workspaceSection}
+                onSectionChange={(sec) => setActiveTab("command-center", sec)}
               />
             )}
 
-            {activeTab === "removed" && <RemovedTools />}
+            {/* Studio is the internal production engine. Customer-facing DIY tools
+                (Cover Studio, Lyrics Studio, Mastering Inspector, Splits Calculator,
+                Presave Hub, EPK Builder, Business Documents Studio, Content Engine)
+                have been removed from public navigation and now surface under the
+                "Removed tools" page. Useful engines are preserved internally and
+                operated through the Admin production pipeline or the Request Centre. */}
+            {activeTab === "studio" && hasAdminAccess(user?.systemRole) ? (
+              <Studio
+                onNotify={addNotification}
+                onNavigateTab={setActiveTab}
+                onNavigateWorkspaceSection={(sec) => {
+                  setWorkspaceSection(sec);
+                  setActiveTab("command-center");
+                }}
+                initialServiceCategory={studioServiceCategory}
+              />
+            ) : activeTab === "studio" && (
+              <WorkspaceShell
+                initialSection="requests"
+                onNotify={addNotification}
+                onNavigateTab={setActiveTab}
+              />
+            )}
 
-            {(activeTab === "command-center" ||
-          activeTab === "workspace-hub" ||
-          activeTab === "artist-os" ||
-          activeTab === "brand-os" ||
-          activeTab === "project-console" ||
-          activeTab === "resource-vault" ||
-          activeTab === "requests" ||
-          activeTab === "membership" ||
-          activeTab === "profile") && (
-          <WorkspaceShell
-            onNotify={addNotification}
-            onNavigateTab={setActiveTab}
-            initialSection={workspaceSection}
-            onSectionChange={(sec) => setActiveTab("command-center", sec)}
-          />
-        )}
+            {activeTab === "admin" && (
+              <AdminDashboard
+                onBackToApp={() => setActiveTab("command-center")}
+                onOpenPublicHome={() => setActiveTab("overview")}
+              />
+            )}
 
-        {/* Studio is the internal production engine. Customer-facing DIY tools
-            (Cover Studio, Lyrics Studio, Mastering Inspector, Splits Calculator,
-            Presave Hub, EPK Builder, Business Documents Studio, Content Engine)
-            have been removed from public navigation and now surface under the
-            "Removed tools" page. Useful engines are preserved internally and
-            operated through the Admin production pipeline or the Request Centre. */}
-        {activeTab === "studio" && hasAdminAccess(user?.systemRole) ? (
-          <Studio
-            onNotify={addNotification}
-            onNavigateTab={setActiveTab}
-            onNavigateWorkspaceSection={(sec) => {
-              setWorkspaceSection(sec);
-              setActiveTab("command-center");
+            {activeTab === "integrations" && (
+              <IntegrationsHub onNotify={addNotification} onNavigateTab={setActiveTab} />
+            )}
+
+            {activeTab === "about" && (
+              <AboutPage onNavigateTab={setActiveTab} openBriefModal={() => setIsBriefOpen(true)} />
+            )}
+
+            {activeTab === "vision" && (
+              <VisionPage onNavigateTab={setActiveTab} openBriefModal={() => setIsBriefOpen(true)} />
+            )}
+
+            {activeTab === "story" && (
+              <StoryPage onNavigateTab={setActiveTab} openBriefModal={() => setIsBriefOpen(true)} />
+            )}
+
+            {activeTab === "contact" && (
+              <ContactPage onNavigateTab={setActiveTab} openBriefModal={() => setIsBriefOpen(true)} />
+            )}
+
+            {activeTab === "faq" && (
+              <FAQPage onNavigateTab={setActiveTab} openBriefModal={() => setIsBriefOpen(true)} />
+            )}
+
+            {activeTab === "help" && (
+              <HelpCenterPage onNavigateTab={setActiveTab} openBriefModal={() => setIsBriefOpen(true)} />
+            )}
+
+            {activeTab === "docs" && (
+              <DocumentationPage onNavigateTab={setActiveTab} openBriefModal={() => setIsBriefOpen(true)} />
+            )}
+
+            {activeTab === "resources" && (
+              <ResourcesPage onNavigateTab={setActiveTab} openBriefModal={() => setIsBriefOpen(true)} />
+            )}
+
+            {activeTab === "privacy" && (
+              <PrivacyPolicyPage onNavigateTab={setActiveTab} openBriefModal={() => setIsBriefOpen(true)} />
+            )}
+
+            {activeTab === "terms" && (
+              <TermsOfServicePage onNavigateTab={setActiveTab} openBriefModal={() => setIsBriefOpen(true)} />
+            )}
+
+            {activeTab === "security" && (
+              <SecurityPage onNavigateTab={setActiveTab} openBriefModal={() => setIsBriefOpen(true)} />
+            )}
+
+            {activeTab === "forum" && (
+              <ForumPage onNavigateTab={setActiveTab} openBriefModal={() => setIsBriefOpen(true)} />
+            )}
+
+            {activeTab === "trending" && (
+              <TrendingPage onNavigateTab={setActiveTab} openBriefModal={() => setIsBriefOpen(true)} />
+            )}
+                </>
+              </Suspense>
+            )}
+          </main>
+
+          {/* Footer */}
+          <Footer
+            setActiveTab={setActiveTab}
+            openBriefModal={() => {
+              setBriefProjectType("artist");
+              setIsBriefOpen(true);
             }}
-            initialServiceCategory={studioServiceCategory}
           />
-        ) : activeTab === "studio" && (
-          <WorkspaceShell
-            initialSection="requests"
-            onNotify={addNotification}
-            onNavigateTab={setActiveTab}
-          />
-        )}
-
-        {activeTab === "admin" && (
-          <AdminDashboard onBackToApp={() => setActiveTab("command-center")} />
-        )}
-
-        {activeTab === "integrations" && (
-          <IntegrationsHub onNotify={addNotification} onNavigateTab={setActiveTab} />
-        )}
-
-        {activeTab === "about" && (
-          <AboutPage onNavigateTab={setActiveTab} openBriefModal={() => setIsBriefOpen(true)} />
-        )}
-
-        {activeTab === "vision" && (
-          <VisionPage onNavigateTab={setActiveTab} openBriefModal={() => setIsBriefOpen(true)} />
-        )}
-
-        {activeTab === "story" && (
-          <StoryPage onNavigateTab={setActiveTab} openBriefModal={() => setIsBriefOpen(true)} />
-        )}
-
-        {activeTab === "contact" && (
-          <ContactPage onNavigateTab={setActiveTab} openBriefModal={() => setIsBriefOpen(true)} />
-        )}
-
-        {activeTab === "faq" && (
-          <FAQPage onNavigateTab={setActiveTab} openBriefModal={() => setIsBriefOpen(true)} />
-        )}
-
-        {activeTab === "help" && (
-          <HelpCenterPage onNavigateTab={setActiveTab} openBriefModal={() => setIsBriefOpen(true)} />
-        )}
-
-        {activeTab === "docs" && (
-          <DocumentationPage onNavigateTab={setActiveTab} openBriefModal={() => setIsBriefOpen(true)} />
-        )}
-
-        {activeTab === "resources" && (
-          <ResourcesPage onNavigateTab={setActiveTab} openBriefModal={() => setIsBriefOpen(true)} />
-        )}
-
-        {activeTab === "privacy" && (
-          <PrivacyPolicyPage onNavigateTab={setActiveTab} openBriefModal={() => setIsBriefOpen(true)} />
-        )}
-
-        {activeTab === "terms" && (
-          <TermsOfServicePage onNavigateTab={setActiveTab} openBriefModal={() => setIsBriefOpen(true)} />
-        )}
-
-        {activeTab === "security" && (
-          <SecurityPage onNavigateTab={setActiveTab} openBriefModal={() => setIsBriefOpen(true)} />
-        )}
-
-        {activeTab === "forum" && (
-          <ForumPage onNavigateTab={setActiveTab} openBriefModal={() => setIsBriefOpen(true)} />
-        )}
-
-        {activeTab === "trending" && (
-          <TrendingPage onNavigateTab={setActiveTab} openBriefModal={() => setIsBriefOpen(true)} />
-        )}
-            </>
-          </Suspense>
-        )}
-      </main>
-
-      {/* Footer */}
-      <Footer
-        setActiveTab={setActiveTab}
-        openBriefModal={() => {
-          setBriefProjectType("artist");
-          setIsBriefOpen(true);
-        }}
-      />
+        </>
+      )}
     </div>
   );
 }

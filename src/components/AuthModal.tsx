@@ -37,7 +37,7 @@ export function AuthModal({
   initialIdentity = "artist",
   adminContext = false,
 }: AuthModalProps) {
-  const { login, demoLogin, signup, claimOwnerAdmin, isLoading } = useAuth();
+  const { login, demoLogin, demoAdminLogin, signup, claimOwnerAdmin, isLoading } = useAuth();
   const [mode, setMode] = useState<ModalMode>(initialMode);
 
   // Auth form fields
@@ -56,6 +56,7 @@ export function AuthModal({
     envBootstrapConfigured: boolean;
     allowFirstRunClaim: boolean;
     demoEnabled: boolean;
+    adminDemoEnabled?: boolean;
   } | null>(null);
 
   // Password recovery state
@@ -245,11 +246,11 @@ export function AuthModal({
     }
   };
 
-  const handleDemoLogin = async (type: "artist" | "brand") => {
+  const handleDemoLogin = async (type: "artist" | "brand" | "admin") => {
     setError(null);
     setSuccessNotice(null);
     try {
-      const demoUser = await demoLogin(type);
+      const demoUser = type === "admin" ? await demoAdminLogin() : await demoLogin(type);
       onSuccess?.(demoUser);
       onClose();
     } catch (err: any) {
@@ -294,11 +295,12 @@ export function AuthModal({
       ? "Authorized KeedoHub operations access"
       : "Access your Artist, Brand, or Admin HQ session";
 
+  const showCustomerDemo = setupStatus ? setupStatus.demoEnabled : false;
+  const showAdminDemo = setupStatus ? Boolean(setupStatus.adminDemoEnabled) : false;
   const showDemoCards =
     mode === "login" &&
     !isLoading &&
-    !adminContext &&
-    (setupStatus ? setupStatus.demoEnabled : true);
+    (showCustomerDemo || showAdminDemo);
 
   return (
     <div
@@ -372,9 +374,9 @@ export function AuthModal({
 
           {/* First-Run Owner Setup Banner when no Super Admin exists yet */}
           {setupStatus?.allowFirstRunClaim && mode !== "claim_owner" && mode !== "forgot" && (
-            <div className="p-3.5 rounded-xl border border-purple-500/40 bg-purple-950/30 space-y-2">
-              <div className="flex items-center gap-2 text-xs font-bold text-purple-200">
-                <ShieldAlert className="w-4 h-4 text-purple-400 shrink-0" />
+            <div className="p-3.5 rounded-xl border border-red-500/40 bg-red-950/25 space-y-2">
+              <div className="flex items-center gap-2 text-xs font-bold text-red-200">
+                <ShieldAlert className="w-4 h-4 text-red-400 shrink-0" />
                 <span>No Owner Super Admin provisioned yet</span>
               </div>
               <p className="text-[11px] text-zinc-300 leading-relaxed">
@@ -387,7 +389,7 @@ export function AuthModal({
                   setError(null);
                   setSuccessNotice(null);
                 }}
-                className="w-full py-2 px-3 rounded-lg bg-purple-600 hover:bg-purple-500 text-white text-xs font-bold cursor-pointer transition-colors"
+                className="w-full py-2 px-3 rounded-lg bg-red-600 hover:bg-red-500 text-white text-xs font-bold cursor-pointer transition-colors"
               >
                 Set Up Owner Admin Account
               </button>
@@ -653,7 +655,7 @@ export function AuthModal({
                   All staff (<code>super_admin</code>, <code>admin</code>, <code>support</code>) and regular Artist/Brand accounts authenticate directly through this sign-in form.
                 </p>
                 {setupStatus?.allowFirstRunClaim ? (
-                  <p className="text-purple-300">
+                  <p className="text-red-300">
                     No owner administrator exists yet — click <strong>Set Up Owner Admin Account</strong> above to claim first-run admin control.
                   </p>
                 ) : (
@@ -667,11 +669,7 @@ export function AuthModal({
             <button
               type="submit"
               disabled={isLoading || recoverySubmitting}
-              className={`w-full py-3 px-4 text-white font-bold text-sm rounded-xl shadow-lg transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 ${
-                mode === "claim_owner"
-                  ? "bg-purple-600 hover:bg-purple-500 shadow-purple-950/60"
-                  : "bg-red-600 hover:bg-red-500 active:scale-[0.99] shadow-red-950/60"
-              }`}
+              className="w-full py-3 px-4 text-white font-bold text-sm rounded-xl shadow-lg transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 bg-red-600 hover:bg-red-500 active:scale-[0.99] shadow-red-950/60"
             >
               {isLoading || recoverySubmitting ? (
                 <span className="inline-block w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
@@ -699,49 +697,74 @@ export function AuthModal({
             </button>
           </form>
 
-          {/* Instant Sandbox Demo Cards (non-production customer sign-in only) */}
+          {/* Temporary Dev Sandbox Demo Access (disabled in production) */}
           {showDemoCards && (
             <div className="space-y-3 pt-1">
               <div className="relative">
                 <div className="absolute inset-0 flex items-center">
                   <div className="w-full border-t border-zinc-800" />
                 </div>
-                <div className="relative flex justify-center text-xs uppercase">
-                  <span className="bg-zinc-950 px-2.5 text-zinc-500 font-medium">
-                    Instant Sandbox Demo
+                <div className="relative flex justify-center text-[10px] uppercase tracking-widest">
+                  <span className="bg-zinc-950 px-2.5 text-zinc-500 font-semibold">
+                    Temporary Dev Demo Access
                   </span>
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {showAdminDemo && (
                 <button
                   type="button"
-                  onClick={() => handleDemoLogin("artist")}
-                  className="group flex items-center gap-3 p-3 rounded-xl border border-zinc-800 bg-zinc-900/60 hover:bg-zinc-800/60 hover:border-red-500/50 transition-all cursor-pointer text-left"
+                  onClick={() => handleDemoLogin("admin")}
+                  className="w-full group flex items-center justify-between gap-3 p-3 rounded-xl border border-red-500/40 bg-red-950/20 hover:bg-red-950/35 hover:border-red-500/70 transition-all cursor-pointer text-left"
                 >
-                  <div className="w-9 h-9 rounded-lg bg-gradient-to-br from-purple-600 to-violet-700 flex items-center justify-center shrink-0">
-                    <Music className="w-4 h-4 text-white" />
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-9 h-9 rounded-lg bg-red-600 flex items-center justify-center shrink-0 shadow-sm">
+                      <ShieldCheck className="w-4 h-4 text-white" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="font-bold text-xs text-white">Enter Admin Demo</div>
+                      <p className="text-[10px] text-zinc-400 truncate">
+                        Admin HQ + Brand Room Studio (sandboxed dev session)
+                      </p>
+                    </div>
                   </div>
-                  <div className="min-w-0">
-                    <div className="font-bold text-xs text-white">Artist Demo</div>
-                    <p className="text-[10px] text-zinc-400 truncate">Release &amp; cover kit</p>
-                  </div>
+                  <span className="text-[10px] font-mono uppercase tracking-wider text-red-400 shrink-0">
+                    HQ Demo
+                  </span>
                 </button>
+              )}
 
-                <button
-                  type="button"
-                  onClick={() => handleDemoLogin("brand")}
-                  className="group flex items-center gap-3 p-3 rounded-xl border border-zinc-800 bg-zinc-900/60 hover:bg-zinc-800/60 hover:border-red-500/50 transition-all cursor-pointer text-left"
-                >
-                  <div className="w-9 h-9 rounded-lg bg-gradient-to-br from-blue-600 to-cyan-700 flex items-center justify-center shrink-0">
-                    <Building2 className="w-4 h-4 text-white" />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="font-bold text-xs text-white">Brand Demo</div>
-                    <p className="text-[10px] text-zinc-400 truncate">Brand DNA &amp; docs</p>
-                  </div>
-                </button>
-              </div>
+              {showCustomerDemo && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => handleDemoLogin("artist")}
+                    className="group flex items-center gap-3 p-3 rounded-xl border border-zinc-800 bg-zinc-900/60 hover:bg-zinc-800/60 hover:border-red-500/50 transition-all cursor-pointer text-left"
+                  >
+                    <div className="w-9 h-9 rounded-lg bg-zinc-800 border border-zinc-700 flex items-center justify-center shrink-0 group-hover:border-red-500/50">
+                      <Music className="w-4 h-4 text-red-400" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="font-bold text-xs text-white">Enter Artist Demo</div>
+                      <p className="text-[10px] text-zinc-400 truncate">Release &amp; cover kit</p>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleDemoLogin("brand")}
+                    className="group flex items-center gap-3 p-3 rounded-xl border border-zinc-800 bg-zinc-900/60 hover:bg-zinc-800/60 hover:border-sky-500/50 transition-all cursor-pointer text-left"
+                  >
+                    <div className="w-9 h-9 rounded-lg bg-zinc-800 border border-zinc-700 flex items-center justify-center shrink-0 group-hover:border-sky-500/50">
+                      <Building2 className="w-4 h-4 text-sky-400" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="font-bold text-xs text-white">Enter Brand Demo</div>
+                      <p className="text-[10px] text-zinc-400 truncate">Brand DNA &amp; docs</p>
+                    </div>
+                  </button>
+                </div>
+              )}
             </div>
           )}
         </div>

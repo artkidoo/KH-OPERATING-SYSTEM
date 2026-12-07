@@ -17,17 +17,26 @@ import { getPaymentProviderStatuses } from "./billing/paymentProviders";
 import { getDatabaseStore } from "./db/persistence";
 import {
   BRAND_ROOM_CATEGORIES,
+  BRAND_ROOM_CONTACT_TREATMENTS,
   BRAND_ROOM_FORMATS,
+  BRAND_ROOM_ILLUSTRATIONS,
   BRAND_ROOM_LAYOUTS,
   BRAND_ROOM_PALETTES,
+  BRAND_ROOM_SERIES,
   composeBrandRoomBrief,
+  generateBrandRoomIdeas,
   isValidBrandRoomCategory,
+  isValidBrandRoomContactTreatment,
   isValidBrandRoomFormat,
+  isValidBrandRoomIllustration,
   isValidBrandRoomLayout,
   isValidBrandRoomPalette,
+  pickDefaultContactForCategory,
+  pickDefaultIllustrationForCategory,
 } from "./domain/brandRoom";
 import { notificationService } from "./notifications/notificationService";
 import { makeInlineArtworkPngDataUri, resetDemoData } from "./seed/devSeed";
+import { isAdminDemoEnabled, isDemoEmail, isProductionEnv } from "./config/devDemoConfig";
 import { getDefaultCanonicalPlan, sanitizePlanConfigUpdates } from "./domain/membershipBilling";
 import {
   AudioSigningConfigurationError,
@@ -380,6 +389,49 @@ export function requireOptionalWorkspaceIdentity(expected: IdentityType) {
   };
 }
 
+function isAllowedDemoAdminMutation(req: AuthenticatedRequest): { allowed: true } | { allowed: false; reason: string } {
+  const path = (req.path || "").toLowerCase();
+  if (path.startsWith("/admin/brand-room") || path.startsWith("/admin/cms")) {
+    return { allowed: true };
+  }
+  if (path.startsWith("/admin/users/")) {
+    const targetUserId = req.params?.userId || path.split("/")[3] || "";
+    const targetUser = targetUserId ? db.getUserById(targetUserId) : undefined;
+    if (targetUser && isDemoEmail(targetUser.email)) {
+      if (req.body?.role === "super_admin" || req.body?.systemRole === "super_admin") {
+        return {
+          allowed: false,
+          reason: "Demo Admin sessions cannot assign super_admin privileges.",
+        };
+      }
+      return { allowed: true };
+    }
+    return {
+      allowed: false,
+      reason:
+        "Demo Admin sandbox cannot modify permanent non-demo user accounts. Sign in as a provisioned administrator for live account mutations.",
+    };
+  }
+  if (path.startsWith("/admin/workspaces/")) {
+    const wsId = req.params?.workspaceId || path.split("/")[3] || "";
+    const ws = wsId ? db.getWorkspaceById(wsId) : undefined;
+    const owner = ws ? db.getUserById(ws.ownerId) : undefined;
+    if (owner && isDemoEmail(owner.email)) {
+      return { allowed: true };
+    }
+    return {
+      allowed: false,
+      reason:
+        "Demo Admin sandbox cannot mutate non-demo workspaces. Test with @keedohub.demo workspaces or sign in with a permanent administrator account.",
+    };
+  }
+  return {
+    allowed: false,
+    reason:
+      "Demo Admin sandbox is isolated: you may inspect all HQ queues and freely edit Brand Room Studio, Public Blog CMS drafts, or @keedohub.demo test records. Sign in with a real administrator account for billing, global settings, or permanent tenant mutations.",
+  };
+}
+
 // Admin Authorization Middleware (Least-Privilege Roles: super_admin, admin, support)
 export function requireAdmin(allowedRoles: ('super_admin' | 'admin' | 'support')[] = ['super_admin', 'admin', 'support']) {
   return (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
@@ -415,6 +467,17 @@ export function requireAdmin(allowedRoles: ('super_admin' | 'admin' | 'support')
       });
     }
 
+    // Demo Admin Sandbox Isolation: restrict non-GET mutations to Brand Room, CMS, or @keedohub.demo records
+    if (isDemoEmail(req.user.email) && req.method !== "GET" && req.method !== "HEAD" && req.method !== "OPTIONS") {
+      const check = isAllowedDemoAdminMutation(req);
+      if ("reason" in check) {
+        return res.status(403).json({
+          error: check.reason,
+          demoSandboxRestricted: true,
+        });
+      }
+    }
+
     next();
   };
 }
@@ -437,6 +500,7 @@ apiRouter.get("/auth/setup-status", (_req: Request, res: Response) => {
     envBootstrapConfigured,
     allowFirstRunClaim: !hasSuperAdmin && !envBootstrapConfigured,
     demoEnabled: isDemoModeEnabled(),
+    adminDemoEnabled: isAdminDemoEnabled(),
   });
 });
 
@@ -629,6 +693,7 @@ apiRouter.post("/auth/signup", authRateLimit, (req: Request, res: Response) => {
         status: user.status || "active",
         emailVerified: Boolean(user.emailVerified),
         emailVerifiedAt: user.emailVerifiedAt || null,
+        isDemo: false,
       },
       activeWorkspace: workspace,
       workspaces: [{ ...workspace, role: "owner" }],
@@ -672,6 +737,7 @@ apiRouter.post("/auth/login", authRateLimit, (req: Request, res: Response) => {
       status: user.status || "active",
       emailVerified: Boolean(user.emailVerified),
       emailVerifiedAt: user.emailVerifiedAt || null,
+      isDemo: false,
     },
     workspaces,
     activeWorkspace,
@@ -701,6 +767,7 @@ apiRouter.get("/auth/me", requireAuth, (req: AuthenticatedRequest, res: Response
       status: user.status || "active",
       emailVerified: Boolean(user.emailVerified),
       emailVerifiedAt: user.emailVerifiedAt || null,
+      isDemo: isDemoSession,
     },
     workspaces,
     activeWorkspace,
@@ -1091,6 +1158,7 @@ apiRouter.post("/auth/demo", authRateLimit, async (req: Request, res: Response) 
         fullName: persistedDemoUser.fullName,
         defaultWorkspaceId: persistedDemoUser.defaultWorkspaceId,
         systemRole: persistedDemoUser.systemRole,
+        isDemo: true,
       },
       workspace: demoWorkspace,
       isDemo: true,
@@ -1099,6 +1167,70 @@ apiRouter.post("/auth/demo", authRateLimit, async (req: Request, res: Response) 
   } catch (err) {
     console.error("Demo login error:", err);
     res.status(500).json({ error: "Failed to create demo session" });
+  }
+});
+
+// --- Temporary Development Admin Sandbox Demo (strictly disabled in NODE_ENV=production) ---
+apiRouter.post("/auth/demo/admin", authRateLimit, (req: Request, res: Response) => {
+  if (isProductionEnv() || !isAdminDemoEnabled()) {
+    return res.status(403).json({
+      error: "Forbidden: Temporary Admin Demo authentication is disabled in production.",
+    });
+  }
+
+  try {
+    const demoEmail = `demo.admin.${Date.now()}.${crypto.randomBytes(3).toString("hex")}@keedohub.demo`;
+    const demoPassword = crypto.randomBytes(24).toString("hex");
+    const createdAdmin = db.createUser(demoEmail, demoPassword, "KeedoHub Demo Operator");
+    db.updateUserSystemRole(createdAdmin.id, "admin");
+    db.updateUserStatus(createdAdmin.id, "active");
+    createdAdmin.emailVerified = true;
+    createdAdmin.emailVerifiedAt = new Date().toISOString();
+    db.recordUserLogin(createdAdmin.id);
+
+    const persistedAdmin = db.getUserById(createdAdmin.id)!;
+    const session = db.createSession(persistedAdmin.id);
+
+    db.createAdminAuditLog({
+      adminUserId: persistedAdmin.id,
+      adminEmail: persistedAdmin.email,
+      adminName: persistedAdmin.fullName,
+      adminRole: "admin",
+      action: "DEMO_ADMIN_SESSION_STARTED",
+      targetType: "security",
+      targetId: persistedAdmin.id,
+      targetName: persistedAdmin.email,
+      details: { sandboxMode: true, role: "admin" },
+      ipAddress: req.ip || "127.0.0.1",
+      result: "success",
+    });
+
+    db.save();
+
+    res.status(201).json({
+      token: session.token,
+      user: {
+        id: persistedAdmin.id,
+        email: persistedAdmin.email,
+        fullName: persistedAdmin.fullName,
+        avatarUrl: persistedAdmin.avatarUrl,
+        defaultWorkspaceId: persistedAdmin.defaultWorkspaceId,
+        systemRole: "admin",
+        status: "active",
+        emailVerified: true,
+        emailVerifiedAt: persistedAdmin.emailVerifiedAt || null,
+        isDemo: true,
+      },
+      workspaces: [],
+      activeWorkspace: null,
+      isDemo: true,
+      demoType: "admin",
+      sandboxNote:
+        "Temporary Dev Admin Sandbox session. Full visibility across Admin HQ and Brand Room Studio; live non-demo user, billing, and global system mutations remain isolated.",
+    });
+  } catch (err) {
+    console.error("Demo Admin login error:", err);
+    res.status(500).json({ error: "Failed to create temporary admin demo session" });
   }
 });
 
@@ -10668,7 +10800,127 @@ apiRouter.get(
       formats: BRAND_ROOM_FORMATS,
       layouts: BRAND_ROOM_LAYOUTS,
       palettes: BRAND_ROOM_PALETTES,
+      illustrations: BRAND_ROOM_ILLUSTRATIONS,
+      contactTreatments: BRAND_ROOM_CONTACT_TREATMENTS,
+      series: BRAND_ROOM_SERIES,
+      brandKit: db.getBrandRoomBrandKit(),
     });
+  }
+);
+
+apiRouter.get(
+  "/admin/brand-room/brand-kit",
+  requireAuth,
+  requireAdmin(["super_admin", "admin", "support"]),
+  (_req: AuthenticatedRequest, res: Response) => {
+    res.json({
+      success: true,
+      brandKit: db.getBrandRoomBrandKit(),
+    });
+  }
+);
+
+apiRouter.put(
+  "/admin/brand-room/brand-kit",
+  requireAuth,
+  requireAdmin(["super_admin", "admin"]),
+  (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const b = req.body || {};
+      const patch: Record<string, any> = {};
+
+      if (b.brandName !== undefined) {
+        const c = validateBoundedString(b.brandName, "brandName", { required: true, minLength: 2, maxLength: 60 });
+        if (!c.ok) return res.status(400).json({ error: c.error });
+        patch.brandName = c.value;
+      }
+      if (b.tagline !== undefined) {
+        const c = validateBoundedString(b.tagline, "tagline", { maxLength: 140 });
+        if (!c.ok) return res.status(400).json({ error: c.error });
+        patch.tagline = c.value;
+      }
+      if (b.officialEmail !== undefined) {
+        const rawEmail = String(b.officialEmail || "").trim();
+        if (rawEmail && !isValidEmailFormat(rawEmail)) {
+          return res.status(400).json({ error: "Official email must be valid or blank" });
+        }
+        patch.officialEmail = rawEmail;
+      }
+      if (b.emailConfirmedByOwner !== undefined) {
+        patch.emailConfirmedByOwner = Boolean(b.emailConfirmedByOwner);
+      }
+      for (const [k, maxLen] of [
+        ["phoneNumber", 40],
+        ["whatsappNumber", 40],
+        ["location", 80],
+        ["instagramHandle", 60],
+        ["xHandle", 60],
+        ["linkedinHandle", 80],
+        ["youtubeHandle", 60],
+      ] as const) {
+        if (b[k] !== undefined) {
+          const c = validateBoundedString(b[k], k, { maxLength: maxLen });
+          if (!c.ok) return res.status(400).json({ error: c.error });
+          patch[k] = c.value;
+        }
+      }
+      for (const urlField of ["whatsappUrl", "websiteUrl", "customLogoUrl"] as const) {
+        if (b[urlField] !== undefined) {
+          const rawUrl = String(b[urlField] || "").trim();
+          if (rawUrl) {
+            const urlCheck = validateAssetUrlField(rawUrl, urlField, { required: false });
+            if (!urlCheck.ok) return res.status(400).json({ error: urlCheck.error });
+            patch[urlField] = urlCheck.value;
+          } else {
+            patch[urlField] = "";
+          }
+        }
+      }
+      if (b.logoVariant !== undefined) {
+        if (!["official_kh", "official_kh_light", "official_kh_dark"].includes(b.logoVariant)) {
+          return res.status(400).json({ error: "Invalid logoVariant" });
+        }
+        patch.logoVariant = b.logoVariant;
+      }
+
+      const brandKit = db.updateBrandRoomBrandKit(patch, req.user!.email);
+      db.createAdminAuditLog({
+        adminUserId: req.user!.id,
+        adminEmail: req.user!.email,
+        adminName: req.user!.fullName,
+        adminRole: req.user!.systemRole || "admin",
+        action: "BRAND_ROOM_BRAND_KIT_UPDATED",
+        targetType: "brand_room",
+        targetId: "brand_kit",
+        targetName: brandKit.brandName,
+        details: { updatedFields: Object.keys(patch) },
+        ipAddress: req.ip || "127.0.0.1",
+        result: "success",
+      });
+      res.json({ success: true, brandKit });
+    } catch (err: any) {
+      console.error("[Brand Kit Update Error]", err);
+      res.status(500).json({ error: "Failed to update Brand Kit settings" });
+    }
+  }
+);
+
+apiRouter.post(
+  "/admin/brand-room/ideas",
+  requireAuth,
+  requireAdmin(["super_admin", "admin", "support"]),
+  (req: AuthenticatedRequest, res: Response) => {
+    const b = req.body || {};
+    const existingHeadlines = db.getBrandRoomAssets().map((a) => a.headline);
+    const ideas = generateBrandRoomIdeas({
+      category: b.category,
+      seriesTitle: b.seriesTitle,
+      targetAudience: b.targetAudience,
+      formatId: b.formatId,
+      count: b.count,
+      existingHeadlines,
+    });
+    res.json({ success: true, ideas, total: ideas.length });
   }
 );
 
@@ -10763,6 +11015,7 @@ apiRouter.get(
       status: q.status,
       collectionId: q.collectionId,
       formatId: q.formatId,
+      illustrationId: q.illustrationId,
       search: q.search,
     });
     res.json({ success: true, assets, total: assets.length });
@@ -10892,6 +11145,12 @@ apiRouter.post(
         keyMessage: validateBoundedString(b.keyMessage, "keyMessage", { maxLength: 320 }).value || "",
         formatId: b.formatId,
         layoutId: b.layoutId,
+        illustrationId: isValidBrandRoomIllustration(b.illustrationId)
+          ? b.illustrationId
+          : pickDefaultIllustrationForCategory(b.category),
+        contactTreatment: isValidBrandRoomContactTreatment(b.contactTreatment)
+          ? b.contactTreatment
+          : pickDefaultContactForCategory(b.category),
         paletteId,
         eyebrow: validateBoundedString(b.eyebrow, "eyebrow", { maxLength: 80 }).value || "KEEDOHUB STUDIO",
         headline: headlineCheck.value,
@@ -10905,6 +11164,9 @@ apiRouter.post(
           ? b.hashtags.map((h: unknown) => String(h || "").trim()).filter(Boolean).slice(0, 15)
           : ["#KeedoHub"],
         altText: validateBoundedString(b.altText, "altText", { maxLength: 240 }).value || undefined,
+        seriesTitle: validateBoundedString(b.seriesTitle, "seriesTitle", { maxLength: 100 }).value || undefined,
+        suggestedTiming: validateBoundedString(b.suggestedTiming, "suggestedTiming", { maxLength: 80 }).value || undefined,
+        scheduledDate: validateBoundedString(b.scheduledDate, "scheduledDate", { maxLength: 32 }).value || undefined,
         status: b.status === "in_review" ? "in_review" : "draft",
         aiAssisted: Boolean(b.aiAssisted),
         aiSource: b.aiSource === "gemini" || b.aiSource === "editorial_engine" ? b.aiSource : "manual",
@@ -10969,6 +11231,14 @@ apiRouter.put(
         if (!isValidBrandRoomPalette(b.paletteId)) return res.status(400).json({ error: "Invalid paletteId" });
         updates.paletteId = b.paletteId;
       }
+      if (b.illustrationId !== undefined) {
+        if (!isValidBrandRoomIllustration(b.illustrationId)) return res.status(400).json({ error: "Invalid illustrationId" });
+        updates.illustrationId = b.illustrationId;
+      }
+      if (b.contactTreatment !== undefined) {
+        if (!isValidBrandRoomContactTreatment(b.contactTreatment)) return res.status(400).json({ error: "Invalid contactTreatment" });
+        updates.contactTreatment = b.contactTreatment;
+      }
       if (b.collectionId !== undefined) {
         if (b.collectionId && !db.getBrandRoomCollectionById(String(b.collectionId))) {
           return res.status(404).json({ error: "Referenced Brand Room collection not found" });
@@ -10993,6 +11263,9 @@ apiRouter.put(
         ["visualAccent", 80],
         ["caption", 2200],
         ["altText", 240],
+        ["seriesTitle", 100],
+        ["suggestedTiming", 80],
+        ["scheduledDate", 32],
       ] as const) {
         if (b[k] !== undefined) {
           const check = validateBoundedString(b[k], k, { maxLength: maxLen });

@@ -108,7 +108,7 @@ export const SystemHealthTab: React.FC = () => {
             <div className="p-5 rounded-2xl border border-theme-main bg-theme-card space-y-3">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-semibold text-theme-main flex items-center gap-2">
-                  <Server className="w-4 h-4 text-purple-400" />
+                  <Server className="w-4 h-4 text-theme-accent" />
                   Express Application Server
                 </span>
                 <CheckCircle2 className="w-4 h-4 text-emerald-400" />

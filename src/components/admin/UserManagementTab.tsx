@@ -158,7 +158,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = ({
     switch (role) {
       case "super_admin":
         return (
-          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold font-mono bg-purple-500/20 text-purple-400 border border-purple-500/30 flex items-center gap-1">
+          <span className="px-2 py-0.5 rounded text-[10px] font-bold font-mono bg-red-500/15 text-red-400 border border-red-500/35 flex items-center gap-1">
             <ShieldAlert className="w-3 h-3" /> SUPER ADMIN
           </span>
         );
@@ -208,7 +208,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = ({
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <h2 className="text-xl font-bold text-foreground flex items-center gap-2">
-            <Users className="w-5 h-5 text-purple-500" />
+            <Users className="w-5 h-5 text-theme-accent" />
             User Directory & Authorization Control
           </h2>
           <p className="text-xs text-muted-foreground mt-0.5">
@@ -225,14 +225,14 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = ({
               placeholder="Search by name, email, ID..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pl-8 pr-3 py-1.5 rounded-lg border border-border/60 bg-card text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-purple-500"
+              className="w-full pl-8 pr-3 py-1.5 rounded-lg border border-border/60 bg-card text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-theme-accent"
             />
           </div>
 
           <select
             value={roleFilter}
             onChange={(e) => setRoleFilter(e.target.value)}
-            className="px-2.5 py-1.5 rounded-lg border border-border/60 bg-card text-xs text-foreground focus:outline-none focus:border-purple-500"
+            className="px-2.5 py-1.5 rounded-lg border border-border/60 bg-card text-xs text-foreground focus:outline-none focus:border-theme-accent"
           >
             <option value="all">All System Roles</option>
             <option value="super_admin">Super Admin</option>
@@ -244,7 +244,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = ({
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
-            className="px-2.5 py-1.5 rounded-lg border border-border/60 bg-card text-xs text-foreground focus:outline-none focus:border-purple-500"
+            className="px-2.5 py-1.5 rounded-lg border border-border/60 bg-card text-xs text-foreground focus:outline-none focus:border-theme-accent"
           >
             <option value="all">All Statuses</option>
             <option value="active">Active</option>
@@ -254,7 +254,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = ({
           <button
             type="submit"
             disabled={loading}
-            className="px-3.5 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-700 text-white text-xs font-semibold flex items-center gap-1.5 transition-colors disabled:opacity-50"
+            className="px-3.5 py-1.5 rounded-lg bg-theme-accent hover:opacity-95 text-white text-xs font-semibold flex items-center gap-1.5 transition-opacity disabled:opacity-50"
           >
             <RefreshCw className={`w-3 h-3 ${loading ? "animate-spin" : ""}`} />
             Filter
@@ -280,7 +280,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = ({
               {loading ? (
                 <tr>
                   <td colSpan={6} className="py-12 text-center text-muted-foreground">
-                    <RefreshCw className="w-6 h-6 animate-spin mx-auto text-purple-500 mb-2" />
+                    <RefreshCw className="w-6 h-6 animate-spin mx-auto text-theme-accent mb-2" />
                     Loading user directory...
                   </td>
                 </tr>
@@ -295,7 +295,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = ({
                   <tr key={u.id} className="hover:bg-accent/30 transition-colors">
                     <td className="py-3 px-4">
                       <div className="flex items-center gap-3">
-                        <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-purple-600 to-indigo-600 flex items-center justify-center text-white font-bold text-xs uppercase flex-shrink-0">
+                        <div className="w-8 h-8 rounded-lg bg-theme-elevated border border-theme-main flex items-center justify-center text-theme-main font-bold text-xs uppercase flex-shrink-0">
                           {u.fullName?.charAt(0) || u.email.charAt(0)}
                         </div>
                         <div>
@@ -363,7 +363,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = ({
                           <button
                             onClick={() => handleOpenRoleModal(u)}
                             title="Modify System Role"
-                            className="px-2 py-1 rounded-md border border-purple-500/40 bg-purple-500/10 text-purple-400 hover:bg-purple-500/20 text-[11px] font-medium transition-colors"
+                            className="px-2 py-1 rounded-md border border-red-500/40 bg-red-500/10 text-red-400 hover:bg-red-500/20 text-[11px] font-medium transition-colors"
                           >
                             Role
                           </button>
@@ -384,7 +384,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = ({
           <div className="w-full max-w-2xl bg-card border border-border/80 rounded-2xl p-6 space-y-6 max-h-[90vh] overflow-y-auto shadow-2xl animate-scaleUp">
             <div className="flex items-center justify-between pb-4 border-b border-border/60">
               <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-full bg-gradient-to-tr from-purple-600 to-indigo-600 flex items-center justify-center text-white font-bold text-sm">
+                <div className="w-10 h-10 rounded-lg bg-theme-elevated border border-theme-main flex items-center justify-center text-theme-main font-bold text-sm">
                   {selectedUser.fullName?.charAt(0) || selectedUser.email.charAt(0)}
                 </div>
                 <div>
@@ -576,7 +576,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = ({
         <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="w-full max-w-md bg-card border border-border/80 rounded-2xl p-6 space-y-4 shadow-2xl animate-scaleUp">
             <h3 className="text-base font-bold text-foreground flex items-center gap-2">
-              <ShieldAlert className="w-5 h-5 text-purple-500" />
+              <ShieldAlert className="w-5 h-5 text-theme-accent" />
               Modify System Administrative Role
             </h3>
 
@@ -612,7 +612,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = ({
                   key={item.role}
                   className={`p-3 rounded-xl border flex items-start gap-3 cursor-pointer transition-colors ${
                     newRole === item.role
-                      ? "border-purple-500 bg-purple-500/10"
+                      ? "border-theme-accent bg-red-500/10"
                       : "border-border/40 hover:bg-accent/20"
                   }`}
                 >
@@ -622,7 +622,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = ({
                     value={item.role}
                     checked={newRole === item.role}
                     onChange={() => setNewRole(item.role)}
-                    className="mt-0.5 accent-purple-500"
+                    className="mt-0.5 accent-red-600"
                   />
                   <div>
                     <div className="text-xs font-bold text-foreground">{item.title}</div>
@@ -643,7 +643,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = ({
               <button
                 onClick={handleConfirmRoleChange}
                 disabled={actionLoading}
-                className="px-4 py-1.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-semibold flex items-center gap-1.5"
+                className="px-4 py-1.5 rounded-xl bg-theme-accent hover:opacity-95 text-white text-xs font-semibold flex items-center gap-1.5"
               >
                 {actionLoading ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : "Save Role"}
               </button>

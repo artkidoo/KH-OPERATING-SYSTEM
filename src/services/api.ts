@@ -95,10 +95,17 @@ import {
   BrandRoomCategoryMeta,
   BrandRoomFormatMeta,
   BrandRoomLayoutMeta,
+  BrandRoomIllustrationMeta,
+  BrandRoomContactTreatmentMeta,
+  BrandRoomSeriesMeta,
+  BrandRoomBrandKit,
+  BrandRoomContentIdea,
   BrandRoomPaletteMeta,
   BrandRoomCategoryId,
   BrandRoomFormatId,
   BrandRoomLayoutId,
+  BrandRoomIllustrationId,
+  BrandRoomContactTreatmentId,
   BrandRoomAssetStatus,
   CmsBlogPost,
 } from "../types";
@@ -279,12 +286,30 @@ export const api = {
       return res;
     },
 
+    // Temporary Dev Admin sandbox session (disabled in production)
+    demoAdmin: async () => {
+      const res = await request<{
+        token: string;
+        user: User;
+        workspaces: Workspace[];
+        activeWorkspace: Workspace | null;
+        isDemo: boolean;
+        demoType: string;
+        sandboxNote?: string;
+      }>("/api/auth/demo/admin", {
+        method: "POST",
+      });
+      setStoredToken(res.token);
+      return res;
+    },
+
     setupStatus: async () => {
       return request<{
         ownerAdminClaimed: boolean;
         envBootstrapConfigured: boolean;
         allowFirstRunClaim: boolean;
         demoEnabled: boolean;
+        adminDemoEnabled?: boolean;
       }>("/api/auth/setup-status");
     },
 
@@ -2403,7 +2428,35 @@ export const api = {
           formats: BrandRoomFormatMeta[];
           layouts: BrandRoomLayoutMeta[];
           palettes: BrandRoomPaletteMeta[];
+          illustrations: BrandRoomIllustrationMeta[];
+          contactTreatments: BrandRoomContactTreatmentMeta[];
+          series: BrandRoomSeriesMeta[];
+          brandKit: BrandRoomBrandKit;
         }>("/api/admin/brand-room/meta");
+      },
+      getBrandKit: async () => {
+        return request<{ success: boolean; brandKit: BrandRoomBrandKit }>("/api/admin/brand-room/brand-kit");
+      },
+      updateBrandKit: async (patch: Partial<BrandRoomBrandKit>) => {
+        return request<{ success: boolean; brandKit: BrandRoomBrandKit }>("/api/admin/brand-room/brand-kit", {
+          method: "PUT",
+          body: JSON.stringify(patch),
+        });
+      },
+      generateIdeas: async (params?: {
+        category?: BrandRoomCategoryId | "all";
+        seriesTitle?: string;
+        targetAudience?: string;
+        formatId?: BrandRoomFormatId;
+        count?: number;
+      }) => {
+        return request<{ success: boolean; ideas: BrandRoomContentIdea[]; total: number }>(
+          "/api/admin/brand-room/ideas",
+          {
+            method: "POST",
+            body: JSON.stringify(params || {}),
+          }
+        );
       },
       listCollections: async () => {
         return request<{ success: boolean; collections: BrandRoomCollection[]; total: number }>(
@@ -2435,6 +2488,7 @@ export const api = {
         status?: string;
         collectionId?: string;
         formatId?: string;
+        illustrationId?: string;
         search?: string;
       }) => {
         const sp = new URLSearchParams();
@@ -2442,6 +2496,7 @@ export const api = {
         if (params?.status) sp.set("status", params.status);
         if (params?.collectionId) sp.set("collectionId", params.collectionId);
         if (params?.formatId) sp.set("formatId", params.formatId);
+        if (params?.illustrationId) sp.set("illustrationId", params.illustrationId);
         if (params?.search) sp.set("search", params.search);
         const qs = sp.toString();
         return request<{ success: boolean; assets: BrandRoomAsset[]; total: number }>(
@@ -2456,6 +2511,7 @@ export const api = {
         keyMessage?: string;
         formatId?: BrandRoomFormatId;
         layoutId?: BrandRoomLayoutId;
+        illustrationId?: BrandRoomIllustrationId;
       }) => {
         return request<{
           success: boolean;
@@ -2469,6 +2525,8 @@ export const api = {
             caption: string;
             hashtags: string[];
             recommendedLayoutId: BrandRoomLayoutId;
+            recommendedIllustrationId?: BrandRoomIllustrationId;
+            recommendedContactTreatment?: BrandRoomContactTreatmentId;
             recommendedPaletteId: string;
             artDirectionNote: string;
             variants: any[];

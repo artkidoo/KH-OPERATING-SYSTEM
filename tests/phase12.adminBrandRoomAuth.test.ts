@@ -204,8 +204,8 @@ describe("Phase 12 — Admin HQ, Brand Room Studio, Blog CMS & Streamlined Auth"
     const supMeta = await apiFetch("/api/admin/brand-room/meta", { token: supportToken });
     assert.equal(supMeta.status, 200);
     assert.equal(supMeta.json.categories.length, 16);
-    assert.equal(supMeta.json.formats.length, 10);
-    assert.equal(supMeta.json.layouts.length, 8);
+    assert.equal(supMeta.json.formats.length, 12);
+    assert.equal(supMeta.json.layouts.length, 12);
     assert.equal(supMeta.json.palettes.length, 6);
 
     const supCreateDenied = await apiFetch("/api/admin/brand-room/assets", {

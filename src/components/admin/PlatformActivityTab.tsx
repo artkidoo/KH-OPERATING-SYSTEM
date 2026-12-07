@@ -85,7 +85,7 @@ export const PlatformActivityTab: React.FC<PlatformActivityTabProps> = ({
     }
     if (action.includes("ROLE") || action.includes("FLAG") || action.includes("SETTING")) {
       return (
-        <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-purple-500/20 text-purple-400 border border-purple-500/30">
+        <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-red-500/15 text-red-400 border border-red-500/35">
           {action}
         </span>
       );
@@ -118,7 +118,7 @@ export const PlatformActivityTab: React.FC<PlatformActivityTabProps> = ({
               onClick={() => setViewMode("admin_audit")}
               className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
                 viewMode === "admin_audit"
-                  ? "bg-purple-600 text-white shadow-sm"
+                  ? "bg-theme-accent text-white shadow-sm"
                   : "text-muted-foreground hover:text-foreground"
               }`}
             >
@@ -128,7 +128,7 @@ export const PlatformActivityTab: React.FC<PlatformActivityTabProps> = ({
               onClick={() => setViewMode("all_events")}
               className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
                 viewMode === "all_events"
-                  ? "bg-purple-600 text-white shadow-sm"
+                  ? "bg-theme-accent text-white shadow-sm"
                   : "text-muted-foreground hover:text-foreground"
               }`}
             >
@@ -142,7 +142,7 @@ export const PlatformActivityTab: React.FC<PlatformActivityTabProps> = ({
             className="p-2 rounded-xl border border-border/60 bg-card hover:bg-accent text-foreground disabled:opacity-50"
             title="Refresh logs"
           >
-            <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin text-purple-500" : ""}`} />
+            <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin text-theme-accent" : ""}`} />
           </button>
         </div>
       </div>
@@ -157,14 +157,14 @@ export const PlatformActivityTab: React.FC<PlatformActivityTabProps> = ({
               placeholder="Search action, target name..."
               value={actionSearch}
               onChange={(e) => setActionSearch(e.target.value)}
-              className="w-full pl-8 pr-3 py-1.5 rounded-lg border border-border/60 bg-card text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-purple-500"
+              className="w-full pl-8 pr-3 py-1.5 rounded-lg border border-border/60 bg-card text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-theme-accent"
             />
           </div>
 
           <select
             value={targetTypeFilter}
             onChange={(e) => setTargetTypeFilter(e.target.value)}
-            className="px-2.5 py-1.5 rounded-lg border border-border/60 bg-card text-xs text-foreground focus:outline-none focus:border-purple-500"
+            className="px-2.5 py-1.5 rounded-lg border border-border/60 bg-card text-xs text-foreground focus:outline-none focus:border-theme-accent"
           >
             <option value="all">All Target Types</option>
             <option value="user">User</option>
@@ -178,7 +178,7 @@ export const PlatformActivityTab: React.FC<PlatformActivityTabProps> = ({
           <button
             type="submit"
             disabled={loading}
-            className="px-3.5 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-700 text-white text-xs font-semibold flex items-center gap-1.5"
+            className="px-3.5 py-1.5 rounded-lg bg-theme-accent hover:opacity-95 text-white text-xs font-semibold flex items-center gap-1.5"
           >
             Filter Logs
           </button>
@@ -189,7 +189,7 @@ export const PlatformActivityTab: React.FC<PlatformActivityTabProps> = ({
       <div className="rounded-2xl border border-border/60 bg-card/60 overflow-hidden shadow-sm">
         {loading ? (
           <div className="py-16 text-center text-muted-foreground space-y-2">
-            <RefreshCw className="w-6 h-6 animate-spin mx-auto text-purple-500" />
+            <RefreshCw className="w-6 h-6 animate-spin mx-auto text-theme-accent" />
             <div className="text-xs">Streaming audit telemetry...</div>
           </div>
         ) : viewMode === "admin_audit" ? (
@@ -205,7 +205,7 @@ export const PlatformActivityTab: React.FC<PlatformActivityTabProps> = ({
                   className="p-4 hover:bg-accent/20 transition-colors flex flex-col md:flex-row md:items-center justify-between gap-3 text-xs"
                 >
                   <div className="flex items-start gap-3">
-                    <div className="w-8 h-8 rounded-xl bg-purple-500/10 border border-purple-500/30 flex items-center justify-center text-purple-400 mt-0.5 flex-shrink-0">
+                    <div className="w-8 h-8 rounded-xl bg-red-500/10 border border-red-500/30 flex items-center justify-center text-red-400 mt-0.5 flex-shrink-0">
                       <ShieldCheck className="w-4 h-4" />
                     </div>
                     <div>
@@ -289,7 +289,7 @@ export const PlatformActivityTab: React.FC<PlatformActivityTabProps> = ({
           <div className="w-full max-w-lg bg-card border border-border/80 rounded-2xl p-6 space-y-4 shadow-2xl animate-scaleUp text-xs">
             <div className="flex items-center justify-between pb-3 border-b border-border/60">
               <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
-                <FileCode className="w-4 h-4 text-purple-400" />
+                <FileCode className="w-4 h-4 text-theme-accent" />
                 Audit Record Details
               </h3>
               <button
@@ -306,8 +306,8 @@ export const PlatformActivityTab: React.FC<PlatformActivityTabProps> = ({
                 <span className="text-foreground font-bold">{selectedLog.id}</span>
               </div>
               <div className="p-2.5 rounded-lg bg-accent/20 border border-border/40">
-                <span className="text-muted-foreground text-[11px] block">Action & Target</span>
-                <span className="text-purple-400 font-bold">{selectedLog.action}</span> •{" "}
+                <span className="text-muted-foreground text-[11px] block">Action &amp; Target</span>
+                <span className="text-theme-accent font-bold">{selectedLog.action}</span> •{" "}
                 <span className="text-foreground">{selectedLog.targetName} ({selectedLog.targetId})</span>
               </div>
               <div className="p-2.5 rounded-lg bg-accent/20 border border-border/40">

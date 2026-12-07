@@ -1,135 +1,164 @@
 import type {
   BrandRoomAsset,
+  BrandRoomBrandKit,
   BrandRoomCategoryId,
   BrandRoomCategoryMeta,
+  BrandRoomContactTreatmentId,
+  BrandRoomContactTreatmentMeta,
+  BrandRoomContentIdea,
   BrandRoomFormatId,
   BrandRoomFormatMeta,
+  BrandRoomIllustrationId,
+  BrandRoomIllustrationMeta,
   BrandRoomLayoutId,
   BrandRoomLayoutMeta,
   BrandRoomPaletteMeta,
+  BrandRoomSeriesMeta,
   BrandRoomVariantSpec,
   CmsBlogPost,
 } from "../../src/types";
 
+/**
+ * Verified KeedoHub contact details discovered in public components (Footer.tsx & ContactPage.tsx).
+ * Website domain and social handles remain blank until explicitly confirmed and saved by the owner
+ * in Brand Kit Settings (zero invented URLs or handles).
+ */
+export const DEFAULT_BRAND_KIT: BrandRoomBrandKit = {
+  brandName: "KEEDOHUB",
+  tagline: "Creative Infrastructure for Artists & Businesses",
+  officialEmail: "official_keedohub@gmail.com",
+  emailConfirmedByOwner: false, // Flagged for owner confirmation per Phase 13.2 specification
+  phoneNumber: "+234-810-446-5924",
+  whatsappNumber: "+234-810-446-5924",
+  whatsappUrl: "https://wa.me/2348104465924",
+  location: "Lagos, Nigeria",
+  websiteUrl: "https://keedohub.com.ng",
+  instagramHandle: "",
+  xHandle: "",
+  linkedinHandle: "",
+  youtubeHandle: "",
+  logoVariant: "official_kh",
+};
+
 export const BRAND_ROOM_CATEGORIES: BrandRoomCategoryMeta[] = [
   {
     id: "platform_awareness",
-    label: "Platform Awareness",
-    description: "Core positioning introducing KeedoHub as a Creative Operating System for Artists and Brands.",
-    defaultObjective: "Establish category authority and drive signups",
-    defaultAudience: "All Audiences",
-  },
-  {
-    id: "product_announcement",
-    label: "Product Announcements",
-    description: "New managed studio packages, deliverables, or OS capability drops.",
-    defaultObjective: "Convert workspace owners onto managed studio offerings",
-    defaultAudience: "Creators & Agencies",
-  },
-  {
-    id: "feature_launch",
-    label: "Feature Launches",
-    description: "Highlight Creative Brain, Release Vault, Private Audio Mastering Vault, or Brand Kit workflows.",
-    defaultObjective: "Drive feature adoption across active Artist and Brand tenants",
-    defaultAudience: "All Audiences",
-  },
-  {
-    id: "membership_promotion",
-    label: "Membership Promotion",
-    description: "Artist Pro and Brand Pro plans, quota upgrades, and studio concierge priority.",
-    defaultObjective: "Upgrade Free workspaces to Pro memberships",
+    label: "Brand Awareness",
+    description: "What KeedoHub is, creative infrastructure positioning, mission, vision, and identity values.",
+    defaultObjective: "Establish KeedoHub category positioning and drive signups",
     defaultAudience: "All Audiences",
   },
   {
     id: "artist_focused",
-    label: "Artist-Focused Content",
-    description: "Music release engines, cover art direction, EPKs, and DSP rollout sequences.",
+    label: "Artist Growth",
+    description: "Creative resources for artists, release preparation, artist identity, and music rollout discipline.",
     defaultObjective: "Acquire independent recording artists & managers",
     defaultAudience: "Artists",
   },
   {
     id: "brand_focused",
-    label: "Brand-Focused Content",
-    description: "Brand DNA, business documents, pitch decks, and corporate identity infrastructure.",
+    label: "Business & Brand Growth",
+    description: "Creative support for businesses, Brand DNA, promotional resources, visibility, and consistency.",
     defaultObjective: "Acquire modern founders, studios, and B2B brands",
     defaultAudience: "Brands & Businesses",
   },
   {
     id: "creative_education",
-    label: "Creative Education",
-    description: "Frameworks on 6-week post-release momentum, DSP pitching metadata, and brand cohesion.",
-    defaultObjective: "Educate audience and anchor organic discovery via Blog & carousels",
+    label: "Product & Education",
+    description: "How KeedoHub works, Creative Department workflows, tutorials, and practical execution tips.",
+    defaultObjective: "Demonstrate real KeedoHub capabilities clearly",
     defaultAudience: "All Audiences",
   },
   {
-    id: "creative_inspiration",
-    label: "Creative Inspiration",
-    description: "Editorial manifesto statements and visual discipline prompts.",
-    defaultObjective: "Build affinity and saves on Instagram & X",
+    id: "feature_launch",
+    label: "Feature Launches",
+    description: "Highlight Creative Brain, Release Engine, Audio QA Vault, Documents Hub, and Brand DNA.",
+    defaultObjective: "Drive feature adoption across active Artist and Brand tenants",
     defaultAudience: "All Audiences",
   },
   {
-    id: "behind_the_scenes",
-    label: "Behind the Scenes",
-    description: "Inside KeedoHub studio QC, art direction rubrics, and audio mastering checks.",
-    defaultObjective: "Demonstrate real human studio craft backing the OS",
-    defaultAudience: "All Audiences",
-  },
-  {
-    id: "showcase_portfolio",
-    label: "KeedoHub Showcase & Portfolio",
-    description: "Curated presentation of deliverable specifications and design standards.",
-    defaultObjective: "Prove visual and sonic execution caliber",
+    id: "product_announcement",
+    label: "Creative Resources",
+    description: "Managed production kits, cover art direction, EPKs, and downloadable business templates.",
+    defaultObjective: "Showcase real studio & document resources available in KeedoHub",
     defaultAudience: "Creators & Agencies",
   },
   {
-    id: "testimonials_stories",
-    label: "Testimonials & Case Stories",
-    description: "Structured transformation stories highlighting artist and business workflow clarity.",
-    defaultObjective: "Reinforce conversion trust with concrete workflow proof",
-    defaultAudience: "All Audiences",
-  },
-  {
-    id: "promotional_offer",
-    label: "Promotional Offers",
-    description: "Seasonal studio production bundles and priority rollout campaigns.",
-    defaultObjective: "Drive immediate workspace upgrades or brief submissions",
-    defaultAudience: "All Audiences",
-  },
-  {
-    id: "launch_campaign",
-    label: "Launch & Growth Campaigns",
-    description: "Coordinated multi-channel acquisition bursts across Feed, Stories, X, and LinkedIn.",
-    defaultObjective: "Maximize reach and landing-page conversion",
-    defaultAudience: "All Audiences",
-  },
-  {
-    id: "seasonal_content",
-    label: "Seasonal Content",
-    description: "Q1 planning, summer release windows, Q4 brand audits, and year-end recaps.",
-    defaultObjective: "Tap timely industry planning cycles",
+    id: "membership_promotion",
+    label: "Membership & Conversion",
+    description: "Why creative support matters, membership value, tier capabilities, and workspace onboarding.",
+    defaultObjective: "Convert visitors into active workspaces and Pro members",
     defaultAudience: "All Audiences",
   },
   {
     id: "community_engagement",
-    label: "Community Engagement",
-    description: "Conversation starters, creator check-ins, and interactive studio prompts.",
-    defaultObjective: "Spark replies, bookmarks, and shares",
+    label: "Community & Culture",
+    description: "African creative futures, artist empowerment, creative culture, and community conversations.",
+    defaultObjective: "Spark community engagement, bookmarks, and cultural resonance",
     defaultAudience: "All Audiences",
+  },
+  {
+    id: "behind_the_scenes",
+    label: "Trust & Credibility",
+    description: "Behind-the-scenes studio production, quality control checks, and craft standards.",
+    defaultObjective: "Demonstrate human studio craft and operational reliability",
+    defaultAudience: "All Audiences",
+  },
+  {
+    id: "showcase_portfolio",
+    label: "Creative Operations",
+    description: "From brief to delivery: structured studio stages, review gates, and organized vaults.",
+    defaultObjective: "Show how managed production prevents revision chaos",
+    defaultAudience: "Creators & Agencies",
   },
   {
     id: "thought_leadership",
     label: "Thought Leadership",
-    description: "Executive perspectives on Creative OS architecture vs fragmented SaaS tools.",
-    defaultObjective: "Position KeedoHub founders and strategists on LinkedIn & Blog",
+    description: "Editorial perspectives on Creative Infrastructure, consistent creativity, and modern creative work.",
+    defaultObjective: "Anchor executive credibility on LinkedIn, X & Blog",
     defaultAudience: "Brands & Businesses",
+  },
+  {
+    id: "seasonal_content",
+    label: "Seasonal & Cultural",
+    description: "Nigerian cultural moments, monthly creative themes, Q4/Q1 planning editions, and industry events.",
+    defaultObjective: "Stay top-of-mind during peak cultural and business cycles",
+    defaultAudience: "All Audiences",
+  },
+  {
+    id: "launch_campaign",
+    label: "Launch Campaigns",
+    description: "Coordinated multi-channel awareness bursts across Feed, Stories, LinkedIn, X, and Print.",
+    defaultObjective: "Maximize campaign reach and direct inquiries",
+    defaultAudience: "All Audiences",
+  },
+  {
+    id: "creative_inspiration",
+    label: "Editorial Inspiration",
+    description: "Manifesto lines and visual storytelling built to inspire creative consistency.",
+    defaultObjective: "Build strong brand recall and saves",
+    defaultAudience: "All Audiences",
+  },
+  {
+    id: "testimonials_stories",
+    label: "Work Stories",
+    description: "Workflow clarity stories (strictly grounded in real capabilities; zero fabricated quotes).",
+    defaultObjective: "Show practical before-and-after operational transformation",
+    defaultAudience: "All Audiences",
+  },
+  {
+    id: "promotional_offer",
+    label: "Direct Response",
+    description: "Focused service explanations and direct inquiry cards featuring WhatsApp & studio CTA.",
+    defaultObjective: "Drive direct project briefs and WhatsApp conversations",
+    defaultAudience: "All Audiences",
   },
 ];
 
 export const BRAND_ROOM_FORMATS: BrandRoomFormatMeta[] = [
   {
     id: "ig_feed",
-    label: "Instagram Feed (1:1)",
+    label: "Instagram Square (1:1)",
     channel: "Instagram",
     aspectRatio: "1:1",
     width: 1080,
@@ -138,7 +167,7 @@ export const BRAND_ROOM_FORMATS: BrandRoomFormatMeta[] = [
   },
   {
     id: "ig_carousel",
-    label: "Instagram Carousel (4:5)",
+    label: "Instagram Portrait (4:5)",
     channel: "Instagram",
     aspectRatio: "4:5",
     width: 1080,
@@ -152,52 +181,61 @@ export const BRAND_ROOM_FORMATS: BrandRoomFormatMeta[] = [
     aspectRatio: "9:16",
     width: 1080,
     height: 1920,
-    usageNote: "Vertical fullscreen announcement & swipe-up / link sticker card",
+    usageNote: "Vertical fullscreen story with safe top/bottom UI zones",
   },
   {
     id: "ig_reel_cover",
-    label: "Reel Cover (9:16)",
+    label: "Reels Cover (9:16)",
     channel: "Instagram Reels",
     aspectRatio: "9:16",
     width: 1080,
     height: 1920,
-    usageNote: "Bold headline cover safe inside 4:5 center crop",
+    usageNote: "Centered illustration & headline cover safe inside 4:5 grid crop",
   },
   {
     id: "tiktok_cover",
-    label: "TikTok Visual Card (9:16)",
+    label: "TikTok Visual (9:16)",
     channel: "TikTok",
     aspectRatio: "9:16",
     width: 1080,
     height: 1920,
-    usageNote: "Vertical opener card with crisp hook zone",
+    usageNote: "Vertical visual hook card with bold opener",
+  },
+  {
+    id: "facebook_post",
+    label: "Facebook Post (1.91:1)",
+    channel: "Facebook",
+    aspectRatio: "1.91:1",
+    width: 1200,
+    height: 630,
+    usageNote: "Landscape Facebook feed graphic & ad creative",
   },
   {
     id: "x_post",
-    label: "X / Twitter Visual (16:9)",
+    label: "X Visual (16:9)",
     channel: "X / Twitter",
     aspectRatio: "16:9",
     width: 1600,
     height: 900,
-    usageNote: "Wide landscape announcement card optimized for X timeline",
+    usageNote: "Crisp widescreen announcement card for X timeline",
   },
   {
     id: "linkedin_post",
-    label: "LinkedIn Post Banner",
+    label: "LinkedIn Banner (1.91:1)",
     channel: "LinkedIn",
     aspectRatio: "1.91:1",
     width: 1200,
     height: 627,
-    usageNote: "Executive B2B brand & product editorial card",
+    usageNote: "Executive B2B & Brand OS visual explainer card",
   },
   {
     id: "og_banner",
-    label: "Web / Blog OG Card",
+    label: "Web Banner (1.9:1)",
     channel: "Web & Blog",
     aspectRatio: "1.9:1",
     width: 1200,
     height: 630,
-    usageNote: "OpenGraph preview & hero callout artwork",
+    usageNote: "Website promo banner & OpenGraph share cover",
   },
   {
     id: "youtube_thumb",
@@ -206,67 +244,307 @@ export const BRAND_ROOM_FORMATS: BrandRoomFormatMeta[] = [
     aspectRatio: "16:9",
     width: 1280,
     height: 720,
-    usageNote: "High-contrast thumbnail framing for studio walkthroughs",
+    usageNote: "High-contrast thumbnail framing for walkthroughs",
+  },
+  {
+    id: "editorial_cover",
+    label: "Editorial Cover (3:4)",
+    channel: "Editorial & Blog",
+    aspectRatio: "3:4",
+    width: 1080,
+    height: 1440,
+    usageNote: "Magazine-proportioned illustrated story & dossier cover",
   },
   {
     id: "print_flyer",
-    label: "Promotional Poster (A4)",
-    channel: "Print & PDF Deck",
+    label: "Print Poster (A4)",
+    channel: "Print & PDF",
     aspectRatio: "1:1.41",
     width: 1240,
     height: 1754,
-    usageNote: "High-resolution poster & downloadable PDF one-sheet",
+    usageNote: "Print-grade poster & downloadable A4 one-sheet",
   },
 ];
 
 export const BRAND_ROOM_LAYOUTS: BrandRoomLayoutMeta[] = [
   {
+    id: "illustrated_story",
+    label: "Illustrated Editorial",
+    description: "Feature-stage vector illustration occupying the upper visual canvas above crisp editorial typography.",
+    mood: "Storytelling · Illustrated",
+  },
+  {
+    id: "split_showcase",
+    label: "Asymmetric Split",
+    description: "True two-column editorial split pairing left copy hierarchy with a full-height right illustration stage.",
+    mood: "Architectural · Balanced",
+  },
+  {
+    id: "brutalist_typo",
+    label: "Brutalist Poster",
+    description: "Oversized high-contrast typographic blocks colliding cleanly with layered vector accents.",
+    mood: "Bold · Unapologetic",
+  },
+  {
+    id: "diagram_explainer",
+    label: "Visual Diagram",
+    description: "Structured explainer layout putting illustrated workflow diagrams front-and-center with crisp callouts.",
+    mood: "Clear · Educational",
+  },
+  {
+    id: "collage_poster",
+    label: "Graphic Collage",
+    description: "Framed offset art panels layered with geometric tape accents and gallery card composition.",
+    mood: "Contemporary · expressive",
+  },
+  {
     id: "swiss_editorial",
-    label: "Swiss Grid Editorial",
-    description: "Strict typographic grid with top hairline rule, bold display headline, and indexed footer strip.",
+    label: "Swiss Magazine Grid",
+    description: "Precision typographic columns, top-right inset illustration specimen, and structured grid marks.",
     mood: "Structured · Authoritative",
   },
   {
     id: "kinetic_poster",
-    label: "Kinetic Signal Poster",
-    description: "Dramatic diagonal light beam, oversized typographic lockup, and high-impact crimson pulse frame.",
-    mood: "Experimental · Cultural",
-  },
-  {
-    id: "split_showcase",
-    label: "Dual-Identity Split",
-    description: "Asymmetric two-column composition contrasting headline authority with structured OS specification blocks.",
-    mood: "Architectural · Clear",
+    label: "Kinetic Signal",
+    description: "Diagonal constructivist light beam slicing behind oversized headline type and vector signal motif.",
+    mood: "Dynamic · Cultural",
   },
   {
     id: "monolith_quote",
-    label: "Monolith Manifesto",
-    description: "Centered high-contrast typographic statement framed inside concentric hairline crop marks.",
-    mood: "Minimal · Luxury",
+    label: "Typographic Manifesto",
+    description: "Centered high-contrast manifesto lockup anchored by a subtle illustration crest and border frame.",
+    mood: "Minimal · Iconic",
   },
   {
     id: "product_release_grid",
-    label: "Studio Spec Sheet",
-    description: "Modular product/release framing with metadata cells, coordinate ticks, and sharp CTA bar.",
-    mood: "Systematic · Precision",
+    label: "Product Explainer Sheet",
+    description: "Platform showcase pairing an illustrated preview header with three modular capability cards.",
+    mood: "Systematic · Functional",
   },
   {
     id: "cinematic_banner",
-    label: "Cinematic Widescreen",
-    description: "Letterbox visual frame with subtle gradient vignette and bottom-left editorial anchor.",
+    label: "Cinematic Wide",
+    description: "Atmospheric cinema framing with subtle vignette, full-scene illustration backdrop, and lower lockup.",
     mood: "Editorial · Cinematic",
   },
   {
     id: "manifesto_column",
     label: "Broadsheet Column",
-    description: "Magazine column proportions pairing serif/sans hierarchy with numbered callout strips.",
+    description: "Numbered editorial prose rail paired cleanly with a vertical illustration spotlight column.",
     mood: "Thought Leadership · Refined",
   },
   {
     id: "spotlight_metric",
-    label: "Focal Anchor Card",
-    description: "Hero typographic badge flanked by geometric radial rings and clear campaign offer footer.",
+    label: "Direct Response Showcase",
+    description: "Radial focal emblem, crisp offer copy, and high-visibility direct-action bar.",
     mood: "Conversion · Direct",
+  },
+];
+
+export const BRAND_ROOM_ILLUSTRATIONS: BrandRoomIllustrationMeta[] = [
+  {
+    id: "artist_studio_session",
+    label: "Artist Studio Session",
+    subject: "Artist Empowerment",
+    description: "Stylized artist silhouette at an audio console with vinyl arcs, acoustic baffles, and studio glow.",
+  },
+  {
+    id: "brand_identity_architecture",
+    label: "Brand Identity System",
+    subject: "Brand Growth & Identity",
+    description: "Layered brand specimen sheets, golden-ratio emblem geometry, swatch tokens, and drafting lines.",
+  },
+  {
+    id: "creative_ops_pipeline",
+    label: "Brief-to-Delivery Pipeline",
+    subject: "Creative Operations",
+    description: "Connected multi-stage workflow linking Brief -> Studio Craft -> QC Gate -> Vault Delivery.",
+  },
+  {
+    id: "membership_ecosystem",
+    label: "Resource Ecosystem",
+    subject: "Membership & Resources",
+    description: "Orbital creative kits (covers, EPKs, stems, contracts, briefs) anchored around the KeedoHub core.",
+  },
+  {
+    id: "creative_brain_network",
+    label: "Creative Brain Memory",
+    subject: "Creative Intelligence",
+    description: "Persistent DNA memory nodes feeding coherent campaign trajectories instead of isolated prompts.",
+  },
+  {
+    id: "african_creative_futures",
+    label: "African Creative Futures",
+    subject: "Culture & Community",
+    description: "Contemporary African geometric rhythms, warm solar arcs, and ascending creative monoliths.",
+  },
+  {
+    id: "release_rollout_stages",
+    label: "Release Horizon",
+    subject: "Release Preparation",
+    description: "Stepped 6-week release rollout terraces connecting Pre-Release Hook, Launch Peak, and DSP Sustain.",
+  },
+  {
+    id: "audio_mastering_waveform",
+    label: "Studio Sound & QC",
+    subject: "Audio & Mastering Craft",
+    description: "Precision spectrum terrain, LUFS/True Peak calibration dial, and harmonic ribbon waves.",
+  },
+  {
+    id: "community_creative_circle",
+    label: "Creator Collective",
+    subject: "Creative Community",
+    description: "Stylized silhouettes of collaborating artists and founders connected by creative signal threads.",
+  },
+  {
+    id: "abstract_editorial_sculpture",
+    label: "Editorial Constructivism",
+    subject: "Design & Manifesto",
+    description: "Sculptural Bauhaus-inspired geometric planes, intersecting circles, and brutalist ink accents.",
+  },
+];
+
+export const BRAND_ROOM_CONTACT_TREATMENTS: BrandRoomContactTreatmentMeta[] = [
+  {
+    id: "signature",
+    label: "Brand Signature",
+    description: "Official KH monogram lockup + concise tagline (plus website if configured).",
+    bestFor: "Manifestos, Editorial Inspiration & Thought Leadership",
+  },
+  {
+    id: "minimal_footer",
+    label: "Minimal Footer",
+    description: "Discreet single-line strip showing official email or website cleanly.",
+    bestFor: "Educational diagrams, Carousels & Social Square posts",
+  },
+  {
+    id: "cta_footer",
+    label: "Action CTA Footer",
+    description: "Action button paired with verified studio domain/email strip.",
+    bestFor: "Feature Launches & Artist/Brand Acquisition",
+  },
+  {
+    id: "whatsapp_response",
+    label: "WhatsApp Direct Response",
+    description: "Prominent WhatsApp / phone response strip featuring +234-810-446-5924.",
+    bestFor: "Promotional Offers, Service Inquiries & Story Ads",
+  },
+  {
+    id: "contact_panel",
+    label: "Structured Contact Panel",
+    description: "Clean framed box displaying configured Email, WhatsApp/Phone, and Lagos base.",
+    bestFor: "Print Flyers, Membership Offers & Direct Ad Cards",
+  },
+  {
+    id: "end_card",
+    label: "Campaign End Card",
+    description: "Full sign-off footer consolidating all verified contact & social channels.",
+    bestFor: "Carousel Finales, Slide Decks & Campaign Closers",
+  },
+  {
+    id: "website_strip",
+    label: "Channel & Location Strip",
+    description: "Clean handle/location footer anchored to Lagos, Nigeria.",
+    bestFor: "Community Highlights & Cultural Moments",
+  },
+  {
+    id: "none",
+    label: "Logo Mark Only",
+    description: "Pure visual composition with only the primary KH mark and no contact line.",
+    bestFor: "Gallery Posters, Reels Covers & Clean Social Art",
+  },
+];
+
+export const BRAND_ROOM_SERIES: BrandRoomSeriesMeta[] = [
+  {
+    id: "ser_keedohub_explained",
+    name: "KeedoHub Explained",
+    category: "creative_education",
+    cadence: "Weekly · Tuesdays",
+    description: "Visual breakdowns of real KeedoHub workflows—from Artist DNA and Release Engine to Brand Kits.",
+    defaultLayoutId: "diagram_explainer",
+    defaultIllustrationId: "creative_ops_pipeline",
+  },
+  {
+    id: "ser_creative_tip",
+    name: "Creative Tip of the Week",
+    category: "creative_education",
+    cadence: "Weekly · Thursdays",
+    description: "Actionable one-card execution tips on DSP pitching, visual consistency, and brief scoping.",
+    defaultLayoutId: "brutalist_typo",
+    defaultIllustrationId: "brand_identity_architecture",
+  },
+  {
+    id: "ser_inside_dept",
+    name: "Inside the Creative Department",
+    category: "behind_the_scenes",
+    cadence: "Bi-weekly · Fridays",
+    description: "Transparent look at internal QC rubrics, audio mastering validation, and deliverable approvals.",
+    defaultLayoutId: "split_showcase",
+    defaultIllustrationId: "audio_mastering_waveform",
+  },
+  {
+    id: "ser_artist_notes",
+    name: "Artist Growth Notes",
+    category: "artist_focused",
+    cadence: "Weekly · Mondays",
+    description: "Tactical field notes on 6-week post-release campaigns, EPK readiness, and visual presentation.",
+    defaultLayoutId: "illustrated_story",
+    defaultIllustrationId: "artist_studio_session",
+  },
+  {
+    id: "ser_brand_notes",
+    name: "Brand Growth Notes",
+    category: "brand_focused",
+    cadence: "Weekly · Wednesdays",
+    description: "Playbooks for founders and growing companies turning scattered docs into consistent brand execution.",
+    defaultLayoutId: "swiss_editorial",
+    defaultIllustrationId: "brand_identity_architecture",
+  },
+  {
+    id: "ser_brief_to_delivery",
+    name: "From Brief to Delivery",
+    category: "showcase_portfolio",
+    cadence: "Bi-weekly",
+    description: "How a project brief moves smoothly through production stages without endless message threads.",
+    defaultLayoutId: "product_release_grid",
+    defaultIllustrationId: "creative_ops_pipeline",
+  },
+  {
+    id: "ser_resource_spotlight",
+    name: "Resource Spotlight",
+    category: "product_announcement",
+    cadence: "Bi-weekly",
+    description: "Showcasing templates, cover systems, contracts, proposals, and creative kits inside KeedoHub.",
+    defaultLayoutId: "collage_poster",
+    defaultIllustrationId: "membership_ecosystem",
+  },
+  {
+    id: "ser_african_futures",
+    name: "African Creative Futures",
+    category: "community_engagement",
+    cadence: "Monthly Cultural Dispatch",
+    description: "Editorial perspectives celebrating independent African musicians, designers, and creative companies.",
+    defaultLayoutId: "kinetic_poster",
+    defaultIllustrationId: "african_creative_futures",
+  },
+  {
+    id: "ser_keedohub_diff",
+    name: "The KeedoHub Difference",
+    category: "platform_awareness",
+    cadence: "Evergreen Anchor",
+    description: "Why persistent Creative Infrastructure outperforms disposable tools and generic prompts.",
+    defaultLayoutId: "monolith_quote",
+    defaultIllustrationId: "creative_brain_network",
+  },
+  {
+    id: "ser_seasonal_editions",
+    name: "Seasonal Editions",
+    category: "seasonal_content",
+    cadence: "Monthly / Topical",
+    description: "Timed campaigns for release quarters, year-end brand refreshes, and cultural moments.",
+    defaultLayoutId: "collage_poster",
+    defaultIllustrationId: "abstract_editorial_sculpture",
   },
 ];
 
@@ -276,7 +554,7 @@ export const BRAND_ROOM_PALETTES: BrandRoomPaletteMeta[] = [
     name: "Crimson Obsidian (Signature)",
     background: "#0B0C10",
     surface: "#14161D",
-    accent: "#E11D48",
+    accent: "#DC2626",
     textPrimary: "#F8FAFC",
     textMuted: "#94A3B8",
   },
@@ -309,16 +587,16 @@ export const BRAND_ROOM_PALETTES: BrandRoomPaletteMeta[] = [
   },
   {
     id: "keedo_onyx_gold",
-    name: "Deep Onyx Gold",
-    background: "#12100E",
-    surface: "#1E1A16",
+    name: "Terracotta & Gold Dark",
+    background: "#130F0B",
+    surface: "#211912",
     accent: "#F59E0B",
     textPrimary: "#FEFCE8",
     textMuted: "#D6D3D1",
   },
   {
     id: "keedo_pure_monochrome",
-    name: "Gallery Monochrome",
+    name: "Gallery Paper Ink",
     background: "#FFFFFF",
     surface: "#F1F5F9",
     accent: "#0F172A",
@@ -330,6 +608,8 @@ export const BRAND_ROOM_PALETTES: BrandRoomPaletteMeta[] = [
 const CATEGORY_SET = new Set<string>(BRAND_ROOM_CATEGORIES.map((c) => c.id));
 const FORMAT_SET = new Set<string>(BRAND_ROOM_FORMATS.map((f) => f.id));
 const LAYOUT_SET = new Set<string>(BRAND_ROOM_LAYOUTS.map((l) => l.id));
+const ILLUSTRATION_SET = new Set<string>(BRAND_ROOM_ILLUSTRATIONS.map((i) => i.id));
+const CONTACT_SET = new Set<string>(BRAND_ROOM_CONTACT_TREATMENTS.map((c) => c.id));
 const PALETTE_SET = new Set<string>(BRAND_ROOM_PALETTES.map((p) => p.id));
 
 export function isValidBrandRoomCategory(v: unknown): v is BrandRoomCategoryId {
@@ -344,8 +624,68 @@ export function isValidBrandRoomLayout(v: unknown): v is BrandRoomLayoutId {
   return typeof v === "string" && LAYOUT_SET.has(v);
 }
 
+export function isValidBrandRoomIllustration(v: unknown): v is BrandRoomIllustrationId {
+  return typeof v === "string" && ILLUSTRATION_SET.has(v);
+}
+
+export function isValidBrandRoomContactTreatment(v: unknown): v is BrandRoomContactTreatmentId {
+  return typeof v === "string" && CONTACT_SET.has(v);
+}
+
 export function isValidBrandRoomPalette(v: unknown): v is string {
   return typeof v === "string" && PALETTE_SET.has(v);
+}
+
+export function pickDefaultIllustrationForCategory(cat: BrandRoomCategoryId): BrandRoomIllustrationId {
+  switch (cat) {
+    case "artist_focused":
+      return "artist_studio_session";
+    case "brand_focused":
+      return "brand_identity_architecture";
+    case "creative_education":
+    case "showcase_portfolio":
+      return "creative_ops_pipeline";
+    case "membership_promotion":
+    case "product_announcement":
+      return "membership_ecosystem";
+    case "feature_launch":
+    case "thought_leadership":
+      return "creative_brain_network";
+    case "community_engagement":
+    case "seasonal_content":
+      return "african_creative_futures";
+    case "behind_the_scenes":
+      return "audio_mastering_waveform";
+    case "launch_campaign":
+      return "release_rollout_stages";
+    case "testimonials_stories":
+      return "community_creative_circle";
+    default:
+      return "abstract_editorial_sculpture";
+  }
+}
+
+export function pickDefaultContactForCategory(cat: BrandRoomCategoryId): BrandRoomContactTreatmentId {
+  switch (cat) {
+    case "promotional_offer":
+    case "membership_promotion":
+      return "whatsapp_response";
+    case "launch_campaign":
+    case "product_announcement":
+      return "contact_panel";
+    case "creative_education":
+    case "thought_leadership":
+      return "minimal_footer";
+    case "artist_focused":
+    case "brand_focused":
+    case "feature_launch":
+      return "cta_footer";
+    case "community_engagement":
+    case "seasonal_content":
+      return "website_strip";
+    default:
+      return "signature";
+  }
 }
 
 export function composeBrandRoomBrief(input: {
@@ -356,6 +696,8 @@ export function composeBrandRoomBrief(input: {
   keyMessage?: string;
   formatId?: BrandRoomFormatId;
   layoutId?: BrandRoomLayoutId;
+  illustrationId?: BrandRoomIllustrationId;
+  contactTreatment?: BrandRoomContactTreatmentId;
 }): {
   eyebrow: string;
   headline: string;
@@ -365,6 +707,8 @@ export function composeBrandRoomBrief(input: {
   caption: string;
   hashtags: string[];
   recommendedLayoutId: BrandRoomLayoutId;
+  recommendedIllustrationId: BrandRoomIllustrationId;
+  recommendedContactTreatment: BrandRoomContactTreatmentId;
   recommendedPaletteId: string;
   artDirectionNote: string;
   variants: BrandRoomVariantSpec[];
@@ -375,17 +719,20 @@ export function composeBrandRoomBrief(input: {
   const audience = (input.targetAudience || cat.defaultAudience).trim();
   const keyMessage = (input.keyMessage || `Build inside one persistent Creative OS instead of scattered tools.`).trim();
 
-  let recommendedLayoutId: BrandRoomLayoutId = input.layoutId || "swiss_editorial";
+  let recommendedLayoutId: BrandRoomLayoutId = input.layoutId || "illustrated_story";
   let recommendedPaletteId = "keedo_crimson_obsidian";
 
   switch (input.category) {
     case "artist_focused":
-      recommendedLayoutId = input.layoutId || "kinetic_poster";
+      recommendedLayoutId = input.layoutId || "illustrated_story";
       recommendedPaletteId = "keedo_crimson_obsidian";
       break;
     case "brand_focused":
+      recommendedLayoutId = input.layoutId || "swiss_editorial";
+      recommendedPaletteId = "keedo_warm_bone";
+      break;
     case "thought_leadership":
-      recommendedLayoutId = input.layoutId || "split_showcase";
+      recommendedLayoutId = input.layoutId || "manifesto_column";
       recommendedPaletteId = "keedo_cobalt_brand";
       break;
     case "membership_promotion":
@@ -394,8 +741,8 @@ export function composeBrandRoomBrief(input: {
       recommendedPaletteId = "keedo_onyx_gold";
       break;
     case "creative_education":
-    case "testimonials_stories":
-      recommendedLayoutId = input.layoutId || "manifesto_column";
+    case "showcase_portfolio":
+      recommendedLayoutId = input.layoutId || "diagram_explainer";
       recommendedPaletteId = "keedo_warm_bone";
       break;
     case "feature_launch":
@@ -404,23 +751,32 @@ export function composeBrandRoomBrief(input: {
       recommendedPaletteId = "keedo_crimson_obsidian";
       break;
     case "behind_the_scenes":
-    case "showcase_portfolio":
-      recommendedLayoutId = input.layoutId || "cinematic_banner";
+      recommendedLayoutId = input.layoutId || "split_showcase";
       recommendedPaletteId = "keedo_emerald_studio";
       break;
+    case "community_engagement":
+    case "seasonal_content":
+      recommendedLayoutId = input.layoutId || "collage_poster";
+      recommendedPaletteId = "keedo_onyx_gold";
+      break;
+    case "creative_inspiration":
+      recommendedLayoutId = input.layoutId || "brutalist_typo";
+      recommendedPaletteId = "keedo_pure_monochrome";
+      break;
     default:
-      recommendedLayoutId = input.layoutId || "swiss_editorial";
+      recommendedLayoutId = input.layoutId || "kinetic_poster";
       recommendedPaletteId = "keedo_crimson_obsidian";
   }
 
-  const eyebrow = `KEEDOHUB · ${cat.label.toUpperCase()}`;
-  const headline =
-    topic.length <= 58
-      ? topic
-      : `${topic.slice(0, 55).trim()}...`;
+  const recommendedIllustrationId =
+    input.illustrationId || pickDefaultIllustrationForCategory(input.category);
+  const recommendedContactTreatment =
+    input.contactTreatment || pickDefaultContactForCategory(input.category);
 
-  const subheadline = keyMessage.length <= 120 ? keyMessage : `${keyMessage.slice(0, 117).trim()}...`;
-  const bodyCopy = `Engineered for ${audience}: ${objective}. Connect Artist DNA or Brand DNA directly to studio production, releases, approvals, and deliverables.`;
+  const eyebrow = `KEEDOHUB · ${cat.label.toUpperCase()}`;
+  const headline = topic.length <= 58 ? topic : `${topic.slice(0, 55).trim()}…`;
+  const subheadline = keyMessage.length <= 120 ? keyMessage : `${keyMessage.slice(0, 117).trim()}…`;
+  const bodyCopy = `Built for ${audience}: ${objective}. Connect persistent Creative DNA to releases, briefs, studio production, and deliverables.`;
 
   const ctaLabel =
     input.category === "artist_focused"
@@ -428,16 +784,16 @@ export function composeBrandRoomBrief(input: {
       : input.category === "brand_focused"
       ? "Open Brand Workspace"
       : input.category === "membership_promotion"
-      ? "Explore Pro Plans"
-      : "Start Free on KeedoHub";
+      ? "Explore Membership Plans"
+      : "Start Your Brief";
 
-  const caption = `${headline}\n\n${keyMessage}\n\nBuilt for ${audience}. Step into a unified Creative Operating System where positioning, briefs, production QC, and final files live together.\n\n-> keedohub.com`;
+  const caption = `${headline}\n\n${keyMessage}\n\nBuilt for ${audience}. Step into KeedoHub — unified Creative Infrastructure for positioning, production briefs, QC, and finished assets.`;
 
   const hashtags = [
     "#KeedoHub",
-    "#CreativeOS",
-    input.category === "artist_focused" ? "#MusicReleaseStrategy" : "#BrandInfrastructure",
-    input.category === "brand_focused" ? "#BrandOperations" : "#CreativeDirection",
+    "#CreativeInfrastructure",
+    input.category === "artist_focused" ? "#MusicReleaseStrategy" : "#BrandSystems",
+    input.category === "community_engagement" ? "#AfricanCreators" : "#CreativeOperations",
     "#StudioWorkflow",
   ];
 
@@ -447,6 +803,7 @@ export function composeBrandRoomBrief(input: {
       id: `var_${Math.random().toString(36).slice(2, 8)}`,
       formatId: "ig_feed",
       layoutId: recommendedLayoutId,
+      illustrationId: recommendedIllustrationId,
       headline,
       subheadline,
       ctaLabel,
@@ -457,8 +814,9 @@ export function composeBrandRoomBrief(input: {
       id: `var_${Math.random().toString(36).slice(2, 8)}`,
       formatId: "ig_story",
       layoutId: "kinetic_poster",
+      illustrationId: recommendedIllustrationId,
       headline: headline.split(" ").slice(0, 6).join(" "),
-      subheadline: `For ${audience} — tap to step inside KeedoHub.`,
+      subheadline: `For ${audience} — step inside KeedoHub.`,
       ctaLabel,
       caption,
       createdAt: now,
@@ -466,7 +824,8 @@ export function composeBrandRoomBrief(input: {
     {
       id: `var_${Math.random().toString(36).slice(2, 8)}`,
       formatId: "x_post",
-      layoutId: "cinematic_banner",
+      layoutId: "split_showcase",
+      illustrationId: recommendedIllustrationId,
       headline,
       subheadline: keyMessage,
       ctaLabel,
@@ -476,7 +835,8 @@ export function composeBrandRoomBrief(input: {
     {
       id: `var_${Math.random().toString(36).slice(2, 8)}`,
       formatId: "linkedin_post",
-      layoutId: "split_showcase",
+      layoutId: "diagram_explainer",
+      illustrationId: recommendedIllustrationId,
       headline,
       subheadline: bodyCopy,
       ctaLabel,
@@ -494,10 +854,357 @@ export function composeBrandRoomBrief(input: {
     caption,
     hashtags,
     recommendedLayoutId,
+    recommendedIllustrationId,
+    recommendedContactTreatment,
     recommendedPaletteId,
-    artDirectionNote: `Paired "${recommendedLayoutId}" layout with "${recommendedPaletteId}" color system to balance headline hierarchy and CTA legibility across ${audience}.`,
+    artDirectionNote: `Paired "${recommendedLayoutId}" composition with "${recommendedIllustrationId}" editorial vector scene and "${recommendedPaletteId}" palette.`,
     variants,
   };
+}
+
+// Curated evergreen KeedoHub marketing angles grounded strictly in real platform capabilities
+const IDEA_BANK: Array<Omit<BrandRoomContentIdea, "id">> = [
+  {
+    title: "Why Creative Work Fails in Chat Threads",
+    category: "platform_awareness",
+    seriesTitle: "The KeedoHub Difference",
+    angle: "Operational Clarity",
+    objective: "Show why scattered WhatsApp/Drive threads slow artists and founders down",
+    targetAudience: "Artists & Independent Brands",
+    topic: "Stop Running Serious Creative Work Inside Random Group Chats",
+    keyMessage: "Briefs, references, feedback rounds, and final files deserve structured Creative Infrastructure.",
+    formatId: "ig_feed",
+    layoutId: "brutalist_typo",
+    illustrationId: "creative_ops_pipeline",
+    paletteId: "keedo_crimson_obsidian",
+    contactTreatment: "signature",
+    eyebrow: "THE KEEDOHUB DIFFERENCE",
+    headline: "Your Art Shouldn't Live Inside Random Chat Threads.",
+    subheadline: "When briefs, approvals, and masters scatter across apps, momentum breaks.",
+    bodyCopy: "KeedoHub keeps Artist DNA, Brand DNA, studio briefs, revisions, and approved library deliverables together.",
+    ctaLabel: "Build in KeedoHub",
+    caption: "Lost a cover art revision inside 400 messages?\n\nKeedoHub replaces scattered drive folders and forgotten chat threads with an organized Creative Operating System.\n\nSend briefs, track studio QC, approve deliverables, and keep every finished file in one permanent vault.",
+    hashtags: ["#KeedoHub", "#CreativeInfrastructure", "#CreativeOperations", "#ArtistWorkflow"],
+    suggestedTiming: "Tuesday · 10:00 WAT",
+  },
+  {
+    title: "Your Sound Deserves Release Infrastructure",
+    category: "artist_focused",
+    seriesTitle: "Artist Growth Notes",
+    angle: "Release Preparation",
+    objective: "Drive independent artists to organize their next single/EP rollout in Artist OS",
+    targetAudience: "Recording Artists & Managers",
+    topic: "Prepare Covers, EPKs & 6-Week Momentum Before Release Friday",
+    keyMessage: "Great songs still underperform when cover systems, metadata, and rollout assets are rushed.",
+    formatId: "ig_carousel",
+    layoutId: "illustrated_story",
+    illustrationId: "release_rollout_stages",
+    paletteId: "keedo_crimson_obsidian",
+    contactTreatment: "cta_footer",
+    eyebrow: "ARTIST GROWTH NOTES",
+    headline: "Great Songs Deserve Prepared Release Rollouts.",
+    subheadline: "Connect your Artist DNA, release roadmap, cover briefs, and EPK inside one workspace.",
+    bodyCopy: "Move from pre-release hook discovery to 6-week post-release sustain with organized studio milestones.",
+    ctaLabel: "Open Artist OS",
+    caption: "Release day is minute zero—not the finish line.\n\nInside KeedoHub Artist OS, every track carries its sonic identity, cover artwork requests, EPK kit, and post-release rollout stages in one structured hub.",
+    hashtags: ["#KeedoHub", "#ArtistOS", "#MusicRelease", "#IndependentArtist"],
+    suggestedTiming: "Monday · 11:00 WAT",
+  },
+  {
+    title: "Consistency Builds Business Trust",
+    category: "brand_focused",
+    seriesTitle: "Brand Growth Notes",
+    angle: "Visual & Document Cohesion",
+    objective: "Attract founders and companies needing coherent brand identity and documents",
+    targetAudience: "Founders & Growth Teams",
+    topic: "When Proposals, Social Assets & Brand Voice Match Every Time",
+    keyMessage: "Businesses win higher trust when every outgoing proposal and visual speaks the same brand language.",
+    formatId: "linkedin_post",
+    layoutId: "split_showcase",
+    illustrationId: "brand_identity_architecture",
+    paletteId: "keedo_warm_bone",
+    contactTreatment: "contact_panel",
+    eyebrow: "BRAND GROWTH NOTES",
+    headline: "Inconsistent Presentation Quietly Costs Businesses Clients.",
+    subheadline: "Unify Brand DNA, identity assets, proposals, and studio production in one system.",
+    bodyCopy: "Keep positioning, messaging, documents, and campaign creatives aligned across your whole team.",
+    ctaLabel: "Explore Brand OS",
+    caption: "If your Instagram says one thing, your proposal PDF looks from 2019, and your team re-explains your offer on every brief—your brand infrastructure is leaking trust.\n\nKeedoHub Brand OS anchors your identity, documents, and studio creative production together.",
+    hashtags: ["#KeedoHub", "#BrandOS", "#BrandIdentity", "#BusinessGrowth"],
+    suggestedTiming: "Wednesday · 09:30 WAT",
+  },
+  {
+    title: "How a Brief Moves From Idea to Approved File",
+    category: "creative_education",
+    seriesTitle: "From Brief to Delivery",
+    angle: "Educational Workflow Diagram",
+    objective: "Demystify KeedoHub's managed Creative Department workflow",
+    targetAudience: "Artists & Businesses",
+    topic: "4 Clear Stages: Brief, Production, Internal QC & Final Vault",
+    keyMessage: "Clear revision gates mean faster turnarounds and zero mystery.",
+    formatId: "ig_feed",
+    layoutId: "diagram_explainer",
+    illustrationId: "creative_ops_pipeline",
+    paletteId: "keedo_pure_monochrome",
+    contactTreatment: "minimal_footer",
+    eyebrow: "FROM BRIEF TO DELIVERY",
+    headline: "Inside One Clean Studio Production Cycle.",
+    subheadline: "Structured briefs go straight to studio craft, internal QC, client review, and library delivery.",
+    bodyCopy: "Every deliverable carries traceable revisions and direct Asset Vault placement once approved.",
+    ctaLabel: "Submit a Brief",
+    caption: "How creative work actually finishes on time:\n1. Structured brief linked to your DNA\n2. Dedicated studio production\n3. Internal Quality Control check\n4. Clean client review & permanent vault delivery.\n\nNo guessing where your project stands.",
+    hashtags: ["#KeedoHub", "#CreativeDepartment", "#DesignOps", "#CreativeProcess"],
+    suggestedTiming: "Thursday · 12:00 WAT",
+  },
+  {
+    title: "Why Context Beats Generic Prompts",
+    category: "feature_launch",
+    seriesTitle: "KeedoHub Explained",
+    angle: "Feature Spotlight: Creative Brain",
+    objective: "Demonstrate persistent Creative Brain memory over stateless prompt chats",
+    targetAudience: "Creators & Brands",
+    topic: "Creative Brain Remembers Your Sound, Audience & Milestones",
+    keyMessage: "Persistent Creative Memory means smarter next-step guidance without repeating your backstory.",
+    formatId: "x_post",
+    layoutId: "collage_poster",
+    illustrationId: "creative_brain_network",
+    paletteId: "keedo_cobalt_brand",
+    contactTreatment: "cta_footer",
+    eyebrow: "KEEDOHUB EXPLAINED",
+    headline: "Stop Re-Explaining Your Brand Every Morning.",
+    subheadline: "Creative Brain connects your DNA, active releases, and deadlines into living memory.",
+    bodyCopy: "Get contextual launch guidance tailored to your actual catalog and brand positioning.",
+    ctaLabel: "Try Creative Brain",
+    caption: "Generic tools forget who you are the second you open a new tab.\n\nKeedoHub's Creative Brain stays wired to your Artist DNA or Brand DNA, active deadlines, and saved creative memory so every brief starts miles ahead.",
+    hashtags: ["#KeedoHub", "#CreativeBrain", "#BrandContext", "#CreatorTools"],
+    suggestedTiming: "Tuesday · 16:00 WAT",
+  },
+  {
+    title: "Building World-Class African Creative Systems",
+    category: "community_engagement",
+    seriesTitle: "African Creative Futures",
+    angle: "Cultural & Industry Conversation",
+    objective: "Celebrate disciplined creative ambition across Lagos and the global diaspora",
+    targetAudience: "African Artists, Founders & Studios",
+    topic: "Talent Is Abundant. Creative Infrastructure Multiplies It.",
+    keyMessage: "World-class African music and brands deserve world-class operational systems.",
+    formatId: "ig_portrait" as any, // normalized below if needed
+    layoutId: "kinetic_poster",
+    illustrationId: "african_creative_futures",
+    paletteId: "keedo_onyx_gold",
+    contactTreatment: "website_strip",
+    eyebrow: "AFRICAN CREATIVE FUTURES",
+    headline: "Talent Opens the Door. Infrastructure Keeps You in the Room.",
+    subheadline: "Built in Lagos for ambitious artists, founders, and creative teams everywhere.",
+    bodyCopy: "Elevate how your releases, identities, and pitches present to the global market.",
+    ctaLabel: "Join KeedoHub",
+    caption: "Our scene never lacked imagination, rhythm, or hustle.\n\nWhat multiplies talent at scale is infrastructure: consistent branding, release preparation, clean contracts, and repeatable creative systems.",
+    hashtags: ["#KeedoHub", "#AfricanCreators", "#LagosCreative", "#CreativeEconomy"],
+    suggestedTiming: "Friday · 15:00 WAT",
+  },
+  {
+    title: "Audio Masters Need Clean Technical QC",
+    category: "behind_the_scenes",
+    seriesTitle: "Inside the Creative Department",
+    angle: "Studio Craft & Standards",
+    objective: "Highlight LUFS, True Peak, and private audio mastering checks",
+    targetAudience: "Artists, Engineers & Labels",
+    topic: "What We Check Before Any Master Version Is Cleared",
+    keyMessage: "Real technical checks prevent streaming clipping and distorted club playback.",
+    formatId: "youtube_thumb",
+    layoutId: "split_showcase",
+    illustrationId: "audio_mastering_waveform",
+    paletteId: "keedo_emerald_studio",
+    contactTreatment: "minimal_footer",
+    eyebrow: "INSIDE THE CREATIVE DEPARTMENT",
+    headline: "Built for Loudness Standards & Clean Dynamic Translation.",
+    subheadline: "Private audio versioning paired with LUFS and True Peak inspection before delivery.",
+    bodyCopy: "Keep demo passes, mixes, and final DSP masters organized inside your secure studio vault.",
+    ctaLabel: "Inspect Audio Studio",
+    caption: "Uploading the wrong mix version or clipping at -0.1dB undermines months in the booth.\n\nInside KeedoHub, Audio QA and version tracking keep every stem, reference mix, and final master clear before release.",
+    hashtags: ["#KeedoHub", "#AudioMastering", "#StudioQC", "#MusicProduction"],
+    suggestedTiming: "Friday · 18:00 WAT",
+  },
+  {
+    title: "Direct Studio Support via WhatsApp",
+    category: "promotional_offer",
+    seriesTitle: "The KeedoHub Difference",
+    angle: "Direct Response Inquiry",
+    objective: "Convert leads with direct project scoping over WhatsApp or brief modal",
+    targetAudience: "Businesses & Release Teams",
+    topic: "Have an Upcoming Launch? Scope Your Creative Kit Today",
+    keyMessage: "Speak directly with KeedoHub production coordination to structure your next deliverables.",
+    formatId: "ig_story",
+    layoutId: "spotlight_metric",
+    illustrationId: "membership_ecosystem",
+    paletteId: "keedo_crimson_obsidian",
+    contactTreatment: "whatsapp_response",
+    eyebrow: "MANAGED CREATIVE SUPPORT",
+    headline: "Need Covers, Brand Kits & Launch Assets Without Friction?",
+    subheadline: "Start a brief in-app or message our Lagos coordination desk on WhatsApp.",
+    bodyCopy: "Clear deliverables, predictable review stages, and organized final files.",
+    ctaLabel: "Message Studio Desk",
+    caption: "Planning a drop, business rebrand, or pitch deck?\n\nMessage the KeedoHub studio desk directly on WhatsApp (+234-810-446-5924) or submit a brief inside your workspace.",
+    hashtags: ["#KeedoHub", "#CreativeStudio", "#BrandDesign", "#LagosBusiness"],
+    suggestedTiming: "Thursday · 17:30 WAT",
+  },
+  {
+    title: "Curated Documents & Business Templates",
+    category: "product_announcement",
+    seriesTitle: "Resource Spotlight",
+    angle: "Product Ecosystem Showcase",
+    objective: "Educate users on real Contracts, Proposals, and Press Kits built into Documents Hub",
+    targetAudience: "Founders, Managers & Agencies",
+    topic: "Contracts, Proposals & EPKs Drawn Straight From Your Brand DNA",
+    keyMessage: "Stop starting client proposals or artist EPKs from messy blank pages.",
+    formatId: "editorial_cover",
+    layoutId: "collage_poster",
+    illustrationId: "membership_ecosystem",
+    paletteId: "keedo_warm_bone",
+    contactTreatment: "signature",
+    eyebrow: "RESOURCE SPOTLIGHT",
+    headline: "Proposals, Contracts & EPKs Already Wired to Your Identity.",
+    subheadline: "Generate clean, client-ready documentation powered by your stored workspace DNA.",
+    bodyCopy: "Every outgoing document carries consistent tone, positioning, and contact credentials.",
+    ctaLabel: "Open Documents Hub",
+    caption: "Good creative businesses don't lose deals on talent—they lose speed drafting proposals and scopes from scratch.\n\nKeedoHub's Documents Hub keeps official templates ready to tailor directly from your Brand or Artist DNA.",
+    hashtags: ["#KeedoHub", "#ResourceSpotlight", "#CreativeBusiness", "#EPK"],
+    suggestedTiming: "Wednesday · 13:00 WAT",
+  },
+  {
+    title: "Why Consistent Creativity Outperforms Viral Luck",
+    category: "thought_leadership",
+    seriesTitle: "The KeedoHub Difference",
+    angle: "Editorial Manifesto",
+    objective: "Build deep resonance around sustainable creative discipline",
+    targetAudience: "All Creators & Founders",
+    topic: "Systems Beat Motivation When Launches Get Real",
+    keyMessage: "When your tools hold your standards, you ship steadily across every quarter.",
+    formatId: "ig_feed",
+    layoutId: "monolith_quote",
+    illustrationId: "abstract_editorial_sculpture",
+    paletteId: "keedo_crimson_obsidian",
+    contactTreatment: "signature",
+    eyebrow: "EDITORIAL MANIFESTO",
+    headline: "Inspiration Starts Work. Systems Help You Finish Consistently.",
+    subheadline: "Build creative habits backed by structured workspaces, briefs, and asset vaults.",
+    bodyCopy: "KeedoHub is built for artists and brands committed to showing up professionally every cycle.",
+    ctaLabel: "Enter KeedoHub",
+    caption: "One viral moment won't sustain a label or company if the next three launches stall in chaos.\n\nSystems keep quality high even when deadlines tighten.",
+    hashtags: ["#KeedoHub", "#CreativeSystems", "#ConsistentCreativity", "#BuildWithIntent"],
+    suggestedTiming: "Sunday · 18:00 WAT",
+  },
+  {
+    title: "Why Membership Unlocks Continuous Creative Velocity",
+    category: "membership_promotion",
+    seriesTitle: "KeedoHub Explained",
+    angle: "Membership Value Comparison",
+    objective: "Explain Pro workspace entitlements, expanded vault storage, and studio priority",
+    targetAudience: "Active Free Workspace Owners",
+    topic: "Upgrade When Your Catalog & Team Need Full Capacity",
+    keyMessage: "Start free to organize your DNA; step into Pro when releases and studio requests scale.",
+    formatId: "ig_carousel",
+    layoutId: "product_release_grid",
+    illustrationId: "community_creative_circle",
+    paletteId: "keedo_onyx_gold",
+    contactTreatment: "contact_panel",
+    eyebrow: "MEMBERSHIP VALUE",
+    headline: "Built to Grow From First Release to Full Creative Studio.",
+    subheadline: "Compare Free Workspace Foundations with Pro Production Priority & Expanded Vaults.",
+    bodyCopy: "Predictable creative entitlements designed around real release and campaign volume.",
+    ctaLabel: "Compare Plans",
+    caption: "KeedoHub gives every Artist and Business a structured home free to start.\n\nWhen monthly deliverables, multi-user collaboration, and studio turnaround speed matter, Artist Pro and Brand Pro expand your workspace cleanly.",
+    hashtags: ["#KeedoHub", "#Membership", "#ArtistPro", "#BrandPro"],
+    suggestedTiming: "Tuesday · 14:00 WAT",
+  },
+  {
+    title: "Q4 Cultural Drops & Year-End Brand Refreshes",
+    category: "seasonal_content",
+    seriesTitle: "Seasonal Editions",
+    angle: "Seasonal Planning Dispatch",
+    objective: "Prompt timely planning ahead of peak Q4/Festive release and brand windows",
+    targetAudience: "Artists & Consumer Brands",
+    topic: "Lock Your Festive Visuals & Release Assets Weeks Ahead",
+    keyMessage: "Peak cultural seasons reward creators who prepare artwork, stories, and promos early.",
+    formatId: "print_flyer",
+    layoutId: "manifesto_column",
+    illustrationId: "african_creative_futures",
+    paletteId: "keedo_crimson_obsidian",
+    contactTreatment: "end_card",
+    eyebrow: "SEASONAL EDITION",
+    headline: "Peak Cultural Windows Reward Prepared Creators.",
+    subheadline: "Organize seasonal promos, cover variants, and brand campaigns before the rush hits.",
+    bodyCopy: "Export square, portrait, story, and print formats from one aligned campaign kit.",
+    ctaLabel: "Plan Seasonal Kit",
+    caption: "Every festive drop and end-of-year sale gets crowded fast.\n\nPrepare your visual identity, story cards, and campaign captions weeks in advance inside KeedoHub so launch week runs effortlessly.",
+    hashtags: ["#KeedoHub", "#SeasonalCampaign", "#BrandLaunch", "#FestiveDrops"],
+    suggestedTiming: "Monday · 16:00 WAT",
+  },
+];
+
+export function generateBrandRoomIdeas(input?: {
+  category?: BrandRoomCategoryId | "all";
+  seriesTitle?: string;
+  targetAudience?: string;
+  formatId?: BrandRoomFormatId;
+  count?: number;
+  existingHeadlines?: string[];
+}): BrandRoomContentIdea[] {
+  const existingSet = new Set(
+    (input?.existingHeadlines || []).map((h) => h.trim().toLowerCase()).filter(Boolean)
+  );
+  const maxCount = Math.max(1, Math.min(12, Number(input?.count) || 6));
+
+  const allItems = IDEA_BANK.map((item) => ({
+    ...item,
+    formatId: (isValidBrandRoomFormat(item.formatId) ? item.formatId : "ig_carousel") as BrandRoomFormatId,
+  }));
+
+  let candidates = [...allItems];
+
+  if (input?.category && input.category !== "all" && isValidBrandRoomCategory(input.category)) {
+    const exact = candidates.filter((c) => c.category === input.category);
+    if (exact.length > 0) candidates = exact;
+  }
+
+  if (input?.seriesTitle && input.seriesTitle !== "all") {
+    const ser = candidates.filter(
+      (c) => c.seriesTitle.toLowerCase() === input.seriesTitle!.toLowerCase()
+    );
+    if (ser.length > 0) candidates = ser;
+  }
+
+  if (input?.targetAudience && input.targetAudience.trim()) {
+    const aud = input.targetAudience.trim().toLowerCase();
+    if (aud !== "all audiences") {
+      const matched = candidates.filter((c) => c.targetAudience.toLowerCase().includes(aud));
+      if (matched.length > 0) candidates = matched;
+    }
+  }
+
+  // Prioritize non-duplicate exact matches first, then backfill from remaining non-duplicate IDEA_BANK entries
+  const freshExact = candidates.filter((c) => !existingSet.has(c.headline.trim().toLowerCase()));
+  const seenHeadlines = new Set(freshExact.map((c) => c.headline.trim().toLowerCase()));
+  const freshSupplemental = allItems.filter(
+    (c) => !existingSet.has(c.headline.trim().toLowerCase()) && !seenHeadlines.has(c.headline.trim().toLowerCase())
+  );
+
+  const pool = [...freshExact, ...freshSupplemental];
+  const fallbackPool = pool.length > 0 ? pool : candidates;
+
+  // Rotate supplemental tail gently without disturbing priority exact matches
+  const tailOffset = freshSupplemental.length > 0 ? Math.floor(Date.now() / 1000) % freshSupplemental.length : 0;
+  const rotatedTail = [
+    ...freshSupplemental.slice(tailOffset),
+    ...freshSupplemental.slice(0, tailOffset),
+  ];
+  const finalPool = freshExact.length > 0 ? [...freshExact, ...rotatedTail] : fallbackPool;
+
+  return finalPool.slice(0, maxCount).map((item, idx) => ({
+    ...item,
+    formatId: input?.formatId && isValidBrandRoomFormat(input.formatId) ? input.formatId : item.formatId,
+    id: `idea_${Date.now().toString(36)}_${idx}`,
+  }));
 }
 
 export const DEFAULT_CMS_BLOG_POSTS: CmsBlogPost[] = [

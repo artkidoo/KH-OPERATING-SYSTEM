@@ -35,12 +35,13 @@ import { deletePrivateAudioFile } from "./audio/audioStorage";
 import { getGeminiTextModel } from "./ai/geminiClient";
 import type {
   BrandRoomAsset,
+  BrandRoomBrandKit,
   BrandRoomCollection,
   BrandRoomExportEntry,
   BrandRoomPublicationEntry,
   CmsBlogPost,
 } from "../src/types";
-import { DEFAULT_CMS_BLOG_POSTS } from "./domain/brandRoom";
+import { DEFAULT_BRAND_KIT, DEFAULT_CMS_BLOG_POSTS } from "./domain/brandRoom";
 
 dotenv.config();
 
@@ -238,6 +239,7 @@ export interface PlatformSettingsRecord {
   planConfigs?: ProductionPlanConfigRecord[];
   productionConfig?: ProductionConfigRecord;
   cmsBlogInitialized?: boolean;
+  brandRoomKit?: BrandRoomBrandKit;
 }
 
 export interface MemberPermissions {
@@ -7895,6 +7897,7 @@ export class Database {
     status?: string;
     collectionId?: string;
     formatId?: string;
+    illustrationId?: string;
     search?: string;
   }): BrandRoomAsset[] {
     let list = [...(this.data.brand_room_assets || [])];
@@ -7910,6 +7913,9 @@ export class Database {
     if (filter?.formatId && filter.formatId !== "all") {
       list = list.filter((a) => a.formatId === filter.formatId);
     }
+    if (filter?.illustrationId && filter.illustrationId !== "all") {
+      list = list.filter((a) => a.illustrationId === filter.illustrationId);
+    }
     if (filter?.search && filter.search.trim()) {
       const q = filter.search.trim().toLowerCase();
       list = list.filter(
@@ -7917,10 +7923,34 @@ export class Database {
           a.title.toLowerCase().includes(q) ||
           a.headline.toLowerCase().includes(q) ||
           a.topic.toLowerCase().includes(q) ||
-          a.caption.toLowerCase().includes(q)
+          a.caption.toLowerCase().includes(q) ||
+          (a.seriesTitle || "").toLowerCase().includes(q)
       );
     }
     return list.sort((a, b) => (b.updatedAt || b.createdAt).localeCompare(a.updatedAt || a.createdAt));
+  }
+
+  public getBrandRoomBrandKit(): BrandRoomBrandKit {
+    const stored = this.getPlatformSettings().brandRoomKit;
+    return {
+      ...DEFAULT_BRAND_KIT,
+      ...(stored || {}),
+    };
+  }
+
+  public updateBrandRoomBrandKit(
+    patch: Partial<BrandRoomBrandKit>,
+    updatedBy?: string
+  ): BrandRoomBrandKit {
+    const current = this.getBrandRoomBrandKit();
+    const next: BrandRoomBrandKit = {
+      ...current,
+      ...patch,
+      updatedAt: new Date().toISOString(),
+      updatedBy: updatedBy || current.updatedBy,
+    };
+    this.updatePlatformSettings({ brandRoomKit: next, updatedBy });
+    return next;
   }
 
   public getBrandRoomAssetById(id: string): BrandRoomAsset | undefined {

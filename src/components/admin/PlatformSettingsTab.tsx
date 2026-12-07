@@ -137,24 +137,37 @@ export const PlatformSettingsTab: React.FC<PlatformSettingsTabProps> = ({
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <h2 className="text-xl font-bold text-foreground flex items-center gap-2">
-            <Settings className="w-5 h-5 text-purple-500" />
-            Global Platform Settings & Guardrails
+            <Settings className="w-5 h-5 text-theme-accent" />
+            Global Platform Settings &amp; Guardrails
           </h2>
           <p className="text-xs text-muted-foreground mt-0.5">
             Configure system-wide operational limits, maintenance windows, and global broadcast announcements
           </p>
         </div>
 
-        {!isSuperAdmin && (
-          <div className="px-3 py-1.5 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-400 text-xs font-semibold flex items-center gap-1.5">
-            <Lock className="w-3.5 h-3.5" /> Super Admin Authority Required to Modify
-          </div>
-        )}
+        <div className="flex items-center gap-2">
+          {isSuperAdmin && demoEnabled && (
+            <button
+              type="button"
+              onClick={handleResetDemoSandbox}
+              disabled={resettingDemo}
+              className="px-3 py-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 text-xs font-semibold flex items-center gap-1.5 transition-colors disabled:opacity-50"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${resettingDemo ? "animate-spin" : ""}`} />
+              Reset Demo Sandbox
+            </button>
+          )}
+          {!isSuperAdmin && (
+            <div className="px-3 py-1.5 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-400 text-xs font-semibold flex items-center gap-1.5">
+              <Lock className="w-3.5 h-3.5" /> Super Admin Authority Required to Modify
+            </div>
+          )}
+        </div>
       </div>
 
       {loading ? (
         <div className="py-20 text-center text-muted-foreground">
-          <RefreshCw className="w-8 h-8 animate-spin mx-auto text-purple-500 mb-2" />
+          <RefreshCw className="w-8 h-8 animate-spin mx-auto text-theme-accent mb-2" />
           <div className="text-xs">Loading platform configuration...</div>
         </div>
       ) : (
@@ -290,7 +303,7 @@ export const PlatformSettingsTab: React.FC<PlatformSettingsTabProps> = ({
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div className="p-5 rounded-2xl border border-border/60 bg-card/60 space-y-3">
               <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
-                <Upload className="w-4 h-4 text-purple-400" />
+                <Upload className="w-4 h-4 text-theme-accent" />
                 Max Asset Upload Size
               </h3>
               <p className="text-xs text-muted-foreground">
@@ -340,7 +353,7 @@ export const PlatformSettingsTab: React.FC<PlatformSettingsTabProps> = ({
               <button
                 type="submit"
                 disabled={saving}
-                className="px-6 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold flex items-center gap-2 shadow-lg transition-all"
+                className="px-6 py-2.5 rounded-xl bg-theme-accent hover:opacity-95 text-white text-xs font-bold flex items-center gap-2 shadow-lg transition-all cursor-pointer"
               >
                 {saving ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
                 Save Platform Guardrails

@@ -316,6 +316,7 @@ export interface User {
   emailVerified?: boolean;
   emailVerifiedAt?: string | null;
   createdAt?: string;
+  isDemo?: boolean;
 }
 
 export interface Workspace {
@@ -3781,10 +3782,12 @@ export type BrandRoomFormatId =
   | 'ig_story'
   | 'ig_reel_cover'
   | 'tiktok_cover'
+  | 'facebook_post'
   | 'x_post'
   | 'linkedin_post'
   | 'og_banner'
   | 'youtube_thumb'
+  | 'editorial_cover'
   | 'print_flyer';
 
 export type BrandRoomLayoutId =
@@ -3795,7 +3798,33 @@ export type BrandRoomLayoutId =
   | 'product_release_grid'
   | 'cinematic_banner'
   | 'manifesto_column'
-  | 'spotlight_metric';
+  | 'spotlight_metric'
+  | 'illustrated_story'
+  | 'brutalist_typo'
+  | 'diagram_explainer'
+  | 'collage_poster';
+
+export type BrandRoomIllustrationId =
+  | 'artist_studio_session'
+  | 'brand_identity_architecture'
+  | 'creative_ops_pipeline'
+  | 'membership_ecosystem'
+  | 'creative_brain_network'
+  | 'african_creative_futures'
+  | 'release_rollout_stages'
+  | 'audio_mastering_waveform'
+  | 'community_creative_circle'
+  | 'abstract_editorial_sculpture';
+
+export type BrandRoomContactTreatmentId =
+  | 'signature'
+  | 'minimal_footer'
+  | 'cta_footer'
+  | 'contact_panel'
+  | 'end_card'
+  | 'website_strip'
+  | 'whatsapp_response'
+  | 'none';
 
 export type BrandRoomAssetStatus = 'draft' | 'in_review' | 'approved' | 'archived';
 
@@ -3822,6 +3851,75 @@ export interface BrandRoomLayoutMeta {
   label: string;
   description: string;
   mood: string;
+}
+
+export interface BrandRoomIllustrationMeta {
+  id: BrandRoomIllustrationId;
+  label: string;
+  subject: string;
+  description: string;
+}
+
+export interface BrandRoomContactTreatmentMeta {
+  id: BrandRoomContactTreatmentId;
+  label: string;
+  description: string;
+  bestFor: string;
+}
+
+export interface BrandRoomSeriesMeta {
+  id: string;
+  name: string;
+  category: BrandRoomCategoryId;
+  cadence: string;
+  description: string;
+  defaultLayoutId: BrandRoomLayoutId;
+  defaultIllustrationId: BrandRoomIllustrationId;
+}
+
+export interface BrandRoomBrandKit {
+  brandName: string;
+  tagline: string;
+  officialEmail: string;
+  emailConfirmedByOwner?: boolean;
+  phoneNumber: string;
+  whatsappNumber: string;
+  whatsappUrl: string;
+  location: string;
+  websiteUrl: string;
+  instagramHandle: string;
+  xHandle: string;
+  linkedinHandle: string;
+  youtubeHandle: string;
+  logoVariant: 'official_kh' | 'official_kh_light' | 'official_kh_dark';
+  customLogoUrl?: string;
+  updatedAt?: string;
+  updatedBy?: string;
+}
+
+export interface BrandRoomContentIdea {
+  id: string;
+  title: string;
+  category: BrandRoomCategoryId;
+  seriesTitle: string;
+  angle: string;
+  objective: string;
+  targetAudience: string;
+  topic: string;
+  keyMessage: string;
+  formatId: BrandRoomFormatId;
+  layoutId: BrandRoomLayoutId;
+  illustrationId: BrandRoomIllustrationId;
+  paletteId: string;
+  contactTreatment: BrandRoomContactTreatmentId;
+  eyebrow: string;
+  headline: string;
+  subheadline: string;
+  bodyCopy: string;
+  ctaLabel: string;
+  caption: string;
+  hashtags: string[];
+  suggestedTiming: string;
 }
 
 export interface BrandRoomPaletteMeta {
@@ -3859,6 +3957,7 @@ export interface BrandRoomVariantSpec {
   id: string;
   formatId: BrandRoomFormatId;
   layoutId: BrandRoomLayoutId;
+  illustrationId?: BrandRoomIllustrationId;
   headline: string;
   subheadline: string;
   ctaLabel: string;
@@ -3888,6 +3987,8 @@ export interface BrandRoomAsset {
   keyMessage: string;
   formatId: BrandRoomFormatId;
   layoutId: BrandRoomLayoutId;
+  illustrationId?: BrandRoomIllustrationId;
+  contactTreatment?: BrandRoomContactTreatmentId;
   paletteId: string;
   eyebrow: string;
   headline: string;
@@ -3899,6 +4000,9 @@ export interface BrandRoomAsset {
   caption: string;
   hashtags: string[];
   altText?: string;
+  seriesTitle?: string;
+  suggestedTiming?: string;
+  scheduledDate?: string;
   status: BrandRoomAssetStatus;
   reviewNotes?: string;
   approvedBy?: string;

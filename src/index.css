@@ -489,10 +489,10 @@ html.light select {
    ============================================================ */
 #admin-container {
   display: grid !important;
-  grid-template-columns: 260px minmax(0, 1fr) !important;
+  grid-template-columns: 252px minmax(0, 1fr) !important;
   align-items: start;
   width: 100% !important;
-  min-height: calc(100vh - 60px);
+  min-height: calc(100vh - 56px);
   background-color: var(--bento-bg);
   position: relative;
 }
@@ -504,9 +504,9 @@ html.light select {
 #admin-sidebar {
   width: 100%;
   min-width: 0;
-  height: calc(100vh - 60px);
+  height: calc(100vh - 56px);
   position: sticky;
-  top: 60px;
+  top: 56px;
   overflow-y: auto;
   border-right: 1px solid var(--bento-border);
   background-color: var(--bento-card);
@@ -516,7 +516,7 @@ html.light select {
 #admin-main-content {
   width: 100%;
   min-width: 0;
-  min-height: calc(100vh - 60px);
+  height: calc(100vh - 56px);
   overflow-y: auto;
   background-color: var(--bento-bg);
   display: flex;
@@ -531,8 +531,12 @@ html.light select {
 
 @media (max-width: 767px) {
   #admin-container,
-  #admin-container:not(.is-collapsed) {
-    grid-template-columns: 64px minmax(0, 1fr) !important;
+  #admin-container:not(.is-collapsed),
+  #admin-container.is-collapsed {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+  #admin-sidebar {
+    display: none !important;
   }
 }
 

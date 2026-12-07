@@ -169,7 +169,7 @@ export const SupportViewTab: React.FC<SupportViewTabProps> = ({
       case "resolved":
         return <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">RESOLVED</span>;
       case "in_progress":
-        return <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-purple-500/20 text-purple-400 border border-purple-500/30">IN PROGRESS</span>;
+        return <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-blue-500/15 text-blue-400 border border-blue-500/30">IN PROGRESS</span>;
       default:
         return <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-amber-500/20 text-amber-400 border border-amber-500/30">OPEN</span>;
     }
@@ -339,7 +339,7 @@ export const SupportViewTab: React.FC<SupportViewTabProps> = ({
                     <button
                       onClick={handleAssignToMe}
                       disabled={updatingTicket}
-                      className="px-2.5 py-1 rounded-md border border-purple-500/40 bg-purple-500/10 text-purple-400 text-xs font-semibold hover:bg-purple-500/20"
+                      className="px-2.5 py-1 rounded-md border border-theme-main bg-theme-elevated text-theme-main text-xs font-semibold hover:border-theme-accent"
                     >
                       Assign to Me
                     </button>
@@ -394,7 +394,7 @@ export const SupportViewTab: React.FC<SupportViewTabProps> = ({
                     <button
                       onClick={() => handleUpdateStatus("in_progress")}
                       disabled={updatingTicket}
-                      className="px-3.5 py-1.5 rounded-xl border border-purple-500/40 bg-purple-500/10 text-purple-400 text-xs font-semibold hover:bg-purple-500/20"
+                      className="px-3.5 py-1.5 rounded-xl border border-blue-500/40 bg-blue-500/10 text-blue-400 text-xs font-semibold hover:bg-blue-500/20"
                     >
                       Mark In Progress
                     </button>

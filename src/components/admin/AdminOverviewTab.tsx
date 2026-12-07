@@ -64,34 +64,50 @@ export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({
 
   return (
     <div className="space-y-6 animate-fadeIn">
-      {/* Header */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-theme-main">
+      {/* Executive Command Summary & Quick Studio Strip */}
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-theme-main">
         <div>
-          <h2 className="text-xl font-bold font-['Space_Grotesk'] text-theme-main flex items-center gap-2">
-            <Activity className="w-5 h-5 text-theme-accent" />
-            Platform Operations Overview
-          </h2>
+          <h1 className="text-xl sm:text-2xl font-bold font-['Space_Grotesk'] text-theme-main tracking-tight">
+            Operations Command Center
+          </h1>
           <p className="text-xs text-theme-muted mt-0.5">
             Live work queues, billing reconciliation, Brand Room studio pipeline, and administrative audit activity
           </p>
         </div>
-        <button
-          type="button"
-          onClick={onRefresh}
-          disabled={loading}
-          className="self-start md:self-auto px-3.5 py-1.5 rounded-xl border border-theme-main bg-theme-card hover:bg-theme-elevated text-xs font-semibold flex items-center gap-2 transition-colors disabled:opacity-50 cursor-pointer"
-        >
-          <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin text-theme-accent" : ""}`} />
-          Refresh Overview
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => onNavigateTab("brand-room")}
+            className="px-3.5 py-1.5 rounded-lg bg-theme-accent text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer hover:opacity-95"
+          >
+            <Sparkles className="w-3.5 h-3.5" />
+            Brand Room Studio
+          </button>
+          <button
+            type="button"
+            onClick={() => onNavigateTab("requests")}
+            className="px-3.5 py-1.5 rounded-lg border border-theme-main bg-theme-card hover:bg-theme-elevated text-xs font-semibold text-theme-main cursor-pointer"
+          >
+            Creative Requests
+          </button>
+          <button
+            type="button"
+            onClick={onRefresh}
+            disabled={loading}
+            className="px-3 py-1.5 rounded-lg border border-theme-main bg-theme-card hover:bg-theme-elevated text-xs font-semibold flex items-center gap-1.5 transition-colors disabled:opacity-50 cursor-pointer"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin text-theme-accent" : ""}`} />
+            Refresh
+          </button>
+        </div>
       </div>
 
       {/* Actionable Operational Alerts */}
       {alerts.length > 0 && (
-        <div className="rounded-2xl border border-amber-500/30 bg-amber-950/15 p-4 space-y-2.5">
+        <div className="rounded-xl border border-amber-500/30 bg-amber-950/15 p-4 space-y-2.5">
           <div className="text-xs font-bold uppercase tracking-wider text-amber-300 flex items-center gap-2">
             <AlertTriangle className="w-4 h-4" />
-            <span>Operational Alerts Requiring Attention ({alerts.length})</span>
+            <span>Attention Required ({alerts.length})</span>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5">
             {alerts.map((alert) => (
@@ -106,10 +122,10 @@ export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({
                     <span
                       className={`px-1.5 py-0.5 rounded text-[9px] font-mono font-bold uppercase ${
                         alert.severity === "critical"
-                          ? "bg-rose-500/20 text-rose-300"
+                          ? "bg-red-500/20 text-red-300"
                           : alert.severity === "warning"
                           ? "bg-amber-500/20 text-amber-300"
-                          : "bg-blue-500/20 text-blue-300"
+                          : "bg-theme-elevated text-theme-main"
                       }`}
                     >
                       {alert.severity}
@@ -134,7 +150,7 @@ export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({
         >
           <div className="flex items-center justify-between text-theme-muted mb-2">
             <span className="text-xs font-medium">Users</span>
-            <Users className="w-4 h-4 text-purple-400" />
+            <Users className="w-4 h-4 text-theme-accent" />
           </div>
           <div className="text-2xl font-bold font-mono tabular-nums text-theme-main">{stats.totalUsers}</div>
           <div className="text-[11px] text-emerald-400 font-medium mt-1 tabular-nums">
@@ -145,11 +161,11 @@ export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({
         <button
           type="button"
           onClick={() => onNavigateTab("ws-mgmt")}
-          className="p-4 rounded-xl border border-theme-main bg-theme-card hover:border-blue-500/50 text-left transition-all cursor-pointer group"
+          className="p-4 rounded-xl border border-theme-main bg-theme-card hover:border-theme-accent/50 text-left transition-all cursor-pointer group"
         >
           <div className="flex items-center justify-between text-theme-muted mb-2">
             <span className="text-xs font-medium">Workspaces</span>
-            <HardDrive className="w-4 h-4 text-blue-400" />
+            <HardDrive className="w-4 h-4 text-theme-muted group-hover:text-theme-main" />
           </div>
           <div className="text-2xl font-bold font-mono tabular-nums text-theme-main">{stats.totalWorkspaces}</div>
           <div className="text-[11px] text-theme-muted mt-1 tabular-nums">
@@ -364,7 +380,7 @@ export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({
           <div className="grid grid-cols-2 gap-2.5 text-xs">
             <div className="p-3 rounded-xl border border-theme-main bg-theme-main/40">
               <div className="text-theme-muted text-[11px] mb-1 flex items-center gap-1.5">
-                <Server className="w-3.5 h-3.5 text-purple-400" /> Uptime
+                <Server className="w-3.5 h-3.5 text-theme-accent" /> Uptime
               </div>
               <div className="font-mono font-bold tabular-nums text-theme-main">
                 {Math.floor((stats.systemHealth?.uptimeSeconds || 0) / 60)} mins
@@ -471,13 +487,13 @@ export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({
               {auditLogs.slice(0, 6).map((log) => (
                 <div
                   key={log.id}
-                  className="py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-1 text-xs"
+                  className="py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
                 >
-                  <div className="min-w-0">
-                    <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-theme-elevated text-theme-main mr-2">
+                  <div className="min-w-0 flex-1 flex items-center gap-2 overflow-hidden">
+                    <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-theme-elevated text-theme-main shrink-0">
                       {log.action}
                     </span>
-                    <span className="text-theme-main">
+                    <span className="text-theme-main truncate">
                       {typeof log.details === "string"
                         ? log.details
                         : log.details
@@ -485,7 +501,7 @@ export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({
                         : log.targetId}
                     </span>
                   </div>
-                  <div className="text-[10px] font-mono text-theme-muted shrink-0">
+                  <div className="text-[10px] font-mono text-theme-muted shrink-0 whitespace-nowrap sm:pl-2">
                     {log.adminEmail} · {new Date(log.createdAt).toLocaleString()}
                   </div>
                 </div>
