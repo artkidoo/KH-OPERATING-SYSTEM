@@ -26,6 +26,7 @@ export type ActiveTab =
   | 'forum'
   | 'trending'
   | 'journal'
+  | 'portfolio'
   | 'integrations'
   | 'removed';
 
@@ -4045,5 +4046,173 @@ export interface CmsBlogPost {
   updatedAt: string;
 }
 
+// ==========================================
+// PHASE 14: PORTFOLIO CMS, EVERGREEN BRAND ROOM, SEO & SYSTEM INVENTORY
+// ==========================================
 
+export type PortfolioTrack = 'artist' | 'brand';
+export type PortfolioVisibility = 'public' | 'anonymized' | 'confidential';
+export type PortfolioStatus = 'draft' | 'published';
 
+export interface PortfolioCaseStudy {
+  id: string;
+  slug: string;
+  title: string;
+  track: PortfolioTrack;
+  category: string;
+  clientLabel: string;
+  summary: string;
+  challenge: string;
+  approach: string;
+  deliverables: string[];
+  outcomeSummary?: string;
+  imageUrl?: string;
+  tags: string[];
+  visibility: PortfolioVisibility;
+  clientApproval: boolean;
+  featured: boolean;
+  displayOrder: number;
+  status: PortfolioStatus;
+  createdBy: string;
+  updatedBy?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type BrandRoomIdeaStatus =
+  | 'idea'
+  | 'brief'
+  | 'draft'
+  | 'creative_direction'
+  | 'artwork'
+  | 'review'
+  | 'approved'
+  | 'scheduled'
+  | 'published'
+  | 'repurposed'
+  | 'archived';
+
+export interface BrandRoomSimilarityWarning {
+  targetType: 'asset' | 'idea';
+  targetId: string;
+  targetTitle: string;
+  targetHeadline: string;
+  similarityScore: number;
+}
+
+export interface BrandRoomIdeaRecord extends BrandRoomContentIdea {
+  status: BrandRoomIdeaStatus;
+  isFavorite?: boolean;
+  isPinned?: boolean;
+  pillar?: string;
+  problemSolved?: string;
+  featureSpotlight?: string;
+  culturalContext?: string;
+  similarityScore?: number;
+  similarityWarnings?: BrandRoomSimilarityWarning[];
+  linkedAssetId?: string;
+  source?: 'curated_library' | 'combinatorial_engine' | 'gemini' | 'manual';
+  createdBy: string;
+  updatedBy?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface BrandRoomMemoryDiagnostics {
+  totalSavedAssets: number;
+  totalSavedIdeas: number;
+  usedCategoryCounts: Record<string, number>;
+  underrepresentedCategories: string[];
+  usedSeriesCounts: Record<string, number>;
+  staleTopicsCount: number;
+  freshnessPercent: number;
+}
+
+export interface GenerationStatusInfo {
+  layerA: { label: string; status: 'active' };
+  layerB: { label: string; status: 'active' | 'not_configured'; detail: string };
+  layerC: { label: string; status: 'active' };
+  layerD: { label: string; status: 'active' };
+  activeSource: 'gemini' | 'editorial_engine' | 'curated_library';
+  geminiConfigured: boolean;
+}
+
+export interface SeoPlatformConfig {
+  siteUrl: string;
+  defaultTitle: string;
+  defaultDescription: string;
+  ogImageUrl: string;
+  googleSiteVerification?: string;
+  bingSiteVerification?: string;
+  ga4MeasurementId?: string;
+  organizationName: string;
+  organizationLocation: string;
+  updatedAt?: string;
+  updatedBy?: string;
+}
+
+export interface SeoAuditCheckItem {
+  id: string;
+  label: string;
+  status: 'pass' | 'warning' | 'not_configured';
+  detail: string;
+}
+
+export interface SeoAuditReport {
+  checkedAt: string;
+  publicRoutesCount: number;
+  publishedBlogPostsCount: number;
+  publishedPortfolioCount: number;
+  excludedDraftOrConfidentialCount: number;
+  sitemapUrlCount: number;
+  robotsConfigured: boolean;
+  sitemapConfigured: boolean;
+  structuredDataTypes: string[];
+  checks: SeoAuditCheckItem[];
+}
+
+export type SystemConnectionCategory =
+  | 'Infrastructure'
+  | 'Payments'
+  | 'AI'
+  | 'Messaging'
+  | 'Creative Studio'
+  | 'Discoverability'
+  | 'External Workspace Connectors';
+
+export type SystemConnectionStatus =
+  | 'Active'
+  | 'Configured'
+  | 'Ready'
+  | 'Fallback Active'
+  | 'Manual Mode'
+  | 'Metadata Only'
+  | 'Disabled'
+  | 'Missing Key'
+  | 'Error';
+
+export interface SystemConnectionItem {
+  id: string;
+  name: string;
+  category: SystemConnectionCategory;
+  purpose: string;
+  configSource: string;
+  backendModule: string;
+  apiRoutes: string[];
+  frontendSurface: string;
+  persistence: string;
+  status: SystemConnectionStatus;
+  canTestSafe: boolean;
+  honestNote: string;
+}
+
+export interface SystemInventoryReport {
+  generatedAt: string;
+  totals: {
+    total: number;
+    operational: number;
+    notConfigured: number;
+    metadataOnly: number;
+  };
+  items: SystemConnectionItem[];
+}

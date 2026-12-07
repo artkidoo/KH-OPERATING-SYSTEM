@@ -9,6 +9,7 @@ import { notificationService } from "./notifications/notificationService";
 import { getGeminiProviderSummary } from "./ai/geminiClient";
 import { getPaymentProviderStatuses } from "./billing/paymentProviders";
 import { resolveTrustProxySetting, validateProductionConfig } from "./config/productionConfig";
+import { buildRobotsTxt, buildSitemapXml } from "./seo/seoService";
 
 const SENSITIVE_KEY_RE = /^(authorization|cookie|set-cookie|token|access_token|refresh_token|secret|password|apikey|api_key|x-api-key|x-paystack-signature|verif-hash|stripe-signature|signature|code)$/i;
 
@@ -205,6 +206,19 @@ export function createApiApp() {
 
   // Mount Keedohub Persistent Creative OS REST API
   app.use("/api", apiRouter);
+
+  // SEO & Discoverability dynamic endpoints
+  app.get("/robots.txt", (req: Request, res: Response) => {
+    const origin = `${req.protocol}://${req.get("host") || "keedohub.com.ng"}`;
+    res.setHeader("Content-Type", "text/plain; charset=utf-8");
+    res.send(buildRobotsTxt(origin));
+  });
+
+  app.get("/sitemap.xml", (req: Request, res: Response) => {
+    const origin = `${req.protocol}://${req.get("host") || "keedohub.com.ng"}`;
+    res.setHeader("Content-Type", "application/xml; charset=utf-8");
+    res.send(buildSitemapXml(origin));
+  });
 
   // Liveness health check endpoint (always 200 while Express process is healthy)
   app.get("/api/health", (req: Request, res: Response) => {

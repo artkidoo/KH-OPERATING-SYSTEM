@@ -2,7 +2,10 @@ import crypto from "crypto";
 import { Router, Request, Response, NextFunction } from "express";
 import { db, IdentityType, MemberRole, UserRecord, SessionRecord, AssetCategory, CreativeMemoryCategory, CreativeMemoryScope, ProductionDeliverableRecord } from "./db";
 import type { AdminAuditLogRecord } from "./db";
-import { getGeminiClient, getGeminiProviderSummary, generateGeminiContent } from "./ai/geminiClient";
+import { getGeminiClient, getGeminiProviderSummary, generateGeminiContent, isGeminiConfigured } from "./ai/geminiClient";
+import { runSeoAudit } from "./seo/seoService";
+import { getSystemConnectionsInventory, testConnectionService } from "./integrations/systemInventoryService";
+import { defaultBusinessDocumentTemplates } from "../src/data/businessDocuments";
 import { CreativeBrainService, compileWorkspaceContext, executeBrainTool } from "./ai/creativeBrainService";
 import { MemoryRetrievalService } from "./ai/memoryRetrievalService";
 import { evaluateBriefDirection, buildAdminJobIntelligence } from "./ai/creativeIntelligenceService";
@@ -11074,6 +11077,7 @@ apiRouter.post(
             return res.json({
               success: true,
               source: "gemini",
+              geminiConfigured: true,
               composition: {
                 ...baseline,
                 eyebrow: String(parsed.eyebrow || baseline.eyebrow).slice(0, 60),
@@ -11097,6 +11101,7 @@ apiRouter.post(
       return res.json({
         success: true,
         source: "editorial_engine",
+        geminiConfigured: isGeminiConfigured(),
         composition: baseline,
       });
     } catch (err: any) {
@@ -11477,6 +11482,400 @@ apiRouter.post(
       res.json({ success: true, ...result });
     } catch (err: any) {
       res.status(500).json({ error: err?.message || "Failed to reset demo data" });
+    }
+  }
+);
+
+// =============================================================================
+// PHASE 14 — PUBLIC PORTFOLIO & CMS SHOWCASE
+// =============================================================================
+apiRouter.get("/public/portfolio", (_req: Request, res: Response) => {
+  const items = db.getPortfolioCaseStudies(true);
+  res.json({ success: true, items, total: items.length });
+});
+
+apiRouter.get("/public/portfolio/:slug", (req: Request, res: Response) => {
+  const item = db.getPortfolioCaseStudyBySlug(req.params.slug);
+  if (!item || item.status !== "published" || item.visibility === "confidential" || !item.clientApproval) {
+    return res.status(404).json({ error: "Portfolio case study not found or not published" });
+  }
+  res.json({ success: true, item });
+});
+
+apiRouter.get(
+  "/admin/cms/portfolio",
+  requireAuth,
+  requireAdmin(["super_admin", "admin", "support"]),
+  (_req: AuthenticatedRequest, res: Response) => {
+    const items = db.getPortfolioCaseStudies(false);
+    res.json({ success: true, items, total: items.length });
+  }
+);
+
+apiRouter.post(
+  "/admin/cms/portfolio",
+  requireAuth,
+  requireAdmin(["super_admin", "admin"]),
+  (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const b = req.body || {};
+      const { title, summary, track, visibility, clientApproval, status } = b;
+
+      if (!title || typeof title !== "string" || !title.trim()) {
+        return res.status(400).json({ error: "Title is required" });
+      }
+
+      // Confidentiality & Client Approval Guard
+      if (status === "published" && (visibility === "confidential" || !clientApproval)) {
+        return res.status(400).json({
+          error: "Confidential or unapproved projects cannot be published to the public showcase.",
+        });
+      }
+
+      const item = db.createPortfolioCaseStudy({
+        title: title.trim(),
+        slug: b.slug,
+        track: track === "brand" ? "brand" : "artist",
+        category: b.category || "General Direction",
+        clientLabel: b.clientLabel || "Client Project",
+        summary: summary || "",
+        challenge: b.challenge || "",
+        approach: b.approach || "",
+        deliverables: Array.isArray(b.deliverables) ? b.deliverables : [],
+        outcomeSummary: b.outcomeSummary,
+        imageUrl: b.imageUrl,
+        tags: Array.isArray(b.tags) ? b.tags : [],
+        visibility: b.visibility || "public",
+        clientApproval: Boolean(b.clientApproval),
+        featured: Boolean(b.featured),
+        displayOrder: typeof b.displayOrder === "number" ? b.displayOrder : 0,
+        status: b.status || "draft",
+        createdBy: req.user!.email,
+      });
+
+      db.createAdminAuditLog({
+        adminUserId: req.user!.id,
+        adminEmail: req.user!.email,
+        adminName: req.user!.fullName,
+        adminRole: req.user!.systemRole || "admin",
+        action: "PORTFOLIO_CASE_STUDY_CREATED",
+        targetType: "cms",
+        targetId: item.id,
+        targetName: item.title,
+        details: { track: item.track, status: item.status, visibility: item.visibility },
+        ipAddress: req.ip || "127.0.0.1",
+        result: "success",
+      });
+
+      res.status(201).json({ success: true, item });
+    } catch (err: any) {
+      console.error("[Portfolio Create Error]", err);
+      res.status(500).json({ error: "Failed to create portfolio case study" });
+    }
+  }
+);
+
+apiRouter.put(
+  "/admin/cms/portfolio/:id",
+  requireAuth,
+  requireAdmin(["super_admin", "admin"]),
+  (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const existing = db.getPortfolioCaseStudyById(req.params.id);
+      if (!existing) {
+        return res.status(404).json({ error: "Portfolio case study not found" });
+      }
+
+      const b = req.body || {};
+      const targetVisibility = b.visibility !== undefined ? b.visibility : existing.visibility;
+      const targetApproval = b.clientApproval !== undefined ? Boolean(b.clientApproval) : existing.clientApproval;
+      const targetStatus = b.status || existing.status;
+
+      if (targetStatus === "published" && (targetVisibility === "confidential" || !targetApproval)) {
+        return res.status(400).json({
+          error: "Confidential or unapproved projects cannot be published to the public showcase.",
+        });
+      }
+
+      const updated = db.updatePortfolioCaseStudy(req.params.id, {
+        ...b,
+        updatedBy: req.user!.email,
+      });
+
+      db.createAdminAuditLog({
+        adminUserId: req.user!.id,
+        adminEmail: req.user!.email,
+        adminName: req.user!.fullName,
+        adminRole: req.user!.systemRole || "admin",
+        action: "PORTFOLIO_CASE_STUDY_UPDATED",
+        targetType: "cms",
+        targetId: req.params.id,
+        targetName: updated?.title || existing.title,
+        details: { updates: Object.keys(b) },
+        ipAddress: req.ip || "127.0.0.1",
+        result: "success",
+      });
+
+      res.json({ success: true, item: updated });
+    } catch (err: any) {
+      console.error("[Portfolio Update Error]", err);
+      res.status(500).json({ error: "Failed to update portfolio case study" });
+    }
+  }
+);
+
+apiRouter.delete(
+  "/admin/cms/portfolio/:id",
+  requireAuth,
+  requireAdmin(["super_admin", "admin"]),
+  (req: AuthenticatedRequest, res: Response) => {
+    const existing = db.getPortfolioCaseStudyById(req.params.id);
+    if (!existing) {
+      return res.status(404).json({ error: "Portfolio case study not found" });
+    }
+
+    db.deletePortfolioCaseStudy(req.params.id);
+
+    db.createAdminAuditLog({
+      adminUserId: req.user!.id,
+      adminEmail: req.user!.email,
+      adminName: req.user!.fullName,
+      adminRole: req.user!.systemRole || "admin",
+      action: "PORTFOLIO_CASE_STUDY_DELETED",
+      targetType: "cms",
+      targetId: req.params.id,
+      targetName: existing.title,
+      details: {},
+      ipAddress: req.ip || "127.0.0.1",
+      result: "success",
+    });
+
+    res.json({ success: true });
+  }
+);
+
+// =============================================================================
+// PHASE 14 — DYNAMIC SEO, GEO DISCOVERABILITY & AUDIT
+// =============================================================================
+apiRouter.get("/public/seo", (_req: Request, res: Response) => {
+  const seo = db.getSeoConfig();
+  res.json({ success: true, seo });
+});
+
+apiRouter.get(
+  "/admin/seo/audit",
+  requireAuth,
+  requireAdmin(["super_admin", "admin", "support"]),
+  (_req: AuthenticatedRequest, res: Response) => {
+    const audit = runSeoAudit();
+    res.json({ success: true, audit });
+  }
+);
+
+apiRouter.put(
+  "/admin/seo/config",
+  requireAuth,
+  requireAdmin(["super_admin", "admin"]),
+  (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const b = req.body || {};
+      const updated = db.updateSeoConfig(b, req.user!.email);
+
+      db.createAdminAuditLog({
+        adminUserId: req.user!.id,
+        adminEmail: req.user!.email,
+        adminName: req.user!.fullName,
+        adminRole: req.user!.systemRole || "admin",
+        action: "SEO_CONFIG_UPDATED",
+        targetType: "system",
+        targetId: "seo_config",
+        targetName: "Platform SEO Configuration",
+        details: { updatedKeys: Object.keys(b) },
+        ipAddress: req.ip || "127.0.0.1",
+        result: "success",
+      });
+
+      res.json({ success: true, config: updated });
+    } catch (err: any) {
+      console.error("[SEO Config Update Error]", err);
+      res.status(500).json({ error: "Failed to update SEO configuration" });
+    }
+  }
+);
+
+// =============================================================================
+// PHASE 14 — BRAND ROOM SAVED IDEAS BANK
+// =============================================================================
+apiRouter.get(
+  "/admin/brand-room/ideas/saved",
+  requireAuth,
+  requireAdmin(["super_admin", "admin", "support"]),
+  (req: AuthenticatedRequest, res: Response) => {
+    const q = req.query as Record<string, string | undefined>;
+    const ideas = db.getBrandRoomIdeas({
+      category: q.category,
+      status: q.status,
+      onlyFavorites: q.onlyFavorites === "true",
+    });
+    res.json({ success: true, ideas, total: ideas.length });
+  }
+);
+
+apiRouter.post(
+  "/admin/brand-room/ideas/saved",
+  requireAuth,
+  requireAdmin(["super_admin", "admin"]),
+  (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const b = req.body || {};
+      const idea = db.createBrandRoomIdea({
+        ...b,
+        createdBy: req.user!.email,
+      });
+
+      db.createAdminAuditLog({
+        adminUserId: req.user!.id,
+        adminEmail: req.user!.email,
+        adminName: req.user!.fullName,
+        adminRole: req.user!.systemRole || "admin",
+        action: "BRAND_ROOM_IDEA_SAVED",
+        targetType: "brand_room",
+        targetId: idea.id,
+        targetName: idea.title,
+        details: { category: idea.category, status: idea.status },
+        ipAddress: req.ip || "127.0.0.1",
+        result: "success",
+      });
+
+      res.status(201).json({ success: true, idea });
+    } catch (err: any) {
+      console.error("[Brand Room Idea Save Error]", err);
+      res.status(500).json({ error: "Failed to save Brand Room idea" });
+    }
+  }
+);
+
+apiRouter.patch(
+  "/admin/brand-room/ideas/saved/:id",
+  requireAuth,
+  requireAdmin(["super_admin", "admin"]),
+  (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const existing = db.getBrandRoomIdeaById(req.params.id);
+      if (!existing) {
+        return res.status(404).json({ error: "Saved idea not found" });
+      }
+
+      const updated = db.updateBrandRoomIdea(req.params.id, {
+        ...req.body,
+        updatedBy: req.user!.email,
+      });
+
+      res.json({ success: true, idea: updated });
+    } catch (err: any) {
+      console.error("[Brand Room Idea Patch Error]", err);
+      res.status(500).json({ error: "Failed to update saved idea" });
+    }
+  }
+);
+
+apiRouter.delete(
+  "/admin/brand-room/ideas/saved/:id",
+  requireAuth,
+  requireAdmin(["super_admin", "admin"]),
+  (req: AuthenticatedRequest, res: Response) => {
+    const existing = db.getBrandRoomIdeaById(req.params.id);
+    if (!existing) {
+      return res.status(404).json({ error: "Saved idea not found" });
+    }
+
+    db.deleteBrandRoomIdea(req.params.id);
+    res.json({ success: true });
+  }
+);
+
+// =============================================================================
+// PHASE 14 — BUSINESS DOCUMENT TEMPLATES DB PERSISTENCE
+// =============================================================================
+apiRouter.get("/public/document-templates", (_req: Request, res: Response) => {
+  const templates = db.getBusinessDocumentTemplatesOverride() || defaultBusinessDocumentTemplates;
+  res.json({ success: true, templates });
+});
+
+apiRouter.get(
+  "/admin/document-templates",
+  requireAuth,
+  requireAdmin(["super_admin", "admin", "support"]),
+  (_req: AuthenticatedRequest, res: Response) => {
+    const templates = db.getBusinessDocumentTemplatesOverride() || defaultBusinessDocumentTemplates;
+    res.json({ success: true, templates });
+  }
+);
+
+apiRouter.put(
+  "/admin/document-templates",
+  requireAuth,
+  requireAdmin(["super_admin", "admin"]),
+  (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { templates } = req.body || {};
+      if (!Array.isArray(templates)) {
+        return res.status(400).json({ error: "Templates array is required" });
+      }
+
+      const updated = db.updateBusinessDocumentTemplates(templates, req.user!.email);
+
+      db.createAdminAuditLog({
+        adminUserId: req.user!.id,
+        adminEmail: req.user!.email,
+        adminName: req.user!.fullName,
+        adminRole: req.user!.systemRole || "admin",
+        action: "DOCUMENT_TEMPLATES_UPDATED",
+        targetType: "system",
+        targetId: "business_document_templates",
+        targetName: "Business Document Templates",
+        details: { count: updated.length },
+        ipAddress: req.ip || "127.0.0.1",
+        result: "success",
+      });
+
+      res.json({ success: true, templates: updated });
+    } catch (err: any) {
+      console.error("[Document Templates Update Error]", err);
+      res.status(500).json({ error: "Failed to update business document templates" });
+    }
+  }
+);
+
+// =============================================================================
+// PHASE 14 — CONNECTED SYSTEMS INVENTORY & VERIFICATION
+// =============================================================================
+apiRouter.get(
+  "/admin/connections/inventory",
+  requireAuth,
+  requireAdmin(["super_admin", "admin", "support"]),
+  async (_req: AuthenticatedRequest, res: Response) => {
+    const inventory = await getSystemConnectionsInventory();
+    res.json({ success: true, inventory });
+  }
+);
+
+apiRouter.post(
+  "/admin/connections/test",
+  requireAuth,
+  requireAdmin(["super_admin", "admin"]),
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { serviceId } = req.body || {};
+      if (!serviceId || typeof serviceId !== "string") {
+        return res.status(400).json({ error: "serviceId is required" });
+      }
+
+      const result = await testConnectionService(serviceId);
+      res.json({ success: true, result });
+    } catch (err: any) {
+      console.error("[Connection Test Error]", err);
+      res.status(500).json({ error: "Failed to test connection service" });
     }
   }
 );

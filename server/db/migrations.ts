@@ -1191,8 +1191,47 @@ export function runDomainMigrations(data: DatabaseSchema): MigrationReport {
     appliedSteps.push("migrate_v10_brand_room_and_cms");
   }
 
+  // ---- Migration v11: Portfolio CMS, Brand Room Ideas Bank & SEO Config (idempotent) ----
+  let v11Touched = false;
+  const needsPortfolio = !Array.isArray((data as any).portfolio_case_studies);
+  const needsIdeas = !Array.isArray((data as any).brand_room_ideas);
+  const needsSeo = !(data as any).platform_settings?.seoConfig;
+
+  if (needsPortfolio) {
+    (data as any).portfolio_case_studies = [];
+    v11Touched = true;
+  }
+  if (needsIdeas) {
+    (data as any).brand_room_ideas = [];
+    v11Touched = true;
+  }
+  if (!(data as any).platform_settings) {
+    (data as any).platform_settings = { id: "global", updatedAt: new Date().toISOString() };
+    v11Touched = true;
+  }
+  if (needsSeo) {
+    (data as any).platform_settings.seoConfig = {
+      siteUrl: "https://keedohub.com.ng",
+      organizationName: "KeedoHub",
+      organizationLocation: "Lagos, Nigeria",
+      defaultTitle: "KeedoHub — Creative Operating System for Music Artists & Brands",
+      defaultDescription: "Dedicated creative department for independent artists and modern brands in Lagos, Nigeria and worldwide.",
+      googleSiteVerification: "",
+      ga4MeasurementId: "",
+      metaKeywords: ["creative department", "music artist release os", "brand dna", "lagos creative agency", "album cover artwork"],
+      updatedAt: new Date().toISOString(),
+    };
+    v11Touched = true;
+  }
+  if (v11Touched && (needsPortfolio || needsIdeas || needsSeo)) {
+    changed = true;
+    appliedSteps.push("migrate_v11_portfolio_brand_room_and_seo");
+  } else {
+    changed = false;
+  }
+
   return {
-    version: 10,
+    version: 11,
     appliedSteps,
     changed,
     stats,

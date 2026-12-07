@@ -108,6 +108,19 @@ import {
   BrandRoomContactTreatmentId,
   BrandRoomAssetStatus,
   CmsBlogPost,
+  PortfolioCaseStudy,
+  PortfolioTrack,
+  PortfolioVisibility,
+  PortfolioStatus,
+  BrandRoomIdeaRecord,
+  BrandRoomIdeaStatus,
+  BrandRoomSimilarityWarning,
+  BrandRoomMemoryDiagnostics,
+  GenerationStatusInfo,
+  SeoPlatformConfig,
+  SeoAuditReport,
+  SystemInventoryReport,
+  SystemConnectionItem,
 } from "../types";
 
 const TOKEN_KEY = "keedohub_session_token";
@@ -2418,6 +2431,86 @@ export const api = {
           method: "DELETE",
         });
       },
+      listPortfolio: async () => {
+        return request<{ success: boolean; items: PortfolioCaseStudy[]; total: number }>(
+          "/api/admin/cms/portfolio"
+        );
+      },
+      createPortfolio: async (data: Partial<PortfolioCaseStudy>) => {
+        return request<{ success: boolean; item: PortfolioCaseStudy }>("/api/admin/cms/portfolio", {
+          method: "POST",
+          body: JSON.stringify(data),
+        });
+      },
+      updatePortfolio: async (itemId: string, updates: Partial<PortfolioCaseStudy>) => {
+        return request<{ success: boolean; item: PortfolioCaseStudy }>(
+          `/api/admin/cms/portfolio/${encodeURIComponent(itemId)}`,
+          {
+            method: "PUT",
+            body: JSON.stringify(updates),
+          }
+        );
+      },
+      deletePortfolio: async (itemId: string) => {
+        return request<{ success: boolean }>(`/api/admin/cms/portfolio/${encodeURIComponent(itemId)}`, {
+          method: "DELETE",
+        });
+      },
+    },
+
+    getDocumentTemplates: async () => {
+      return request<{ success: boolean; templates: any[] | null }>("/api/admin/document-templates");
+    },
+
+    updateDocumentTemplates: async (templates: any[]) => {
+      return request<{ success: boolean; templates: any[] }>("/api/admin/document-templates", {
+        method: "PUT",
+        body: JSON.stringify({ templates }),
+      });
+    },
+
+    getSeoAudit: async () => {
+      return request<{
+        success: boolean;
+        config: SeoPlatformConfig;
+        audit: SeoAuditReport;
+        robotsPreview: string;
+        sitemapPreview: string;
+      }>("/api/admin/seo/audit");
+    },
+
+    updateSeoConfig: async (patch: Partial<SeoPlatformConfig>) => {
+      return request<{
+        success: boolean;
+        config: SeoPlatformConfig;
+        audit: SeoAuditReport;
+      }>("/api/admin/seo/config", {
+        method: "PUT",
+        body: JSON.stringify(patch),
+      });
+    },
+
+    getConnectionsInventory: async () => {
+      return request<{ success: boolean; inventory: SystemInventoryReport }>(
+        "/api/admin/connections/inventory"
+      );
+    },
+
+    testConnection: async (serviceId: string) => {
+      return request<{
+        success: boolean;
+        result: {
+          serviceId: string;
+          ok: boolean;
+          status: SystemConnectionItem["status"];
+          latencyMs: number;
+          detail: string;
+          checkedAt: string;
+        };
+      }>("/api/admin/connections/test", {
+        method: "POST",
+        body: JSON.stringify({ serviceId }),
+      });
     },
 
     brandRoom: {
@@ -2432,6 +2525,8 @@ export const api = {
           contactTreatments: BrandRoomContactTreatmentMeta[];
           series: BrandRoomSeriesMeta[];
           brandKit: BrandRoomBrandKit;
+          generationStatus?: GenerationStatusInfo;
+          memoryDiagnostics?: BrandRoomMemoryDiagnostics;
         }>("/api/admin/brand-room/meta");
       },
       getBrandKit: async () => {
@@ -2449,13 +2544,72 @@ export const api = {
         targetAudience?: string;
         formatId?: BrandRoomFormatId;
         count?: number;
+        mode?: "curated_library" | "combinatorial";
+        evergreen?: boolean;
+        seedOffset?: number;
       }) => {
-        return request<{ success: boolean; ideas: BrandRoomContentIdea[]; total: number }>(
-          "/api/admin/brand-room/ideas",
+        return request<{
+          success: boolean;
+          ideas: (BrandRoomContentIdea & {
+            pillar?: string;
+            problemSolved?: string;
+            featureSpotlight?: string;
+            culturalContext?: string;
+            similarityScore?: number;
+            similarityWarnings?: BrandRoomSimilarityWarning[];
+            source?: string;
+          })[];
+          total: number;
+          mode?: "curated_library" | "combinatorial";
+          memoryDiagnostics?: BrandRoomMemoryDiagnostics;
+        }>("/api/admin/brand-room/ideas", {
+          method: "POST",
+          body: JSON.stringify(params || {}),
+        });
+      },
+      listSavedIdeas: async (params?: { status?: string; category?: string; onlyFavorites?: boolean }) => {
+        const sp = new URLSearchParams();
+        if (params?.status) sp.set("status", params.status);
+        if (params?.category) sp.set("category", params.category);
+        if (params?.onlyFavorites) sp.set("onlyFavorites", "true");
+        const qs = sp.toString();
+        return request<{
+          success: boolean;
+          ideas: BrandRoomIdeaRecord[];
+          total: number;
+          memoryDiagnostics?: BrandRoomMemoryDiagnostics;
+        }>(`/api/admin/brand-room/ideas/saved${qs ? `?${qs}` : ""}`);
+      },
+      saveIdea: async (data: Partial<BrandRoomIdeaRecord> & { title: string; headline: string }) => {
+        return request<{ success: boolean; idea: BrandRoomIdeaRecord }>(
+          "/api/admin/brand-room/ideas/saved",
           {
             method: "POST",
-            body: JSON.stringify(params || {}),
+            body: JSON.stringify(data),
           }
+        );
+      },
+      updateSavedIdea: async (
+        ideaId: string,
+        patch: {
+          status?: BrandRoomIdeaStatus;
+          isFavorite?: boolean;
+          isPinned?: boolean;
+          linkedAssetId?: string;
+        }
+      ) => {
+        return request<{ success: boolean; idea: BrandRoomIdeaRecord }>(
+          `/api/admin/brand-room/ideas/saved/${encodeURIComponent(ideaId)}`,
+          {
+            method: "PATCH",
+            body: JSON.stringify(patch),
+          }
+        );
+      },
+      deleteSavedIdea: async (ideaId: string) => {
+        return request<{ success: boolean }>(
+          `/api/admin/brand-room/ideas/saved/${encodeURIComponent(ideaId)}`,
+          { method: "DELETE" }
         );
       },
       listCollections: async () => {
@@ -2516,6 +2670,9 @@ export const api = {
         return request<{
           success: boolean;
           source: "gemini" | "editorial_engine";
+          geminiConfigured?: boolean;
+          similarityScore?: number;
+          similarityWarnings?: BrandRoomSimilarityWarning[];
           composition: {
             eyebrow: string;
             headline: string;
@@ -2534,6 +2691,24 @@ export const api = {
         }>("/api/admin/brand-room/ai-compose", {
           method: "POST",
           body: JSON.stringify(data),
+        });
+      },
+      repurposeAsset: async (
+        assetId: string,
+        payload: {
+          targetFormatId: BrandRoomFormatId;
+          targetLayoutId?: BrandRoomLayoutId;
+          createSeparateAsset?: boolean;
+        }
+      ) => {
+        return request<{
+          success: boolean;
+          asset: BrandRoomAsset;
+          variant: any;
+          clonedAsset: BrandRoomAsset | null;
+        }>(`/api/admin/brand-room/assets/${encodeURIComponent(assetId)}/repurpose`, {
+          method: "POST",
+          body: JSON.stringify(payload),
         });
       },
       createAsset: async (data: Partial<BrandRoomAsset>) => {
@@ -2613,6 +2788,22 @@ export const api = {
         posts: CmsBlogPost[];
         systemNoticeBanner: { enabled: boolean; type: "info" | "warning" | "critical"; text: string } | null;
       }>("/api/public/blog");
+    },
+    getPortfolio: async () => {
+      return request<{ success: boolean; items: PortfolioCaseStudy[]; total: number }>(
+        "/api/public/portfolio"
+      );
+    },
+    getPortfolioBySlug: async (slug: string) => {
+      return request<{ success: boolean; item: PortfolioCaseStudy }>(
+        `/api/public/portfolio/${encodeURIComponent(slug)}`
+      );
+    },
+    getSeo: async () => {
+      return request<{ success: boolean; seo: SeoPlatformConfig }>("/api/public/seo");
+    },
+    getDocumentTemplates: async () => {
+      return request<{ success: boolean; templates: any[] | null }>("/api/public/document-templates");
     },
   },
 

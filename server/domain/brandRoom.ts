@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import type {
   BrandRoomAsset,
   BrandRoomBrandKit,
@@ -16,6 +17,9 @@ import type {
   BrandRoomSeriesMeta,
   BrandRoomVariantSpec,
   CmsBlogPost,
+  BrandRoomIdeaRecord,
+  BrandRoomSimilarityWarning,
+  BrandRoomMemoryDiagnostics,
 } from "../../src/types";
 
 /**
@@ -1346,3 +1350,215 @@ export const DEFAULT_CMS_BLOG_POSTS: CmsBlogPost[] = [
 ];
 
 export type { BrandRoomAsset };
+
+// ---------------------------------------------------------------------------
+// Phase 14 — Combinatorial Idea Generator & Similarity Scoring
+// ---------------------------------------------------------------------------
+export function computeTrigrams(text: string): Set<string> {
+  const clean = text.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  const trigrams = new Set<string>();
+  for (let i = 0; i <= clean.length - 3; i++) {
+    trigrams.add(clean.substring(i, i + 3));
+  }
+  return trigrams;
+}
+
+export function computeDiceCoefficient(a: string, b: string): number {
+  const triA = computeTrigrams(a);
+  const triB = computeTrigrams(b);
+  if (triA.size === 0 || triB.size === 0) return 0;
+  let matches = 0;
+  for (const t of triA) {
+    if (triB.has(t)) matches++;
+  }
+  return (2 * matches) / (triA.size + triB.size);
+}
+
+export function scoreContentSimilarity(
+  targetHeadline: string,
+  existingItems: Array<{ id: string; title: string; headline: string }>
+): BrandRoomSimilarityWarning[] {
+  const warnings: BrandRoomSimilarityWarning[] = [];
+  for (const item of existingItems) {
+    const score = Math.max(
+      computeDiceCoefficient(targetHeadline, item.headline || ""),
+      computeDiceCoefficient(targetHeadline, item.title || "")
+    );
+    if (score > 0.45) {
+      warnings.push({
+        targetType: "asset",
+        targetId: item.id,
+        targetTitle: item.title,
+        targetHeadline: item.headline || item.title,
+        similarityScore: Math.round(score * 100) / 100,
+      });
+    }
+  }
+  return warnings.sort((a, b) => b.similarityScore - a.similarityScore);
+}
+
+const COMBINATORIAL_PILLARS = [
+  "Artist Operating System",
+  "Brand Creative Infrastructure",
+  "Release Execution & DSP Standards",
+  "Visual Identity & Consistency",
+  "Contextual Creative Intelligence",
+];
+
+const COMBINATORIAL_PROBLEMS = [
+  "Eliminates last-minute scramble for DSP-compliant cover artwork",
+  "Replaces messy Google Drive links with client-ready document portfolios",
+  "Ensures release deadlines are locked with milestone-driven creative delivery",
+  "Stops founders from sending mismatched templates to high-stakes prospects",
+  "Bridges the gap between raw musical talent and world-class release visuals",
+];
+
+const COMBINATORIAL_CONTEXTS = [
+  "Lagos creative economy & African music ecosystem",
+  "Independent digital creators scaling global presence from West Africa",
+  "Modern DTC & tech founders building distinct visual authority",
+  "DSP editorial curators evaluating streaming presentation quality",
+  "Boutique agencies delivering enterprise-grade creative velocity",
+];
+
+const COMBINATORIAL_TEMPLATES = [
+  {
+    category: "artist_focused" as BrandRoomCategoryId,
+    headline: "Stop chasing disconnected creative files before release week",
+    subheadline: "Every asset, deadline, and DSP deliverable structured in one place.",
+    caption: "Release week should be about momentum, not emergency asset hunts. Structure your release milestones and 3000x3000px artwork inside KeedoHub Artist OS.",
+    pillar: "Artist Operating System",
+  },
+  {
+    category: "brand_focused" as BrandRoomCategoryId,
+    headline: "How independent founders build high-trust business documents",
+    subheadline: "Consistent executive documents that close deals without template chaos.",
+    caption: "Your proposal is the first tactile proof of your standard. Build editorial-grade profiles, contracts, and proposals backed by immutable Brand DNA.",
+    pillar: "Brand Creative Infrastructure",
+  },
+  {
+    category: "platform_awareness" as BrandRoomCategoryId,
+    headline: "Creative infrastructure built for serious modern operators",
+    subheadline: "A dedicated creative department designed for independence and velocity.",
+    caption: "Stop juggling scattered freelancers and fragmented folders. KeedoHub provides sovereign creative infrastructure for music artists and businesses in Lagos and worldwide.",
+    pillar: "Release Execution & DSP Standards",
+  },
+  {
+    category: "artist_focused" as BrandRoomCategoryId,
+    headline: "DSP-compliant master artwork engineered for streaming scale",
+    subheadline: "3000x3000px RGB vectors and photographic composites that pass curator QA.",
+    caption: "Streaming platforms reject artwork that lacks resolution or fails thumbnail legibility. Our studio department delivers DSP-guaranteed artwork every time.",
+    pillar: "Visual Identity & Consistency",
+  },
+  {
+    category: "brand_focused" as BrandRoomCategoryId,
+    headline: "Brand DNA is not just a logo; it is your operational operating system",
+    subheadline: "Lock your typography, palette, and voice into an active living memory.",
+    caption: "When your team grows, design integrity fractures without centralized rules. Brand OS keeps every deck, email, and social asset aligned to your core mark.",
+    pillar: "Contextual Creative Intelligence",
+  },
+];
+
+export function generateEvergreenCombinatorialIdeas(options?: {
+  count?: number;
+  category?: string;
+}): { ideas: BrandRoomIdeaRecord[] } {
+  const count = Math.max(1, Math.min(options?.count || 5, 20));
+  const ideas: BrandRoomIdeaRecord[] = [];
+  const now = new Date().toISOString();
+
+  for (let i = 0; i < count; i++) {
+    const template = COMBINATORIAL_TEMPLATES[i % COMBINATORIAL_TEMPLATES.length];
+    const pillar = COMBINATORIAL_PILLARS[i % COMBINATORIAL_PILLARS.length];
+    const problemSolved = COMBINATORIAL_PROBLEMS[i % COMBINATORIAL_PROBLEMS.length];
+    const culturalContext = COMBINATORIAL_CONTEXTS[i % COMBINATORIAL_CONTEXTS.length];
+    const id = `idea_comb_${crypto.randomUUID().substring(0, 8)}`;
+
+    ideas.push({
+      id,
+      title: `${pillar} · Specimen ${i + 1}`,
+      category: template.category,
+      seriesTitle: "Evergreen Platform Matrix",
+      angle: "editorial_provocation",
+      objective: "Drive qualified engagement and demonstrate creative authority",
+      targetAudience: template.category === "artist_focused" ? "Independent Artists & Managers" : "Business Founders & Brand Leads",
+      topic: pillar,
+      keyMessage: template.headline,
+      formatId: "ig_feed",
+      layoutId: "swiss_editorial",
+      illustrationId: "artist_studio_session",
+      paletteId: "lagos_noir",
+      contactTreatment: "website_strip",
+      eyebrow: "KEEDOHUB STUDIO",
+      headline: template.headline,
+      subheadline: template.subheadline,
+      bodyCopy: `${problemSolved}. Tailored for the ${culturalContext}.`,
+      ctaLabel: "Open Workspace",
+      caption: `${template.caption}\n\n#KeedoHub #CreativeInfrastructure #DesignSystem`,
+      hashtags: ["KeedoHub", "CreativeDepartment", "DesignOS", "LagosCreative"],
+      suggestedTiming: "Prime Distribution Window",
+      status: "idea",
+      pillar,
+      problemSolved,
+      culturalContext,
+      source: "combinatorial_engine",
+      createdBy: "combinatorial_engine",
+      createdAt: now,
+      updatedAt: now,
+    });
+  }
+
+  return { ideas };
+}
+
+export function analyzeBrandRoomMemory(
+  customAssets?: BrandRoomAsset[],
+  customIdeas?: any[]
+): BrandRoomMemoryDiagnostics {
+  let assets = customAssets;
+  let ideas = customIdeas;
+  if (!assets || !ideas) {
+    try {
+      const { db } = require("../db");
+      assets = assets || db.getBrandRoomAssets();
+      ideas = ideas || db.getBrandRoomIdeas();
+    } catch {
+      assets = assets || [];
+      ideas = ideas || [];
+    }
+  }
+
+  const safeAssets = assets || [];
+  const safeIdeas = ideas || [];
+
+  const usedCategoryCounts: Record<string, number> = {};
+  const usedSeriesCounts: Record<string, number> = {};
+
+  for (const a of safeAssets) {
+    usedCategoryCounts[a.category] = (usedCategoryCounts[a.category] || 0) + 1;
+    if (a.seriesTitle) {
+      usedSeriesCounts[a.seriesTitle] = (usedSeriesCounts[a.seriesTitle] || 0) + 1;
+    }
+  }
+  for (const idea of safeIdeas) {
+    if (idea.category) {
+      usedCategoryCounts[idea.category] = (usedCategoryCounts[idea.category] || 0) + 1;
+    }
+  }
+
+  const allCategories = ["platform_awareness", "artist_focused", "brand_focused", "feature_spotlight", "culture_and_trends"];
+  const underrepresentedCategories = allCategories.filter((c) => (usedCategoryCounts[c] || 0) < 2);
+
+  const total = safeAssets.length + safeIdeas.length;
+  const freshnessPercent = total > 0 ? Math.min(100, Math.max(20, Math.round(100 - (underrepresentedCategories.length * 15)))) : 85;
+
+  return {
+    totalSavedAssets: safeAssets.length,
+    totalSavedIdeas: safeIdeas.length,
+    usedCategoryCounts,
+    underrepresentedCategories,
+    usedSeriesCounts,
+    staleTopicsCount: 0,
+    freshnessPercent,
+  };
+}

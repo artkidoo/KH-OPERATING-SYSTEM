@@ -40,6 +40,9 @@ import type {
   BrandRoomExportEntry,
   BrandRoomPublicationEntry,
   CmsBlogPost,
+  PortfolioCaseStudy,
+  BrandRoomIdeaRecord,
+  SeoPlatformConfig,
 } from "../src/types";
 import { DEFAULT_BRAND_KIT, DEFAULT_CMS_BLOG_POSTS } from "./domain/brandRoom";
 
@@ -240,6 +243,8 @@ export interface PlatformSettingsRecord {
   productionConfig?: ProductionConfigRecord;
   cmsBlogInitialized?: boolean;
   brandRoomKit?: BrandRoomBrandKit;
+  seoConfig?: SeoPlatformConfig;
+  businessDocumentTemplates?: any[] | null;
 }
 
 export interface MemberPermissions {
@@ -1970,6 +1975,8 @@ export interface DatabaseSchema {
   brand_room_collections: BrandRoomCollection[];
   brand_room_assets: BrandRoomAsset[];
   cms_blog_posts: CmsBlogPost[];
+  portfolio_case_studies: PortfolioCaseStudy[];
+  brand_room_ideas: BrandRoomIdeaRecord[];
   platform_settings: PlatformSettingsRecord;
 }
 
@@ -2043,6 +2050,17 @@ export class Database {
       store.initializeSync?.();
       this.data = store.load();
     }
+  }
+
+  public async init(): Promise<void> {
+    return this.initialize();
+  }
+
+  public getDatabaseSnapshot(): DatabaseSchema & { version: number } {
+    return {
+      ...this.data,
+      version: 11,
+    };
   }
 
   /**
@@ -8100,6 +8118,221 @@ export class Database {
     if (this.data.cms_blog_posts.length === before) return false;
     this.persist();
     return true;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Phase 14 — Portfolio CMS & Case Studies
+  // ---------------------------------------------------------------------------
+  public getPortfolioCaseStudies(onlyPublic = false): PortfolioCaseStudy[] {
+    const list = this.data.portfolio_case_studies || [];
+    const filtered = onlyPublic
+      ? list.filter((item) => item.status === "published" && item.visibility !== "confidential" && item.clientApproval)
+      : list;
+    return [...filtered].sort((a, b) => {
+      if (a.displayOrder !== b.displayOrder) return a.displayOrder - b.displayOrder;
+      return (b.updatedAt || b.createdAt).localeCompare(a.updatedAt || a.createdAt);
+    });
+  }
+
+  public getPortfolioCaseStudyById(id: string): PortfolioCaseStudy | null {
+    return (this.data.portfolio_case_studies || []).find((item) => item.id === id) || null;
+  }
+
+  public getPortfolioCaseStudyBySlug(slug: string): PortfolioCaseStudy | null {
+    return (this.data.portfolio_case_studies || []).find((item) => item.slug === slug) || null;
+  }
+
+  public createPortfolioCaseStudy(
+    input: Omit<PortfolioCaseStudy, "id" | "createdAt" | "updatedAt">
+  ): PortfolioCaseStudy {
+    if (!this.data.portfolio_case_studies) this.data.portfolio_case_studies = [];
+    const now = new Date().toISOString();
+    const slugBase = input.slug || input.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "");
+    let finalSlug = slugBase || `study-${Date.now()}`;
+    let count = 1;
+    while (this.data.portfolio_case_studies.some((p) => p.slug === finalSlug)) {
+      finalSlug = `${slugBase}-${++count}`;
+    }
+
+    const record: PortfolioCaseStudy = {
+      ...input,
+      id: "pcs_" + crypto.randomUUID().substring(0, 8),
+      slug: finalSlug,
+      deliverables: Array.isArray(input.deliverables) ? input.deliverables : [],
+      tags: Array.isArray(input.tags) ? input.tags : [],
+      displayOrder: typeof input.displayOrder === "number" ? input.displayOrder : 0,
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.data.portfolio_case_studies.unshift(record);
+    this.persist();
+    return record;
+  }
+
+  public updatePortfolioCaseStudy(
+    id: string,
+    updates: Partial<PortfolioCaseStudy>
+  ): PortfolioCaseStudy | null {
+    const item = (this.data.portfolio_case_studies || []).find((p) => p.id === id);
+    if (!item) return null;
+    Object.assign(item, updates, { updatedAt: new Date().toISOString() });
+    this.persist();
+    return item;
+  }
+
+  public deletePortfolioCaseStudy(id: string): boolean {
+    const before = (this.data.portfolio_case_studies || []).length;
+    this.data.portfolio_case_studies = (this.data.portfolio_case_studies || []).filter((p) => p.id !== id);
+    if (this.data.portfolio_case_studies.length === before) return false;
+    this.persist();
+    return true;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Phase 14 — Brand Room Idea Bank (4-layer Content Architecture)
+  // ---------------------------------------------------------------------------
+  public getBrandRoomIdeas(params?: {
+    category?: string;
+    status?: string;
+    onlyFavorites?: boolean;
+  }): BrandRoomIdeaRecord[] {
+    let list = [...(this.data.brand_room_ideas || [])];
+    if (params?.category && params.category !== "all") {
+      list = list.filter((i) => i.category === params.category);
+    }
+    if (params?.status && params.status !== "all") {
+      list = list.filter((i) => i.status === params.status);
+    }
+    if (params?.onlyFavorites) {
+      list = list.filter((i) => Boolean(i.isFavorite));
+    }
+    return list.sort((a, b) => {
+      if (Boolean(b.isPinned) !== Boolean(a.isPinned)) {
+        return (b.isPinned ? 1 : 0) - (a.isPinned ? 1 : 0);
+      }
+      return (b.updatedAt || b.createdAt).localeCompare(a.updatedAt || a.createdAt);
+    });
+  }
+
+  public getBrandRoomIdeaById(id: string): BrandRoomIdeaRecord | null {
+    return (this.data.brand_room_ideas || []).find((i) => i.id === id) || null;
+  }
+
+  public createBrandRoomIdea(item: Partial<BrandRoomIdeaRecord>): BrandRoomIdeaRecord {
+    if (!this.data.brand_room_ideas) this.data.brand_room_ideas = [];
+    const now = new Date().toISOString();
+    const record: BrandRoomIdeaRecord = {
+      id: item.id || "idea_" + crypto.randomUUID().substring(0, 8),
+      category: item.category || "artist_focused",
+      title: item.title || "Untitled Brand Room Idea",
+      seriesTitle: item.seriesTitle || "Platform Narrative",
+      angle: item.angle || "editorial",
+      objective: item.objective || "",
+      targetAudience: item.targetAudience || "Artists and Brands",
+      topic: item.topic || item.title || "Brand Room Direction",
+      keyMessage: item.keyMessage || item.headline || "",
+      formatId: item.formatId || "ig_feed",
+      layoutId: item.layoutId || "swiss_editorial",
+      illustrationId: item.illustrationId || "artist_studio_session",
+      paletteId: item.paletteId || "lagos_noir",
+      contactTreatment: item.contactTreatment || "website_strip",
+      eyebrow: item.eyebrow || "KEEDOHUB",
+      headline: item.headline || "",
+      subheadline: item.subheadline || "",
+      bodyCopy: item.bodyCopy || "",
+      ctaLabel: item.ctaLabel || "Learn More",
+      caption: item.caption || "",
+      hashtags: Array.isArray(item.hashtags) ? item.hashtags : [],
+      suggestedTiming: item.suggestedTiming || "Immediate",
+      status: item.status || "idea",
+      pillar: item.pillar,
+      problemSolved: item.problemSolved,
+      featureSpotlight: item.featureSpotlight,
+      culturalContext: item.culturalContext,
+      isFavorite: Boolean(item.isFavorite),
+      isPinned: Boolean(item.isPinned),
+      similarityScore: item.similarityScore,
+      similarityWarnings: item.similarityWarnings || [],
+      linkedAssetId: item.linkedAssetId,
+      source: item.source || "manual",
+      createdBy: item.createdBy || "system",
+      updatedBy: item.updatedBy,
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.data.brand_room_ideas.unshift(record);
+    this.persist();
+    return record;
+  }
+
+  public updateBrandRoomIdea(
+    id: string,
+    updates: Partial<BrandRoomIdeaRecord>
+  ): BrandRoomIdeaRecord | null {
+    const item = (this.data.brand_room_ideas || []).find((i) => i.id === id);
+    if (!item) return null;
+    Object.assign(item, updates, { updatedAt: new Date().toISOString() });
+    this.persist();
+    return item;
+  }
+
+  public deleteBrandRoomIdea(id: string): boolean {
+    const before = (this.data.brand_room_ideas || []).length;
+    this.data.brand_room_ideas = (this.data.brand_room_ideas || []).filter((i) => i.id !== id);
+    if (this.data.brand_room_ideas.length === before) return false;
+    this.persist();
+    return true;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Phase 14 — SEO & Discoverability Config
+  // ---------------------------------------------------------------------------
+  public getSeoConfig(): SeoPlatformConfig {
+    const ps = this.getPlatformSettings();
+    if (ps.seoConfig) return ps.seoConfig;
+    const defaultConfig: SeoPlatformConfig = {
+      siteUrl: "https://keedohub.com.ng",
+      defaultTitle: "KeedoHub — Creative Operating System for Music Artists & Brands",
+      defaultDescription: "Dedicated creative department for independent artists and modern brands in Lagos, Nigeria and worldwide.",
+      ogImageUrl: "/keedohub-card.png",
+      googleSiteVerification: "",
+      bingSiteVerification: "",
+      ga4MeasurementId: "",
+      organizationName: "KeedoHub",
+      organizationLocation: "Lagos, Nigeria",
+      updatedAt: new Date().toISOString(),
+    };
+    this.updatePlatformSettings({ seoConfig: defaultConfig });
+    return defaultConfig;
+  }
+
+  public updateSeoConfig(
+    patch: Partial<SeoPlatformConfig>,
+    updatedBy?: string
+  ): SeoPlatformConfig {
+    const current = this.getSeoConfig();
+    const updated: SeoPlatformConfig = {
+      ...current,
+      ...patch,
+      updatedAt: new Date().toISOString(),
+      updatedBy: updatedBy || current.updatedBy,
+    };
+    this.updatePlatformSettings({ seoConfig: updated, updatedBy });
+    return updated;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Phase 14 — Business Document Templates Override Persistence
+  // ---------------------------------------------------------------------------
+  public getBusinessDocumentTemplatesOverride(): any[] | null {
+    const ps = this.getPlatformSettings();
+    return Array.isArray(ps.businessDocumentTemplates) ? ps.businessDocumentTemplates : null;
+  }
+
+  public updateBusinessDocumentTemplates(templates: any[], updatedBy?: string): any[] {
+    const safeTemplates = Array.isArray(templates) ? templates : [];
+    this.updatePlatformSettings({ businessDocumentTemplates: safeTemplates, updatedBy });
+    return safeTemplates;
   }
 
   public getPlatformActivityLogs(filter?: { workspaceId?: string; limit?: number }) {

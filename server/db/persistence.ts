@@ -71,6 +71,8 @@ const ARRAY_COLLECTIONS = [
   "brand_room_collections",
   "brand_room_assets",
   "cms_blog_posts",
+  "portfolio_case_studies",
+  "brand_room_ideas",
 ] as const;
 
 export type ArrayCollectionKey = (typeof ARRAY_COLLECTIONS)[number];
@@ -132,6 +134,8 @@ export function createEmptyDatabase(): DatabaseSchema {
     brand_room_collections: [],
     brand_room_assets: [],
     cms_blog_posts: [],
+    portfolio_case_studies: [],
+    brand_room_ideas: [],
     platform_settings: {
       id: "global",
       maintenanceMode: false,
@@ -142,6 +146,16 @@ export function createEmptyDatabase(): DatabaseSchema {
       aiRateLimitPerMin: 60,
       auditRetentionDays: 90,
       updatedAt: now,
+      seoConfig: {
+        siteUrl: "https://keedohub.com.ng",
+        defaultTitle: "KeedoHub — Creative Operating System for Music Artists & Brands",
+        defaultDescription: "Dedicated creative department for independent artists and modern brands in Lagos, Nigeria and worldwide.",
+        ogImageUrl: "/keedohub-card.png",
+        organizationName: "KeedoHub",
+        organizationLocation: "Lagos, Nigeria",
+        updatedAt: now,
+      },
+      businessDocumentTemplates: null,
     },
   };
 }
