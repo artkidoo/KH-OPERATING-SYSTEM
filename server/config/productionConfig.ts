@@ -107,8 +107,23 @@ export function validateProductionConfig(env: NodeJS.ProcessEnv = process.env): 
     errors.push(
       "A strong signing secret (>= 32 characters) is required in production via KEEDOHUB_AUDIO_SIGNING_SECRET or SESSION_SECRET."
     );
-  } else if (isProd && !audioSecret && durableSigningSecretConfigured) {
-    warnings.push("KEEDOHUB_AUDIO_SIGNING_SECRET is unset; falling back to SESSION_SECRET for signed audio tokens.");
+  } else {
+    if (isProd && sessionSecret && !isStrongSecret(sessionSecret, 32)) {
+      errors.push("SESSION_SECRET is too weak for production (requires >= 32 non-default characters).");
+    }
+    if (isProd && audioSecret && !isStrongSecret(audioSecret, 32)) {
+      errors.push("KEEDOHUB_AUDIO_SIGNING_SECRET is too weak for production (requires >= 32 non-default characters).");
+    }
+    if (isProd && !audioSecret && durableSigningSecretConfigured) {
+      warnings.push("KEEDOHUB_AUDIO_SIGNING_SECRET is unset; falling back to SESSION_SECRET for signed audio tokens.");
+    }
+  }
+
+  const devBypassEnabled =
+    (env.ALLOW_DEV_LOGIN || "").toLowerCase().trim() === "true" ||
+    (env.DISABLE_AUTH || "").toLowerCase().trim() === "true";
+  if (isProd && devBypassEnabled) {
+    errors.push("Development auth bypass flags (ALLOW_DEV_LOGIN / DISABLE_AUTH) are forbidden in production.");
   }
 
   const appBaseUrl = (env.APP_BASE_URL || "").trim();

@@ -5,6 +5,8 @@ import dotenv from "dotenv";
 import { createEmptyDatabase, getDatabaseStore, resolvePersistenceConfig } from "./db/persistence";
 import { runDomainMigrations } from "./db/migrations";
 import {
+  canAcceptClientApproval,
+  canAcceptRevision,
   isTerminalJobStatus,
   isTerminalRequestStatus,
   normalizeJobStatusToLegacyRequestStatus,
@@ -2156,6 +2158,13 @@ export class Database {
 
   public async shutdown(): Promise<void> {
     await getDatabaseStore().shutdown();
+  }
+
+  public async flushPersistence(): Promise<void> {
+    const store = getDatabaseStore();
+    if (store.flush) {
+      await store.flush();
+    }
   }
 
   private persist(dataToSave?: DatabaseSchema) {
@@ -5624,11 +5633,11 @@ export class Database {
     );
   }
 
-  public getStudioDeliverableById(workspaceId: string, deliverableId?: string): StudioDeliverableRecord | undefined {
+  public getStudioDeliverableById(workspaceId: string, deliverableId: string): StudioDeliverableRecord | undefined {
     if (!this.data.studio_deliverables) this.data.studio_deliverables = [];
-    const targetId = deliverableId || workspaceId;
+    if (!workspaceId || !deliverableId) return undefined;
     return this.data.studio_deliverables.find(
-      (d) => d.id === targetId || (d.id === deliverableId && d.workspaceId === workspaceId)
+      (d) => d.id === deliverableId && d.workspaceId === workspaceId
     );
   }
 
@@ -7069,6 +7078,42 @@ export class Database {
     const now = new Date().toISOString();
     const reviewId = "rev_dec_" + crypto.randomUUID().substring(0, 8);
 
+    // Pre-validate workspace-scoped target entity and lifecycle transitions before mutating approval state
+    let scopedDeliverable: StudioDeliverableRecord | undefined;
+    let scopedJob: ProductionJobRecord | undefined;
+    if (req.entityType === "studio_deliverable") {
+      scopedDeliverable = this.getStudioDeliverableById(workspaceId, req.entityId);
+      if (!scopedDeliverable) {
+        throw new Error("Referenced studio deliverable not found in workspace");
+      }
+    } else if (req.entityType === "production_job" || req.entityType === "creative_request") {
+      const candidate = this.getProductionJobById(req.entityId) || this.getProductionJobByRequestId(req.entityId);
+      if (candidate) {
+        if (candidate.workspaceId !== workspaceId) {
+          throw new Error("Referenced production job does not belong to this workspace");
+        }
+        if (isTerminalJobStatus(candidate.status)) {
+          throw new Error(`Cannot record decision on production job in terminal status '${candidate.status}'`);
+        }
+        scopedJob = candidate;
+      }
+    }
+
+    const willApprove =
+      decision.status !== "changes_requested" &&
+      (req.assignedReviewers.every((r) => r.id === decision.reviewerId || r.email === decision.reviewerEmail || r.status === "approved") ||
+        req.assignedReviewers.length <= 1);
+    const willRequestChanges = decision.status === "changes_requested";
+
+    if (scopedJob) {
+      if (willApprove && !canAcceptClientApproval(scopedJob.status)) {
+        throw new Error(`Production job in status '${scopedJob.status}' is not ready for client approval`);
+      }
+      if (willRequestChanges && !canAcceptRevision(scopedJob.status)) {
+        throw new Error(`Production job in status '${scopedJob.status}' cannot accept revision requests`);
+      }
+    }
+
     const reviewEntry: ApprovalReviewDecision = {
       id: reviewId,
       reviewerId: decision.reviewerId,
@@ -7081,6 +7126,24 @@ export class Database {
       timestamp: now,
       requestedChanges: decision.requestedChanges,
     };
+
+    // Execute canonical entity transition before marking approval record complete (so invalid jobs throw cleanly)
+    if (scopedJob) {
+      if (willApprove) {
+        this.addJobApproval(scopedJob.id, {
+          approvedBy: decision.reviewerId,
+          approvedByName: decision.reviewerName,
+          note: decision.notes,
+        });
+      } else if (willRequestChanges) {
+        this.addJobRevision(scopedJob.id, {
+          reason: "Review Changes Requested",
+          requestedChanges: decision.notes || "Changes requested during review cycle",
+          requestedBy: decision.reviewerName,
+          requesterId: decision.reviewerId,
+        });
+      }
+    }
 
     req.reviews.push(reviewEntry);
 
@@ -7095,10 +7158,9 @@ export class Database {
     }
 
     // Determine overall status
-    if (decision.status === "changes_requested") {
+    if (willRequestChanges) {
       req.status = "changes_requested";
     } else {
-      // Check if all assigned reviewers have approved
       const allApproved = req.assignedReviewers.every((r) => r.status === "approved");
       if (allApproved || req.assignedReviewers.length <= 1) {
         req.status = "approved";
@@ -7109,81 +7171,17 @@ export class Database {
     }
     req.updatedAt = now;
 
-    // Sync underlying entity status if it's a studio deliverable, production job, or creative request
-    if (req.entityType === "studio_deliverable") {
-      const del = this.getStudioDeliverableById(req.entityId);
-      if (del) {
-        del.approvalStatus = req.status === "approved" ? "approved" : req.status === "changes_requested" ? "changes_requested" : "in_review";
-        if (req.status === "approved") {
-          del.status = "approved";
-        }
-      }
-    } else if (req.entityType === "production_job" || req.entityType === "creative_request") {
-      const job = this.getProductionJobById(req.entityId) || this.getProductionJobByRequestId(req.entityId);
-      if (job && !isTerminalJobStatus(job.status)) {
-        if (req.status === "approved") {
-          job.approvals = job.approvals || [];
-          job.approvals.unshift({
-            id: "papp_" + crypto.randomUUID().substring(0, 8),
-            jobId: job.id,
-            approvedBy: decision.reviewerId,
-            approvedByName: decision.reviewerName,
-            note: decision.notes,
-            createdAt: now,
-          });
-          job.deliverables.forEach((d) => {
-            d.status = "approved";
-            const latest = d.versions[d.versions.length - 1];
-            if (latest) latest.status = "approved";
-          });
-          job.status = "APPROVED";
-          job.updatedAt = now;
-          if (job.requestId) {
-            const cr = this.getCreativeRequestById(job.requestId);
-            if (cr) {
-              cr.lifecycleStatus = "APPROVED";
-              cr.status = normalizeJobStatusToLegacyRequestStatus("APPROVED");
-              cr.updatedAt = now;
-            }
-          }
-        } else if (req.status === "changes_requested") {
-          job.revisions = job.revisions || [];
-          job.revisions.unshift({
-            id: "prev_" + crypto.randomUUID().substring(0, 8),
-            jobId: job.id,
-            reason: "Review Changes Requested",
-            requestedChanges: decision.notes || "Changes requested during review cycle",
-            requestedBy: decision.reviewerName,
-            requesterId: decision.reviewerId,
-            status: "OPEN",
-            createdAt: now,
-          });
-          job.status = "REVISION_REQUESTED";
-          job.updatedAt = now;
-          if (job.requestId) {
-            const cr = this.getCreativeRequestById(job.requestId);
-            if (cr) {
-              cr.lifecycleStatus = "REVISION_REQUESTED";
-              cr.status = "revision";
-              cr.revisionCount = (cr.revisionCount || 0) + 1;
-              cr.revisions = cr.revisions || [];
-              cr.revisions.unshift({
-                id: "rev_" + crypto.randomUUID().substring(0, 8),
-                requestId: cr.id,
-                revisionNumber: cr.revisionCount,
-                reason: "Review Changes Requested",
-                instructions: decision.notes || "Changes requested during review cycle",
-                status: "OPEN",
-                requestedBy: "customer",
-                requestedByUserId: decision.reviewerId,
-                requestedByName: decision.reviewerName,
-                feedbackNotes: decision.notes || "Changes requested during review cycle",
-                createdAt: now,
-              });
-              cr.updatedAt = now;
-            }
-          }
-        }
+    if (scopedDeliverable) {
+      scopedDeliverable.approvalStatus =
+        req.status === "approved"
+          ? "approved"
+          : req.status === "changes_requested"
+          ? "changes_requested"
+          : "in_review";
+      if (req.status === "approved") {
+        scopedDeliverable.status = "approved";
+      } else if (req.status === "changes_requested") {
+        scopedDeliverable.status = "revision_requested";
       }
     }
 
@@ -9724,8 +9722,11 @@ export class Database {
     this.ensureProductionJobs();
     const job = this.getProductionJobById(jobId);
     if (!job) throw new Error("Production job not found: " + jobId);
-    if (isTerminalJobStatus(job.status)) {
+    if (isTerminalJobStatus(job.status) || !canAcceptClientApproval(job.status)) {
       throw new Error(`Cannot approve a production job in status ${job.status}`);
+    }
+    if (!job.deliverables || job.deliverables.length === 0) {
+      throw new Error("Cannot approve production job without deliverables");
     }
 
     const isClientVisibleVersion = (v: ProductionDeliverableVersionRecord) =>
@@ -9735,37 +9736,43 @@ export class Database {
 
     if (approvalData.deliverableId) {
       const del = job.deliverables.find((d) => d.id === approvalData.deliverableId);
-      if (del) {
-        const clientVersions = (del.versions || []).filter(isClientVisibleVersion);
-        if ((del.versions || []).length > 0 && clientVersions.length === 0) {
-          throw new Error("Cannot approve an internal-only draft deliverable");
-        }
+      if (!del) {
+        throw new Error(`Deliverable '${approvalData.deliverableId}' not found on production job ${job.id}`);
+      }
+      const clientVersions = (del.versions || []).filter(isClientVisibleVersion);
+      if ((del.versions || []).length > 0 && clientVersions.length === 0) {
+        throw new Error("Cannot approve an internal-only draft deliverable");
+      }
+      if (clientVersions.length === 0) {
+        throw new Error(`Deliverable '${del.title}' has no client-visible proof versions to approve`);
+      }
+      const latestClientVer = clientVersions[clientVersions.length - 1];
+      if (latestClientVer && approvalData.versionNumber && approvalData.versionNumber < latestClientVer.versionNumber) {
+        throw new Error(`Version ${approvalData.versionNumber} is superseded by v${latestClientVer.versionNumber}. Please approve the latest version.`);
+      }
+      del.status = "approved";
+      latestClientVer.status = "approved";
+      approvedVersionNum = latestClientVer.versionNumber;
+    } else {
+      const deliverablesWithVersions = job.deliverables.filter((d) => (d.versions || []).length > 0);
+      const hasAnyClientVisibleVersion = job.deliverables.some((d) => (d.versions || []).some(isClientVisibleVersion));
+      if (deliverablesWithVersions.length > 0 && !hasAnyClientVisibleVersion) {
+        throw new Error("Cannot approve job when only internal draft versions exist");
+      }
+      if (!hasAnyClientVisibleVersion) {
+        throw new Error("Cannot approve job until at least one deliverable has a client-visible proof version");
+      }
+      if (deliverablesWithVersions.some((d) => !(d.versions || []).some(isClientVisibleVersion))) {
+        throw new Error("Cannot approve job while a deliverable has only internal draft versions");
+      }
+      job.deliverables.forEach((d) => {
+        const clientVersions = (d.versions || []).filter(isClientVisibleVersion);
+        if (clientVersions.length === 0) return;
         const latestClientVer = clientVersions[clientVersions.length - 1];
-        if (latestClientVer && approvalData.versionNumber && approvalData.versionNumber < latestClientVer.versionNumber) {
-          throw new Error(`Version ${approvalData.versionNumber} is superseded by v${latestClientVer.versionNumber}. Please approve the latest version.`);
-        }
-        del.status = "approved";
+        d.status = "approved";
         if (latestClientVer) {
           latestClientVer.status = "approved";
           approvedVersionNum = latestClientVer.versionNumber;
-        }
-      }
-    } else {
-      const hasAnyVersions = job.deliverables.some((d) => (d.versions || []).length > 0);
-      const hasAnyClientVisibleVersion = job.deliverables.some((d) => (d.versions || []).some(isClientVisibleVersion));
-      if (hasAnyVersions && !hasAnyClientVisibleVersion) {
-        throw new Error("Cannot approve job when only internal draft versions exist");
-      }
-      // Mark deliverables with client-visible versions (or zero versions) approved
-      job.deliverables.forEach((d) => {
-        const clientVersions = (d.versions || []).filter(isClientVisibleVersion);
-        if ((d.versions || []).length === 0 || clientVersions.length > 0) {
-          d.status = "approved";
-          const latestClientVer = clientVersions[clientVersions.length - 1];
-          if (latestClientVer) {
-            latestClientVer.status = "approved";
-            approvedVersionNum = latestClientVer.versionNumber;
-          }
         }
       });
     }
@@ -9798,9 +9805,12 @@ export class Database {
       createdAt: now,
     });
 
+    const deliverablesWithVersionsAfter = job.deliverables.filter((d) => (d.versions || []).length > 0);
     const allApproved =
-      job.deliverables.length > 0 &&
-      job.deliverables.every((d) => d.status === "approved" || d.versions.length === 0);
+      deliverablesWithVersionsAfter.length > 0 &&
+      deliverablesWithVersionsAfter.every(
+        (d) => d.status === "approved" && (d.versions || []).some(isClientVisibleVersion)
+      );
     if (allApproved) {
       job.status = "APPROVED";
       job.deliveryState = {
@@ -9938,7 +9948,9 @@ export class Database {
     const job = this.getProductionJobById(jobId);
     if (!job) throw new Error("Production job not found: " + jobId);
     if (String(job.status) === "CANCELLED") {
-      throw new Error("Cannot deliver a cancelled production job");
+      const err: any = new Error("Cannot deliver a cancelled production job");
+      err.statusCode = 409;
+      throw err;
     }
 
     // Idempotent guard: already finalized delivery returns existing assets cleanly
@@ -9951,11 +9963,20 @@ export class Database {
       return { job, createdAssets: existingAssets };
     }
 
+    // Fail closed: final delivery is ONLY permitted once the job is APPROVED by an authorized client approver
+    if (job.status !== "APPROVED") {
+      const err: any = new Error(
+        `Cannot finalize delivery while job is in status '${job.status}'. Client approval is required before final delivery.`
+      );
+      err.statusCode = 409;
+      err.code = "APPROVAL_REQUIRED_FOR_DELIVERY";
+      throw err;
+    }
+
     const now = new Date().toISOString();
     const attemptCount = (job.deliveryState?.attemptCount || 0) + 1;
     const isClientVisibleVersion = (v: ProductionDeliverableVersionRecord) =>
       (v.status as string) !== "internal" && v.status !== "internal_review";
-    const hasAnyVersions = job.deliverables.some((d) => (d.versions || []).length > 0);
     const hasClientVisibleVersions = job.deliverables.some((d) => (d.versions || []).some(isClientVisibleVersion));
 
     const recordDeliveryFailure = (reason: string, code: string) => {
@@ -9990,10 +10011,13 @@ export class Database {
       throw err;
     }
 
-    if (hasAnyVersions && !hasClientVisibleVersions) {
-      const msg = "Cannot finalize delivery: only internal draft versions exist; upload a client_review proof first.";
+    if (!hasClientVisibleVersions) {
+      const msg = "Cannot finalize delivery: no client-visible proof versions exist to deliver.";
       recordDeliveryFailure(msg, "NO_CLIENT_VISIBLE_VERSION");
-      throw new Error(msg);
+      const err: any = new Error(msg);
+      err.statusCode = 409;
+      err.code = "NO_CLIENT_VISIBLE_VERSION";
+      throw err;
     }
 
     // Validate all latest client-visible URLs before committing delivery assets

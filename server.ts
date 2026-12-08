@@ -23,14 +23,17 @@ async function startServer() {
   for (const warning of configReport.warnings) {
     console.warn(`[Keedohub Config Warning] ${warning}`);
   }
+  const allowEphemeralPreview = (process.env.ALLOW_EPHEMERAL_JSON_FALLBACK || "").toLowerCase().trim() === "true";
   if (configReport.errors.length > 0) {
-    const levelPrefix = configReport.strictValidationEnabled ? "[Keedohub Config Error]" : "[Keedohub Config Notice]";
+    const mustFail =
+      configReport.strictValidationEnabled || (isProduction && !allowEphemeralPreview);
+    const levelPrefix = mustFail ? "[Keedohub Config Error]" : "[Keedohub Config Notice]";
     for (const msg of configReport.errors) {
       console.warn(`${levelPrefix} ${msg}`);
     }
-    if (configReport.strictValidationEnabled) {
+    if (mustFail) {
       throw new Error(
-        `STRICT_PRODUCTION_VALIDATION=true failed with ${configReport.errors.length} error(s): ${configReport.errors.join(" | ")}`
+        `Production configuration validation failed with ${configReport.errors.length} error(s): ${configReport.errors.join(" | ")}`
       );
     }
   }

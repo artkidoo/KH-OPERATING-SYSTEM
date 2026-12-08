@@ -348,7 +348,12 @@ CREATE INDEX IF NOT EXISTS idx_memory_ws ON creative_memory(workspace_id);
 
 -- ==============================================================================
 -- ROW-LEVEL SECURITY (RLS) POLICIES
--- Primary Security Boundary: Workspace Membership & Ownership
+-- Note: Direct server connections authenticated as the PostgreSQL table owner
+-- or `postgres` superuser bypass RLS unless FORCE ROW LEVEL SECURITY + non-owner
+-- credentials with session context (`auth.uid()` / `app.current_user_id`) are
+-- used. Application-layer `requireWorkspaceAccess` and tenant-scoped queries in
+-- Express are the primary runtime enforcement boundary when running PostgresStore;
+-- these policies enforce defense-in-depth for Supabase client/non-owner roles.
 -- ==============================================================================
 
 -- Helper function to check if current Supabase auth user is a member of workspace

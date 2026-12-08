@@ -652,7 +652,7 @@ export class WorkflowEngine {
   ) {
     if (approvalType === 'studio_quote') {
       const quote = db.getStudioQuoteById(entityId);
-      if (!quote) throw new Error("Studio quote not found");
+      if (!quote || quote.workspaceId !== workspaceId) throw new Error("Studio quote not found");
       
       const newStatus = action === 'approve' ? 'APPROVED' : 'DECLINED';
       db.updateStudioQuoteStatus(workspaceId, entityId, newStatus, {
@@ -675,7 +675,7 @@ export class WorkflowEngine {
     }
 
     if (approvalType === 'studio_deliverable') {
-      const deliverable = db.getStudioDeliverableById(entityId);
+      const deliverable = db.getStudioDeliverableById(workspaceId, entityId);
       if (!deliverable) throw new Error("Studio deliverable not found");
 
       let newStatus = deliverable.status;
@@ -724,9 +724,9 @@ export class WorkflowEngine {
       const project = db.getProjectById(entityId);
 
       // Project sprint sign-off is a task-level approval; there is no dedicated
-      // approvals record on the project. Validate the project exists, then
+      // approvals record on the project. Validate the project exists in this workspace, then
       // auto-resolve any matching approval notifications.
-      if (!project) throw new Error("Project not found");
+      if (!project || project.workspaceId !== workspaceId) throw new Error("Project not found");
 
       // Auto-resolve notifications
       const notifs = db.getNotifications(workspaceId);

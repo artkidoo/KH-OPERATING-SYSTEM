@@ -207,6 +207,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   );
   const [pendingJobId, setPendingJobId] = useState<string | null>(null);
   const [stats, setStats] = useState<AdminOverviewStats | null>(null);
+  const [statsError, setStatsError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
@@ -295,19 +296,26 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   const fetchOverviewStats = async () => {
     setLoading(true);
+    setStatsError(null);
     try {
       const res = await api.admin.getOverviewStats();
       if (res.stats) setStats(res.stats);
     } catch (err) {
-      console.error("Failed to fetch admin stats", err);
+      const message =
+        err instanceof Error && err.message
+          ? err.message
+          : "Unable to load operations overview right now.";
+      setStatsError(message);
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => {
-    if (hasAdminAccess(effectiveRole)) void fetchOverviewStats();
-  }, [effectiveRole]);
+    if (!isLoading && user && hasAdminAccess(effectiveRole)) {
+      void fetchOverviewStats();
+    }
+  }, [isLoading, user?.id, effectiveRole]);
 
   const alertsCount = stats?.operationalAlerts?.length || 0;
 
@@ -1211,6 +1219,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               <AdminOverviewTab
                 stats={stats}
                 loading={loading}
+                error={statsError}
                 onRefresh={fetchOverviewStats}
                 onNavigateTab={(tabId) => setActiveSubTab(tabId as AdminSubTab)}
               />

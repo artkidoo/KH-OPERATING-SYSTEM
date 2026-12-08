@@ -58,35 +58,19 @@ export const REQUEST_TRANSITIONS: Record<string, readonly string[]> = {
 };
 
 export function isTerminalJobStatus(status: string | undefined): boolean {
-  const norm = (status || "").toUpperCase();
+  const norm = (status || "").toUpperCase().trim();
   return norm === "DELIVERED" || norm === "CANCELLED";
 }
 
 export function isTerminalRequestStatus(status: string | undefined): boolean {
-  const norm = (status || "").toUpperCase();
+  const norm = (status || "").toUpperCase().trim();
   return norm === "COMPLETED" || norm === "CANCELLED";
 }
 
-export function canTransitionJob(from: string | undefined, to: string | undefined): boolean {
-  if (!to) return false;
-  const fromNorm = normalizeRequestStageToJobStatus(from);
-  const toNorm = to.toUpperCase() as CanonicalJobStatus;
-  if (!CANONICAL_JOB_STATUSES.includes(toNorm)) return false;
-  if (fromNorm === toNorm) return true;
-  return (JOB_TRANSITIONS[fromNorm] || []).includes(toNorm);
-}
-
-export function canTransitionRequest(from: string | undefined, to: string | undefined): boolean {
-  if (!to) return false;
-  const fromNorm = (from || "SUBMITTED").toUpperCase();
-  const toNorm = to.toUpperCase();
-  if (fromNorm === toNorm) return true;
-  if (isTerminalRequestStatus(fromNorm)) return false;
-  return (REQUEST_TRANSITIONS[fromNorm] || []).includes(toNorm);
-}
-
-export function normalizeRequestStageToJobStatus(stage: string | undefined): CanonicalJobStatus {
-  const norm = (stage || "SUBMITTED").toUpperCase().trim();
+export function tryNormalizeRequestStageToJobStatus(stage: string | undefined): CanonicalJobStatus | null {
+  if (typeof stage !== "string" || !stage.trim()) return null;
+  const norm = stage.toUpperCase().trim();
+  if (norm === "SUBMITTED") return "SUBMITTED";
   if (norm === "COMPLETED" || norm === "LIBRARY" || norm === "DELIVERY" || norm === "DELIVERED") {
     return "DELIVERED";
   }
@@ -120,7 +104,31 @@ export function normalizeRequestStageToJobStatus(stage: string | undefined): Can
   if (norm === "CANCELLED") {
     return "CANCELLED";
   }
-  return "SUBMITTED";
+  return null;
+}
+
+export function canTransitionJob(from: string | undefined, to: string | undefined): boolean {
+  if (!from || !to) return false;
+  const fromNorm = tryNormalizeRequestStageToJobStatus(from);
+  const toNorm = to.toUpperCase().trim() as CanonicalJobStatus;
+  if (!fromNorm || !CANONICAL_JOB_STATUSES.includes(toNorm)) return false;
+  if (fromNorm === toNorm) return true;
+  return (JOB_TRANSITIONS[fromNorm] || []).includes(toNorm);
+}
+
+export function canTransitionRequest(from: string | undefined, to: string | undefined): boolean {
+  if (!to) return false;
+  const fromNorm = (from || "SUBMITTED").toUpperCase().trim();
+  const toNorm = to.toUpperCase().trim();
+  if (!Object.prototype.hasOwnProperty.call(REQUEST_TRANSITIONS, fromNorm)) return false;
+  if (!Object.prototype.hasOwnProperty.call(REQUEST_TRANSITIONS, toNorm)) return false;
+  if (fromNorm === toNorm) return true;
+  if (isTerminalRequestStatus(fromNorm)) return false;
+  return (REQUEST_TRANSITIONS[fromNorm] || []).includes(toNorm);
+}
+
+export function normalizeRequestStageToJobStatus(stage: string | undefined): CanonicalJobStatus {
+  return tryNormalizeRequestStageToJobStatus(stage) ?? "SUBMITTED";
 }
 
 export function normalizeJobStatusToLegacyRequestStatus(
@@ -150,24 +158,26 @@ export function normalizeJobStatusToLegacyRequestStatus(
 }
 
 export function canAcceptClientApproval(jobStatus: string | undefined): boolean {
-  const norm = normalizeRequestStageToJobStatus(jobStatus);
-  return ["INTERNAL_REVIEW", "CLIENT_REVIEW", "REVISION_REQUESTED", "APPROVED"].includes(norm);
+  const norm = tryNormalizeRequestStageToJobStatus(jobStatus);
+  if (!norm) return false;
+  // Clients may ONLY approve once a job reaches CLIENT_REVIEW (or during follow-up revision/partial-approval).
+  // INTERNAL_REVIEW (internal QC) and earlier production stages must NEVER accept client approval.
+  return ["CLIENT_REVIEW", "REVISION_REQUESTED", "APPROVED"].includes(norm);
 }
 
 export function canAcceptRevision(status: string | undefined): boolean {
-  const norm = (status || "SUBMITTED").toUpperCase();
+  if (!status || typeof status !== "string") return false;
+  const norm = status.toUpperCase().trim();
   if (norm === "CANCELLED" || norm === "DELIVERED" || norm === "COMPLETED" || norm === "LIBRARY") {
     return false;
   }
   return [
     "CLIENT_REVIEW",
     "IN_REVIEW",
-    "INTERNAL_QC",
-    "INTERNAL_REVIEW",
     "FINAL_APPROVAL",
     "APPROVED",
-    "IN_PRODUCTION",
     "REVISION_REQUESTED",
     "REVISION",
   ].includes(norm);
 }
+

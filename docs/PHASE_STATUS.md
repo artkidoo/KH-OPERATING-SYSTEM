@@ -10,9 +10,9 @@
 
 | Metric | Value |
 |---|---|
-| **Active / Closing Phase** | **Phase 14 — Growth, Discoverability, Portfolio CMS & Creative Studio Excellence** (**Implemented & Verified**) |
-| **Next Approved Action** | **Provision Staging/Production Infrastructure** (`DATABASE_URL`, persistent audio POSIX volume mount, sandbox/live provider keys) per [`PRODUCTION_DEPLOYMENT_RUNBOOK.md`](./PRODUCTION_DEPLOYMENT_RUNBOOK.md) when deploying externally |
-| **Overall Codebase Baseline** | Vite + React + TypeScript + Express API (`server.ts`, `server/app.ts`, `server/routes.ts`, `server/billing/*`, `server/domain/brandRoom.ts`, `server/seo/seoService.ts`, `server/integrations/systemInventoryService.ts`); Phases 1–12 foundations preserved plus complete Admin HQ 8-domain Platform Systems Inventory, end-to-end `<SeoHead>` DOM + `/admin/seo` Audit & Route Inspector/Overrides + `/robots.txt` & `/sitemap.xml`, Portfolio Case Studies CMS CRUD (`/portfolio`, `/portfolio/:slug`) enforcing `clientApproval` & confidentiality guards, 4-Layer Brand Room Idea Engine / Memory Diagnostics / Similarity Alerts / Repurpose / `BrandRoomShareModal`, My Work domain skeletons (`ReviewRoomSkeleton`, `WorkspaceModuleSkeleton`), and 13 dead orphan components cleanly removed. |
+| **Active / Closing Phase** | **Production Integrity, Security & Tenant Isolation Milestone** (**Verified & Completed**, Phases 0–14 preserved) |
+| **Next Approved Action** | **Provision Managed PostgreSQL & Live Infrastructure** (`DATABASE_URL`, persistent audio POSIX volume mount, strong 32+ char `SESSION_SECRET` / `KEEDOHUB_AUDIO_SIGNING_SECRET`, sandbox/live provider keys) per [`PRODUCTION_DEPLOYMENT_RUNBOOK.md`](./PRODUCTION_DEPLOYMENT_RUNBOOK.md) when deploying externally |
+| **Overall Codebase Baseline** | Vite + React + TypeScript + Express API (`server.ts`, `server/app.ts`, `server/routes.ts`, `server/billing/*`, `server/domain/*`, `server/ai/*`, `server/db/*`, `server/seo/seoService.ts`, `server/integrations/systemInventoryService.ts`); Phases 1–14 foundations hardened across fail-closed production lifecycle gating (`productionLifecycle.ts`, `db.ts`, `routes.ts`), strict workspace/identity/support isolation (`requireWorkspaceAccess` + `isFullSystemAdmin`, `getStudioDeliverableById`, `validateWorkspaceEntityReferences`), Creative Brain AI RBAC & prompt/tool bounds (`creativeBrainService.ts`, `aiRoutes.ts`), transactional `PostgresStore` `flushPersistence()` error propagation (`503 PERSISTENCE_WRITE_FAILED`) & graceful shutdown drain (`persistence.ts`), and `NODE_ENV=production` fail-fast config enforcement (`productionConfig.ts`, `server.ts`). |
 
 ---
 
@@ -34,6 +34,7 @@
 | **Phase 11** | Staging Cutover & Live Infra Verification | **Accepted with Caveats / Blocked for Live Traffic** | Phases 1–10 | Automated SQL DDL/UNNEST/RLS test, audio range/backup verification, CDP headless Chrome smoke test, reverse proxy audit (`ADR-017`); external infra unverified |
 | **Phase 12** | Admin HQ, Platform Control & Brand Room Studio | **Completed** | Phases 1–11 | Consolidated Admin HQ + real action queues, isolated Brand Room Growth Studio with real exports, Blog & Banner CMS, Outbox console & streamlined Auth (`ADR-018`) |
 | **Phase 14** | Growth, Discoverability, Portfolio CMS & Creative Excellence | **Completed & Verified** | Phases 1–12 | Complete 8-domain Admin HQ Inventory, live `<SeoHead>` + route metadata/audit, Portfolio Case Studies CMS, 4-Layer Brand Room Engine & Share Kit, My Work skeletons, orphan cleanup (`167/167` tests + Chrome CDP verified) |
+| **Hardening** | Production Integrity, Security & Tenant Isolation Milestone | **Completed & Verified** | Phases 1–14 | Fail-closed lifecycle & delivery gates, cross-tenant & `support` isolation, Creative Brain RBAC/tool validation, `PostgresStore` `flushPersistence()` `503` propagation & startup fail-fast (`ADR-019`; `180/180` tests passing) |
 
 ---
 
@@ -515,3 +516,29 @@
   - `npx tsc --noEmit` (`lint_applet`) & `npm run build` (`compile_applet`): **passed (0 errors)**.
   - Live Headless Chromium CDP Verification: Seeded Admin HQ, public gated contact, consent-gated GA4, and multi-viewport checks (`1440×900`, `390×844`) passed with 0 runtime exceptions, 0 HTTP `>=500` errors, and 0px horizontal overflow. See [`PHASE14_RECOVERY_PROGRESS.md`](./PHASE14_RECOVERY_PROGRESS.md).
   - Clean Empty Database: `data/keedohub_db.json` verified restored to pristine template (0 users, 0 sessions, 0 workspaces).
+
+---
+
+### Production Integrity, Security & Tenant Isolation Milestone (`ADR-019`)
+- **Status:** `Implemented` (**Completed & Verified**)
+- **Dependencies:** Phases 1–14 verified foundations (`ADR-001`–`ADR-018`).
+- **Implemented Audit Remediations:**
+  1. **Fail-Closed Production Lifecycle, Approval & Delivery Gates (`server/domain/productionLifecycle.ts`, `server/db.ts`, `server/routes.ts`):**
+     - `tryNormalizeRequestStageToJobStatus`, `canTransitionJob`, and `canTransitionRequest` fail closed (`null`/`false`) on unknown stages; `/admin/production/jobs/:jobId`, `.../transition`, `.../unblock`, and legacy `/admin/production/requests/:requestId/*` return `400`/`409` on invalid or direct-`DELIVERED` transitions.
+     - Removed `"INTERNAL_REVIEW"` / `"INTERNAL_QC"` from `canAcceptClientApproval` and `canAcceptRevision`; `addJobApproval` and `submitApprovalDecision` enforce tenant scoping, block internal-only draft approvals and 0-version proof shells (`409`), and preserve multi-deliverable unused template slots safely; `finalizeJobDelivery` and legacy `/admin/production/requests/:requestId/deliver` enforce `job.status === "APPROVED"` (`409`); `/production-jobs/.../versions/:versionNumber/access` enforces `isApprovedOrDelivered` (`403`) on master downloads (`?mode=download`); studio `sync-to-vault` rejects unapproved deliverables (`409`) and removes Unsplash fallback URLs.
+  2. **Tenant Isolation & Least-Privilege RBAC (`server/db.ts`, `server/workflow/workflowEngine.ts`, `server/routes.ts`):**
+     - Fixed `getStudioDeliverableById(workspaceId, deliverableId)` cross-tenant short-circuit and enforced workspace ownership in `WorkflowEngine.handleApprovalAction` and `validateWorkspaceEntityReferences` (`tasks`, `assets`, `content_items`, `creative_requests`, `brand-os/moments`, `studio/deliverables`, admin job edits).
+     - Replaced `["super_admin", "admin", "support"]` with `isFullSystemAdmin(req.user!.systemRole)` on workspace access and production/Brand-OS decisions so uninvited `support` accounts cannot bypass tenant membership (`403`) or view internal notes/drafts.
+  3. **Creative Brain & AI Prompt/Tool Security (`server/ai/creativeBrainService.ts`, `server/ai/aiRoutes.ts`):**
+     - Wired explicit `canEdit` enforcement (`403`) across `directActionRequest`, offline prefix mutations (`create task:`, `create project:`, `create release:`, `create campaign:`, etc.), `executeBrainTool`, and `createMemoryCandidate` writes (both Gemini and algorithmic paths).
+     - Added bounded string/enum/budget validation and workspace + `artist`/`brand` ownership verification across all 8 `executeBrainTool` actions; separated `config.systemInstruction` and `<untrusted_user_message>` / `<untrusted_user_input>` delimiters across `CreativeBrainService` and `aiRoutes.ts`.
+  4. **PostgreSQL Durability, Flush Error Propagation & Startup Fail-Fast (`server/db/persistence.ts`, `server/db.ts`, `server/billing/billingRoutes.ts`, `server/routes.ts`, `server/config/productionConfig.ts`, `server.ts`, `server/db/supabase_schema.sql`):**
+     - Replaced swallowed `.catch(...)` in `PostgresStore` with serialized `runFlushLoop()`, `flushPromise`, retry-safe `pendingSnapshot`, `shutdown()` drain prior to `pool.end()`, and `Database.flushPersistence()` surfaced as HTTP `503 PERSISTENCE_WRITE_FAILED` on critical auth, production approval/delivery, and billing/webhook mutations; `JsonStore` similarly tracks `lastWriteError`.
+     - Updated `supabase_schema.sql` header comments truthfully noting owner connections bypass PostgreSQL RLS unless using non-owner roles, so Express `requireWorkspaceAccess` + tenant scoping remain the primary runtime isolation layer.
+     - Enforced explicit `SESSION_SECRET` / `KEEDOHUB_AUDIO_SIGNING_SECRET` strength and `ALLOW_DEV_LOGIN`/`DISABLE_AUTH` rejection in `NODE_ENV=production` (`productionConfig.ts`), and made `server.ts` fail fast on `configReport.errors` in `NODE_ENV=production` unless `ALLOW_EPHEMERAL_JSON_FALLBACK=true` is explicitly configured for standalone preview containers.
+- **Verification Evidence:**
+  - `npm run lint` (`tsc --noEmit`): **passed (exit 0)**.
+  - `npm test`: **180/180 tests passed across 47 suites (0 failed)** across all 21 test files (including `tests/productionIntegrity.audit.test.ts` 5/5).
+  - `npm run build` (`vite build && esbuild server.ts ...`): **passed (exit 0)**.
+  - **Scope Note:** Container sandbox has no live external PostgreSQL server running; `PostgresStore` SQL generation, `COMMIT`/`ROLLBACK` transaction handling, `flush()` `503` propagation, and `shutdown()` drain were verified against a mock `pg.Pool` harness in `tests/productionIntegrity.audit.test.ts` and `tests/phase11.stagingCutover.test.ts`.
+

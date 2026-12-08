@@ -271,6 +271,7 @@ export interface DatabaseStore {
   initialize(): Promise<void>;
   load(): DatabaseSchema;
   save(data: DatabaseSchema): void;
+  flush?(): Promise<void>;
   shutdown(): Promise<void>;
   healthCheck?(): Promise<{ ok: boolean; engine: DbEngine; latencyMs: number; details?: string }>;
 }
@@ -291,6 +292,7 @@ export class JsonStore implements DatabaseStore {
   readonly label = "JSON file (DEV/TEST or unconfigured standalone fallback)";
   private data: DatabaseSchema;
   private filePath: string;
+  private lastWriteError: Error | null = null;
 
   constructor(filePath: string = getJsonDbPath()) {
     this.filePath = filePath;
@@ -326,6 +328,7 @@ export class JsonStore implements DatabaseStore {
   }
 
   private ensureWritableWrite(serialized: string): void {
+    this.lastWriteError = null;
     try {
       this.atomicWriteSync(this.filePath, serialized);
     } catch (primaryErr) {
@@ -336,10 +339,20 @@ export class JsonStore implements DatabaseStore {
           this.filePath = fallbackPath;
           return;
         } catch {
-          /* fall through to warning */
+          /* fall through to captured write error */
         }
       }
+      this.lastWriteError = Object.assign(
+        new Error("JSON persistence write failed"),
+        { statusCode: 503, code: "PERSISTENCE_WRITE_FAILED", cause: primaryErr }
+      );
       console.error("[DB] JSON store persist failed:", primaryErr);
+    }
+  }
+
+  async flush(): Promise<void> {
+    if (this.lastWriteError) {
+      throw this.lastWriteError;
     }
   }
 
@@ -418,9 +431,10 @@ export class PostgresStore implements DatabaseStore {
   readonly label = "PostgreSQL (production)";
   private pool: Pool;
   private data: DatabaseSchema;
-  private writeChain: Promise<void> = Promise.resolve();
   private pendingSnapshot: string | null = null;
   private writeInFlight = false;
+  private flushPromise: Promise<void> | null = null;
+  private lastWriteError: Error | null = null;
 
   constructor(databaseUrl: string, poolOverride?: Pool) {
     if (!databaseUrl && !poolOverride) {
@@ -532,26 +546,49 @@ export class PostgresStore implements DatabaseStore {
   load(): DatabaseSchema {
     return this.data;
   }
-save(data: DatabaseSchema): void {
+  save(data: DatabaseSchema): void {
     // Coalesce full-snapshot writes: only the latest state needs to be durable.
     this.pendingSnapshot = JSON.stringify(sanitizeDatabase(data));
-    if (!this.writeInFlight) {
-      this.writeInFlight = true;
-      this.writeChain = this.writeChain
-        .then(() => this.flushLoop())
-        .catch((err) => console.error("[DB] PostgreSQL persistence error:", err));
+    this.lastWriteError = null;
+    if (!this.flushPromise) {
+      this.flushPromise = this.runFlushLoop();
     }
   }
 
-  private async flushLoop(): Promise<void> {
+  private async runFlushLoop(): Promise<void> {
+    this.writeInFlight = true;
     try {
       while (this.pendingSnapshot) {
         const snapshot = this.pendingSnapshot;
         this.pendingSnapshot = null;
         await this.commitSnapshot(snapshot);
       }
+    } catch (err: any) {
+      this.lastWriteError = Object.assign(
+        new Error(err?.message || "PostgreSQL persistence commit failed"),
+        { statusCode: 503, code: "PERSISTENCE_WRITE_FAILED", cause: err }
+      );
+      console.error("[DB] PostgreSQL persistence error:", err);
     } finally {
       this.writeInFlight = false;
+      this.flushPromise = null;
+      if (this.pendingSnapshot && !this.lastWriteError) {
+        this.flushPromise = this.runFlushLoop();
+      }
+    }
+  }
+
+  async flush(): Promise<void> {
+    while (this.flushPromise || (this.pendingSnapshot && !this.lastWriteError)) {
+      if (!this.flushPromise && this.pendingSnapshot) {
+        this.flushPromise = this.runFlushLoop();
+      }
+      if (this.flushPromise) {
+        await this.flushPromise;
+      }
+    }
+    if (this.lastWriteError) {
+      throw this.lastWriteError;
     }
   }
 
@@ -637,7 +674,14 @@ save(data: DatabaseSchema): void {
   }
 
   async shutdown(): Promise<void> {
-    await this.writeChain.catch(() => undefined);
+    while (this.flushPromise || (this.pendingSnapshot && !this.lastWriteError)) {
+      if (!this.flushPromise && this.pendingSnapshot) {
+        this.flushPromise = this.runFlushLoop();
+      }
+      if (this.flushPromise) {
+        await this.flushPromise.catch(() => undefined);
+      }
+    }
     await this.pool.end();
   }
 }

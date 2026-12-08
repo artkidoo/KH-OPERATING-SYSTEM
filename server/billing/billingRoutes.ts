@@ -656,6 +656,7 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
             actorRole: "customer",
             sourceLabel: "checkout_verify",
           });
+          await db.flushPersistence();
           const entitlements = db.getWorkspaceEntitlements(workspaceId, true);
           return res.json({
             verified: true,
@@ -676,6 +677,7 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
             actorEmail: user.email,
             actorRole: "customer",
           });
+          await db.flushPersistence();
           const entitlements = db.getWorkspaceEntitlements(workspaceId, true);
           return res.status(402).json({
             verified: false,
@@ -697,6 +699,13 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
           entitlements: db.getWorkspaceEntitlements(workspaceId, true),
         });
       } catch (err: any) {
+        if (err?.code === "PERSISTENCE_WRITE_FAILED") {
+          return res.status(503).json({
+            verified: false,
+            error: "Persistence write failed; retry verification shortly.",
+            code: "PERSISTENCE_WRITE_FAILED",
+          });
+        }
         const isProviderErr = err instanceof PaymentProviderError;
         return res.status(isProviderErr ? err.httpStatus : 502).json({
           verified: false,
@@ -713,7 +722,7 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
     "/workspaces/:workspaceId/billing/downgrade",
     requireAuth,
     requireWorkspaceAccess,
-    (req: Request, res: Response) => {
+    async (req: Request, res: Response) => {
       const user = getRequestUser(req)!;
       const { workspaceId } = req.params;
       if (!canManageWorkspace(user, workspaceId)) {
@@ -771,6 +780,12 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
         newStatus: updatedSub.status,
         reason: cleanReason,
       });
+
+      try {
+        await db.flushPersistence();
+      } catch {
+        return res.status(503).json({ error: "Persistence write failed; please retry shortly.", code: "PERSISTENCE_WRITE_FAILED" });
+      }
 
       const entitlements = db.getWorkspaceEntitlements(workspaceId, true);
       res.json({
@@ -906,7 +921,7 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
   );
 
   // 7. Verified Paystack Webhook (HMAC SHA-512 over exact raw request bytes)
-  apiRouter.post("/webhooks/paystack", webhookRateLimit, (req: Request, res: Response) => {
+  apiRouter.post("/webhooks/paystack", webhookRateLimit, async (req: Request, res: Response) => {
     const rawBody = (req as Request & { rawBody?: Buffer }).rawBody;
     const sigHeader = req.headers["x-paystack-signature"] as string | undefined;
     const verification = verifyPaystackWebhookSignature(rawBody, sigHeader);
@@ -1027,11 +1042,17 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
       }
     }
 
+    try {
+      await db.flushPersistence();
+    } catch {
+      return res.status(503).json({ error: "Persistence write failed; retry webhook delivery.", code: "PERSISTENCE_WRITE_FAILED" });
+    }
+
     return res.json({ received: true, eventId: webhookEvent.id });
   });
 
   // 8. Verified Flutterwave Webhook (verif-hash timing-safe equality)
-  apiRouter.post("/webhooks/flutterwave", webhookRateLimit, (req: Request, res: Response) => {
+  apiRouter.post("/webhooks/flutterwave", webhookRateLimit, async (req: Request, res: Response) => {
     const verifHash = req.headers["verif-hash"] as string | undefined;
     const verification = verifyFlutterwaveWebhookSignature(verifHash);
 
@@ -1121,6 +1142,12 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
           });
         }
       }
+    }
+
+    try {
+      await db.flushPersistence();
+    } catch {
+      return res.status(503).json({ error: "Persistence write failed; retry webhook delivery.", code: "PERSISTENCE_WRITE_FAILED" });
     }
 
     return res.json({ received: true, eventId: webhookEvent.id });

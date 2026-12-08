@@ -8,12 +8,12 @@ Last updated: Phase 9 — Quality, Performance & Scale Audit and Hardening.
 
 - **Server Entrypoint:** `server.ts` -> Express API (`server/app.ts` + `server/routes.ts` + `server/billing/billingRoutes.ts`) + Vite dev middleware (dev) or static `dist/` bundle (production).
 - **Persistence Modes (`server/db/persistence.ts`):**
-  - **PostgreSQL (`DB_ENGINE=postgres` or `DATABASE_URL` configured):** Stores all 48 KeedoHub collections (`ARRAY_COLLECTIONS` + `platform_settings`) inside JSONB tables (`kh_<collection>`) with `workspace_id` B-tree indexes (`idx_kh_<collection>_workspace_id`), PostgreSQL RLS helper policies (`kh_current_user_id()`, `kh_is_workspace_member()`), coalesced async snapshot commits (`PostgresStore.commitSnapshot`) using parameterized `UNNEST` batch inserts, and graceful shutdown drain (`await db.shutdown()`).
-  - **Local JSON File (`JsonStore`):** Used automatically in dev/test (`data/keedohub_db.json` or `KEEDOHUB_JSON_DB_PATH`). Uses atomic write-to-temp-file + `fs.renameSync` to prevent file truncation on crash. Explicit `DB_ENGINE=json` is blocked when `NODE_ENV=production`.
+  - **PostgreSQL (`DB_ENGINE=postgres` or `DATABASE_URL` configured):** Stores all KeedoHub collections (`ARRAY_COLLECTIONS` + `platform_settings`) inside JSONB tables (`kh_<collection>`) with `workspace_id` B-tree indexes (`idx_kh_<collection>_workspace_id`), PostgreSQL RLS helper policies (`kh_current_user_id()`, `kh_is_workspace_member()`), serialized coalesced async snapshot commits (`PostgresStore.runFlushLoop` + `commitSnapshot`) using parameterized `UNNEST` batch inserts, explicit flush error propagation (`await db.flushPersistence()` -> HTTP `503 PERSISTENCE_WRITE_FAILED` on critical auth/billing/production mutations), and graceful shutdown drain (`await db.shutdown()` drains in-flight and queued snapshots before closing `pool`). Note: standard table-owner/superuser PostgreSQL roles bypass RLS unless queries run as a non-owner role with session auth GUCs, so Express `requireWorkspaceAccess` and workspace-scoped DB lookups are the primary runtime isolation boundary.
+  - **Local JSON File (`JsonStore`):** Used automatically in dev/test (`data/keedohub_db.json` or `KEEDOHUB_JSON_DB_PATH`). Uses atomic write-to-temp-file + `fs.renameSync` and tracks `lastWriteError` surfaced through `flushPersistence()`. When `NODE_ENV=production`, `server.ts` fails fast on configuration/persistence errors unless `ALLOW_EPHEMERAL_JSON_FALLBACK=true` is explicitly set for standalone preview containers.
 - **Important Horizontal-Scaling Constraint (Current Architecture):**
   - `server/db.ts` (`Database`) maintains an authoritative **in-memory `DatabaseSchema` snapshot** loaded at startup and persisted via `JsonStore` / `PostgresStore.commitSnapshot`.
   - Additionally, the email outbox retry worker (`notificationService.startOutboxWorker`), auth rate limiters (`authRateLimit`), and server AI cooldown guards live in process memory.
-  - **Operational Rule:** Deploy as a **single active replica (`minInstances=1, maxInstances=1`)** with persistent volume or Cloud SQL PostgreSQL until Phase 10+ distributed storage/locking (`SELECT/INSERT/UPDATE` per-entity SQL queries + Redis/DB rate-limit store) is introduced. Running multiple concurrent replicas against `PostgresStore` will overwrite snapshots between instances.
+  - **Operational Rule:** Deploy as a **single active replica (`minInstances=1, maxInstances=1`)** with persistent volume or Cloud SQL PostgreSQL until distributed storage/locking (`SELECT/INSERT/UPDATE` per-entity SQL queries + Redis/DB rate-limit store) is introduced. Running multiple concurrent replicas against `PostgresStore` will overwrite snapshots between instances.
 
 ---
 
@@ -39,11 +39,11 @@ Configure all required secrets via platform secret manager (Cloud Run Secrets / 
 
 | Variable | Required in Production? | Purpose & Notes |
 | --- | --- | --- |
-| `NODE_ENV=production` | **Required** | Enables production static serving, CSP `script-src` hash, HSTS (on HTTPS), forbids `DB_ENGINE=json`. |
+| `NODE_ENV=production` | **Required** | Enables production static serving, CSP `script-src` hash, HSTS (on HTTPS), forbids `ALLOW_DEV_LOGIN=true` / `DISABLE_AUTH=true` / `DB_ENGINE=json`, and enforces fail-fast config validation unless `ALLOW_EPHEMERAL_JSON_FALLBACK=true` is explicitly set for preview mode. |
 | `DATABASE_URL` | **Required** | PostgreSQL connection URI. Set `DB_ENGINE=postgres` explicitly to fail fast if omitted. |
 | `APP_BASE_URL` | **Required** | Canonical origin (e.g. `https://app.keedohub.com`) for payment callback verification & links. |
-| `SESSION_SECRET` | **Required** | Server secret fallback and session/signing stability across restarts. |
-| `KEEDOHUB_AUDIO_SIGNING_SECRET` | **Recommended** | Dedicated HMAC SHA-256 secret for short-lived signed audio URLs (`/api/assets/:id/audio?token=...`). Falls back to `SESSION_SECRET`; ephemeral fallback invalidates active playback links on restart. |
+| `SESSION_SECRET` | **Required** | Strong (>= 32 char, non-placeholder) server secret for session/token signing stability across restarts. |
+| `KEEDOHUB_AUDIO_SIGNING_SECRET` | **Recommended** | Dedicated strong (>= 32 char) HMAC SHA-256 secret for short-lived signed audio URLs (`/api/assets/:id/audio?token=...`). Falls back to `SESSION_SECRET` only when omitted; weak values are rejected in production. |
 | `KEEDOHUB_PRIVATE_AUDIO_DIR` | **Recommended** | Persistent mount path (e.g. GCS FUSE / persistent disk) outside public web root for master audio storage. |
 | `RESEND_API_KEY` or `SENDGRID_API_KEY` | **Recommended** | Live transactional email delivery (`EMAIL_FROM` should match verified sender domain). |
 | `PAYSTACK_SECRET_KEY` / `FLW_SECRET_KEY` + `FLW_SECRET_HASH` | **Required for Paid Billing** | Live payment gateway verification and webhook HMAC validation. |
