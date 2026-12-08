@@ -445,3 +445,127 @@ CREATE POLICY rls_invoices ON invoices
 -- Creative Memory Policy
 CREATE POLICY rls_memory ON creative_memory
     FOR ALL USING (is_workspace_member(workspace_id));
+
+-- =============================================================================
+-- PHASE 15: CENTRAL DOCUMENT GOVERNANCE, REQUESTS & GENERATED DOCUMENTS
+-- =============================================================================
+
+CREATE TABLE IF NOT EXISTS document_templates (
+    id TEXT PRIMARY KEY,
+    slug TEXT NOT NULL UNIQUE,
+    legacy_ids TEXT[] DEFAULT '{}',
+    legacy_type TEXT,
+    name TEXT NOT NULL,
+    description TEXT,
+    category TEXT NOT NULL,
+    document_type TEXT NOT NULL,
+    audiences TEXT[] NOT NULL DEFAULT '{"brand"}',
+    allow_shared BOOLEAN DEFAULT false,
+    status TEXT NOT NULL DEFAULT 'draft',
+    current_version INT NOT NULL DEFAULT 1,
+    published_version INT,
+    design_family TEXT NOT NULL DEFAULT 'editorial_modern',
+    composition JSONB NOT NULL DEFAULT '{}'::jsonb,
+    page_size_support TEXT[] NOT NULL DEFAULT '{"A4","LETTER"}',
+    fields_schema JSONB NOT NULL DEFAULT '[]'::jsonb,
+    suited_industries TEXT[] DEFAULT '{}',
+    access_policy JSONB NOT NULL DEFAULT '{}'::jsonb,
+    created_by TEXT,
+    updated_by TEXT,
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW(),
+    published_at TIMESTAMPTZ,
+    archived_at TIMESTAMPTZ
+);
+
+CREATE INDEX IF NOT EXISTS idx_doc_templates_status ON document_templates(status);
+CREATE INDEX IF NOT EXISTS idx_doc_templates_type ON document_templates(document_type);
+
+CREATE TABLE IF NOT EXISTS document_template_versions (
+    id TEXT PRIMARY KEY,
+    template_id TEXT NOT NULL REFERENCES document_templates(id) ON DELETE CASCADE,
+    version_number INT NOT NULL,
+    status TEXT NOT NULL,
+    snapshot JSONB NOT NULL,
+    change_note TEXT,
+    created_by TEXT NOT NULL,
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    published_at TIMESTAMPTZ,
+    UNIQUE(template_id, version_number)
+);
+
+CREATE INDEX IF NOT EXISTS idx_doc_versions_tpl ON document_template_versions(template_id);
+
+CREATE TABLE IF NOT EXISTS document_requests (
+    id TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    identity_type TEXT NOT NULL,
+    requested_by_user_id TEXT NOT NULL,
+    requested_by_name TEXT NOT NULL,
+    requested_by_email TEXT NOT NULL,
+    template_id TEXT NOT NULL REFERENCES document_templates(id),
+    template_slug TEXT NOT NULL,
+    template_name TEXT NOT NULL,
+    template_version INT NOT NULL DEFAULT 1,
+    document_type TEXT NOT NULL,
+    design_family TEXT NOT NULL,
+    title TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'requested',
+    page_size TEXT NOT NULL DEFAULT 'A4',
+    user_values JSONB NOT NULL DEFAULT '{}'::jsonb,
+    notes TEXT,
+    review_notes TEXT,
+    needs_info_prompt TEXT,
+    assigned_admin_id TEXT,
+    assigned_admin_name TEXT,
+    generated_document_id TEXT,
+    allow_download BOOLEAN DEFAULT false,
+    history JSONB NOT NULL DEFAULT '[]'::jsonb,
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_doc_reqs_ws ON document_requests(workspace_id);
+CREATE INDEX IF NOT EXISTS idx_doc_reqs_status ON document_requests(status);
+
+CREATE TABLE IF NOT EXISTS generated_documents (
+    id TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    identity_type TEXT NOT NULL,
+    request_id TEXT NOT NULL REFERENCES document_requests(id) ON DELETE CASCADE,
+    template_id TEXT NOT NULL REFERENCES document_templates(id),
+    template_slug TEXT NOT NULL,
+    template_name TEXT NOT NULL,
+    template_version INT NOT NULL DEFAULT 1,
+    document_type TEXT NOT NULL,
+    design_family TEXT NOT NULL,
+    title TEXT NOT NULL,
+    page_size TEXT NOT NULL DEFAULT 'A4',
+    resolved_fields JSONB NOT NULL DEFAULT '{}'::jsonb,
+    field_audit JSONB NOT NULL DEFAULT '[]'::jsonb,
+    verified_snapshot JSONB NOT NULL DEFAULT '{}'::jsonb,
+    render_checksum TEXT NOT NULL,
+    allow_download BOOLEAN DEFAULT false,
+    status TEXT NOT NULL DEFAULT 'ready',
+    created_by TEXT NOT NULL,
+    approved_by TEXT,
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_gen_docs_ws ON generated_documents(workspace_id);
+CREATE INDEX IF NOT EXISTS idx_gen_docs_req ON generated_documents(request_id);
+
+ALTER TABLE document_templates ENABLE ROW LEVEL SECURITY;
+ALTER TABLE document_template_versions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE document_requests ENABLE ROW LEVEL SECURITY;
+ALTER TABLE generated_documents ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY rls_document_templates_read ON document_templates
+    FOR SELECT USING (status = 'published' OR is_super_admin());
+
+CREATE POLICY rls_document_requests ON document_requests
+    FOR ALL USING (is_workspace_member(workspace_id) OR is_super_admin());
+
+CREATE POLICY rls_generated_documents ON generated_documents
+    FOR ALL USING (is_workspace_member(workspace_id) OR is_super_admin());
