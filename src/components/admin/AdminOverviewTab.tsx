@@ -26,7 +26,6 @@ import { AdminOverviewStats } from "../../types";
 interface AdminOverviewTabProps {
   stats: AdminOverviewStats | null;
   loading: boolean;
-  error?: string | null;
   onRefresh: () => void;
   onNavigateTab: (tabId: string) => void;
 }
@@ -34,7 +33,6 @@ interface AdminOverviewTabProps {
 export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({
   stats,
   loading,
-  error,
   onRefresh,
   onNavigateTab,
 }) => {
@@ -46,29 +44,7 @@ export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({
     );
   }
 
-  if (!stats) {
-    return (
-      <div className="bento-card p-8 text-center space-y-4 max-w-lg mx-auto my-8 border-amber-500/30">
-        <AlertTriangle className="w-8 h-8 text-amber-400 mx-auto" />
-        <div className="space-y-1">
-          <h2 className="text-base font-bold text-theme-main">
-            Unable to load operations overview
-          </h2>
-          <p className="text-xs text-theme-muted">
-            {error || "The server connection was interrupted while loading admin telemetry."}
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={onRefresh}
-          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-theme-accent text-white text-xs font-bold hover:opacity-95 cursor-pointer"
-        >
-          <RefreshCw className="w-3.5 h-3.5" />
-          Retry Overview
-        </button>
-      </div>
-    );
-  }
+  if (!stats) return null;
 
   const queues = stats.operationalQueues;
   const alerts = stats.operationalAlerts || [];

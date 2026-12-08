@@ -159,38 +159,10 @@ export async function apiRequest<T>(endpoint: string, options: RequestInit = {})
     headers["Authorization"] = `Bearer ${token}`;
   }
 
-  const method = (options.method || "GET").toUpperCase();
-  const isIdempotent = method === "GET" || method === "HEAD";
-  const maxAttempts = isIdempotent ? 3 : 1;
-
-  let response: Response | undefined;
-  let lastNetworkError: unknown;
-
-  for (let attempt = 0; attempt < maxAttempts; attempt++) {
-    try {
-      response = await fetch(endpoint, {
-        ...options,
-        headers,
-      });
-      break;
-    } catch (err: any) {
-      if (err?.name === "AbortError" || options.signal?.aborted) {
-        throw err;
-      }
-      lastNetworkError = err;
-      if (attempt < maxAttempts - 1) {
-        await new Promise((resolve) => setTimeout(resolve, 300 * (attempt + 1)));
-      }
-    }
-  }
-
-  if (!response) {
-    const detail =
-      lastNetworkError instanceof Error && lastNetworkError.message && lastNetworkError.message !== "Failed to fetch"
-        ? ` (${lastNetworkError.message})`
-        : "";
-    throw new Error(`Unable to reach the server${detail}. Please try again.`);
-  }
+  const response = await fetch(endpoint, {
+    ...options,
+    headers,
+  });
 
   if (!response.ok) {
     if (response.status === 401) {

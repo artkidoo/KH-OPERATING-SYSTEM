@@ -73,10 +73,6 @@ const ARRAY_COLLECTIONS = [
   "cms_blog_posts",
   "portfolio_case_studies",
   "brand_room_ideas",
-  "document_templates",
-  "document_template_versions",
-  "document_requests",
-  "generated_documents",
 ] as const;
 
 export type ArrayCollectionKey = (typeof ARRAY_COLLECTIONS)[number];
@@ -140,10 +136,6 @@ export function createEmptyDatabase(): DatabaseSchema {
     cms_blog_posts: [],
     portfolio_case_studies: [],
     brand_room_ideas: [],
-    document_templates: [],
-    document_template_versions: [],
-    document_requests: [],
-    generated_documents: [],
     platform_settings: {
       id: "global",
       maintenanceMode: false,

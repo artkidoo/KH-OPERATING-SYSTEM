@@ -3064,7 +3064,7 @@ export interface AdminAuditLogItem {
   adminName: string;
   adminRole: SystemAdminRole;
   action: string;
-  targetType: 'user' | 'workspace' | 'feature_flag' | 'system' | 'support' | 'security' | 'brand_room' | 'cms' | 'creative_request' | 'production_job' | 'asset' | 'billing' | 'document_template' | 'document_request' | 'generated_document';
+  targetType: 'user' | 'workspace' | 'feature_flag' | 'system' | 'support' | 'security' | 'brand_room' | 'cms' | 'creative_request' | 'production_job' | 'asset' | 'billing';
   targetId: string;
   targetName?: string;
   details: string | Record<string, any>;

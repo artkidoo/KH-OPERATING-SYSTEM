@@ -21,12 +21,6 @@ import {
   normalizeBrandDnaRecord,
 } from "../domain/brandCreativeOS";
 import { DEFAULT_CMS_BLOG_POSTS } from "../domain/brandRoom";
-import {
-  CANONICAL_DOCUMENT_TEMPLATES_SEED,
-  resolveCanonicalTemplate,
-  type DocumentTemplateRecord,
-  type DocumentTemplateVersionRecord,
-} from "../../src/domain/documentGovernance";
 
 export interface MigrationReport {
   version: number;
@@ -42,8 +36,6 @@ export interface MigrationReport {
     backfilledMemoryItems: number;
     reconciledReleases: number;
     reconciledBrandOS: number;
-    migratedDocumentTemplates?: number;
-    migratedLegacyDocuments?: number;
   };
 }
 
@@ -1236,187 +1228,8 @@ export function runDomainMigrations(data: DatabaseSchema): MigrationReport {
     appliedSteps.push("migrate_v11_portfolio_brand_room_and_seo");
   }
 
-  // ---- Migration v12: Central Document Governance & Template Consolidation (idempotent & non-destructive) ----
-  let v12Touched = false;
-  let migratedTemplatesCount = 0;
-  let migratedLegacyDocsCount = 0;
-
-  if (!Array.isArray(dataAny.document_templates)) {
-    dataAny.document_templates = [];
-    v12Touched = true;
-  }
-  if (!Array.isArray(dataAny.document_template_versions)) {
-    dataAny.document_template_versions = [];
-    v12Touched = true;
-  }
-  if (!Array.isArray(dataAny.document_requests)) {
-    dataAny.document_requests = [];
-    v12Touched = true;
-  }
-  if (!Array.isArray(dataAny.generated_documents)) {
-    dataAny.generated_documents = [];
-    v12Touched = true;
-  }
-
-  const existingTemplates: DocumentTemplateRecord[] = dataAny.document_templates;
-  const existingVersions: DocumentTemplateVersionRecord[] = dataAny.document_template_versions;
-
-  // Baseline Canonical Templates Seed if collection is empty
-  if (existingTemplates.length === 0) {
-    const nowIso = new Date().toISOString();
-    for (const seed of CANONICAL_DOCUMENT_TEMPLATES_SEED) {
-      const cloned: DocumentTemplateRecord = JSON.parse(JSON.stringify(seed));
-      cloned.createdAt = nowIso;
-      cloned.updatedAt = nowIso;
-      if (cloned.status === "published" && !cloned.publishedAt) {
-        cloned.publishedAt = nowIso;
-      }
-      existingTemplates.push(cloned);
-      migratedTemplatesCount += 1;
-      v12Touched = true;
-
-      // Seed immutable v1 version snapshot
-      const { createdAt: _c, updatedAt: _u, ...snapshot } = JSON.parse(JSON.stringify(cloned));
-      existingVersions.push({
-        id: `dtv_${cloned.id}_v${cloned.currentVersion || 1}`,
-        templateId: cloned.id,
-        versionNumber: cloned.currentVersion || 1,
-        status: cloned.status,
-        snapshot,
-        changeNote: "Canonical baseline governance seed",
-        createdBy: "system_migration_v12",
-        createdAt: nowIso,
-        publishedAt: cloned.status === "published" ? nowIso : undefined,
-      });
-    }
-  }
-
-  // Idempotently reconcile any legacy platform_settings.businessDocumentTemplates
-  const legacyTemplates = dataAny.platform_settings?.businessDocumentTemplates;
-  if (Array.isArray(legacyTemplates) && !dataAny.platform_settings?.documentGovernanceLegacyReconciled) {
-    for (const raw of legacyTemplates) {
-      if (!raw || typeof raw !== "object") continue;
-      const match = resolveCanonicalTemplate(existingTemplates, String(raw.id || ""));
-      if (!match && raw.name && typeof raw.name === "string") {
-        // Register custom legacy template into governed library
-        const customId = `tpl_custom_${String(raw.id || crypto.randomUUID().slice(0, 8))}`;
-        const newCustom: DocumentTemplateRecord = {
-          id: customId,
-          slug: (raw.name as string).toLowerCase().replace(/[^a-z0-9]+/g, "-"),
-          legacyIds: [String(raw.id)],
-          legacyType: String(raw.category || "custom"),
-          name: String(raw.name),
-          description: String(raw.description || "Custom workspace business template."),
-          category: String(raw.category || "General"),
-          documentType: "custom" as any,
-          audiences: ["brand"],
-          allowShared: false,
-          status: raw.enabled === false ? "unpublished" : "published",
-          currentVersion: 1,
-          publishedVersion: raw.enabled === false ? null : 1,
-          designFamily: "corporate_prestige",
-          composition: {
-            headerVariant: "stationery_band",
-            footerVariant: "executive_dual",
-            accentColor: "#1e3a8a",
-            secondaryColor: "#9A3412",
-            showPageNumbers: true,
-            showContinuationHeader: true,
-            coverStyle: "editorial",
-            typographyScale: "editorial",
-            layoutDensity: "balanced",
-          },
-          pageSizeSupport: ["A4", "LETTER"],
-          fieldsSchema: Array.isArray(raw.fields)
-            ? raw.fields.map((f: any) => ({
-                key: String(f.key || "field"),
-                label: String(f.label || f.key || "Field"),
-                type: f.type === "textarea" ? "textarea" : "text",
-                required: false,
-              }))
-            : [],
-          suitedIndustries: [],
-          accessPolicy: {
-            allowedTiers: ["free", "pro"],
-            requiresApproval: true,
-            allowDownloadAfterApproval: true,
-            watermarkPreview: true,
-            restrictedMaster: true,
-          },
-          createdAt: new Date().toISOString(),
-          updatedAt: new Date().toISOString(),
-        };
-        existingTemplates.push(newCustom);
-        migratedTemplatesCount += 1;
-        v12Touched = true;
-      } else if (match) {
-        if (typeof raw.name === "string" && raw.name.trim() && raw.name !== match.name) {
-          match.name = raw.name.trim();
-        }
-        if (typeof raw.description === "string" && raw.description.trim()) {
-          match.description = raw.description.trim();
-        }
-        if (raw.enabled === false && match.status === "published") {
-          match.status = "unpublished";
-        } else if (raw.enabled === true && match.status === "unpublished") {
-          match.status = "published";
-        }
-        match.updatedAt = new Date().toISOString();
-        v12Touched = true;
-      }
-    }
-    if (!dataAny.platform_settings) {
-      dataAny.platform_settings = { id: "global", updatedAt: new Date().toISOString() };
-    }
-    dataAny.platform_settings.documentGovernanceLegacyReconciled = true;
-    v12Touched = true;
-  }
-
-  // Ensure every canonical template has at least an initial snapshot version record
-  for (const tpl of existingTemplates) {
-    const hasVer = existingVersions.some(
-      (v) => v.templateId === tpl.id && v.versionNumber === (tpl.currentVersion || 1)
-    );
-    if (!hasVer) {
-      const { createdAt: _c, updatedAt: _u, ...snapshot } = JSON.parse(JSON.stringify(tpl));
-      existingVersions.push({
-        id: `dtv_${tpl.id}_v${tpl.currentVersion || 1}`,
-        templateId: tpl.id,
-        versionNumber: tpl.currentVersion || 1,
-        status: tpl.status,
-        snapshot,
-        changeNote: "Canonical v1 governance baseline snapshot",
-        createdBy: tpl.createdBy || "system_migration_v12",
-        createdAt: tpl.createdAt || new Date().toISOString(),
-        publishedAt: tpl.publishedAt,
-      });
-      v12Touched = true;
-    }
-  }
-
-  // Non-destructively map legacy business_documents so existing user work remains preserved & inspectable
-  for (const legacyDoc of dataAny.business_documents || []) {
-    if (!legacyDoc || typeof legacyDoc !== "object") continue;
-    if (!legacyDoc.legacyMappedTemplateId && legacyDoc.documentType) {
-      const matchedTpl = resolveCanonicalTemplate(existingTemplates, String(legacyDoc.documentType));
-      if (matchedTpl) {
-        legacyDoc.legacyMappedTemplateId = matchedTpl.id;
-        legacyDoc.legacyMappedTemplateName = matchedTpl.name;
-        migratedLegacyDocsCount += 1;
-        v12Touched = true;
-      }
-    }
-  }
-
-  if (v12Touched) {
-    changed = true;
-    (stats as any).migratedDocumentTemplates = migratedTemplatesCount;
-    (stats as any).migratedLegacyDocuments = migratedLegacyDocsCount;
-    appliedSteps.push("migrate_v12_document_governance");
-  }
-
   return {
-    version: 12,
+    version: 11,
     appliedSteps,
     changed,
     stats,
