@@ -607,7 +607,7 @@ export const DocumentTemplateManagementTab: React.FC<DocumentTemplateManagementT
           </div>
 
           {/* Template Cards Grid */}
-          <div className="grid sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
             {filteredTemplates.map((tpl) => {
               const lifecycle = tpl.lifecycle || "published";
               const isPublished = lifecycle === "published";
@@ -616,10 +616,10 @@ export const DocumentTemplateManagementTab: React.FC<DocumentTemplateManagementT
               return (
                 <article
                   key={tpl.id}
-                  className="bento-card overflow-hidden flex flex-col justify-between transition-colors hover:border-border"
+                  className="bento-card overflow-hidden flex flex-col justify-between transition-colors hover:border-border h-full"
                 >
                   {/* Visual Sheet Thumbnail */}
-                  <div className="p-3 bg-muted/40 border-b border-border/60">
+                  <div className="p-3.5 bg-muted/40 border-b border-border/60">
                     <button
                       type="button"
                       onClick={() => openTemplateEditor(tpl)}
@@ -634,7 +634,7 @@ export const DocumentTemplateManagementTab: React.FC<DocumentTemplateManagementT
                     </button>
                   </div>
 
-                  {/* Metadata & Actions (Zero-Pill Typography) */}
+                  {/* Metadata & Actions (Normalized Card Height) */}
                   <div className="p-4 flex-1 flex flex-col justify-between space-y-3">
                     <div className="space-y-1.5">
                       <div className="flex items-center justify-between gap-2 text-[11px] font-mono text-muted-foreground">
@@ -642,7 +642,7 @@ export const DocumentTemplateManagementTab: React.FC<DocumentTemplateManagementT
                           {(tpl.audience || "shared").toUpperCase()} · v{tpl.version || 1} · {tpl.pageFormat || "A4"}
                         </span>
                         <span
-                          className={`font-semibold capitalize ${
+                          className={`font-semibold capitalize shrink-0 ${
                             isPublished
                               ? "text-emerald-600 dark:text-emerald-400"
                               : lifecycle === "archived"
@@ -654,15 +654,15 @@ export const DocumentTemplateManagementTab: React.FC<DocumentTemplateManagementT
                         </span>
                       </div>
 
-                      <h3 className="text-sm font-bold text-foreground leading-snug">{tpl.name}</h3>
-                      <p className="text-xs text-muted-foreground line-clamp-2">{tpl.description}</p>
-                      <div className="text-[11px] text-muted-foreground font-mono">
+                      <h3 className="text-sm font-bold text-foreground leading-snug line-clamp-1">{tpl.name}</h3>
+                      <p className="text-xs text-muted-foreground line-clamp-2 min-h-[2.25rem] leading-relaxed">{tpl.description}</p>
+                      <div className="text-[11px] text-muted-foreground font-mono truncate">
                         {businessDocumentCategoryLabels[tpl.category] || tpl.category} · {tpl.designFamily || "editorial"}
                         {tpl.accessTier === "pro" ? " · Pro" : ""}
                       </div>
                     </div>
 
-                    <div className="pt-3 border-t border-border/60 flex flex-wrap items-center gap-1.5">
+                    <div className="pt-3 border-t border-border/60 flex items-center gap-1.5">
                       <button
                         type="button"
                         onClick={() => openTemplateEditor(tpl)}

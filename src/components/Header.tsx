@@ -6,7 +6,7 @@ import { ThemeSelectorModal } from "./ThemeSelectorModal";
 import { AuthModal } from "./AuthModal";
 import { NotificationCenterModal } from "./NotificationCenterModal";
 import { KeedohubLogo } from "./KeedohubLogo";
-import { api } from "../services/api";
+import { api, getStoredToken } from "../services/api";
 import {
   BookOpen,
   Search,
@@ -77,24 +77,51 @@ export const Header: React.FC<HeaderProps> = ({
       return;
     }
     let cancelled = false;
+    let activeController: AbortController | null = null;
+
     const fetchUnread = async () => {
+      if (cancelled || !getStoredToken()) return;
+      if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+
+      activeController?.abort();
+      const controller = new AbortController();
+      activeController = controller;
+
       try {
-        const res = await api.workflow.getNotifications(activeWorkspace.id, {
-          unreadOnly: true,
-          resolved: false,
-        });
-        if (!cancelled && res.notifications) {
+        const res = await api.workflow.getNotifications(
+          activeWorkspace.id,
+          { unreadOnly: true, resolved: false },
+          { signal: controller.signal }
+        );
+        if (!cancelled && !controller.signal.aborted && res.notifications) {
           setUnreadNotifCount(res.notifications.length);
         }
       } catch (err) {
-        console.error("[Header] Failed to fetch unread notifications:", err);
+        if (cancelled || controller.signal.aborted) return;
+        const isAbort = err instanceof DOMException && err.name === "AbortError";
+        const isTransientNetwork = err instanceof TypeError;
+        if (!isAbort && !isTransientNetwork) {
+          console.warn("[Header] Notification poll failed:", err);
+        }
       }
     };
-    fetchUnread();
-    const timer = setInterval(fetchUnread, 30000);
+
+    const handleVisibility = () => {
+      if (document.visibilityState === "visible") {
+        void fetchUnread();
+      }
+    };
+
+    void fetchUnread();
+    const timer = setInterval(() => void fetchUnread(), 30000);
+    document.addEventListener("visibilitychange", handleVisibility);
+
     return () => {
       cancelled = true;
+      activeController?.abort();
       clearInterval(timer);
+      document.removeEventListener("visibilitychange", handleVisibility);
     };
   }, [user, activeWorkspace?.id]);
 
@@ -490,8 +517,8 @@ export const Header: React.FC<HeaderProps> = ({
                           <button
                             type="button"
                             onClick={() => {
-                              logout();
                               setIsUserMenuOpen(false);
+                              void logout();
                             }}
                             className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-xl text-xs text-[var(--accent-pill-text)] hover:bg-[var(--bento-elevated)] transition-colors cursor-pointer font-semibold"
                           >

@@ -10,32 +10,104 @@ import { Footer } from "./components/Footer";
 import { CommandPalette } from "./components/CommandPalette";
 import { BriefModal } from "./components/BriefModal";
 import { SeoHead } from "./components/seo/SeoHead";
-// Resilient lazy-loader helper with automatic retry for transient chunk fetch failures.
+// Resilient lazy-loader helper with exponential backoff retry for transient chunk fetch failures.
 function lazyWithRetry<T extends React.ComponentType<any>>(
   factory: () => Promise<{ default: T }>,
-  retries = 2,
-  interval = 400
+  retries = 3,
+  interval = 500
 ): React.LazyExoticComponent<T> {
-  return lazy(() =>
-    factory().catch((error) => {
-      if (retries <= 0) {
-        throw error;
-      }
-      return new Promise<{ default: T }>((resolve, reject) => {
-        setTimeout(() => {
-          factory()
-            .then(resolve)
-            .catch((err) => {
-              if (retries > 1) {
-                setTimeout(() => factory().then(resolve).catch(reject), interval * 2);
-              } else {
-                reject(err);
-              }
-            });
-        }, interval);
+  return lazy(() => {
+    const attempt = (remaining: number, delay: number): Promise<{ default: T }> =>
+      factory().catch((error) => {
+        if (remaining <= 0) {
+          throw error;
+        }
+        return new Promise<{ default: T }>((resolve, reject) => {
+          setTimeout(() => {
+            attempt(remaining - 1, delay * 2)
+              .then(resolve)
+              .catch(reject);
+          }, delay);
+        });
       });
-    })
-  );
+    return attempt(retries, interval);
+  });
+}
+
+class RouteErrorBoundary extends React.Component<
+  { children: React.ReactNode; onGoHome?: () => void },
+  { hasError: boolean; errorMessage: string; retryKey: number }
+> {
+  constructor(props: { children: React.ReactNode; onGoHome?: () => void }) {
+    super(props);
+    this.state = { hasError: false, errorMessage: "", retryKey: 0 };
+  }
+
+  static getDerivedStateFromError(error: Error) {
+    return {
+      hasError: true,
+      errorMessage: error?.message || "Failed to load view module.",
+    };
+  }
+
+  componentDidCatch(error: Error) {
+    console.warn("[KeedoHub] Lazy route boundary caught load error:", error?.message || error);
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="bento-card mx-auto my-10 max-w-lg rounded-3xl p-8 text-center space-y-4">
+          <p className="text-[11px] font-bold tracking-[0.2em] uppercase text-[var(--accent-pill-text)]">
+            View Recovery
+          </p>
+          <h2 className="text-lg font-bold text-[var(--bento-text)]">
+            Unable to load this workspace module right now
+          </h2>
+          <p className="text-xs text-[var(--bento-muted)] leading-relaxed">
+            A temporary connection interruption or updated bundle prevented loading{" "}
+            <span className="font-semibold text-[var(--bento-text)]">this section</span>. Retry
+            below or reload the page to sync the latest build.
+          </p>
+          <div className="flex flex-wrap items-center justify-center gap-2.5 pt-2">
+            <button
+              type="button"
+              onClick={() =>
+                this.setState((prev) => ({
+                  hasError: false,
+                  errorMessage: "",
+                  retryKey: prev.retryKey + 1,
+                }))
+              }
+              className="px-4 py-2 rounded-xl bg-theme-accent text-white text-xs font-bold cursor-pointer"
+            >
+              Retry View
+            </button>
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="px-4 py-2 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] text-xs font-semibold text-[var(--bento-text)] cursor-pointer"
+            >
+              Reload App
+            </button>
+            {this.props.onGoHome && (
+              <button
+                type="button"
+                onClick={() => {
+                  this.setState({ hasError: false, errorMessage: "", retryKey: 0 });
+                  this.props.onGoHome?.();
+                }}
+                className="px-4 py-2 rounded-xl border border-[var(--bento-border)] text-xs font-semibold text-[var(--bento-muted)] cursor-pointer"
+              >
+                Home
+              </button>
+            )}
+          </div>
+        </div>
+      );
+    }
+    return <React.Fragment key={this.state.retryKey}>{this.props.children}</React.Fragment>;
+  }
 }
 
 import { ResourcesPage } from "./components/pages/ResourcesPage";
@@ -375,12 +447,14 @@ function MainAppContent() {
 
       {/* Full-bleed Admin HQ skips public chrome cleanly */}
       {isFullBleedAdmin ? (
-        <Suspense fallback={LazyFallback}>
-          <AdminDashboard
-            onBackToApp={() => setActiveTab("command-center")}
-            onOpenPublicHome={() => setActiveTab("overview")}
-          />
-        </Suspense>
+        <RouteErrorBoundary onGoHome={() => setActiveTab("overview")}>
+          <Suspense fallback={LazyFallback}>
+            <AdminDashboard
+              onBackToApp={() => setActiveTab("command-center")}
+              onOpenPublicHome={() => setActiveTab("overview")}
+            />
+          </Suspense>
+        </RouteErrorBoundary>
       ) : (
         <>
           {/* Sticky OS Header */}
@@ -408,8 +482,9 @@ function MainAppContent() {
                 onNavigatePublic={setActiveTab}
               />
             ) : (
-              <Suspense fallback={LazyFallback}>
-                <>
+              <RouteErrorBoundary onGoHome={() => setActiveTab("overview")}>
+                <Suspense fallback={LazyFallback}>
+                  <>
                 {activeTab === "overview" && (
                   <HeroStudioOS
                     setActiveTab={setActiveTab}
@@ -552,7 +627,8 @@ function MainAppContent() {
               <TrendingPage onNavigateTab={setActiveTab} openBriefModal={() => setIsBriefOpen(true)} />
             )}
                 </>
-              </Suspense>
+                </Suspense>
+              </RouteErrorBoundary>
             )}
           </main>
 

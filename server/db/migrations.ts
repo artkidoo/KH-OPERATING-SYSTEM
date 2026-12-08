@@ -1283,8 +1283,55 @@ export function runDomainMigrations(data: DatabaseSchema): MigrationReport {
     appliedSteps.push("migrate_v12_central_document_governance");
   }
 
+  // ---- Migration v13: Synchronize Curated 20 Master Document Catalogue (idempotent, non-destructive) ----
+  let v13Touched = false;
+  if (!data.platform_settings) {
+    (data as any).platform_settings = {};
+    v13Touched = true;
+  }
+  const currentCatalogVersion = (data.platform_settings as any)?.documentCatalogVersion || 0;
+  if (currentCatalogVersion < 13) {
+    const existingTemplates: any[] = Array.isArray(data.platform_settings.businessDocumentTemplates)
+      ? data.platform_settings.businessDocumentTemplates
+      : [];
+
+    // Retain any custom templates created by an administrator (isCustom === true)
+    const customAdminTemplates = existingTemplates.filter((t) => t && t.isCustom === true);
+
+    // Synchronize to the 20 curated master templates + any preserved custom admin templates
+    data.platform_settings.businessDocumentTemplates = [
+      ...defaultBusinessDocumentTemplates.map((t) => normalizeDocumentTemplate(t)),
+      ...customAdminTemplates.map((t) => normalizeDocumentTemplate(t)),
+    ];
+    (data.platform_settings as any).documentCatalogVersion = 13;
+    v13Touched = true;
+
+    // Migrate any existing document_requests to the canonical template IDs and names
+    for (const dreq of (data as any).document_requests || []) {
+      if (!dreq || typeof dreq !== "object") continue;
+      const targetId = LEGACY_TEMPLATE_ID_MAP[dreq.templateId] || dreq.templateId;
+      if (targetId && targetId !== dreq.templateId) {
+        dreq.templateId = targetId;
+        v13Touched = true;
+      }
+      const canonical = defaultBusinessDocumentTemplates.find((t) => t.id === dreq.templateId);
+      if (canonical) {
+        dreq.templateName = canonical.name;
+        dreq.templateCategory = canonical.category;
+        dreq.audience = canonical.audience;
+        dreq.designFamily = canonical.designFamily;
+        v13Touched = true;
+      }
+    }
+  }
+
+  if (v13Touched) {
+    changed = true;
+    appliedSteps.push("migrate_v13_curated_document_catalogue");
+  }
+
   return {
-    version: 12,
+    version: 13,
     appliedSteps,
     changed,
     stats,

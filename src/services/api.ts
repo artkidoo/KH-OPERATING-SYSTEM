@@ -412,6 +412,11 @@ export const api = {
     logout: async () => {
       try {
         await request("/api/auth/logout", { method: "POST" });
+      } catch (err) {
+        // Best-effort server logout: local session cleanup must still succeed if offline/restarting.
+        if (!(err instanceof TypeError)) {
+          console.warn("[Auth] Server logout notice:", err);
+        }
       } finally {
         setStoredToken(null);
       }
@@ -1958,7 +1963,11 @@ export const api = {
       );
     },
 
-    getNotifications: async (workspaceId: string, filters?: { category?: string; severity?: string; unreadOnly?: boolean; resolved?: boolean }) => {
+    getNotifications: async (
+      workspaceId: string,
+      filters?: { category?: string; severity?: string; unreadOnly?: boolean; resolved?: boolean },
+      options?: { signal?: AbortSignal }
+    ) => {
       let url = `/api/workspaces/${encodeURIComponent(workspaceId)}/workflow/notifications`;
       if (filters) {
         const params = new URLSearchParams();
@@ -1969,7 +1978,7 @@ export const api = {
         const q = params.toString();
         if (q) url += `?${q}`;
       }
-      return request<{ notifications: NotificationItem[] }>(url);
+      return request<{ notifications: NotificationItem[] }>(url, options?.signal ? { signal: options.signal } : {});
     },
 
     markNotificationRead: async (workspaceId: string, notifId: string) => {

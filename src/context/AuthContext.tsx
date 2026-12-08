@@ -240,13 +240,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setIsLoading(true);
     try {
       await api.auth.logout();
-      setUser(null);
-      setWorkspaces([]);
-      setActiveWorkspace(null);
-      setToken(null);
-      setIsOnboardingOpen(false);
-      setIsDemo(false);
+    } catch {
+      // Local logout must still succeed cleanly even if the network request fails.
     } finally {
+      resetAuthState();
       setIsLoading(false);
     }
   };

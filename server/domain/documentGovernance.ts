@@ -386,6 +386,9 @@ export function generateAuthorizedDocumentHtml(doc: GeneratedDocumentRecord): st
   const values = doc.resolvedValues || {};
   const pageRule = doc.pageFormat === "Letter" ? "letter portrait" : "A4 portrait";
 
+  const isFinancial = ["quotation", "invoice", "receipt", "purchase-order"].includes(tpl?.documentType || "") || tpl?.id?.includes("quotation") || tpl?.id?.includes("invoice");
+  const currency = String(values.currency || doc.identitySnapshot?.currency || "USD");
+
   const rowsHtml = (tpl?.fields || [])
     .filter((f: any) => {
       const val = values[f.key];
@@ -401,13 +404,58 @@ export function generateAuthorizedDocumentHtml(doc: GeneratedDocumentRecord): st
           .map((line) => {
             const parts = line.split("|").map((p) => p.trim());
             const desc = parts[0] || line;
-            const qty = parts[1] || "1";
-            const unit = parts[2] || "—";
-            return `<tr><td>${escapeHtml(desc)}</td><td class="num">${escapeHtml(qty)}</td><td class="num">${escapeHtml(unit)}</td></tr>`;
+            const qty = Number(parts[1]?.replace(/[^0-9.-]/g, "")) || 1;
+            const unit = Number(parts[2]?.replace(/[^0-9.-]/g, "")) || 0;
+            const lineTotal = qty * unit;
+            return { desc, qty, unit, lineTotal };
+          });
+
+        const subtotal = parsed.reduce((sum, item) => sum + item.lineTotal, 0);
+        const taxRate = Number(values.taxRate || 7.5) || 7.5;
+        const taxAmount = subtotal * (taxRate / 100);
+        const grandTotal = subtotal + taxAmount;
+
+        const tableRows = parsed
+          .map(
+            (item) =>
+              `<tr><td>${escapeHtml(item.desc)}</td><td class="num">${item.qty}</td><td class="num">${currency} ${item.unit.toFixed(2)}</td><td class="num font-bold">${currency} ${item.lineTotal.toFixed(2)}</td></tr>`
+          )
+          .join("");
+
+        return `<section class="block">
+          <h3>${escapeHtml(f.label)}</h3>
+          <table>
+            <thead><tr><th>Description &amp; Deliverables</th><th class="num">Qty</th><th class="num">Unit Rate</th><th class="num">Total</th></tr></thead>
+            <tbody>${tableRows}</tbody>
+          </table>
+          <div class="summary-box">
+            <div class="summary-row"><span>Subtotal:</span><span class="num">${currency} ${subtotal.toFixed(2)}</span></div>
+            <div class="summary-row"><span>Tax (${taxRate}%):</span><span class="num">${currency} ${taxAmount.toFixed(2)}</span></div>
+            <div class="summary-row total"><span>Total Investment:</span><span class="num">${currency} ${grandTotal.toFixed(2)}</span></div>
+          </div>
+        </section>`;
+      }
+
+      if (f.key === "splitsTable") {
+        const splitRows = raw
+          .split("\n")
+          .map((l) => l.trim())
+          .filter(Boolean)
+          .map((line) => {
+            const p = line.split("|").map((s) => s.trim());
+            return `<tr><td>${escapeHtml(p[0] || line)}</td><td>${escapeHtml(p[1] || "Contributor")}</td><td class="num font-bold">${escapeHtml(p[2] || "—")}</td><td class="num font-bold">${escapeHtml(p[3] || "—")}</td><td class="num">${escapeHtml(p[4] || "—")}</td></tr>`;
           })
           .join("");
-        return `<section class="block"><h3>${escapeHtml(f.label)}</h3><table><thead><tr><th>Description</th><th class="num">Qty</th><th class="num">Unit</th></tr></thead><tbody>${parsed}</tbody></table></section>`;
+
+        return `<section class="block">
+          <h3>${escapeHtml(f.label)}</h3>
+          <table>
+            <thead><tr><th>Contributor</th><th>Role</th><th class="num">Pub %</th><th class="num">Master %</th><th class="num">PRO</th></tr></thead>
+            <tbody>${splitRows}</tbody>
+          </table>
+        </section>`;
       }
+
       return `<section class="block"><h3>${escapeHtml(f.label)}</h3><p>${escapeHtml(raw).replace(/\n/g, "<br/>")}</p></section>`;
     })
     .join("");
@@ -469,6 +517,10 @@ export function generateAuthorizedDocumentHtml(doc: GeneratedDocumentRecord): st
     th, td { padding: 10px 8px; border-bottom: 1px solid rgba(128,128,128,0.22); text-align: left; }
     th { font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; opacity: 0.7; }
     .num { text-align: right; font-variant-numeric: tabular-nums; }
+    .font-bold { font-weight: 700; }
+    .summary-box { margin-top: 16px; margin-left: auto; max-width: 320px; border-top: 2px solid ${accent}; padding-top: 12px; }
+    .summary-row { display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 6px; }
+    .summary-row.total { font-size: 15px; font-weight: 800; color: ${accent}; border-top: 1px solid rgba(128,128,128,0.2); padding-top: 8px; margin-top: 8px; }
     footer {
       margin-top: 42px;
       padding-top: 18px;

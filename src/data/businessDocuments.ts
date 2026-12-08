@@ -1072,12 +1072,126 @@ export const LEGACY_TEMPLATE_ID_MAP: Record<string, string> = defaultBusinessDoc
     return acc;
   },
   {
-    "sales-proposal-modern": "sales-proposal-prestige",
-    "capability-statement-editorial": "capability-statement-prestige",
-    "service-agreement-classic": "service-agreement-prestige",
-    "press-kit-editorial": "press-release-minimal",
-    "brand-guidelines-modern": "brand-guidelines-editorial",
-    brief: "proposal-modern",
+    // Brand 10 mappings
+    "brand-letterhead": "brand-letterhead",
+    "letterhead-prestige": "brand-letterhead",
+    "business-letter-editorial": "brand-letterhead",
+    letterhead: "brand-letterhead",
+    business_letter: "brand-letterhead",
+    company_letter: "brand-letterhead",
+
+    "brand-company-profile": "brand-company-profile",
+    "company-profile-editorial": "brand-company-profile",
+    "company-profile-minimal": "brand-company-profile",
+    "capability-statement-prestige": "brand-company-profile",
+    "capability-statement-editorial": "brand-company-profile",
+    company_profile: "brand-company-profile",
+    capability_statement: "brand-company-profile",
+    "brand-guidelines-editorial": "brand-company-profile",
+    "brand-guidelines-modern": "brand-company-profile",
+    guidelines: "brand-company-profile",
+    "media-kit-editorial": "brand-company-profile",
+    media_kit: "brand-company-profile",
+
+    "brand-proposal": "brand-proposal",
+    "proposal-modern": "brand-proposal",
+    "proposal-editorial": "brand-proposal",
+    "sales-proposal-prestige": "brand-proposal",
+    "sales-proposal-modern": "brand-proposal",
+    "company-presentation-studio": "brand-proposal",
+    "pitch-deck-expressive": "brand-proposal",
+    "investor-deck-prestige": "brand-proposal",
+    "marketing-kit-modern": "brand-proposal",
+    proposal: "brand-proposal",
+    brand_proposal: "brand-proposal",
+    "sales-proposal": "brand-proposal",
+    marketing_documents: "brand-proposal",
+    brief: "brand-proposal",
+    presentation: "brand-proposal",
+    deck: "brand-proposal",
+
+    "brand-quotation": "brand-quotation",
+    "quotation-minimal": "brand-quotation",
+    quotation: "brand-quotation",
+    quote: "brand-quotation",
+
+    "brand-invoice": "brand-invoice",
+    "invoice-classic": "brand-invoice",
+    "invoice-minimal": "brand-invoice",
+    invoice: "brand-invoice",
+
+    "brand-receipt": "brand-receipt",
+    "receipt-classic": "brand-receipt",
+    receipt: "brand-receipt",
+
+    "brand-purchase-order": "brand-purchase-order",
+    "purchase-order-minimal": "brand-purchase-order",
+    "delivery-note-minimal": "brand-purchase-order",
+    "purchase-order": "brand-purchase-order",
+    "delivery-note": "brand-purchase-order",
+
+    "brand-service-agreement": "brand-service-agreement",
+    "service-agreement-prestige": "brand-service-agreement",
+    "service-agreement-classic": "brand-service-agreement",
+    "service-agreement": "brand-service-agreement",
+    agreements: "brand-service-agreement",
+
+    "brand-nda": "brand-nda",
+    "nda-prestige": "brand-nda",
+    nda: "brand-nda",
+
+    "brand-stationery": "brand-stationery",
+    "business-card-studio": "brand-stationery",
+    "email-signature-minimal": "brand-stationery",
+    "social-media-kit-studio": "brand-stationery",
+    "business-card": "brand-stationery",
+    "email-signature": "brand-stationery",
+    social_kit: "brand-stationery",
+
+    // Artist 10 mappings
+    "artist-epk": "artist-epk",
+    "epk-expressive": "artist-epk",
+    "epk-editorial": "artist-epk",
+    epk: "artist-epk",
+
+    "artist-biography": "artist-biography",
+    "artist-profile-editorial": "artist-biography",
+    "artist-profile": "artist-biography",
+
+    "artist-press-release": "artist-press-release",
+    "press-release-minimal": "artist-press-release",
+    "press-kit-editorial": "artist-press-release",
+    "press-release": "artist-press-release",
+    press_kit: "artist-press-release",
+    "press-kit": "artist-press-release",
+
+    "artist-release-onesheet": "artist-release-onesheet",
+    "release-schedule-studio": "artist-release-onesheet",
+    "release-schedule": "artist-release-onesheet",
+    schedule: "artist-release-onesheet",
+
+    "artist-collaboration-agreement": "artist-collaboration-agreement",
+    "contract-classic": "artist-collaboration-agreement",
+    contract: "artist-collaboration-agreement",
+    "artist-collaboration": "artist-collaboration-agreement",
+
+    "artist-split-sheet": "artist-split-sheet",
+    "split-sheet-classic": "artist-split-sheet",
+    "split-sheet": "artist-split-sheet",
+
+    "artist-management-agreement": "artist-management-agreement",
+    "artist-management": "artist-management-agreement",
+
+    "artist-performance-agreement": "artist-performance-agreement",
+    "booking-agreement-classic": "artist-performance-agreement",
+    "booking-agreement": "artist-performance-agreement",
+
+    "artist-booking-proposal": "artist-booking-proposal",
+    "booking-proposal": "artist-booking-proposal",
+
+    "artist-tour-rider": "artist-tour-rider",
+    "tour-rider": "artist-tour-rider",
+    "tour-rider-draft": "artist-tour-rider",
   }
 );
 

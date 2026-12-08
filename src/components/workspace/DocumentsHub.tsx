@@ -427,15 +427,15 @@ export function DocumentsHub({
                           ) : null}
                         </div>
 
-                        <h2 className="text-base font-bold text-[var(--bento-text)] leading-snug">
+                        <h2 className="text-base font-bold text-[var(--bento-text)] leading-snug line-clamp-1">
                           {tpl.name}
                         </h2>
-                        <p className="text-xs text-[var(--bento-muted)] line-clamp-2 leading-relaxed">
+                        <p className="text-xs text-[var(--bento-muted)] line-clamp-2 min-h-[2.25rem] leading-relaxed">
                           {tpl.description}
                         </p>
                       </div>
 
-                      <div className="flex items-center gap-2 pt-2 border-t border-[var(--bento-border)]">
+                      <div className="flex items-center gap-2 pt-3 border-t border-[var(--bento-border)]">
                         <button
                           type="button"
                           onClick={() => openInspectModal(tpl)}
