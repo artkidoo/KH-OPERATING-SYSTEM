@@ -123,6 +123,139 @@ import {
   SystemInventoryReport,
   SystemConnectionItem,
 } from "../types";
+import type {
+  BusinessDocumentTemplate,
+  DocumentLifecycle,
+} from "../data/businessDocuments";
+
+export interface DocumentIdentityContextDto {
+  identityType: "artist" | "brand";
+  workspaceId: string;
+  workspaceName: string;
+  displayName: string;
+  ownerName: string;
+  tagline: string;
+  sector: string;
+  website: string;
+  email: string;
+  phone: string;
+  address: string;
+  bio: string;
+  logoUrl: string;
+  primaryColor: string;
+  secondaryColor: string;
+  accentColor: string;
+  headingFont: string;
+  bodyFont: string;
+  currency: string;
+  valueProposition: string;
+  services: string;
+  paletteSummary: string;
+  typographySummary: string;
+  visualDirection: string;
+  voiceSummary: string;
+  audience: string;
+  highlights: string;
+  visualIdentity: string;
+  discography: string;
+  releaseTitle: string;
+  releaseDate: string;
+  releaseNarrative: string;
+  releaseIsrc: string;
+  verifiedFields: string[];
+  missingProfileFields: Array<{ key: string; label: string; hint: string }>;
+  bindings: Record<string, string>;
+}
+
+export interface DocumentRequestDto {
+  id: string;
+  workspaceId: string;
+  userId: string;
+  templateId: string;
+  templateName: string;
+  templateCategory?: string;
+  audience?: "artist" | "brand" | "shared";
+  designFamily?: string;
+  pageFormat?: string;
+  templateVersion?: number;
+  requestDetails: string;
+  requestedFields?: Record<string, string>;
+  identitySnapshot?: DocumentIdentityContextDto | null;
+  verifiedFields?: string[];
+  missingIdentityFields?: string[];
+  status:
+    | "not_requested"
+    | "requested"
+    | "under_review"
+    | "needs_information"
+    | "approved"
+    | "in_production"
+    | "ready"
+    | "rejected"
+    | "cancelled";
+  adminNotes?: string;
+  infoPrompt?: string;
+  infoResponse?: string;
+  reviewedBy?: string;
+  reviewedByName?: string;
+  reviewedAt?: string;
+  approvedAt?: string;
+  readyAt?: string;
+  generatedDocumentId?: string;
+  templateSnapshot?: BusinessDocumentTemplate | null;
+  history?: Array<{
+    status: string;
+    actorId: string;
+    actorName: string;
+    note?: string;
+    at: string;
+  }>;
+  workspaceName?: string;
+  workspaceIdentityType?: "artist" | "brand";
+  requesterName?: string;
+  requesterEmail?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface GeneratedDocumentDto {
+  id: string;
+  requestId: string;
+  workspaceId: string;
+  userId: string;
+  templateId: string;
+  templateName: string;
+  templateCategory?: string;
+  documentType: string;
+  templateVersion: number;
+  templateSnapshot: BusinessDocumentTemplate;
+  title: string;
+  designFamily: string;
+  pageFormat: string;
+  identitySnapshot: DocumentIdentityContextDto | Record<string, any>;
+  resolvedValues: Record<string, string>;
+  approvedBy: string;
+  approvedByName: string;
+  approvedAt: string;
+  downloadAllowed: boolean;
+  downloadCount: number;
+  lastDownloadedAt?: string;
+  status: "ready" | "superseded" | "revoked";
+  workspaceName?: string;
+  workspaceIdentityType?: "artist" | "brand";
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DocumentTemplateVersionDto {
+  id: string;
+  templateId: string;
+  version: number;
+  note: string;
+  updatedBy: string;
+  snapshot: BusinessDocumentTemplate;
+  createdAt: string;
+}
 
 const TOKEN_KEY = "keedohub_session_token";
 
@@ -3123,6 +3256,175 @@ export const api = {
         method: "POST",
         body: JSON.stringify(payload),
       });
+    },
+  },
+
+  documentStudio: {
+    adminOverview: async () => {
+      return request<{
+        success: boolean;
+        templates: BusinessDocumentTemplate[];
+        requests: DocumentRequestDto[];
+        generatedDocuments: GeneratedDocumentDto[];
+        versions: DocumentTemplateVersionDto[];
+        auditLogs: any[];
+      }>("/api/admin/document-studio/overview");
+    },
+
+    adminCreateTemplate: async (
+      payload: Partial<BusinessDocumentTemplate> & { versionNote?: string }
+    ) => {
+      return request<{
+        success: boolean;
+        template: BusinessDocumentTemplate;
+        templates: BusinessDocumentTemplate[];
+      }>("/api/admin/document-studio/templates", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+    },
+
+    adminUpdateTemplate: async (
+      templateId: string,
+      patch: Partial<BusinessDocumentTemplate> & { versionNote?: string; bumpVersion?: boolean }
+    ) => {
+      return request<{
+        success: boolean;
+        template: BusinessDocumentTemplate;
+        templates: BusinessDocumentTemplate[];
+      }>(`/api/admin/document-studio/templates/${encodeURIComponent(templateId)}`, {
+        method: "PUT",
+        body: JSON.stringify(patch),
+      });
+    },
+
+    adminDuplicateTemplate: async (templateId: string) => {
+      return request<{
+        success: boolean;
+        template: BusinessDocumentTemplate;
+        templates: BusinessDocumentTemplate[];
+      }>(`/api/admin/document-studio/templates/${encodeURIComponent(templateId)}/duplicate`, {
+        method: "POST",
+      });
+    },
+
+    adminSetTemplateLifecycle: async (
+      templateId: string,
+      lifecycle: DocumentLifecycle,
+      note?: string
+    ) => {
+      return request<{
+        success: boolean;
+        template: BusinessDocumentTemplate;
+        templates: BusinessDocumentTemplate[];
+      }>(`/api/admin/document-studio/templates/${encodeURIComponent(templateId)}/lifecycle`, {
+        method: "PATCH",
+        body: JSON.stringify({ lifecycle, note }),
+      });
+    },
+
+    adminListRequests: async () => {
+      return request<{ success: boolean; requests: DocumentRequestDto[] }>(
+        "/api/admin/document-studio/requests"
+      );
+    },
+
+    adminUpdateRequest: async (
+      requestId: string,
+      payload: {
+        status: DocumentRequestDto["status"];
+        adminNotes?: string;
+        infoPrompt?: string;
+      }
+    ) => {
+      return request<{
+        success: boolean;
+        request: DocumentRequestDto;
+        generatedDocument: GeneratedDocumentDto | null;
+      }>(`/api/admin/document-studio/requests/${encodeURIComponent(requestId)}`, {
+        method: "PATCH",
+        body: JSON.stringify(payload),
+      });
+    },
+
+    getWorkspaceCatalog: async (workspaceId: string) => {
+      return request<{
+        success: boolean;
+        identityContext: DocumentIdentityContextDto;
+        templates: BusinessDocumentTemplate[];
+        requests: DocumentRequestDto[];
+        generatedDocuments: GeneratedDocumentDto[];
+        legacyBusinessDocuments: any[];
+        eligibility: {
+          effectiveTier: "free" | "pro";
+          identityType: "artist" | "brand";
+        };
+      }>(`/api/workspaces/${encodeURIComponent(workspaceId)}/document-catalog`);
+    },
+
+    createRequest: async (
+      workspaceId: string,
+      payload: {
+        templateId: string;
+        requestDetails?: string;
+        requestedFields?: Record<string, string>;
+        allowDuplicate?: boolean;
+      }
+    ) => {
+      return request<{ success: boolean; request: DocumentRequestDto }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/document-requests`,
+        {
+          method: "POST",
+          body: JSON.stringify(payload),
+        }
+      );
+    },
+
+    updateRequest: async (
+      workspaceId: string,
+      requestId: string,
+      payload: {
+        action: "cancel" | "submit_info";
+        infoResponse?: string;
+        requestedFields?: Record<string, string>;
+        requestDetails?: string;
+      }
+    ) => {
+      return request<{ success: boolean; request: DocumentRequestDto }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/document-requests/${encodeURIComponent(
+          requestId
+        )}`,
+        {
+          method: "PATCH",
+          body: JSON.stringify(payload),
+        }
+      );
+    },
+
+    getGeneratedDocuments: async (workspaceId: string) => {
+      return request<{ success: boolean; documents: GeneratedDocumentDto[] }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/generated-documents`
+      );
+    },
+
+    getGeneratedDocument: async (workspaceId: string, docId: string) => {
+      return request<{ success: boolean; document: GeneratedDocumentDto }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/generated-documents/${encodeURIComponent(
+          docId
+        )}`
+      );
+    },
+
+    downloadGeneratedDocument: async (workspaceId: string, docId: string) => {
+      return request<{
+        success: boolean;
+        document: GeneratedDocumentDto;
+        html: string;
+      }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/generated-documents/${encodeURIComponent(
+          docId
+        )}/download`
+      );
     },
   },
 };

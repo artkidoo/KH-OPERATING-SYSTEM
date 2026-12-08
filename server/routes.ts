@@ -14,7 +14,20 @@ import {
 import { validateProductionConfig } from "./config/productionConfig";
 import { getAudioStorageReadiness } from "./audio/audioStorage";
 import { getSystemConnectionsInventory, testConnectionService } from "./integrations/systemInventoryService";
-import { defaultBusinessDocumentTemplates } from "../src/data/businessDocuments";
+import {
+  defaultBusinessDocumentTemplates,
+  normalizeDocumentTemplate,
+} from "../src/data/businessDocuments";
+import {
+  buildResolvedDocumentValues,
+  generateAuthorizedDocumentHtml,
+  getMasterTemplatesCatalog,
+  isTemplatePublished,
+  isTemplateVisibleToIdentity,
+  isValidDocumentRequestTransition,
+  resolveMasterTemplate,
+  resolveWorkspaceDocumentIdentity,
+} from "./domain/documentGovernance";
 import { CreativeBrainService, compileWorkspaceContext, executeBrainTool } from "./ai/creativeBrainService";
 import { MemoryRetrievalService } from "./ai/memoryRetrievalService";
 import { evaluateBriefDirection, buildAdminJobIntelligence } from "./ai/creativeIntelligenceService";
@@ -507,6 +520,19 @@ function isAllowedDemoAdminMutation(req: AuthenticatedRequest): { allowed: true 
       allowed: false,
       reason:
         "Demo Admin sandbox cannot mutate non-demo workspaces. Test with @keedohub.demo workspaces or sign in with a permanent administrator account.",
+    };
+  }
+  if (path.startsWith("/admin/document-studio/requests/")) {
+    const requestId = req.params?.requestId || path.split("/")[4] || "";
+    const docReq = requestId ? db.getDocumentRequestById(requestId) : undefined;
+    const owner = docReq ? db.getUserById(docReq.userId) : undefined;
+    if (owner && isDemoEmail(owner.email)) {
+      return { allowed: true };
+    }
+    return {
+      allowed: false,
+      reason:
+        "Demo Admin sandbox cannot approve or reject permanent workspace document requests. Test with @keedohub.demo requests or sign in with a permanent administrator account.",
     };
   }
   return {
@@ -12469,10 +12495,12 @@ apiRouter.delete(
 );
 
 // =============================================================================
-// PHASE 14 — BUSINESS DOCUMENT TEMPLATES DB PERSISTENCE
+// PHASE 14 & 15 — DOCUMENT TEMPLATES DB PERSISTENCE & CENTRAL GOVERNANCE
 // =============================================================================
 apiRouter.get("/public/document-templates", (_req: Request, res: Response) => {
-  const templates = db.getBusinessDocumentTemplatesOverride() || defaultBusinessDocumentTemplates;
+  const templates = getMasterTemplatesCatalog(db.getBusinessDocumentTemplatesOverride()).filter(
+    isTemplatePublished
+  );
   res.json({ success: true, templates });
 });
 
@@ -12481,7 +12509,7 @@ apiRouter.get(
   requireAuth,
   requireAdmin(["super_admin", "admin", "support"]),
   (_req: AuthenticatedRequest, res: Response) => {
-    const templates = db.getBusinessDocumentTemplatesOverride() || defaultBusinessDocumentTemplates;
+    const templates = getMasterTemplatesCatalog(db.getBusinessDocumentTemplatesOverride());
     res.json({ success: true, templates });
   }
 );
@@ -12497,7 +12525,14 @@ apiRouter.put(
         return res.status(400).json({ error: "Templates array is required" });
       }
 
-      const updated = db.updateBusinessDocumentTemplates(templates, req.user!.email);
+      const normalized = templates.map((t: any) =>
+        normalizeDocumentTemplate({
+          ...t,
+          updatedAt: new Date().toISOString(),
+          updatedBy: req.user!.email,
+        })
+      );
+      const updated = db.updateBusinessDocumentTemplates(normalized, req.user!.email);
 
       db.createAdminAuditLog({
         adminUserId: req.user!.id,
@@ -12505,9 +12540,9 @@ apiRouter.put(
         adminName: req.user!.fullName,
         adminRole: req.user!.systemRole || "admin",
         action: "DOCUMENT_TEMPLATES_UPDATED",
-        targetType: "system",
+        targetType: "document_template",
         targetId: "business_document_templates",
-        targetName: "Business Document Templates",
+        targetName: "Master Document Templates",
         details: { count: updated.length },
         ipAddress: req.ip || "127.0.0.1",
         result: "success",
@@ -12518,6 +12553,752 @@ apiRouter.put(
       console.error("[Document Templates Update Error]", err);
       res.status(500).json({ error: "Failed to update business document templates" });
     }
+  }
+);
+
+// =============================================================================
+// PHASE 15 — CENTRAL DOCUMENT STUDIO (ADMIN CONTROL CENTER)
+// =============================================================================
+apiRouter.get(
+  "/admin/document-studio/overview",
+  requireAuth,
+  requireAdmin(["super_admin", "admin", "support"]),
+  (_req: AuthenticatedRequest, res: Response) => {
+    const templates = getMasterTemplatesCatalog(db.getBusinessDocumentTemplatesOverride());
+    const requests = db.getDocumentRequests().map((r) => {
+      const ws = db.getWorkspaceById(r.workspaceId);
+      const u = db.getUserById(r.userId);
+      return {
+        ...r,
+        workspaceName: ws?.name || r.identitySnapshot?.displayName || r.workspaceId,
+        workspaceIdentityType: ws?.identityType || r.audience || "brand",
+        requesterName: u?.fullName || r.identitySnapshot?.ownerName || "Member",
+        requesterEmail: u?.email || r.identitySnapshot?.email || "",
+      };
+    });
+    const generatedDocuments = db.getGeneratedDocuments().map((d) => {
+      const ws = db.getWorkspaceById(d.workspaceId);
+      return {
+        ...d,
+        workspaceName: ws?.name || d.identitySnapshot?.displayName || d.workspaceId,
+        workspaceIdentityType: ws?.identityType || "brand",
+      };
+    });
+    const versions = db.getDocumentTemplateVersions();
+    const auditLogs = db
+      .getAdminAuditLogs({ limit: 100 })
+      .filter(
+        (l) =>
+          l.targetType === "document_template" ||
+          l.targetType === "document_request" ||
+          l.targetType === "generated_document" ||
+          String(l.action || "").includes("DOCUMENT")
+      );
+
+    res.json({
+      success: true,
+      templates,
+      requests,
+      generatedDocuments,
+      versions,
+      auditLogs,
+    });
+  }
+);
+
+apiRouter.post(
+  "/admin/document-studio/templates",
+  requireAuth,
+  requireAdmin(["super_admin", "admin"]),
+  (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const payload = req.body || {};
+      if (!payload.name || !String(payload.name).trim()) {
+        return res.status(400).json({ error: "Template name is required" });
+      }
+      const catalog = getMasterTemplatesCatalog(db.getBusinessDocumentTemplatesOverride());
+      const id =
+        payload.id && String(payload.id).trim()
+          ? String(payload.id).trim()
+          : `tpl_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+      if (catalog.some((t) => t.id === id)) {
+        return res.status(409).json({ error: "A master template with this ID already exists" });
+      }
+      const now = new Date().toISOString();
+      const created = normalizeDocumentTemplate({
+        ...payload,
+        id,
+        isCustom: true,
+        version: 1,
+        lifecycle: payload.lifecycle || "draft",
+        enabled: (payload.lifecycle || "draft") === "published",
+        updatedAt: now,
+        updatedBy: req.user!.email,
+        versionHistory: [
+          {
+            version: 1,
+            updatedAt: now,
+            updatedBy: req.user!.email,
+            note: payload.versionNote || "Initial master template creation",
+          },
+        ],
+      });
+
+      const nextCatalog = [...catalog, created];
+      db.updateBusinessDocumentTemplates(nextCatalog, req.user!.email);
+      db.addDocumentTemplateVersion({
+        templateId: created.id,
+        version: created.version || 1,
+        note: "Initial master template created",
+        updatedBy: req.user!.email,
+        snapshot: created,
+      });
+      db.createAdminAuditLog({
+        adminUserId: req.user!.id,
+        adminEmail: req.user!.email,
+        adminName: req.user!.fullName,
+        adminRole: req.user!.systemRole || "admin",
+        action: "DOCUMENT_TEMPLATE_CREATED",
+        targetType: "document_template",
+        targetId: created.id,
+        targetName: created.name,
+        details: { audience: created.audience, lifecycle: created.lifecycle, designFamily: created.designFamily },
+        ipAddress: req.ip || "127.0.0.1",
+        result: "success",
+      });
+
+      res.status(201).json({ success: true, template: created, templates: nextCatalog });
+    } catch (err: any) {
+      res.status(400).json({ error: err?.message || "Failed to create template" });
+    }
+  }
+);
+
+apiRouter.put(
+  "/admin/document-studio/templates/:templateId",
+  requireAuth,
+  requireAdmin(["super_admin", "admin"]),
+  (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { templateId } = req.params;
+      const catalog = getMasterTemplatesCatalog(db.getBusinessDocumentTemplatesOverride());
+      const idx = catalog.findIndex((t) => t.id === templateId);
+      if (idx === -1) {
+        return res.status(404).json({ error: "Master template not found" });
+      }
+      const existing = catalog[idx];
+      const patch = req.body || {};
+      const shouldBump = patch.bumpVersion !== false;
+      const nextVersion = shouldBump ? (existing.version || 1) + 1 : existing.version || 1;
+      const now = new Date().toISOString();
+      const note = String(patch.versionNote || "Updated master template schema & design settings").trim();
+
+      const updated = normalizeDocumentTemplate({
+        ...existing,
+        ...patch,
+        id: existing.id,
+        version: nextVersion,
+        updatedAt: now,
+        updatedBy: req.user!.email,
+        versionHistory: [
+          { version: nextVersion, updatedAt: now, updatedBy: req.user!.email, note },
+          ...(existing.versionHistory || []),
+        ].slice(0, 30),
+      });
+
+      const nextCatalog = [...catalog];
+      nextCatalog[idx] = updated;
+      db.updateBusinessDocumentTemplates(nextCatalog, req.user!.email);
+      db.addDocumentTemplateVersion({
+        templateId: updated.id,
+        version: updated.version || nextVersion,
+        note,
+        updatedBy: req.user!.email,
+        snapshot: updated,
+      });
+      db.createAdminAuditLog({
+        adminUserId: req.user!.id,
+        adminEmail: req.user!.email,
+        adminName: req.user!.fullName,
+        adminRole: req.user!.systemRole || "admin",
+        action: "DOCUMENT_TEMPLATE_UPDATED",
+        targetType: "document_template",
+        targetId: updated.id,
+        targetName: updated.name,
+        details: { version: updated.version, lifecycle: updated.lifecycle, audience: updated.audience, note },
+        ipAddress: req.ip || "127.0.0.1",
+        result: "success",
+      });
+
+      res.json({ success: true, template: updated, templates: nextCatalog });
+    } catch (err: any) {
+      res.status(400).json({ error: err?.message || "Failed to update template" });
+    }
+  }
+);
+
+apiRouter.post(
+  "/admin/document-studio/templates/:templateId/duplicate",
+  requireAuth,
+  requireAdmin(["super_admin", "admin"]),
+  (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { templateId } = req.params;
+      const catalog = getMasterTemplatesCatalog(db.getBusinessDocumentTemplatesOverride());
+      const source = catalog.find((t) => t.id === templateId);
+      if (!source) {
+        return res.status(404).json({ error: "Source template not found" });
+      }
+      const now = new Date().toISOString();
+      const clone = normalizeDocumentTemplate({
+        ...source,
+        id: `${source.id}-copy-${Date.now().toString(36)}`,
+        name: `${source.name} (Copy)`,
+        isCustom: true,
+        lifecycle: "draft",
+        enabled: false,
+        version: 1,
+        updatedAt: now,
+        updatedBy: req.user!.email,
+        versionHistory: [
+          {
+            version: 1,
+            updatedAt: now,
+            updatedBy: req.user!.email,
+            note: `Duplicated from ${source.name} (v${source.version || 1})`,
+          },
+        ],
+      });
+      const nextCatalog = [...catalog, clone];
+      db.updateBusinessDocumentTemplates(nextCatalog, req.user!.email);
+      db.addDocumentTemplateVersion({
+        templateId: clone.id,
+        version: 1,
+        note: `Duplicated from ${source.id}`,
+        updatedBy: req.user!.email,
+        snapshot: clone,
+      });
+      db.createAdminAuditLog({
+        adminUserId: req.user!.id,
+        adminEmail: req.user!.email,
+        adminName: req.user!.fullName,
+        adminRole: req.user!.systemRole || "admin",
+        action: "DOCUMENT_TEMPLATE_DUPLICATED",
+        targetType: "document_template",
+        targetId: clone.id,
+        targetName: clone.name,
+        details: { sourceId: source.id },
+        ipAddress: req.ip || "127.0.0.1",
+        result: "success",
+      });
+
+      res.status(201).json({ success: true, template: clone, templates: nextCatalog });
+    } catch (err: any) {
+      res.status(400).json({ error: err?.message || "Failed to duplicate template" });
+    }
+  }
+);
+
+apiRouter.patch(
+  "/admin/document-studio/templates/:templateId/lifecycle",
+  requireAuth,
+  requireAdmin(["super_admin", "admin"]),
+  (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { templateId } = req.params;
+      const { lifecycle, note } = req.body || {};
+      if (!["draft", "review", "published", "unpublished", "archived"].includes(lifecycle)) {
+        return res.status(400).json({ error: "Invalid lifecycle status" });
+      }
+      const catalog = getMasterTemplatesCatalog(db.getBusinessDocumentTemplatesOverride());
+      const idx = catalog.findIndex((t) => t.id === templateId);
+      if (idx === -1) {
+        return res.status(404).json({ error: "Master template not found" });
+      }
+      const existing = catalog[idx];
+      const now = new Date().toISOString();
+      const updated = normalizeDocumentTemplate({
+        ...existing,
+        lifecycle,
+        enabled: lifecycle === "published",
+        updatedAt: now,
+        updatedBy: req.user!.email,
+      });
+      const nextCatalog = [...catalog];
+      nextCatalog[idx] = updated;
+      db.updateBusinessDocumentTemplates(nextCatalog, req.user!.email);
+      db.createAdminAuditLog({
+        adminUserId: req.user!.id,
+        adminEmail: req.user!.email,
+        adminName: req.user!.fullName,
+        adminRole: req.user!.systemRole || "admin",
+        action: `DOCUMENT_TEMPLATE_${String(lifecycle).toUpperCase()}`,
+        targetType: "document_template",
+        targetId: updated.id,
+        targetName: updated.name,
+        details: { previousLifecycle: existing.lifecycle, nextLifecycle: lifecycle, note },
+        ipAddress: req.ip || "127.0.0.1",
+        result: "success",
+      });
+
+      res.json({ success: true, template: updated, templates: nextCatalog });
+    } catch (err: any) {
+      res.status(400).json({ error: err?.message || "Failed to update lifecycle" });
+    }
+  }
+);
+
+apiRouter.get(
+  "/admin/document-studio/requests",
+  requireAuth,
+  requireAdmin(["super_admin", "admin", "support"]),
+  (_req: AuthenticatedRequest, res: Response) => {
+    const requests = db.getDocumentRequests().map((r) => {
+      const ws = db.getWorkspaceById(r.workspaceId);
+      const u = db.getUserById(r.userId);
+      return {
+        ...r,
+        workspaceName: ws?.name || r.identitySnapshot?.displayName || r.workspaceId,
+        workspaceIdentityType: ws?.identityType || r.audience || "brand",
+        requesterName: u?.fullName || r.identitySnapshot?.ownerName || "Member",
+        requesterEmail: u?.email || r.identitySnapshot?.email || "",
+      };
+    });
+    res.json({ success: true, requests });
+  }
+);
+
+apiRouter.patch(
+  "/admin/document-studio/requests/:requestId",
+  requireAuth,
+  requireAdmin(["super_admin", "admin"]),
+  (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const existing = db.getDocumentRequestById(req.params.requestId);
+      if (!existing) {
+        return res.status(404).json({ error: "Document request not found" });
+      }
+      const { status, adminNotes, infoPrompt, generatedDocumentId } = req.body || {};
+      const nextStatus = status || existing.status;
+
+      if (!isValidDocumentRequestTransition(existing.status, nextStatus)) {
+        return res.status(400).json({
+          error: `Invalid request transition from '${existing.status}' to '${nextStatus}'`,
+        });
+      }
+
+      const now = new Date().toISOString();
+      const ws = db.getWorkspaceById(existing.workspaceId);
+      const requester = db.getUserById(existing.userId);
+      const templates = getMasterTemplatesCatalog(db.getBusinessDocumentTemplatesOverride());
+      const tpl =
+        (existing.templateSnapshot as any) ||
+        resolveMasterTemplate(existing.templateId, db.getBusinessDocumentTemplatesOverride()) ||
+        templates[0];
+
+      let generatedDoc: any = existing.generatedDocumentId
+        ? db.getGeneratedDocumentById(existing.generatedDocumentId)
+        : undefined;
+      let finalGeneratedDocId = generatedDocumentId || existing.generatedDocumentId;
+
+      if ((nextStatus === "approved" || nextStatus === "ready") && !generatedDoc && ws) {
+        const identityCtx = resolveWorkspaceDocumentIdentity({
+          workspace: ws,
+          user: requester,
+          brandCore: ws.identityType === "brand" ? db.getBrandCore(ws.id) : undefined,
+          brandDna: ws.identityType === "brand" ? db.getBrandDNA(ws.id) : null,
+          artistDna: ws.identityType === "artist" ? db.getArtistDNA(ws.id) : null,
+          releases: ws.identityType === "artist" ? db.getReleases(ws.id) : [],
+        });
+
+        const resolvedValues = buildResolvedDocumentValues(
+          tpl,
+          identityCtx,
+          existing.requestedFields || {}
+        );
+
+        const docTitle =
+          resolvedValues.title ||
+          resolvedValues.subject ||
+          resolvedValues.headline ||
+          resolvedValues.trackTitle ||
+          tpl.name;
+
+        generatedDoc = db.createGeneratedDocument({
+          requestId: existing.id,
+          workspaceId: existing.workspaceId,
+          userId: existing.userId,
+          templateId: tpl.id,
+          templateName: tpl.name,
+          templateCategory: tpl.category,
+          documentType: tpl.documentType || "company-profile",
+          templateVersion: existing.templateVersion || tpl.version || 1,
+          templateSnapshot: JSON.parse(JSON.stringify(tpl)),
+          title: docTitle,
+          designFamily: existing.designFamily || tpl.designFamily || "editorial",
+          pageFormat: existing.pageFormat || tpl.pageFormat || "A4",
+          identitySnapshot: identityCtx,
+          resolvedValues,
+          approvedBy: req.user!.id,
+          approvedByName: req.user!.fullName,
+          approvedAt: now,
+          downloadAllowed: true,
+          status: "ready",
+        });
+        finalGeneratedDocId = generatedDoc.id;
+      }
+
+      const historyEntry = {
+        status: nextStatus,
+        actorId: req.user!.id,
+        actorName: req.user!.fullName,
+        note: infoPrompt || adminNotes || `Request updated to ${nextStatus}`,
+        at: now,
+      };
+
+      const updated = db.updateDocumentRequest(existing.id, {
+        status: nextStatus,
+        adminNotes: adminNotes !== undefined ? adminNotes : existing.adminNotes,
+        infoPrompt: infoPrompt !== undefined ? infoPrompt : existing.infoPrompt,
+        generatedDocumentId: finalGeneratedDocId,
+        templateSnapshot: existing.templateSnapshot || JSON.parse(JSON.stringify(tpl)),
+        reviewedBy: req.user!.id,
+        reviewedByName: req.user!.fullName,
+        reviewedAt: now,
+        approvedAt:
+          nextStatus === "approved" || nextStatus === "ready"
+            ? existing.approvedAt || now
+            : existing.approvedAt,
+        readyAt:
+          nextStatus === "ready" || (nextStatus === "approved" && generatedDoc)
+            ? existing.readyAt || now
+            : existing.readyAt,
+        history: [...(existing.history || []), historyEntry],
+      });
+
+      db.createAdminAuditLog({
+        adminUserId: req.user!.id,
+        adminEmail: req.user!.email,
+        adminName: req.user!.fullName,
+        adminRole: req.user!.systemRole || "admin",
+        action: `DOCUMENT_REQUEST_${String(nextStatus).toUpperCase()}`,
+        targetType: "document_request",
+        targetId: updated.id,
+        targetName: tpl.name,
+        details: {
+          workspaceId: updated.workspaceId,
+          templateId: updated.templateId,
+          generatedDocumentId: finalGeneratedDocId,
+          adminNotes,
+          infoPrompt,
+        },
+        ipAddress: req.ip || "127.0.0.1",
+        result: "success",
+      });
+
+      if (ws) {
+        const msg =
+          nextStatus === "needs_information"
+            ? `Admin requested additional details for ${tpl.name}: ${infoPrompt || adminNotes || "Please review."}`
+            : nextStatus === "approved" || nextStatus === "ready"
+            ? `${tpl.name} is approved and ready for personalized preview & download.`
+            : nextStatus === "rejected"
+            ? `Your request for ${tpl.name} was not approved. ${adminNotes || ""}`
+            : `${tpl.name} request moved to ${nextStatus.replace(/_/g, " ")}.`;
+        db.addNotification(
+          ws.id,
+          `Document Update: ${tpl.name}`,
+          msg,
+          nextStatus === "approved" || nextStatus === "ready"
+            ? "success"
+            : nextStatus === "needs_information"
+            ? "warning"
+            : "info",
+          "documents",
+          existing.userId
+        );
+      }
+
+      res.json({ success: true, request: updated, generatedDocument: generatedDoc || null });
+    } catch (err: any) {
+      res.status(400).json({ error: err.message || "Failed to update document request" });
+    }
+  }
+);
+
+// Workspace Document Catalog, Requests & Authorized Personalized Downloads
+apiRouter.get(
+  "/workspaces/:workspaceId/document-catalog",
+  requireAuth,
+  requireWorkspaceAccess,
+  (req: AuthenticatedRequest, res: Response) => {
+    const ws = db.getWorkspaceById(req.params.workspaceId);
+    if (!ws) return res.status(404).json({ error: "Workspace not found" });
+
+    const user = db.getUserById(req.user!.id);
+    const allTemplates = getMasterTemplatesCatalog(db.getBusinessDocumentTemplatesOverride());
+    const visibleTemplates = allTemplates.filter(
+      (t) => isTemplatePublished(t) && isTemplateVisibleToIdentity(t, ws.identityType)
+    );
+
+    const identityContext = resolveWorkspaceDocumentIdentity({
+      workspace: ws,
+      user,
+      brandCore: ws.identityType === "brand" ? db.getBrandCore(ws.id) : undefined,
+      brandDna: ws.identityType === "brand" ? db.getBrandDNA(ws.id) : null,
+      artistDna: ws.identityType === "artist" ? db.getArtistDNA(ws.id) : null,
+      releases: ws.identityType === "artist" ? db.getReleases(ws.id) : [],
+    });
+
+    const entitlements = db.getWorkspaceEntitlements(ws.id, true);
+    const requests = db.getDocumentRequests(ws.id);
+    const generatedDocuments = db.getGeneratedDocuments(ws.id);
+    const legacyBusinessDocuments =
+      ws.identityType === "brand" ? db.getBusinessDocuments(ws.id) : [];
+
+    res.json({
+      success: true,
+      identityContext,
+      templates: visibleTemplates,
+      requests,
+      generatedDocuments,
+      legacyBusinessDocuments,
+      eligibility: {
+        effectiveTier: entitlements?.effectiveTier || "free",
+        identityType: ws.identityType,
+      },
+    });
+  }
+);
+
+apiRouter.get(
+  "/workspaces/:workspaceId/document-requests",
+  requireAuth,
+  requireWorkspaceAccess,
+  (req: AuthenticatedRequest, res: Response) => {
+    const requests = db.getDocumentRequests(req.params.workspaceId);
+    res.json({ success: true, requests });
+  }
+);
+
+apiRouter.post(
+  "/workspaces/:workspaceId/document-requests",
+  requireAuth,
+  requireWorkspaceAccess,
+  (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const ws = db.getWorkspaceById(req.params.workspaceId);
+      if (!ws) return res.status(404).json({ error: "Workspace not found" });
+
+      const { templateId, requestDetails, requestedFields, allowDuplicate } = req.body || {};
+      if (!templateId) {
+        return res.status(400).json({ error: "templateId is required" });
+      }
+
+      const tpl = resolveMasterTemplate(String(templateId), db.getBusinessDocumentTemplatesOverride());
+      if (!tpl) {
+        return res.status(404).json({ error: "Master template not found" });
+      }
+      if (!isTemplatePublished(tpl)) {
+        return res.status(403).json({ error: "This document template is not published for workspace requests" });
+      }
+      if (!isTemplateVisibleToIdentity(tpl, ws.identityType)) {
+        return res.status(403).json({
+          error: `Template '${tpl.name}' is restricted to ${tpl.audience} workspaces`,
+        });
+      }
+
+      const entitlements = db.getWorkspaceEntitlements(ws.id, true);
+      if (tpl.accessTier === "pro" && entitlements?.effectiveTier !== "pro") {
+        return res.status(403).json({
+          error: `${tpl.name} requires a Pro workspace plan before requesting production.`,
+          code: "PRO_PLAN_REQUIRED",
+        });
+      }
+
+      const existingReqs = db.getDocumentRequests(ws.id);
+      const duplicateOpen = existingReqs.find(
+        (r) =>
+          r.templateId === tpl.id &&
+          ["requested", "under_review", "needs_information", "in_production"].includes(r.status)
+      );
+      if (duplicateOpen && !allowDuplicate) {
+        return res.status(409).json({
+          error: "An active request for this template is already pending review. Update or await its decision before submitting another.",
+          existingRequestId: duplicateOpen.id,
+        });
+      }
+
+      const user = db.getUserById(req.user!.id);
+      const identityCtx = resolveWorkspaceDocumentIdentity({
+        workspace: ws,
+        user,
+        brandCore: ws.identityType === "brand" ? db.getBrandCore(ws.id) : undefined,
+        brandDna: ws.identityType === "brand" ? db.getBrandDNA(ws.id) : null,
+        artistDna: ws.identityType === "artist" ? db.getArtistDNA(ws.id) : null,
+        releases: ws.identityType === "artist" ? db.getReleases(ws.id) : [],
+      });
+
+      const resolvedFields = buildResolvedDocumentValues(
+        tpl,
+        identityCtx,
+        requestedFields && typeof requestedFields === "object" ? requestedFields : {}
+      );
+
+      const reqObj = db.createDocumentRequest(ws.id, {
+        userId: req.user!.id,
+        templateId: tpl.id,
+        templateName: tpl.name,
+        templateCategory: tpl.category,
+        audience: tpl.audience || "shared",
+        designFamily: tpl.designFamily || "editorial",
+        pageFormat: tpl.pageFormat || "A4",
+        templateVersion: tpl.version || 1,
+        requestDetails: typeof requestDetails === "string" ? requestDetails.trim() : "",
+        requestedFields: resolvedFields,
+        identitySnapshot: identityCtx,
+        verifiedFields: identityCtx.verifiedFields,
+        missingIdentityFields: identityCtx.missingProfileFields.map((m) => m.key),
+        templateSnapshot: JSON.parse(JSON.stringify(tpl)),
+      });
+
+      res.status(201).json({ success: true, request: reqObj });
+    } catch (err: any) {
+      res.status(400).json({ error: err.message || "Failed to create document request" });
+    }
+  }
+);
+
+apiRouter.patch(
+  "/workspaces/:workspaceId/document-requests/:requestId",
+  requireAuth,
+  requireWorkspaceAccess,
+  (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const existing = db.getDocumentRequestById(req.params.requestId);
+      if (!existing || existing.workspaceId !== req.params.workspaceId) {
+        return res.status(404).json({ error: "Document request not found in this workspace" });
+      }
+
+      const { action, infoResponse, requestedFields, requestDetails } = req.body || {};
+      const now = new Date().toISOString();
+      const user = db.getUserById(req.user!.id);
+
+      if (action === "cancel") {
+        if (!["requested", "under_review", "needs_information"].includes(existing.status)) {
+          return res.status(400).json({ error: "Only pending requests can be cancelled" });
+        }
+        const updated = db.updateDocumentRequest(existing.id, {
+          status: "cancelled",
+          history: [
+            ...(existing.history || []),
+            {
+              status: "cancelled",
+              actorId: req.user!.id,
+              actorName: user?.fullName || "Workspace Member",
+              note: "Cancelled by workspace requester.",
+              at: now,
+            },
+          ],
+        });
+        return res.json({ success: true, request: updated });
+      }
+
+      if (action === "submit_info" || existing.status === "needs_information") {
+        if (!["needs_information", "requested", "under_review"].includes(existing.status)) {
+          return res.status(400).json({ error: "This request cannot accept field updates right now" });
+        }
+        const mergedFields = {
+          ...(existing.requestedFields || {}),
+          ...(requestedFields && typeof requestedFields === "object" ? requestedFields : {}),
+        };
+        const updated = db.updateDocumentRequest(existing.id, {
+          status: "under_review",
+          infoResponse: typeof infoResponse === "string" ? infoResponse.trim() : existing.infoResponse,
+          requestDetails: typeof requestDetails === "string" ? requestDetails.trim() : existing.requestDetails,
+          requestedFields: mergedFields,
+          history: [
+            ...(existing.history || []),
+            {
+              status: "under_review",
+              actorId: req.user!.id,
+              actorName: user?.fullName || "Workspace Member",
+              note: infoResponse || "Submitted updated information for review.",
+              at: now,
+            },
+          ],
+        });
+        return res.json({ success: true, request: updated });
+      }
+
+      return res.status(400).json({ error: "Unsupported request update action" });
+    } catch (err: any) {
+      res.status(400).json({ error: err?.message || "Failed to update request" });
+    }
+  }
+);
+
+apiRouter.get(
+  "/workspaces/:workspaceId/generated-documents",
+  requireAuth,
+  requireWorkspaceAccess,
+  (req: AuthenticatedRequest, res: Response) => {
+    const documents = db.getGeneratedDocuments(req.params.workspaceId);
+    res.json({ success: true, documents });
+  }
+);
+
+apiRouter.get(
+  "/workspaces/:workspaceId/generated-documents/:docId",
+  requireAuth,
+  requireWorkspaceAccess,
+  (req: AuthenticatedRequest, res: Response) => {
+    const doc = db.getGeneratedDocumentById(req.params.docId);
+    if (!doc || doc.workspaceId !== req.params.workspaceId) {
+      return res.status(404).json({ error: "Generated document not found" });
+    }
+    res.json({ success: true, document: doc });
+  }
+);
+
+apiRouter.get(
+  "/workspaces/:workspaceId/generated-documents/:docId/download",
+  requireAuth,
+  requireWorkspaceAccess,
+  (req: AuthenticatedRequest, res: Response) => {
+    const doc = db.getGeneratedDocumentById(req.params.docId);
+    if (!doc) {
+      return res.status(404).json({ error: "Document not found" });
+    }
+    if (doc.workspaceId !== req.params.workspaceId) {
+      return res.status(403).json({ error: "Cross-workspace document download forbidden" });
+    }
+    const linkedRequest = doc.requestId ? db.getDocumentRequestById(doc.requestId) : undefined;
+    const isApproved =
+      doc.downloadAllowed &&
+      (!linkedRequest || linkedRequest.status === "approved" || linkedRequest.status === "ready");
+    if (!isApproved) {
+      return res.status(403).json({ error: "Document download requires administrator approval" });
+    }
+
+    const updatedDoc = db.recordGeneratedDocumentDownload(doc.id) || doc;
+    const html = generateAuthorizedDocumentHtml(updatedDoc);
+
+    if (req.query.format === "html") {
+      const safeName = (updatedDoc.title || "keedohub-document")
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-|-$/g, "");
+      res.setHeader("Content-Type", "text/html; charset=utf-8");
+      res.setHeader("Content-Disposition", `attachment; filename="${safeName || "document"}.html"`);
+      return res.send(html);
+    }
+
+    res.json({
+      success: true,
+      document: updatedDoc,
+      html,
+    });
   }
 );
 

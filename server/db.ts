@@ -181,7 +181,7 @@ export interface AdminAuditLogRecord {
   adminName: string;
   adminRole: SystemAdminRole;
   action: string;
-  targetType: 'user' | 'workspace' | 'feature_flag' | 'system' | 'support' | 'security' | 'brand_room' | 'cms' | 'creative_request' | 'production_job' | 'asset' | 'billing';
+  targetType: 'user' | 'workspace' | 'feature_flag' | 'system' | 'support' | 'security' | 'brand_room' | 'cms' | 'creative_request' | 'production_job' | 'asset' | 'billing' | 'document_template' | 'document_request' | 'generated_document';
   targetId: string;
   targetName?: string;
   details: string | Record<string, any>;
@@ -1850,6 +1850,81 @@ export interface BusinessDocumentRecord {
   updatedAt: string;
 }
 
+export interface DocumentRequestRecord {
+  id: string;
+  workspaceId: string;
+  userId: string;
+  templateId: string;
+  templateName?: string;
+  templateCategory?: string;
+  audience?: 'artist' | 'brand' | 'shared';
+  designFamily?: string;
+  pageFormat?: string;
+  templateVersion?: number;
+  status: 'not_requested' | 'requested' | 'under_review' | 'needs_information' | 'approved' | 'in_production' | 'ready' | 'rejected' | 'cancelled';
+  requestDetails?: string;
+  requestedFields?: Record<string, string>;
+  identitySnapshot?: Record<string, any>;
+  verifiedFields?: string[];
+  missingIdentityFields?: string[];
+  infoPrompt?: string;
+  infoResponse?: string;
+  adminNotes?: string;
+  reviewedBy?: string;
+  reviewedByName?: string;
+  reviewedAt?: string;
+  approvedAt?: string;
+  readyAt?: string;
+  generatedDocumentId?: string;
+  templateSnapshot?: Record<string, any>;
+  history?: Array<{
+    status: string;
+    actorId: string;
+    actorName: string;
+    note?: string;
+    at: string;
+  }>;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DocumentTemplateVersionRecord {
+  id: string;
+  templateId: string;
+  version: number;
+  note: string;
+  updatedBy: string;
+  snapshot: Record<string, any>;
+  createdAt: string;
+}
+
+export interface GeneratedDocumentRecord {
+  id: string;
+  requestId: string;
+  workspaceId: string;
+  userId: string;
+  templateId: string;
+  templateName: string;
+  templateCategory: string;
+  documentType: string;
+  templateVersion: number;
+  templateSnapshot: Record<string, any>;
+  title: string;
+  designFamily: string;
+  pageFormat: string;
+  identitySnapshot: Record<string, any>;
+  resolvedValues: Record<string, string>;
+  approvedBy: string;
+  approvedByName: string;
+  approvedAt: string;
+  downloadAllowed: boolean;
+  downloadCount: number;
+  lastDownloadedAt?: string;
+  status: 'ready' | 'archived';
+  createdAt: string;
+  updatedAt: string;
+}
+
 export type SubscriptionRecord = CanonicalSubscriptionRecord;
 
 export interface PaymentTransactionRecord {
@@ -1943,6 +2018,9 @@ export interface DatabaseSchema {
   content_pillars: ContentPillarRecord[];
   content_items: ContentItemRecord[];
   business_documents: BusinessDocumentRecord[];
+  document_requests: DocumentRequestRecord[];
+  document_template_versions: DocumentTemplateVersionRecord[];
+  generated_documents: GeneratedDocumentRecord[];
   creative_memories: CreativeMemoryRecord[];
   creative_memory_items: CreativeMemoryItemRecord[];
   memory_candidates: MemoryCandidateRecord[];
@@ -2061,7 +2139,7 @@ export class Database {
   public getDatabaseSnapshot(): DatabaseSchema & { version: number } {
     return {
       ...this.data,
-      version: 11,
+      version: 12,
     };
   }
 
@@ -3023,6 +3101,8 @@ export class Database {
     this.data.content_pillars = (this.data.content_pillars || []).filter((p) => p.workspaceId !== workspaceId);
     this.data.content_items = (this.data.content_items || []).filter((c) => c.workspaceId !== workspaceId);
     this.data.business_documents = (this.data.business_documents || []).filter((d) => d.workspaceId !== workspaceId);
+    this.data.document_requests = (this.data.document_requests || []).filter((r) => r.workspaceId !== workspaceId);
+    this.data.generated_documents = (this.data.generated_documents || []).filter((d) => d.workspaceId !== workspaceId);
     this.data.creative_memories = (this.data.creative_memories || []).filter((m) => m.workspaceId !== workspaceId);
     this.data.creative_memory_items = (this.data.creative_memory_items || []).filter((m) => m.workspaceId !== workspaceId);
     this.data.memory_candidates = (this.data.memory_candidates || []).filter((m) => m.workspaceId !== workspaceId);
@@ -4350,6 +4430,137 @@ export class Database {
       this.save();
     }
     return deleted;
+  }
+
+  // --- Document Requests & Generated Documents (Phase 15) ---
+  public getDocumentRequests(workspaceId?: string): DocumentRequestRecord[] {
+    if (!this.data.document_requests) this.data.document_requests = [];
+    const list = workspaceId
+      ? this.data.document_requests.filter((r) => r.workspaceId === workspaceId)
+      : [...this.data.document_requests];
+    return list.sort((a, b) => (b.updatedAt || b.createdAt).localeCompare(a.updatedAt || a.createdAt));
+  }
+
+  public getDocumentRequestById(id: string): DocumentRequestRecord | undefined {
+    if (!this.data.document_requests) this.data.document_requests = [];
+    return this.data.document_requests.find((r) => r.id === id);
+  }
+
+  public createDocumentRequest(
+    workspaceId: string,
+    data: Omit<DocumentRequestRecord, 'id' | 'workspaceId' | 'createdAt' | 'updatedAt' | 'status'> & {
+      status?: DocumentRequestRecord['status'];
+    }
+  ): DocumentRequestRecord {
+    if (!this.data.document_requests) this.data.document_requests = [];
+    const now = new Date().toISOString();
+    const req: DocumentRequestRecord = {
+      id: 'dreq_' + crypto.randomUUID().substring(0, 8),
+      workspaceId,
+      userId: data.userId,
+      templateId: data.templateId,
+      templateName: data.templateName,
+      templateCategory: data.templateCategory,
+      audience: data.audience,
+      designFamily: data.designFamily,
+      pageFormat: data.pageFormat,
+      templateVersion: data.templateVersion || 1,
+      status: data.status || 'requested',
+      requestDetails: data.requestDetails,
+      requestedFields: data.requestedFields || {},
+      identitySnapshot: data.identitySnapshot,
+      verifiedFields: data.verifiedFields || [],
+      missingIdentityFields: data.missingIdentityFields || [],
+      templateSnapshot: data.templateSnapshot,
+      history: data.history || [
+        {
+          status: data.status || 'requested',
+          actorId: data.userId,
+          actorName: data.identitySnapshot?.ownerName || 'Workspace Member',
+          note: data.requestDetails || 'Submitted document generation request.',
+          at: now,
+        },
+      ],
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.data.document_requests.push(req);
+    this.save();
+    return req;
+  }
+
+  public updateDocumentRequest(id: string, updates: Partial<DocumentRequestRecord>): DocumentRequestRecord {
+    if (!this.data.document_requests) this.data.document_requests = [];
+    const req = this.getDocumentRequestById(id);
+    if (!req) throw new Error('Document request not found');
+    Object.assign(req, stripImmutableFields(updates), { updatedAt: new Date().toISOString() });
+    this.save();
+    return req;
+  }
+
+  public getGeneratedDocuments(workspaceId?: string): GeneratedDocumentRecord[] {
+    if (!this.data.generated_documents) this.data.generated_documents = [];
+    const list = workspaceId
+      ? this.data.generated_documents.filter((d) => d.workspaceId === workspaceId)
+      : [...this.data.generated_documents];
+    return list.sort((a, b) => (b.updatedAt || b.createdAt).localeCompare(a.updatedAt || a.createdAt));
+  }
+
+  public getGeneratedDocumentById(id: string): GeneratedDocumentRecord | undefined {
+    if (!this.data.generated_documents) this.data.generated_documents = [];
+    return this.data.generated_documents.find((d) => d.id === id);
+  }
+
+  public createGeneratedDocument(
+    data: Omit<GeneratedDocumentRecord, 'id' | 'createdAt' | 'updatedAt' | 'downloadCount'>
+  ): GeneratedDocumentRecord {
+    if (!this.data.generated_documents) this.data.generated_documents = [];
+    const now = new Date().toISOString();
+    const doc: GeneratedDocumentRecord = {
+      ...data,
+      id: 'gdoc_' + crypto.randomUUID().substring(0, 8),
+      downloadCount: 0,
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.data.generated_documents.push(doc);
+    this.save();
+    return doc;
+  }
+
+  public recordGeneratedDocumentDownload(id: string): GeneratedDocumentRecord | undefined {
+    const doc = this.getGeneratedDocumentById(id);
+    if (!doc) return undefined;
+    doc.downloadCount = (doc.downloadCount || 0) + 1;
+    doc.lastDownloadedAt = new Date().toISOString();
+    doc.updatedAt = doc.lastDownloadedAt;
+    this.save();
+    return doc;
+  }
+
+  public getDocumentTemplateVersions(templateId?: string): DocumentTemplateVersionRecord[] {
+    if (!this.data.document_template_versions) this.data.document_template_versions = [];
+    const rows = templateId
+      ? this.data.document_template_versions.filter((v) => v.templateId === templateId)
+      : [...this.data.document_template_versions];
+    return rows.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+  }
+
+  public addDocumentTemplateVersion(
+    entry: Omit<DocumentTemplateVersionRecord, 'id' | 'createdAt'>
+  ): DocumentTemplateVersionRecord {
+    if (!this.data.document_template_versions) this.data.document_template_versions = [];
+    const rec: DocumentTemplateVersionRecord = {
+      ...entry,
+      id: 'dtv_' + crypto.randomUUID().substring(0, 8),
+      createdAt: new Date().toISOString(),
+    };
+    this.data.document_template_versions.unshift(rec);
+    if (this.data.document_template_versions.length > 500) {
+      this.data.document_template_versions = this.data.document_template_versions.slice(0, 500);
+    }
+    this.save();
+    return rec;
   }
 
   // --- Content Pillars ---

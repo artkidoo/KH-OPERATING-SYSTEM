@@ -540,3 +540,43 @@ html.light select {
   }
 }
 
+/* ============================================================
+   DOCUMENT DESIGN SYSTEM & PRINT ISOLATION
+   ============================================================ */
+.font-doc-serif {
+  font-family: 'Playfair Display', Georgia, serif;
+}
+
+.font-doc-prestige {
+  font-family: 'Cormorant Garamond', Georgia, serif;
+}
+
+.font-doc-sans {
+  font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
+}
+
+.font-doc-display {
+  font-family: 'Space Grotesk', system-ui, sans-serif;
+}
+
+.font-doc-mono {
+  font-family: 'JetBrains Mono', monospace;
+}
+
+@media print {
+  body {
+    background: #ffffff !important;
+    color: #111827 !important;
+  }
+  .no-print {
+    display: none !important;
+  }
+  .print-document-sheet {
+    box-shadow: none !important;
+    margin: 0 !important;
+    max-width: none !important;
+    width: 100% !important;
+    page-break-inside: avoid;
+  }
+}
+

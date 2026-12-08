@@ -21,6 +21,11 @@ import {
   normalizeBrandDnaRecord,
 } from "../domain/brandCreativeOS";
 import { DEFAULT_CMS_BLOG_POSTS } from "../domain/brandRoom";
+import {
+  LEGACY_TEMPLATE_ID_MAP,
+  defaultBusinessDocumentTemplates,
+  normalizeDocumentTemplate,
+} from "../../src/data/businessDocuments";
 
 export interface MigrationReport {
   version: number;
@@ -151,6 +156,9 @@ export function runDomainMigrations(data: DatabaseSchema): MigrationReport {
     "production_jobs",
     "password_resets",
     "notification_outbox",
+    "document_requests",
+    "document_template_versions",
+    "generated_documents",
   ] as any;
 
   for (const key of arrayKeys) {
@@ -1228,8 +1236,55 @@ export function runDomainMigrations(data: DatabaseSchema): MigrationReport {
     appliedSteps.push("migrate_v11_portfolio_brand_room_and_seo");
   }
 
+  // ---- Migration v12: Central Document Governance & Request Infrastructure (idempotent, non-destructive) ----
+  let v12Touched = false;
+  if (!Array.isArray((data as any).document_requests)) {
+    (data as any).document_requests = [];
+    v12Touched = true;
+  }
+  if (!Array.isArray((data as any).document_template_versions)) {
+    (data as any).document_template_versions = [];
+    v12Touched = true;
+  }
+  if (!Array.isArray((data as any).generated_documents)) {
+    (data as any).generated_documents = [];
+    v12Touched = true;
+  }
+
+  // Seed canonical master templates only when platform override is completely absent (never clobber admin templates)
+  if ((data as any).platform_settings && (data as any).platform_settings.businessDocumentTemplates == null) {
+    (data as any).platform_settings.businessDocumentTemplates = defaultBusinessDocumentTemplates.map((t) =>
+      normalizeDocumentTemplate(t)
+    );
+    v12Touched = true;
+  }
+
+  // Safely backfill missing normalized metadata on existing document_requests without removing history
+  for (const dreq of (data as any).document_requests || []) {
+    if (!dreq || typeof dreq !== "object") continue;
+    if (dreq.templateId && LEGACY_TEMPLATE_ID_MAP[dreq.templateId] && !dreq.templateName) {
+      const canonical = defaultBusinessDocumentTemplates.find((t) => t.id === LEGACY_TEMPLATE_ID_MAP[dreq.templateId]);
+      if (canonical) {
+        dreq.templateName = canonical.name;
+        dreq.templateCategory = canonical.category;
+        dreq.audience = canonical.audience;
+        dreq.designFamily = canonical.designFamily;
+        v12Touched = true;
+      }
+    }
+    if (!Array.isArray(dreq.history)) {
+      dreq.history = [];
+      v12Touched = true;
+    }
+  }
+
+  if (v12Touched) {
+    changed = true;
+    appliedSteps.push("migrate_v12_central_document_governance");
+  }
+
   return {
-    version: 11,
+    version: 12,
     appliedSteps,
     changed,
     stats,

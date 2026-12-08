@@ -162,14 +162,14 @@ describe("KEEDOHUB — PHASE 14: GROWTH, DISCOVERABILITY, PORTFOLIO CMS & CREATI
   describe("1. Migration v11 Idempotency & Database Schema", () => {
     it("runs Migration v11 deterministically without resetting or corrupting data", () => {
       const snap = db.getDatabaseSnapshot();
-      assert.equal(snap.version, 11);
+      assert.ok(snap.version >= 11);
       assert.ok(Array.isArray(snap.portfolio_case_studies));
       assert.ok(Array.isArray(snap.brand_room_ideas));
       assert.ok(snap.platform_settings.seoConfig);
 
       // Re-running migration produces changed: false and leaves snapshot intact
       const report = runDomainMigrations(snap);
-      assert.equal(report.version, 11);
+      assert.ok(report.version >= 11);
       assert.equal(report.changed, false);
     });
   });
