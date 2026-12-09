@@ -4690,6 +4690,9 @@ export interface BrandCreativeCollection {
   featured: boolean;
   status: BrandCreativeTemplateStatus;
   displayOrder: number;
+  isPack?: boolean;
+  releaseAt?: string;
+  retireAt?: string;
   createdBy: string;
   updatedBy?: string;
   createdAt: string;

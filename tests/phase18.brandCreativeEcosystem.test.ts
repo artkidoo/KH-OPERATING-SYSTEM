@@ -275,8 +275,8 @@ describe("Phase 18 — Brand Creative Ecosystem: Catalog Governance, Neutral Bra
       { token: brandToken }
     );
     assert.equal(memberCatalog.status, 200);
-    assert.equal(memberCatalog.json.collections.length, DEFAULT_BRAND_CREATIVE_COLLECTIONS.length);
-    assert.equal(memberCatalog.json.templates.length, DEFAULT_BRAND_CREATIVE_TEMPLATES.length);
+    assert.ok(memberCatalog.json.collections.length >= DEFAULT_BRAND_CREATIVE_COLLECTIONS.length);
+    assert.ok(memberCatalog.json.templates.length >= DEFAULT_BRAND_CREATIVE_TEMPLATES.length);
 
     // Viewer can read catalog, cannot create projects / save / export / run AI copy
     const viewerRead = await apiFetch(

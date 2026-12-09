@@ -144,6 +144,7 @@ import {
   getBrandCreativeCatalogMetadata,
   getBrandCreativeFormatById,
   hydrateTemplateCopyWithBrandPlan,
+  isCreativeCollectionAvailable,
 } from "./domain/brandCreativeCatalog";
 import { registerDomainAiRoutes } from "./ai/aiRoutes";
 import {
@@ -14194,7 +14195,7 @@ apiRouter.post(
     if (!titleCheck.ok) return res.status(400).json({ error: titleCheck.error });
 
     const template = db.getBrandCreativeTemplateById(String(templateId || ""));
-    if (!template || template.status !== "published") {
+    if (!template || template.status !== "published" || !isCreativeCollectionAvailable(db.getBrandCreativeCollectionById(template.collectionId))) {
       return res.status(404).json({ error: "Creative direction template not found or not published" });
     }
 

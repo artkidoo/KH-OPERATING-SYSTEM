@@ -150,6 +150,9 @@ export const CreativeCatalogTab: React.FC<CreativeCatalogTabProps> = ({
     featured: false,
     displayOrder: 5,
     recommendedIndustries: ["general_business"] as string[],
+    isPack: false,
+    releaseAt: "",
+    retireAt: "",
   });
 
   // Staging Sample Preview Profile
@@ -324,11 +327,12 @@ export const CreativeCatalogTab: React.FC<CreativeCatalogTabProps> = ({
     e.preventDefault();
     if (!canMutate) return;
     try {
+      const payload = { ...colForm, releaseAt: colForm.releaseAt ? `${colForm.releaseAt}Z` : "", retireAt: colForm.retireAt ? `${colForm.retireAt}Z` : "" };
       if (editingColId) {
-        await api.adminBrandCatalog.updateCollection(editingColId, colForm);
+        await api.adminBrandCatalog.updateCollection(editingColId, payload);
         setNotice({ type: "success", text: `Updated collection "${colForm.name}".` });
       } else {
-        await api.adminBrandCatalog.createCollection(colForm);
+        await api.adminBrandCatalog.createCollection(payload);
         setNotice({ type: "success", text: `Created collection "${colForm.name}".` });
       }
       setEditingColId(null);
@@ -340,6 +344,9 @@ export const CreativeCatalogTab: React.FC<CreativeCatalogTabProps> = ({
         featured: false,
         displayOrder: 5,
         recommendedIndustries: ["general_business"],
+        isPack: false,
+        releaseAt: "",
+        retireAt: "",
       });
       await loadData();
     } catch (err: any) {
@@ -707,6 +714,10 @@ export const CreativeCatalogTab: React.FC<CreativeCatalogTabProps> = ({
                 />
               </div>
 
+              <fieldset className="space-y-2">
+                <legend className="text-xs font-semibold text-theme-main">Direction industry assignments</legend>
+                <div className="flex flex-wrap gap-3">{(metadata.industries || []).map((industry: { id: string; label: string }) => <label key={industry.id} className="flex items-center gap-1 text-xs text-theme-main"><input type="checkbox" checked={tplForm.recommendedIndustries.includes(industry.id)} onChange={(e) => setTplForm({ ...tplForm, recommendedIndustries: e.target.checked ? [...tplForm.recommendedIndustries, industry.id] : tplForm.recommendedIndustries.filter((id) => id !== industry.id) })} />{industry.label}</label>)}</div>
+              </fieldset>
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
                 <div>
                   <label className="block text-[10px] font-mono uppercase text-theme-muted mb-1">
@@ -927,6 +938,9 @@ export const CreativeCatalogTab: React.FC<CreativeCatalogTabProps> = ({
                           featured: c.featured,
                           displayOrder: c.displayOrder,
                           recommendedIndustries: c.recommendedIndustries,
+                          isPack: Boolean(c.isPack),
+                          releaseAt: c.releaseAt?.slice(0, 16) || "",
+                          retireAt: c.retireAt?.slice(0, 16) || "",
                         });
                       }}
                       className="rounded-lg border border-theme-main bg-theme-main px-2.5 py-1 text-xs font-semibold text-theme-main cursor-pointer"
@@ -997,6 +1011,7 @@ export const CreativeCatalogTab: React.FC<CreativeCatalogTabProps> = ({
                     <option value="draft">Draft</option>
                     <option value="staging">Staging</option>
                     <option value="published">Published</option>
+                    <option value="retired">Retired</option>
                     <option value="archived">Archived</option>
                   </select>
                 </div>
@@ -1013,6 +1028,16 @@ export const CreativeCatalogTab: React.FC<CreativeCatalogTabProps> = ({
                     className="w-full rounded-lg border border-theme-main bg-theme-main px-2.5 py-1.5 text-xs text-theme-main"
                   />
                 </div>
+              </div>
+              <fieldset className="space-y-2">
+                <legend className="text-xs font-semibold text-theme-main">Industry assignments</legend>
+                <div className="flex flex-wrap gap-3">{(metadata.industries || []).map((industry: { id: string; label: string }) => <label key={industry.id} className="flex items-center gap-1 text-xs text-theme-main"><input type="checkbox" checked={colForm.recommendedIndustries.includes(industry.id)} onChange={(e) => setColForm({ ...colForm, recommendedIndustries: e.target.checked ? [...colForm.recommendedIndustries, industry.id] : colForm.recommendedIndustries.filter((id) => id !== industry.id) })} />{industry.label}</label>)}</div>
+              </fieldset>
+              <label className="flex items-center gap-2 text-xs text-theme-main"><input type="checkbox" checked={colForm.isPack} onChange={(e) => setColForm({ ...colForm, isPack: e.target.checked })} /> Coordinated creative pack</label>
+              <label className="flex items-center gap-2 text-xs text-theme-main"><input type="checkbox" checked={colForm.featured} onChange={(e) => setColForm({ ...colForm, featured: e.target.checked })} /> Featured collection</label>
+              <div className="grid grid-cols-2 gap-2">
+                <label className="text-xs text-theme-main">Release (UTC)<input type="datetime-local" value={colForm.releaseAt} onChange={(e) => setColForm({ ...colForm, releaseAt: e.target.value })} className="w-full rounded-lg border border-theme-main bg-theme-main px-2 py-1 text-theme-main" /></label>
+                <label className="text-xs text-theme-main">Retire (UTC)<input type="datetime-local" value={colForm.retireAt.slice(0, 16)} onChange={(e) => setColForm({ ...colForm, retireAt: e.target.value })} className="w-full rounded-lg border border-theme-main bg-theme-main px-2 py-1 text-theme-main" /></label>
               </div>
               <div className="flex justify-end gap-2 pt-2">
                 {editingColId && (

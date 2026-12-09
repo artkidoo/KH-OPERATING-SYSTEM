@@ -780,6 +780,14 @@ export function hydrateTemplateCopyWithBrandPlan(
   };
 }
 
+export function isCreativeCollectionAvailable(collection: BrandCreativeCollection | undefined, now = Date.now()): boolean {
+  if (!collection || collection.status !== "published") return false;
+  const release = collection.releaseAt ? Date.parse(collection.releaseAt) : undefined;
+  const retire = collection.retireAt ? Date.parse(collection.retireAt) : undefined;
+  if ((release !== undefined && !Number.isFinite(release)) || (retire !== undefined && !Number.isFinite(retire))) return false;
+  return (release === undefined || release <= now) && (retire === undefined || now < retire);
+}
+
 export function buildMemberCatalogView(params: {
   collections: BrandCreativeCollection[];
   templates: BrandCreativeTemplate[];
@@ -793,7 +801,7 @@ export function buildMemberCatalogView(params: {
   const workspaceIndustry = brandPlan.brandProfile.industry;
 
   const publishedCollections = collections
-    .filter((c) => c.status === "published")
+    .filter((c) => isCreativeCollectionAvailable(c))
     .sort((a, b) => {
       const aMatch = a.recommendedIndustries.includes(workspaceIndustry) ? 1 : 0;
       const bMatch = b.recommendedIndustries.includes(workspaceIndustry) ? 1 : 0;
@@ -805,7 +813,7 @@ export function buildMemberCatalogView(params: {
   const familyMap = new Map(COMPOSITION_FAMILIES.map((f) => [f.id, f]));
 
   const publishedTemplates = templates
-    .filter((t) => t.status === "published")
+    .filter((t) => t.status === "published" && collectionMap.has(t.collectionId))
     .map((t): BrandCreativeCatalogItemView => {
       const col = collectionMap.get(t.collectionId);
       const fam = familyMap.get(t.compositionFamilyId);
@@ -903,6 +911,16 @@ export function normalizeBrandCreativeCollectionInput(
         .filter((x: string) => validObjectives.has(x)) as BrandCreativeObjective[]
     : existing?.targetObjectives || ["awareness"];
 
+  const parseDate = (value: unknown, fallback?: string): string | undefined => {
+    if (value === undefined) return fallback;
+    if (value === "" || value === null) return undefined;
+    if (typeof value !== "string" || !Number.isFinite(Date.parse(value))) throw new Error("Invalid collection release schedule");
+    return new Date(value).toISOString();
+  };
+  const releaseAt = parseDate(raw.releaseAt, existing?.releaseAt);
+  const retireAt = parseDate(raw.retireAt, existing?.retireAt);
+  if (releaseAt && retireAt && Date.parse(retireAt) <= Date.parse(releaseAt)) throw new Error("Retirement must be after release");
+
   return {
     id: existing?.id || `bcc_${sanitizeSlug(name, "col")}_${Date.now().toString(36).slice(-4)}`,
     slug: sanitizeSlug(String(raw.slug || name), existing?.slug || "collection"),
@@ -913,6 +931,9 @@ export function normalizeBrandCreativeCollectionInput(
     recommendedIndustries: recIndustries.length > 0 ? recIndustries : ["general_business"],
     featured: raw.featured !== undefined ? Boolean(raw.featured) : Boolean(existing?.featured),
     status,
+    isPack: raw.isPack !== undefined ? raw.isPack === true : existing?.isPack ?? false,
+    releaseAt,
+    retireAt,
     displayOrder: Number.isFinite(Number(raw.displayOrder))
       ? Math.max(0, Math.round(Number(raw.displayOrder)))
       : existing?.displayOrder ?? 10,
