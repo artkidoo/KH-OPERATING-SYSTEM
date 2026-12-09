@@ -38,79 +38,32 @@ export function resolveHomepagePortfolioCards(
   activeRole: "artist" | "brand",
   limit = 4
 ): ResolvedPortfolioCard[] {
-  const source: ResolvedPortfolioCard[] =
-    Array.isArray(portfolio) && portfolio.length > 0
-      ? portfolio.slice(0, Math.max(limit, 4)).map((p, idx) => ({
-          id: p.id,
-          slug: p.slug,
-          track: p.track,
-          tag: `${p.track === "artist" ? "Artist Track" : "Business Track"} · ${p.category}`,
-          title: p.title,
-          subtitle: p.summary,
-          image:
-            p.imageUrl ||
-            (p.track === "artist"
-              ? idx % 2 === 0
-                ? coverArtSpecimen
-                : releaseCampaignSpecimen
-              : idx % 2 === 0
-                ? brandIdentitySpecimen
-                : executiveDossierSpecimen),
-          alt: p.title,
-          badgeText: p.visibility === "anonymized" ? "Anonymized Client Work" : "Approved Client Work",
-          isIllustrativeSpecimen: false,
-        }))
-      : [
-          {
-            id: "cover-art",
-            slug: "specimen-master-cover-artwork",
-            track: "artist",
-            tag: "Artist Release · 3000×3000",
-            title: "Master Cover Artwork Direction",
-            subtitle:
-              "DSP-ready single and EP sleeve architecture with clean typographic lockups.",
-            image: coverArtSpecimen,
-            alt: "Illustrative cover artwork direction specimen for single or EP release",
-            badgeText: "Format Specimen",
-            isIllustrativeSpecimen: true,
-          },
-          {
-            id: "release-campaign",
-            slug: "specimen-release-campaign-suite",
-            track: "artist",
-            tag: "Artist Rollout · Multi-Format",
-            title: "Release Campaign Asset Suite",
-            subtitle: "Coordinated countdown posts, canvas loops, and press story visuals.",
-            image: releaseCampaignSpecimen,
-            alt: "Illustrative release campaign visual kit specimen across social formats",
-            badgeText: "Format Specimen",
-            isIllustrativeSpecimen: true,
-          },
-          {
-            id: "brand-identity",
-            slug: "specimen-brand-identity-system",
-            track: "brand",
-            tag: "Business Identity · Vector System",
-            title: "Brand Identity & Style System",
-            subtitle: "Primary marks, color calibration tokens, typography rules, and packaging.",
-            image: brandIdentitySpecimen,
-            alt: "Illustrative brand identity system specimen with color tokens and stationery",
-            badgeText: "Format Specimen",
-            isIllustrativeSpecimen: true,
-          },
-          {
-            id: "executive-dossier",
-            slug: "specimen-executive-dossier-kit",
-            track: "brand",
-            tag: "Business Documents · Executive Deck",
-            title: "Executive Dossier & Pitch Kit",
-            subtitle: "Editorial company profiles, proposals, and investor presentation layouts.",
-            image: executiveDossierSpecimen,
-            alt: "Illustrative executive dossier and presentation specimen layout",
-            badgeText: "Format Specimen",
-            isIllustrativeSpecimen: true,
-          },
-        ];
+  if (!Array.isArray(portfolio) || portfolio.length === 0) {
+    return [];
+  }
+
+  const source: ResolvedPortfolioCard[] = portfolio
+    .slice(0, Math.max(limit, 4))
+    .map((p, idx) => ({
+      id: p.id,
+      slug: p.slug,
+      track: p.track,
+      tag: `${p.track === "artist" ? "Artist Track" : "Business Track"} · ${p.category}`,
+      title: p.title,
+      subtitle: p.summary,
+      image:
+        p.imageUrl ||
+        (p.track === "artist"
+          ? idx % 2 === 0
+            ? coverArtSpecimen
+            : releaseCampaignSpecimen
+          : idx % 2 === 0
+            ? brandIdentitySpecimen
+            : executiveDossierSpecimen),
+      alt: p.title,
+      badgeText: p.visibility === "anonymized" ? "Anonymized Client Work" : "Approved Client Work",
+      isIllustrativeSpecimen: false,
+    }));
 
   return [...source]
     .sort((a, b) => (a.track === activeRole ? -1 : b.track === activeRole ? 1 : 0))

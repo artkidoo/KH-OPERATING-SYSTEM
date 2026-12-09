@@ -195,7 +195,7 @@ export const ProductServiceSystem: React.FC<ProductServiceSystemProps> = ({ onNo
               <Package className="w-5 h-5" />
             </span>
             <h2 className="text-xl font-bold text-[var(--bento-text)] tracking-tight">Products &amp; Services Catalog</h2>
-            <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-[var(--bento-elevated)] text-[var(--bento-text)] border border-[var(--bento-border)] tabular-nums">
+            <span className="px-2 py-0.5 rounded-md text-xs font-mono font-semibold bg-[var(--bento-elevated)] text-[var(--bento-text)] border border-[var(--bento-border)] tabular-nums">
               {totalOfferings} Items
             </span>
           </div>
@@ -287,48 +287,48 @@ export const ProductServiceSystem: React.FC<ProductServiceSystemProps> = ({ onNo
           </button>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+        <div className="grid grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-4">
           {filteredProducts.map((prod) => {
             return (
               <div
                 key={prod.id}
                 id={`product-card-${prod.id}`}
-                className="relative group bg-[var(--bento-elevated)] border border-[var(--bento-border)] rounded-2xl p-5 flex flex-col justify-between transition-all duration-200 hover:border-[var(--accent-border)]"
+                className="relative group bg-[var(--bento-elevated)] border border-[var(--bento-border)] rounded-2xl p-3 sm:p-5 flex flex-col justify-between transition-all duration-200 hover:border-[var(--accent-border)]"
               >
                 <div>
                   {/* Card Header & Badge */}
-                  <div className="flex items-start justify-between gap-2 mb-3">
-                    <div className="flex items-center gap-2">
-                      <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold capitalize bg-[var(--bento-card)] text-[var(--bento-text)] border border-[var(--bento-border)]">
+                  <div className="flex flex-wrap items-center justify-between gap-1.5 mb-2 sm:mb-3">
+                    <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                      <span className="px-2 py-0.5 rounded-md text-[10px] sm:text-xs font-mono font-semibold capitalize bg-[var(--bento-card)] text-[var(--bento-text)] border border-[var(--bento-border)]">
                         {prod.type.replace('_', ' ')}
                       </span>
-                      <span className="text-xs text-[var(--bento-muted)] font-medium">{prod.category}</span>
+                      <span className="text-[11px] sm:text-xs text-[var(--bento-muted)] font-medium truncate">{prod.category}</span>
                     </div>
                   </div>
 
                   {/* Title & Tagline */}
-                  <h3 className="text-base font-bold text-[var(--bento-text)] group-hover:text-[var(--accent-pill-text)] transition-colors">
+                  <h3 className="text-xs sm:text-base font-bold text-[var(--bento-text)] group-hover:text-[var(--accent-pill-text)] transition-colors line-clamp-1">
                     {prod.name}
                   </h3>
                   {prod.tagline && (
-                    <p className="text-xs text-[var(--bento-muted)] font-medium mt-1 line-clamp-1">
+                    <p className="text-[11px] sm:text-xs text-[var(--bento-muted)] font-medium mt-1 line-clamp-1">
                       {prod.tagline}
                     </p>
                   )}
 
                   {/* Pricing Box */}
-                  <div className="mt-3.5 p-3 rounded-xl bg-[var(--bento-card)] border border-[var(--bento-border)] flex items-baseline justify-between">
+                  <div className="mt-2.5 sm:mt-3.5 p-2 sm:p-3 rounded-xl bg-[var(--bento-card)] border border-[var(--bento-border)] flex flex-wrap items-baseline justify-between gap-1.5">
                     <div>
-                      <span className="text-xs text-[var(--bento-subtle)] block">Price / Investment</span>
+                      <span className="text-[10px] sm:text-xs text-[var(--bento-subtle)] block">Price</span>
                       <div className="flex items-baseline gap-1 mt-0.5">
-                        <span className="text-lg font-bold text-[var(--bento-text)] tabular-nums">
+                        <span className="text-sm sm:text-lg font-bold text-[var(--bento-text)] tabular-nums">
                           ${prod.pricing?.amount ?? 0}
                         </span>
-                        <span className="text-xs text-[var(--bento-muted)] font-medium">
+                        <span className="text-[10px] sm:text-xs text-[var(--bento-muted)] font-medium">
                           {prod.pricing?.currency || 'USD'}
                         </span>
                         {prod.pricing?.billingInterval && prod.pricing.billingInterval !== 'one_time' && (
-                          <span className="text-xs text-[var(--bento-subtle)]">
+                          <span className="text-[10px] sm:text-xs text-[var(--bento-subtle)]">
                             /{prod.pricing.billingInterval === 'monthly' ? 'mo' : 'yr'}
                           </span>
                         )}
@@ -336,7 +336,7 @@ export const ProductServiceSystem: React.FC<ProductServiceSystemProps> = ({ onNo
                     </div>
 
                     {prod.pricing?.tierName && (
-                      <span className="text-xs font-semibold px-2 py-0.5 rounded bg-[var(--bento-elevated)] text-[var(--bento-text)] border border-[var(--bento-border)]">
+                      <span className="text-[10px] sm:text-xs font-semibold px-1.5 sm:px-2 py-0.5 rounded bg-[var(--bento-elevated)] text-[var(--bento-text)] border border-[var(--bento-border)]">
                         {prod.pricing.tierName}
                       </span>
                     )}

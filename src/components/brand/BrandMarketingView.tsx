@@ -243,35 +243,37 @@ export function BrandMarketingView({
   return (
     <div className="workspace-page space-y-6 max-w-6xl mx-auto">
       {/* Header Banner */}
-      <div className="bento-card-highlight rounded-3xl p-6 md:p-8">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
+      <div className="bento-card-highlight rounded-3xl p-4 sm:p-6 md:p-8">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 sm:gap-6">
           <div className="space-y-2">
-            <div className="bento-pill">
-              <Sparkles className="w-3 h-3" />
+            <div className="inline-flex items-center gap-2 font-mono text-[10px] font-bold uppercase tracking-[0.18em] text-[var(--accent-pill-text)]">
+              <span className="h-[1px] w-4 bg-[var(--accent-color)]" />
               <span>{plan?.industryProfile?.label || "BRAND CREATIVE DEPARTMENT"}</span>
             </div>
             <h1 className="font-['Space_Grotesk'] text-2xl md:text-3xl font-bold text-[var(--bento-text)] tracking-tight">
               My Marketing &amp; Creative Planning
             </h1>
-            <p className="text-sm text-[var(--bento-muted)] max-w-xl">
+            <p className="text-xs sm:text-sm text-[var(--bento-muted)] max-w-xl">
               Industry-aware opportunities, seasonal Business Moments, turnkey Brand Kits, and product offers — all wired directly into KeedoHub Studio with your Brand DNA.
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 sm:gap-2.5 shrink-0">
             <button
               onClick={() => onRequest("social_content_pack", "Social Media Content Kit", { kitId: "social-media-kit" })}
-              className="flex items-center gap-2 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-card)] hover:border-[var(--accent-border)] px-3.5 py-2.5 text-xs font-bold text-[var(--bento-text)] transition-colors cursor-pointer"
+              className="flex items-center justify-center gap-1.5 sm:gap-2 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-card)] hover:border-[var(--accent-border)] px-3 sm:px-3.5 py-2.5 text-xs font-bold text-[var(--bento-text)] transition-colors cursor-pointer whitespace-nowrap"
             >
-              <Layers className="w-4 h-4 text-[var(--accent-pill-text)]" />
-              <span>Request Social Kit</span>
+              <Layers className="w-4 h-4 text-[var(--accent-pill-text)] shrink-0" />
+              <span className="sm:hidden">Social Kit</span>
+              <span className="hidden sm:inline">Request Social Kit</span>
             </button>
             <button
               onClick={() => onRequest("presentation", "Company / Pitch Deck", { kitId: "presentation-kit" })}
-              className="flex items-center gap-2 rounded-xl bg-theme-accent px-3.5 py-2.5 text-xs font-bold shadow-sm transition-all cursor-pointer"
+              className="flex items-center justify-center gap-1.5 sm:gap-2 rounded-xl bg-theme-accent px-3 sm:px-3.5 py-2.5 text-xs font-bold shadow-sm transition-all cursor-pointer whitespace-nowrap"
             >
-              <Presentation className="w-4 h-4" />
-              <span>Request Presentation</span>
+              <Presentation className="w-4 h-4 shrink-0" />
+              <span className="sm:hidden">Pitch Deck</span>
+              <span className="hidden sm:inline">Request Presentation</span>
             </button>
           </div>
         </div>
@@ -296,7 +298,7 @@ export function BrandMarketingView({
             >
               <span>{tab.label}</span>
               <span
-                className={`text-[10px] px-1.5 py-0.5 rounded-full tabular-nums ${
+                className={`text-[10px] font-mono px-1.5 py-0.5 rounded-md tabular-nums ${
                   activeTab === tab.id ? "bg-black/20 text-white" : "bg-[var(--bento-elevated)] text-[var(--bento-subtle)]"
                 }`}
               >
@@ -337,31 +339,31 @@ export function BrandMarketingView({
           )}
 
           {/* Grounded AI Strategy Brief (Advisory Only) */}
-          <div className="bento-card rounded-3xl p-6 space-y-4">
+          <div className="bento-card rounded-3xl p-4 sm:p-6 space-y-4">
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
               <div>
                 <div className="flex flex-wrap items-center gap-2">
                   <Wand2 className="w-4 h-4 text-[var(--accent-pill-text)]" />
                   <h2 className="text-sm font-bold text-[var(--bento-text)]">AI Brand Creative Strategy Brief</h2>
-                  <span className="rounded-full border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-2 py-0.5 text-[10px] font-semibold text-[var(--bento-muted)]">
-                    Advisory Only · Grounded in Brand DNA
+                  <span className="font-mono text-[10px] font-semibold text-[var(--bento-muted)]">
+                    · Advisory Only · Grounded in Brand DNA
                   </span>
                 </div>
                 <p className="text-xs text-[var(--bento-muted)] mt-1">
                   Generates concrete creative priorities from your Brand DNA, offers, and scheduled moments. Nothing is commissioned without your click.
                 </p>
               </div>
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-col sm:flex-row sm:items-center gap-2 w-full md:w-auto">
                 <input
                   value={aiFocus}
                   onChange={(e) => setAiFocus(e.target.value)}
                   placeholder="Optional focus (e.g. Q3 launch, retail footfall)..."
-                  className="rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)] placeholder-[var(--bento-subtle)] focus:outline-none focus:border-[var(--accent-color)] min-w-[220px]"
+                  className="rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)] placeholder-[var(--bento-subtle)] focus:outline-none focus:border-[var(--accent-color)] w-full sm:w-auto min-w-0 sm:min-w-[220px]"
                 />
                 <button
                   onClick={handleGenerateAiStrategy}
                   disabled={aiLoading}
-                  className="flex items-center gap-1.5 rounded-xl bg-theme-accent disabled:opacity-50 px-4 py-2 text-xs font-bold cursor-pointer"
+                  className="flex items-center justify-center gap-1.5 rounded-xl bg-theme-accent disabled:opacity-50 px-4 py-2 text-xs font-bold cursor-pointer whitespace-nowrap shrink-0"
                 >
                   <Sparkles className="w-3.5 h-3.5" />
                   <span>{aiLoading ? "Analyzing Brand..." : "Generate Strategy Brief"}</span>
@@ -408,7 +410,7 @@ export function BrandMarketingView({
           </div>
 
           {/* Opportunity Cards */}
-          <div className="bento-card rounded-3xl p-6 space-y-4">
+          <div className="bento-card rounded-3xl p-4 sm:p-6 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h2 className="text-base font-bold text-[var(--bento-text)]">Industry, Offer &amp; Moment Opportunities</h2>
@@ -435,7 +437,7 @@ export function BrandMarketingView({
                 </p>
               </div>
             ) : (
-              <div className="grid gap-4 sm:grid-cols-2">
+              <div className="grid grid-cols-2 gap-2.5 sm:gap-4">
                 {activeOpportunities.map((opp) => {
                   const badge = oppStatusBadge(opp.status);
                   const isBusy = busyOppKey === opp.key;
@@ -444,22 +446,22 @@ export function BrandMarketingView({
                   return (
                     <div
                       key={opp.key}
-                      className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] p-5 flex flex-col justify-between space-y-4 hover:border-[var(--accent-border)] transition-colors"
+                      className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] p-3 sm:p-5 flex flex-col justify-between space-y-3 sm:space-y-4 hover:border-[var(--accent-border)] transition-colors"
                     >
-                      <div className="space-y-2">
-                        <div className="flex items-start justify-between gap-2">
-                          <div>
-                            <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--bento-subtle)]">
+                      <div className="space-y-1.5 sm:space-y-2">
+                        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-1.5 sm:gap-2">
+                          <div className="min-w-0">
+                            <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--bento-subtle)] block truncate">
                               {opp.category}
                             </span>
-                            <h3 className="text-sm font-bold text-[var(--bento-text)] mt-0.5">{opp.title}</h3>
+                            <h3 className="text-xs sm:text-sm font-bold text-[var(--bento-text)] mt-0.5 leading-snug">{opp.title}</h3>
                           </div>
-                          <span className={`shrink-0 rounded-full border px-2.5 py-0.5 text-[10px] font-bold ${badge.cls}`}>
+                          <span className={`shrink-0 rounded-md border px-2 py-0.5 text-[9px] sm:text-[10px] font-mono font-bold w-fit ${badge.cls}`}>
                             {badge.label}
                           </span>
                         </div>
-                        <p className="text-xs text-[var(--bento-muted)]">{opp.rationale}</p>
-                        <p className="text-[11px] text-[var(--bento-subtle)]">Format: {opp.format}</p>
+                        <p className="text-[11px] sm:text-xs text-[var(--bento-muted)] line-clamp-3 sm:line-clamp-none">{opp.rationale}</p>
+                        <p className="text-[10px] sm:text-[11px] text-[var(--bento-subtle)] line-clamp-1">Format: {opp.format}</p>
                         {opp.linkedProductName && (
                           <p className="text-[11px] text-amber-700 dark:text-amber-300">Offer: {opp.linkedProductName}</p>
                         )}
@@ -554,7 +556,7 @@ export function BrandMarketingView({
 
       {/* TAB 2: BUSINESS MOMENTS CALENDAR */}
       {activeTab === "moments" && (
-        <div className="bento-card rounded-3xl p-6 space-y-5">
+        <div className="bento-card rounded-3xl p-4 sm:p-6 space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="text-base font-bold text-[var(--bento-text)]">Business Moments &amp; Launch Calendar</h2>
@@ -676,7 +678,7 @@ export function BrandMarketingView({
                     <div className="flex flex-wrap items-center gap-2">
                       <h3 className="text-sm font-bold text-[var(--bento-text)]">{m.title}</h3>
                       <span
-                        className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${
+                        className={`rounded-md border px-2 py-0.5 text-[10px] font-mono font-bold ${
                           m.creativeCoverageStatus === "covered" || m.creativeCoverageStatus === "completed"
                             ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
                             : m.creativeCoverageStatus === "in_progress"
@@ -750,7 +752,7 @@ export function BrandMarketingView({
 
       {/* TAB 4: PRODUCTS & SERVICES */}
       {activeTab === "products" && (
-        <div className="bento-card rounded-3xl p-6">
+        <div className="bento-card rounded-3xl p-4 sm:p-6">
           <ProductServiceSystem onNotify={onNotify} />
         </div>
       )}
@@ -758,7 +760,7 @@ export function BrandMarketingView({
       {/* TAB 5: DELIVERED COLLATERAL & DECKS */}
       {activeTab === "collateral" && (
         <div className="space-y-6">
-          <div className="bento-card rounded-3xl p-6 space-y-4">
+          <div className="bento-card rounded-3xl p-4 sm:p-6 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-base font-bold text-[var(--bento-text)]">Delivered Marketing Collateral ({marketingAssets.length})</h2>
               <button
@@ -777,9 +779,9 @@ export function BrandMarketingView({
                 </p>
               </div>
             ) : (
-              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              <div className="grid grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-4">
                 {marketingAssets.map((asset) => (
-                  <div key={asset.id} className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] p-4 space-y-3">
+                  <div key={asset.id} className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] p-2.5 sm:p-4 space-y-2 sm:space-y-3">
                     <div className="aspect-video w-full rounded-xl bg-zinc-950 overflow-hidden relative flex items-center justify-center border border-[var(--bento-border)]">
                       {asset.url &&
                       (asset.category === "image" ||
@@ -797,14 +799,14 @@ export function BrandMarketingView({
                     </div>
                     <div>
                       <h4 className="text-xs font-bold text-[var(--bento-text)] truncate">{asset.name || asset.title}</h4>
-                      <p className="text-[11px] text-[var(--bento-muted)] capitalize">{asset.category || "Brand deliverable"}</p>
+                      <p className="text-[10px] sm:text-[11px] text-[var(--bento-muted)] capitalize">{asset.category || "Brand deliverable"}</p>
                     </div>
                     {asset.url && (
                       <a
                         href={asset.url}
                         target="_blank"
                         rel="noreferrer"
-                        className="inline-flex items-center gap-1.5 text-xs font-bold text-[var(--accent-pill-text)] hover:underline"
+                        className="inline-flex items-center gap-1.5 text-[11px] sm:text-xs font-bold text-[var(--accent-pill-text)] hover:underline"
                       >
                         <Download className="w-3.5 h-3.5" /> Open Deliverable
                       </a>
@@ -815,7 +817,7 @@ export function BrandMarketingView({
             )}
           </div>
 
-          <div className="bento-card rounded-3xl p-6 space-y-4">
+          <div className="bento-card rounded-3xl p-4 sm:p-6 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-base font-bold text-[var(--bento-text)]">Presentations &amp; Pitch Decks ({presentationDocs.length})</h2>
               <button
@@ -828,14 +830,14 @@ export function BrandMarketingView({
             {presentationDocs.length === 0 ? (
               <p className="text-xs text-[var(--bento-muted)]">No presentation decks commissioned or delivered yet.</p>
             ) : (
-              <div className="grid gap-2 sm:grid-cols-2">
+              <div className="grid grid-cols-2 gap-2.5">
                 {presentationDocs.map((doc: any) => (
-                  <div key={doc.id} className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] p-3 flex items-center justify-between">
-                    <div>
-                      <span className="text-xs font-bold text-[var(--bento-text)] block">{doc.title}</span>
+                  <div key={doc.id} className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5">
+                    <div className="min-w-0">
+                      <span className="text-xs font-bold text-[var(--bento-text)] block truncate">{doc.title}</span>
                       <span className="text-[10px] text-[var(--bento-subtle)] capitalize">{doc.status || "ready"}</span>
                     </div>
-                    <span className="text-[10px] font-bold text-emerald-700 dark:text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded-full">
+                    <span className="text-[10px] font-mono font-bold text-emerald-700 dark:text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded-md w-fit">
                       {doc.status || "Ready"}
                     </span>
                   </div>

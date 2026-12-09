@@ -19,7 +19,6 @@ import {
   Maximize2,
   ExternalLink,
   ShieldCheck,
-  Sparkles,
   Send,
   FileText,
   X,
@@ -385,16 +384,16 @@ export function ClientReviewRoom({
   return (
     <div className="space-y-6">
       {/* Header Banner */}
-      <div className="bento-card-highlight relative overflow-hidden rounded-3xl p-6 shadow-sm">
+      <div className="bento-card-highlight relative overflow-hidden rounded-3xl p-4 sm:p-6 shadow-sm">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
-            <div className="flex items-center gap-2 flex-wrap">
-              <span className="bento-pill">
-                <Sparkles className="w-3 h-3" />
+            <div className="flex items-center gap-2.5 flex-wrap">
+              <span className="inline-flex items-center gap-2 font-mono text-[10px] font-bold uppercase tracking-[0.18em] text-[var(--accent-pill-text)]">
+                <span className="h-[1px] w-4 bg-[var(--accent-color)]" />
                 Client Review &amp; Approval Room
               </span>
               {pendingReviewCount > 0 && (
-                <span className="rounded-md bg-amber-500/10 border border-amber-500/30 px-2.5 py-0.5 text-[10px] font-bold text-amber-700 dark:text-amber-300">
+                <span className="rounded-md bg-amber-500/10 border border-amber-500/30 px-2.5 py-0.5 text-[10px] font-bold text-amber-700 dark:text-amber-300 tabular-nums">
                   {pendingReviewCount} Deliverable{pendingReviewCount > 1 ? "s" : ""} Awaiting Review
                 </span>
               )}
@@ -579,7 +578,7 @@ export function ClientReviewRoom({
             </span>
           </div>
 
-          <div className="grid gap-6 lg:grid-cols-2">
+          <div className="grid gap-4 sm:gap-6 lg:grid-cols-2">
             {activeJob.deliverables.map((del) => {
               const totalVersions = del.versions.length;
               const selectedIdx =
@@ -624,7 +623,7 @@ export function ClientReviewRoom({
                   }`}
                 >
                   {/* Top Bar */}
-                  <div className="p-5 pb-3">
+                  <div className="p-4 sm:p-5 pb-3">
                     <div className="flex items-start justify-between gap-3">
                       <div>
                         <div className="flex items-center gap-2">
@@ -709,7 +708,7 @@ export function ClientReviewRoom({
                   </div>
 
                   {/* Media Preview Container */}
-                  <div className="px-5 py-2">
+                  <div className="px-4 sm:px-5 py-2">
                     {currentVersion ? (
                       <div className="relative overflow-hidden rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] group">
                         {isVideo ? (
@@ -753,7 +752,7 @@ export function ClientReviewRoom({
                               alt={currentVersion.title}
                               className="h-full w-full object-contain transition-transform duration-300 group-hover:scale-105"
                             />
-                            <div className="absolute inset-0 bg-black/45 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-2 backdrop-blur-xs">
+                            <div className="absolute inset-0 bg-black/35 sm:bg-black/45 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity flex items-end sm:items-center justify-end sm:justify-center p-2 sm:p-0 gap-2 sm:backdrop-blur-xs">
                               <button
                                 type="button"
                                 onClick={() => handleVerifiedAssetAccess(del, currentVersion.versionNumber, "preview")}
@@ -807,7 +806,7 @@ export function ClientReviewRoom({
 
                   {/* Version Notes */}
                   {currentVersion?.notes && (
-                    <div className="px-5 py-2">
+                    <div className="px-4 sm:px-5 py-2">
                       <p className="text-xs text-[var(--bento-muted)] italic bg-[var(--bento-elevated)] rounded-xl p-2.5 border border-[var(--bento-border)]">
                         &ldquo;{currentVersion.notes}&rdquo;
                       </p>
@@ -816,7 +815,7 @@ export function ClientReviewRoom({
 
                   {/* Comments */}
                   {currentVersion && (
-                    <div className="px-5 py-2 space-y-2">
+                    <div className="px-4 sm:px-5 py-2 space-y-2">
                       {currentVersion.comments && currentVersion.comments.length > 0 && (
                         <div className="space-y-1.5 max-h-32 overflow-y-auto pr-1">
                           {currentVersion.comments.map((comm) => (
@@ -871,7 +870,7 @@ export function ClientReviewRoom({
                   )}
 
                   {/* Review Action Controls */}
-                  <div className="p-5 pt-3 border-t border-[var(--bento-border)] flex flex-wrap items-center justify-between gap-3">
+                  <div className="p-4 sm:p-5 pt-3 border-t border-[var(--bento-border)] flex flex-wrap items-center justify-between gap-3">
                     <div className="text-[11px] text-[var(--bento-subtle)] font-mono">
                       {isApproved ? (
                         <span className="text-emerald-600 dark:text-emerald-400 font-bold flex items-center gap-1">

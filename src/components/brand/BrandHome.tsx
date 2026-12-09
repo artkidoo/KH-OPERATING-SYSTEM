@@ -95,14 +95,17 @@ export function BrandHome({
 
   return (
     <div className="workspace-page space-y-5">
-      <div className="bento-card-highlight p-6">
+      <div className="bento-card-highlight p-4 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="text-[11px] font-bold tracking-[0.2em] text-[var(--accent-pill-text)]">BRAND CREATIVE DEPARTMENT</p>
-          <span className="rounded-full border border-[var(--bento-border)] bg-[var(--bento-card)] px-3 py-0.5 text-[11px] font-semibold text-[var(--bento-muted)]">
+          <div className="flex items-center gap-2 font-mono text-[10px] font-bold tracking-[0.18em] text-[var(--accent-pill-text)] uppercase">
+            <span className="h-[2px] w-4 bg-theme-accent shrink-0" />
+            <span>Brand Creative Department</span>
+          </div>
+          <span className="font-mono text-[11px] font-medium text-[var(--bento-muted)]">
             {industryLabel}
           </span>
         </div>
-        <h1 className="mt-1 text-2xl font-bold text-[var(--bento-text)]">{brandName}</h1>
+        <h1 className="mt-1.5 text-xl sm:text-2xl font-bold text-[var(--bento-text)]">{brandName}</h1>
         <p className="mt-1 text-xs text-[var(--bento-muted)]">
           {plan?.brandProfile?.tagline || "Your ongoing Brand Creative OS — grounded in Brand DNA, active offers, and upcoming moments."}
         </p>
@@ -124,24 +127,24 @@ export function BrandHome({
           )}
         </div>
 
-        <div className="mt-4 flex flex-wrap gap-2">
+        <div className="mt-4 grid grid-cols-2 sm:flex sm:flex-wrap gap-2">
           <button
             onClick={() => onNavigateSection("brand-profile")}
-            className="bg-theme-accent rounded-xl px-4 py-2 text-xs font-bold cursor-pointer"
+            className="bg-theme-accent rounded-xl px-3 sm:px-4 py-2 text-xs font-bold cursor-pointer whitespace-nowrap text-center"
           >
-            Update Brand DNA
-          </button>
-          <button
-            onClick={() => onNavigateSection("marketing")}
-            className="flex items-center gap-1.5 rounded-xl bg-[var(--bento-card)] border border-[var(--bento-border)] hover:bg-[var(--bento-elevated)] px-3 py-2 text-xs font-bold text-[var(--bento-text)] cursor-pointer transition-colors"
-          >
-            <Sparkles className="w-3.5 h-3.5 text-[var(--accent-pill-text)]" /> Creative Opportunities & Moments
+            Brand DNA
           </button>
           <button
             onClick={() => onNavigateSection("requests")}
-            className="flex items-center gap-1.5 rounded-xl bg-[var(--bento-card)] border border-[var(--bento-border)] hover:bg-[var(--bento-elevated)] px-3 py-2 text-xs font-bold text-[var(--bento-text)] cursor-pointer transition-colors tabular-nums"
+            className="flex items-center justify-center gap-1.5 rounded-xl bg-[var(--bento-card)] border border-[var(--bento-border)] hover:bg-[var(--bento-elevated)] px-3 py-2 text-xs font-bold text-[var(--bento-text)] cursor-pointer transition-colors tabular-nums whitespace-nowrap"
           >
-            <Send className="w-3.5 h-3.5 text-[var(--accent-pill-text)]" /> Requests ({pendingRequests.length})
+            <Send className="w-3.5 h-3.5 text-[var(--accent-pill-text)] shrink-0" /> Requests ({pendingRequests.length})
+          </button>
+          <button
+            onClick={() => onNavigateSection("marketing")}
+            className="col-span-2 sm:col-span-1 flex items-center justify-center gap-1.5 rounded-xl bg-[var(--bento-card)] border border-[var(--bento-border)] hover:bg-[var(--bento-elevated)] px-3 py-2 text-xs font-bold text-[var(--bento-text)] cursor-pointer transition-colors whitespace-nowrap"
+          >
+            <Sparkles className="w-3.5 h-3.5 text-[var(--accent-pill-text)] shrink-0" /> Strategy &amp; Moments
           </button>
         </div>
 
@@ -177,7 +180,7 @@ export function BrandHome({
 
       {/* Priority Creative Opportunities + Upcoming Moments */}
       <div className="grid gap-4 lg:grid-cols-2">
-        <div className="bento-card min-w-0 p-5 space-y-3">
+        <div className="bento-card min-w-0 p-4 sm:p-5 space-y-3">
           <div className="flex items-center justify-between gap-2">
             <h2 className="text-sm font-bold text-[var(--bento-text)]">Industry Creative Opportunities</h2>
             <button
@@ -198,7 +201,7 @@ export function BrandHome({
                       <p className="text-xs font-bold text-[var(--bento-text)]">{opp.title}</p>
                       <p className="text-[11px] text-[var(--bento-muted)]">{opp.format}</p>
                     </div>
-                    <span className="shrink-0 rounded-full border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-2 py-0.5 text-[10px] font-semibold text-[var(--bento-muted)] capitalize">
+                    <span className="shrink-0 rounded-md border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-2 py-0.5 text-[10px] font-mono font-semibold text-[var(--bento-muted)] capitalize">
                       {opp.status.replace(/_/g, " ")}
                     </span>
                   </div>
@@ -220,7 +223,7 @@ export function BrandHome({
           )}
         </div>
 
-        <div className="bento-card min-w-0 p-5 space-y-3">
+        <div className="bento-card min-w-0 p-4 sm:p-5 space-y-3">
           <div className="flex items-center justify-between">
             <h2 className="text-sm font-bold text-[var(--bento-text)]">Upcoming Business Moments</h2>
             <button
@@ -252,7 +255,7 @@ export function BrandHome({
                     </p>
                   </div>
                   <span
-                    className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-bold ${
+                    className={`shrink-0 rounded-md border px-2 py-0.5 text-[10px] font-mono font-bold ${
                       m.creativeCoverageStatus === "covered" || m.creativeCoverageStatus === "completed"
                         ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
                         : m.creativeCoverageStatus === "in_progress"
@@ -270,7 +273,7 @@ export function BrandHome({
       </div>
 
       {/* Turnkey Brand Kits Readiness */}
-      <div className="bento-card p-5">
+      <div className="bento-card p-4 sm:p-5">
         <div className="flex items-center justify-between">
           <h2 className="text-sm font-bold text-[var(--bento-text)]">Brand Kits Readiness</h2>
           <button
@@ -280,22 +283,22 @@ export function BrandHome({
             View All Kits <ArrowRight className="w-3.5 h-3.5" />
           </button>
         </div>
-        <div className="mt-3 grid gap-2 sm:gap-3 grid-cols-2 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="mt-3 grid gap-2 sm:gap-3 grid-cols-2 lg:grid-cols-3">
           {kits.map((kit) => (
             <button
               key={kit.id}
               onClick={() => onNavigateSection("marketing")}
-              className="flex items-center gap-1.5 sm:gap-2 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-2.5 sm:p-3 text-left cursor-pointer hover:border-[var(--accent-border)] transition-colors"
+              className="flex flex-col items-start sm:flex-row sm:items-center justify-between gap-1.5 sm:gap-2 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-2.5 sm:p-3 text-left cursor-pointer hover:border-[var(--accent-border)] transition-colors"
             >
-              {kit.status === "Delivered" || kit.status === "Approved" ? (
-                <CheckCircle2 className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-emerald-500 shrink-0" />
-              ) : (
-                <Circle className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[var(--bento-subtle)] shrink-0" />
-              )}
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-[11px] sm:text-xs font-bold text-[var(--bento-text)]">{kit.name}</span>
+              <span className="flex items-center gap-1.5 min-w-0 w-full sm:w-auto sm:flex-1">
+                {kit.status === "Delivered" || kit.status === "Approved" ? (
+                  <CheckCircle2 className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-emerald-500 shrink-0" />
+                ) : (
+                  <Circle className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[var(--bento-subtle)] shrink-0" />
+                )}
+                <span className="truncate text-[11px] sm:text-xs font-bold text-[var(--bento-text)]">{kit.name}</span>
               </span>
-              <span className={`shrink-0 rounded-full border px-1.5 sm:px-2 py-0.5 text-[9px] sm:text-[10px] font-bold ${badgeClassForKitStatus(kit.status)}`}>
+              <span className={`shrink-0 rounded-md border px-1.5 sm:px-2 py-0.5 text-[9px] sm:text-[10px] font-mono font-bold ${badgeClassForKitStatus(kit.status)}`}>
                 {kit.status}
               </span>
             </button>
@@ -304,7 +307,7 @@ export function BrandHome({
       </div>
 
       {/* Projects / Requests / Assets */}
-      <div className="grid gap-4 md:grid-cols-3">
+      <div className="grid gap-3 sm:gap-4 grid-cols-2 md:grid-cols-3">
         <div className="bento-card min-w-0 p-4">
           <div className="flex items-center justify-between">
             <p className="text-[11px] font-bold tracking-widest text-[var(--bento-subtle)]">ACTIVE PROJECTS</p>
@@ -348,7 +351,7 @@ export function BrandHome({
           </div>
         </div>
 
-        <div className="bento-card min-w-0 p-4">
+        <div className="bento-card col-span-2 md:col-span-1 min-w-0 p-4">
           <div className="flex items-center justify-between">
             <p className="text-[11px] font-bold tracking-widest text-[var(--bento-subtle)]">BRAND ASSET VAULT</p>
             <button onClick={() => onNavigateSection("library")} className="text-[10px] font-bold text-[var(--accent-pill-text)] hover:underline cursor-pointer">

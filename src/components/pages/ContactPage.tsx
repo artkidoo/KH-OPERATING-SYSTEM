@@ -7,7 +7,6 @@ import {
   Clock3,
   Mail,
   MapPin,
-  MessageSquare,
   PhoneCall,
   Send,
   Sparkles,
@@ -45,8 +44,8 @@ export const ContactPage: React.FC<PageProps> = ({ onNavigateTab, openBriefModal
       {/* Concise Page Hero */}
       <section className="relative overflow-hidden rounded-3xl bento-card border border-[var(--bento-border)] p-6 sm:p-8 bg-gradient-to-b from-[var(--bento-card)] to-[var(--bento-bg)]">
         <div className="max-w-2xl space-y-3">
-          <div className="bento-pill w-fit text-xs">
-            <MessageSquare className="h-3.5 w-3.5" />
+          <div className="flex items-center gap-2 font-mono text-xs font-bold uppercase tracking-wider text-[var(--accent-pill-text)]">
+            <span className="h-[2px] w-4 bg-theme-accent shrink-0" />
             <span>Studio Contact</span>
           </div>
           <h1 className="font-['Space_Grotesk'] text-3xl sm:text-4xl font-extrabold tracking-tight text-[var(--bento-text)]">

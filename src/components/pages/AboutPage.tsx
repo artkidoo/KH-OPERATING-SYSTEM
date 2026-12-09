@@ -8,7 +8,6 @@ import {
   Globe2,
   Layers3,
   ShieldCheck,
-  Sparkles,
   Zap,
 } from "lucide-react";
 
@@ -52,8 +51,8 @@ export const AboutPage: React.FC<PageProps> = ({ onNavigateTab, openBriefModal }
         <div className="absolute -right-24 -top-28 h-80 w-80 rounded-full bg-[var(--accent-color)] opacity-10 blur-3xl pointer-events-none" />
         <div className="relative grid gap-10 p-6 sm:p-10 lg:grid-cols-[1.08fr_.92fr] lg:items-center lg:gap-14 lg:p-14">
           <div className="space-y-6">
-            <div className="bento-pill w-fit">
-              <Sparkles className="h-3.5 w-3.5" />
+            <div className="flex items-center gap-2 font-mono text-xs font-bold uppercase tracking-wider text-[var(--accent-pill-text)]">
+              <span className="h-[2px] w-4 bg-theme-accent shrink-0" />
               <span>About Keedohub / 01</span>
             </div>
             <div className="space-y-4">

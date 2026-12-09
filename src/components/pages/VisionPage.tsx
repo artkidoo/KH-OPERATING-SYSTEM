@@ -4,7 +4,6 @@ import {
   ArrowRight,
   CheckCircle2,
   Compass,
-  Eye,
   Layers3,
   Orbit,
   Rocket,
@@ -56,7 +55,10 @@ export const VisionPage: React.FC<PageProps> = ({ onNavigateTab, openBriefModal 
         <div className="absolute -left-24 -top-24 h-72 w-72 rounded-full bg-blue-500/10 blur-3xl pointer-events-none" />
         <div className="relative grid gap-10 p-6 sm:p-10 lg:grid-cols-[1fr_.8fr] lg:items-center lg:gap-16 lg:p-14">
           <div className="space-y-6">
-            <div className="bento-pill w-fit"><Eye className="h-3.5 w-3.5" /><span>Vision / 02</span></div>
+            <div className="flex items-center gap-2 font-mono text-xs font-bold uppercase tracking-wider text-[var(--accent-pill-text)]">
+              <span className="h-[2px] w-4 bg-theme-accent shrink-0" />
+              <span>Vision / 02</span>
+            </div>
             <div className="space-y-4">
               <h1 className="max-w-3xl font-['Space_Grotesk'] text-4xl font-extrabold leading-[1.04] tracking-tight text-[var(--bento-text)] sm:text-5xl lg:text-6xl">
                 The creative economy, <span className="text-theme-accent">properly equipped.</span>

@@ -1454,8 +1454,36 @@ export function runDomainMigrations(data: DatabaseSchema): MigrationReport {
     appliedSteps.push("migrate_v16_brand_creative_ecosystem");
   }
 
+  // ---- Migration v17: Switch Default Homepage Baseline to Classic Studio OS (idempotent) ----
+  let v17Touched = false;
+  const classicDefaultMigrated = Boolean(
+    (data.platform_settings as any)?.classicDefaultBaselineMigrated_v17
+  );
+  if (!classicDefaultMigrated) {
+    const hpState = (data.platform_settings as any).homepageExperience;
+    if (hpState && typeof hpState === "object") {
+      if (hpState.activeVariantId === "experimental_culture") {
+        hpState.activeVariantId = "studio_os_classic";
+        hpState.previousVariantId = null;
+      }
+      if (hpState.variants?.studio_os_classic) {
+        hpState.variants.studio_os_classic.isDefaultBaseline = true;
+      }
+      if (hpState.variants?.experimental_culture) {
+        hpState.variants.experimental_culture.isDefaultBaseline = false;
+      }
+    }
+    (data.platform_settings as any).classicDefaultBaselineMigrated_v17 = true;
+    v17Touched = true;
+  }
+
+  if (v17Touched) {
+    changed = true;
+    appliedSteps.push("migrate_v17_classic_homepage_default");
+  }
+
   return {
-    version: 16,
+    version: 17,
     appliedSteps,
     changed,
     stats,

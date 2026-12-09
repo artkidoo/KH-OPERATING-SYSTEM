@@ -306,7 +306,7 @@ export function MembershipView({ onNotify }: MembershipViewProps) {
   return (
     <div className="workspace-page space-y-6">
       {/* Header + Active Status Summary */}
-      <div className="bento-card-highlight p-6 space-y-5">
+      <div className="bento-card-highlight p-4 sm:p-6 space-y-5">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="space-y-1.5">
             <div className="flex items-center gap-2">
@@ -328,7 +328,7 @@ export function MembershipView({ onNotify }: MembershipViewProps) {
           <div className="flex flex-wrap items-center gap-2">
             {entitlements && (
               <span
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-bold uppercase tracking-wider ${statusBadgeStyle(
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border text-[11px] font-mono font-bold uppercase tracking-wider ${statusBadgeStyle(
                   entitlements.subscriptionStatus
                 )}`}
               >
@@ -391,8 +391,8 @@ export function MembershipView({ onNotify }: MembershipViewProps) {
         )}
 
         {/* Active Entitlement Explanation + Usage Telemetry */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-          <div className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-4 space-y-2">
+        <div className="grid grid-cols-2 md:grid-cols-3 gap-2.5 sm:gap-3">
+          <div className="col-span-2 md:col-span-1 rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-3.5 sm:p-4 space-y-2">
             <div className="flex items-center justify-between text-xs text-[var(--bento-muted)]">
               <span className="font-semibold">Entitlement Status</span>
               <Sparkles className="w-3.5 h-3.5 text-[var(--accent-pill-text)]" />
@@ -410,10 +410,10 @@ export function MembershipView({ onNotify }: MembershipViewProps) {
             )}
           </div>
 
-          <div className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-4 space-y-2">
+          <div className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-3 sm:p-4 space-y-2">
             <div className="flex items-center justify-between text-xs text-[var(--bento-muted)]">
               <span className="font-semibold">Library Storage</span>
-              <HardDrive className="w-3.5 h-3.5" />
+              <HardDrive className="w-3.5 h-3.5 shrink-0" />
             </div>
             <p className="text-sm font-bold text-[var(--bento-text)] tabular-nums">
               {formatBytes(usage?.storageBytesUsed || 0)}{" "}
@@ -429,10 +429,10 @@ export function MembershipView({ onNotify }: MembershipViewProps) {
             </p>
           </div>
 
-          <div className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-4 space-y-2">
+          <div className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-3 sm:p-4 space-y-2">
             <div className="flex items-center justify-between text-xs text-[var(--bento-muted)]">
               <span className="font-semibold">Studio Brief Cycle</span>
-              <Layers className="w-3.5 h-3.5" />
+              <Layers className="w-3.5 h-3.5 shrink-0" />
             </div>
             <p className="text-sm font-bold text-[var(--bento-text)] tabular-nums">
               {usage?.requestsUsedThisCycle || 0}{" "}
@@ -664,7 +664,7 @@ export function MembershipView({ onNotify }: MembershipViewProps) {
 
       {/* Payment Verification & Recovery + Transaction History */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        <div className="bento-card p-5 space-y-3">
+        <div className="bento-card p-4 sm:p-5 space-y-3">
           <div className="flex items-center gap-2">
             <RotateCcw className="w-4 h-4 text-[var(--accent-pill-text)]" />
             <h3 className="text-sm font-bold text-[var(--bento-text)]">Verify Payment Reference</h3>
@@ -712,7 +712,7 @@ export function MembershipView({ onNotify }: MembershipViewProps) {
           </div>
         </div>
 
-        <div className="lg:col-span-2 bento-card p-5 space-y-3">
+        <div className="lg:col-span-2 bento-card p-4 sm:p-5 space-y-3">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
               <Receipt className="w-4 h-4 text-[var(--accent-pill-text)]" />

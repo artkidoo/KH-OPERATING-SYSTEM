@@ -61,11 +61,11 @@ export function buildDefaultVariantConfigs(nowIso = new Date().toISOString()): R
       brandSubheadline:
         "Structure your brand foundations, explore industry-relevant creative resources, and request visual identity, marketing materials, and business documents in one workspace.",
       primaryCtaLabel: "Open workspace",
-      secondaryCtaLabel: "Request support",
+      secondaryCtaLabel: "Creative support",
       motionIntensity: "subtle",
       featuredSections: ["hero", "tracks", "portfolio", "capabilities", "workflow", "membership"],
       accentEmphasis: "signal_red",
-      isDefaultBaseline: false,
+      isDefaultBaseline: true,
       updatedAt: nowIso,
     },
     cinematic_infrastructure: {
@@ -86,7 +86,7 @@ export function buildDefaultVariantConfigs(nowIso = new Date().toISOString()): R
       brandSubheadline:
         "Structured Brand DNA, editorial proposals, identity systems, and scheduled campaign production—executed by human studio directors inside a single client workspace.",
       primaryCtaLabel: "Enter Studio OS",
-      secondaryCtaLabel: "Commission a Brief",
+      secondaryCtaLabel: "Commission Brief",
       motionIntensity: "balanced",
       featuredSections: [
         "hero",
@@ -119,7 +119,7 @@ export function buildDefaultVariantConfigs(nowIso = new Date().toISOString()): R
       brandSubheadline:
         "Identity architecture, executive dossiers, and managed campaign assets built for ambitious ventures ready to command attention.",
       primaryCtaLabel: "Launch Workspace",
-      secondaryCtaLabel: "Start Creative Brief",
+      secondaryCtaLabel: "Start Brief",
       motionIntensity: "expressive",
       featuredSections: [
         "hero",
@@ -131,7 +131,7 @@ export function buildDefaultVariantConfigs(nowIso = new Date().toISOString()): R
         "membership",
       ],
       accentEmphasis: "obsidian_contrast",
-      isDefaultBaseline: true,
+      isDefaultBaseline: false,
       updatedAt: nowIso,
     },
   };
@@ -141,17 +141,17 @@ export function createInitialHomepageExperienceState(
   nowIso = new Date().toISOString()
 ): HomepageExperienceState {
   return {
-    activeVariantId: "experimental_culture",
+    activeVariantId: "studio_os_classic",
     previousVariantId: null,
     variants: buildDefaultVariantConfigs(nowIso),
     history: [
       {
         id: `hp_hist_${crypto.randomUUID().slice(0, 8)}`,
-        variantId: "experimental_culture",
+        variantId: "studio_os_classic",
         action: "published",
         actorEmail: "system@keedohub.com.ng",
         actorRole: "system",
-        note: "Initialized default Experimental Creative Culture homepage baseline.",
+        note: "Initialized default Classic Studio OS homepage baseline.",
         timestamp: nowIso,
       },
     ],
@@ -228,7 +228,7 @@ export function normalizeHomepageExperienceState(
 
   const activeVariantId: HomepageVariantId = isValidHomepageVariantId(raw.activeVariantId)
     ? raw.activeVariantId
-    : "experimental_culture";
+    : "studio_os_classic";
 
   const previousVariantId: HomepageVariantId | null =
     isValidHomepageVariantId(raw.previousVariantId) && raw.previousVariantId !== activeVariantId

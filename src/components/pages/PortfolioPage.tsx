@@ -21,123 +21,7 @@ interface PortfolioPageProps {
   openBriefModal: (identity?: "artist" | "brand") => void;
 }
 
-interface IllustrativeSpecimen {
-  id: string;
-  slug: string;
-  track: "artist" | "brand";
-  category: string;
-  title: string;
-  clientLabel: string;
-  summary: string;
-  challenge: string;
-  approach: string;
-  deliverables: string[];
-  outcomeSummary: string;
-  imageUrl: string;
-  visibility?: "public" | "anonymized" | "confidential";
-  isIllustrativeSpecimen: true;
-}
-
-const ILLUSTRATIVE_SPECIMENS: IllustrativeSpecimen[] = [
-  {
-    id: "spec-cover-art",
-    slug: "specimen-master-cover-artwork",
-    track: "artist",
-    category: "Release Artwork Direction · 3000×3000 DSP",
-    title: "Master Cover Artwork Direction",
-    clientLabel: "Studio Format Specimen",
-    summary:
-      "DSP-ready single and EP sleeve architecture engineered for legibility at streaming thumbnail scale and high-res press usage.",
-    challenge:
-      "Independent releases often lose visual authority when crowded typography or compressed exports blur at 64px playlist size.",
-    approach:
-      "Anchored focal composition, strict typographic hierarchy, and calibrated 3000×3000 sRGB master exports alongside clean stems.",
-    deliverables: [
-      "3000×3000 sRGB Master Cover",
-      "Clean Textless Variant",
-      "Tracklist Back Sleeve",
-      "Typography & Color Tokens",
-    ],
-    outcomeSummary: "Standardized format benchmark for Apple Music, Spotify, Audiomack, and press kits.",
-    imageUrl: coverArtSpecimen,
-    isIllustrativeSpecimen: true,
-  },
-  {
-    id: "spec-release-campaign",
-    slug: "specimen-release-campaign-suite",
-    track: "artist",
-    category: "Artist Rollout · Multi-Format Visuals",
-    title: "Release Campaign Asset Suite",
-    clientLabel: "Studio Format Specimen",
-    summary:
-      "Coordinated teaser frames, countdown cards, vertical story assets, and press announcement graphics tied to one release identity.",
-    challenge:
-      "Disjointed social announcements reduce listener recall between pre-save week and post-release momentum.",
-    approach:
-      "Shared modular grid spanning 1:1 feed tiles, 4:5 editorial carousels, and 9:16 story sequences mapped to rollout milestones.",
-    deliverables: [
-      "Pre-Save Announcement Tiles",
-      "Countdown Story Sequences",
-      "Spotify Canvas / Loop Direction",
-      "Press Quote Graphic Frame",
-    ],
-    outcomeSummary: "Coherent multi-channel release presence ready across Instagram, X, and DSP pitches.",
-    imageUrl: releaseCampaignSpecimen,
-    isIllustrativeSpecimen: true,
-  },
-  {
-    id: "spec-brand-identity",
-    slug: "specimen-brand-identity-system",
-    track: "brand",
-    category: "Business Identity · Vector System",
-    title: "Brand Identity & Style System",
-    clientLabel: "Studio Format Specimen",
-    summary:
-      "Scalable vector wordmarks, calibrated color tokens, typography rules, and everyday operational templates for growing ventures.",
-    challenge:
-      "Fast-moving businesses frequently send proposals, decks, and social posts that look like different companies.",
-    approach:
-      "Unified primary mark lockups, clear contrast rules for light paper and dark screens, and locked starter collateral.",
-    deliverables: [
-      "Primary & Monogram Vector SVGs",
-      "Color & Type System",
-      "Stationery & Profile Starter",
-      "Social Framing Grid",
-    ],
-    outcomeSummary: "Repeatable identity standard usable across sales documents, print, and social channels.",
-    imageUrl: brandIdentitySpecimen,
-    isIllustrativeSpecimen: true,
-  },
-  {
-    id: "spec-executive-dossier",
-    slug: "specimen-executive-dossier-kit",
-    track: "brand",
-    category: "Business Documents · Executive Deck",
-    title: "Executive Dossier & Pitch Kit",
-    clientLabel: "Studio Format Specimen",
-    summary:
-      "Editorial company profiles, commercial proposals, and partner presentation layouts structured for decision-makers.",
-    challenge:
-      "Dense credentials and pricing scopes often fail to land when formatted inside ad-hoc slide templates.",
-    approach:
-      "Clean architectural margins, structured proof tables, and disciplined narrative pacing tailored to institutional partners.",
-    deliverables: [
-      "Company Profile Layout",
-      "Commercial Proposal Template",
-      "Executive Pitch Deck",
-      "Print-Ready PDF Package",
-    ],
-    outcomeSummary: "Client-ready executive documentation built for Lagos and international commercial pitches.",
-    imageUrl: executiveDossierSpecimen,
-    isIllustrativeSpecimen: true,
-  },
-];
-
-type DisplayCaseItem =
-  | (PortfolioCaseStudy & { isIllustrativeSpecimen?: false })
-  | IllustrativeSpecimen;
-
-function getFallbackSpecimenImage(track: "artist" | "brand", index: number): string {
+function getFallbackCaseImage(track: "artist" | "brand", index: number): string {
   if (track === "artist") {
     return index % 2 === 0 ? coverArtSpecimen : releaseCampaignSpecimen;
   }
@@ -188,22 +72,23 @@ export const PortfolioPage: React.FC<PortfolioPageProps> = ({
   }, []);
 
   const hasPublishedClientWork = liveItems.length > 0;
-  const displayItems: DisplayCaseItem[] = hasPublishedClientWork
-    ? liveItems.map((item) => ({ ...item, isIllustrativeSpecimen: false }))
-    : ILLUSTRATIVE_SPECIMENS;
 
-  const filteredItems = displayItems.filter(
+  const filteredItems = liveItems.filter(
     (item) => trackFilter === "all" || item.track === trackFilter
   );
 
   const selectedItem = selectedSlug
-    ? displayItems.find((item) => item.slug === selectedSlug) || null
+    ? liveItems.find((item) => item.slug === selectedSlug) || null
     : null;
 
   const openDetail = (slug: string) => {
     setSelectedSlug(slug);
     if (typeof window !== "undefined") {
-      window.history.pushState({ tab: "portfolio", slug }, "", `/portfolio/${encodeURIComponent(slug)}`);
+      window.history.pushState(
+        { tab: "portfolio", slug },
+        "",
+        `/portfolio/${encodeURIComponent(slug)}`
+      );
       window.scrollTo({ top: 0, behavior: "smooth" });
     }
   };
@@ -218,7 +103,7 @@ export const PortfolioPage: React.FC<PortfolioPageProps> = ({
 
   if (selectedItem) {
     const heroImage =
-      selectedItem.imageUrl || getFallbackSpecimenImage(selectedItem.track, 0);
+      selectedItem.imageUrl || getFallbackCaseImage(selectedItem.track, 0);
 
     return (
       <div className="space-y-8 py-4 sm:py-8 text-left animate-fade-in">
@@ -238,7 +123,7 @@ export const PortfolioPage: React.FC<PortfolioPageProps> = ({
             className="inline-flex items-center gap-1.5 rounded-xl bg-theme-accent px-4 py-2 text-xs font-bold text-white shadow-sm hover:opacity-95 cursor-pointer transition-opacity"
           >
             <Send className="w-3.5 h-3.5" />
-            <span>Request similar scope</span>
+            <span>Start brief</span>
           </button>
         </div>
 
@@ -259,12 +144,7 @@ export const PortfolioPage: React.FC<PortfolioPageProps> = ({
                 <div className="font-mono text-[11px] uppercase tracking-wider text-[var(--accent-pill-text)]">
                   {selectedItem.track === "artist" ? "Artist Track" : "Business Track"} ·{" "}
                   {selectedItem.category}
-                  {!selectedItem.isIllustrativeSpecimen &&
-                  selectedItem.visibility === "anonymized"
-                    ? " · Anonymized Client"
-                    : selectedItem.isIllustrativeSpecimen
-                      ? " · Illustrative Specimen"
-                      : ""}
+                  {selectedItem.visibility === "anonymized" ? " · Anonymized Client" : ""}
                 </div>
 
                 <h1 className="font-['Space_Grotesk'] text-2xl sm:text-3xl font-bold text-[var(--bento-text)] leading-tight">
@@ -331,19 +211,19 @@ export const PortfolioPage: React.FC<PortfolioPageProps> = ({
   }
 
   return (
-    <div className="space-y-8 sm:space-y-12 py-4 sm:py-8 text-left animate-fade-in">
+    <div className="space-y-8 sm:space-y-10 py-4 sm:py-8 text-left animate-fade-in">
       {/* Editorial Hero */}
-      <section className="rounded-3xl border border-[var(--bento-border)] bg-[#F7F4EE] dark:bg-[var(--bento-card)] p-6 sm:p-10 space-y-5">
+      <section className="rounded-3xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-5 sm:p-10 space-y-5">
         <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
           <div className="max-w-2xl space-y-3">
             <p className="font-mono text-[11px] font-bold uppercase tracking-wider text-[var(--accent-pill-text)]">
-              KeedoHub Studio Portfolio · Lagos &amp; Global
+              KeedoHub Studio Portfolio
             </p>
-            <h1 className="font-['Space_Grotesk'] text-3xl sm:text-4xl lg:text-5xl font-bold tracking-tight text-zinc-900 dark:text-[var(--bento-text)] leading-[1.1]">
-              Selected Studio Work &amp; Output Specimens.
+            <h1 className="font-['Space_Grotesk'] text-3xl sm:text-4xl lg:text-5xl font-bold tracking-tight text-[var(--bento-text)] leading-[1.1]">
+              Approved Studio Work.
             </h1>
-            <p className="text-sm sm:text-base text-zinc-600 dark:text-[var(--bento-muted)] leading-relaxed">
-              Release artwork direction, campaign visual kits, brand identity systems, and executive business documents. Client projects publish here only after explicit client approval and confidentiality clearance.
+            <p className="text-sm sm:text-base text-[var(--bento-muted)] leading-relaxed">
+              Client work publishes here only after explicit client approval and confidentiality clearance.
             </p>
           </div>
 
@@ -354,56 +234,56 @@ export const PortfolioPage: React.FC<PortfolioPageProps> = ({
               className="inline-flex items-center gap-1.5 rounded-xl bg-theme-accent px-4 py-2.5 text-xs font-bold text-white shadow-sm hover:opacity-95 cursor-pointer transition-opacity"
             >
               <Send className="w-3.5 h-3.5" />
-              <span>Commission a project</span>
+              <span>Start brief</span>
             </button>
             <button
               type="button"
               onClick={() => onNavigateTab("resources")}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-black/15 dark:border-[var(--bento-border)] bg-white dark:bg-[var(--bento-elevated)] px-4 py-2.5 text-xs font-semibold text-zinc-900 dark:text-[var(--bento-text)] hover:bg-zinc-50 dark:hover:bg-[var(--bento-card-hover)] cursor-pointer transition-colors"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-4 py-2.5 text-xs font-semibold text-[var(--bento-text)] hover:bg-[var(--bento-card-hover)] cursor-pointer transition-colors"
             >
-              <span>Explore pathways</span>
+              <span>Resources</span>
               <ArrowRight className="w-3.5 h-3.5" />
             </button>
           </div>
         </div>
 
         {/* Disclosure & Track Controls */}
-        <div className="pt-4 border-t border-black/10 dark:border-[var(--bento-border)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-center gap-2 text-xs text-zinc-600 dark:text-[var(--bento-muted)]">
-            <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-            <span>
-              {hasPublishedClientWork
-                ? `${liveItems.length} client-approved project${liveItems.length === 1 ? "" : "s"} published.`
-                : "Showing illustrative studio format specimens — client work appears only when approved and cleared for public display."}
-            </span>
-          </div>
+        {hasPublishedClientWork && (
+          <div className="pt-4 border-t border-[var(--bento-border)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-center gap-2 text-xs text-[var(--bento-muted)]">
+              <ShieldCheck className="w-4 h-4 text-emerald-500 shrink-0" />
+              <span>
+                {liveItems.length} client-approved project{liveItems.length === 1 ? "" : "s"} published.
+              </span>
+            </div>
 
-          <div className="flex items-center gap-1.5">
-            {[
-              { id: "all", label: "All Work", icon: null },
-              { id: "artist", label: "Artists", icon: Music2 },
-              { id: "brand", label: "Businesses", icon: Building2 },
-            ].map((tab) => {
-              const Icon = tab.icon;
-              const active = trackFilter === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setTrackFilter(tab.id as "all" | "artist" | "brand")}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
-                    active
-                      ? "bg-theme-accent text-white shadow-xs"
-                      : "bg-white dark:bg-[var(--bento-elevated)] border border-black/10 dark:border-[var(--bento-border)] text-zinc-700 dark:text-[var(--bento-muted)] hover:text-zinc-900 dark:hover:text-[var(--bento-text)]"
-                  }`}
-                >
-                  {Icon && <Icon className="w-3.5 h-3.5" />}
-                  <span>{tab.label}</span>
-                </button>
-              );
-            })}
+            <div className="flex items-center gap-1.5">
+              {[
+                { id: "all", label: "All", icon: null },
+                { id: "artist", label: "Artists", icon: Music2 },
+                { id: "brand", label: "Businesses", icon: Building2 },
+              ].map((tab) => {
+                const Icon = tab.icon;
+                const active = trackFilter === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setTrackFilter(tab.id as "all" | "artist" | "brand")}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
+                      active
+                        ? "bg-theme-accent text-white shadow-xs"
+                        : "bg-[var(--bento-bg)] border border-[var(--bento-border)] text-[var(--bento-muted)] hover:text-[var(--bento-text)]"
+                    }`}
+                  >
+                    {Icon && <Icon className="w-3.5 h-3.5" />}
+                    <span>{tab.label}</span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
-        </div>
+        )}
       </section>
 
       {error && (
@@ -412,21 +292,21 @@ export const PortfolioPage: React.FC<PortfolioPageProps> = ({
         </div>
       )}
 
-      {/* Portfolio Light-Editorial Grid */}
+      {/* Published Portfolio Grid or Honest Empty State */}
       {loading ? (
         <PortfolioPageSkeleton />
-      ) : (
-        <section className="grid grid-cols-1 md:grid-cols-2 gap-5">
+      ) : hasPublishedClientWork && filteredItems.length > 0 ? (
+        <section className="grid grid-cols-2 md:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-5">
           {filteredItems.map((item, idx) => {
-            const thumb = item.imageUrl || getFallbackSpecimenImage(item.track, idx);
+            const thumb = item.imageUrl || getFallbackCaseImage(item.track, idx);
             return (
               <article
                 key={item.id}
                 onClick={() => openDetail(item.slug)}
-                className="group cursor-pointer rounded-3xl border border-[var(--bento-border)] bg-white dark:bg-[var(--bento-card)] overflow-hidden transition-colors hover:border-[var(--accent-border)] flex flex-col justify-between"
+                className="group cursor-pointer rounded-2xl sm:rounded-3xl border border-[var(--bento-border)] bg-[var(--bento-card)] overflow-hidden transition-colors hover:border-[var(--accent-border)] flex flex-col justify-between"
               >
-                <div className="bg-[#F4F0E8] dark:bg-[#141418] p-4 sm:p-5 border-b border-[var(--bento-border)]">
-                  <div className="aspect-[16/10] w-full overflow-hidden rounded-2xl border border-black/10 dark:border-white/10 bg-white dark:bg-zinc-900">
+                <div className="bg-[var(--bento-elevated)] p-2.5 sm:p-4 border-b border-[var(--bento-border)]">
+                  <div className="aspect-[4/3] sm:aspect-[16/10] w-full overflow-hidden rounded-xl sm:rounded-2xl border border-[var(--bento-border)] bg-zinc-900">
                     <img
                       src={thumb}
                       alt={item.title}
@@ -435,36 +315,65 @@ export const PortfolioPage: React.FC<PortfolioPageProps> = ({
                   </div>
                 </div>
 
-                <div className="p-5 sm:p-6 space-y-3 flex-1 flex flex-col justify-between">
-                  <div className="space-y-2">
-                    <div className="font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--accent-pill-text)]">
-                      {item.track === "artist" ? "Artist Track" : "Business Track"} · {item.category}
-                      {!item.isIllustrativeSpecimen && item.visibility === "anonymized"
-                        ? " · Anonymized"
-                        : item.isIllustrativeSpecimen
-                          ? " · Format Specimen"
-                          : ""}
+                <div className="p-3 sm:p-5 space-y-2 sm:space-y-3 flex-1 flex flex-col justify-between">
+                  <div className="space-y-1 sm:space-y-2">
+                    <div className="font-mono text-[9px] sm:text-[10px] font-bold uppercase tracking-wider text-[var(--accent-pill-text)] truncate">
+                      {item.track === "artist" ? "Artist" : "Business"} · {item.category}
+                      {item.visibility === "anonymized" ? " · Anonymized" : ""}
                     </div>
-                    <h2 className="font-['Space_Grotesk'] text-lg sm:text-xl font-bold text-zinc-900 dark:text-[var(--bento-text)] group-hover:text-[var(--accent-pill-text)] transition-colors">
+                    <h2 className="font-['Space_Grotesk'] text-xs sm:text-lg font-bold text-[var(--bento-text)] group-hover:text-[var(--accent-pill-text)] transition-colors line-clamp-2">
                       {item.title}
                     </h2>
-                    <p className="text-xs sm:text-sm text-zinc-600 dark:text-[var(--bento-muted)] leading-relaxed line-clamp-3">
+                    <p className="text-[11px] sm:text-xs text-[var(--bento-muted)] leading-relaxed line-clamp-2 sm:line-clamp-3">
                       {item.summary}
                     </p>
                   </div>
 
-                  <div className="pt-3 border-t border-[var(--bento-border)] flex items-center justify-between gap-3 text-xs">
-                    <span className="font-mono text-[11px] text-zinc-500 dark:text-[var(--bento-subtle)] truncate">
+                  <div className="pt-2 sm:pt-3 border-t border-[var(--bento-border)] flex items-center justify-between gap-2 text-[10px] sm:text-xs">
+                    <span className="font-mono text-[var(--bento-subtle)] truncate">
                       {item.clientLabel}
                     </span>
                     <span className="inline-flex items-center gap-1 font-bold text-[var(--accent-pill-text)] shrink-0">
-                      Inspect brief &amp; scope <ArrowRight className="w-3.5 h-3.5" />
+                      <span className="hidden sm:inline">Inspect</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
                     </span>
                   </div>
                 </div>
               </article>
             );
           })}
+        </section>
+      ) : (
+        <section className="rounded-3xl border border-dashed border-[var(--bento-border)] bg-[var(--bento-card)] p-8 sm:p-12 text-center space-y-3">
+          <ShieldCheck className="w-8 h-8 text-[var(--bento-subtle)] mx-auto" />
+          <h2 className="font-['Space_Grotesk'] text-lg sm:text-xl font-bold text-[var(--bento-text)]">
+            {hasPublishedClientWork ? "No matching projects in this track" : "No public portfolio published yet"}
+          </h2>
+          <p className="text-xs sm:text-sm text-[var(--bento-muted)] max-w-md mx-auto leading-relaxed">
+            {hasPublishedClientWork
+              ? "Switch the track filter above to view all approved client work."
+              : "KeedoHub keeps client production private by default. Approved public projects appear here once cleared by both the client and studio."}
+          </p>
+          <div className="pt-2 flex flex-wrap items-center justify-center gap-2">
+            {hasPublishedClientWork ? (
+              <button
+                type="button"
+                onClick={() => setTrackFilter("all")}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-theme-accent px-4 py-2 text-xs font-bold text-white cursor-pointer"
+              >
+                Show all published work
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => openBriefModal("artist")}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-theme-accent px-4 py-2 text-xs font-bold text-white cursor-pointer"
+              >
+                <Send className="w-3.5 h-3.5" />
+                <span>Start a brief</span>
+              </button>
+            )}
+          </div>
         </section>
       )}
     </div>

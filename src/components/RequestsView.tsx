@@ -282,13 +282,13 @@ export function RequestsView({
   return (
     <div className="workspace-page space-y-6">
       {/* Header Banner */}
-      <div className="bento-card-highlight p-6 shadow-sm">
+      <div className="bento-card-highlight p-4 sm:p-6 shadow-sm">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
             <span className="text-[10px] font-bold tracking-[0.2em] text-[var(--accent-pill-text)] uppercase">
               KeedoHub Production Services
             </span>
-            <h1 className="mt-1 text-2xl md:text-3xl font-bold text-[var(--bento-text)] tracking-tight">
+            <h1 className="mt-1 text-xl sm:text-2xl md:text-3xl font-bold text-[var(--bento-text)] tracking-tight">
               Creative Request Desk
             </h1>
             <p className="mt-1 text-xs text-[var(--bento-muted)]">
@@ -296,13 +296,14 @@ export function RequestsView({
             </p>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 shrink-0">
             <button
               onClick={() => setShowNewModal(true)}
-              className="bg-theme-accent inline-flex items-center gap-1.5 rounded-xl px-4 py-2.5 text-xs font-bold transition-colors cursor-pointer shadow-sm"
+              className="bg-theme-accent inline-flex items-center gap-1.5 rounded-xl px-4 py-2.5 text-xs font-bold transition-colors cursor-pointer shadow-sm whitespace-nowrap"
             >
               <Plus className="w-4 h-4" />
-              Request New Work
+              <span className="sm:hidden">New Request</span>
+              <span className="hidden sm:inline">Request New Work</span>
             </button>
             <button
               onClick={loadRequests}
@@ -338,7 +339,7 @@ export function RequestsView({
             >
               <div
                 onClick={() => setExpandedRequestId(isExpanded ? null : req.id)}
-                className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 cursor-pointer hover:bg-[var(--bento-card-hover)]"
+                className="p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 cursor-pointer hover:bg-[var(--bento-card-hover)]"
               >
                 <div className="space-y-1">
                   <div className="flex flex-wrap items-center gap-2">
@@ -387,7 +388,7 @@ export function RequestsView({
 
               {/* Expanded Production Timeline & Review Panel */}
               {isExpanded && (
-                <div className="border-t border-[var(--bento-border)] bg-[var(--bento-bg)] p-5 space-y-5">
+                <div className="border-t border-[var(--bento-border)] bg-[var(--bento-bg)] p-4 sm:p-5 space-y-5">
                   {/* Action Required: Studio Clarification */}
                   {(openClarification || statusUpper === "AWAITING_CLARIFICATION") && (
                     <div className="rounded-2xl border border-amber-500/35 bg-amber-500/10 p-4 space-y-3">
@@ -453,7 +454,7 @@ export function RequestsView({
                         This creative request was cancelled.
                       </div>
                     ) : (
-                      <div className="grid grid-cols-4 sm:grid-cols-8 gap-1">
+                      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-1.5">
                         {STATUS_ORDER.map((s, idx) => {
                           const currentIdx = STATUS_ORDER.indexOf(mapStageToStep(req.lifecycleStatus));
                           const isDone = currentIdx >= 0 && idx <= currentIdx;
@@ -617,7 +618,7 @@ export function RequestsView({
               <label className="block text-xs font-semibold text-[var(--bento-text)] mb-2">
                 1. Select Request Type
               </label>
-              <div className="grid gap-2 sm:grid-cols-2">
+              <div className="grid grid-cols-2 gap-2">
                 {visibleTypes.map((rt) => {
                   const active = selectedType === rt.id;
                   const Icon = rt.icon;
@@ -626,18 +627,18 @@ export function RequestsView({
                       key={rt.id}
                       type="button"
                       onClick={() => setSelectedType(rt.id)}
-                      className={`flex items-start gap-2.5 rounded-2xl p-3 text-left border transition-all cursor-pointer ${
+                      className={`flex flex-col sm:flex-row items-start gap-2 rounded-2xl p-2.5 sm:p-3 text-left border transition-all cursor-pointer ${
                         active
                           ? "bg-[var(--accent-light)] border-[var(--accent-border)] shadow-sm"
                           : "bg-[var(--bento-bg)] border-[var(--bento-border)] hover:border-[var(--accent-border)]"
                       }`}
                     >
-                      <div className="rounded-xl bg-[var(--bento-elevated)] p-2 text-[var(--bento-text)]">
-                        <Icon className="w-4 h-4" />
+                      <div className="rounded-xl bg-[var(--bento-elevated)] p-1.5 sm:p-2 text-[var(--bento-text)] shrink-0">
+                        <Icon className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                       </div>
-                      <div>
-                        <p className="text-xs font-bold text-[var(--bento-text)]">{rt.label}</p>
-                        <p className="text-[10px] text-[var(--bento-muted)]">{rt.desc}</p>
+                      <div className="min-w-0">
+                        <p className="text-[11px] sm:text-xs font-bold text-[var(--bento-text)] leading-tight">{rt.label}</p>
+                        <p className="text-[10px] text-[var(--bento-muted)] line-clamp-2 mt-0.5">{rt.desc}</p>
                       </div>
                     </button>
                   );

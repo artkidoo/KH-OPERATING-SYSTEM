@@ -266,9 +266,9 @@ export function DocumentsHub({
   const tier: "free" | "pro" = serverTier || (membershipTier === "pro" ? "pro" : "free");
 
   return (
-    <div className="mx-auto max-w-7xl px-4 py-6 space-y-6 animate-fadeIn">
+    <div className="mx-auto max-w-7xl px-3 sm:px-4 py-4 sm:py-6 space-y-5 sm:space-y-6 animate-fadeIn">
       {/* Studio Masthead */}
-      <header className="bento-card p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+      <header className="bento-card p-4 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div className="min-w-0">
           <div className="font-mono text-[11px] uppercase tracking-[0.16em] text-red-600 dark:text-red-400 font-semibold">
             {isArtist ? "Artist Press, Release & Rights Suite" : "Brand & Executive Document Ecosystem"}
@@ -309,13 +309,24 @@ export function DocumentsHub({
       </header>
 
       {/* Segmented Workspace Hub Tabs */}
-      <nav aria-label="Document hub sections" className="flex flex-wrap items-center gap-1.5 border-b border-[var(--bento-border)] pb-3">
+      <nav aria-label="Document hub sections" className="grid grid-cols-3 sm:flex sm:flex-wrap items-center gap-1.5 border-b border-[var(--bento-border)] pb-3">
         {[
-          { id: "gallery", label: `Document Gallery (${templates.length})`, icon: FileText },
-          { id: "requests", label: `My Requests (${openRequestsCount} active)`, icon: Clock },
+          {
+            id: "gallery",
+            label: `Document Gallery (${templates.length})`,
+            shortLabel: `Gallery (${templates.length})`,
+            icon: FileText,
+          },
+          {
+            id: "requests",
+            label: `My Requests (${openRequestsCount} active)`,
+            shortLabel: `Requests (${openRequestsCount})`,
+            icon: Clock,
+          },
           {
             id: "vault",
             label: `Approved & Saved (${generatedDocs.length + legacyDocs.length})`,
+            shortLabel: `Saved (${generatedDocs.length + legacyDocs.length})`,
             icon: FileCheck2,
           },
         ].map((tab) => {
@@ -326,14 +337,15 @@ export function DocumentsHub({
               key={tab.id}
               type="button"
               onClick={() => setActiveTab(tab.id as HubTab)}
-              className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+              className={`inline-flex items-center justify-center sm:justify-start gap-1.5 sm:gap-2 px-2 sm:px-4 py-2 rounded-xl text-[11px] sm:text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 tabular-nums ${
                 active
                   ? "bg-theme-accent text-white shadow-sm"
                   : "bg-[var(--bento-card)] border border-[var(--bento-border)] text-[var(--bento-muted)] hover:text-[var(--bento-text)]"
               }`}
             >
-              <Icon className="w-3.5 h-3.5" />
-              <span>{tab.label}</span>
+              <Icon className="w-3.5 h-3.5 shrink-0" />
+              <span className="sm:hidden truncate">{tab.shortLabel}</span>
+              <span className="hidden sm:inline">{tab.label}</span>
             </button>
           );
         })}
@@ -377,7 +389,7 @@ export function DocumentsHub({
           {loading ? (
             <DocumentsGallerySkeleton />
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
+            <div className="grid grid-cols-2 xl:grid-cols-3 gap-2.5 sm:gap-5">
               {filteredTemplates.map((tpl) => {
                 const req = requests.find((r) => r.templateId === tpl.id);
                 const readyDoc = generatedDocs.find((d) => d.templateId === tpl.id && d.downloadAllowed);
@@ -389,7 +401,7 @@ export function DocumentsHub({
                     className="bento-card overflow-hidden flex flex-col justify-between transition-colors hover:border-[var(--accent-border)]"
                   >
                     {/* Live Visual Document Thumbnail */}
-                    <div className="p-4 bg-[var(--bento-elevated)] border-b border-[var(--bento-border)]">
+                    <div className="p-2 sm:p-4 bg-[var(--bento-elevated)] border-b border-[var(--bento-border)]">
                       <button
                         type="button"
                         onClick={() => openInspectModal(tpl)}
@@ -405,9 +417,9 @@ export function DocumentsHub({
                     </div>
 
                     {/* Details */}
-                    <div className="p-5 flex-1 flex flex-col justify-between space-y-4">
-                      <div className="space-y-1.5">
-                        <div className="flex items-center justify-between gap-2 font-mono text-[11px] text-[var(--bento-muted)]">
+                    <div className="p-3 sm:p-5 flex-1 flex flex-col justify-between space-y-2.5 sm:space-y-4">
+                      <div className="space-y-1 sm:space-y-1.5">
+                        <div className="flex items-center justify-between gap-1.5 font-mono text-[10px] sm:text-[11px] text-[var(--bento-muted)]">
                           <span className="truncate">
                             {businessDocumentCategoryLabels[tpl.category] || tpl.category} ·{" "}
                             {tpl.pageFormat || "A4"}
@@ -424,27 +436,31 @@ export function DocumentsHub({
                           ) : null}
                         </div>
 
-                        <h2 className="text-base font-bold text-[var(--bento-text)] leading-snug line-clamp-1">
+                        <h2 className="text-xs sm:text-base font-bold text-[var(--bento-text)] leading-snug line-clamp-1">
                           {tpl.name}
                         </h2>
-                        <p className="text-xs text-[var(--bento-muted)] line-clamp-2 min-h-[2.25rem] leading-relaxed">
+                        <p className="text-[11px] sm:text-xs text-[var(--bento-muted)] line-clamp-2 sm:min-h-[2.25rem] leading-relaxed">
                           {tpl.description}
                         </p>
                       </div>
 
-                      <div className="flex items-center gap-2 pt-3 border-t border-[var(--bento-border)]">
+                      <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 pt-2 sm:pt-3 border-t border-[var(--bento-border)]">
                         <button
                           type="button"
                           onClick={() => openInspectModal(tpl)}
-                          className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-theme-accent px-3 py-2 text-xs font-bold text-white hover:brightness-110 cursor-pointer whitespace-nowrap"
+                          className="flex-1 inline-flex items-center justify-center gap-1 sm:gap-1.5 rounded-xl bg-theme-accent px-2.5 sm:px-3 py-1.5 sm:py-2 text-[11px] sm:text-xs font-bold text-white hover:brightness-110 cursor-pointer whitespace-nowrap"
                         >
                           {proLocked ? (
                             <>
-                              <Lock className="w-3.5 h-3.5" /> Inspect (Pro)
+                              <Lock className="w-3.5 h-3.5 shrink-0" />
+                              <span className="sm:hidden">Pro</span>
+                              <span className="hidden sm:inline">Inspect (Pro)</span>
                             </>
                           ) : (
                             <>
-                              <Eye className="w-3.5 h-3.5" /> Inspect &amp; Request
+                              <Eye className="w-3.5 h-3.5 shrink-0" />
+                              <span className="sm:hidden">Inspect</span>
+                              <span className="hidden sm:inline">Inspect &amp; Request</span>
                             </>
                           )}
                         </button>
@@ -453,9 +469,10 @@ export function DocumentsHub({
                           <button
                             type="button"
                             onClick={() => setActiveGeneratedDoc(readyDoc)}
-                            className="inline-flex items-center gap-1 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-xs font-bold text-emerald-600 dark:text-emerald-300 hover:bg-emerald-500/20 cursor-pointer whitespace-nowrap"
+                            className="inline-flex items-center gap-1 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-2.5 sm:px-3 py-1.5 sm:py-2 text-[11px] sm:text-xs font-bold text-emerald-600 dark:text-emerald-300 hover:bg-emerald-500/20 cursor-pointer whitespace-nowrap"
                           >
-                            <Download className="w-3.5 h-3.5" /> Open Final
+                            <Download className="w-3.5 h-3.5" />
+                            <span className="hidden sm:inline">Open Final</span>
                           </button>
                         )}
                       </div>
@@ -631,10 +648,10 @@ export function DocumentsHub({
       {/* ===================================================================== */}
       {activeTab === "vault" && (
         <div className="space-y-6">
-          <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-5">
+          <div className="grid grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-5">
             {generatedDocs.map((doc) => (
               <article key={doc.id} className="bento-card overflow-hidden flex flex-col justify-between">
-                <div className="p-4 bg-[var(--bento-elevated)] border-b border-[var(--bento-border)]">
+                <div className="p-2 sm:p-4 bg-[var(--bento-elevated)] border-b border-[var(--bento-border)]">
                   <button
                     type="button"
                     onClick={() => setActiveGeneratedDoc(doc)}
@@ -654,9 +671,9 @@ export function DocumentsHub({
                   </button>
                 </div>
 
-                <div className="p-5 space-y-3">
+                <div className="p-3 sm:p-5 space-y-2.5 sm:space-y-3">
                   <div>
-                    <div className="flex items-center justify-between font-mono text-[11px] text-[var(--bento-muted)]">
+                    <div className="flex items-center justify-between font-mono text-[10px] sm:text-[11px] text-[var(--bento-muted)]">
                       <span>
                         v{doc.templateVersion} · {doc.pageFormat}
                       </span>
@@ -664,26 +681,28 @@ export function DocumentsHub({
                         Authorized
                       </span>
                     </div>
-                    <h3 className="text-base font-bold text-[var(--bento-text)] mt-1">{doc.title}</h3>
-                    <div className="text-[11px] text-[var(--bento-muted)] mt-0.5">
+                    <h3 className="text-xs sm:text-base font-bold text-[var(--bento-text)] mt-1 line-clamp-1">{doc.title}</h3>
+                    <div className="text-[10px] sm:text-[11px] text-[var(--bento-muted)] mt-0.5 tabular-nums">
                       Approved {doc.approvedAt?.slice(0, 10)} · Downloads: {doc.downloadCount || 0}
                     </div>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[var(--bento-border)]">
+                  <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 pt-2 border-t border-[var(--bento-border)]">
                     <button
                       type="button"
                       onClick={() => setActiveGeneratedDoc(doc)}
-                      className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-theme-accent px-3 py-2 text-xs font-bold text-white hover:brightness-110 cursor-pointer whitespace-nowrap"
+                      className="flex-1 inline-flex items-center justify-center gap-1 sm:gap-1.5 rounded-xl bg-theme-accent px-2.5 sm:px-3 py-1.5 sm:py-2 text-[11px] sm:text-xs font-bold text-white hover:brightness-110 cursor-pointer whitespace-nowrap"
                     >
-                      <Eye className="w-3.5 h-3.5" /> View &amp; Export
+                      <Eye className="w-3.5 h-3.5 shrink-0" />
+                      <span className="sm:hidden">Open</span>
+                      <span className="hidden sm:inline">View &amp; Export</span>
                     </button>
                     <button
                       type="button"
                       disabled={isExporting}
                       onClick={() => handleAuthorizedPrint(doc)}
                       aria-label={`Print ${doc.title}`}
-                      className="rounded-xl border border-[var(--bento-border)] p-2 text-[var(--bento-muted)] hover:text-[var(--bento-text)] cursor-pointer"
+                      className="rounded-xl border border-[var(--bento-border)] p-1.5 sm:p-2 text-[var(--bento-muted)] hover:text-[var(--bento-text)] cursor-pointer"
                     >
                       <Printer className="w-3.5 h-3.5" />
                     </button>
@@ -716,11 +735,11 @@ export function DocumentsHub({
                   Migrated read-only archive
                 </span>
               </div>
-              <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              <div className="grid grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-3">
                 {legacyDocs.map((legacy: any) => (
                   <div
                     key={legacy.id}
-                    className="p-3.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] space-y-1 text-xs"
+                    className="p-3 sm:p-3.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] space-y-1 text-xs"
                   >
                     <div className="font-bold text-[var(--bento-text)] truncate">{legacy.title}</div>
                     <div className="font-mono text-[11px] text-[var(--bento-muted)]">

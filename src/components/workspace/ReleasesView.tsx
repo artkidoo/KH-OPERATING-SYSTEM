@@ -545,31 +545,34 @@ export function ReleasesView({
       {/* Top Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <div className="inline-flex items-center gap-2 rounded-full border border-[var(--accent-border)] bg-[var(--accent-light)] px-3 py-0.5 text-[10px] font-bold tracking-wider text-[var(--accent-pill-text)] uppercase mb-1">
-            <Disc3 className="w-3 h-3" />
+          <div className="inline-flex items-center gap-2 font-mono text-[10px] font-bold tracking-[0.18em] text-[var(--accent-pill-text)] uppercase mb-1">
+            <span className="h-[1px] w-4 bg-[var(--accent-color)]" />
             <span>Artist Release OS</span>
           </div>
-          <h1 className="text-2xl md:text-3xl font-bold text-[var(--bento-text)]">Releases & Asset Kits</h1>
+          <h1 className="text-2xl md:text-3xl font-bold text-[var(--bento-text)]">Releases &amp; Asset Kits</h1>
           <p className="text-xs md:text-sm text-[var(--bento-muted)]">
             Lock your Cover Artwork anchor first, then commission DNA-calibrated rollout deliverables with KeedoHub Studio.
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="grid grid-cols-2 sm:flex items-center gap-2.5 sm:gap-3">
           {selectedRelease && selectedRelease.status !== "cancelled" && (
             <button
               onClick={() => setIsCoverArtworkModalOpen(true)}
-              className="flex items-center gap-2 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-card)] hover:bg-[var(--bento-elevated)] px-4 py-2.5 text-xs font-bold text-[var(--bento-text)] transition-colors cursor-pointer"
+              className="flex items-center justify-center gap-1.5 sm:gap-2 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-card)] hover:bg-[var(--bento-elevated)] px-3 sm:px-4 py-2.5 text-xs font-bold text-[var(--bento-text)] transition-colors cursor-pointer whitespace-nowrap"
             >
-              <Sparkles className="w-4 h-4 text-[var(--accent-pill-text)]" />
-              <span>Request Cover Artwork</span>
+              <Sparkles className="w-4 h-4 text-[var(--accent-pill-text)] shrink-0" />
+              <span className="sm:hidden">Cover Art</span>
+              <span className="hidden sm:inline">Request Cover Artwork</span>
             </button>
           )}
           <button
             onClick={() => setIsNewReleaseModalOpen(true)}
-            className="bg-theme-accent flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold shadow-sm transition-all cursor-pointer"
+            className={`bg-theme-accent flex items-center justify-center gap-1.5 sm:gap-2 rounded-xl px-3 sm:px-4 py-2.5 text-xs font-bold shadow-sm transition-all cursor-pointer whitespace-nowrap ${
+              !(selectedRelease && selectedRelease.status !== "cancelled") ? "col-span-2 sm:col-span-1" : ""
+            }`}
           >
-            <Plus className="w-4 h-4" />
+            <Plus className="w-4 h-4 shrink-0" />
             <span>New Release</span>
           </button>
         </div>
@@ -590,7 +593,7 @@ export function ReleasesView({
             />
           </div>
 
-          <div className="space-y-2.5">
+          <div className={filteredReleases.length > 1 ? "grid grid-cols-2 lg:grid-cols-1 gap-2.5" : "space-y-2.5"}>
             {filteredReleases.length === 0 ? (
               <div className="bento-card border-dashed p-8 text-center space-y-3">
                 <Music className="w-8 h-8 text-[var(--bento-subtle)] mx-auto" />
@@ -610,14 +613,14 @@ export function ReleasesView({
                   <div
                     key={release.id}
                     onClick={() => setSelectedReleaseId(release.id)}
-                    className={`group relative rounded-2xl border p-3.5 transition-all cursor-pointer ${
+                    className={`group relative rounded-2xl border p-2.5 sm:p-3.5 transition-all cursor-pointer ${
                       isSelected
                         ? "border-[var(--accent-border)] bg-[var(--accent-light)] shadow-sm"
                         : "border-[var(--bento-border)] bg-[var(--bento-card)] hover:bg-[var(--bento-card-hover)]"
                     }`}
                   >
-                    <div className="flex items-center gap-3">
-                      <div className="relative w-14 h-14 rounded-xl bg-[var(--bento-elevated)] overflow-hidden shrink-0 border border-[var(--bento-border)]">
+                    <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3">
+                      <div className="relative w-full aspect-square sm:w-14 sm:h-14 sm:aspect-auto rounded-xl bg-[var(--bento-elevated)] overflow-hidden shrink-0 border border-[var(--bento-border)]">
                         {release.coverUrl ? (
                           <img
                             src={release.coverUrl}
@@ -641,7 +644,7 @@ export function ReleasesView({
                             {release.title}
                           </h3>
                           <span
-                            className={`rounded-full px-2 py-0.5 text-[9px] font-bold shrink-0 capitalize border ${
+                            className={`rounded-md px-1.5 sm:px-2 py-0.5 text-[9px] font-mono font-bold shrink-0 capitalize border ${
                               release.status === "cancelled"
                                 ? "bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-500/30"
                                 : release.status === "postponed"
@@ -691,9 +694,9 @@ export function ReleasesView({
               )}
 
               {/* Release Header Dossier */}
-              <div className="bento-card p-6 md:p-8 relative overflow-hidden">
-                <div className="flex flex-col md:flex-row gap-6 items-start">
-                  <div className="w-32 h-32 md:w-36 md:h-36 rounded-2xl bg-[var(--bento-elevated)] border border-[var(--bento-border)] overflow-hidden shrink-0 relative group shadow-sm">
+              <div className="bento-card p-4 sm:p-6 md:p-8 relative overflow-hidden">
+                <div className="flex flex-col md:flex-row gap-4 sm:gap-6 items-start">
+                  <div className="w-28 h-28 sm:w-32 sm:h-32 md:w-36 md:h-36 rounded-2xl bg-[var(--bento-elevated)] border border-[var(--bento-border)] overflow-hidden shrink-0 relative group shadow-sm">
                     {releasePlan?.coverMilestone?.coverUrl || selectedRelease.coverUrl ? (
                       <img
                         src={releasePlan?.coverMilestone?.coverUrl || selectedRelease.coverUrl}
@@ -712,22 +715,24 @@ export function ReleasesView({
                   </div>
 
                   <div className="min-w-0 flex-1 space-y-3">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="rounded-full bg-[var(--accent-light)] border border-[var(--accent-border)] px-2.5 py-0.5 text-[10px] font-bold text-[var(--accent-pill-text)] uppercase">
+                    <div className="flex flex-wrap items-center gap-2 font-mono text-[10px]">
+                      <span className="rounded-md bg-[var(--accent-light)] border border-[var(--accent-border)] px-2 py-0.5 font-bold text-[var(--accent-pill-text)] uppercase">
                         {selectedRelease.releaseType || "Single"}
                       </span>
-                      <span className="rounded-full bg-[var(--bento-elevated)] border border-[var(--bento-border)] px-2.5 py-0.5 text-[10px] font-bold text-[var(--bento-muted)]">
+                      <span className="text-[var(--bento-subtle)]">·</span>
+                      <span className="font-semibold text-[var(--bento-muted)]">
                         {selectedRelease.genre || "Genre Not Set"}
                       </span>
-                      <span className="rounded-full bg-emerald-500/10 border border-emerald-500/30 px-2.5 py-0.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-400 tabular-nums">
+                      <span className="text-[var(--bento-subtle)]">·</span>
+                      <span className="rounded-md bg-emerald-500/10 border border-emerald-500/30 px-2 py-0.5 font-bold text-emerald-700 dark:text-emerald-400 tabular-nums">
                         Release Date: {selectedRelease.releaseDate || "TBA"}
                         {releasePlan?.daysUntilRelease !== null && releasePlan?.daysUntilRelease !== undefined
                           ? ` (${releasePlan.daysUntilRelease >= 0 ? `T-${releasePlan.daysUntilRelease}d` : `T+${Math.abs(releasePlan.daysUntilRelease)}d`})`
                           : ""}
                       </span>
                       {selectedRelease.previousReleaseDate && (
-                        <span className="rounded-full bg-[var(--bento-bg)] border border-[var(--bento-border)] px-2 py-0.5 text-[10px] text-[var(--bento-subtle)]">
-                          Moved from {selectedRelease.previousReleaseDate}
+                        <span className="text-[var(--bento-subtle)]">
+                          (Moved from {selectedRelease.previousReleaseDate})
                         </span>
                       )}
                     </div>
@@ -970,7 +975,7 @@ export function ReleasesView({
                       <span className="text-[10px] font-bold tracking-wider uppercase text-[var(--bento-muted)]">
                         Private Release Master Audio
                       </span>
-                      <span className="inline-flex items-center gap-1 rounded-full border border-[var(--bento-border)] bg-[var(--bento-bg)] px-2 py-0.5 text-[10px] font-semibold text-[var(--bento-subtle)]">
+                      <span className="inline-flex items-center gap-1 rounded-md border border-[var(--bento-border)] bg-[var(--bento-bg)] px-2 py-0.5 text-[10px] font-mono font-semibold text-[var(--bento-subtle)]">
                         <Lock className="w-2.5 h-2.5" />
                         Workspace Private
                       </span>
@@ -1120,7 +1125,7 @@ export function ReleasesView({
 
               {/* Cover Artwork Milestone 1 Gate Card */}
               <div
-                className={`rounded-3xl border p-6 space-y-4 ${
+                className={`rounded-3xl border p-4 sm:p-6 space-y-4 ${
                   coverUnlocked
                     ? "border-emerald-500/30 bg-emerald-500/10"
                     : "border-[var(--accent-border)] bg-[var(--bento-card)]"
@@ -1177,7 +1182,7 @@ export function ReleasesView({
                           <span>Commission Cover Artwork</span>
                         </button>
                       ) : (
-                        <span className="rounded-full bg-amber-500/15 border border-amber-500/30 px-3 py-1 text-[11px] font-bold text-amber-700 dark:text-amber-300">
+                        <span className="rounded-md bg-amber-500/15 border border-amber-500/30 px-2.5 py-1 text-[11px] font-mono font-bold text-amber-700 dark:text-amber-300">
                           Studio Working · {releasePlan?.coverMilestone?.status?.replace(/_/g, " ")}
                         </span>
                       )}
@@ -1245,7 +1250,7 @@ export function ReleasesView({
               </div>
 
               {/* Release Asset Kit / Rollout Timeline */}
-              <div className="bento-card p-6 md:p-8 space-y-5">
+              <div className="bento-card p-4 sm:p-6 md:p-8 space-y-5">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <div>
                     <h3 className="text-lg font-bold text-[var(--bento-text)] flex items-center gap-2">
@@ -1288,13 +1293,13 @@ export function ReleasesView({
                       return (
                         <div
                           key={item.key}
-                          className={`rounded-2xl border p-4 flex flex-col justify-between gap-3 transition-colors ${
+                          className={`rounded-2xl border p-3 sm:p-4 flex flex-col justify-between gap-2.5 sm:gap-3 transition-colors ${
                             isLocked
                               ? "border-[var(--bento-border)] bg-[var(--bento-bg)] opacity-80"
                               : "border-[var(--bento-border)] bg-[var(--bento-bg)] hover:border-[var(--accent-border)]"
                           }`}
                         >
-                          <div className="flex items-start justify-between gap-2">
+                          <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-1.5 sm:gap-2">
                             <div className="min-w-0">
                               <div className="flex items-center gap-1.5">
                                 {isLocked && <Lock className="w-3 h-3 text-[var(--bento-subtle)] shrink-0" />}
@@ -1302,12 +1307,12 @@ export function ReleasesView({
                                   {item.title}
                                 </h4>
                               </div>
-                              <p className="text-[10px] text-[var(--bento-subtle)] mt-0.5">
+                              <p className="text-[10px] text-[var(--bento-subtle)] mt-0.5 line-clamp-1">
                                 {item.offsetLabel} {item.targetDate ? `· ${item.targetDate}` : ""} · {item.format}
                               </p>
                             </div>
                             <span
-                              className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold border shrink-0 ${badge.cls}`}
+                              className={`rounded-md px-2 py-0.5 text-[9px] sm:text-[10px] font-mono font-bold border shrink-0 w-fit ${badge.cls}`}
                             >
                               {badge.label}
                             </span>
@@ -1317,8 +1322,8 @@ export function ReleasesView({
                             {isLocked && item.lockReason ? item.lockReason : item.rationale}
                           </p>
 
-                          <div className="flex items-center justify-between pt-2 border-t border-[var(--bento-border)]">
-                            <span className="text-[10px] text-[var(--bento-subtle)] truncate">
+                          <div className="flex flex-wrap items-center justify-between gap-1.5 pt-2 border-t border-[var(--bento-border)]">
+                            <span className="text-[10px] text-[var(--bento-subtle)] truncate max-w-full sm:max-w-[60%]">
                               {item.entitlementNote}
                             </span>
 
@@ -1432,8 +1437,8 @@ export function ReleasesView({
           <div className="relative w-full max-w-3xl rounded-3xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-6 md:p-8 shadow-2xl space-y-6 my-8">
             <div className="flex items-start justify-between">
               <div className="space-y-1">
-                <div className="inline-flex items-center gap-2 rounded-full border border-[var(--accent-border)] bg-[var(--accent-light)] px-3 py-0.5 text-[10px] font-bold text-[var(--accent-pill-text)]">
-                  <Sparkles className="w-3 h-3" />
+                <div className="inline-flex items-center gap-2 font-mono text-[10px] font-bold uppercase tracking-[0.18em] text-[var(--accent-pill-text)]">
+                  <span className="h-[1px] w-4 bg-[var(--accent-color)]" />
                   <span>NEW RELEASE DOSSIER</span>
                 </div>
                 <h2 className="text-xl md:text-2xl font-bold text-[var(--bento-text)]">Create New Release</h2>
@@ -1445,7 +1450,7 @@ export function ReleasesView({
                 type="button"
                 aria-label="Close modal"
                 onClick={() => setIsNewReleaseModalOpen(false)}
-                className="rounded-full p-2 text-[var(--bento-muted)] hover:bg-[var(--bento-elevated)] hover:text-[var(--bento-text)] cursor-pointer"
+                className="rounded-xl p-2 text-[var(--bento-muted)] hover:bg-[var(--bento-elevated)] hover:text-[var(--bento-text)] cursor-pointer"
               >
                 ✕
               </button>

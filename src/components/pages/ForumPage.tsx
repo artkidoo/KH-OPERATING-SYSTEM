@@ -1,15 +1,8 @@
 import React, { useState } from "react";
 import { ActiveTab } from "../../types";
-import { 
-  MessageSquare, 
-  Sparkles, 
-  ArrowRight, 
-  TrendingUp, 
-  Users, 
-  CheckCircle2, 
+import {
+  ArrowRight,
   Send,
-  MessageCircle,
-  Clock
 } from "lucide-react";
 
 interface PageProps {
@@ -74,8 +67,8 @@ export const ForumPage: React.FC<PageProps> = ({ onNavigateTab, openBriefModal }
       {/* Page Hero */}
       <section className="relative overflow-hidden rounded-3xl bento-card p-6 sm:p-10 md:p-14 border border-[var(--bento-border)] bg-gradient-to-b from-[var(--bento-card)] to-[var(--bento-bg)]">
         <div className="max-w-3xl space-y-4">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[var(--accent-light)] border border-[var(--accent-border)] text-[var(--accent-pill-text)] text-xs font-mono font-bold uppercase tracking-wider">
-            <MessageSquare className="w-3.5 h-3.5 text-red-500" />
+          <div className="flex items-center gap-2 text-xs font-mono font-bold uppercase tracking-wider text-[var(--accent-pill-text)]">
+            <span className="h-[2px] w-4 bg-theme-accent shrink-0" />
             <span>Curated Playbook Topics</span>
           </div>
           <h1 className="font-['Space_Grotesk'] text-3xl sm:text-4xl md:text-5xl font-extrabold text-[var(--bento-text)] tracking-tight leading-tight">
@@ -124,38 +117,30 @@ export const ForumPage: React.FC<PageProps> = ({ onNavigateTab, openBriefModal }
           </button>
         </div>
 
-        <div className="grid grid-cols-1 gap-3 pt-2 sm:grid-cols-2 sm:gap-4 lg:grid-cols-3">
+        <div className="grid grid-cols-2 gap-2.5 pt-2 sm:grid-cols-2 sm:gap-4 lg:grid-cols-3">
           {FORUM_PROMPTS.filter((t) => activeCategory === "All" || t.category === activeCategory).map((prompt) => (
             <div
               key={prompt.id}
-              className="bento-card p-4 sm:p-5 rounded-2xl border border-[var(--bento-border)] flex flex-col justify-between gap-3 hover:border-red-500/40 transition-colors cursor-pointer group"
+              className="bento-card p-3 sm:p-5 rounded-2xl border border-[var(--bento-border)] flex flex-col justify-between gap-2.5 sm:gap-3 hover:border-red-500/40 transition-colors cursor-pointer group"
               onClick={() => onNavigateTab("command-center")}
             >
-              <div className="space-y-2 min-w-0">
-                <div className="flex items-center flex-wrap gap-2">
-                  <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-md bg-[var(--bento-input)] border border-[var(--bento-border)] text-[var(--accent-pill-text)] uppercase">
+              <div className="space-y-1.5 sm:space-y-2 min-w-0">
+                <div className="flex items-center flex-wrap gap-1.5">
+                  <span className="text-[9px] sm:text-[10px] font-mono font-bold text-[var(--accent-pill-text)] uppercase truncate">
                     {prompt.category}
                   </span>
-                  {prompt.isFeatured && (
-                    <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded-md bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-500/25">
-                      FEATURED
-                    </span>
-                  )}
                 </div>
-                <h3 className="font-['Space_Grotesk'] font-bold text-sm sm:text-base text-[var(--bento-text)] group-hover:text-[var(--accent-pill-text)] transition-colors">
+                <h3 className="font-['Space_Grotesk'] font-bold text-xs sm:text-base text-[var(--bento-text)] group-hover:text-[var(--accent-pill-text)] transition-colors line-clamp-2">
                   {prompt.title}
                 </h3>
-                <p className="text-xs text-[var(--bento-muted)] leading-relaxed">
+                <p className="text-[11px] sm:text-xs text-[var(--bento-muted)] leading-snug sm:leading-relaxed line-clamp-3">
                   {prompt.summary}
                 </p>
               </div>
 
-              <div className="flex items-center justify-between gap-2 pt-2 border-t border-[var(--bento-border)] text-[11px] font-mono text-[var(--bento-muted)]">
-                <span className="flex items-center gap-1.5">
-                  <MessageCircle className="w-3.5 h-3.5 text-red-500" />
-                  <span>Discussion Prompt · {prompt.formatTag}</span>
-                </span>
-                <ArrowRight className="w-3.5 h-3.5 text-[var(--accent-pill-text)]" />
+              <div className="flex items-center justify-between gap-1.5 pt-2 border-t border-[var(--bento-border)] text-[10px] sm:text-[11px] font-mono text-[var(--bento-muted)]">
+                <span className="truncate">{prompt.formatTag}</span>
+                <ArrowRight className="w-3.5 h-3.5 text-[var(--accent-pill-text)] shrink-0" />
               </div>
             </div>
           ))}

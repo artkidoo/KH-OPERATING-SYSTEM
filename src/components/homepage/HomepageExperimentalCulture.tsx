@@ -11,7 +11,6 @@ import {
   Send,
 } from "lucide-react";
 import {
-  SPECIMEN_ASSETS,
   formatMonthlyPriceSummary,
   formatStorageQuotaLabel,
   hasNoticeBanner,
@@ -227,79 +226,71 @@ export const HomepageExperimentalCulture: React.FC<HomepageVariantProps> = ({
               </div>
             </div>
 
-            {/* Exhibition Triptych Poster Column */}
+            {/* Exhibition Poster Column */}
             <div className="lg:col-span-5 dark-surface-preserve bg-[#08080A] text-white p-5 sm:p-6 flex flex-col justify-between gap-4">
-              <div className="grid grid-cols-2 gap-3 flex-1">
-                <div
-                  onClick={() =>
-                    navigateToPortfolioSlug(
-                      portfolioCards[0]?.slug || "specimen-master-cover-artwork",
-                      setActiveTab
-                    )
-                  }
-                  className="col-span-2 aspect-[16/10] overflow-hidden border border-white/15 relative group cursor-pointer"
-                >
-                  <img
-                    src={
-                      activeRole === "artist"
-                        ? portfolioCards[0]?.image || SPECIMEN_ASSETS.coverArt
-                        : portfolioCards[0]?.image || SPECIMEN_ASSETS.brandIdentity
-                    }
-                    alt={portfolioCards[0]?.alt || "KeedoHub Lead Culture Specimen"}
-                    className="w-full h-full object-cover"
-                  />
-                  <div className="absolute top-3 left-3 bg-[#FF1E1E] text-white font-mono text-[9px] font-bold uppercase tracking-widest px-2 py-1">
-                    {portfolioCards[0]?.badgeText || "Format Specimen"}
+              {portfolioCards.length > 0 ? (
+                <div className="grid grid-cols-2 gap-3 flex-1">
+                  <div
+                    onClick={() => navigateToPortfolioSlug(portfolioCards[0].slug, setActiveTab)}
+                    className="col-span-2 aspect-[16/10] overflow-hidden border border-white/15 relative group cursor-pointer"
+                  >
+                    <img
+                      src={portfolioCards[0].image}
+                      alt={portfolioCards[0].alt}
+                      className="w-full h-full object-cover"
+                    />
+                    <div className="absolute top-3 left-3 bg-[#FF1E1E] text-white font-mono text-[9px] font-bold uppercase tracking-widest px-2 py-1">
+                      {portfolioCards[0].badgeText}
+                    </div>
                   </div>
+                  {portfolioCards.slice(1, 3).map((card) => (
+                    <div
+                      key={card.id}
+                      onClick={() => navigateToPortfolioSlug(card.slug, setActiveTab)}
+                      className="aspect-square overflow-hidden border border-white/15 cursor-pointer relative group"
+                    >
+                      <img
+                        src={card.image}
+                        alt={card.alt}
+                        className="w-full h-full object-cover"
+                      />
+                      <div className="absolute inset-x-0 bottom-0 bg-black/75 px-2.5 py-1.5 font-mono text-[9px] uppercase tracking-wider text-zinc-200 truncate">
+                        {card.title}
+                      </div>
+                    </div>
+                  ))}
                 </div>
-
-                <div
-                  onClick={() =>
-                    navigateToPortfolioSlug(
-                      portfolioCards[1]?.slug || "specimen-release-campaign-suite",
-                      setActiveTab
-                    )
-                  }
-                  className="aspect-square overflow-hidden border border-white/15 cursor-pointer relative group"
-                >
-                  <img
-                    src={SPECIMEN_ASSETS.releaseCampaign}
-                    alt="Release campaign direction specimen"
-                    className="w-full h-full object-cover"
-                  />
-                  <div className="absolute inset-x-0 bottom-0 bg-black/75 px-2.5 py-1.5 font-mono text-[9px] uppercase tracking-wider text-zinc-200">
-                    Campaign Kits
-                  </div>
+              ) : (
+                <div className="grid grid-cols-2 gap-2.5 flex-1">
+                  {studioCapabilities.slice(0, 4).map((cap, idx) => (
+                    <div
+                      key={cap.studio}
+                      className="border border-white/15 bg-white/[0.03] p-3 flex flex-col justify-between gap-2"
+                    >
+                      <span className="font-mono text-[9px] uppercase tracking-widest text-[#FF1E1E]">
+                        0{idx + 1} · {cap.studio.replace("_", " ")}
+                      </span>
+                      <div>
+                        <div className="font-['Space_Grotesk'] text-xs sm:text-sm font-bold text-white leading-snug">
+                          {cap.label}
+                        </div>
+                        <p className="text-[11px] text-zinc-400 mt-1 line-clamp-2">
+                          {cap.description}
+                        </p>
+                      </div>
+                    </div>
+                  ))}
                 </div>
-
-                <div
-                  onClick={() =>
-                    navigateToPortfolioSlug(
-                      portfolioCards[3]?.slug || "specimen-executive-dossier-kit",
-                      setActiveTab
-                    )
-                  }
-                  className="aspect-square overflow-hidden border border-white/15 cursor-pointer relative group"
-                >
-                  <img
-                    src={SPECIMEN_ASSETS.executiveDossier}
-                    alt="Executive dossier and brand deck specimen"
-                    className="w-full h-full object-cover"
-                  />
-                  <div className="absolute inset-x-0 bottom-0 bg-black/75 px-2.5 py-1.5 font-mono text-[9px] uppercase tracking-wider text-zinc-200">
-                    Dossiers &amp; EPKs
-                  </div>
-                </div>
-              </div>
+              )}
 
               <div className="pt-2 border-t border-white/15 flex items-center justify-between font-mono text-[10px] text-zinc-400">
                 <span>SWISS-LAGOS CREATIVE INDEX</span>
                 <button
                   type="button"
-                  onClick={() => setActiveTab("portfolio")}
+                  onClick={() => setActiveTab("resources")}
                   className="text-white hover:text-[#FF1E1E] inline-flex items-center gap-1 cursor-pointer font-bold"
                 >
-                  <span>ARCHIVE</span>
+                  <span>RESOURCES</span>
                   <ArrowUpRight className="w-3.5 h-3.5" />
                 </button>
               </div>
@@ -391,13 +382,13 @@ export const HomepageExperimentalCulture: React.FC<HomepageVariantProps> = ({
           </section>
         )}
 
-        {/* Asymmetric Portfolio Exhibition Mosaic */}
-        {showSection("portfolio") && (
+        {/* Asymmetric Portfolio Exhibition Mosaic (shown only when real approved work is published) */}
+        {showSection("portfolio") && portfolioCards.length > 0 && (
           <section id="studio-specimens" className="space-y-4">
             <div className="flex flex-wrap items-end justify-between gap-3 border-b-2 border-[var(--bento-border)] pb-3">
               <div>
                 <span className="font-mono text-[10px] font-bold uppercase tracking-[0.2em] text-[#FF1E1E]">
-                  Exhibition Archive
+                  Client-Approved Archive
                 </span>
                 <h2 className="font-['Space_Grotesk'] text-2xl sm:text-4xl font-black uppercase tracking-tight text-[var(--bento-text)]">
                   Visual Production Index
@@ -413,7 +404,7 @@ export const HomepageExperimentalCulture: React.FC<HomepageVariantProps> = ({
               </button>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="grid grid-cols-2 md:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
               {portfolioCards.map((card, idx) => (
                 <article
                   key={card.id}

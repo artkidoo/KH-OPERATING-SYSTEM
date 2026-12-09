@@ -428,6 +428,83 @@ html.light select {
     opacity: 1 !important;
     transform: none !important;
   }
+  .kh-hero-vector-float,
+  .kh-pen-trace,
+  .kh-key-tap {
+    animation: none !important;
+    transform: none !important;
+  }
+}
+
+@keyframes kh-hero-vector-float {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+  50% {
+    transform: translate3d(0, -4px, 0) rotate(-0.6deg);
+  }
+}
+
+.kh-hero-vector-float {
+  will-change: transform;
+  animation: kh-hero-vector-float 5.2s cubic-bezier(0.37, 0, 0.63, 1) infinite;
+}
+
+@keyframes kh-pen-trace {
+  0% {
+    stroke-dashoffset: 160;
+    opacity: 0.35;
+  }
+  50% {
+    stroke-dashoffset: 0;
+    opacity: 0.9;
+  }
+  100% {
+    stroke-dashoffset: -160;
+    opacity: 0.35;
+  }
+}
+
+.kh-pen-trace {
+  stroke-dasharray: 80 80;
+  animation: kh-pen-trace 4.4s ease-in-out infinite;
+}
+
+@keyframes kh-key-tap {
+  0%, 100% {
+    opacity: 0.35;
+    transform: translate3d(0, 0, 0);
+  }
+  35% {
+    opacity: 1;
+    transform: translate3d(0, 1.5px, 0);
+  }
+  60% {
+    opacity: 0.55;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.kh-key-tap {
+  will-change: transform, opacity;
+  animation: kh-key-tap 2.2s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+.kh-key-tap-delay-1 {
+  animation-delay: 0.45s;
+}
+
+.kh-key-tap-delay-2 {
+  animation-delay: 0.9s;
+}
+
+.kh-banner-spotlight {
+  background: radial-gradient(
+    ellipse at 55% 52%,
+    rgba(255, 255, 255, 0.16) 0%,
+    rgba(220, 38, 38, 0.06) 46%,
+    transparent 74%
+  );
 }
 
 @keyframes kh-marquee-scroll {

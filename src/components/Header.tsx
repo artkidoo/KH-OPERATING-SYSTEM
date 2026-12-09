@@ -10,15 +10,12 @@ import { api, getStoredToken } from "../services/api";
 import {
   BookOpen,
   Search,
-  Menu,
-  X,
   Palette,
   Sun,
   Moon,
   ChevronDown,
   User as UserIcon,
   LogOut,
-  Plus,
   Bell,
   HardDrive,
   ShieldAlert,
@@ -500,18 +497,6 @@ export const Header: React.FC<HeaderProps> = ({
                           >
                             <HardDrive className="w-3.5 h-3.5 text-[var(--accent-pill-text)]" />
                             <span>My Workspace</span>
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setIsUserMenuOpen(false);
-                              openAuthModal("login");
-                            }}
-                            className="sm:hidden w-full flex items-center gap-2 px-2.5 py-1.5 rounded-xl text-xs text-[var(--bento-text)] hover:bg-[var(--bento-elevated)] transition-colors cursor-pointer"
-                          >
-                            <Plus className="w-3.5 h-3.5 text-blue-500" />
-                            <span>Switch account</span>
                           </button>
 
                           <button

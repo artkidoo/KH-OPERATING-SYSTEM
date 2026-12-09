@@ -1,18 +1,13 @@
-﻿import React from "react";
+import React from "react";
 import { ActiveTab } from "../../types";
-import { 
-  LifeBuoy, 
-  Search, 
-  ArrowRight, 
-  BookOpen, 
-  Disc3, 
-  Briefcase, 
-  Users, 
-  Settings, 
-  PhoneCall, 
-  Mail, 
-  CheckCircle2, 
-  ExternalLink 
+import {
+  ArrowRight,
+  Disc3,
+  Briefcase,
+  Users,
+  PhoneCall,
+  Mail,
+  CheckCircle2,
 } from "lucide-react";
 
 interface PageProps {
@@ -26,8 +21,8 @@ export const HelpCenterPage: React.FC<PageProps> = ({ onNavigateTab, openBriefMo
       {/* Page Hero */}
       <section className="relative overflow-hidden rounded-3xl bento-card p-6 sm:p-10 md:p-14 border border-[var(--bento-border)] bg-gradient-to-b from-[var(--bento-card)] to-[var(--bento-bg)]">
         <div className="max-w-3xl space-y-4">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[var(--accent-light)] border border-[var(--accent-border)] text-[var(--accent-pill-text)] text-xs font-mono font-bold uppercase tracking-wider">
-            <LifeBuoy className="w-3.5 h-3.5 text-red-500" />
+          <div className="flex items-center gap-2 text-xs font-mono font-bold uppercase tracking-wider text-[var(--accent-pill-text)]">
+            <span className="h-[2px] w-4 bg-theme-accent shrink-0" />
             <span>Keedohub Help Center</span>
           </div>
           <h1 className="font-['Space_Grotesk'] text-3xl sm:text-4xl md:text-5xl font-extrabold text-[var(--bento-text)] tracking-tight leading-tight">
@@ -67,70 +62,70 @@ export const HelpCenterPage: React.FC<PageProps> = ({ onNavigateTab, openBriefMo
 
         <div className="grid grid-cols-2 gap-2.5 sm:gap-4 lg:grid-cols-3">
           {/* Card 1 */}
-          <div className="bento-card p-3.5 sm:p-5 rounded-2xl border border-[var(--bento-border)] space-y-2.5 sm:space-y-3 transition-all hover:border-red-500/40">
+          <div className="bento-card p-3 sm:p-5 rounded-2xl border border-[var(--bento-border)] space-y-2 sm:space-y-3 transition-all hover:border-red-500/40">
             <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-red-500/10 border border-red-500/20 flex items-center justify-center text-red-500">
               <Disc3 className="w-4 h-4 sm:w-5 sm:h-5" />
             </div>
-            <h3 className="font-['Space_Grotesk'] font-bold text-sm sm:text-base text-[var(--bento-text)]">
-              Release Readiness & Audio
+            <h3 className="font-['Space_Grotesk'] font-bold text-xs sm:text-base text-[var(--bento-text)]">
+              Release Readiness &amp; Audio
             </h3>
-            <p className="text-xs text-[var(--bento-muted)] leading-relaxed">
-              How to reach 100% readiness across the 7 pillars: mastering LUFS, 3000px artwork, split agreements, and Spotify playlist pitch deadlines.
+            <p className="text-[11px] sm:text-xs text-[var(--bento-muted)] leading-snug sm:leading-relaxed line-clamp-3">
+              Mastering LUFS, 3000px artwork, split sheets, and Spotify pitch deadlines.
             </p>
-            <ul className="space-y-1.5 text-xs text-[var(--bento-text)] pt-2 border-t border-[var(--bento-border)]">
+            <ul className="space-y-1.5 text-[10.5px] sm:text-xs text-[var(--bento-text)] pt-2 border-t border-[var(--bento-border)]">
               <li className="hover:text-red-400 cursor-pointer flex items-center gap-1.5" onClick={() => onNavigateTab("docs")}>
-                <CheckCircle2 className="w-3.5 h-3.5 text-red-500" />
-                <span>Audio Loudness & Ceiling Rules</span>
+                <CheckCircle2 className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-red-500 shrink-0" />
+                <span className="truncate">Loudness &amp; Ceiling</span>
               </li>
               <li className="hover:text-red-400 cursor-pointer flex items-center gap-1.5" onClick={() => onNavigateTab("docs")}>
-                <CheckCircle2 className="w-3.5 h-3.5 text-red-500" />
-                <span>DSP 14-Day Ingestion Window</span>
+                <CheckCircle2 className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-red-500 shrink-0" />
+                <span className="truncate">14-Day DSP Window</span>
               </li>
             </ul>
           </div>
 
           {/* Card 2 */}
-          <div className="bento-card p-3.5 sm:p-5 rounded-2xl border border-[var(--bento-border)] space-y-2.5 sm:space-y-3 transition-all hover:border-blue-500/40">
+          <div className="bento-card p-3 sm:p-5 rounded-2xl border border-[var(--bento-border)] space-y-2 sm:space-y-3 transition-all hover:border-blue-500/40">
             <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-blue-500/10 border border-blue-500/20 flex items-center justify-center text-blue-500">
               <Briefcase className="w-4 h-4 sm:w-5 sm:h-5" />
             </div>
-            <h3 className="font-['Space_Grotesk'] font-bold text-sm sm:text-base text-[var(--bento-text)]">
-              Brand Workspace & Projects
+            <h3 className="font-['Space_Grotesk'] font-bold text-xs sm:text-base text-[var(--bento-text)]">
+              Brand Workspace &amp; Kits
             </h3>
-            <p className="text-xs text-[var(--bento-muted)] leading-relaxed">
-              Managing brand architecture, typography standards, brand kit production and multi-channel marketing systems.
+            <p className="text-[11px] sm:text-xs text-[var(--bento-muted)] leading-snug sm:leading-relaxed line-clamp-3">
+              Brand architecture, typography standards, brand kits and marketing systems.
             </p>
-            <ul className="space-y-1.5 text-xs text-[var(--bento-text)] pt-2 border-t border-[var(--bento-border)]">
+            <ul className="space-y-1.5 text-[10.5px] sm:text-xs text-[var(--bento-text)] pt-2 border-t border-[var(--bento-border)]">
               <li className="hover:text-blue-400 cursor-pointer flex items-center gap-1.5" onClick={() => onNavigateTab("docs")}>
-                <CheckCircle2 className="w-3.5 h-3.5 text-blue-500" />
-                <span>Brand Core & Positioning Matrix</span>
+                <CheckCircle2 className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-blue-500 shrink-0" />
+                <span className="truncate">Brand Positioning</span>
               </li>
               <li className="hover:text-blue-400 cursor-pointer flex items-center gap-1.5" onClick={() => onNavigateTab("docs")}>
-                <CheckCircle2 className="w-3.5 h-3.5 text-blue-500" />
-                <span>30-Day Sprint Calendar Setup</span>
+                <CheckCircle2 className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-blue-500 shrink-0" />
+                <span className="truncate">30-Day Sprint Setup</span>
               </li>
             </ul>
           </div>
 
           {/* Card 3 */}
-          <div className="bento-card p-3.5 sm:p-5 rounded-2xl border border-[var(--bento-border)] space-y-2.5 sm:space-y-3 transition-all hover:border-purple-500/40">
+          <div className="bento-card p-3 sm:p-5 rounded-2xl border border-[var(--bento-border)] space-y-2 sm:space-y-3 transition-all hover:border-purple-500/40 col-span-2 lg:col-span-1">
             <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-purple-500/10 border border-purple-500/20 flex items-center justify-center text-purple-500">
               <Users className="w-4 h-4 sm:w-5 sm:h-5" />
             </div>
-            <h3 className="font-['Space_Grotesk'] font-bold text-sm sm:text-base text-[var(--bento-text)]">
-              Collaboration & Roles
+            <h3 className="font-['Space_Grotesk'] font-bold text-xs sm:text-base text-[var(--bento-text)]">
+              Collaboration &amp; Roles
             </h3>
-            <p className="text-xs text-[var(--bento-muted)] leading-relaxed">
-              Inviting team members, assigning client approval roles, handling revision notes, and locking signed split sheet documentation.
+            <p className="text-[11px] sm:text-xs text-[var(--bento-muted)] leading-snug sm:leading-relaxed line-clamp-3">
+              Inviting collaborators, client approvals, revision notes, and signed split sheets.
             </p>
-            <ul className="space-y-1.5 text-xs text-[var(--bento-text)] pt-2 border-t border-[var(--bento-border)]">
+            <ul className="space-y-1.5 text-[10.5px] sm:text-xs text-[var(--bento-text)] pt-2 border-t border-[var(--bento-border)]">
               <li className="hover:text-purple-400 cursor-pointer flex items-center gap-1.5" onClick={() => onNavigateTab("docs")}>
-                <CheckCircle2 className="w-3.5 h-3.5 text-purple-500" />
-                <span>Workspace Member Permissions</span>
+                <CheckCircle2 className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-purple-500 shrink-0" />
+                <span className="truncate">Member Permissions</span>
               </li>
               <li className="hover:text-purple-400 cursor-pointer flex items-center gap-1.5" onClick={() => onNavigateTab("docs")}>
-                <CheckCircle2 className="w-3.5 h-3.5 text-purple-500" />
-                <span>Digital Sign-Off Workflows</span>
+                <CheckCircle2 className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-purple-500 shrink-0" />
+                <span className="truncate">Digital Sign-Offs</span>
               </li>
             </ul>
           </div>

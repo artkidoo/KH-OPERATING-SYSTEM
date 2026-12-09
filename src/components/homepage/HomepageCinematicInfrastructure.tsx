@@ -16,7 +16,6 @@ import {
   Send,
 } from "lucide-react";
 import {
-  SPECIMEN_ASSETS,
   formatMonthlyPriceSummary,
   formatStorageQuotaLabel,
   hasNoticeBanner,
@@ -71,18 +70,8 @@ export const HomepageCinematicInfrastructure: React.FC<HomepageVariantProps> = (
     [sharedContent?.membershipPlans, activeRole]
   );
 
-  const activeStageItem = portfolioCards[stageIndex % Math.max(portfolioCards.length, 1)] || {
-    id: "fallback",
-    slug: "specimen-master-cover-artwork",
-    track: activeRole,
-    tag: "Studio Production · Master Format",
-    title: "Release & Identity Architecture",
-    subtitle: "Structured creative production built for consistency and speed.",
-    image: activeRole === "artist" ? SPECIMEN_ASSETS.coverArt : SPECIMEN_ASSETS.brandIdentity,
-    alt: "KeedoHub architectural production frame",
-    badgeText: "Format Specimen",
-    isIllustrativeSpecimen: true,
-  };
+  const activeStageItem =
+    portfolioCards.length > 0 ? portfolioCards[stageIndex % portfolioCards.length] : null;
 
   const handleOpenWorkspace = (identity: "artist" | "brand") => {
     if (!user) {
@@ -239,78 +228,119 @@ export const HomepageCinematicInfrastructure: React.FC<HomepageVariantProps> = (
 
             {/* Right Cinema Stage Viewport (6 cols) */}
             <div className="lg:col-span-6 dark-surface-preserve bg-[#08080A] text-white p-5 sm:p-7 flex flex-col justify-between gap-4 relative">
-              {/* Architectural Reticle Corner Markers */}
-              <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-[0.18em] text-zinc-400">
-                <span>PRODUCTION STAGE · 0{(stageIndex % 4) + 1}</span>
-                <span className="text-[#FF1E1E] font-bold">{activeStageItem.badgeText}</span>
-              </div>
+              {activeStageItem ? (
+                <>
+                  <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-[0.18em] text-zinc-400">
+                    <span>PRODUCTION STAGE · 0{(stageIndex % portfolioCards.length) + 1}</span>
+                    <span className="text-[#FF1E1E] font-bold">{activeStageItem.badgeText}</span>
+                  </div>
 
-              <div
-                onClick={() => navigateToPortfolioSlug(activeStageItem.slug, setActiveTab)}
-                className="group relative aspect-[16/10] w-full overflow-hidden border border-white/15 bg-black cursor-pointer"
-              >
-                <img
-                  src={activeStageItem.image}
-                  alt={activeStageItem.alt}
-                  className={`h-full w-full object-cover ${
-                    shouldAnimate
-                      ? "transition-transform duration-500 group-hover:scale-[1.03]"
-                      : ""
-                  }`}
-                />
-                {/* Minimal SVG Corner Frame Overlay */}
-                <svg
-                  aria-hidden="true"
-                  viewBox="0 0 100 100"
-                  preserveAspectRatio="none"
-                  className="pointer-events-none absolute inset-0 w-full h-full opacity-45"
-                >
-                  <polyline points="2,10 2,2 10,2" fill="none" stroke="#FF1E1E" strokeWidth="0.6" />
-                  <polyline points="90,2 98,2 98,10" fill="none" stroke="#FF1E1E" strokeWidth="0.6" />
-                  <polyline points="2,90 2,98 10,98" fill="none" stroke="#FF1E1E" strokeWidth="0.6" />
-                  <polyline points="90,98 98,98 98,90" fill="none" stroke="#FF1E1E" strokeWidth="0.6" />
-                </svg>
+                  <div
+                    onClick={() => navigateToPortfolioSlug(activeStageItem.slug, setActiveTab)}
+                    className="group relative aspect-[16/10] w-full overflow-hidden border border-white/15 bg-black cursor-pointer"
+                  >
+                    <img
+                      src={activeStageItem.image}
+                      alt={activeStageItem.alt}
+                      className={`h-full w-full object-cover ${
+                        shouldAnimate
+                          ? "transition-transform duration-500 group-hover:scale-[1.03]"
+                          : ""
+                      }`}
+                    />
+                    <svg
+                      aria-hidden="true"
+                      viewBox="0 0 100 100"
+                      preserveAspectRatio="none"
+                      className="pointer-events-none absolute inset-0 w-full h-full opacity-45"
+                    >
+                      <polyline points="2,10 2,2 10,2" fill="none" stroke="#FF1E1E" strokeWidth="0.6" />
+                      <polyline points="90,2 98,2 98,10" fill="none" stroke="#FF1E1E" strokeWidth="0.6" />
+                      <polyline points="2,90 2,98 10,98" fill="none" stroke="#FF1E1E" strokeWidth="0.6" />
+                      <polyline points="90,98 98,98 98,90" fill="none" stroke="#FF1E1E" strokeWidth="0.6" />
+                    </svg>
 
-                <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/55 to-transparent p-4 flex items-end justify-between gap-3">
-                  <div className="min-w-0">
-                    <div className="font-mono text-[10px] uppercase tracking-wider text-[#FF1E1E]">
-                      {activeStageItem.tag}
-                    </div>
-                    <div className="font-['Space_Grotesk'] text-base sm:text-lg font-bold text-white truncate">
-                      {activeStageItem.title}
+                    <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/55 to-transparent p-4 flex items-end justify-between gap-3">
+                      <div className="min-w-0">
+                        <div className="font-mono text-[10px] uppercase tracking-wider text-[#FF1E1E]">
+                          {activeStageItem.tag}
+                        </div>
+                        <div className="font-['Space_Grotesk'] text-base sm:text-lg font-bold text-white truncate">
+                          {activeStageItem.title}
+                        </div>
+                      </div>
+                      <span className="shrink-0 w-8 h-8 border border-white/25 flex items-center justify-center group-hover:border-[#FF1E1E] group-hover:bg-[#FF1E1E] transition-colors">
+                        <ArrowUpRight className="w-4 h-4 text-white" />
+                      </span>
                     </div>
                   </div>
-                  <span className="shrink-0 w-8 h-8 border border-white/25 flex items-center justify-center group-hover:border-[#FF1E1E] group-hover:bg-[#FF1E1E] transition-colors">
-                    <ArrowUpRight className="w-4 h-4 text-white" />
-                  </span>
-                </div>
-              </div>
 
-              {/* Stage Selector Rail */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                {portfolioCards.map((item, idx) => {
-                  const active = idx === stageIndex % portfolioCards.length;
-                  return (
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    {portfolioCards.map((item, idx) => {
+                      const active = idx === stageIndex % portfolioCards.length;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => setStageIndex(idx)}
+                          className={`text-left p-2 border transition-colors cursor-pointer ${
+                            active
+                              ? "border-[#FF1E1E] bg-white/10"
+                              : "border-white/10 bg-white/[0.03] hover:border-white/30"
+                          }`}
+                        >
+                          <div className="font-mono text-[9px] text-zinc-400 uppercase">
+                            0{idx + 1} · {item.track === "artist" ? "Artist" : "Brand"}
+                          </div>
+                          <div className="text-[11px] font-semibold text-white truncate mt-0.5">
+                            {item.title}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-[0.18em] text-zinc-400">
+                    <span>STUDIO SYSTEM ARCHITECTURE</span>
+                    <span className="text-[#FF1E1E] font-bold">
+                      {activeRole === "artist" ? "ARTIST OS" : "BRAND OS"}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-3 flex-1">
+                    {studioCapabilities.slice(0, 4).map((cap, idx) => (
+                      <div
+                        key={cap.studio}
+                        className="border border-white/15 bg-white/[0.03] p-4 flex flex-col justify-between gap-2"
+                      >
+                        <div className="font-mono text-[10px] text-[#FF1E1E] font-bold">
+                          0{idx + 1} · {cap.studio.replace("_", " ").toUpperCase()}
+                        </div>
+                        <div>
+                          <div className="font-['Space_Grotesk'] text-sm sm:text-base font-bold text-white">
+                            {cap.label}
+                          </div>
+                          <p className="text-[11px] text-zinc-400 mt-1 line-clamp-2">
+                            {cap.description}
+                          </p>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="pt-2 border-t border-white/15 flex items-center justify-between font-mono text-[10px] text-zinc-400">
+                    <span>MANAGED CREATIVE PRODUCTION</span>
                     <button
-                      key={item.id}
                       type="button"
-                      onClick={() => setStageIndex(idx)}
-                      className={`text-left p-2 border transition-colors cursor-pointer ${
-                        active
-                          ? "border-[#FF1E1E] bg-white/10"
-                          : "border-white/10 bg-white/[0.03] hover:border-white/30"
-                      }`}
+                      onClick={() => setActiveTab("resources")}
+                      className="text-white hover:text-[#FF1E1E] inline-flex items-center gap-1 cursor-pointer font-bold"
                     >
-                      <div className="font-mono text-[9px] text-zinc-400 uppercase">
-                        0{idx + 1} · {item.track === "artist" ? "Artist" : "Brand"}
-                      </div>
-                      <div className="text-[11px] font-semibold text-white truncate mt-0.5">
-                        {item.title}
-                      </div>
+                      <span>EXPLORE PATHWAYS</span>
+                      <ArrowUpRight className="w-3.5 h-3.5" />
                     </button>
-                  );
-                })}
-              </div>
+                  </div>
+                </>
+              )}
             </div>
           </div>
         </section>
@@ -458,20 +488,16 @@ export const HomepageCinematicInfrastructure: React.FC<HomepageVariantProps> = (
           </section>
         )}
 
-        {/* Widescreen Portfolio Spotlight + Stack */}
-        {showSection("portfolio") && (
+        {/* Widescreen Portfolio Spotlight + Stack (only when real approved work exists) */}
+        {showSection("portfolio") && hasLivePortfolio && portfolioCards.length > 0 && (
           <section id="studio-specimens" className="space-y-4">
             <div className="flex flex-wrap items-end justify-between gap-3">
               <div>
                 <div className="font-mono text-[10px] font-bold uppercase tracking-[0.2em] text-[#FF1E1E]">
-                  {hasLivePortfolio
-                    ? "Client-Approved Archive"
-                    : "Illustrative Format Specimens"}
+                  Client-Approved Archive
                 </div>
                 <h2 className="font-['Space_Grotesk'] text-2xl sm:text-3xl font-bold text-[var(--bento-text)] mt-1">
-                  {hasLivePortfolio
-                    ? "Selected Client Production Work"
-                    : "Studio Output & Format Benchmarks"}
+                  Selected Client Production Work
                 </h2>
               </div>
               <button

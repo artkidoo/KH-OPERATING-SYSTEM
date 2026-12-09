@@ -188,7 +188,7 @@ export function ProjectsView({
         </div>
 
         {/* Project Header Banner */}
-        <div className="bento-card-highlight relative overflow-hidden p-6 md:p-8 shadow-sm">
+        <div className="bento-card-highlight relative overflow-hidden p-4 sm:p-6 md:p-8 shadow-sm">
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
             <div>
               <div className="flex items-center gap-2">
@@ -199,7 +199,7 @@ export function ProjectsView({
                 <select
                   value={openProject.status}
                   onChange={(e) => handleUpdateStatus(e.target.value)}
-                  className="rounded-full bg-[var(--bento-card)] border border-[var(--bento-border)] px-2.5 py-0.5 text-[10px] font-bold text-amber-600 dark:text-amber-300 uppercase cursor-pointer focus:outline-none"
+                  className="rounded-md bg-[var(--bento-card)] border border-[var(--bento-border)] px-2.5 py-0.5 text-[10px] font-mono font-bold text-amber-600 dark:text-amber-300 uppercase cursor-pointer focus:outline-none"
                 >
                   <option value="planning">Draft / Planning</option>
                   <option value="in-progress">In Production</option>
@@ -411,26 +411,26 @@ export function ProjectsView({
           </div>
 
           {projectRequests.length > 0 ? (
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="grid gap-2.5 sm:gap-3 grid-cols-2 lg:grid-cols-3">
               {projectRequests.map((req) => (
                 <div
                   key={req.id}
-                  className="bento-card p-4 space-y-3 shadow-xs transition-all"
+                  className="bento-card p-3 sm:p-4 space-y-2.5 sm:space-y-3 shadow-xs transition-all"
                 >
-                  <div className="flex items-start justify-between gap-2">
+                  <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-1.5 sm:gap-2">
                     <span className="text-xs font-bold text-[var(--bento-text)] truncate">
                       {req.title || req.serviceName}
                     </span>
-                    <span className="rounded-full px-2 py-0.5 text-[9px] font-mono font-bold uppercase tracking-wider bg-[var(--accent-light)] text-[var(--accent-pill-text)] border border-[var(--accent-border)] shrink-0">
+                    <span className="rounded-md px-2 py-0.5 text-[9px] font-mono font-bold uppercase tracking-wider bg-[var(--accent-light)] text-[var(--accent-pill-text)] border border-[var(--accent-border)] w-fit shrink-0">
                       {req.lifecycleStatus || "SUBMITTED"}
                     </span>
                   </div>
-                  <p className="text-xs text-[var(--bento-muted)] line-clamp-2">
+                  <p className="text-[11px] sm:text-xs text-[var(--bento-muted)] line-clamp-2">
                     {req.description || req.briefDetails || "Agency creative scope assigned."}
                   </p>
-                  <div className="pt-2 border-t border-[var(--bento-border)] flex items-center justify-between text-[10px] text-[var(--bento-subtle)] font-mono">
-                    <span>Studio: {req.assignedStudio || "Creative"}</span>
-                    <span>{req.deadline ? `Due ${req.deadline}` : "Priority queue"}</span>
+                  <div className="pt-2 border-t border-[var(--bento-border)] flex flex-wrap items-center justify-between gap-1 text-[10px] text-[var(--bento-subtle)] font-mono">
+                    <span className="truncate">{req.assignedStudio || "Creative"}</span>
+                    <span>{req.deadline ? `Due ${req.deadline}` : "Priority"}</span>
                   </div>
                 </div>
               ))}
@@ -503,12 +503,12 @@ export function ProjectsView({
                         </span>
                       </div>
                     )}
-                    <span className="absolute top-2 left-2 sm:top-3 sm:left-3 rounded-full bg-black/75 backdrop-blur-md px-2 py-0.5 text-[8.5px] sm:text-[9px] font-bold text-amber-300 uppercase border border-white/15">
+                    <span className="absolute top-2 left-2 sm:top-3 sm:left-3 rounded-md bg-black/75 backdrop-blur-md px-2 py-0.5 text-[8.5px] sm:text-[9px] font-mono font-bold text-amber-300 uppercase border border-white/15">
                       {proj.status || "Planning"}
                     </span>
                   </div>
 
-                  <div className="p-3.5 sm:p-5">
+                  <div className="p-3 sm:p-5">
                     <h3 className="text-xs sm:text-base font-bold text-[var(--bento-text)] group-hover:text-[var(--accent-pill-text)] transition-colors line-clamp-1 sm:line-clamp-none">
                       {proj.title}
                     </h3>
@@ -518,11 +518,11 @@ export function ProjectsView({
                   </div>
                 </div>
 
-                <div className="p-3 sm:p-5 pt-2 sm:pt-3 border-t border-[var(--bento-border)] flex items-center justify-between text-[10px] sm:text-xs text-[var(--bento-subtle)] tabular-nums">
+                <div className="p-2.5 sm:p-5 pt-2 sm:pt-3 border-t border-[var(--bento-border)] flex items-center justify-between text-[10px] sm:text-xs text-[var(--bento-subtle)] tabular-nums">
                   <div className="flex items-center gap-1.5 sm:gap-3 truncate">
                     <span>{pAssets.length} Assets</span>
                     <span>·</span>
-                    <span>{pReqs.length} Requests</span>
+                    <span>{pReqs.length} Reqs</span>
                   </div>
                   <ChevronRight className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[var(--bento-subtle)] group-hover:text-[var(--bento-text)] transition-colors shrink-0" />
                 </div>

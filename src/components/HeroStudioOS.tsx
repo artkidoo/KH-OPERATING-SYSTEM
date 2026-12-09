@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   ActiveTab,
   HomepageSharedContentBundle,
@@ -10,24 +10,29 @@ import { useAuth } from "../context/AuthContext";
 import { api } from "../services/api";
 import {
   ArrowRight,
-  Check,
-  Music2,
+  ArrowUpRight,
   Building2,
-  Send,
-  Layers,
+  Check,
   Disc3,
-  Sparkles,
   FileText,
+  Layers,
+  Music2,
+  Send,
+  Sparkles,
   Video,
 } from "lucide-react";
-import coverArtSpecimen from "../assets/images/cover_art_direction_1796392256034.jpg";
-import releaseCampaignSpecimen from "../assets/images/release_campaign_system_1796392257820.jpg";
-import brandIdentitySpecimen from "../assets/images/brand_identity_system_1796392258397.jpg";
-import executiveDossierSpecimen from "../assets/images/executive_dossier_system_1796392258545.jpg";
 import {
-  PortfolioGridSkeleton,
-  ResourceCardGridSkeleton,
+  formatMonthlyPriceSummary,
+  formatStorageQuotaLabel,
+  hasNoticeBanner,
+  navigateToPortfolioSlug,
+  resolveHomepagePlanPair,
+  resolveHomepagePortfolioCards,
+} from "./homepage/HomepageSharedHelpers";
+import heroCreativeVector from "../assets/images/hero_creative_vector.png";
+import {
   MembershipGridSkeleton,
+  ResourceCardGridSkeleton,
 } from "./skeletons/ModuleSkeletons";
 
 interface HeroStudioOSProps {
@@ -51,45 +56,85 @@ export const HeroStudioOS: React.FC<HeroStudioOSProps> = ({
   const { user, workspaces, activeWorkspace, switchWorkspace } = useAuth();
   const [activeRole, setActiveRole] = useState<"artist" | "brand">("artist");
   const [fetchedPortfolio, setFetchedPortfolio] = useState<PortfolioCaseStudy[]>([]);
+  const [portfolioResolved, setPortfolioResolved] = useState<boolean>(
+    sharedContent?.portfolio !== undefined
+  );
+  const [heroVectorError, setHeroVectorError] = useState(false);
 
-  const publishedPortfolio =
+  const rawPortfolio =
     sharedContent?.portfolio !== undefined ? sharedContent.portfolio : fetchedPortfolio;
 
   useEffect(() => {
-    if (sharedContent?.portfolio !== undefined) return;
+    if (sharedContent?.portfolio !== undefined) {
+      setPortfolioResolved(true);
+      return;
+    }
     let active = true;
     api.publicContent
       .getPortfolio()
       .then((res) => {
         if (!active) return;
-        if (Array.isArray(res.items)) setFetchedPortfolio(res.items);
+        setFetchedPortfolio(Array.isArray(res.items) ? res.items : []);
+        setPortfolioResolved(true);
       })
       .catch(() => {
-        // Offline/fallback cleanly keeps illustrative specimens
+        if (active) {
+          setFetchedPortfolio([]);
+          setPortfolioResolved(true);
+        }
       });
     return () => {
       active = false;
     };
   }, [sharedContent?.portfolio]);
 
+  const portfolioCards = useMemo(
+    () => resolveHomepagePortfolioCards(rawPortfolio, activeRole, 4),
+    [rawPortfolio, activeRole]
+  );
+
+  const { freePlan, proPlan } = useMemo(
+    () => resolveHomepagePlanPair(sharedContent?.membershipPlans, activeRole),
+    [sharedContent?.membershipPlans, activeRole]
+  );
+
+  const showSection = (id: HomepageVariantConfig["featuredSections"][number]) =>
+    !variantConfig?.featuredSections?.length || variantConfig.featuredSections.includes(id);
+
   const roleConfigs = {
     artist: {
-      tag: "FOR ARTISTS",
+      eyebrow: "FOR ARTISTS",
       title:
         variantConfig?.artistHeadline ||
         "Creative infrastructure for every release and career move.",
       description:
         variantConfig?.artistSubheadline ||
-        "Use curated release resources, organize your artist identity, and commission cover artwork, promotional visuals, and press materials—all managed alongside your projects.",
+        "Organize your artist identity, follow release milestones, and commission DSP cover artwork, social visuals, and press kits in one workspace.",
+      stageCode: "ARTIST RELEASE OS",
+      stageFocus: "Release Readiness & Cover Direction",
+      stageTiles: [
+        { code: "01", title: "Artist DNA", detail: "Bio, sound & visual direction" },
+        { code: "02", title: "Cover 3000px", detail: "Milestone 1 DSP artwork" },
+        { code: "03", title: "Rollout Kits", detail: "Canvas, teasers & press" },
+        { code: "04", title: "Asset Vault", detail: "Approved master library" },
+      ],
     },
     brand: {
-      tag: "FOR BUSINESSES",
+      eyebrow: "FOR BUSINESSES",
       title:
         variantConfig?.brandHeadline ||
         "Creative infrastructure that keeps your brand ready to grow.",
       description:
         variantConfig?.brandSubheadline ||
-        "Structure your brand foundations, explore industry-relevant creative resources, and request visual identity, marketing materials, and business documents in one workspace.",
+        "Keep brand DNA, active offers, executive documents, and campaign production unified inside a dedicated creative department.",
+      stageCode: "BRAND CREATIVE OS",
+      stageFocus: "Identity Systems & Campaign Output",
+      stageTiles: [
+        { code: "01", title: "Brand DNA", detail: "Marks, palette & typography" },
+        { code: "02", title: "Creative Studio", detail: "On-brand artboards & exports" },
+        { code: "03", title: "Documents", detail: "Profiles, decks & proposals" },
+        { code: "04", title: "Managed Desk", detail: "Dedicated studio production" },
+      ],
     },
   };
 
@@ -109,64 +154,122 @@ export const HeroStudioOS: React.FC<HeroStudioOSProps> = ({
     setActiveTab("command-center");
   };
 
-  const handleEnterWorkspace = () => handleOpenWorkspace(activeRole);
-
   const currentRole = roleConfigs[activeRole];
   const workspaceForRole = workspaces.some((workspace) => workspace.identityType === activeRole);
   const primaryCtaText = !user
     ? activeRole === "artist"
-      ? variantConfig?.primaryCtaLabel || "Artist workspace"
-      : "Business workspace"
+      ? "Artist Workspace"
+      : "Business Workspace"
     : workspaceForRole
-      ? "Open workspace"
-      : "Creative support";
-  const secondaryCtaText = variantConfig?.secondaryCtaLabel || "Request support";
+      ? "Open Workspace"
+      : "Start Brief";
+  const secondaryCtaText = "Start Brief";
 
   return (
     <div
       data-homepage-variant="studio_os_classic"
       className="relative overflow-x-clip pt-1 sm:pt-3 pb-8 sm:pb-12"
     >
-      {/* Background radial glow & subtle studio grid */}
-      <div className="pointer-events-none absolute inset-0 bg-bento-grid opacity-35" />
+      {/* Subtle architectural background grid */}
+      <div className="pointer-events-none absolute inset-0 bg-bento-grid opacity-30" />
       <div
-        className="pointer-events-none absolute top-1/4 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[320px] sm:w-[560px] h-[320px] sm:h-[560px] rounded-full blur-[110px] sm:blur-[140px] opacity-15"
+        className="pointer-events-none absolute top-1/4 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[300px] sm:w-[540px] h-[300px] sm:h-[540px] rounded-full blur-[110px] sm:blur-[140px] opacity-10"
         style={{ backgroundColor: currentThemeConfig.primaryColor }}
       />
 
-      <div className="relative z-10 space-y-5 sm:space-y-8">
-        {/* Positioning Strip */}
-        <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 sm:p-3.5 px-3 sm:px-5 rounded-xl sm:rounded-2xl bg-[var(--bento-card)] border border-[var(--bento-border)] shadow-sm backdrop-blur-md">
-          <div className="flex flex-wrap items-center gap-2 text-[11px] sm:text-xs font-mono text-[var(--bento-text)]">
-            <span className="w-2 h-2 rounded-full bg-red-500 shrink-0" />
-            <span className="text-[var(--bento-muted)] font-semibold uppercase tracking-wider">
-              KEEDOHUB
-            </span>
-            <span className="text-[var(--bento-text)] font-bold">
-              The Creative Infrastructure for Artists and Businesses
+      <div className="relative z-10 space-y-4 sm:space-y-7">
+        {/* Shared CMS Notice Banner */}
+        {hasNoticeBanner(sharedContent) && (
+          <div className="rounded-xl border border-[var(--accent-border)] bg-[var(--accent-light)] px-3.5 py-2 flex items-center justify-between gap-3 text-xs font-mono text-[var(--bento-text)]">
+            <span className="truncate">{sharedContent?.systemNoticeBanner?.text}</span>
+            <span className="shrink-0 text-[10px] font-bold uppercase tracking-wider text-[var(--accent-pill-text)]">
+              Update
             </span>
           </div>
+        )}
 
-          <span className="text-[10px] sm:text-[11px] font-mono text-[var(--bento-muted)]">
-            Curated resources · Managed creative production
-          </span>
-        </div>
+        {/* Creativity Mode Hero Ads Banner (Compact Horizontal Strip + Transparent Vector) */}
+        <section
+          aria-label="KeedoHub Creativity Mode Showcase"
+          className="relative overflow-hidden rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] px-4 py-3 sm:px-6 sm:py-3.5"
+        >
+          <div className="grid grid-cols-1 md:grid-cols-12 items-center gap-3 md:gap-4">
+            {/* Left Copy & Action */}
+            <div className="md:col-span-6 lg:col-span-5 text-left space-y-1.5 min-w-0">
+              <div className="flex items-center gap-2 font-mono text-[10px] font-bold uppercase tracking-[0.16em] text-[var(--accent-pill-text)]">
+                <span className="h-[2px] w-4 bg-theme-accent shrink-0" />
+                <span className="truncate">
+                  {variantConfig?.heroEyebrow || "KEEDOHUB STUDIO OS"}
+                </span>
+                <span aria-hidden="true" className="text-[var(--bento-subtle)]">·</span>
+                <span className="text-[var(--bento-muted)] shrink-0">Creativity Mode</span>
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3">
+                <p className="font-['Space_Grotesk'] text-sm sm:text-base font-bold text-[var(--bento-text)] leading-snug max-w-md">
+                  {activeRole === "artist"
+                    ? "Sketch your next release cover, rollout kit, and press sheet."
+                    : "Compose campaigns, brand identity kits, and executive decks."}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab("resources")}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-theme-accent px-3.5 py-2 text-xs font-bold text-white whitespace-nowrap shrink-0 hover:opacity-95 transition-opacity cursor-pointer"
+                >
+                  <span>Explore Studio</span>
+                  <ArrowUpRight className="w-3.5 h-3.5 shrink-0" />
+                </button>
+              </div>
+            </div>
 
-        {/* Hero Bento Matrix Layout */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-6 items-stretch">
-          {/* Main Left Bento Card: Mission & Interactive Role Engine (7 cols) */}
-          <div className="lg:col-span-7 bento-card p-4 sm:p-7 flex flex-col justify-center space-y-4 sm:space-y-6 text-left relative overflow-hidden">
-            {/* Ambient Bento glow */}
-            <div
-              className="absolute top-0 right-0 w-80 h-80 bg-gradient-to-bl to-transparent pointer-events-none rounded-tr-3xl opacity-15"
-              style={{
-                backgroundImage: `linear-gradient(to bottom left, ${currentThemeConfig.primaryColor}, transparent)`,
-              }}
-            />
+            {/* Right Transparent PNG Hand + Pen + Keyboard Animation Stage */}
+            <div className="md:col-span-6 lg:col-span-7 relative flex items-center justify-center md:justify-end min-h-[84px] sm:min-h-[108px]">
+              {/* Subtle studio spotlight + animated creative pen stroke & keystroke pulse */}
+              <div
+                aria-hidden="true"
+                className="kh-banner-spotlight pointer-events-none absolute inset-y-0 right-0 w-full md:w-[92%] rounded-xl opacity-80 dark:opacity-100"
+              />
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 360 90"
+                className="pointer-events-none absolute inset-0 w-full h-full opacity-65"
+                fill="none"
+              >
+                <path
+                  d="M12 68 C 58 20, 128 84, 184 36"
+                  stroke="currentColor"
+                  strokeWidth="1.5"
+                  strokeLinecap="round"
+                  className="kh-pen-trace text-[var(--accent-pill-text)]"
+                />
+                <rect x="242" y="12" width="12" height="7" rx="2" className="kh-key-tap fill-[var(--accent-pill-text)]" />
+                <rect x="258" y="12" width="12" height="7" rx="2" className="kh-key-tap kh-key-tap-delay-1 fill-[var(--bento-muted)]" />
+                <rect x="274" y="12" width="22" height="7" rx="2" className="kh-key-tap kh-key-tap-delay-2 fill-[var(--accent-pill-text)]" />
+              </svg>
 
-            <div className="space-y-4 sm:space-y-5 relative z-10">
-              {/* Role Switcher (Artist vs Business) */}
-              <div className="flex items-center gap-1.5 p-1 sm:p-1.5 rounded-xl sm:rounded-2xl bg-[var(--bento-elevated)] border border-[var(--bento-border)]">
+              {!heroVectorError ? (
+                <img
+                  src={heroCreativeVector}
+                  alt="Creative hand sketching with stylus pen beside a mechanical studio keyboard"
+                  referrerPolicy="no-referrer"
+                  onError={() => setHeroVectorError(true)}
+                  className="kh-hero-vector-float relative z-10 h-20 sm:h-24 lg:h-28 w-auto max-w-full object-contain select-none bg-transparent dark:drop-shadow-[0_1px_1px_rgba(255,255,255,0.22)]"
+                />
+              ) : (
+                <div className="relative z-10 flex items-center gap-3 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-4 py-2.5 text-xs font-mono text-[var(--bento-muted)]">
+                  <span>Creativity Mode · Pen &amp; Keyboard Studio</span>
+                </div>
+              )}
+            </div>
+          </div>
+        </section>
+
+        {/* Hero Matrix: Editorial Control + Studio Architecture Stage */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5 items-stretch">
+          {/* Left Stage: Track Toggle, Value Prop, Concise CTAs */}
+          <div className="lg:col-span-7 bento-card p-4 sm:p-7 flex flex-col justify-between space-y-5 text-left relative overflow-hidden">
+            <div className="space-y-4 relative z-10">
+              {/* Role Switcher */}
+              <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-[var(--bento-elevated)] border border-[var(--bento-border)]">
                 {(["artist", "brand"] as const).map((r) => (
                   <button
                     key={r}
@@ -174,9 +277,9 @@ export const HeroStudioOS: React.FC<HeroStudioOSProps> = ({
                     aria-pressed={activeRole === r}
                     aria-controls="homepage-visitor-path"
                     onClick={() => setActiveRole(r)}
-                    className={`flex-1 px-3 sm:px-4 py-2 rounded-lg sm:rounded-xl text-xs font-mono font-semibold transition-all cursor-pointer uppercase text-center truncate ${
+                    className={`px-3 py-2 rounded-lg text-xs font-mono font-semibold transition-all cursor-pointer uppercase text-center truncate ${
                       activeRole === r
-                        ? "bg-theme-accent font-bold text-white shadow-sm"
+                        ? "bg-theme-accent font-bold text-white shadow-xs"
                         : "text-[var(--bento-muted)] hover:text-[var(--bento-text)] hover:bg-[var(--bento-card)]"
                     }`}
                   >
@@ -185,30 +288,27 @@ export const HeroStudioOS: React.FC<HeroStudioOSProps> = ({
                 ))}
               </div>
 
-              {/* Main Headline */}
-              <div className="space-y-2 sm:space-y-3">
-                <div className="bento-pill text-[10px] sm:text-xs">
-                  <span
-                    className="w-1.5 h-1.5 rounded-full"
-                    style={{ backgroundColor: currentThemeConfig.primaryColor }}
-                  />
-                  <span>{currentRole.tag}</span>
+              <div className="space-y-2.5 pt-1">
+                <div className="flex items-center gap-2 font-mono text-[10px] sm:text-[11px] font-bold uppercase tracking-[0.18em] text-[var(--accent-pill-text)]">
+                  <span className="h-[2px] w-4 bg-theme-accent shrink-0" />
+                  <span>{currentRole.eyebrow}</span>
                 </div>
-                <h1 className="font-['Space_Grotesk'] text-2xl sm:text-4xl lg:text-5xl font-bold tracking-tight text-[var(--bento-text)] leading-[1.12]">
+                <h1 className="font-['Space_Grotesk'] text-2xl sm:text-4xl lg:text-[44px] font-bold tracking-tight text-[var(--bento-text)] leading-[1.08]">
                   {currentRole.title}
                 </h1>
                 <p className="text-xs sm:text-sm md:text-base text-[var(--bento-muted)] max-w-xl leading-relaxed">
                   {currentRole.description}
                 </p>
               </div>
+            </div>
 
-              {/* Quick Action Buttons */}
-              <div className="grid grid-cols-2 gap-2 sm:gap-2.5 pt-1">
+            <div className="space-y-3 relative z-10">
+              <div className="grid grid-cols-2 gap-2.5">
                 <button
                   id="hero-primary-cta-btn"
                   type="button"
-                  onClick={handleEnterWorkspace}
-                  className="flex min-h-10 sm:min-h-11 min-w-0 items-center justify-center gap-1 sm:gap-1.5 px-2.5 sm:px-4.5 py-2 sm:py-2.5 rounded-xl bg-theme-accent font-bold text-xs font-['Space_Grotesk'] text-white shadow-md transition-all hover:scale-[1.01] active:scale-[0.99] cursor-pointer border border-[var(--accent-border)]"
+                  onClick={() => handleOpenWorkspace(activeRole)}
+                  className="flex min-h-11 min-w-0 items-center justify-center gap-1.5 px-3 sm:px-5 py-2.5 rounded-xl bg-theme-accent font-bold text-xs sm:text-sm font-['Space_Grotesk'] text-white shadow-sm transition-opacity hover:opacity-95 cursor-pointer"
                 >
                   <span className="truncate">{primaryCtaText}</span>
                   <ArrowRight className="w-3.5 h-3.5 shrink-0" />
@@ -218,7 +318,7 @@ export const HeroStudioOS: React.FC<HeroStudioOSProps> = ({
                   id="hero-request-brief-btn"
                   type="button"
                   onClick={() => openBriefModal(activeRole)}
-                  className="flex min-h-10 sm:min-h-11 min-w-0 items-center justify-center gap-1 sm:gap-1.5 px-2.5 sm:px-4 py-2 sm:py-2.5 rounded-xl bg-[var(--bento-elevated)] hover:bg-[var(--bento-border)] text-[var(--bento-text)] font-semibold text-xs border border-[var(--bento-border)] transition-all hover:scale-[1.01] active:scale-[0.99] cursor-pointer"
+                  className="flex min-h-11 min-w-0 items-center justify-center gap-1.5 px-3 sm:px-5 py-2.5 rounded-xl bg-[var(--bento-elevated)] hover:bg-[var(--bento-card-hover)] text-[var(--bento-text)] font-semibold text-xs sm:text-sm border border-[var(--bento-border)] transition-colors cursor-pointer"
                 >
                   <Send className="w-3.5 h-3.5 shrink-0 text-[var(--accent-pill-text)]" />
                   <span className="truncate">{secondaryCtaText}</span>
@@ -227,347 +327,203 @@ export const HeroStudioOS: React.FC<HeroStudioOSProps> = ({
             </div>
           </div>
 
-          {/* Right Column: Open laptop showing an illustrative KeedoHub workspace */}
-          <div className="lg:col-span-5 flex items-center justify-center relative overflow-hidden px-1 sm:px-4 py-4 sm:py-7">
-            <div className="w-full max-w-lg">
-              <div className="relative mx-auto w-[92%]">
-                <div className="dark-surface-preserve relative rounded-t-[14px] sm:rounded-t-[20px] border-[5px] sm:border-[7px] border-zinc-700 bg-zinc-950 p-1.5 sm:p-2 shadow-2xl">
-                  <div className="absolute top-1 left-1/2 -translate-x-1/2 w-1 h-1 rounded-full bg-zinc-600" />
-                  <div className="aspect-[16/10] overflow-hidden rounded-[5px] sm:rounded-[8px] bg-[#111116]">
-                    <div className="flex h-full text-left">
-                      <aside className="hidden sm:flex w-[24%] flex-col justify-between border-r border-white/10 bg-[#19191f] p-2.5">
-                        <div>
-                          <div className="mb-4 flex items-center gap-1.5 text-[8px] font-bold text-white">
-                            <span className="h-2 w-2 rounded-sm bg-red-500" />
-                            KEEDOHUB
-                          </div>
-                          <div className="space-y-2 text-[7px] font-mono text-zinc-400">
-                            <div className="text-zinc-100">Workspace</div>
-                            <div>{activeRole === "artist" ? "Releases" : "Brand"}</div>
-                            <div>Library</div>
-                            <div>Requests</div>
-                          </div>
-                        </div>
-                        <div className="text-[7px] font-mono text-zinc-500">APPROVED FILES</div>
-                      </aside>
-                      <div className="flex min-w-0 flex-1 flex-col p-2.5 sm:p-4">
-                        <div className="flex items-center justify-between border-b border-white/10 pb-2">
-                          <div>
-                            <div className="text-[7px] font-mono uppercase tracking-widest text-red-400">
-                              A TYPICAL PROJECT
-                            </div>
-                            <div className="mt-0.5 truncate text-[11px] sm:text-sm font-bold text-white">
-                              {activeRole === "artist"
-                                ? "Release creative support"
-                                : "Business creative support"}
-                            </div>
-                          </div>
-                          <span className="rounded border border-white/10 px-1.5 py-1 text-[6px] font-mono text-zinc-400">
-                            ILLUSTRATIVE
-                          </span>
-                        </div>
-                        <div className="grid min-h-0 flex-1 grid-cols-[1.4fr_1fr] gap-2.5 pt-3">
-                          <div className="relative overflow-hidden rounded-md border border-white/10 bg-gradient-to-br from-red-950 via-zinc-900 to-black p-2.5">
-                            <div className="absolute -right-5 -top-5 h-24 w-24 rounded-full border-[12px] border-red-500/20" />
-                            <div className="relative flex h-full flex-col justify-between">
-                              <span className="w-fit rounded bg-black/60 px-1 py-0.5 text-[6px] font-mono uppercase tracking-wider text-zinc-300">
-                                CREATIVE DIRECTION
-                              </span>
-                              <div>
-                                <div className="text-[7px] font-mono uppercase tracking-widest text-red-300">
-                                  {activeRole === "artist"
-                                    ? "ARTIST RELEASE"
-                                    : "BUSINESS IDENTITY"}
-                                </div>
-                                <div className="mt-1 text-base sm:text-xl font-bold leading-none text-white">
-                                  {activeRole === "artist" ? (
-                                    <>
-                                      ARTWORK
-                                      <br />
-                                      &amp; PRESS
-                                    </>
-                                  ) : (
-                                    <>
-                                      IDENTITY
-                                      <br />
-                                      &amp; PROMOTION
-                                    </>
-                                  )}
-                                </div>
-                              </div>
-                            </div>
-                          </div>
-                          <div className="space-y-2">
-                            <div className="rounded-md border border-white/10 bg-white/[0.04] p-2 text-[7px] font-mono text-zinc-400">
-                              <div className="mb-1 text-zinc-200">MANAGED WORKFLOW</div>
-                              <div className="space-y-1">
-                                <div>01 · Share your brief</div>
-                                <div>02 · Confirm direction</div>
-                                <div>03 · Review drafts</div>
-                                <div>04 · Approve &amp; keep</div>
-                              </div>
-                            </div>
-                          </div>
-                        </div>
-                        <div className="mt-2 text-[7px] font-mono text-zinc-500">
-                          Resources, managed requests and approved project files
-                        </div>
-                      </div>
-                    </div>
-                  </div>
+          {/* Right Stage: Creative Studio Matrix Visual (Swiss-Lagos Dark Card) */}
+          <div className="lg:col-span-5 dark-surface-preserve rounded-2xl sm:rounded-3xl border border-white/10 bg-[#0B0C10] text-white p-4 sm:p-6 flex flex-col justify-between gap-4 relative overflow-hidden">
+            {/* Clean architectural top index */}
+            <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-3">
+              <div>
+                <div className="font-mono text-[10px] font-bold uppercase tracking-[0.18em] text-[#FF3B3B]">
+                  {currentRole.stageCode}
                 </div>
-                <div className="h-1.5 bg-zinc-800 shadow-inner" />
-                <div className="relative -mx-[7%] h-14 sm:h-20 rounded-b-[8px] sm:rounded-b-[14px] bg-gradient-to-b from-zinc-600 to-zinc-800 px-[13%] pt-2 shadow-2xl [clip-path:polygon(5%_0,95%_0,100%_100%,0_100%)]">
-                  <div className="grid grid-cols-12 gap-0.5 sm:gap-1">
-                    {Array.from({ length: 48 }).map((_, index) => (
-                      <span
-                        key={index}
-                        className="h-1.5 sm:h-2 rounded-[2px] bg-zinc-950/70"
-                      />
-                    ))}
-                  </div>
-                  <div className="mx-auto mt-2 h-4 w-16 sm:h-6 sm:w-24 rounded border border-zinc-500/60 bg-zinc-700/50" />
+                <div className="font-['Space_Grotesk'] text-sm sm:text-base font-bold text-white mt-0.5">
+                  {currentRole.stageFocus}
                 </div>
               </div>
+              <button
+                type="button"
+                onClick={() => setActiveTab("resources")}
+                className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-white/[0.04] px-2.5 py-1.5 font-mono text-[10px] font-semibold text-zinc-200 hover:border-[#FF3B3B] transition-colors cursor-pointer shrink-0"
+              >
+                <span>Pathways</span>
+                <ArrowUpRight className="w-3 h-3" />
+              </button>
+            </div>
+
+            {/* 2x2 Interactive Creative OS Matrix */}
+            <div className="grid grid-cols-2 gap-2.5 flex-1">
+              {currentRole.stageTiles.map((tile) => (
+                <div
+                  key={tile.code}
+                  className="rounded-xl border border-white/10 bg-white/[0.03] p-3 sm:p-3.5 flex flex-col justify-between gap-2 hover:border-white/25 transition-colors"
+                >
+                  <div className="flex items-center justify-between font-mono text-[10px] text-zinc-400">
+                    <span className="text-[#FF3B3B] font-bold">{tile.code}</span>
+                    <Sparkles className="w-3 h-3 text-zinc-500" />
+                  </div>
+                  <div>
+                    <div className="font-['Space_Grotesk'] text-xs sm:text-sm font-bold text-white leading-snug">
+                      {tile.title}
+                    </div>
+                    <p className="text-[11px] text-zinc-400 mt-0.5 leading-snug">
+                      {tile.detail}
+                    </p>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {/* Bottom Architectural Footer */}
+            <div className="pt-3 border-t border-white/10 flex items-center justify-between gap-2 font-mono text-[10px] text-zinc-400">
+              <span>Brief → QA Review → Vault</span>
+              <button
+                type="button"
+                onClick={() => handleOpenWorkspace(activeRole)}
+                className="text-white hover:text-[#FF3B3B] font-bold inline-flex items-center gap-1 cursor-pointer"
+              >
+                <span>Launch</span>
+                <ArrowRight className="w-3 h-3" />
+              </button>
             </div>
           </div>
         </div>
 
-        {/* Distinct Audience Tracks: Artists vs Businesses */}
-        <div id="homepage-visitor-path" className="space-y-5 sm:space-y-8">
-          <section className="grid grid-cols-2 gap-2.5 sm:gap-5">
-            <article id="artists" className="bento-card scroll-mt-28 p-3.5 sm:p-5 lg:p-7 text-left flex flex-col justify-between">
-              <div>
-                <div className="mb-2.5 sm:mb-4 flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3">
-                  <span className="flex h-8 w-8 sm:h-10 sm:w-10 items-center justify-center rounded-lg sm:rounded-xl border border-red-500/30 bg-red-500/10 text-[var(--accent-pill-text)] shrink-0">
-                    <Music2 className="h-4 w-4 sm:h-5 sm:w-5" />
-                  </span>
-                  <div>
-                    <p className="font-mono text-[9px] sm:text-[10px] font-bold uppercase tracking-wider text-[var(--accent-pill-text)]">
-                      For artists
-                    </p>
-                    <h2 className="font-['Space_Grotesk'] text-sm sm:text-xl lg:text-2xl font-bold text-[var(--bento-text)] leading-tight">
-                      Make every release feel considered.
-                    </h2>
+        {/* Distinct Audience Tracks: Normalized 2-column grid on mobile & desktop */}
+        {showSection("tracks") && (
+          <div id="homepage-visitor-path" className="space-y-4 sm:space-y-6">
+            <section className="grid grid-cols-2 gap-2.5 sm:gap-5">
+              <article
+                id="artists"
+                className="bento-card scroll-mt-28 p-3.5 sm:p-6 text-left flex flex-col justify-between space-y-4"
+              >
+                <div className="space-y-2.5">
+                  <div className="flex items-center gap-2 sm:gap-3">
+                    <span className="flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-xl border border-red-500/25 bg-red-500/10 text-[var(--accent-pill-text)] shrink-0">
+                      <Music2 className="h-4 w-4" />
+                    </span>
+                    <div className="min-w-0">
+                      <p className="font-mono text-[9px] sm:text-[10px] font-bold uppercase tracking-wider text-[var(--accent-pill-text)]">
+                        For artists
+                      </p>
+                      <h2 className="font-['Space_Grotesk'] text-sm sm:text-xl font-bold text-[var(--bento-text)] leading-tight">
+                        Considered Releases
+                      </h2>
+                    </div>
                   </div>
+                  <p className="text-[11px] sm:text-xs leading-relaxed text-[var(--bento-muted)] line-clamp-3 sm:line-clamp-none">
+                    Organize your artist identity, follow structured release milestones, and commission artwork and press support.
+                  </p>
+                  <ul className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[10px] sm:text-xs text-[var(--bento-text)]">
+                    {[
+                      "3000×3000 cover artwork",
+                      "Promo & social visuals",
+                      "Press & artist identity",
+                      "Release vault & milestones",
+                    ].map((item) => (
+                      <li key={item} className="flex items-start gap-1.5">
+                        <Check className="mt-0.5 h-3 w-3 shrink-0 text-[var(--accent-pill-text)]" />
+                        <span className="leading-tight">{item}</span>
+                      </li>
+                    ))}
+                  </ul>
                 </div>
-                <p className="mb-2.5 sm:mb-4 max-w-xl text-[11px] sm:text-sm leading-snug sm:leading-relaxed text-[var(--bento-muted)] line-clamp-3 sm:line-clamp-none">
-                  Stop chasing disconnected files before release week. Organize your artist identity, follow structured release milestones, and commission artwork and press support built around your catalog.
-                </p>
-                <ul className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 sm:gap-2 text-[10px] sm:text-xs text-[var(--bento-text)]">
-                  {[
-                    "Cover artwork (3000×3000 DSP-ready)",
-                    "Promotional and social visuals",
-                    "Artist identity and press materials",
-                    "Release milestones and approved library",
-                  ].map((item) => (
-                    <li key={item} className="flex items-start gap-1 sm:gap-2">
-                      <Check className="mt-0.5 h-3 w-3 sm:h-3.5 sm:w-3.5 shrink-0 text-[var(--accent-pill-text)]" />
-                      <span className="text-[10px] sm:text-xs leading-tight sm:leading-normal">{item}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-              <div className="mt-3 sm:mt-5 pt-2">
                 <button
                   type="button"
                   onClick={() => handleOpenWorkspace("artist")}
-                  className="inline-flex w-full sm:w-auto min-h-10 sm:min-h-11 items-center justify-center gap-1.5 sm:gap-2 rounded-xl bg-theme-accent px-2.5 sm:px-4 py-2 sm:py-2.5 text-xs font-bold text-white transition-colors hover:bg-theme-accent/90 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-pill-text)]"
+                  className="inline-flex w-full sm:w-fit min-h-10 items-center justify-center gap-1.5 rounded-xl bg-theme-accent px-3 sm:px-4 py-2 text-xs font-bold text-white transition-opacity hover:opacity-95 cursor-pointer"
                 >
-                  <span className="truncate">{user ? "Open workspace" : "Artist workspace"}</span>
-                  <ArrowRight className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0" />
+                  <span className="truncate">{user ? "Open Artist" : "Artist OS"}</span>
+                  <ArrowRight className="h-3.5 w-3.5 shrink-0" />
                 </button>
-              </div>
-            </article>
+              </article>
 
-            <article id="businesses" className="bento-card scroll-mt-28 p-3.5 sm:p-5 lg:p-7 text-left flex flex-col justify-between">
-              <div>
-                <div className="mb-2.5 sm:mb-4 flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3">
-                  <span className="flex h-8 w-8 sm:h-10 sm:w-10 items-center justify-center rounded-lg sm:rounded-xl border border-amber-500/30 bg-amber-500/10 text-amber-500 shrink-0">
-                    <Building2 className="h-4 w-4 sm:h-5 sm:w-5" />
-                  </span>
-                  <div>
-                    <p className="font-mono text-[9px] sm:text-[10px] font-bold uppercase tracking-wider text-amber-500">
-                      For businesses
-                    </p>
-                    <h2 className="font-['Space_Grotesk'] text-sm sm:text-xl lg:text-2xl font-bold text-[var(--bento-text)] leading-tight">
-                      Show up consistently, at every stage.
-                    </h2>
+              <article
+                id="businesses"
+                className="bento-card scroll-mt-28 p-3.5 sm:p-6 text-left flex flex-col justify-between space-y-4"
+              >
+                <div className="space-y-2.5">
+                  <div className="flex items-center gap-2 sm:gap-3">
+                    <span className="flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-xl border border-amber-500/25 bg-amber-500/10 text-amber-500 shrink-0">
+                      <Building2 className="h-4 w-4" />
+                    </span>
+                    <div className="min-w-0">
+                      <p className="font-mono text-[9px] sm:text-[10px] font-bold uppercase tracking-wider text-amber-500">
+                        For businesses
+                      </p>
+                      <h2 className="font-['Space_Grotesk'] text-sm sm:text-xl font-bold text-[var(--bento-text)] leading-tight">
+                        Consistent Brands
+                      </h2>
+                    </div>
                   </div>
+                  <p className="text-[11px] sm:text-xs leading-relaxed text-[var(--bento-muted)] line-clamp-3 sm:line-clamp-none">
+                    Keep brand DNA, active offers, executive documents, and creative campaigns unified like a real studio team.
+                  </p>
+                  <ul className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[10px] sm:text-xs text-[var(--bento-text)]">
+                    {[
+                      "Brand DNA & style rules",
+                      "Campaign & promo kits",
+                      "Proposals & launch decks",
+                      "Industry creative studio",
+                    ].map((item) => (
+                      <li key={item} className="flex items-start gap-1.5">
+                        <Check className="mt-0.5 h-3 w-3 shrink-0 text-amber-500" />
+                        <span className="leading-tight">{item}</span>
+                      </li>
+                    ))}
+                  </ul>
                 </div>
-                <p className="mb-2.5 sm:mb-4 max-w-xl text-[11px] sm:text-sm leading-snug sm:leading-relaxed text-[var(--bento-muted)] line-clamp-3 sm:line-clamp-none">
-                  Keep your brand foundations, offers, and creative requests in one place—like having a dedicated creative department instead of juggling mismatched templates or ad-hoc freelancers.
-                </p>
-                <ul className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 sm:gap-2 text-[10px] sm:text-xs text-[var(--bento-text)]">
-                  {[
-                    "Brand DNA and visual guidelines",
-                    "Campaign and promotional visuals",
-                    "Proposals, documents and launch kits",
-                    "Industry-aligned creative resources",
-                  ].map((item) => (
-                    <li key={item} className="flex items-start gap-1 sm:gap-2">
-                      <Check className="mt-0.5 h-3 w-3 sm:h-3.5 sm:w-3.5 shrink-0 text-amber-500" />
-                      <span className="text-[10px] sm:text-xs leading-tight sm:leading-normal">{item}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-              <div className="mt-3 sm:mt-5 pt-2">
                 <button
                   type="button"
                   onClick={() => handleOpenWorkspace("brand")}
-                  className="inline-flex w-full sm:w-auto min-h-10 sm:min-h-11 items-center justify-center gap-1.5 sm:gap-2 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-2.5 sm:px-4 py-2 sm:py-2.5 text-xs font-bold text-[var(--bento-text)] transition-colors hover:bg-[var(--bento-card-hover)] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-pill-text)]"
+                  className="inline-flex w-full sm:w-fit min-h-10 items-center justify-center gap-1.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-3 sm:px-4 py-2 text-xs font-bold text-[var(--bento-text)] transition-colors hover:bg-[var(--bento-card-hover)] cursor-pointer"
                 >
-                  <span className="truncate">{user ? "Open workspace" : "Business workspace"}</span>
-                  <ArrowRight className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0" />
+                  <span className="truncate">{user ? "Open Brand" : "Business OS"}</span>
+                  <ArrowRight className="h-3.5 w-3.5 shrink-0" />
                 </button>
-              </div>
-            </article>
-          </section>
+              </article>
+            </section>
 
-          {/* Studio Direction & Format Specimens / Published Portfolio Showcase */}
-          <section
-            id="studio-specimens"
-            className="scroll-mt-28 rounded-3xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-4 sm:p-7 text-left space-y-4 sm:space-y-5"
-          >
-            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
-              <div className="max-w-2xl">
-                <p className="bento-pill mb-2 text-[10px]">
-                  {publishedPortfolio.length > 0
-                    ? "CLIENT-APPROVED PORTFOLIO · KEEDOHUB STUDIO PRODUCTION"
-                    : "ILLUSTRATIVE FORMAT SPECIMENS · KEEDOHUB STUDIO OUTPUT BENCHMARKS"}
-                </p>
-                <h2 className="font-['Space_Grotesk'] text-xl font-bold text-[var(--bento-text)] sm:text-3xl">
-                  {publishedPortfolio.length > 0
-                    ? "Selected Client Work & Studio Direction"
-                    : "Selected Studio Direction & Format Specimens"}
-                </h2>
-                <p className="mt-1.5 sm:mt-2 text-xs sm:text-sm leading-relaxed text-[var(--bento-muted)]">
-                  {publishedPortfolio.length > 0
-                    ? "Published projects cleared by client approval and confidentiality guardrails."
-                    : `Reference output formats produced inside KeedoHub Studio for ${
-                        activeRole === "artist"
-                          ? "upcoming music releases and artist campaigns"
-                          : "business identities, executive decks, and brand launches"
-                      }.`}
-                </p>
-              </div>
-              <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto shrink-0">
-                <button
-                  type="button"
-                  onClick={() => setActiveTab("portfolio")}
-                  className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] px-3.5 py-2 text-xs font-bold text-[var(--bento-text)] hover:border-red-500/40 transition-colors cursor-pointer"
-                >
-                  <span>View full portfolio</span>
-                  <ArrowRight className="w-3.5 h-3.5 text-[var(--accent-pill-text)]" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => openBriefModal(activeRole)}
-                  className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-3.5 py-2 text-xs font-bold text-[var(--bento-text)] hover:border-red-500/40 transition-colors cursor-pointer"
-                >
-                  <Send className="w-3.5 h-3.5 text-[var(--accent-pill-text)]" />
-                  <span>Request similar direction</span>
-                </button>
-              </div>
-            </div>
+            {/* Portfolio Showcase: Strictly hidden if no real approved portfolio exists */}
+            {showSection("portfolio") && portfolioResolved && portfolioCards.length > 0 && (
+              <section
+                id="studio-specimens"
+                className="scroll-mt-28 rounded-3xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-4 sm:p-7 text-left space-y-4 sm:space-y-5"
+              >
+                <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+                  <div className="max-w-2xl space-y-1.5">
+                    <div className="flex items-center gap-2 font-mono text-[10px] font-bold uppercase tracking-[0.18em] text-[var(--accent-pill-text)]">
+                      <span className="h-[2px] w-4 bg-theme-accent shrink-0" />
+                      <span>CLIENT-APPROVED PORTFOLIO</span>
+                    </div>
+                    <h2 className="font-['Space_Grotesk'] text-xl font-bold text-[var(--bento-text)] sm:text-3xl">
+                      Selected Studio Work
+                    </h2>
+                    <p className="text-xs sm:text-sm leading-relaxed text-[var(--bento-muted)]">
+                      Published projects cleared by client approval and confidentiality guardrails.
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab("portfolio")}
+                      className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] px-3.5 py-2 text-xs font-bold text-[var(--bento-text)] hover:border-[var(--accent-border)] transition-colors cursor-pointer"
+                    >
+                      <span>View Portfolio</span>
+                      <ArrowRight className="w-3.5 h-3.5 text-[var(--accent-pill-text)]" />
+                    </button>
+                  </div>
+                </div>
 
-            {isLoading ? (
-              <PortfolioGridSkeleton />
-            ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-                {(publishedPortfolio.length > 0
-                  ? publishedPortfolio.slice(0, 4).map((p, idx) => ({
-                      id: p.id,
-                      slug: p.slug,
-                      track: p.track,
-                      tag: `${p.track === "artist" ? "Artist Track" : "Business Track"} · ${p.category}`,
-                      title: p.title,
-                      subtitle: p.summary,
-                      image:
-                        p.imageUrl ||
-                        (p.track === "artist"
-                          ? idx % 2 === 0
-                            ? coverArtSpecimen
-                            : releaseCampaignSpecimen
-                          : idx % 2 === 0
-                            ? brandIdentitySpecimen
-                            : executiveDossierSpecimen),
-                      alt: p.title,
-                      badgeText:
-                        p.visibility === "anonymized" ? "Anonymized Client Work" : "Approved Client Work",
-                    }))
-                  : [
-                      {
-                        id: "cover-art",
-                        slug: "specimen-master-cover-artwork",
-                        track: "artist" as const,
-                        tag: "Artist Release · 3000×3000",
-                        title: "Master Cover Artwork Direction",
-                        subtitle:
-                          "DSP-ready single & EP sleeve architecture with clean typographic lockups.",
-                        image: coverArtSpecimen,
-                        alt: "Illustrative cover artwork direction specimen for single or EP release",
-                        badgeText: "Illustrative Specimen",
-                      },
-                      {
-                        id: "release-campaign",
-                        slug: "specimen-release-campaign-suite",
-                        track: "artist" as const,
-                        tag: "Artist Rollout · Multi-Format",
-                        title: "Release Campaign Asset Suite",
-                        subtitle:
-                          "Coordinated countdown posts, canvas loops, and press story visuals.",
-                        image: releaseCampaignSpecimen,
-                        alt: "Illustrative release campaign visual kit specimen across social formats",
-                        badgeText: "Illustrative Specimen",
-                      },
-                      {
-                        id: "brand-identity",
-                        slug: "specimen-brand-identity-system",
-                        track: "brand" as const,
-                        tag: "Business Identity · Vector System",
-                        title: "Brand Identity & Style System",
-                        subtitle:
-                          "Primary marks, color calibration tokens, typography rules, and packaging.",
-                        image: brandIdentitySpecimen,
-                        alt: "Illustrative brand identity system specimen with color tokens and stationery",
-                        badgeText: "Illustrative Specimen",
-                      },
-                      {
-                        id: "executive-dossier",
-                        slug: "specimen-executive-dossier-kit",
-                        track: "brand" as const,
-                        tag: "Business Documents · Executive Deck",
-                        title: "Executive Dossier & Pitch Kit",
-                        subtitle:
-                          "Editorial company profiles, proposals, and investor presentation layouts.",
-                        image: executiveDossierSpecimen,
-                        alt: "Illustrative executive dossier and presentation specimen layout",
-                        badgeText: "Illustrative Specimen",
-                      },
-                    ]
-                )
-                  .sort((a, b) => (a.track === activeRole ? -1 : b.track === activeRole ? 1 : 0))
-                  .map((item) => {
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4">
+                  {portfolioCards.map((item) => {
                     const isHighlightedTrack = item.track === activeRole;
                     return (
                       <article
                         key={item.id}
-                        onClick={() => {
-                          if (typeof window !== "undefined") {
-                            window.history.pushState(
-                              { tab: "portfolio", slug: item.slug },
-                              "",
-                              `/portfolio/${encodeURIComponent(item.slug)}`
-                            );
-                          }
-                          setActiveTab("portfolio");
-                        }}
+                        onClick={() => navigateToPortfolioSlug(item.slug, setActiveTab)}
                         className={`group cursor-pointer rounded-2xl border overflow-hidden flex flex-col justify-between bg-[var(--bento-bg)] transition-colors ${
                           isHighlightedTrack
                             ? "border-[var(--accent-border)]"
-                            : "border-[var(--bento-border)] opacity-90 hover:opacity-100"
+                            : "border-[var(--bento-border)] hover:border-[var(--accent-border)]"
                         }`}
                       >
                         <div className="aspect-[4/3] w-full overflow-hidden bg-zinc-950 border-b border-[var(--bento-border)]">
@@ -579,356 +535,371 @@ export const HeroStudioOS: React.FC<HeroStudioOSProps> = ({
                         </div>
                         <div className="p-3 sm:p-4 space-y-1.5 flex-1 flex flex-col justify-between text-left">
                           <div className="space-y-1">
-                            <span className="inline-block font-mono text-[9px] sm:text-[10px] font-bold uppercase tracking-wider text-[var(--accent-pill-text)] truncate max-w-full">
+                            <span className="block font-mono text-[9px] sm:text-[10px] font-bold uppercase tracking-wider text-[var(--accent-pill-text)] truncate">
                               {item.tag}
                             </span>
-                            <h3 className="font-['Space_Grotesk'] text-xs sm:text-sm font-bold text-[var(--bento-text)] line-clamp-1 sm:line-clamp-none">
+                            <h3 className="font-['Space_Grotesk'] text-xs sm:text-sm font-bold text-[var(--bento-text)] line-clamp-2">
                               {item.title}
                             </h3>
-                            <p className="text-[10.5px] sm:text-xs leading-snug sm:leading-relaxed text-[var(--bento-muted)] line-clamp-2 sm:line-clamp-none">
+                            <p className="text-[10.5px] sm:text-xs leading-snug text-[var(--bento-muted)] line-clamp-2">
                               {item.subtitle}
                             </p>
                           </div>
                           <div className="pt-1.5 text-[9px] sm:text-[10px] font-mono text-[var(--bento-subtle)] uppercase flex items-center justify-between gap-1">
-                            <span>{item.badgeText}</span>
-                            <ArrowRight className="w-3 h-3 opacity-60 group-hover:opacity-100" />
+                            <span className="truncate">{item.badgeText}</span>
+                            <ArrowRight className="w-3 h-3 shrink-0 opacity-60 group-hover:opacity-100" />
                           </div>
                         </div>
                       </article>
                     );
                   })}
-              </div>
+                </div>
+              </section>
             )}
-          </section>
 
-          {/* Curated Creative Resources & Services Grid */}
-          <section
-            id="creative-resources"
-            className="scroll-mt-28 rounded-3xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-4 sm:p-7 text-left space-y-4 sm:space-y-5"
-          >
-            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
-              <div className="max-w-2xl">
-                <p className="bento-pill mb-2 text-[10px]">
-                  CURATED CREATIVE PATHWAYS · ARTIST &amp; BRAND INFRASTRUCTURE
-                </p>
-                <h2 className="font-['Space_Grotesk'] text-xl font-bold text-[var(--bento-text)] sm:text-3xl">
-                  Creative Resources &amp; Managed Services
-                </h2>
-                <p className="mt-1.5 sm:mt-2 text-xs sm:text-sm leading-relaxed text-[var(--bento-muted)]">
-                  Explore organized creative pathways for{" "}
-                  {activeRole === "artist"
-                    ? "music releases, visual rollouts, and artist press"
-                    : "brand identities, marketing collateral, and executive documents"}
-                  . Request bespoke production or access your workspace library anytime.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setActiveTab("resources")}
-                className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-3.5 py-2 text-xs font-bold text-[var(--bento-text)] hover:border-red-500/40 transition-colors cursor-pointer self-start sm:self-auto"
+            {/* Curated Creative Resources & Pathways (Grid-First 2-Col Mobile -> 4-Col Desktop) */}
+            {showSection("capabilities") && (
+              <section
+                id="creative-resources"
+                className="scroll-mt-28 rounded-3xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-4 sm:p-7 text-left space-y-4 sm:space-y-5"
               >
-                <Layers className="w-3.5 h-3.5 text-[var(--accent-pill-text)]" />
-                <span>All resources</span>
-                <ArrowRight className="w-3 h-3" />
-              </button>
-            </div>
+                <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+                  <div className="max-w-2xl space-y-1.5">
+                    <div className="flex items-center gap-2 font-mono text-[10px] font-bold uppercase tracking-[0.18em] text-[var(--accent-pill-text)]">
+                      <span className="h-[2px] w-4 bg-theme-accent shrink-0" />
+                      <span>CREATIVE PATHWAYS</span>
+                    </div>
+                    <h2 className="font-['Space_Grotesk'] text-xl font-bold text-[var(--bento-text)] sm:text-3xl">
+                      Resources &amp; Managed Studio
+                    </h2>
+                    <p className="text-xs sm:text-sm leading-relaxed text-[var(--bento-muted)]">
+                      {activeRole === "artist"
+                        ? "Release artwork, motion suites, press kits, and permanent master archives."
+                        : "Brand guidelines, campaign kits, executive documents, and managed design support."}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab("resources")}
+                    className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-3.5 py-2 text-xs font-bold text-[var(--bento-text)] hover:border-[var(--accent-border)] transition-colors cursor-pointer self-start sm:self-auto"
+                  >
+                    <Layers className="w-3.5 h-3.5 text-[var(--accent-pill-text)]" />
+                    <span>All Resources</span>
+                    <ArrowRight className="w-3 h-3" />
+                  </button>
+                </div>
 
-            {isLoading ? (
-              <ResourceCardGridSkeleton />
-            ) : (
-              <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4">
-                {(activeRole === "artist"
-                  ? [
-                      {
-                        id: "art-res-cover",
-                        icon: Disc3,
-                        tag: "3000×3000 DSP-Ready",
-                        title: "Master Cover Artwork",
-                        desc: "High-resolution single, EP, and album sleeve direction formatted for global DSP requirements.",
-                        actionLabel: "Release workspace",
-                        onAction: () => handleOpenWorkspace("artist"),
-                      },
-                      {
-                        id: "art-res-campaign",
-                        icon: Video,
-                        tag: "Multi-Format Visuals",
-                        title: "Release Campaign Suite",
-                        desc: "Countdown motion loops, Spotify Canvas visualizers, and coordinated announcement visual kits.",
-                        actionLabel: "Request support",
-                        onAction: () => openBriefModal("artist"),
-                      },
-                      {
-                        id: "art-res-press",
-                        icon: FileText,
-                        tag: "EPK & Press Dossier",
-                        title: "Artist Press Materials",
-                        desc: "Bio narratives, stream milestones, press imagery, and booking contact materials kept organized.",
-                        actionLabel: "View documents",
-                        onAction: () => (user ? setActiveTab("command-center", "documents") : openSignup("artist")),
-                      },
-                      {
-                        id: "art-res-vault",
-                        icon: Layers,
-                        tag: "Approved Catalog Vault",
-                        title: "Release Asset Library",
-                        desc: "Master artwork files, vector monograms, audio assets, and permanent high-res catalog archives.",
-                        actionLabel: "Catalog library",
-                        onAction: () => (user ? setActiveTab("command-center", "library") : openSignup("artist")),
-                      },
-                    ]
-                  : [
-                      {
-                        id: "brand-res-dna",
-                        icon: Building2,
-                        tag: "Vector Identity System",
-                        title: "Brand DNA & Style Tokens",
-                        desc: "Primary vector marks, color hex calibration, typography pairings, and usage rules in one place.",
-                        actionLabel: "Brand workspace",
-                        onAction: () => handleOpenWorkspace("brand"),
-                      },
-                      {
-                        id: "brand-res-marketing",
-                        icon: Sparkles,
-                        tag: "Business Moments",
-                        title: "Marketing & Launch Kits",
-                        desc: "Turnkey promotional assets, product launches, seasonal campaigns, and social media kits.",
-                        actionLabel: "Marketing plan",
-                        onAction: () => (user ? setActiveTab("command-center", "marketing") : openSignup("brand")),
-                      },
-                      {
-                        id: "brand-res-docs",
-                        icon: FileText,
-                        tag: "Corporate Collateral",
-                        title: "Proposals & Decks",
-                        desc: "Editorial company profiles, client proposals, pitch decks, and commercial invoices ready to use.",
-                        actionLabel: "View documents",
-                        onAction: () => (user ? setActiveTab("command-center", "documents") : openSignup("brand")),
-                      },
-                      {
-                        id: "brand-res-desk",
-                        icon: Send,
-                        tag: "Managed Support",
-                        title: "Dedicated Creative Desk",
-                        desc: "Submit bespoke briefs, collaborate with studio directors, and review versioned drafts.",
-                        actionLabel: "Request support",
-                        onAction: () => openBriefModal("brand"),
-                      },
-                    ]
-                ).map((res) => {
-                  const Icon = res.icon;
-                  return (
-                    <div
-                      key={res.id}
-                      className="bento-card p-3 sm:p-4.5 flex flex-col justify-between text-left space-y-3 transition-colors hover:border-[var(--accent-border)]"
-                    >
-                      <div className="space-y-2">
-                        <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-red-500/10 border border-red-500/20 flex items-center justify-center text-[var(--accent-pill-text)]">
-                          <Icon className="w-4 h-4 sm:w-4.5 sm:h-4.5" />
+                {isLoading ? (
+                  <ResourceCardGridSkeleton />
+                ) : (
+                  <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4">
+                    {(activeRole === "artist"
+                      ? [
+                          {
+                            id: "art-res-cover",
+                            icon: Disc3,
+                            tag: "3000×3000 DSP",
+                            title: "Cover Artwork",
+                            desc: "Single, EP, and album sleeve direction formatted for every streaming platform.",
+                            actionLabel: "Releases",
+                            onAction: () => handleOpenWorkspace("artist"),
+                          },
+                          {
+                            id: "art-res-campaign",
+                            icon: Video,
+                            tag: "Motion & Social",
+                            title: "Campaign Suite",
+                            desc: "Countdown loops, Spotify Canvas visualizers, and coordinated rollout visuals.",
+                            actionLabel: "Start Brief",
+                            onAction: () => openBriefModal("artist"),
+                          },
+                          {
+                            id: "art-res-press",
+                            icon: FileText,
+                            tag: "EPK & Dossier",
+                            title: "Press Materials",
+                            desc: "Artist bios, press sheets, booking details, and release narratives ready to send.",
+                            actionLabel: "Documents",
+                            onAction: () =>
+                              user ? setActiveTab("command-center", "documents") : openSignup("artist"),
+                          },
+                          {
+                            id: "art-res-vault",
+                            icon: Layers,
+                            tag: "Catalog Vault",
+                            title: "Asset Library",
+                            desc: "Approved master covers, stems, and campaign assets stored securely in one place.",
+                            actionLabel: "Library",
+                            onAction: () =>
+                              user ? setActiveTab("command-center", "library") : openSignup("artist"),
+                          },
+                        ]
+                      : [
+                          {
+                            id: "brand-res-dna",
+                            icon: Building2,
+                            tag: "Identity OS",
+                            title: "Brand DNA",
+                            desc: "Vector marks, color tokens, typography rules, and visual identity guidelines.",
+                            actionLabel: "Brand OS",
+                            onAction: () => handleOpenWorkspace("brand"),
+                          },
+                          {
+                            id: "brand-res-marketing",
+                            icon: Sparkles,
+                            tag: "Creative Studio",
+                            title: "Campaign Kits",
+                            desc: "Turnkey launch visuals, offer promos, and on-brand artboard exports.",
+                            actionLabel: "Creative Dept",
+                            onAction: () =>
+                              user
+                                ? setActiveTab("command-center", "creative-department")
+                                : openSignup("brand"),
+                          },
+                          {
+                            id: "brand-res-docs",
+                            icon: FileText,
+                            tag: "Executive Docs",
+                            title: "Proposals & Decks",
+                            desc: "Company profiles, client proposals, invoices, and pitch documents ready to export.",
+                            actionLabel: "Documents",
+                            onAction: () =>
+                              user ? setActiveTab("command-center", "documents") : openSignup("brand"),
+                          },
+                          {
+                            id: "brand-res-desk",
+                            icon: Send,
+                            tag: "Studio Production",
+                            title: "Creative Desk",
+                            desc: "Commission custom studio work, review drafts, and track delivery milestones.",
+                            actionLabel: "Start Brief",
+                            onAction: () => openBriefModal("brand"),
+                          },
+                        ]
+                    ).map((res) => {
+                      const Icon = res.icon;
+                      return (
+                        <div
+                          key={res.id}
+                          className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-3 sm:p-4 flex flex-col justify-between text-left space-y-3 transition-colors hover:border-[var(--accent-border)]"
+                        >
+                          <div className="space-y-1.5">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="w-8 h-8 rounded-lg bg-red-500/10 border border-red-500/20 flex items-center justify-center text-[var(--accent-pill-text)] shrink-0">
+                                <Icon className="w-4 h-4" />
+                              </span>
+                              <span className="font-mono text-[9px] font-bold uppercase tracking-wider text-[var(--bento-subtle)] truncate">
+                                {res.tag}
+                              </span>
+                            </div>
+                            <h3 className="font-['Space_Grotesk'] text-xs sm:text-sm font-bold text-[var(--bento-text)]">
+                              {res.title}
+                            </h3>
+                            <p className="text-[11px] sm:text-xs leading-snug text-[var(--bento-muted)] line-clamp-2 sm:line-clamp-3">
+                              {res.desc}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={res.onAction}
+                            className="w-full min-h-9 py-1.5 px-2.5 rounded-xl bg-[var(--bento-card)] hover:bg-[var(--bento-elevated)] border border-[var(--bento-border)] text-[11px] font-semibold text-[var(--bento-text)] flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                          >
+                            <span className="truncate">{res.actionLabel}</span>
+                            <ArrowRight className="w-3 h-3 shrink-0" />
+                          </button>
                         </div>
-                        <span className="block font-mono text-[9px] sm:text-[10px] font-bold uppercase tracking-wider text-[var(--accent-pill-text)] truncate">
-                          {res.tag}
+                      );
+                    })}
+                  </div>
+                )}
+              </section>
+            )}
+
+            {/* How Managed Production Works (2x2 Mobile -> 4-Col Desktop) */}
+            {showSection("workflow") && (
+              <section
+                id="how-it-works"
+                className="scroll-mt-28 rounded-3xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-4 sm:p-7 text-left space-y-4 sm:space-y-5"
+              >
+                <div className="max-w-2xl space-y-1.5">
+                  <div className="flex items-center gap-2 font-mono text-[10px] font-bold uppercase tracking-[0.18em] text-[var(--accent-pill-text)]">
+                    <span className="h-[2px] w-4 bg-theme-accent shrink-0" />
+                    <span>WORKFLOW</span>
+                  </div>
+                  <h2 className="font-['Space_Grotesk'] text-xl font-bold text-[var(--bento-text)] sm:text-3xl">
+                    From Brief to Approved Library
+                  </h2>
+                </div>
+                <ol className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4">
+                  {[
+                    [
+                      "01",
+                      "Set up workspace",
+                      "Pick your Artist or Business track so identity, releases, and brand files stay separated.",
+                    ],
+                    [
+                      "02",
+                      "Use tools or brief",
+                      "Customize self-serve resources or send a production brief to KeedoHub Studio.",
+                    ],
+                    [
+                      "03",
+                      "Production & QA",
+                      "Studio directors craft your deliverables anchored to your verified Brand or Artist DNA.",
+                    ],
+                    [
+                      "04",
+                      "Approve & export",
+                      "Review proofs in the Review Room, sign off, and keep clean masters in your Library.",
+                    ],
+                  ].map(([number, title, description]) => (
+                    <li
+                      key={number}
+                      className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-3 sm:p-4 text-left flex flex-col justify-between"
+                    >
+                      <div>
+                        <span className="font-mono text-xs font-bold text-[var(--accent-pill-text)]">
+                          {number}
                         </span>
-                        <h3 className="font-['Space_Grotesk'] text-xs sm:text-sm font-bold text-[var(--bento-text)] line-clamp-1 sm:line-clamp-none">
-                          {res.title}
+                        <h3 className="mt-1.5 font-['Space_Grotesk'] text-xs sm:text-sm font-bold text-[var(--bento-text)]">
+                          {title}
                         </h3>
-                        <p className="text-[10.5px] sm:text-xs leading-snug sm:leading-relaxed text-[var(--bento-muted)] line-clamp-2 sm:line-clamp-none">
-                          {res.desc}
+                        <p className="mt-1 text-[11px] sm:text-xs leading-snug text-[var(--bento-muted)]">
+                          {description}
                         </p>
+                      </div>
+                    </li>
+                  ))}
+                </ol>
+              </section>
+            )}
+
+            {/* Membership Grid */}
+            {showSection("membership") && (
+              <section
+                id="membership"
+                className="scroll-mt-28 rounded-3xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-4 sm:p-7 text-left space-y-4 sm:space-y-5"
+              >
+                <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+                  <div className="max-w-2xl space-y-1.5">
+                    <div className="flex items-center gap-2 font-mono text-[10px] font-bold uppercase tracking-[0.18em] text-[var(--accent-pill-text)]">
+                      <span className="h-[2px] w-4 bg-theme-accent shrink-0" />
+                      <span>MEMBERSHIP</span>
+                    </div>
+                    <h2 className="font-['Space_Grotesk'] text-xl font-bold text-[var(--bento-text)] sm:text-3xl">
+                      Workspace Plans
+                    </h2>
+                    <p className="text-xs sm:text-sm leading-relaxed text-[var(--bento-muted)]">
+                      Start free with core workspace organization. Upgrade for priority studio support and higher quotas.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      user ? setActiveTab("membership") : openSignup(activeRole, "membership")
+                    }
+                    className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-xl bg-theme-accent px-4 py-2 text-xs font-bold text-white transition-opacity hover:opacity-95 cursor-pointer self-start sm:self-auto"
+                  >
+                    <span>{user ? "Membership" : "Compare Plans"}</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+
+                {isLoading ? (
+                  <MembershipGridSkeleton />
+                ) : (
+                  <div className="grid grid-cols-2 gap-2.5 sm:gap-5">
+                    {/* Free Plan */}
+                    <div className="rounded-2xl p-3.5 sm:p-6 flex flex-col justify-between text-left space-y-3 border border-[var(--bento-border)] bg-[var(--bento-bg)]">
+                      <div className="space-y-2.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--bento-subtle)]">
+                            {freePlan.label}
+                          </span>
+                          <span className="font-mono text-[10px] font-bold text-[var(--bento-text)]">
+                            {formatMonthlyPriceSummary(freePlan)}
+                          </span>
+                        </div>
+                        <h3 className="font-['Space_Grotesk'] text-sm sm:text-xl font-bold text-[var(--bento-text)] leading-tight">
+                          Free Workspace
+                        </h3>
+                        <p className="text-[11px] sm:text-xs text-[var(--bento-muted)] line-clamp-2">
+                          {freePlan.blurb}
+                        </p>
+                        <div className="pt-2 border-t border-[var(--bento-border)] space-y-1.5 text-[10.5px] sm:text-xs text-[var(--bento-muted)]">
+                          <div className="flex items-start gap-1.5">
+                            <Check className="mt-0.5 h-3 w-3 shrink-0 text-emerald-500" />
+                            <span>{formatStorageQuotaLabel(freePlan.storageMB)} library storage</span>
+                          </div>
+                          <div className="flex items-start gap-1.5">
+                            <Check className="mt-0.5 h-3 w-3 shrink-0 text-emerald-500" />
+                            <span>{freePlan.productionRequests} requests · {freePlan.revisions} revisions</span>
+                          </div>
+                          <div className="flex items-start gap-1.5">
+                            <Check className="mt-0.5 h-3 w-3 shrink-0 text-emerald-500" />
+                            <span>Curated release &amp; brand templates</span>
+                          </div>
+                        </div>
                       </div>
                       <button
                         type="button"
-                        onClick={res.onAction}
-                        className="w-full min-h-9 py-1.5 px-2.5 rounded-xl bg-[var(--bento-elevated)] hover:bg-[var(--bento-card-hover)] border border-[var(--bento-border)] text-[10px] sm:text-xs font-semibold text-[var(--bento-text)] flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                        onClick={() => handleOpenWorkspace(activeRole)}
+                        className="w-full min-h-10 py-2 px-3 rounded-xl bg-[var(--bento-card)] hover:bg-[var(--bento-elevated)] border border-[var(--bento-border)] text-xs font-bold text-[var(--bento-text)] flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
                       >
-                        <span className="truncate">{res.actionLabel}</span>
-                        <ArrowRight className="w-3 h-3 shrink-0" />
+                        <span className="truncate">{user ? "Open Free" : "Start Free"}</span>
+                        <ArrowRight className="w-3.5 h-3.5 shrink-0" />
                       </button>
                     </div>
-                  );
-                })}
-              </div>
-            )}
-          </section>
 
-          {/* How Managed Creative Production Works (Responsive 2x2 on Mobile, 4-col on Desktop) */}
-          <section
-            id="how-it-works"
-            className="scroll-mt-28 rounded-3xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-4 sm:p-7 text-left space-y-4 sm:space-y-5"
-          >
-            <div className="max-w-2xl">
-              <p className="bento-pill mb-2 text-[10px]">
-                HOW MANAGED CREATIVE PRODUCTION WORKS
-              </p>
-              <h2 className="font-['Space_Grotesk'] text-xl font-bold text-[var(--bento-text)] sm:text-3xl">
-                From a clear brief to approved work you can keep using.
-              </h2>
-              <p className="mt-1.5 sm:mt-2 text-xs sm:text-sm leading-relaxed text-[var(--bento-muted)]">
-                KeedoHub combines curated creative resources with human-led production, structured client reviews, and permanent file delivery inside your workspace.
-              </p>
-            </div>
-            <ol className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4">
-              {[
-                [
-                  "01",
-                  "Set up your workspace",
-                  "Choose an Artist or Business path so your identity, references, and projects stay separated and organized.",
-                ],
-                [
-                  "02",
-                  "Explore resources or brief",
-                  "Start with curated release or business resources, or submit a brief describing what you need produced.",
-                ],
-                [
-                  "03",
-                  "Production & creative QA",
-                  "The KeedoHub team reviews your brief, confirms scope and direction, and produces work aligned to your identity.",
-                ],
-                [
-                  "04",
-                  "Review, approve & organize",
-                  "Track progress, request revisions if needed, approve deliverables, and access approved files in your workspace library.",
-                ],
-              ].map(([number, title, description]) => (
-                <li
-                  key={number}
-                  className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-3 sm:p-4 text-left flex flex-col justify-between"
-                >
-                  <div>
-                    <span className="font-mono text-xs font-bold text-[var(--accent-pill-text)]">
-                      {number}
-                    </span>
-                    <h3 className="mt-1.5 sm:mt-2 font-['Space_Grotesk'] text-xs sm:text-sm font-bold text-[var(--bento-text)]">
-                      {title}
-                    </h3>
-                    <p className="mt-1 text-[10.5px] sm:text-xs leading-snug sm:leading-relaxed text-[var(--bento-muted)]">
-                      {description}
-                    </p>
-                  </div>
-                </li>
-              ))}
-            </ol>
-          </section>
-
-          {/* Membership & Managed Support Offerings Grid */}
-          <section
-            id="membership"
-            className="scroll-mt-28 rounded-3xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-4 sm:p-7 text-left space-y-4 sm:space-y-5"
-          >
-            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
-              <div className="max-w-2xl">
-                <p className="bento-pill mb-2 text-[10px]">
-                  TRANSPARENT MEMBERSHIP INFRASTRUCTURE · NO SURPRISE FEES
-                </p>
-                <h2 className="font-['Space_Grotesk'] text-xl font-bold text-[var(--bento-text)] sm:text-3xl">
-                  Workspace Membership &amp; Managed Support Tiers
-                </h2>
-                <p className="mt-1.5 sm:mt-2 text-xs sm:text-sm leading-relaxed text-[var(--bento-muted)]">
-                  Start free with essential workspace operations. Upgrade through KeedoHub operations when you need expedited turnarounds and advanced release or brand tools.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => (user ? setActiveTab("membership") : openSignup(activeRole, "membership"))}
-                className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-xl bg-theme-accent px-4 py-2 text-xs font-bold text-white transition-colors hover:bg-theme-accent/90 cursor-pointer self-start sm:self-auto"
-              >
-                <span>{user ? "View your membership" : "Join membership"}</span>
-                <ArrowRight className="w-3.5 h-3.5" />
-              </button>
-            </div>
-
-            {isLoading ? (
-              <MembershipGridSkeleton />
-            ) : (
-              <div className="grid grid-cols-2 sm:grid-cols-2 gap-2.5 sm:gap-5">
-                {/* Free Member Plan */}
-                <div className="bento-card p-3.5 sm:p-5 lg:p-6 flex flex-col justify-between text-left space-y-3 sm:space-y-4 border border-[var(--bento-border)] bg-[var(--bento-bg)]">
-                  <div className="space-y-2.5 sm:space-y-3">
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
-                      <span className="font-mono text-[9px] sm:text-[10px] font-bold uppercase tracking-wider text-[var(--bento-subtle)] truncate">
-                        Standard Operations
-                      </span>
-                      <span className="self-start sm:self-auto rounded-full bg-[var(--bento-elevated)] border border-[var(--bento-border)] px-2 py-0.5 text-[9px] sm:text-[10px] font-bold text-[var(--bento-text)]">
-                        Free Plan
-                      </span>
-                    </div>
-                    <div>
-                      <h3 className="font-['Space_Grotesk'] text-sm sm:text-base lg:text-xl font-bold text-[var(--bento-text)] leading-tight">
-                        Free Workspace
-                      </h3>
-                      <p className="mt-0.5 sm:mt-1 text-[11px] sm:text-xs text-[var(--bento-muted)] leading-snug sm:leading-relaxed line-clamp-2 sm:line-clamp-none">
-                        Essential creative management for independent artists and emerging ventures.
-                      </p>
-                    </div>
-                    <div className="pt-2 border-t border-[var(--bento-border)] space-y-1.5 sm:space-y-2 text-[10px] sm:text-xs text-[var(--bento-text)]">
-                      {[
-                        "Basic workspace & project organization",
-                        "Catalog asset library storage (2 GB quota)",
-                        "Curated release & business templates",
-                        "Standard studio request submissions",
-                      ].map((item) => (
-                        <div key={item} className="flex items-start gap-1 sm:gap-2">
-                          <Check className="mt-0.5 h-3 w-3 sm:h-3.5 sm:w-3.5 shrink-0 text-emerald-500" />
-                          <span className="text-[10px] sm:text-xs text-[var(--bento-muted)] leading-tight sm:leading-normal">{item}</span>
+                    {/* Pro Plan */}
+                    <div className="rounded-2xl p-3.5 sm:p-6 flex flex-col justify-between text-left space-y-3 border border-[var(--accent-border)] bg-[var(--accent-light)]">
+                      <div className="space-y-2.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--accent-pill-text)]">
+                            {proPlan.label}
+                          </span>
+                          <span className="font-mono text-[10px] font-bold text-[var(--accent-pill-text)]">
+                            {formatMonthlyPriceSummary(proPlan)}
+                          </span>
                         </div>
-                      ))}
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => handleOpenWorkspace(activeRole)}
-                    className="w-full min-h-10 py-2 sm:py-2.5 px-2 sm:px-3 rounded-xl bg-[var(--bento-elevated)] hover:bg-[var(--bento-card-hover)] border border-[var(--bento-border)] text-[11px] sm:text-xs font-bold text-[var(--bento-text)] flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer transition-colors"
-                  >
-                    <span className="truncate">{user ? "Open free" : "Start free"}</span>
-                    <ArrowRight className="w-3.5 h-3.5 shrink-0" />
-                  </button>
-                </div>
-
-                {/* Pro Member Plan */}
-                <div className="bento-card p-3.5 sm:p-5 lg:p-6 flex flex-col justify-between text-left space-y-3 sm:space-y-4 border border-[var(--accent-border)] bg-[var(--accent-light)]">
-                  <div className="space-y-2.5 sm:space-y-3">
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
-                      <span className="font-mono text-[9px] sm:text-[10px] font-bold uppercase tracking-wider text-[var(--accent-pill-text)] truncate">
-                        Managed Studio Priority
-                      </span>
-                      <span className="self-start sm:self-auto rounded-full bg-theme-accent px-2 py-0.5 text-[9px] sm:text-[10px] font-bold text-white shadow-xs">
-                        Pro OS
-                      </span>
-                    </div>
-                    <div>
-                      <h3 className="font-['Space_Grotesk'] text-sm sm:text-base lg:text-xl font-bold text-[var(--bento-text)] leading-tight">
-                        Pro Creative Infrastructure
-                      </h3>
-                      <p className="mt-0.5 sm:mt-1 text-[11px] sm:text-xs text-[var(--bento-muted)] leading-snug sm:leading-relaxed line-clamp-2 sm:line-clamp-none">
-                        Dedicated creative department support, accelerated delivery, and advanced release tools.
-                      </p>
-                    </div>
-                    <div className="pt-2 border-t border-[var(--accent-border)]/50 space-y-1.5 sm:space-y-2 text-[10px] sm:text-xs text-[var(--bento-text)]">
-                      {[
-                        "Priority Studio queue & expedited turnaround",
-                        "Full Release Builder & Brand Marketing OS",
-                        "Advanced executive documents & bulk exports (50 GB)",
-                        "5 revision cycles & dedicated creative direction",
-                      ].map((item) => (
-                        <div key={item} className="flex items-start gap-1 sm:gap-2">
-                          <Check className="mt-0.5 h-3 w-3 sm:h-3.5 sm:w-3.5 shrink-0 text-[var(--accent-pill-text)]" />
-                          <span className="text-[10px] sm:text-xs text-[var(--bento-text)] font-medium leading-tight sm:leading-normal">{item}</span>
+                        <h3 className="font-['Space_Grotesk'] text-sm sm:text-xl font-bold text-[var(--bento-text)] leading-tight">
+                          Pro Creative OS
+                        </h3>
+                        <p className="text-[11px] sm:text-xs text-[var(--bento-muted)] line-clamp-2">
+                          {proPlan.blurb}
+                        </p>
+                        <div className="pt-2 border-t border-[var(--accent-border)]/40 space-y-1.5 text-[10.5px] sm:text-xs text-[var(--bento-text)]">
+                          <div className="flex items-start gap-1.5">
+                            <Check className="mt-0.5 h-3 w-3 shrink-0 text-[var(--accent-pill-text)]" />
+                            <span>{formatStorageQuotaLabel(proPlan.storageMB)} library vault</span>
+                          </div>
+                          <div className="flex items-start gap-1.5">
+                            <Check className="mt-0.5 h-3 w-3 shrink-0 text-[var(--accent-pill-text)]" />
+                            <span>{proPlan.productionRequests} requests · {proPlan.revisions} revisions</span>
+                          </div>
+                          <div className="flex items-start gap-1.5">
+                            <Check className="mt-0.5 h-3 w-3 shrink-0 text-[var(--accent-pill-text)]" />
+                            <span>Priority studio &amp; full exports</span>
+                          </div>
                         </div>
-                      ))}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          user ? setActiveTab("membership") : openSignup(activeRole, "membership")
+                        }
+                        className="w-full min-h-10 py-2 px-3 rounded-xl bg-theme-accent hover:opacity-95 text-xs font-bold text-white flex items-center justify-center gap-1.5 cursor-pointer transition-opacity shadow-sm"
+                      >
+                        <span className="truncate">{user ? "Manage Pro" : "Go Pro"}</span>
+                        <ArrowRight className="w-3.5 h-3.5 shrink-0" />
+                      </button>
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => (user ? setActiveTab("membership") : openSignup(activeRole, "membership"))}
-                    className="w-full min-h-10 py-2 sm:py-2.5 px-2 sm:px-3 rounded-xl bg-theme-accent hover:brightness-110 text-[11px] sm:text-xs font-bold text-white flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer transition-all shadow-sm"
-                  >
-                    <span className="truncate">{user ? "Manage Pro" : "Join Pro"}</span>
-                    <ArrowRight className="w-3.5 h-3.5 shrink-0" />
-                  </button>
-                </div>
-              </div>
+                )}
+              </section>
             )}
-          </section>
-        </div>
+          </div>
+        )}
       </div>
     </div>
   );

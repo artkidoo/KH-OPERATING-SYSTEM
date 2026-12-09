@@ -4,20 +4,10 @@ import { useAuth } from "../../context/AuthContext";
 import { api } from "../../services/api";
 import { ArtistReleasePlan } from "../../types";
 import {
-  Package,
   Sparkles,
-  Download,
-  Eye,
   CheckCircle2,
-  Clock,
   ArrowRight,
   Layers,
-  Film,
-  Music,
-  FileText,
-  Palette,
-  Share2,
-  ExternalLink,
   Lock,
 } from "lucide-react";
 
@@ -275,11 +265,11 @@ export function AssetKitsView({
   return (
     <div className="workspace-page space-y-6 max-w-6xl mx-auto">
       {/* Header Banner */}
-      <div className="bento-card-highlight p-6 md:p-8">
+      <div className="bento-card-highlight p-4 sm:p-6 md:p-8">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div className="space-y-1">
-            <div className="inline-flex items-center gap-2 rounded-full border border-[var(--accent-border)] bg-[var(--accent-light)] px-3 py-0.5 text-[10px] font-bold tracking-wider text-[var(--accent-pill-text)] uppercase">
-              <Package className="w-3 h-3" />
+            <div className="inline-flex items-center gap-2 font-mono text-[10px] font-bold tracking-[0.18em] text-[var(--accent-pill-text)] uppercase">
+              <span className="h-[1px] w-4 bg-[var(--accent-color)]" />
               <span>Delivered Production Assets</span>
             </div>
             <h1 className="text-2xl md:text-3xl font-bold text-[var(--bento-text)]">
@@ -311,37 +301,39 @@ export function AssetKitsView({
           <h3 className="text-xs font-bold tracking-wider text-[var(--bento-muted)] uppercase px-1">
             Production Kits
           </h3>
-          <div className="space-y-2.5">
+          <div className="grid grid-cols-2 lg:grid-cols-1 gap-2.5">
             {kitsWithLiveStatus.map((kit) => {
               const isSelected = kit.id === selectedKitId;
               return (
                 <div
                   key={kit.id}
                   onClick={() => setSelectedKitId(kit.id)}
-                  className={`group rounded-2xl border p-4 transition-all cursor-pointer ${
+                  className={`group rounded-2xl border p-3 sm:p-4 transition-all cursor-pointer flex flex-col justify-between ${
                     isSelected
                       ? "border-[var(--accent-border)] bg-[var(--accent-light)] shadow-sm"
                       : "border-[var(--bento-border)] bg-[var(--bento-card)] hover:bg-[var(--bento-card-hover)]"
                   }`}
                 >
-                  <div className="flex items-start justify-between gap-2">
-                    <h4 className="text-sm font-bold text-[var(--bento-text)] group-hover:text-[var(--accent-pill-text)] transition-colors">
-                      {kit.name}
-                    </h4>
-                    <span
-                      className={`rounded-full px-2 py-0.5 text-[9px] font-bold border shrink-0 ${getStatusBadge(
-                        kit.status
-                      )}`}
-                    >
-                      {kit.status}
-                    </span>
+                  <div>
+                    <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-1.5 sm:gap-2">
+                      <h4 className="text-xs sm:text-sm font-bold text-[var(--bento-text)] group-hover:text-[var(--accent-pill-text)] transition-colors leading-snug">
+                        {kit.name}
+                      </h4>
+                      <span
+                        className={`rounded-md px-2 py-0.5 text-[9px] font-mono font-bold border shrink-0 w-fit ${getStatusBadge(
+                          kit.status
+                        )}`}
+                      >
+                        {kit.status}
+                      </span>
+                    </div>
+                    <p className="text-[11px] sm:text-xs text-[var(--bento-muted)] mt-1 line-clamp-2">
+                      {kit.description}
+                    </p>
                   </div>
-                  <p className="text-xs text-[var(--bento-muted)] mt-1 line-clamp-2">
-                    {kit.description}
-                  </p>
-                  <div className="flex items-center justify-between text-[10px] text-[var(--bento-subtle)] mt-3 pt-2 border-t border-[var(--bento-border)]">
-                    <span className="tabular-nums">{kit.deliverables.length} Deliverables</span>
-                    <span>{kit.category}</span>
+                  <div className="flex items-center justify-between text-[10px] text-[var(--bento-subtle)] mt-2.5 sm:mt-3 pt-2 border-t border-[var(--bento-border)]">
+                    <span className="tabular-nums">{kit.deliverables.length} Items</span>
+                    <span className="hidden sm:inline">{kit.category}</span>
                   </div>
                 </div>
               );
@@ -351,15 +343,15 @@ export function AssetKitsView({
 
         {/* Right column: Selected Kit Dossier & Deliverables */}
         <div className="lg:col-span-2 space-y-6">
-          <div className="bento-card p-6 md:p-8 space-y-6">
+          <div className="bento-card p-4 sm:p-6 md:p-8 space-y-5 sm:space-y-6">
             <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 pb-4 border-b border-[var(--bento-border)]">
               <div className="space-y-1">
                 <div className="flex items-center gap-2">
-                  <span className="rounded-full bg-[var(--bento-elevated)] border border-[var(--bento-border)] px-2.5 py-0.5 text-[10px] font-bold text-[var(--bento-muted)]">
+                  <span className="rounded-md bg-[var(--bento-elevated)] border border-[var(--bento-border)] px-2.5 py-0.5 text-[10px] font-mono font-bold text-[var(--bento-muted)]">
                     {selectedKit.category}
                   </span>
                   <span
-                    className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold border ${getStatusBadge(
+                    className={`rounded-md px-2.5 py-0.5 text-[10px] font-mono font-bold border ${getStatusBadge(
                       selectedKit.status
                     )}`}
                   >
@@ -431,16 +423,16 @@ export function AssetKitsView({
                 <span>Included Deliverables in this Kit</span>
               </h3>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
                 {selectedKit.deliverables.map((item, index) => (
                   <div
                     key={index}
-                    className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-3.5 flex items-start gap-3"
+                    className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-2.5 sm:p-3.5 flex items-start gap-2 sm:gap-3"
                   >
-                    <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
-                    <div>
-                      <p className="text-xs font-bold text-[var(--bento-text)]">{item}</p>
-                      <p className="text-[10px] text-[var(--bento-subtle)] mt-0.5">
+                    <CheckCircle2 className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-emerald-500 shrink-0 mt-0.5" />
+                    <div className="min-w-0">
+                      <p className="text-[11px] sm:text-xs font-bold text-[var(--bento-text)] leading-snug">{item}</p>
+                      <p className="text-[10px] text-[var(--bento-subtle)] mt-0.5 hidden sm:block">
                         Calibrated for master streaming & social specifications
                       </p>
                     </div>

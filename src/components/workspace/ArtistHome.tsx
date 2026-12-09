@@ -123,14 +123,14 @@ export function ArtistHome({
   return (
     <div className="workspace-page space-y-6 max-w-6xl mx-auto">
       {/* Hero Banner */}
-      <div className="bento-card-highlight relative overflow-hidden p-6 md:p-8">
-        <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
+      <div className="bento-card-highlight relative overflow-hidden p-4 sm:p-6 md:p-8">
+        <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-4 sm:gap-6">
           <div className="space-y-2">
-            <div className="inline-flex items-center gap-2 rounded-full border border-[var(--accent-border)] bg-[var(--accent-light)] px-3 py-0.5 text-[10px] font-bold tracking-wider text-[var(--accent-pill-text)] uppercase">
-              <Sparkles className="w-3 h-3" />
-              <span>KEEDOHUB ARTIST RELEASE OS</span>
+            <div className="flex items-center gap-2 font-mono text-[10px] font-bold tracking-wider text-[var(--accent-pill-text)] uppercase">
+              <span className="h-[2px] w-4 bg-theme-accent shrink-0" />
+              <span>Artist Release OS</span>
             </div>
-            <h1 className="text-2xl md:text-3xl font-bold text-[var(--bento-text)] tracking-tight">
+            <h1 className="text-xl sm:text-2xl md:text-3xl font-bold text-[var(--bento-text)] tracking-tight">
               {stageName ? `${stageName} (${artistName})` : artistName}
             </h1>
             <p className="text-xs text-[var(--bento-muted)] max-w-xl">
@@ -140,32 +140,32 @@ export function ArtistHome({
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3 shrink-0">
+          <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2.5 shrink-0">
             {currentRelease && currentRelease.status !== "cancelled" && (
               activePlan?.coverMilestone?.status === "awaiting_review" ? (
                 <button
                   onClick={() => onNavigateSection("releases")}
-                  className="flex items-center gap-2 rounded-xl border border-purple-500/40 bg-purple-500/15 hover:bg-purple-500/25 px-4 py-2.5 text-xs font-bold text-purple-600 dark:text-purple-200 transition-colors cursor-pointer"
+                  className="flex items-center justify-center gap-1.5 rounded-xl border border-purple-500/40 bg-purple-500/15 hover:bg-purple-500/25 px-3 sm:px-4 py-2.5 text-xs font-bold text-purple-600 dark:text-purple-200 transition-colors cursor-pointer whitespace-nowrap"
                 >
-                  <Sparkles className="w-4 h-4 text-purple-500 dark:text-purple-400" />
-                  <span>Review Cover Artwork</span>
+                  <Sparkles className="w-4 h-4 text-purple-500 dark:text-purple-400 shrink-0" />
+                  <span>Review Cover</span>
                 </button>
               ) : (!activePlan || activePlan.coverMilestone.status === "not_requested") ? (
                 <button
                   onClick={() => setIsCoverArtworkModalOpen(true)}
-                  className="flex items-center gap-2 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-card)] hover:bg-[var(--bento-elevated)] px-4 py-2.5 text-xs font-bold text-[var(--bento-text)] transition-colors cursor-pointer"
+                  className="flex items-center justify-center gap-1.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-card)] hover:bg-[var(--bento-elevated)] px-3 sm:px-4 py-2.5 text-xs font-bold text-[var(--bento-text)] transition-colors cursor-pointer whitespace-nowrap"
                 >
-                  <Palette className="w-4 h-4 text-[var(--accent-pill-text)]" />
-                  <span>Request Cover Artwork</span>
+                  <Palette className="w-4 h-4 text-[var(--accent-pill-text)] shrink-0" />
+                  <span>Cover Art</span>
                 </button>
               ) : null
             )}
             <button
               onClick={() => onNavigateSection("releases")}
-              className="bg-theme-accent flex items-center gap-2 rounded-xl px-5 py-2.5 text-xs font-bold shadow-sm transition-all cursor-pointer"
+              className="bg-theme-accent flex items-center justify-center gap-1.5 rounded-xl px-4 sm:px-5 py-2.5 text-xs font-bold shadow-sm transition-all cursor-pointer whitespace-nowrap"
             >
-              <Plus className="w-4 h-4" />
-              <span>{currentRelease ? "Manage Releases" : "New Release"}</span>
+              <Plus className="w-4 h-4 shrink-0" />
+              <span>{currentRelease ? "Releases" : "New Release"}</span>
             </button>
           </div>
         </div>
@@ -220,16 +220,16 @@ export function ArtistHome({
       </div>
 
       {/* Grid: Current Release & Rollout Gate */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6">
         {/* Current Release Card */}
-        <div className="bento-card p-6 space-y-4">
-          <div className="flex items-center justify-between">
+        <div className="bento-card p-4 sm:p-6 space-y-4">
+          <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <Disc3 className="w-4 h-4 text-[var(--accent-pill-text)]" />
               <h3 className="text-sm font-bold text-[var(--bento-text)]">Current Active Release</h3>
             </div>
             {currentRelease && (
-              <span className="rounded-full bg-[var(--accent-light)] border border-[var(--accent-border)] px-2.5 py-0.5 text-[10px] font-bold text-[var(--accent-pill-text)] uppercase">
+              <span className="rounded-md bg-[var(--accent-light)] border border-[var(--accent-border)] px-2 py-0.5 text-[10px] font-mono font-bold text-[var(--accent-pill-text)] uppercase">
                 {String(currentRelease.status || "planning").replace(/_/g, " ")}
               </span>
             )}
@@ -290,15 +290,15 @@ export function ArtistHome({
         </div>
 
         {/* Upcoming Rollout & Cover Gate Card */}
-        <div className="bento-card p-6 space-y-4">
-          <div className="flex items-center justify-between">
+        <div className="bento-card p-4 sm:p-6 space-y-4">
+          <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <Calendar className="w-4 h-4 text-amber-500" />
               <h3 className="text-sm font-bold text-[var(--bento-text)]">Rollout Gate & Schedule</h3>
             </div>
             {activePlan && (
               <span
-                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-bold border ${
+                className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[10px] font-mono font-bold border ${
                   activePlan.coverMilestone.coverUnlocked
                     ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-600 dark:text-emerald-400"
                     : "bg-amber-500/10 border-amber-500/30 text-amber-600 dark:text-amber-400"
@@ -306,11 +306,11 @@ export function ArtistHome({
               >
                 {activePlan.coverMilestone.coverUnlocked ? (
                   <>
-                    <Unlock className="w-3 h-3" /> Cover Unlocked
+                    <Unlock className="w-3 h-3" /> Unlocked
                   </>
                 ) : (
                   <>
-                    <Lock className="w-3 h-3" /> Cover Required
+                    <Lock className="w-3 h-3" /> Cover Req.
                   </>
                 )}
               </span>
@@ -353,8 +353,8 @@ export function ArtistHome({
       </div>
 
       {/* Asset Kit Status, Active Projects, Outstanding Requests */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <div className="bento-card p-6 space-y-4">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-6">
+        <div className="bento-card p-4 sm:p-6 space-y-4">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
               <Layers className="w-4 h-4 text-[var(--accent-pill-text)]" />
@@ -414,7 +414,7 @@ export function ArtistHome({
         </div>
 
         {/* Active Projects */}
-        <div className="bento-card p-6 space-y-4">
+        <div className="bento-card p-4 sm:p-6 space-y-4">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
               <FolderKanban className="w-4 h-4 text-blue-500 dark:text-blue-400" />
@@ -448,7 +448,7 @@ export function ArtistHome({
                       <h4 className="text-xs font-bold text-[var(--bento-text)] truncate">
                         {project.name || project.title}
                       </h4>
-                      <span className="rounded-full bg-blue-500/10 border border-blue-500/30 px-2 py-0.5 text-[9px] font-bold text-blue-600 dark:text-blue-300 capitalize shrink-0">
+                      <span className="rounded-md bg-blue-500/10 border border-blue-500/30 px-2 py-0.5 text-[9px] font-mono font-bold text-blue-600 dark:text-blue-300 capitalize shrink-0">
                         {project.status.replace("_", " ")}
                       </span>
                     </div>
@@ -470,7 +470,7 @@ export function ArtistHome({
         </div>
 
         {/* Outstanding Requests */}
-        <div className="bento-card p-6 space-y-4">
+        <div className="bento-card p-4 sm:p-6 space-y-4">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
               <FileText className="w-4 h-4 text-purple-500 dark:text-purple-400" />
@@ -526,8 +526,8 @@ export function ArtistHome({
       </div>
 
       {/* Recent Deliveries */}
-      <div className="bento-card p-6 space-y-4">
-        <div className="flex items-center justify-between">
+      <div className="bento-card p-4 sm:p-6 space-y-4">
+        <div className="flex items-center justify-between gap-2">
           <div>
             <h3 className="text-sm font-bold text-[var(--bento-text)]">Recent Studio Deliveries</h3>
             <p className="text-xs text-[var(--bento-muted)]">
@@ -536,7 +536,7 @@ export function ArtistHome({
           </div>
           <button
             onClick={() => onNavigateSection("library")}
-            className="flex items-center gap-1 text-xs font-bold text-[var(--accent-pill-text)] hover:opacity-80 cursor-pointer"
+            className="flex items-center gap-1 text-xs font-bold text-[var(--accent-pill-text)] hover:opacity-80 cursor-pointer shrink-0"
           >
             <span>Browse Library</span>
             <ArrowRight className="w-3.5 h-3.5" />
@@ -544,15 +544,15 @@ export function ArtistHome({
         </div>
 
         {recentDeliveries.length === 0 ? (
-          <div className="rounded-2xl border border-dashed border-[var(--bento-border)] p-8 text-center text-xs text-[var(--bento-muted)]">
+          <div className="rounded-2xl border border-dashed border-[var(--bento-border)] p-6 sm:p-8 text-center text-xs text-[var(--bento-muted)]">
             Completed artwork and visual assets will appear here once delivered by KeedoHub Studio.
           </div>
         ) : (
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-4">
             {recentDeliveries.map((asset) => (
               <div
                 key={asset.id}
-                className="group rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-3 space-y-2 hover:border-[var(--accent-border)] transition-colors"
+                className="group rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-2.5 sm:p-3 space-y-2 hover:border-[var(--accent-border)] transition-colors"
               >
                 <div className="w-full aspect-square rounded-xl bg-[var(--bento-elevated)] overflow-hidden relative">
                   {asset.url ? (

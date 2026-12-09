@@ -132,13 +132,15 @@ describe("Phase 17 — Homepage Experience Manager, Switchable Variants & Shared
     fs.rmSync(tempDir, { recursive: true, force: true });
   });
 
-  it("serves Experimental Creative Culture as default active homepage and serves shared CMS bundles", async () => {
+  it("serves Classic Studio OS as default active homepage and serves truthful empty portfolio + shared CMS bundles", async () => {
     const pubRes = await apiFetch("/api/public/homepage");
     assert.equal(pubRes.status, 200);
     assert.equal(pubRes.headers.get("cache-control"), "no-store");
-    assert.equal(pubRes.json.activeVariantId, "experimental_culture");
+    assert.equal(pubRes.json.activeVariantId, "studio_os_classic");
     assert.ok(pubRes.json.variantConfig);
-    assert.equal(pubRes.json.variantConfig.id, "experimental_culture");
+    assert.equal(pubRes.json.variantConfig.id, "studio_os_classic");
+    assert.ok(Array.isArray(pubRes.json.sharedContent.portfolio));
+    assert.equal(pubRes.json.sharedContent.portfolio.length, 0);
     assert.ok(Array.isArray(pubRes.json.sharedContent.membershipPlans));
     assert.ok(pubRes.json.sharedContent.membershipPlans.length >= 4);
     assert.ok(Array.isArray(pubRes.json.sharedContent.studios));
@@ -150,9 +152,9 @@ describe("Phase 17 — Homepage Experience Manager, Switchable Variants & Shared
     assert.ok(variants.studio_os_classic);
     assert.ok(variants.cinematic_infrastructure);
     assert.ok(variants.experimental_culture);
-    assert.equal(adminState.json.statuses.experimental_culture, "active");
+    assert.equal(adminState.json.statuses.studio_os_classic, "active");
     assert.equal(adminState.json.statuses.cinematic_infrastructure, "draft");
-    assert.equal(adminState.json.statuses.studio_os_classic, "draft");
+    assert.equal(adminState.json.statuses.experimental_culture, "draft");
   });
 
   it("enforces strict RBAC across Admin Homepage Experience endpoints", async () => {
@@ -216,7 +218,7 @@ describe("Phase 17 — Homepage Experience Manager, Switchable Variants & Shared
     assert.equal(badPublish.status, 400);
 
     const pubCheck = await apiFetch("/api/public/homepage");
-    assert.equal(pubCheck.json.activeVariantId, "experimental_culture");
+    assert.equal(pubCheck.json.activeVariantId, "studio_os_classic");
   });
 
   it("saves variant presentation edits, publishes safely, persists across DB reload, and supports revert", async () => {
@@ -246,7 +248,7 @@ describe("Phase 17 — Homepage Experience Manager, Switchable Variants & Shared
     });
     assert.equal(pubV2.status, 200);
     assert.equal(pubV2.json.state.activeVariantId, "cinematic_infrastructure");
-    assert.equal(pubV2.json.state.previousVariantId, "experimental_culture");
+    assert.equal(pubV2.json.state.previousVariantId, "studio_os_classic");
 
     // Simulate server restart / DB reload from persistent store
     await db.reloadFromActiveStore();
@@ -261,15 +263,15 @@ describe("Phase 17 — Homepage Experience Manager, Switchable Variants & Shared
     );
     assert.equal(afterReloadPublic.json.variantConfig.motionIntensity, "expressive");
 
-    // Switch to Variant 01, then revert safely back to Variant 02
-    const pubV1 = await apiFetch("/api/admin/homepage/publish", {
+    // Switch to Variant 03, then revert safely back to Variant 02
+    const pubV3 = await apiFetch("/api/admin/homepage/publish", {
       method: "POST",
       token: superToken,
-      body: { variantId: "studio_os_classic", note: "Classic rollout" },
+      body: { variantId: "experimental_culture", note: "Culture rollout" },
     });
-    assert.equal(pubV1.status, 200);
-    assert.equal(pubV1.json.state.activeVariantId, "studio_os_classic");
-    assert.equal(pubV1.json.state.previousVariantId, "cinematic_infrastructure");
+    assert.equal(pubV3.status, 200);
+    assert.equal(pubV3.json.state.activeVariantId, "experimental_culture");
+    assert.equal(pubV3.json.state.previousVariantId, "cinematic_infrastructure");
 
     const revertRes = await apiFetch("/api/admin/homepage/revert", {
       method: "POST",
@@ -357,12 +359,13 @@ describe("Phase 17 — Homepage Experience Manager, Switchable Variants & Shared
     }
   });
 
-  it("ensures migration v15_homepage_experience is idempotent", () => {
+  it("ensures migration v15_homepage_experience and v17_classic_homepage_default are idempotent", () => {
     const rawDb = createEmptyDatabase();
     const first = runDomainMigrations(rawDb);
     const second = runDomainMigrations(rawDb);
-    assert.ok(first.version >= 15);
+    assert.ok(first.version >= 17);
     assert.ok(first.appliedSteps.includes("migrate_v15_homepage_experience"));
+    assert.ok(first.appliedSteps.includes("migrate_v17_classic_homepage_default"));
     assert.equal(second.version, first.version);
     assert.equal(second.changed, false);
     assert.equal(second.appliedSteps.length, 0);

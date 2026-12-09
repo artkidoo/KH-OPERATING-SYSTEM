@@ -143,8 +143,8 @@ export function MyWorkView({
   return (
     <div className="space-y-5">
       {/* Unified My Work Sub-Tab Bar */}
-      <div className="bento-card rounded-2xl p-3 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2">
+      <div className="bento-card rounded-2xl p-2.5 sm:p-3">
+        <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 w-full">
           {tabs.map((tab) => {
             const active = subTab === tab.id;
             return (
@@ -152,17 +152,20 @@ export function MyWorkView({
                 key={tab.id}
                 type="button"
                 onClick={() => setSubTab(tab.id)}
-                className={`flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition-colors cursor-pointer ${
+                className={`flex items-center justify-between sm:justify-start gap-1.5 rounded-xl px-3 sm:px-3.5 py-2 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
                   active
                     ? "bg-theme-accent shadow-xs"
                     : "bg-[var(--bento-bg)] text-[var(--bento-muted)] hover:text-[var(--bento-text)] border border-[var(--bento-border)]"
                 }`}
               >
-                {tab.icon}
-                <span>{tab.label}</span>
+                <span className="flex items-center gap-1.5 min-w-0 truncate">
+                  {tab.icon}
+                  <span className="sm:hidden">{tab.id === "review" ? "Approvals" : tab.label}</span>
+                  <span className="hidden sm:inline">{tab.label}</span>
+                </span>
                 {typeof tab.count === "number" && (
                   <span
-                    className={`rounded-full px-1.5 py-0.5 text-[10px] font-mono tabular-nums ${
+                    className={`rounded-md px-1.5 py-0.5 text-[10px] font-mono tabular-nums shrink-0 ${
                       active
                         ? "bg-white/20 text-white"
                         : tab.highlight

@@ -766,7 +766,7 @@ export const BrandCreativeStudio: React.FC<BrandCreativeStudioProps> = ({
               </button>
             </div>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+            <div className="grid grid-cols-2 xl:grid-cols-3 gap-2.5 sm:gap-4">
               {filteredTemplates.map((tpl) => {
                 const fmt =
                   formats.find((f) => f.id === tpl.defaultFormatId) || activeFormatMeta;
@@ -782,7 +782,7 @@ export const BrandCreativeStudio: React.FC<BrandCreativeStudioProps> = ({
                     className="bento-card rounded-2xl overflow-hidden flex flex-col justify-between border border-[var(--bento-border)]"
                   >
                     {/* Live Brand-DNA Hydrated Artwork Preview */}
-                    <div className="relative bg-zinc-950/90 p-3 flex items-center justify-center min-h-[210px] border-b border-[var(--bento-border)]">
+                    <div className="relative bg-zinc-950/90 p-2 sm:p-3 flex items-center justify-center min-h-[140px] sm:min-h-[210px] border-b border-[var(--bento-border)]">
                       <div className="w-full max-w-[230px] shadow-md rounded overflow-hidden">
                         <NeutralArtboard
                           spec={previewCfg.spec}
@@ -791,11 +791,11 @@ export const BrandCreativeStudio: React.FC<BrandCreativeStudioProps> = ({
                           identity={previewCfg.identity}
                         />
                       </div>
-                      <div className="absolute top-2.5 left-2.5 bg-black/75 text-white px-2 py-0.5 rounded text-[10px] font-mono uppercase tracking-wider">
+                      <div className="absolute top-1.5 left-1.5 sm:top-2.5 sm:left-2.5 bg-black/75 text-white px-1.5 sm:px-2 py-0.5 rounded text-[9px] sm:text-[10px] font-mono uppercase tracking-wider">
                         {fmt.aspectRatio}
                       </div>
                       <div
-                        className={`absolute top-2.5 right-2.5 px-2 py-0.5 rounded text-[10px] font-mono font-bold uppercase tracking-wider ${
+                        className={`absolute top-1.5 right-1.5 sm:top-2.5 sm:right-2.5 px-1.5 sm:px-2 py-0.5 rounded text-[9px] sm:text-[10px] font-mono font-bold uppercase tracking-wider ${
                           tpl.tierAccess === "pro"
                             ? "bg-amber-500/90 text-zinc-950"
                             : "bg-zinc-900/85 text-zinc-200 border border-white/15"
@@ -812,23 +812,23 @@ export const BrandCreativeStudio: React.FC<BrandCreativeStudioProps> = ({
                       </div>
                     </div>
 
-                    <div className="p-4 flex-1 flex flex-col justify-between gap-3">
-                      <div className="space-y-1.5">
-                        <div className="flex items-center justify-between gap-2 text-[10px] font-mono uppercase tracking-wider text-[var(--bento-muted)]">
-                          <span>{tpl.compositionFamilyName || tpl.compositionFamilyId}</span>
+                    <div className="p-2.5 sm:p-4 flex-1 flex flex-col justify-between gap-2 sm:gap-3">
+                      <div className="space-y-1 sm:space-y-1.5">
+                        <div className="flex items-center justify-between gap-1.5 text-[9px] sm:text-[10px] font-mono uppercase tracking-wider text-[var(--bento-muted)]">
+                          <span className="truncate">{tpl.compositionFamilyName || tpl.compositionFamilyId}</span>
                           {tpl.motionPresetId && (
-                            <span className="inline-flex items-center gap-1 text-[var(--accent-pill-text)] font-bold">
+                            <span className="hidden sm:inline-flex items-center gap-1 text-[var(--accent-pill-text)] font-bold shrink-0">
                               <Film className="w-3 h-3" /> MOTION READY
                             </span>
                           )}
                         </div>
-                        <h3 className="font-['Space_Grotesk'] text-base font-bold text-[var(--bento-text)]">
+                        <h3 className="font-['Space_Grotesk'] text-xs sm:text-base font-bold text-[var(--bento-text)] line-clamp-1 sm:line-clamp-none">
                           {tpl.name}
                         </h3>
-                        <p className="text-xs leading-relaxed text-[var(--bento-muted)]">
+                        <p className="text-[11px] sm:text-xs leading-relaxed text-[var(--bento-muted)] line-clamp-2 sm:line-clamp-none">
                           {tpl.summary}
                         </p>
-                        <div className="pt-1 text-[11px] font-mono text-[var(--bento-subtle)]">
+                        <div className="pt-0.5 text-[10px] sm:text-[11px] font-mono text-[var(--bento-subtle)] line-clamp-1">
                           {tpl.supportedFormats.length} formats · {tpl.industryMatchReason}
                         </div>
                       </div>
@@ -837,7 +837,7 @@ export const BrandCreativeStudio: React.FC<BrandCreativeStudioProps> = ({
                         <button
                           type="button"
                           onClick={() => openDirectionInStudio(tpl)}
-                          className={`flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-bold cursor-pointer transition-colors ${
+                          className={`flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg px-2.5 sm:px-3 py-1.5 sm:py-2 text-[11px] sm:text-xs font-bold cursor-pointer transition-colors whitespace-nowrap ${
                             tpl.lockedByPlan
                               ? "border border-[var(--bento-border)] bg-[var(--bento-bg)] text-[var(--bento-muted)]"
                               : "bg-theme-accent shadow-xs"
@@ -845,13 +845,14 @@ export const BrandCreativeStudio: React.FC<BrandCreativeStudioProps> = ({
                         >
                           {tpl.lockedByPlan ? (
                             <>
-                              <Lock className="w-3.5 h-3.5" />
+                              <Lock className="w-3.5 h-3.5 shrink-0" />
                               <span>Pro Direction</span>
                             </>
                           ) : (
                             <>
-                              <Wand2 className="w-3.5 h-3.5" />
-                              <span>Personalize in Studio</span>
+                              <Wand2 className="w-3.5 h-3.5 shrink-0" />
+                              <span className="sm:hidden">Personalize</span>
+                              <span className="hidden sm:inline">Personalize in Studio</span>
                             </>
                           )}
                         </button>

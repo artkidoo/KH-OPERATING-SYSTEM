@@ -30,7 +30,6 @@ import {
   Fingerprint,
   ArrowRight,
   Send,
-  Layers,
   Wand2,
 } from "lucide-react";
 
@@ -101,42 +100,43 @@ export function CreativeDepartmentView({
     return (
       <div className="space-y-5">
         {/* Unified Brand Creative Department Header Tabs */}
-        <div className="bento-card rounded-2xl p-3 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2">
+        <div className="bento-card rounded-2xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3">
+          <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-1.5 sm:gap-2 w-full sm:w-auto">
             <button
               type="button"
               onClick={() => setBrandTab("studio")}
-              className={`flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition-colors cursor-pointer ${
+              className={`flex items-center justify-center sm:justify-start gap-1.5 rounded-xl px-2.5 sm:px-3.5 py-2 text-[11px] sm:text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
                 brandTab === "studio"
                   ? "bg-theme-accent shadow-xs"
                   : "bg-[var(--bento-bg)] text-[var(--bento-muted)] hover:text-[var(--bento-text)] border border-[var(--bento-border)]"
               }`}
             >
-              <Wand2 className="w-3.5 h-3.5" />
+              <Wand2 className="w-3.5 h-3.5 shrink-0" />
               <span>Creative Studio</span>
             </button>
             <button
               type="button"
               onClick={() => setBrandTab("strategy")}
-              className={`flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition-colors cursor-pointer ${
+              className={`flex items-center justify-center sm:justify-start gap-1.5 rounded-xl px-2.5 sm:px-3.5 py-2 text-[11px] sm:text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
                 brandTab === "strategy"
                   ? "bg-theme-accent shadow-xs"
                   : "bg-[var(--bento-bg)] text-[var(--bento-muted)] hover:text-[var(--bento-text)] border border-[var(--bento-border)]"
               }`}
             >
-              <Sparkles className="w-3.5 h-3.5" />
-              <span>Strategy, Moments &amp; Kits</span>
+              <Sparkles className="w-3.5 h-3.5 shrink-0" />
+              <span className="sm:hidden">Strategy &amp; Kits</span>
+              <span className="hidden sm:inline">Strategy, Moments &amp; Kits</span>
             </button>
             <button
               type="button"
               onClick={() => setBrandTab("foundations")}
-              className={`flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition-colors cursor-pointer ${
+              className={`col-span-2 sm:col-span-1 flex items-center justify-center sm:justify-start gap-1.5 rounded-xl px-2.5 sm:px-3.5 py-2 text-[11px] sm:text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
                 brandTab === "foundations"
                   ? "bg-theme-accent shadow-xs"
                   : "bg-[var(--bento-bg)] text-[var(--bento-muted)] hover:text-[var(--bento-text)] border border-[var(--bento-border)]"
               }`}
             >
-              <CheckSquare className="w-3.5 h-3.5" />
+              <CheckSquare className="w-3.5 h-3.5 shrink-0" />
               <span>Brand Foundations</span>
             </button>
           </div>
@@ -144,7 +144,7 @@ export function CreativeDepartmentView({
           <button
             type="button"
             onClick={() => onNavigateSection("brand-profile")}
-            className="flex items-center gap-1.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] px-3 py-2 text-xs font-semibold text-[var(--bento-text)] hover:border-[var(--accent-border)] transition-colors cursor-pointer"
+            className="flex items-center justify-center sm:justify-start gap-1.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] px-3 py-2 text-xs font-semibold text-[var(--bento-text)] hover:border-[var(--accent-border)] transition-colors cursor-pointer whitespace-nowrap shrink-0"
           >
             <Fingerprint className="w-3.5 h-3.5 text-[var(--accent-pill-text)]" />
             <span>Brand DNA</span>
@@ -220,42 +220,43 @@ export function CreativeDepartmentView({
   return (
     <div className="space-y-5">
       {/* Unified Artist Creative Department Header Tabs */}
-      <div className="bento-card rounded-2xl p-3 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2">
+      <div className="bento-card rounded-2xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3">
+        <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-1.5 sm:gap-2 w-full sm:w-auto">
           <button
             type="button"
             onClick={() => setArtistTab("releases")}
-            className={`flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition-colors cursor-pointer ${
+            className={`flex items-center justify-center sm:justify-start gap-1.5 rounded-xl px-2.5 sm:px-3.5 py-2 text-[11px] sm:text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
               artistTab === "releases"
                 ? "bg-theme-accent shadow-xs"
                 : "bg-[var(--bento-bg)] text-[var(--bento-muted)] hover:text-[var(--bento-text)] border border-[var(--bento-border)]"
             }`}
           >
-            <Disc3 className="w-3.5 h-3.5" />
-            <span>Releases &amp; Rollout</span>
+            <Disc3 className="w-3.5 h-3.5 shrink-0" />
+            <span className="sm:hidden">Releases</span>
+            <span className="hidden sm:inline">Releases &amp; Rollout</span>
           </button>
           <button
             type="button"
             onClick={() => setArtistTab("asset-kits")}
-            className={`flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition-colors cursor-pointer ${
+            className={`flex items-center justify-center sm:justify-start gap-1.5 rounded-xl px-2.5 sm:px-3.5 py-2 text-[11px] sm:text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
               artistTab === "asset-kits"
                 ? "bg-theme-accent shadow-xs"
                 : "bg-[var(--bento-bg)] text-[var(--bento-muted)] hover:text-[var(--bento-text)] border border-[var(--bento-border)]"
             }`}
           >
-            <Package className="w-3.5 h-3.5" />
+            <Package className="w-3.5 h-3.5 shrink-0" />
             <span>Asset Kits</span>
           </button>
           <button
             type="button"
             onClick={() => setArtistTab("resources")}
-            className={`flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition-colors cursor-pointer ${
+            className={`col-span-2 sm:col-span-1 flex items-center justify-center sm:justify-start gap-1.5 rounded-xl px-2.5 sm:px-3.5 py-2 text-[11px] sm:text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
               artistTab === "resources"
                 ? "bg-theme-accent shadow-xs"
                 : "bg-[var(--bento-bg)] text-[var(--bento-muted)] hover:text-[var(--bento-text)] border border-[var(--bento-border)]"
             }`}
           >
-            <BookOpen className="w-3.5 h-3.5" />
+            <BookOpen className="w-3.5 h-3.5 shrink-0" />
             <span>Release Resources</span>
           </button>
         </div>
@@ -263,7 +264,7 @@ export function CreativeDepartmentView({
         <button
           type="button"
           onClick={() => onNavigateSection("profile")}
-          className="flex items-center gap-1.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] px-3 py-2 text-xs font-semibold text-[var(--bento-text)] hover:border-[var(--accent-border)] transition-colors cursor-pointer"
+          className="flex items-center justify-center sm:justify-start gap-1.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] px-3 py-2 text-xs font-semibold text-[var(--bento-text)] hover:border-[var(--accent-border)] transition-colors cursor-pointer whitespace-nowrap shrink-0"
         >
           <Fingerprint className="w-3.5 h-3.5 text-[var(--accent-pill-text)]" />
           <span>Artist DNA</span>
@@ -289,11 +290,12 @@ export function CreativeDepartmentView({
 
       {artistTab === "resources" && (
         <div className="space-y-5 max-w-6xl mx-auto">
-          <div className="bento-card rounded-3xl p-6 md:p-8 flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div className="bento-card rounded-3xl p-4 sm:p-6 md:p-8 flex flex-col md:flex-row md:items-center justify-between gap-4">
             <div className="space-y-1.5">
-              <span className="bento-pill">
-                <Layers className="w-3 h-3" /> Curated Release Resources
-              </span>
+              <div className="inline-flex items-center gap-2 font-mono text-[10px] font-bold uppercase tracking-[0.18em] text-[var(--accent-pill-text)]">
+                <span className="h-[1px] w-4 bg-[var(--accent-color)]" />
+                <span>Curated Release Resources</span>
+              </div>
               <h2 className="font-['Space_Grotesk'] text-xl md:text-2xl font-bold text-[var(--bento-text)]">
                 Prepare Briefs &amp; Release Assets Without Guesswork
               </h2>
@@ -307,27 +309,27 @@ export function CreativeDepartmentView({
             <button
               type="button"
               onClick={() => onNavigateSection("requests")}
-              className="inline-flex items-center gap-2 rounded-xl bg-theme-accent px-4 py-2.5 text-xs font-bold shrink-0 cursor-pointer shadow-sm"
+              className="inline-flex items-center justify-center gap-2 rounded-xl bg-theme-accent px-4 py-2.5 text-xs font-bold shrink-0 cursor-pointer shadow-sm whitespace-nowrap"
             >
               <Send className="w-3.5 h-3.5" />
               <span>Open Studio Requests</span>
             </button>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="grid grid-cols-2 gap-2.5 sm:gap-4">
             {artistResourcePlaybooks.map((item) => (
               <div
                 key={item.id}
-                className="bento-card rounded-2xl p-5 flex flex-col justify-between gap-4"
+                className="bento-card rounded-2xl p-3.5 sm:p-5 flex flex-col justify-between gap-3 sm:gap-4"
               >
-                <div className="space-y-2">
+                <div className="space-y-1.5 sm:space-y-2">
                   <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-[var(--accent-pill-text)]">
                     {item.category}
                   </span>
-                  <h3 className="font-['Space_Grotesk'] text-base font-bold text-[var(--bento-text)]">
+                  <h3 className="font-['Space_Grotesk'] text-xs sm:text-base font-bold text-[var(--bento-text)] leading-snug">
                     {item.title}
                   </h3>
-                  <p className="text-xs leading-relaxed text-[var(--bento-muted)]">
+                  <p className="text-[11px] sm:text-xs leading-relaxed text-[var(--bento-muted)] line-clamp-3 sm:line-clamp-none">
                     {item.description}
                   </p>
                 </div>

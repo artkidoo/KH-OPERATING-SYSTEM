@@ -76,7 +76,7 @@ export const HomepageRouter: React.FC<HomepageRouterProps> = ({
   }
 
   const effectiveVariantId: HomepageVariantId =
-    previewVariantId || bundle?.activeVariantId || "experimental_culture";
+    previewVariantId || bundle?.activeVariantId || "studio_os_classic";
 
   const effectiveConfig: HomepageVariantConfig | undefined =
     previewConfigOverride || bundle?.variantConfig;

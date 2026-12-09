@@ -522,7 +522,7 @@ export const CmsAdminTab: React.FC<CmsAdminTabProps> = ({ currentUserRole, onRef
                 <div className="p-6 rounded-xl border border-dashed border-theme-main text-center text-xs text-theme-muted space-y-1">
                   <div>No case studies created in this track yet.</div>
                   <div className="text-[11px]">
-                    Public /portfolio honestly shows Illustrative Format Specimens until approved work is published.
+                    Public homepage and /portfolio hide portfolio sections until approved client work is published.
                   </div>
                 </div>
               ) : (
