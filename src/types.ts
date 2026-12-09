@@ -3064,7 +3064,7 @@ export interface AdminAuditLogItem {
   adminName: string;
   adminRole: SystemAdminRole;
   action: string;
-  targetType: 'user' | 'workspace' | 'feature_flag' | 'system' | 'support' | 'security' | 'brand_room' | 'cms' | 'creative_request' | 'production_job' | 'asset' | 'billing';
+  targetType: 'user' | 'workspace' | 'feature_flag' | 'system' | 'support' | 'security' | 'brand_room' | 'brand_creative_catalog' | 'cms' | 'creative_request' | 'production_job' | 'asset' | 'billing';
   targetId: string;
   targetName?: string;
   details: string | Record<string, any>;
@@ -4606,5 +4606,226 @@ export interface PublicHomepageBundle {
   previewMode?: boolean;
   sharedContent: HomepageSharedContentBundle;
 }
+
+// ==========================================
+// PHASE 18: BRAND CREATIVE ECOSYSTEM & SELF-SERVE CATALOG
+// ==========================================
+
+export type BrandCreativeFormatId =
+  | 'sq_1_1'
+  | 'portrait_4_5'
+  | 'story_9_16'
+  | 'landscape_16_9'
+  | 'banner_wide'
+  | 'doc_a4';
+
+export type BrandCreativeTreatmentId =
+  | 'clean'
+  | 'paper_grain'
+  | 'halftone_dots'
+  | 'risograph_offset'
+  | 'editorial_grid'
+  | 'duotone_wash'
+  | 'frame_rule';
+
+export type BrandCreativeObjective =
+  | 'launch'
+  | 'awareness'
+  | 'promotion'
+  | 'education'
+  | 'trust'
+  | 'direct_response';
+
+export type BrandCreativeContentType =
+  | 'social_post'
+  | 'campaign_banner'
+  | 'story_reel'
+  | 'editorial_poster'
+  | 'one_sheet'
+  | 'motion_promo';
+
+export type BrandCreativeTemplateStatus =
+  | 'draft'
+  | 'staging'
+  | 'published'
+  | 'retired'
+  | 'archived';
+
+export type BrandCreativeTierAccess = 'free' | 'pro';
+
+export type BrandCreativePaletteVariantId =
+  | 'brand_dark'
+  | 'brand_light'
+  | 'brand_primary'
+  | 'brand_secondary'
+  | 'editorial_stone'
+  | 'high_contrast_ink';
+
+export interface BrandCreativeFormatMeta {
+  id: BrandCreativeFormatId;
+  label: string;
+  shortLabel: string;
+  aspectRatio: string;
+  width: number;
+  height: number;
+  channelHint: string;
+  supportsPrint?: boolean;
+}
+
+export interface BrandCreativeTreatmentMeta {
+  id: BrandCreativeTreatmentId;
+  label: string;
+  description: string;
+  mood: string;
+}
+
+export interface BrandCreativeCollection {
+  id: string;
+  slug: string;
+  name: string;
+  seasonLabel: string;
+  description: string;
+  targetObjectives: BrandCreativeObjective[];
+  recommendedIndustries: string[];
+  featured: boolean;
+  status: BrandCreativeTemplateStatus;
+  displayOrder: number;
+  createdBy: string;
+  updatedBy?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface BrandCreativeTemplateVersionEntry {
+  version: number;
+  status: BrandCreativeTemplateStatus;
+  note?: string;
+  updatedBy: string;
+  updatedAt: string;
+  snapshot: {
+    name: string;
+    layoutId: BrandRoomLayoutId;
+    compositionFamilyId: string;
+    supportedFormats: BrandCreativeFormatId[];
+    tierAccess: BrandCreativeTierAccess;
+  };
+}
+
+export interface BrandCreativeTemplate {
+  id: string;
+  slug: string;
+  collectionId: string;
+  name: string;
+  summary: string;
+  objective: BrandCreativeObjective;
+  contentType: BrandCreativeContentType;
+  compositionFamilyId: string;
+  layoutId: BrandRoomLayoutId;
+  defaultIllustrationId: BrandRoomIllustrationId;
+  supportedFormats: BrandCreativeFormatId[];
+  defaultFormatId: BrandCreativeFormatId;
+  supportedTreatments: BrandCreativeTreatmentId[];
+  defaultTreatmentId: BrandCreativeTreatmentId;
+  defaultPaletteVariant: BrandCreativePaletteVariantId;
+  recommendedIndustries: string[];
+  motionPresetId?: BrandRoomMotionPresetId;
+  motionDirectionId?: BrandRoomMotionDirectionId;
+  supportsImageSlot: boolean;
+  defaultCopy: {
+    eyebrowTemplate: string;
+    headlineTemplate: string;
+    subheadlineTemplate: string;
+    bodyTemplate: string;
+    ctaLabel: string;
+    categoryLabel: string;
+  };
+  tierAccess: BrandCreativeTierAccess;
+  featured: boolean;
+  status: BrandCreativeTemplateStatus;
+  version: number;
+  versionHistory?: BrandCreativeTemplateVersionEntry[];
+  createdBy: string;
+  updatedBy?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface MemberBrandCreativeDesignState {
+  eyebrow: string;
+  headline: string;
+  subheadline: string;
+  bodyCopy: string;
+  ctaLabel: string;
+  categoryLabel: string;
+  layoutId: BrandRoomLayoutId;
+  illustrationId: BrandRoomIllustrationId;
+  paletteVariant: BrandCreativePaletteVariantId;
+  treatmentIds: BrandCreativeTreatmentId[];
+  imageUrl?: string;
+  showLogo: boolean;
+  showFooterContact: boolean;
+  motionEnabled: boolean;
+  motionPresetId?: BrandRoomMotionPresetId;
+  motionDirectionId?: BrandRoomMotionDirectionId;
+}
+
+export interface BrandCreativeProject {
+  id: string;
+  workspaceId: string;
+  title: string;
+  templateId: string;
+  templateVersion: number;
+  collectionId?: string;
+  compositionFamilyId: string;
+  activeFormatId: BrandCreativeFormatId;
+  linkedProductId?: string;
+  linkedMomentId?: string;
+  design: MemberBrandCreativeDesignState;
+  savedAssetIds: string[];
+  exportCount: number;
+  lastExportedAt?: string;
+  version: number;
+  createdBy: string;
+  updatedBy?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface BrandCreativeUsageLog {
+  id: string;
+  workspaceId: string;
+  userId: string;
+  kind: 'generation' | 'export' | 'ai_copy' | 'library_save';
+  templateId?: string;
+  projectId?: string;
+  formatId?: string;
+  exportType?: 'png' | 'jpeg' | 'svg' | 'pdf' | 'batch_pack' | 'html_motion';
+  count: number;
+  createdAt: string;
+}
+
+export interface BrandCreativeQuotaSummary {
+  planCode: string;
+  tier: 'free' | 'pro';
+  generationsUsed: number;
+  generationsLimit: number;
+  exportsUsed: number;
+  exportsLimit: number;
+  storageBytesUsed: number;
+  storageBytesLimit: number;
+  canUseProTemplates: boolean;
+  canBatchExport: boolean;
+}
+
+export interface BrandCreativeCatalogItemView extends BrandCreativeTemplate {
+  collectionName?: string;
+  compositionFamilyName?: string;
+  compositionGrammarSummary?: string;
+  industryMatchScore: number;
+  industryMatchReason?: string;
+  lockedByPlan: boolean;
+  hydratedPreviewDesign: MemberBrandCreativeDesignState;
+}
+
 
 

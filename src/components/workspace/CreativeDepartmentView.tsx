@@ -16,6 +16,9 @@ const BrandMarketingView = lazy(() =>
 const BrandNeedsOverview = lazy(() =>
   import("../brand/BrandNeedsOverview").then((m) => ({ default: m.BrandNeedsOverview }))
 );
+const BrandCreativeStudio = lazy(() =>
+  import("../brand/BrandCreativeStudio").then((m) => ({ default: m.BrandCreativeStudio }))
+);
 
 const CreativeSubViewFallback = <WorkspaceModuleSkeleton cards={4} />;
 import {
@@ -28,10 +31,11 @@ import {
   ArrowRight,
   Send,
   Layers,
+  Wand2,
 } from "lucide-react";
 
 type ArtistSubTab = "releases" | "asset-kits" | "resources";
-type BrandSubTab = "strategy" | "foundations";
+type BrandSubTab = "studio" | "strategy" | "foundations";
 
 export function CreativeDepartmentView({
   initialSection,
@@ -54,7 +58,13 @@ export function CreativeDepartmentView({
       ? "asset-kits"
       : "releases"
   );
-  const [brandTab, setBrandTab] = useState<BrandSubTab>("strategy");
+  const [brandTab, setBrandTab] = useState<BrandSubTab>(() =>
+    initialSection === "marketing" ||
+    initialSection === "brand-kits" ||
+    initialSection === "presentations"
+      ? "strategy"
+      : "studio"
+  );
 
   useEffect(() => {
     if (identity === "artist") {
@@ -68,11 +78,12 @@ export function CreativeDepartmentView({
         setArtistTab("releases");
       }
     } else if (identity === "brand") {
-      if (
+      if (initialSection === "brand-studio" || initialSection === "creative-department") {
+        setBrandTab("studio");
+      } else if (
         initialSection === "marketing" ||
         initialSection === "brand-kits" ||
-        initialSection === "presentations" ||
-        initialSection === "creative"
+        initialSection === "presentations"
       ) {
         setBrandTab("strategy");
       }
@@ -92,6 +103,18 @@ export function CreativeDepartmentView({
         {/* Unified Brand Creative Department Header Tabs */}
         <div className="bento-card rounded-2xl p-3 flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setBrandTab("studio")}
+              className={`flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition-colors cursor-pointer ${
+                brandTab === "studio"
+                  ? "bg-theme-accent shadow-xs"
+                  : "bg-[var(--bento-bg)] text-[var(--bento-muted)] hover:text-[var(--bento-text)] border border-[var(--bento-border)]"
+              }`}
+            >
+              <Wand2 className="w-3.5 h-3.5" />
+              <span>Creative Studio</span>
+            </button>
             <button
               type="button"
               onClick={() => setBrandTab("strategy")}
@@ -129,7 +152,13 @@ export function CreativeDepartmentView({
         </div>
 
         <Suspense fallback={CreativeSubViewFallback}>
-          {brandTab === "strategy" ? (
+          {brandTab === "studio" ? (
+            <BrandCreativeStudio
+              onNotify={onNotify}
+              onNavigateSection={onNavigateSection}
+              onRequest={onBrandRequest}
+            />
+          ) : brandTab === "strategy" ? (
             <BrandMarketingView
               onNotify={onNotify}
               initialTab={marketingInitialTab}

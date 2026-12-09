@@ -31,6 +31,10 @@ import {
   createInitialHomepageExperienceState,
   normalizeHomepageExperienceState,
 } from "../domain/homepageManager";
+import {
+  DEFAULT_BRAND_CREATIVE_COLLECTIONS,
+  DEFAULT_BRAND_CREATIVE_TEMPLATES,
+} from "../domain/brandCreativeCatalog";
 
 export interface MigrationReport {
   version: number;
@@ -1389,8 +1393,69 @@ export function runDomainMigrations(data: DatabaseSchema): MigrationReport {
     appliedSteps.push("migrate_v15_homepage_experience");
   }
 
+  // ---- Migration v16: Phase 18 Brand Creative Ecosystem Catalog & Usage Foundations (idempotent) ----
+  let v16Touched = false;
+  if (!Array.isArray((data as any).brand_creative_collections)) {
+    (data as any).brand_creative_collections = [];
+    v16Touched = true;
+  }
+  if (!Array.isArray((data as any).brand_creative_templates)) {
+    (data as any).brand_creative_templates = [];
+    v16Touched = true;
+  }
+  if (!Array.isArray((data as any).brand_creative_projects)) {
+    (data as any).brand_creative_projects = [];
+    v16Touched = true;
+  }
+  if (!Array.isArray((data as any).brand_creative_usage_logs)) {
+    (data as any).brand_creative_usage_logs = [];
+    v16Touched = true;
+  }
+
+  const catalogInitialized = Boolean(
+    (data.platform_settings as any)?.brandCreativeCatalogInitialized
+  );
+  if (!catalogInitialized) {
+    const existingColIds = new Set(
+      ((data as any).brand_creative_collections || []).map((c: any) => c.id)
+    );
+    for (const seedCol of DEFAULT_BRAND_CREATIVE_COLLECTIONS) {
+      if (!existingColIds.has(seedCol.id)) {
+        (data as any).brand_creative_collections.push({
+          ...seedCol,
+          targetObjectives: [...seedCol.targetObjectives],
+          recommendedIndustries: [...seedCol.recommendedIndustries],
+        });
+      }
+    }
+
+    const existingTplIds = new Set(
+      ((data as any).brand_creative_templates || []).map((t: any) => t.id)
+    );
+    for (const seedTpl of DEFAULT_BRAND_CREATIVE_TEMPLATES) {
+      if (!existingTplIds.has(seedTpl.id)) {
+        (data as any).brand_creative_templates.push({
+          ...seedTpl,
+          supportedFormats: [...seedTpl.supportedFormats],
+          supportedTreatments: [...seedTpl.supportedTreatments],
+          recommendedIndustries: [...seedTpl.recommendedIndustries],
+          defaultCopy: { ...seedTpl.defaultCopy },
+          versionHistory: seedTpl.versionHistory ? [...seedTpl.versionHistory] : [],
+        });
+      }
+    }
+
+    (data.platform_settings as any).brandCreativeCatalogInitialized = true;
+    v16Touched = true;
+  }
+
+  if (v16Touched) {
+    changed = true;
+    appliedSteps.push("migrate_v16_brand_creative_ecosystem");
+  }
+
   return {
-    version: 15,
+    version: 16,
     appliedSteps,
     changed,
     stats,

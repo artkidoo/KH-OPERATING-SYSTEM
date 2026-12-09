@@ -78,6 +78,10 @@ const ARRAY_COLLECTIONS = [
   "document_requests",
   "document_template_versions",
   "generated_documents",
+  "brand_creative_collections",
+  "brand_creative_templates",
+  "brand_creative_projects",
+  "brand_creative_usage_logs",
 ] as const;
 
 export type ArrayCollectionKey = (typeof ARRAY_COLLECTIONS)[number];
@@ -146,6 +150,10 @@ export function createEmptyDatabase(): DatabaseSchema {
     document_requests: [],
     document_template_versions: [],
     generated_documents: [],
+    brand_creative_collections: [],
+    brand_creative_templates: [],
+    brand_creative_projects: [],
+    brand_creative_usage_logs: [],
     platform_settings: {
       id: "global",
       maintenanceMode: false,
@@ -167,6 +175,7 @@ export function createEmptyDatabase(): DatabaseSchema {
       },
       businessDocumentTemplates: null,
       homepageExperience: null,
+      brandCreativeCatalogInitialized: false,
     },
   };
 }

@@ -137,6 +137,15 @@ import {
   HomepageVariantId,
   HomepageVariantStatus,
   PublicHomepageBundle,
+  BrandCreativeCatalogItemView,
+  BrandCreativeCollection,
+  BrandCreativeFormatMeta,
+  BrandCreativeProject,
+  BrandCreativeQuotaSummary,
+  BrandCreativeTemplate,
+  BrandCreativeTemplateStatus,
+  BrandCreativeTreatmentMeta,
+  MemberBrandCreativeDesignState,
 } from "../types";
 import type {
   BusinessDocumentTemplate,
@@ -3622,4 +3631,233 @@ export const api = {
       );
     },
   },
+
+  brandCreative: {
+    getCatalog: async (workspaceId: string) => {
+      return request<{
+        collections: BrandCreativeCollection[];
+        templates: BrandCreativeCatalogItemView[];
+        metadata: {
+          formats: BrandCreativeFormatMeta[];
+          treatments: BrandCreativeTreatmentMeta[];
+          objectives: Array<{ id: string; label: string }>;
+          contentTypes: Array<{ id: string; label: string }>;
+          paletteVariants: Array<{ id: string; label: string; description: string }>;
+          compositionFamilies: Array<{
+            id: string;
+            name: string;
+            category: string;
+            summary: string;
+            aspectRatios: string[];
+            visualGrammar: string[];
+          }>;
+          industries: Array<{ id: string; label: string; shortLabel: string }>;
+          motionPresets: any[];
+          motionDirections: any[];
+        };
+        projects: BrandCreativeProject[];
+        quota: BrandCreativeQuotaSummary;
+      }>(`/api/workspaces/${encodeURIComponent(workspaceId)}/brand-creative/catalog`);
+    },
+
+    listProjects: async (workspaceId: string) => {
+      return request<{ projects: BrandCreativeProject[]; quota: BrandCreativeQuotaSummary }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/brand-creative/projects`
+      );
+    },
+
+    createProject: async (
+      workspaceId: string,
+      payload: {
+        title: string;
+        templateId: string;
+        activeFormatId: string;
+        linkedProductId?: string;
+        linkedMomentId?: string;
+        design: MemberBrandCreativeDesignState;
+      }
+    ) => {
+      return request<{ project: BrandCreativeProject; quota: BrandCreativeQuotaSummary }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/brand-creative/projects`,
+        {
+          method: "POST",
+          body: JSON.stringify(payload),
+        }
+      );
+    },
+
+    updateProject: async (
+      workspaceId: string,
+      projectId: string,
+      payload: {
+        title?: string;
+        activeFormatId?: string;
+        linkedProductId?: string;
+        linkedMomentId?: string;
+        design?: MemberBrandCreativeDesignState;
+      }
+    ) => {
+      return request<{ project: BrandCreativeProject }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/brand-creative/projects/${encodeURIComponent(
+          projectId
+        )}`,
+        {
+          method: "PUT",
+          body: JSON.stringify(payload),
+        }
+      );
+    },
+
+    deleteProject: async (workspaceId: string, projectId: string) => {
+      return request<{ success: boolean }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/brand-creative/projects/${encodeURIComponent(
+          projectId
+        )}`,
+        { method: "DELETE" }
+      );
+    },
+
+    saveToLibrary: async (
+      workspaceId: string,
+      projectId: string,
+      payload: { name: string; imageDataUrl: string; formatId: string }
+    ) => {
+      return request<{
+        success: boolean;
+        asset: Asset;
+        project: BrandCreativeProject;
+        quota: BrandCreativeQuotaSummary;
+      }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/brand-creative/projects/${encodeURIComponent(
+          projectId
+        )}/save-to-library`,
+        {
+          method: "POST",
+          body: JSON.stringify(payload),
+        }
+      );
+    },
+
+    recordExport: async (
+      workspaceId: string,
+      payload: {
+        projectId?: string;
+        templateId?: string;
+        formatId?: string;
+        exportType: "png" | "jpeg" | "svg" | "pdf" | "batch_pack" | "html_motion";
+        count?: number;
+      }
+    ) => {
+      return request<{
+        success: boolean;
+        project?: BrandCreativeProject;
+        quota: BrandCreativeQuotaSummary;
+      }>(`/api/workspaces/${encodeURIComponent(workspaceId)}/brand-creative/exports`, {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+    },
+
+    aiAdaptCopy: async (
+      workspaceId: string,
+      payload: {
+        templateId?: string;
+        focus?: string;
+        linkedProductId?: string;
+        linkedMomentId?: string;
+        currentHeadline?: string;
+      }
+    ) => {
+      return request<{
+        source: "gemini-ai" | "brand-dna-structured-fallback";
+        copy: {
+          eyebrow: string;
+          headline: string;
+          subheadline: string;
+          bodyCopy: string;
+          ctaLabel: string;
+        };
+        quota: BrandCreativeQuotaSummary;
+      }>(`/api/workspaces/${encodeURIComponent(workspaceId)}/brand-creative/ai-copy`, {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+    },
+  },
+
+  adminBrandCatalog: {
+    getOverview: async () => {
+      return request<{
+        collections: BrandCreativeCollection[];
+        templates: BrandCreativeTemplate[];
+        metadata: any;
+        stats: {
+          totalCollections: number;
+          publishedCollections: number;
+          totalTemplates: number;
+          publishedTemplates: number;
+          stagingOrDraftTemplates: number;
+          proTemplates: number;
+        };
+        auditLogs: AdminAuditLogItem[];
+      }>(`/api/admin/brand-catalog/overview`);
+    },
+
+    createCollection: async (payload: Partial<BrandCreativeCollection>) => {
+      return request<{ success: boolean; collection: BrandCreativeCollection }>(
+        `/api/admin/brand-catalog/collections`,
+        { method: "POST", body: JSON.stringify(payload) }
+      );
+    },
+
+    updateCollection: async (id: string, payload: Partial<BrandCreativeCollection>) => {
+      return request<{ success: boolean; collection: BrandCreativeCollection }>(
+        `/api/admin/brand-catalog/collections/${encodeURIComponent(id)}`,
+        { method: "PATCH", body: JSON.stringify(payload) }
+      );
+    },
+
+    deleteCollection: async (id: string) => {
+      return request<{ success: boolean }>(
+        `/api/admin/brand-catalog/collections/${encodeURIComponent(id)}`,
+        { method: "DELETE" }
+      );
+    },
+
+    createTemplate: async (payload: Partial<BrandCreativeTemplate> & { versionNote?: string }) => {
+      return request<{ success: boolean; template: BrandCreativeTemplate }>(
+        `/api/admin/brand-catalog/templates`,
+        { method: "POST", body: JSON.stringify(payload) }
+      );
+    },
+
+    updateTemplate: async (
+      id: string,
+      payload: Partial<BrandCreativeTemplate> & { versionNote?: string }
+    ) => {
+      return request<{ success: boolean; template: BrandCreativeTemplate }>(
+        `/api/admin/brand-catalog/templates/${encodeURIComponent(id)}`,
+        { method: "PATCH", body: JSON.stringify(payload) }
+      );
+    },
+
+    transitionStatus: async (
+      id: string,
+      status: BrandCreativeTemplateStatus,
+      note?: string
+    ) => {
+      return request<{ success: boolean; template: BrandCreativeTemplate }>(
+        `/api/admin/brand-catalog/templates/${encodeURIComponent(id)}/status`,
+        { method: "POST", body: JSON.stringify({ status, note }) }
+      );
+    },
+
+    deleteTemplate: async (id: string) => {
+      return request<{ success: boolean }>(
+        `/api/admin/brand-catalog/templates/${encodeURIComponent(id)}`,
+        { method: "DELETE" }
+      );
+    },
+  },
 };
+

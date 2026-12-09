@@ -62,6 +62,7 @@ import { DocumentTemplateManagementTab } from "./DocumentTemplateManagementTab";
 import { ProductionConfigTab } from "./ProductionConfigTab";
 import { BillingAdminTab } from "./BillingAdminTab";
 import { BrandRoomTab } from "./BrandRoomTab";
+import { CreativeCatalogTab } from "./CreativeCatalogTab";
 import { CmsAdminTab } from "./CmsAdminTab";
 import { HomepageExperienceTab } from "./HomepageExperienceTab";
 import { SeoDiscoverabilityTab } from "./SeoDiscoverabilityTab";
@@ -81,6 +82,7 @@ export type AdminSubTab =
   | "production-jobs"
   | "production-config"
   | "document-templates"
+  | "brand-catalog"
   | "brand-room"
   | "cms"
   | "homepage"
@@ -123,6 +125,7 @@ const SUB_TAB_PATH: Record<AdminSubTab, string> = {
   "production-jobs": "production-engine",
   "production-config": "services",
   "document-templates": "templates",
+  "brand-catalog": "brand-catalog",
   "brand-room": "brand-room",
   cms: "cms",
   homepage: "homepage",
@@ -494,6 +497,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             shortLabel: "Documents",
             icon: <FileText className="w-3.5 h-3.5" />,
             description: "Contract presets, brand guideline layouts, and business doc templates",
+          },
+          {
+            id: "brand-catalog",
+            label: "Brand Creative Catalog",
+            shortLabel: "Catalog",
+            icon: <Wand2 className="w-3.5 h-3.5" />,
+            description:
+              "Curated member creative collections, directions, staging preview & quota tiers",
           },
         ],
       },
@@ -1224,6 +1235,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 onRefresh={fetchOverviewStats}
                 onNavigateTab={(tabId) => setActiveSubTab(tabId as AdminSubTab)}
               />
+            )}
+            {safeSubTab === "brand-catalog" && (
+              <CreativeCatalogTab currentUserRole={effectiveRole} onRefreshStats={fetchOverviewStats} />
             )}
             {safeSubTab === "brand-room" && (
               <BrandRoomTab currentUserRole={effectiveRole} onRefreshStats={fetchOverviewStats} />

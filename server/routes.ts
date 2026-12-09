@@ -135,6 +135,16 @@ import {
   type BrandMomentCategory,
   type BrandOpportunityDecisionAction,
 } from "./domain/brandCreativeOS.js";
+import {
+  BRAND_CREATIVE_FORMATS,
+  VALID_FORMAT_IDS,
+  VALID_TEMPLATE_STATUSES,
+  VALID_TREATMENT_IDS,
+  buildMemberCatalogView,
+  getBrandCreativeCatalogMetadata,
+  getBrandCreativeFormatById,
+  hydrateTemplateCopyWithBrandPlan,
+} from "./domain/brandCreativeCatalog";
 import { registerDomainAiRoutes } from "./ai/aiRoutes";
 import {
   canAcceptClientApproval,
@@ -14003,10 +14013,863 @@ apiRouter.post(
       res.status(400).json({ error: err?.message || "Unable to revert homepage variant" });
     }
   }
+);// ==========================================
+// PHASE 18: BRAND CREATIVE ECOSYSTEM & SELF-SERVE CATALOG
+// ==========================================
+
+function buildWorkspaceBrandCreativeQuota(workspaceId: string) {
+  const entitlements = db.getWorkspaceEntitlements(workspaceId, true);
+  const usage = db.getWorkspaceUsageMetrics(workspaceId);
+  const creativeUsage = db.getBrandCreativeUsageMetrics(workspaceId);
+  const tier = entitlements?.effectiveTier || "free";
+  const limits = entitlements?.limits || {
+    storageMB: 2048,
+    storageBytes: 2048 * 1024 * 1024,
+    generations: 20,
+    exports: 20,
+    productionRequests: 2,
+    revisions: 2,
+  };
+  return {
+    planCode: entitlements?.effectivePlanCode || "brand_free",
+    tier,
+    generationsUsed: creativeUsage.generationsUsedThisCycle,
+    generationsLimit: limits.generations,
+    exportsUsed: creativeUsage.exportsUsedThisCycle,
+    exportsLimit: limits.exports,
+    storageBytesUsed: usage.storageBytesUsed,
+    storageBytesLimit: limits.storageBytes,
+    canUseProTemplates: tier === "pro",
+    canBatchExport: tier === "pro",
+  };
+}
+
+function sanitizeMemberDesignState(
+  rawDesign: any,
+  fallback?: any
+): { ok: true; value: any } | { ok: false; error: string } {
+  const d = rawDesign && typeof rawDesign === "object" ? rawDesign : {};
+  const imageUrlRaw =
+    d.imageUrl !== undefined ? String(d.imageUrl || "").trim() : fallback?.imageUrl || "";
+  if (imageUrlRaw) {
+    if (!isSafeAssetUrl(imageUrlRaw) || /^data:image\/svg/i.test(imageUrlRaw)) {
+      return {
+        ok: false,
+        error: "Image URL must be a safe HTTPS URL, /uploads path, or raster image data URI",
+      };
+    }
+  }
+
+  const validLayouts = new Set([
+    "illustrated_story",
+    "split_showcase",
+    "brutalist_typo",
+    "diagram_explainer",
+    "swiss_editorial",
+    "monolith_quote",
+    "kinetic_poster",
+    "cinematic_banner",
+    "manifesto_column",
+    "product_release_grid",
+  ]);
+  const validIllustrations = new Set([
+    "artist_studio_session",
+    "brand_identity_architecture",
+    "creative_ops_pipeline",
+    "membership_ecosystem",
+    "creative_brain_network",
+    "african_creative_futures",
+    "release_rollout_stages",
+    "audio_mastering_waveform",
+    "community_creative_circle",
+    "abstract_editorial_sculpture",
+  ]);
+  const validPalettes = new Set([
+    "brand_dark",
+    "brand_light",
+    "brand_primary",
+    "brand_secondary",
+    "editorial_stone",
+    "high_contrast_ink",
+  ]);
+
+  const rawTreatments = Array.isArray(d.treatmentIds)
+    ? d.treatmentIds.filter((t: any) => VALID_TREATMENT_IDS.has(t))
+    : fallback?.treatmentIds || ["clean"];
+
+  return {
+    ok: true,
+    value: {
+      eyebrow: String(d.eyebrow ?? fallback?.eyebrow ?? "").trim().slice(0, 120),
+      headline: String(d.headline ?? fallback?.headline ?? "Brand Story").trim().slice(0, 220),
+      subheadline: String(d.subheadline ?? fallback?.subheadline ?? "").trim().slice(0, 320),
+      bodyCopy: String(d.bodyCopy ?? fallback?.bodyCopy ?? "").trim().slice(0, 500),
+      ctaLabel: String(d.ctaLabel ?? fallback?.ctaLabel ?? "Explore Offer").trim().slice(0, 48),
+      categoryLabel: String(d.categoryLabel ?? fallback?.categoryLabel ?? "CAMPAIGN").trim().slice(0, 48),
+      layoutId: validLayouts.has(String(d.layoutId))
+        ? String(d.layoutId)
+        : fallback?.layoutId || "split_showcase",
+      illustrationId: validIllustrations.has(String(d.illustrationId))
+        ? String(d.illustrationId)
+        : fallback?.illustrationId || "brand_identity_architecture",
+      paletteVariant: validPalettes.has(String(d.paletteVariant))
+        ? String(d.paletteVariant)
+        : fallback?.paletteVariant || "brand_dark",
+      treatmentIds: rawTreatments.length > 0 ? rawTreatments.slice(0, 4) : ["clean"],
+      ...(imageUrlRaw ? { imageUrl: imageUrlRaw } : {}),
+      showLogo: d.showLogo !== undefined ? Boolean(d.showLogo) : fallback?.showLogo ?? true,
+      showFooterContact:
+        d.showFooterContact !== undefined
+          ? Boolean(d.showFooterContact)
+          : fallback?.showFooterContact ?? true,
+      motionEnabled:
+        d.motionEnabled !== undefined ? Boolean(d.motionEnabled) : fallback?.motionEnabled ?? false,
+      motionPresetId: d.motionPresetId || fallback?.motionPresetId || undefined,
+      motionDirectionId: d.motionDirectionId || fallback?.motionDirectionId || undefined,
+    },
+  };
+}
+
+apiRouter.get(
+  "/workspaces/:workspaceId/brand-creative/catalog",
+  requireAuth,
+  requireWorkspaceAccess,
+  requireWorkspaceIdentity("brand"),
+  (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const workspaceId = req.params.workspaceId;
+      const brandPlan = computeWorkspaceBrandPlan(workspaceId);
+      const quota = buildWorkspaceBrandCreativeQuota(workspaceId);
+      const collections = db.getBrandCreativeCollections(true);
+      const templates = db.getBrandCreativeTemplates(true);
+      const view = buildMemberCatalogView({
+        collections,
+        templates,
+        brandPlan,
+        isPro: quota.canUseProTemplates,
+      });
+      const projects = db.getBrandCreativeProjects(workspaceId);
+      res.json({
+        collections: view.collections,
+        templates: view.templates,
+        metadata: getBrandCreativeCatalogMetadata(),
+        projects,
+        quota,
+      });
+    } catch (err: any) {
+      res.status(500).json({ error: err?.message || "Failed to load Brand Creative Catalog" });
+    }
+  }
 );
 
+apiRouter.get(
+  "/workspaces/:workspaceId/brand-creative/projects",
+  requireAuth,
+  requireWorkspaceAccess,
+  requireWorkspaceIdentity("brand"),
+  (req: AuthenticatedRequest, res: Response) => {
+    const projects = db.getBrandCreativeProjects(req.params.workspaceId);
+    res.json({ projects, quota: buildWorkspaceBrandCreativeQuota(req.params.workspaceId) });
+  }
+);
 
+apiRouter.post(
+  "/workspaces/:workspaceId/brand-creative/projects",
+  requireAuth,
+  requireWorkspaceAccess,
+  requireWorkspaceIdentity("brand"),
+  (req: AuthenticatedRequest, res: Response) => {
+    const workspaceId = req.params.workspaceId;
+    if (!canEditWorkspaceContent(req.user!, workspaceId)) {
+      return res
+        .status(403)
+        .json({ error: "Forbidden: Insufficient permissions to create Brand Studio projects" });
+    }
+    const { title, templateId, activeFormatId, linkedProductId, linkedMomentId, design } =
+      req.body || {};
+    const titleCheck = validateBoundedString(title || "Brand Creative Draft", "title", {
+      required: true,
+      maxLength: 140,
+    });
+    if (!titleCheck.ok) return res.status(400).json({ error: titleCheck.error });
 
+    const template = db.getBrandCreativeTemplateById(String(templateId || ""));
+    if (!template || template.status !== "published") {
+      return res.status(404).json({ error: "Creative direction template not found or not published" });
+    }
 
+    const quota = buildWorkspaceBrandCreativeQuota(workspaceId);
+    if (template.tierAccess === "pro" && !quota.canUseProTemplates) {
+      return res.status(403).json({
+        error: "This direction is reserved for Brand Pro workspaces. Upgrade to Pro to create with it.",
+        code: "PRO_PLAN_REQUIRED",
+      });
+    }
+    if (quota.generationsUsed >= quota.generationsLimit) {
+      return res.status(403).json({
+        error: `Monthly studio generation limit (${quota.generationsLimit}) reached on ${quota.planCode}.`,
+        code: "GENERATION_QUOTA_EXCEEDED",
+      });
+    }
 
+    const safeFormatId = VALID_FORMAT_IDS.has(activeFormatId)
+      ? activeFormatId
+      : template.defaultFormatId;
+    const designCheck = sanitizeMemberDesignState(design, {
+      layoutId: template.layoutId,
+      illustrationId: template.defaultIllustrationId,
+      paletteVariant: template.defaultPaletteVariant,
+      treatmentIds: [template.defaultTreatmentId],
+    });
+    if (designCheck.ok === false) {
+      return res.status(400).json({ error: designCheck.error });
+    }
+
+    const project = db.createBrandCreativeProject({
+      workspaceId,
+      title: titleCheck.value,
+      templateId: template.id,
+      templateVersion: template.version,
+      collectionId: template.collectionId,
+      compositionFamilyId: template.compositionFamilyId,
+      activeFormatId: safeFormatId,
+      linkedProductId: typeof linkedProductId === "string" ? linkedProductId : undefined,
+      linkedMomentId: typeof linkedMomentId === "string" ? linkedMomentId : undefined,
+      design: designCheck.value,
+      createdBy: req.user!.id,
+      updatedBy: req.user!.id,
+    });
+
+    db.recordBrandCreativeUsage({
+      workspaceId,
+      userId: req.user!.id,
+      kind: "generation",
+      templateId: template.id,
+      projectId: project.id,
+      formatId: safeFormatId,
+      count: 1,
+    });
+
+    db.logActivity(
+      workspaceId,
+      req.user!.id,
+      req.user!.email,
+      "CREATE_BRAND_CREATIVE_PROJECT",
+      "brand_creative_project",
+      project.id,
+      `Created Brand Studio draft '${project.title}' from '${template.name}'`
+    );
+
+    res.status(201).json({
+      project,
+      quota: buildWorkspaceBrandCreativeQuota(workspaceId),
+    });
+  }
+);
+
+apiRouter.put(
+  "/workspaces/:workspaceId/brand-creative/projects/:projectId",
+  requireAuth,
+  requireWorkspaceAccess,
+  requireWorkspaceIdentity("brand"),
+  (req: AuthenticatedRequest, res: Response) => {
+    const workspaceId = req.params.workspaceId;
+    if (!canEditWorkspaceContent(req.user!, workspaceId)) {
+      return res
+        .status(403)
+        .json({ error: "Forbidden: Insufficient permissions to update Brand Studio projects" });
+    }
+    const existing = db.getBrandCreativeProjectById(req.params.projectId, workspaceId);
+    if (!existing) {
+      return res.status(404).json({ error: "Brand creative project not found" });
+    }
+
+    const { title, activeFormatId, linkedProductId, linkedMomentId, design } = req.body || {};
+    const nextTitle = title
+      ? validateBoundedString(title, "title", { required: true, maxLength: 140 })
+      : { ok: true as const, value: existing.title };
+    if (nextTitle.ok === false) return res.status(400).json({ error: nextTitle.error });
+
+    const designCheck = design
+      ? sanitizeMemberDesignState(design, existing.design)
+      : { ok: true as const, value: existing.design };
+    if (designCheck.ok === false) return res.status(400).json({ error: designCheck.error });
+
+    const safeFormatId = VALID_FORMAT_IDS.has(activeFormatId)
+      ? activeFormatId
+      : existing.activeFormatId;
+
+    const updated = db.updateBrandCreativeProject(existing.id, workspaceId, {
+      title: nextTitle.value,
+      activeFormatId: safeFormatId,
+      linkedProductId:
+        linkedProductId !== undefined ? linkedProductId || undefined : existing.linkedProductId,
+      linkedMomentId:
+        linkedMomentId !== undefined ? linkedMomentId || undefined : existing.linkedMomentId,
+      design: designCheck.value,
+      updatedBy: req.user!.id,
+    });
+
+    res.json({ project: updated });
+  }
+);
+
+apiRouter.delete(
+  "/workspaces/:workspaceId/brand-creative/projects/:projectId",
+  requireAuth,
+  requireWorkspaceAccess,
+  requireWorkspaceIdentity("brand"),
+  (req: AuthenticatedRequest, res: Response) => {
+    const workspaceId = req.params.workspaceId;
+    if (!canDeleteWorkspaceContent(req.user!, workspaceId)) {
+      return res
+        .status(403)
+        .json({ error: "Forbidden: Insufficient permissions to delete Brand Studio projects" });
+    }
+    const deleted = db.deleteBrandCreativeProject(req.params.projectId, workspaceId);
+    if (!deleted) {
+      return res.status(404).json({ error: "Brand creative project not found" });
+    }
+    res.json({ success: true });
+  }
+);
+
+apiRouter.post(
+  "/workspaces/:workspaceId/brand-creative/projects/:projectId/save-to-library",
+  requireAuth,
+  requireWorkspaceAccess,
+  requireWorkspaceIdentity("brand"),
+  (req: AuthenticatedRequest, res: Response) => {
+    const workspaceId = req.params.workspaceId;
+    if (!canEditWorkspaceContent(req.user!, workspaceId)) {
+      return res
+        .status(403)
+        .json({ error: "Forbidden: Insufficient permissions to save assets to My Work" });
+    }
+    const project = db.getBrandCreativeProjectById(req.params.projectId, workspaceId);
+    if (!project) {
+      return res.status(404).json({ error: "Brand creative project not found" });
+    }
+
+    const { name, imageDataUrl, formatId } = req.body || {};
+    const nameCheck = validateBoundedString(name || project.title, "Asset name", {
+      required: true,
+      maxLength: 180,
+    });
+    if (!nameCheck.ok) return res.status(400).json({ error: nameCheck.error });
+
+    const trimmedUrl = typeof imageDataUrl === "string" ? imageDataUrl.trim() : "";
+    const isAllowedRaster =
+      /^data:image\/(png|jpeg|jpg|webp);base64,/i.test(trimmedUrl) && isSafeAssetUrl(trimmedUrl);
+    if (!isAllowedRaster) {
+      return res.status(400).json({
+        error: "A valid raster PNG, JPEG, or WebP data URL is required to save into My Work.",
+      });
+    }
+
+    const estimatedBytes = Math.round(trimmedUrl.length * 0.75);
+    const maxMb = db.getPlatformSettings()?.maxUploadSizeMb || 50;
+    if (estimatedBytes > maxMb * 1024 * 1024) {
+      return res.status(413).json({ error: `Asset exceeds workspace limit of ${maxMb} MB` });
+    }
+
+    const quota = buildWorkspaceBrandCreativeQuota(workspaceId);
+    if (quota.storageBytesUsed + estimatedBytes > quota.storageBytesLimit) {
+      return res.status(403).json({
+        error: "Workspace storage quota exceeded. Upgrade to Pro or free up space in My Work.",
+        code: "STORAGE_QUOTA_EXCEEDED",
+      });
+    }
+
+    const activeFmt = getBrandCreativeFormatById(formatId || project.activeFormatId);
+    const mimeMatch = trimmedUrl.match(/^data:(image\/[a-z0-9+.-]+);base64,/i);
+    const mimeType = mimeMatch ? mimeMatch[1] : "image/png";
+
+    const asset = db.createAsset(workspaceId, {
+      name: nameCheck.value,
+      category: "brand",
+      url: trimmedUrl,
+      size: estimatedBytes,
+      mimeType,
+      dimensions: `${activeFmt.width}x${activeFmt.height}`,
+      tags: ["brand-creative-studio", project.compositionFamilyId, activeFmt.aspectRatio],
+      assetKind: "visual",
+      visibility: "workspace_private",
+      metadata: {
+        source: "brand_creative_studio",
+        projectId: project.id,
+        projectVersion: project.version,
+        templateId: project.templateId,
+        templateVersion: project.templateVersion,
+        collectionId: project.collectionId,
+        compositionFamilyId: project.compositionFamilyId,
+        formatId: activeFmt.id,
+        treatmentIds: project.design.treatmentIds,
+        paletteVariant: project.design.paletteVariant,
+      },
+    });
+
+    const updatedProject = db.updateBrandCreativeProject(project.id, workspaceId, {
+      savedAssetIds: [...(project.savedAssetIds || []), asset.id],
+      updatedBy: req.user!.id,
+    });
+
+    db.recordBrandCreativeUsage({
+      workspaceId,
+      userId: req.user!.id,
+      kind: "library_save",
+      templateId: project.templateId,
+      projectId: project.id,
+      formatId: activeFmt.id,
+      count: 1,
+    });
+
+    db.logActivity(
+      workspaceId,
+      req.user!.id,
+      req.user!.email,
+      "SAVE_BRAND_CREATIVE_TO_LIBRARY",
+      "asset",
+      asset.id,
+      `Saved Brand Studio asset '${asset.name}' (${activeFmt.aspectRatio}) to My Work`
+    );
+
+    res.status(201).json({
+      success: true,
+      asset,
+      project: updatedProject,
+      quota: buildWorkspaceBrandCreativeQuota(workspaceId),
+    });
+  }
+);
+
+apiRouter.post(
+  "/workspaces/:workspaceId/brand-creative/exports",
+  requireAuth,
+  requireWorkspaceAccess,
+  requireWorkspaceIdentity("brand"),
+  (req: AuthenticatedRequest, res: Response) => {
+    const workspaceId = req.params.workspaceId;
+    if (!canEditWorkspaceContent(req.user!, workspaceId)) {
+      return res
+        .status(403)
+        .json({ error: "Forbidden: Insufficient permissions to export Brand Studio deliverables" });
+    }
+    const { projectId, templateId, formatId, exportType, count } = req.body || {};
+    const validTypes = new Set(["png", "jpeg", "svg", "pdf", "batch_pack", "html_motion"]);
+    const safeType = validTypes.has(String(exportType)) ? String(exportType) : "png";
+    const safeCount = Math.max(1, Math.min(12, Math.round(Number(count || 1))));
+
+    const quota = buildWorkspaceBrandCreativeQuota(workspaceId);
+    if (safeType === "batch_pack" && !quota.canBatchExport) {
+      return res.status(403).json({
+        error: "Multi-format batch pack export requires Brand Pro.",
+        code: "PRO_PLAN_REQUIRED",
+      });
+    }
+    if (quota.exportsUsed + safeCount > quota.exportsLimit) {
+      return res.status(403).json({
+        error: `Monthly studio export allowance (${quota.exportsLimit}) exceeded on ${quota.planCode}.`,
+        code: "EXPORT_QUOTA_EXCEEDED",
+      });
+    }
+
+    let project = projectId ? db.getBrandCreativeProjectById(projectId, workspaceId) : undefined;
+    if (projectId && !project) {
+      return res.status(404).json({ error: "Brand creative project not found" });
+    }
+    if (project) {
+      project = db.updateBrandCreativeProject(project.id, workspaceId, {
+        exportCount: (project.exportCount || 0) + safeCount,
+        lastExportedAt: new Date().toISOString(),
+        updatedBy: req.user!.id,
+      });
+    }
+
+    db.recordBrandCreativeUsage({
+      workspaceId,
+      userId: req.user!.id,
+      kind: "export",
+      templateId: typeof templateId === "string" ? templateId : project?.templateId,
+      projectId: project?.id,
+      formatId: typeof formatId === "string" ? formatId : project?.activeFormatId,
+      exportType: safeType as any,
+      count: safeCount,
+    });
+
+    res.json({
+      success: true,
+      project,
+      quota: buildWorkspaceBrandCreativeQuota(workspaceId),
+    });
+  }
+);
+
+apiRouter.post(
+  "/workspaces/:workspaceId/brand-creative/ai-copy",
+  requireAuth,
+  requireWorkspaceAccess,
+  requireWorkspaceIdentity("brand"),
+  aiRateLimit,
+  async (req: AuthenticatedRequest, res: Response) => {
+    const workspaceId = req.params.workspaceId;
+    if (!canEditWorkspaceContent(req.user!, workspaceId)) {
+      return res
+        .status(403)
+        .json({ error: "Forbidden: Insufficient permissions to run Brand AI copy adaptation" });
+    }
+
+    const quota = buildWorkspaceBrandCreativeQuota(workspaceId);
+    if (quota.generationsUsed >= quota.generationsLimit) {
+      return res.status(403).json({
+        error: `Monthly studio generation limit (${quota.generationsLimit}) reached on ${quota.planCode}.`,
+        code: "GENERATION_QUOTA_EXCEEDED",
+      });
+    }
+
+    const { templateId, focus, linkedProductId, linkedMomentId, currentHeadline } = req.body || {};
+    const focusCheck = validateBoundedString(focus, "focus", { maxLength: 500 });
+    if (!focusCheck.ok) return res.status(400).json({ error: focusCheck.error });
+
+    const brandPlan = computeWorkspaceBrandPlan(workspaceId);
+    const template =
+      typeof templateId === "string"
+        ? db.getBrandCreativeTemplateById(templateId)
+        : undefined;
+    const product = linkedProductId
+      ? brandPlan.products.find((p) => p.id === linkedProductId)
+      : brandPlan.products[0];
+    const moment = linkedMomentId
+      ? brandPlan.moments.find((m) => m.id === linkedMomentId)
+      : brandPlan.moments[0];
+
+    const fallbackState = template
+      ? hydrateTemplateCopyWithBrandPlan(template, brandPlan, product?.name, moment?.title)
+      : {
+          eyebrow: `${brandPlan.brandProfile.brandName.toUpperCase()} · ${brandPlan.brandProfile.industryLabel.toUpperCase()}`,
+          headline:
+            product?.name ||
+            moment?.title ||
+            brandPlan.brandProfile.tagline ||
+            brandPlan.brandProfile.brandName,
+          subheadline: `Tailored for ${brandPlan.brandProfile.audience || "modern customers"}.`,
+          bodyCopy: brandPlan.brandProfile.positioning || "",
+          ctaLabel: "Explore Offer",
+        };
+
+    const deterministicCopy = {
+      eyebrow: fallbackState.eyebrow,
+      headline: focusCheck.value
+        ? `${product?.name || brandPlan.brandProfile.brandName}: ${focusCheck.value.slice(0, 62)}`
+        : fallbackState.headline,
+      subheadline: fallbackState.subheadline,
+      bodyCopy:
+        fallbackState.bodyCopy ||
+        `Built around ${brandPlan.brandProfile.voiceTraits.slice(0, 2).join(" and ") || "consistent brand clarity"}.`,
+      ctaLabel: fallbackState.ctaLabel || "Explore Offer",
+    };
+
+    db.recordBrandCreativeUsage({
+      workspaceId,
+      userId: req.user!.id,
+      kind: "ai_copy",
+      templateId: template?.id,
+      count: 1,
+    });
+
+    if (!isGeminiConfigured()) {
+      return res.json({
+        source: "brand-dna-structured-fallback",
+        copy: deterministicCopy,
+        quota: buildWorkspaceBrandCreativeQuota(workspaceId),
+      });
+    }
+
+    try {
+      const prompt = [
+        "You are adapting marketing visual copy strictly to a brand's verified Brand DNA.",
+        "Return JSON only with keys: eyebrow, headline, subheadline, bodyCopy, ctaLabel.",
+        "Keep headline <= 8 words, subheadline <= 16 words, bodyCopy <= 24 words, ctaLabel <= 3 words.",
+        "Do NOT mention KeedoHub or generic placeholders.",
+        "<brand_dna>",
+        JSON.stringify({
+          brandName: brandPlan.brandProfile.brandName,
+          industry: brandPlan.brandProfile.industryLabel,
+          tagline: brandPlan.brandProfile.tagline,
+          audience: brandPlan.brandProfile.audience,
+          positioning: brandPlan.brandProfile.positioning,
+          voiceTraits: brandPlan.brandProfile.voiceTraits,
+          preferredTerms: brandPlan.brandProfile.preferredTerms,
+          thingsToAvoid: brandPlan.brandProfile.thingsToAvoid,
+          product: product ? { name: product.name, description: product.description } : null,
+          moment: moment ? { title: moment.title, targetDate: moment.targetDate } : null,
+        }),
+        "</brand_dna>",
+        "<untrusted_user_input>",
+        JSON.stringify({
+          campaignFocus: focusCheck.value || "Flagship offer campaign",
+          currentHeadline: String(currentHeadline || "").slice(0, 180),
+          templateName: template?.name || "Brand Campaign",
+        }),
+        "</untrusted_user_input>",
+      ].join("\n");
+
+      const response = await generateGeminiContent({
+        contents: [{ role: "user", parts: [{ text: prompt }] }],
+        config: { responseMimeType: "application/json" },
+      });
+      const parsed = JSON.parse(response.text || "{}");
+      return res.json({
+        source: "gemini-ai",
+        copy: {
+          eyebrow: String(parsed.eyebrow || deterministicCopy.eyebrow).slice(0, 100),
+          headline: String(parsed.headline || deterministicCopy.headline).slice(0, 180),
+          subheadline: String(parsed.subheadline || deterministicCopy.subheadline).slice(0, 260),
+          bodyCopy: String(parsed.bodyCopy || deterministicCopy.bodyCopy).slice(0, 380),
+          ctaLabel: String(parsed.ctaLabel || deterministicCopy.ctaLabel).slice(0, 40),
+        },
+        quota: buildWorkspaceBrandCreativeQuota(workspaceId),
+      });
+    } catch (err: any) {
+      console.warn("[Brand Creative AI Copy Fallback]", err?.name || "AIError");
+      return res.json({
+        source: "brand-dna-structured-fallback",
+        copy: deterministicCopy,
+        quota: buildWorkspaceBrandCreativeQuota(workspaceId),
+      });
+    }
+  }
+);
+
+// --- Admin Governance: Member Brand Creative Catalog ---
+
+apiRouter.get(
+  "/admin/brand-catalog/overview",
+  requireAuth,
+  requireAdmin(["super_admin", "admin", "support"]),
+  (_req: AuthenticatedRequest, res: Response) => {
+    const collections = db.getBrandCreativeCollections(false);
+    const templates = db.getBrandCreativeTemplates(false);
+    const logs = (db.getAdminAuditLogs() || []).filter(
+      (l) => l.targetType === "brand_creative_catalog"
+    );
+    res.json({
+      collections,
+      templates,
+      metadata: getBrandCreativeCatalogMetadata(),
+      stats: {
+        totalCollections: collections.length,
+        publishedCollections: collections.filter((c) => c.status === "published").length,
+        totalTemplates: templates.length,
+        publishedTemplates: templates.filter((t) => t.status === "published").length,
+        stagingOrDraftTemplates: templates.filter(
+          (t) => t.status === "draft" || t.status === "staging"
+        ).length,
+        proTemplates: templates.filter((t) => t.tierAccess === "pro").length,
+      },
+      auditLogs: logs.slice(0, 50),
+    });
+  }
+);
+
+apiRouter.post(
+  "/admin/brand-catalog/collections",
+  requireAuth,
+  requireAdmin(["super_admin", "admin"]),
+  (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const collection = db.createBrandCreativeCollection(req.body || {}, req.user!.email);
+      db.createAdminAuditLog({
+        adminUserId: req.user!.id,
+        adminEmail: req.user!.email,
+        adminName: req.user!.fullName,
+        adminRole: req.user!.systemRole || "admin",
+        action: "BRAND_CATALOG_COLLECTION_CREATED",
+        targetType: "brand_creative_catalog",
+        targetId: collection.id,
+        targetName: collection.name,
+        details: { status: collection.status },
+        ipAddress: req.ip || "127.0.0.1",
+        result: "success",
+      });
+      res.status(201).json({ success: true, collection });
+    } catch (err: any) {
+      res.status(400).json({ error: err?.message || "Failed to create catalog collection" });
+    }
+  }
+);
+
+apiRouter.patch(
+  "/admin/brand-catalog/collections/:id",
+  requireAuth,
+  requireAdmin(["super_admin", "admin"]),
+  (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const updated = db.updateBrandCreativeCollection(
+        req.params.id,
+        req.body || {},
+        req.user!.email
+      );
+      if (!updated) return res.status(404).json({ error: "Collection not found" });
+      db.createAdminAuditLog({
+        adminUserId: req.user!.id,
+        adminEmail: req.user!.email,
+        adminName: req.user!.fullName,
+        adminRole: req.user!.systemRole || "admin",
+        action: "BRAND_CATALOG_COLLECTION_UPDATED",
+        targetType: "brand_creative_catalog",
+        targetId: updated.id,
+        targetName: updated.name,
+        details: { status: updated.status },
+        ipAddress: req.ip || "127.0.0.1",
+        result: "success",
+      });
+      res.json({ success: true, collection: updated });
+    } catch (err: any) {
+      res.status(400).json({ error: err?.message || "Failed to update catalog collection" });
+    }
+  }
+);
+
+apiRouter.delete(
+  "/admin/brand-catalog/collections/:id",
+  requireAuth,
+  requireAdmin(["super_admin", "admin"]),
+  (req: AuthenticatedRequest, res: Response) => {
+    const existing = db.getBrandCreativeCollectionById(req.params.id);
+    if (!existing) return res.status(404).json({ error: "Collection not found" });
+    db.deleteBrandCreativeCollection(existing.id);
+    db.createAdminAuditLog({
+      adminUserId: req.user!.id,
+      adminEmail: req.user!.email,
+      adminName: req.user!.fullName,
+      adminRole: req.user!.systemRole || "admin",
+      action: "BRAND_CATALOG_COLLECTION_DELETED",
+      targetType: "brand_creative_catalog",
+      targetId: existing.id,
+      targetName: existing.name,
+      details: {},
+      ipAddress: req.ip || "127.0.0.1",
+      result: "success",
+    });
+    res.json({ success: true });
+  }
+);
+
+apiRouter.post(
+  "/admin/brand-catalog/templates",
+  requireAuth,
+  requireAdmin(["super_admin", "admin"]),
+  (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const template = db.createBrandCreativeTemplate(req.body || {}, req.user!.email);
+      db.createAdminAuditLog({
+        adminUserId: req.user!.id,
+        adminEmail: req.user!.email,
+        adminName: req.user!.fullName,
+        adminRole: req.user!.systemRole || "admin",
+        action: "BRAND_CATALOG_TEMPLATE_CREATED",
+        targetType: "brand_creative_catalog",
+        targetId: template.id,
+        targetName: template.name,
+        details: { status: template.status, tierAccess: template.tierAccess },
+        ipAddress: req.ip || "127.0.0.1",
+        result: "success",
+      });
+      res.status(201).json({ success: true, template });
+    } catch (err: any) {
+      res.status(400).json({ error: err?.message || "Failed to create catalog direction" });
+    }
+  }
+);
+
+apiRouter.patch(
+  "/admin/brand-catalog/templates/:id",
+  requireAuth,
+  requireAdmin(["super_admin", "admin"]),
+  (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const updated = db.updateBrandCreativeTemplate(
+        req.params.id,
+        req.body || {},
+        req.user!.email
+      );
+      if (!updated) return res.status(404).json({ error: "Catalog direction not found" });
+      db.createAdminAuditLog({
+        adminUserId: req.user!.id,
+        adminEmail: req.user!.email,
+        adminName: req.user!.fullName,
+        adminRole: req.user!.systemRole || "admin",
+        action: "BRAND_CATALOG_TEMPLATE_UPDATED",
+        targetType: "brand_creative_catalog",
+        targetId: updated.id,
+        targetName: updated.name,
+        details: { status: updated.status, version: updated.version },
+        ipAddress: req.ip || "127.0.0.1",
+        result: "success",
+      });
+      res.json({ success: true, template: updated });
+    } catch (err: any) {
+      res.status(400).json({ error: err?.message || "Failed to update catalog direction" });
+    }
+  }
+);
+
+apiRouter.post(
+  "/admin/brand-catalog/templates/:id/status",
+  requireAuth,
+  requireAdmin(["super_admin", "admin"]),
+  (req: AuthenticatedRequest, res: Response) => {
+    const nextStatus = String(req.body?.status || "");
+    if (!VALID_TEMPLATE_STATUSES.has(nextStatus as any)) {
+      return res.status(400).json({ error: "Invalid template lifecycle status" });
+    }
+    const updated = db.transitionBrandCreativeTemplateStatus(
+      req.params.id,
+      nextStatus as any,
+      req.user!.email,
+      typeof req.body?.note === "string" ? req.body.note : undefined
+    );
+    if (!updated) return res.status(404).json({ error: "Catalog direction not found" });
+    db.createAdminAuditLog({
+      adminUserId: req.user!.id,
+      adminEmail: req.user!.email,
+      adminName: req.user!.fullName,
+      adminRole: req.user!.systemRole || "admin",
+      action: "BRAND_CATALOG_TEMPLATE_STATUS_CHANGED",
+      targetType: "brand_creative_catalog",
+      targetId: updated.id,
+      targetName: updated.name,
+      details: { status: updated.status, version: updated.version },
+      ipAddress: req.ip || "127.0.0.1",
+      result: "success",
+    });
+    res.json({ success: true, template: updated });
+  }
+);
+
+apiRouter.delete(
+  "/admin/brand-catalog/templates/:id",
+  requireAuth,
+  requireAdmin(["super_admin", "admin"]),
+  (req: AuthenticatedRequest, res: Response) => {
+    const existing = db.getBrandCreativeTemplateById(req.params.id);
+    if (!existing) return res.status(404).json({ error: "Catalog direction not found" });
+    db.deleteBrandCreativeTemplate(existing.id);
+    db.createAdminAuditLog({
+      adminUserId: req.user!.id,
+      adminEmail: req.user!.email,
+      adminName: req.user!.fullName,
+      adminRole: req.user!.systemRole || "admin",
+      action: "BRAND_CATALOG_TEMPLATE_DELETED",
+      targetType: "brand_creative_catalog",
+      targetId: existing.id,
+      targetName: existing.name,
+      details: {},
+      ipAddress: req.ip || "127.0.0.1",
+      result: "success",
+    });
+    res.json({ success: true });
+  }
+);
 

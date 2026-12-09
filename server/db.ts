@@ -53,6 +53,11 @@ import type {
   HomepageVariantConfig,
   HomepageVariantId,
   PublicHomepageBundle,
+  BrandCreativeCollection,
+  BrandCreativeTemplate,
+  BrandCreativeTemplateStatus,
+  BrandCreativeProject,
+  BrandCreativeUsageLog,
 } from "../src/types";
 import { DEFAULT_BRAND_KIT, DEFAULT_CMS_BLOG_POSTS } from "./domain/brandRoom";
 import { DEFAULT_BRAND_ROOM_MOTION_COMPOSITIONS } from "./domain/brandRoomStudio";
@@ -63,6 +68,10 @@ import {
   normalizeHomepageExperienceState,
   normalizeHomepageVariantConfig,
 } from "./domain/homepageManager";
+import {
+  normalizeBrandCreativeCollectionInput,
+  normalizeBrandCreativeTemplateInput,
+} from "./domain/brandCreativeCatalog";
 
 dotenv.config();
 
@@ -197,7 +206,7 @@ export interface AdminAuditLogRecord {
   adminName: string;
   adminRole: SystemAdminRole;
   action: string;
-  targetType: 'user' | 'workspace' | 'feature_flag' | 'system' | 'support' | 'security' | 'brand_room' | 'cms' | 'homepage' | 'creative_request' | 'production_job' | 'asset' | 'billing' | 'document_template' | 'document_request' | 'generated_document';
+  targetType: 'user' | 'workspace' | 'feature_flag' | 'system' | 'support' | 'security' | 'brand_room' | 'brand_creative_catalog' | 'cms' | 'homepage' | 'creative_request' | 'production_job' | 'asset' | 'billing' | 'document_template' | 'document_request' | 'generated_document';
   targetId: string;
   targetName?: string;
   details: string | Record<string, any>;
@@ -264,6 +273,7 @@ export interface PlatformSettingsRecord {
   seoConfig?: SeoPlatformConfig;
   businessDocumentTemplates?: any[] | null;
   homepageExperience?: HomepageExperienceState | null;
+  brandCreativeCatalogInitialized?: boolean;
 }
 
 export interface MemberPermissions {
@@ -2076,6 +2086,10 @@ export interface DatabaseSchema {
   brand_room_ideas: BrandRoomIdeaRecord[];
   brand_room_content_plans: BrandRoomContentPlanItem[];
   brand_room_motion_compositions: BrandRoomMotionComposition[];
+  brand_creative_collections: BrandCreativeCollection[];
+  brand_creative_templates: BrandCreativeTemplate[];
+  brand_creative_projects: BrandCreativeProject[];
+  brand_creative_usage_logs: BrandCreativeUsageLog[];
   platform_settings: PlatformSettingsRecord;
 }
 
@@ -8945,6 +8959,230 @@ export class Database {
         },
       },
     };
+  }
+
+  // ---------------------------------------------------------------------------
+  // Phase 18 — Brand Creative Ecosystem Catalog, Tenant Projects & Quota Usage
+  // ---------------------------------------------------------------------------
+  public getBrandCreativeCollections(publishedOnly = false): BrandCreativeCollection[] {
+    const list = [...(this.data.brand_creative_collections || [])];
+    const filtered = publishedOnly ? list.filter((c) => c.status === "published") : list;
+    return filtered.sort((a, b) => a.displayOrder - b.displayOrder);
+  }
+
+  public getBrandCreativeCollectionById(id: string): BrandCreativeCollection | undefined {
+    return (this.data.brand_creative_collections || []).find((c) => c.id === id);
+  }
+
+  public createBrandCreativeCollection(
+    input: Record<string, any>,
+    actorEmail: string
+  ): BrandCreativeCollection {
+    if (!Array.isArray(this.data.brand_creative_collections)) {
+      this.data.brand_creative_collections = [];
+    }
+    const record = normalizeBrandCreativeCollectionInput(input, actorEmail);
+    this.data.brand_creative_collections.unshift(record);
+    this.persist();
+    return record;
+  }
+
+  public updateBrandCreativeCollection(
+    id: string,
+    patch: Record<string, any>,
+    actorEmail: string
+  ): BrandCreativeCollection | undefined {
+    const existing = this.getBrandCreativeCollectionById(id);
+    if (!existing) return undefined;
+    const updated = normalizeBrandCreativeCollectionInput(patch, actorEmail, existing);
+    const idx = (this.data.brand_creative_collections || []).findIndex((c) => c.id === id);
+    if (idx >= 0) {
+      this.data.brand_creative_collections[idx] = updated;
+      this.persist();
+    }
+    return updated;
+  }
+
+  public deleteBrandCreativeCollection(id: string): boolean {
+    const before = (this.data.brand_creative_collections || []).length;
+    this.data.brand_creative_collections = (this.data.brand_creative_collections || []).filter(
+      (c) => c.id !== id
+    );
+    if (this.data.brand_creative_collections.length === before) return false;
+    this.persist();
+    return true;
+  }
+
+  public getBrandCreativeTemplates(publishedOnly = false): BrandCreativeTemplate[] {
+    const list = [...(this.data.brand_creative_templates || [])];
+    const filtered = publishedOnly ? list.filter((t) => t.status === "published") : list;
+    return filtered.sort((a, b) => (b.updatedAt || b.createdAt).localeCompare(a.updatedAt || a.createdAt));
+  }
+
+  public getBrandCreativeTemplateById(id: string): BrandCreativeTemplate | undefined {
+    return (this.data.brand_creative_templates || []).find((t) => t.id === id);
+  }
+
+  public createBrandCreativeTemplate(
+    input: Record<string, any>,
+    actorEmail: string
+  ): BrandCreativeTemplate {
+    if (!Array.isArray(this.data.brand_creative_templates)) {
+      this.data.brand_creative_templates = [];
+    }
+    const record = normalizeBrandCreativeTemplateInput(input, actorEmail);
+    this.data.brand_creative_templates.unshift(record);
+    this.persist();
+    return record;
+  }
+
+  public updateBrandCreativeTemplate(
+    id: string,
+    patch: Record<string, any>,
+    actorEmail: string
+  ): BrandCreativeTemplate | undefined {
+    const existing = this.getBrandCreativeTemplateById(id);
+    if (!existing) return undefined;
+    const updated = normalizeBrandCreativeTemplateInput(patch, actorEmail, existing);
+    const idx = (this.data.brand_creative_templates || []).findIndex((t) => t.id === id);
+    if (idx >= 0) {
+      this.data.brand_creative_templates[idx] = updated;
+      this.persist();
+    }
+    return updated;
+  }
+
+  public transitionBrandCreativeTemplateStatus(
+    id: string,
+    nextStatus: BrandCreativeTemplateStatus,
+    actorEmail: string,
+    note?: string
+  ): BrandCreativeTemplate | undefined {
+    const existing = this.getBrandCreativeTemplateById(id);
+    if (!existing) return undefined;
+    return this.updateBrandCreativeTemplate(
+      id,
+      {
+        status: nextStatus,
+        versionNote: note || `Status changed to ${nextStatus}`,
+      },
+      actorEmail
+    );
+  }
+
+  public deleteBrandCreativeTemplate(id: string): boolean {
+    const before = (this.data.brand_creative_templates || []).length;
+    this.data.brand_creative_templates = (this.data.brand_creative_templates || []).filter(
+      (t) => t.id !== id
+    );
+    if (this.data.brand_creative_templates.length === before) return false;
+    this.persist();
+    return true;
+  }
+
+  public getBrandCreativeProjects(workspaceId: string): BrandCreativeProject[] {
+    return (this.data.brand_creative_projects || [])
+      .filter((p) => p.workspaceId === workspaceId)
+      .sort((a, b) => (b.updatedAt || b.createdAt).localeCompare(a.updatedAt || a.createdAt));
+  }
+
+  public getBrandCreativeProjectById(
+    projectId: string,
+    workspaceId?: string
+  ): BrandCreativeProject | undefined {
+    return (this.data.brand_creative_projects || []).find(
+      (p) => p.id === projectId && (!workspaceId || p.workspaceId === workspaceId)
+    );
+  }
+
+  public createBrandCreativeProject(
+    input: Omit<BrandCreativeProject, "id" | "createdAt" | "updatedAt" | "version" | "exportCount" | "savedAssetIds"> & {
+      savedAssetIds?: string[];
+      exportCount?: number;
+    }
+  ): BrandCreativeProject {
+    if (!Array.isArray(this.data.brand_creative_projects)) {
+      this.data.brand_creative_projects = [];
+    }
+    const now = new Date().toISOString();
+    const record: BrandCreativeProject = {
+      ...input,
+      id: "bcp_" + crypto.randomUUID().substring(0, 8),
+      savedAssetIds: input.savedAssetIds || [],
+      exportCount: input.exportCount || 0,
+      version: 1,
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.data.brand_creative_projects.unshift(record);
+    this.persist();
+    return record;
+  }
+
+  public updateBrandCreativeProject(
+    projectId: string,
+    workspaceId: string,
+    patch: Partial<Omit<BrandCreativeProject, "id" | "workspaceId" | "createdAt" | "createdBy">>
+  ): BrandCreativeProject | undefined {
+    const existing = this.getBrandCreativeProjectById(projectId, workspaceId);
+    if (!existing) return undefined;
+    Object.assign(existing, patch, {
+      version: (existing.version || 1) + 1,
+      updatedAt: new Date().toISOString(),
+    });
+    this.persist();
+    return existing;
+  }
+
+  public deleteBrandCreativeProject(projectId: string, workspaceId: string): boolean {
+    const before = (this.data.brand_creative_projects || []).length;
+    this.data.brand_creative_projects = (this.data.brand_creative_projects || []).filter(
+      (p) => !(p.id === projectId && p.workspaceId === workspaceId)
+    );
+    if (this.data.brand_creative_projects.length === before) return false;
+    this.persist();
+    return true;
+  }
+
+  public recordBrandCreativeUsage(
+    input: Omit<BrandCreativeUsageLog, "id" | "createdAt">
+  ): BrandCreativeUsageLog {
+    if (!Array.isArray(this.data.brand_creative_usage_logs)) {
+      this.data.brand_creative_usage_logs = [];
+    }
+    const log: BrandCreativeUsageLog = {
+      id: "bcul_" + crypto.randomUUID().substring(0, 8),
+      ...input,
+      count: Math.max(1, Number(input.count || 1)),
+      createdAt: new Date().toISOString(),
+    };
+    this.data.brand_creative_usage_logs.unshift(log);
+    if (this.data.brand_creative_usage_logs.length > 5000) {
+      this.data.brand_creative_usage_logs = this.data.brand_creative_usage_logs.slice(0, 5000);
+    }
+    this.persist();
+    return log;
+  }
+
+  public getBrandCreativeUsageMetrics(workspaceId: string): {
+    generationsUsedThisCycle: number;
+    exportsUsedThisCycle: number;
+  } {
+    const thirtyDaysAgo = Date.now() - 30 * 24 * 60 * 60 * 1000;
+    const logs = (this.data.brand_creative_usage_logs || []).filter(
+      (l) => l.workspaceId === workspaceId && new Date(l.createdAt).getTime() >= thirtyDaysAgo
+    );
+    let generationsUsedThisCycle = 0;
+    let exportsUsedThisCycle = 0;
+    for (const l of logs) {
+      const cnt = Math.max(1, Number(l.count || 1));
+      if (l.kind === "generation" || l.kind === "ai_copy") {
+        generationsUsedThisCycle += cnt;
+      } else if (l.kind === "export") {
+        exportsUsedThisCycle += cnt;
+      }
+    }
+    return { generationsUsedThisCycle, exportsUsedThisCycle };
   }
 
   public getPlatformActivityLogs(filter?: { workspaceId?: string; limit?: number }) {

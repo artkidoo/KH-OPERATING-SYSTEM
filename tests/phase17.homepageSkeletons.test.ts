@@ -361,9 +361,9 @@ describe("Phase 17 — Homepage Experience Manager, Switchable Variants & Shared
     const rawDb = createEmptyDatabase();
     const first = runDomainMigrations(rawDb);
     const second = runDomainMigrations(rawDb);
-    assert.equal(first.version, 15);
+    assert.ok(first.version >= 15);
     assert.ok(first.appliedSteps.includes("migrate_v15_homepage_experience"));
-    assert.equal(second.version, 15);
+    assert.equal(second.version, first.version);
     assert.equal(second.changed, false);
     assert.equal(second.appliedSteps.length, 0);
   });
