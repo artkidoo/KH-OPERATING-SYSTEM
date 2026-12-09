@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { api } from "../../services/api";
 import { FeatureFlag, IdentityType, SystemAdminRole } from "../../types";
+import { AdminPanelGridSkeleton } from "../skeletons/ModuleSkeletons";
 
 interface FeatureFlagsTabProps {
   currentUserRole: SystemAdminRole;
@@ -130,9 +131,8 @@ export const FeatureFlagsTab: React.FC<FeatureFlagsTabProps> = ({
       {/* Flag Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {loading ? (
-          <div className="col-span-2 py-16 text-center text-muted-foreground">
-            <RefreshCw className="w-6 h-6 animate-spin mx-auto text-blue-500 mb-2" />
-            Loading feature flag configurations...
+          <div className="col-span-2">
+            <AdminPanelGridSkeleton panels={4} />
           </div>
         ) : (
           flags.map((flag) => (

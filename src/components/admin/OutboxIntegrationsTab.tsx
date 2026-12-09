@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { api } from "../../services/api";
 import { PaymentProviderStatusItem, SystemAdminRole, SystemInventoryReport } from "../../types";
+import { AdminPanelGridSkeleton } from "../skeletons/ModuleSkeletons";
 
 interface OutboxIntegrationsTabProps {
   currentUserRole: SystemAdminRole;
@@ -80,12 +81,7 @@ export const OutboxIntegrationsTab: React.FC<OutboxIntegrationsTabProps> = ({
   };
 
   if (loading && !summary) {
-    return (
-      <div className="py-16 flex items-center justify-center gap-2 text-xs text-theme-muted">
-        <RefreshCw className="w-4 h-4 animate-spin text-theme-accent" />
-        <span>Inspecting platform integrations and outbox queue…</span>
-      </div>
-    );
+    return <AdminPanelGridSkeleton panels={4} />;
   }
 
   return (

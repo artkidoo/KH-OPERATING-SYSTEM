@@ -28,6 +28,10 @@ import {
   resolveMasterTemplate,
   resolveWorkspaceDocumentIdentity,
 } from "./domain/documentGovernance";
+import {
+  deriveVariantStatuses,
+  isValidHomepageVariantId,
+} from "./domain/homepageManager";
 import { CreativeBrainService, compileWorkspaceContext, executeBrainTool } from "./ai/creativeBrainService";
 import { MemoryRetrievalService } from "./ai/memoryRetrievalService";
 import { evaluateBriefDirection, buildAdminJobIntelligence } from "./ai/creativeIntelligenceService";
@@ -13813,6 +13817,194 @@ apiRouter.post(
     }
   }
 );
+
+// =============================================================================
+// PHASE 17 — HOMEPAGE EXPERIENCE MANAGER & PUBLIC HOMEPAGE BUNDLE
+// =============================================================================
+apiRouter.get("/public/homepage", (_req: Request, res: Response) => {
+  try {
+    res.setHeader("Cache-Control", "no-store");
+    const bundle = db.getPublicHomepageBundle();
+    res.json({
+      success: true,
+      ...bundle,
+    });
+  } catch (err: any) {
+    console.error("[Public Homepage Error]", err);
+    res.status(500).json({ error: "Failed to load active homepage experience" });
+  }
+});
+
+apiRouter.get(
+  "/admin/homepage",
+  requireAuth,
+  requireAdmin(["super_admin", "admin", "support"]),
+  (_req: AuthenticatedRequest, res: Response) => {
+    try {
+      const state = db.getHomepageExperienceState();
+      const statuses = deriveVariantStatuses(state);
+      const bundle = db.getPublicHomepageBundle();
+      res.json({
+        success: true,
+        state,
+        statuses,
+        sharedContentSummary: {
+          publishedPortfolioCount: bundle.sharedContent.portfolio.length,
+          publishedJournalCount: bundle.sharedContent.journalPosts.length,
+          membershipTiersCount: bundle.sharedContent.membershipPlans.length,
+          studiosCount: bundle.sharedContent.studios.length,
+        },
+      });
+    } catch (err: any) {
+      console.error("[Admin Homepage Get Error]", err);
+      res.status(500).json({ error: "Failed to load homepage experience manager" });
+    }
+  }
+);
+
+apiRouter.get(
+  "/admin/homepage/preview/:variantId",
+  requireAuth,
+  requireAdmin(["super_admin", "admin", "support"]),
+  (req: AuthenticatedRequest, res: Response) => {
+    const variantId = req.params.variantId;
+    if (!isValidHomepageVariantId(variantId)) {
+      return res.status(400).json({ error: `Unknown homepage variant: ${variantId}` });
+    }
+    const bundle = db.getPublicHomepageBundle(variantId);
+    res.json({
+      success: true,
+      ...bundle,
+    });
+  }
+);
+
+apiRouter.put(
+  "/admin/homepage/variants/:variantId",
+  requireAuth,
+  requireAdmin(["super_admin", "admin"]),
+  (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const variantId = req.params.variantId;
+      if (!isValidHomepageVariantId(variantId)) {
+        return res.status(400).json({ error: `Unknown homepage variant: ${variantId}` });
+      }
+      const patch = req.body && typeof req.body === "object" ? req.body : {};
+      const state = db.updateHomepageVariantConfig(
+        variantId,
+        patch,
+        req.user!.email,
+        req.user!.systemRole || "admin"
+      );
+      const statuses = deriveVariantStatuses(state);
+
+      db.createAdminAuditLog({
+        adminUserId: req.user!.id,
+        adminEmail: req.user!.email,
+        adminName: req.user!.fullName,
+        adminRole: req.user!.systemRole || "admin",
+        action: "HOMEPAGE_VARIANT_CONFIG_UPDATED",
+        targetType: "homepage",
+        targetId: variantId,
+        targetName: state.variants[variantId]?.name || variantId,
+        details: { updatedKeys: Object.keys(patch) },
+        ipAddress: req.ip || "127.0.0.1",
+        result: "success",
+      });
+
+      res.json({ success: true, state, statuses });
+    } catch (err: any) {
+      console.error("[Admin Homepage Config Error]", err);
+      res.status(400).json({ error: err?.message || "Failed to update homepage variant configuration" });
+    }
+  }
+);
+
+apiRouter.post(
+  "/admin/homepage/publish",
+  requireAuth,
+  requireAdmin(["super_admin", "admin"]),
+  (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { variantId, note } = req.body || {};
+      if (!isValidHomepageVariantId(variantId)) {
+        return res.status(400).json({ error: "A valid variantId is required to publish homepage." });
+      }
+      const prevState = db.getHomepageExperienceState();
+      const state = db.publishHomepageVariant(
+        variantId,
+        req.user!.email,
+        req.user!.systemRole || "admin",
+        typeof note === "string" ? note : undefined
+      );
+      const statuses = deriveVariantStatuses(state);
+
+      db.createAdminAuditLog({
+        adminUserId: req.user!.id,
+        adminEmail: req.user!.email,
+        adminName: req.user!.fullName,
+        adminRole: req.user!.systemRole || "admin",
+        action: "HOMEPAGE_VARIANT_PUBLISHED",
+        targetType: "homepage",
+        targetId: variantId,
+        targetName: state.variants[variantId]?.name || variantId,
+        details: {
+          previousVariantId: prevState.activeVariantId,
+          activeVariantId: state.activeVariantId,
+          note: note || null,
+        },
+        ipAddress: req.ip || "127.0.0.1",
+        result: "success",
+      });
+
+      res.json({ success: true, state, statuses });
+    } catch (err: any) {
+      console.error("[Admin Homepage Publish Error]", err);
+      res.status(400).json({ error: err?.message || "Failed to publish homepage variant" });
+    }
+  }
+);
+
+apiRouter.post(
+  "/admin/homepage/revert",
+  requireAuth,
+  requireAdmin(["super_admin", "admin"]),
+  (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { note } = req.body || {};
+      const prevState = db.getHomepageExperienceState();
+      const state = db.revertHomepageVariant(
+        req.user!.email,
+        req.user!.systemRole || "admin",
+        typeof note === "string" ? note : undefined
+      );
+      const statuses = deriveVariantStatuses(state);
+
+      db.createAdminAuditLog({
+        adminUserId: req.user!.id,
+        adminEmail: req.user!.email,
+        adminName: req.user!.fullName,
+        adminRole: req.user!.systemRole || "admin",
+        action: "HOMEPAGE_VARIANT_REVERTED",
+        targetType: "homepage",
+        targetId: state.activeVariantId,
+        targetName: state.variants[state.activeVariantId]?.name || state.activeVariantId,
+        details: {
+          revertedFrom: prevState.activeVariantId,
+          activeVariantId: state.activeVariantId,
+          note: note || null,
+        },
+        ipAddress: req.ip || "127.0.0.1",
+        result: "success",
+      });
+
+      res.json({ success: true, state, statuses });
+    } catch (err: any) {
+      res.status(400).json({ error: err?.message || "Unable to revert homepage variant" });
+    }
+  }
+);
+
 
 
 

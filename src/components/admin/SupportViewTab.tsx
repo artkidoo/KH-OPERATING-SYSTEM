@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { api } from "../../services/api";
 import { SupportTicket, SystemAdminRole } from "../../types";
+import { SkeletonLine, SkeletonRect } from "../skeletons/ModuleSkeletons";
 
 interface SupportViewTabProps {
   currentUserRole: SystemAdminRole;
@@ -272,9 +273,17 @@ export const SupportViewTab: React.FC<SupportViewTabProps> = ({
 
           <div className="divide-y divide-border/40 max-h-[600px] overflow-y-auto">
             {loading ? (
-              <div className="py-16 text-center text-muted-foreground">
-                <RefreshCw className="w-6 h-6 animate-spin mx-auto text-rose-500 mb-2" />
-                Loading support queue...
+              <div className="p-3.5 space-y-3" role="status" aria-label="Loading support tickets">
+                {[0, 1, 2, 3].map((row) => (
+                  <div key={row} className="p-3 rounded-xl border border-border/50 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <SkeletonLine width="w-24" height="h-3" />
+                      <SkeletonRect className="w-16 h-5 rounded-md" />
+                    </div>
+                    <SkeletonLine width="w-3/4" height="h-4" />
+                    <SkeletonLine width="w-1/2" height="h-3" />
+                  </div>
+                ))}
               </div>
             ) : tickets.length === 0 ? (
               <div className="py-12 text-center text-muted-foreground text-xs">

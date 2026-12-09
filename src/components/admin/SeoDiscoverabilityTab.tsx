@@ -23,6 +23,7 @@ import {
   SeoRouteOverride,
   SystemAdminRole,
 } from "../../types";
+import { AdminPanelGridSkeleton } from "../skeletons/ModuleSkeletons";
 
 interface SeoDiscoverabilityTabProps {
   currentUserRole: SystemAdminRole;
@@ -203,12 +204,7 @@ export const SeoDiscoverabilityTab: React.FC<SeoDiscoverabilityTabProps> = ({
   };
 
   if (loading && !audit) {
-    return (
-      <div className="py-16 flex items-center justify-center gap-2 text-xs text-theme-muted">
-        <RefreshCw className="w-4 h-4 animate-spin text-theme-accent" />
-        <span>Inspecting SEO, GEO, structured data, robots.txt, and sitemap.xml…</span>
-      </div>
-    );
+    return <AdminPanelGridSkeleton panels={4} />;
   }
 
   const completeRoutes = (audit?.routeEntries || []).filter((r) => r.status === "complete").length;

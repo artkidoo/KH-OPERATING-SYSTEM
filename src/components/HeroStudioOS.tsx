@@ -1,5 +1,10 @@
 import React, { useEffect, useState } from "react";
-import { ActiveTab, PortfolioCaseStudy } from "../types";
+import {
+  ActiveTab,
+  HomepageSharedContentBundle,
+  HomepageVariantConfig,
+  PortfolioCaseStudy,
+} from "../types";
 import { useTheme } from "../context/ThemeContext";
 import { useAuth } from "../context/AuthContext";
 import { api } from "../services/api";
@@ -30,6 +35,8 @@ interface HeroStudioOSProps {
   openBriefModal: (identity: "artist" | "brand") => void;
   openSignup: (identity: "artist" | "brand", destination?: "membership") => void;
   isLoading?: boolean;
+  variantConfig?: HomepageVariantConfig;
+  sharedContent?: HomepageSharedContentBundle;
 }
 
 export const HeroStudioOS: React.FC<HeroStudioOSProps> = ({
@@ -37,19 +44,25 @@ export const HeroStudioOS: React.FC<HeroStudioOSProps> = ({
   openBriefModal,
   openSignup,
   isLoading = false,
+  variantConfig,
+  sharedContent,
 }) => {
   const { currentThemeConfig } = useTheme();
   const { user, workspaces, activeWorkspace, switchWorkspace } = useAuth();
   const [activeRole, setActiveRole] = useState<"artist" | "brand">("artist");
-  const [publishedPortfolio, setPublishedPortfolio] = useState<PortfolioCaseStudy[]>([]);
+  const [fetchedPortfolio, setFetchedPortfolio] = useState<PortfolioCaseStudy[]>([]);
+
+  const publishedPortfolio =
+    sharedContent?.portfolio !== undefined ? sharedContent.portfolio : fetchedPortfolio;
 
   useEffect(() => {
+    if (sharedContent?.portfolio !== undefined) return;
     let active = true;
     api.publicContent
       .getPortfolio()
       .then((res) => {
         if (!active) return;
-        if (Array.isArray(res.items)) setPublishedPortfolio(res.items);
+        if (Array.isArray(res.items)) setFetchedPortfolio(res.items);
       })
       .catch(() => {
         // Offline/fallback cleanly keeps illustrative specimens
@@ -57,19 +70,25 @@ export const HeroStudioOS: React.FC<HeroStudioOSProps> = ({
     return () => {
       active = false;
     };
-  }, []);
+  }, [sharedContent?.portfolio]);
 
   const roleConfigs = {
     artist: {
       tag: "FOR ARTISTS",
-      title: "Creative infrastructure for every release and career move.",
+      title:
+        variantConfig?.artistHeadline ||
+        "Creative infrastructure for every release and career move.",
       description:
+        variantConfig?.artistSubheadline ||
         "Use curated release resources, organize your artist identity, and commission cover artwork, promotional visuals, and press materials—all managed alongside your projects.",
     },
     brand: {
       tag: "FOR BUSINESSES",
-      title: "Creative infrastructure that keeps your brand ready to grow.",
+      title:
+        variantConfig?.brandHeadline ||
+        "Creative infrastructure that keeps your brand ready to grow.",
       description:
+        variantConfig?.brandSubheadline ||
         "Structure your brand foundations, explore industry-relevant creative resources, and request visual identity, marketing materials, and business documents in one workspace.",
     },
   };
@@ -96,14 +115,18 @@ export const HeroStudioOS: React.FC<HeroStudioOSProps> = ({
   const workspaceForRole = workspaces.some((workspace) => workspace.identityType === activeRole);
   const primaryCtaText = !user
     ? activeRole === "artist"
-      ? "Artist workspace"
+      ? variantConfig?.primaryCtaLabel || "Artist workspace"
       : "Business workspace"
     : workspaceForRole
       ? "Open workspace"
       : "Creative support";
+  const secondaryCtaText = variantConfig?.secondaryCtaLabel || "Request support";
 
   return (
-    <div className="relative overflow-x-clip pt-1 sm:pt-3 pb-8 sm:pb-12">
+    <div
+      data-homepage-variant="studio_os_classic"
+      className="relative overflow-x-clip pt-1 sm:pt-3 pb-8 sm:pb-12"
+    >
       {/* Background radial glow & subtle studio grid */}
       <div className="pointer-events-none absolute inset-0 bg-bento-grid opacity-35" />
       <div
@@ -198,7 +221,7 @@ export const HeroStudioOS: React.FC<HeroStudioOSProps> = ({
                   className="flex min-h-10 sm:min-h-11 min-w-0 items-center justify-center gap-1 sm:gap-1.5 px-2.5 sm:px-4 py-2 sm:py-2.5 rounded-xl bg-[var(--bento-elevated)] hover:bg-[var(--bento-border)] text-[var(--bento-text)] font-semibold text-xs border border-[var(--bento-border)] transition-all hover:scale-[1.01] active:scale-[0.99] cursor-pointer"
                 >
                   <Send className="w-3.5 h-3.5 shrink-0 text-[var(--accent-pill-text)]" />
-                  <span className="truncate">Request support</span>
+                  <span className="truncate">{secondaryCtaText}</span>
                 </button>
               </div>
             </div>

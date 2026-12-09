@@ -132,6 +132,11 @@ import {
   SeoAuditReport,
   SystemInventoryReport,
   SystemConnectionItem,
+  HomepageExperienceState,
+  HomepageVariantConfig,
+  HomepageVariantId,
+  HomepageVariantStatus,
+  PublicHomepageBundle,
 } from "../types";
 import type {
   BusinessDocumentTemplate,
@@ -3046,6 +3051,60 @@ export const api = {
         { method: "POST" }
       );
     },
+
+    homepage: {
+      getState: async () => {
+        return request<{
+          success: boolean;
+          state: HomepageExperienceState;
+          statuses: Record<HomepageVariantId, HomepageVariantStatus>;
+          sharedContentSummary: {
+            publishedPortfolioCount: number;
+            publishedJournalCount: number;
+            membershipTiersCount: number;
+            studiosCount: number;
+          };
+        }>("/api/admin/homepage");
+      },
+      previewVariant: async (variantId: HomepageVariantId) => {
+        return request<{ success: boolean } & PublicHomepageBundle>(
+          `/api/admin/homepage/preview/${encodeURIComponent(variantId)}`
+        );
+      },
+      updateVariantConfig: async (
+        variantId: HomepageVariantId,
+        patch: Partial<HomepageVariantConfig>
+      ) => {
+        return request<{
+          success: boolean;
+          state: HomepageExperienceState;
+          statuses: Record<HomepageVariantId, HomepageVariantStatus>;
+        }>(`/api/admin/homepage/variants/${encodeURIComponent(variantId)}`, {
+          method: "PUT",
+          body: JSON.stringify(patch),
+        });
+      },
+      publish: async (variantId: HomepageVariantId, note?: string) => {
+        return request<{
+          success: boolean;
+          state: HomepageExperienceState;
+          statuses: Record<HomepageVariantId, HomepageVariantStatus>;
+        }>("/api/admin/homepage/publish", {
+          method: "POST",
+          body: JSON.stringify({ variantId, note }),
+        });
+      },
+      revert: async (note?: string) => {
+        return request<{
+          success: boolean;
+          state: HomepageExperienceState;
+          statuses: Record<HomepageVariantId, HomepageVariantStatus>;
+        }>("/api/admin/homepage/revert", {
+          method: "POST",
+          body: JSON.stringify({ note }),
+        });
+      },
+    },
   },
 
   publicContent: {
@@ -3083,6 +3142,9 @@ export const api = {
     },
     getDocumentTemplates: async () => {
       return request<{ success: boolean; templates: any[] | null }>("/api/public/document-templates");
+    },
+    getHomepage: async () => {
+      return request<{ success: boolean } & PublicHomepageBundle>("/api/public/homepage");
     },
   },
 

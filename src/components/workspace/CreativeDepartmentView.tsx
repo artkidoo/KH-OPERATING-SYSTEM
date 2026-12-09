@@ -2,6 +2,7 @@ import React, { useEffect, useState, Suspense, lazy } from "react";
 import { useMembership } from "../../hooks/useMembership";
 import { useWorkspace } from "../../context/WorkspaceContext";
 import { ActiveTab } from "../../types";
+import { WorkspaceModuleSkeleton } from "../skeletons/ModuleSkeletons";
 
 const ReleasesView = lazy(() =>
   import("./ReleasesView").then((m) => ({ default: m.ReleasesView }))
@@ -16,11 +17,7 @@ const BrandNeedsOverview = lazy(() =>
   import("../brand/BrandNeedsOverview").then((m) => ({ default: m.BrandNeedsOverview }))
 );
 
-const CreativeSubViewFallback = (
-  <div className="bento-card rounded-3xl p-10 text-center text-xs text-[var(--bento-muted)]">
-    Loading creative suite…
-  </div>
-);
+const CreativeSubViewFallback = <WorkspaceModuleSkeleton cards={4} />;
 import {
   Disc3,
   Package,

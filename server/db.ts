@@ -29,6 +29,7 @@ import {
   BillingInterval,
   EvaluatedEntitlementState,
   SubscriptionStatus,
+  buildMergedPlanCatalog,
   evaluateSubscriptionEntitlementState,
   getDefaultCanonicalPlan,
 } from "./domain/membershipBilling";
@@ -48,9 +49,20 @@ import type {
   BrandRoomMotionComposition,
   BrandRoomMotionExportEntry,
   SeoPlatformConfig,
+  HomepageExperienceState,
+  HomepageVariantConfig,
+  HomepageVariantId,
+  PublicHomepageBundle,
 } from "../src/types";
 import { DEFAULT_BRAND_KIT, DEFAULT_CMS_BLOG_POSTS } from "./domain/brandRoom";
 import { DEFAULT_BRAND_ROOM_MOTION_COMPOSITIONS } from "./domain/brandRoomStudio";
+import {
+  buildDefaultVariantConfigs,
+  createInitialHomepageExperienceState,
+  isValidHomepageVariantId,
+  normalizeHomepageExperienceState,
+  normalizeHomepageVariantConfig,
+} from "./domain/homepageManager";
 
 dotenv.config();
 
@@ -185,7 +197,7 @@ export interface AdminAuditLogRecord {
   adminName: string;
   adminRole: SystemAdminRole;
   action: string;
-  targetType: 'user' | 'workspace' | 'feature_flag' | 'system' | 'support' | 'security' | 'brand_room' | 'cms' | 'creative_request' | 'production_job' | 'asset' | 'billing' | 'document_template' | 'document_request' | 'generated_document';
+  targetType: 'user' | 'workspace' | 'feature_flag' | 'system' | 'support' | 'security' | 'brand_room' | 'cms' | 'homepage' | 'creative_request' | 'production_job' | 'asset' | 'billing' | 'document_template' | 'document_request' | 'generated_document';
   targetId: string;
   targetName?: string;
   details: string | Record<string, any>;
@@ -251,6 +263,7 @@ export interface PlatformSettingsRecord {
   brandRoomKit?: BrandRoomBrandKit;
   seoConfig?: SeoPlatformConfig;
   businessDocumentTemplates?: any[] | null;
+  homepageExperience?: HomepageExperienceState | null;
 }
 
 export interface MemberPermissions {
@@ -8728,6 +8741,210 @@ export class Database {
     const safeTemplates = Array.isArray(templates) ? templates : [];
     this.updatePlatformSettings({ businessDocumentTemplates: safeTemplates, updatedBy });
     return safeTemplates;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Phase 17 — Homepage Experience Manager & Public Bundle
+  // ---------------------------------------------------------------------------
+  public getHomepageExperienceState(): HomepageExperienceState {
+    const ps = this.getPlatformSettings();
+    if (ps.homepageExperience && typeof ps.homepageExperience === "object") {
+      return normalizeHomepageExperienceState(ps.homepageExperience);
+    }
+    const initial = createInitialHomepageExperienceState();
+    this.updatePlatformSettings({ homepageExperience: initial });
+    return initial;
+  }
+
+  public updateHomepageVariantConfig(
+    variantId: HomepageVariantId,
+    patch: Partial<HomepageVariantConfig>,
+    actorEmail: string,
+    actorRole: string
+  ): HomepageExperienceState {
+    if (!isValidHomepageVariantId(variantId)) {
+      throw new Error(`Invalid homepage variant ID: ${String(variantId)}`);
+    }
+    const state = this.getHomepageExperienceState();
+    const defaults = buildDefaultVariantConfigs();
+    const nowIso = new Date().toISOString();
+    const merged = normalizeHomepageVariantConfig(
+      variantId,
+      {
+        ...state.variants[variantId],
+        ...patch,
+        id: variantId,
+        updatedAt: nowIso,
+        updatedBy: actorEmail,
+      },
+      defaults
+    );
+    const nextState: HomepageExperienceState = {
+      ...state,
+      variants: {
+        ...state.variants,
+        [variantId]: merged,
+      },
+      history: [
+        {
+          id: "hp_hist_" + crypto.randomUUID().slice(0, 8),
+          variantId,
+          action: "config_updated" as const,
+          actorEmail,
+          actorRole,
+          note: `Updated presentation configuration for ${merged.name}.`,
+          timestamp: nowIso,
+        },
+        ...(state.history || []),
+      ].slice(0, 40),
+      updatedAt: nowIso,
+      updatedBy: actorEmail,
+    };
+    this.updatePlatformSettings({ homepageExperience: nextState, updatedBy: actorEmail });
+    return nextState;
+  }
+
+  public publishHomepageVariant(
+    variantId: HomepageVariantId,
+    actorEmail: string,
+    actorRole: string,
+    note?: string
+  ): HomepageExperienceState {
+    if (!isValidHomepageVariantId(variantId)) {
+      throw new Error(`Cannot publish unknown homepage variant: ${String(variantId)}`);
+    }
+    const state = this.getHomepageExperienceState();
+    if (!state.variants[variantId]) {
+      throw new Error(`Homepage variant configuration missing for: ${variantId}`);
+    }
+    const nowIso = new Date().toISOString();
+    const priorActive = state.activeVariantId;
+    const nextPrevious =
+      priorActive !== variantId ? priorActive : state.previousVariantId;
+
+    const nextState: HomepageExperienceState = {
+      ...state,
+      activeVariantId: variantId,
+      previousVariantId: nextPrevious,
+      history: [
+        {
+          id: "hp_hist_" + crypto.randomUUID().slice(0, 8),
+          variantId,
+          previousVariantId: priorActive,
+          action: "published" as const,
+          actorEmail,
+          actorRole,
+          note:
+            note?.trim() ||
+            (priorActive === variantId
+              ? `Re-published ${state.variants[variantId].name} as active homepage.`
+              : `Published ${state.variants[variantId].name} (replacing ${state.variants[priorActive]?.name || priorActive}).`),
+          timestamp: nowIso,
+        },
+        ...(state.history || []),
+      ].slice(0, 40),
+      updatedAt: nowIso,
+      updatedBy: actorEmail,
+    };
+    this.updatePlatformSettings({ homepageExperience: nextState, updatedBy: actorEmail });
+    return nextState;
+  }
+
+  public revertHomepageVariant(
+    actorEmail: string,
+    actorRole: string,
+    note?: string
+  ): HomepageExperienceState {
+    const state = this.getHomepageExperienceState();
+    const targetId = state.previousVariantId;
+    if (!targetId || !isValidHomepageVariantId(targetId) || !state.variants[targetId]) {
+      throw new Error("No previously active homepage variant is available to revert to.");
+    }
+    const nowIso = new Date().toISOString();
+    const priorActive = state.activeVariantId;
+    const nextState: HomepageExperienceState = {
+      ...state,
+      activeVariantId: targetId,
+      previousVariantId: priorActive !== targetId ? priorActive : null,
+      history: [
+        {
+          id: "hp_hist_" + crypto.randomUUID().slice(0, 8),
+          variantId: targetId,
+          previousVariantId: priorActive,
+          action: "reverted" as const,
+          actorEmail,
+          actorRole,
+          note:
+            note?.trim() ||
+            `Reverted homepage from ${state.variants[priorActive]?.name || priorActive} back to ${state.variants[targetId].name}.`,
+          timestamp: nowIso,
+        },
+        ...(state.history || []),
+      ].slice(0, 40),
+      updatedAt: nowIso,
+      updatedBy: actorEmail,
+    };
+    this.updatePlatformSettings({ homepageExperience: nextState, updatedBy: actorEmail });
+    return nextState;
+  }
+
+  public getPublicHomepageBundle(
+    previewVariantId?: HomepageVariantId | null
+  ): PublicHomepageBundle {
+    const state = this.getHomepageExperienceState();
+    const effectiveId: HomepageVariantId =
+      previewVariantId && isValidHomepageVariantId(previewVariantId)
+        ? previewVariantId
+        : state.activeVariantId;
+    const variantConfig =
+      state.variants[effectiveId] ||
+      state.variants.studio_os_classic ||
+      buildDefaultVariantConfigs().studio_os_classic;
+
+    const ps = this.getPlatformSettings();
+    const seo = this.getSeoConfig();
+    const kit = this.getBrandRoomBrandKit();
+    const emailConfirmedByOwner = Boolean(kit.emailConfirmedByOwner);
+    const whatsappClean = (kit.whatsappNumber || "+234-810-446-5924").trim();
+    const whatsappDigits = whatsappClean.replace(/[^0-9]/g, "") || "2348104465924";
+
+    const portfolio = this.getPortfolioCaseStudies(true);
+    const journalPosts = this.getCmsBlogPosts(true);
+    const membershipPlans = buildMergedPlanCatalog(ps.planConfigs).map((p) => ({
+      plan: p.plan,
+      label: p.label,
+      blurb: p.tagline,
+      storageMB: p.storageMB,
+      productionRequests: p.productionRequests,
+      revisions: p.revisions,
+      pricing: p.pricing,
+    }));
+    const studios = ((ps.productionConfig || DEFAULT_PRODUCTION_CONFIG).studios || []).map((s) => ({
+      studio: s.studio,
+      label: s.label,
+      description: s.description,
+      categories: Array.isArray(s.categories) ? s.categories : [],
+    }));
+
+    return {
+      activeVariantId: effectiveId,
+      variantConfig,
+      previewMode: Boolean(previewVariantId && previewVariantId !== state.activeVariantId),
+      sharedContent: {
+        portfolio,
+        journalPosts,
+        membershipPlans,
+        studios,
+        systemNoticeBanner: ps.systemNoticeBanner?.enabled ? ps.systemNoticeBanner : null,
+        publicContact: {
+          officialEmail: emailConfirmedByOwner ? (kit.officialEmail || "").trim() || null : null,
+          whatsappNumber: whatsappClean,
+          whatsappHref: `https://wa.me/${whatsappDigits}`,
+          location: seo.organizationLocation || "Lagos, Nigeria",
+          websiteUrl: (kit.websiteUrl || "https://keedohub.com.ng").trim(),
+        },
+      },
+    };
   }
 
   public getPlatformActivityLogs(filter?: { workspaceId?: string; limit?: number }) {

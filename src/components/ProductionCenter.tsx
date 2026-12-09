@@ -38,6 +38,7 @@ import {
 } from "lucide-react";
 
 import { canAdvanceProduction } from "../domain/productionWorkflow";
+import { ProductionQueueSkeleton } from "./skeletons/ModuleSkeletons";
 
 const PRODUCTION_STATUSES: { id: ProductionJobStatus; label: string; color: string }[] = [
   { id: "SUBMITTED", label: "Submitted", color: "bg-zinc-800 text-zinc-300 border-zinc-700" },
@@ -931,13 +932,7 @@ export function ProductionCenter({
               );
             })}
 
-            {loading && jobs.length === 0 && (
-              <div className="space-y-2.5">
-                {[1, 2, 3].map((idx) => (
-                  <div key={idx} className="h-24 rounded-2xl border border-zinc-800 bg-zinc-950 animate-pulse" />
-                ))}
-              </div>
-            )}
+            {loading && jobs.length === 0 && <ProductionQueueSkeleton />}
 
             {!loading && filteredJobs.length === 0 && (
               <div className="rounded-2xl border border-dashed border-zinc-800 bg-zinc-950/40 p-8 text-center text-xs text-zinc-500">

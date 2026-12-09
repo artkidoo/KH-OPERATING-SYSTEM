@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { api } from "../../services/api";
 import { PlatformSettings, SystemAdminRole } from "../../types";
+import { AdminPanelGridSkeleton } from "../skeletons/ModuleSkeletons";
 
 interface PlatformSettingsTabProps {
   currentUserRole: SystemAdminRole;
@@ -166,10 +167,7 @@ export const PlatformSettingsTab: React.FC<PlatformSettingsTabProps> = ({
       </div>
 
       {loading ? (
-        <div className="py-20 text-center text-muted-foreground">
-          <RefreshCw className="w-8 h-8 animate-spin mx-auto text-theme-accent mb-2" />
-          <div className="text-xs">Loading platform configuration...</div>
-        </div>
+        <AdminPanelGridSkeleton panels={4} />
       ) : (
         <form onSubmit={handleSaveSettings} className="space-y-6">
           {/* Maintenance Mode Card */}

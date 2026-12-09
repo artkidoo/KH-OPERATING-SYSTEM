@@ -11,6 +11,7 @@ import {
   Lock,
 } from "lucide-react";
 import { api } from "../../services/api";
+import { AdminPanelGridSkeleton } from "../skeletons/ModuleSkeletons";
 
 export const SystemHealthTab: React.FC = () => {
   const [health, setHealth] = useState<any | null>(null);
@@ -78,10 +79,7 @@ export const SystemHealthTab: React.FC = () => {
       </div>
 
       {loading && !health ? (
-        <div className="py-20 text-center text-theme-muted">
-          <RefreshCw className="w-8 h-8 animate-spin mx-auto text-emerald-500 mb-2" />
-          <div className="text-xs">Gathering system metrics…</div>
-        </div>
+        <AdminPanelGridSkeleton panels={4} />
       ) : health ? (
         <div className="space-y-6">
           <div className="p-6 rounded-2xl border border-emerald-500/30 bg-emerald-950/15 flex flex-col md:flex-row md:items-center justify-between gap-4">

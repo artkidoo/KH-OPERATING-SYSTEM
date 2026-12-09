@@ -419,6 +419,50 @@ html.light select {
     animation: none !important;
     animation-name: none !important;
   }
+  .kh-marquee-track {
+    animation: none !important;
+    transform: none !important;
+  }
+  .kh-stage-reveal {
+    animation: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+  }
+}
+
+@keyframes kh-marquee-scroll {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+.kh-marquee-track {
+  display: flex;
+  width: max-content;
+  will-change: transform;
+  animation: kh-marquee-scroll 34s linear infinite;
+}
+
+.kh-marquee-track:hover {
+  animation-play-state: paused;
+}
+
+@keyframes kh-stage-reveal {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.kh-stage-reveal {
+  animation: kh-stage-reveal 0.55s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 /* Workspace layout system: one responsive rhythm across every section. */

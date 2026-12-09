@@ -27,6 +27,7 @@ import {
   Compass,
 } from "lucide-react";
 import { api } from "../../services/api";
+import { BrandRoomSkeleton } from "../skeletons/ModuleSkeletons";
 import {
   BrandRoomAsset,
   BrandRoomAssetStatus,
@@ -875,12 +876,7 @@ export const BrandRoomTab: React.FC<BrandRoomTabProps> = ({
   };
 
   if (loading && categories.length === 0) {
-    return (
-      <div className="flex items-center justify-center py-20 text-theme-muted gap-2 text-xs">
-        <RefreshCw className="w-4 h-4 animate-spin text-[#FF1E1E]" />
-        <span>Loading KeedoHub Brand Room Studio…</span>
-      </div>
-    );
+    return <BrandRoomSkeleton />;
   }
 
   return (

@@ -28,6 +28,7 @@ import type {
   PaymentProviderId,
   WorkspaceMembershipResponse,
 } from "../types";
+import { MembershipDetailSkeleton } from "./skeletons/ModuleSkeletons";
 
 interface MembershipViewProps {
   onNotify?: (m: string, t?: "success" | "info" | "error") => void;
@@ -266,16 +267,8 @@ export function MembershipView({ onNotify }: MembershipViewProps) {
 
   if (loading && !data) {
     return (
-      <div className="workspace-page space-y-5">
-        <div className="bento-card p-6 animate-pulse space-y-3">
-          <div className="h-6 w-48 rounded bg-[var(--bento-elevated)]" />
-          <div className="h-4 w-80 rounded bg-[var(--bento-elevated)]" />
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-2">
-            <div className="h-24 rounded-2xl bg-[var(--bento-elevated)]" />
-            <div className="h-24 rounded-2xl bg-[var(--bento-elevated)]" />
-            <div className="h-24 rounded-2xl bg-[var(--bento-elevated)]" />
-          </div>
-        </div>
+      <div className="workspace-page">
+        <MembershipDetailSkeleton />
       </div>
     );
   }

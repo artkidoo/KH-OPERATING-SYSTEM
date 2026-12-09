@@ -6,6 +6,7 @@ import { useWorkspace } from "../../context/WorkspaceContext";
 import { workspaceNavFor } from "../../utils/navigation";
 import { WorkspaceHome } from "./WorkspaceHome";
 import type { MyWorkSubTab } from "./MyWorkView";
+import { WorkspaceSectionSkeleton } from "../skeletons/ModuleSkeletons";
 
 const CreativeDepartmentView = lazy(() =>
   import("./CreativeDepartmentView").then((m) => ({ default: m.CreativeDepartmentView }))
@@ -29,11 +30,7 @@ const ArtistProfileView = lazy(() =>
   import("./ArtistProfileView").then((m) => ({ default: m.ArtistProfileView }))
 );
 
-const SectionSuspenseFallback = (
-  <div className="bento-card rounded-3xl p-10 text-center text-xs text-[var(--bento-muted)]">
-    Loading section…
-  </div>
-);
+const SectionSuspenseFallback = <WorkspaceSectionSkeleton />;
 import {
   Home,
   Briefcase,

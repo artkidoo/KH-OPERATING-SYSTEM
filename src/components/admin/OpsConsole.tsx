@@ -3,6 +3,10 @@ import { api } from "../../services/api";
 import { CreativeRequest, ProductionJob, ProductionJobStatus } from "../../types";
 import { useOpsData } from "./useOpsData";
 import { OpsEmpty, OpsPill } from "./opsBits";
+import {
+  AdminPanelGridSkeleton,
+  AdminTableSkeleton,
+} from "../skeletons/ModuleSkeletons";
 
 // ============================================================
 // KEEDOHUB OPERATIONS CONSOLE
@@ -161,7 +165,7 @@ export function WorkspaceInspect({ wsId, onClose, openRequest }: { wsId: string;
         </span>
         <button onClick={onClose} className="rounded-lg border border-theme-main bg-theme-elevated px-3 py-1 font-bold text-theme-main">Return to Admin Operations</button>
       </div>
-      {loading && <p className="rounded-xl border border-theme-main bg-theme-card p-6 text-xs text-theme-muted">Loading workspace context…</p>}
+      {loading && <AdminPanelGridSkeleton panels={2} />}
       {error && <div className="rounded-xl border border-red-500/40 bg-red-500/10 p-3 text-xs text-red-300">{error}</div>}
       {data && ws && (
         <>
@@ -572,7 +576,7 @@ function ProjectsSection() {
       </div>
       <div className="mt-3 space-y-2">
         {error && <div className="rounded-lg border border-red-500/40 bg-red-500/10 p-3 text-xs text-red-300">{error}</div>}
-        {projects === null && !error && <p className="p-6 text-center text-xs text-theme-muted">Loading projects…</p>}
+        {projects === null && !error && <AdminTableSkeleton rows={4} />}
         {projects !== null && list.length === 0 && <OpsEmpty title="No projects yet." hint="Customer projects (and request executions) will appear here." />}
         {list.map((p) => (
           <div key={p.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-theme-main bg-theme-elevated/40 px-3 py-2">
@@ -604,7 +608,7 @@ function AssetsSection() {
       <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search delivered assets / customer…" className="w-full max-w-md rounded-lg border border-theme-main bg-theme-input px-3 py-2 text-xs text-theme-main outline-none focus:border-theme-accent" />
       <div className="mt-3 space-y-2">
         {error && <div className="rounded-lg border border-red-500/40 bg-red-500/10 p-3 text-xs text-red-300">{error}</div>}
-        {assets === null && !error && <p className="p-6 text-center text-xs text-theme-muted">Loading assets…</p>}
+        {assets === null && !error && <AdminTableSkeleton rows={4} />}
         {assets !== null && list.length === 0 && <OpsEmpty title="No assets yet." hint="Delivered work flows here (Approved → Delivery → Library)." />}
         {list.map((a) => (
           <div key={a.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-theme-main bg-theme-elevated/40 px-3 py-2">

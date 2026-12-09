@@ -22,6 +22,7 @@ import {
   Factory,
 } from "lucide-react";
 import { AdminOverviewStats } from "../../types";
+import { AdminOverviewSkeleton } from "../skeletons/ModuleSkeletons";
 
 interface AdminOverviewTabProps {
   stats: AdminOverviewStats | null;
@@ -37,11 +38,7 @@ export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({
   onNavigateTab,
 }) => {
   if (loading && !stats) {
-    return (
-      <div className="flex items-center justify-center py-20">
-        <RefreshCw className="w-8 h-8 animate-spin text-theme-accent" />
-      </div>
-    );
+    return <AdminOverviewSkeleton />;
   }
 
   if (!stats) return null;

@@ -19,6 +19,7 @@ import type {
   CatalogPlanItem,
   SystemAdminRole,
 } from "../../types";
+import { SkeletonLine, SkeletonRect } from "../skeletons/ModuleSkeletons";
 
 interface BillingAdminTabProps {
   currentUserRole: SystemAdminRole;
@@ -446,11 +447,17 @@ export const BillingAdminTab: React.FC<BillingAdminTabProps> = ({
               </thead>
               <tbody className="divide-y divide-theme-main/50">
                 {loading ? (
-                  <tr>
-                    <td colSpan={5} className="py-10 text-center text-theme-muted">
-                      Loading workspace subscriptions…
-                    </td>
-                  </tr>
+                  <>
+                    {[0, 1, 2, 3].map((row) => (
+                      <tr key={row} aria-label="Loading subscription row">
+                        <td className="py-3.5 px-4"><SkeletonLine width="w-40" height="h-4" /></td>
+                        <td className="py-3.5 px-4"><SkeletonLine width="w-24" height="h-4" /></td>
+                        <td className="py-3.5 px-4"><SkeletonRect className="w-20 h-6 rounded-md" /></td>
+                        <td className="py-3.5 px-4"><SkeletonLine width="w-28" height="h-3.5" /></td>
+                        <td className="py-3.5 px-4 text-right"><SkeletonRect className="w-24 h-7 rounded-lg ml-auto" /></td>
+                      </tr>
+                    ))}
+                  </>
                 ) : filteredSubscriptions.length === 0 ? (
                   <tr>
                     <td colSpan={5} className="py-10 text-center text-theme-muted">

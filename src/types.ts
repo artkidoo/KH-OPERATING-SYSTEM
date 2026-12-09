@@ -4493,4 +4493,118 @@ export interface BrandRoomMotionComposition {
   updatedAt: string;
 }
 
+// ==========================================
+// PHASE 17: HOMEPAGE EXPERIENCE MANAGER & SWITCHABLE VARIANTS
+// ==========================================
+
+export type HomepageVariantId =
+  | 'studio_os_classic'
+  | 'cinematic_infrastructure'
+  | 'experimental_culture';
+
+export type HomepageVariantStatus = 'active' | 'published' | 'draft';
+
+export type HomepageMotionIntensity = 'subtle' | 'balanced' | 'expressive';
+
+export type HomepageSectionId =
+  | 'hero'
+  | 'tracks'
+  | 'portfolio'
+  | 'journal'
+  | 'capabilities'
+  | 'workflow'
+  | 'membership';
+
+export interface HomepageVariantConfig {
+  id: HomepageVariantId;
+  slug: string;
+  name: string;
+  shortLabel: string;
+  tagline: string;
+  creativeDirection: string;
+  typographyDirection: string;
+  layoutPattern: string;
+  heroEyebrow: string;
+  artistHeadline: string;
+  artistSubheadline: string;
+  brandHeadline: string;
+  brandSubheadline: string;
+  primaryCtaLabel: string;
+  secondaryCtaLabel: string;
+  motionIntensity: HomepageMotionIntensity;
+  featuredSections: HomepageSectionId[];
+  accentEmphasis: 'signal_red' | 'obsidian_contrast' | 'editorial_mono';
+  isDefaultBaseline: boolean;
+  updatedAt: string;
+  updatedBy?: string;
+}
+
+export interface HomepagePublishHistoryEntry {
+  id: string;
+  variantId: HomepageVariantId;
+  previousVariantId?: HomepageVariantId | null;
+  action: 'published' | 'reverted' | 'config_updated';
+  actorEmail: string;
+  actorRole: string;
+  note?: string;
+  timestamp: string;
+}
+
+export interface HomepageExperienceState {
+  activeVariantId: HomepageVariantId;
+  previousVariantId: HomepageVariantId | null;
+  variants: Record<HomepageVariantId, HomepageVariantConfig>;
+  history: HomepagePublishHistoryEntry[];
+  updatedAt: string;
+  updatedBy?: string;
+}
+
+export interface HomepageSharedMembershipTier {
+  plan: string;
+  label: string;
+  blurb: string;
+  storageMB: number;
+  productionRequests: number;
+  revisions: number;
+  pricing?: {
+    monthlyUSD: number;
+    annualUSD: number;
+    monthlyNGN: number;
+    annualNGN: number;
+  };
+}
+
+export interface HomepageSharedStudioCapability {
+  studio: string;
+  label: string;
+  description: string;
+  categories: string[];
+}
+
+export interface HomepageSharedContentBundle {
+  portfolio: PortfolioCaseStudy[];
+  journalPosts: CmsBlogPost[];
+  membershipPlans: HomepageSharedMembershipTier[];
+  studios: HomepageSharedStudioCapability[];
+  systemNoticeBanner: {
+    enabled: boolean;
+    type: 'info' | 'warning' | 'critical';
+    text: string;
+  } | null;
+  publicContact: {
+    officialEmail: string | null;
+    whatsappNumber: string;
+    whatsappHref: string;
+    location: string;
+    websiteUrl: string;
+  };
+}
+
+export interface PublicHomepageBundle {
+  activeVariantId: HomepageVariantId;
+  variantConfig: HomepageVariantConfig;
+  previewMode?: boolean;
+  sharedContent: HomepageSharedContentBundle;
+}
+
 

@@ -166,6 +166,7 @@ export function createEmptyDatabase(): DatabaseSchema {
         updatedAt: now,
       },
       businessDocumentTemplates: null,
+      homepageExperience: null,
     },
   };
 }

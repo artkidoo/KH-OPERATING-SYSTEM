@@ -24,6 +24,7 @@ import {
   PortfolioVisibility,
   SystemAdminRole,
 } from "../../types";
+import { AdminTableSkeleton } from "../skeletons/ModuleSkeletons";
 
 interface CmsAdminTabProps {
   currentUserRole: SystemAdminRole;
@@ -515,7 +516,9 @@ export const CmsAdminTab: React.FC<CmsAdminTabProps> = ({ currentUserRole, onRef
             </div>
 
             <div className="space-y-2.5 max-h-[600px] overflow-y-auto pr-1">
-              {filteredPortfolio.length === 0 ? (
+              {loading && portfolioItems.length === 0 ? (
+                <AdminTableSkeleton rows={3} />
+              ) : filteredPortfolio.length === 0 ? (
                 <div className="p-6 rounded-xl border border-dashed border-theme-main text-center text-xs text-theme-muted space-y-1">
                   <div>No case studies created in this track yet.</div>
                   <div className="text-[11px]">
@@ -1019,7 +1022,9 @@ export const CmsAdminTab: React.FC<CmsAdminTabProps> = ({ currentUserRole, onRef
               </div>
 
               <div className="space-y-2.5 max-h-[560px] overflow-y-auto pr-1">
-                {posts.map((post) => (
+                {loading && posts.length === 0 ? (
+                  <AdminTableSkeleton rows={3} />
+                ) : posts.map((post) => (
                   <div
                     key={post.id}
                     className={`p-3.5 rounded-xl border transition-colors space-y-2 ${

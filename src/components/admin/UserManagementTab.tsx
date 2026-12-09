@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { api } from "../../services/api";
 import { AdminUserSummary, SystemAdminRole } from "../../types";
+import { SkeletonLine, SkeletonRect } from "../skeletons/ModuleSkeletons";
 
 interface UserManagementTabProps {
   currentUserRole: SystemAdminRole;
@@ -278,12 +279,18 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = ({
             </thead>
             <tbody className="divide-y divide-border/40 text-foreground">
               {loading ? (
-                <tr>
-                  <td colSpan={6} className="py-12 text-center text-muted-foreground">
-                    <RefreshCw className="w-6 h-6 animate-spin mx-auto text-theme-accent mb-2" />
-                    Loading user directory...
-                  </td>
-                </tr>
+                <>
+                  {[0, 1, 2, 3, 4].map((row) => (
+                    <tr key={row} aria-label="Loading user row">
+                      <td className="py-3.5 px-4"><SkeletonLine width="w-44" height="h-4" /></td>
+                      <td className="py-3.5 px-4"><SkeletonRect className="w-20 h-6 rounded-md" /></td>
+                      <td className="py-3.5 px-4"><SkeletonLine width="w-16" height="h-3.5" /></td>
+                      <td className="py-3.5 px-4"><SkeletonLine width="w-12" height="h-3.5" /></td>
+                      <td className="py-3.5 px-4"><SkeletonLine width="w-24" height="h-3.5" /></td>
+                      <td className="py-3.5 px-4 text-right"><SkeletonRect className="w-20 h-7 rounded-lg ml-auto" /></td>
+                    </tr>
+                  ))}
+                </>
               ) : users.length === 0 ? (
                 <tr>
                   <td colSpan={6} className="py-12 text-center text-muted-foreground">

@@ -14,6 +14,7 @@ import coverArtSpecimen from "../../assets/images/cover_art_direction_1796392256
 import releaseCampaignSpecimen from "../../assets/images/release_campaign_system_1796392257820.jpg";
 import brandIdentitySpecimen from "../../assets/images/brand_identity_system_1796392258397.jpg";
 import executiveDossierSpecimen from "../../assets/images/executive_dossier_system_1796392258545.jpg";
+import { PortfolioPageSkeleton } from "../skeletons/ModuleSkeletons";
 
 interface PortfolioPageProps {
   onNavigateTab: (tab: ActiveTab) => void;
@@ -413,21 +414,7 @@ export const PortfolioPage: React.FC<PortfolioPageProps> = ({
 
       {/* Portfolio Light-Editorial Grid */}
       {loading ? (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-2 gap-5">
-          {[0, 1, 2, 3].map((i) => (
-            <div
-              key={i}
-              className="rounded-3xl border border-[var(--bento-border)] bg-[var(--bento-card)] overflow-hidden animate-pulse"
-            >
-              <div className="aspect-[16/10] bg-[var(--bento-elevated)]" />
-              <div className="p-5 space-y-2.5">
-                <div className="h-3 w-40 rounded bg-[var(--bento-elevated)]" />
-                <div className="h-5 w-3/4 rounded bg-[var(--bento-elevated)]" />
-                <div className="h-3 w-full rounded bg-[var(--bento-elevated)]" />
-              </div>
-            </div>
-          ))}
-        </div>
+        <PortfolioPageSkeleton />
       ) : (
         <section className="grid grid-cols-1 md:grid-cols-2 gap-5">
           {filteredItems.map((item, idx) => {

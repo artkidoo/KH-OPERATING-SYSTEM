@@ -35,6 +35,7 @@ import {
   exportAuthorizedDocumentPdf,
   printAuthorizedDocumentById,
 } from "../../utils/documentExport";
+import { DocumentsGallerySkeleton } from "../skeletons/ModuleSkeletons";
 
 type HubTab = "gallery" | "requests" | "vault";
 
@@ -374,11 +375,7 @@ export function DocumentsHub({
           </div>
 
           {loading ? (
-            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
-              {[1, 2, 3].map((i) => (
-                <div key={i} className="bento-card p-5 h-96 animate-pulse opacity-60" />
-              ))}
-            </div>
+            <DocumentsGallerySkeleton />
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
               {filteredTemplates.map((tpl) => {

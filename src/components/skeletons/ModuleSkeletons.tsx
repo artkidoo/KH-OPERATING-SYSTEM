@@ -1,5 +1,26 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { Sparkles, Disc3, Palette, Video, FileText, PieChart, BookOpen, Music, Activity, Layers, Radio, Briefcase } from "lucide-react";
+
+// ==========================================
+// DELAYED LOADING HOOK (Anti-Flicker)
+// ==========================================
+
+export function useDelayedLoading(loading: boolean, delayMs = 140): boolean {
+  const [visible, setVisible] = useState(loading);
+
+  useEffect(() => {
+    if (!loading) {
+      setVisible(false);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setVisible(true);
+    }, delayMs);
+    return () => window.clearTimeout(timer);
+  }, [loading, delayMs]);
+
+  return visible;
+}
 
 // ==========================================
 // BASE SKELETON PRIMITIVES
@@ -28,34 +49,35 @@ export const SkeletonBadge: React.FC<{
   <div className={`skeleton-shimmer rounded-full motion-reduce:animate-none h-5 ${width} ${className}`} />
 );
 
-// Loading Banner with live pulsing status
+// Loading Banner with clean reduced-motion shimmer
 export const SkeletonStatusIndicator: React.FC<{
   label?: string;
   subtext?: string;
   icon?: React.ReactNode;
 }> = ({
   label = "Initializing Creative OS Engine...",
-  subtext = "Synthesizing real-time neural architecture & tactical models",
-  icon = <Sparkles className="w-4 h-4 text-[var(--accent-pill-text)] animate-spin" />
+  subtext = "Loading workspace presets and production telemetry",
+  icon = <Sparkles className="w-4 h-4 text-[var(--accent-pill-text)]" />
 }) => (
-  <div className="flex items-center justify-between p-3.5 sm:p-4 rounded-2xl bg-[var(--bento-card)] border border-[var(--accent-border)] shadow-lg shadow-[var(--accent-glow)] mb-6 animate-pulse">
-    <div className="flex items-center gap-3">
+  <div
+    role="status"
+    aria-label={label}
+    className="flex items-center justify-between p-3.5 sm:p-4 rounded-2xl bg-[var(--bento-card)] border border-[var(--accent-border)] mb-6"
+  >
+    <div className="flex items-center gap-3 min-w-0">
       <div className="w-9 h-9 rounded-xl bg-[var(--accent-light)] flex items-center justify-center shrink-0">
         {icon}
       </div>
-      <div className="space-y-0.5 text-left">
-        <div className="text-xs sm:text-sm font-['Space_Grotesk'] font-bold text-[var(--bento-text)] flex items-center gap-2">
-          <span>{label}</span>
-          <span className="inline-block w-2 h-2 rounded-full bg-[var(--accent-color)] animate-ping" />
+      <div className="space-y-1 text-left min-w-0">
+        <div className="text-xs sm:text-sm font-['Space_Grotesk'] font-bold text-[var(--bento-text)] truncate">
+          {label}
         </div>
-        <div className="text-[11px] text-[var(--bento-muted)] font-mono">
+        <div className="text-[11px] text-[var(--bento-muted)] font-mono truncate">
           {subtext}
         </div>
       </div>
     </div>
-    <div className="hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[var(--bento-elevated)] border border-[var(--bento-border)] font-mono text-[10px] text-[var(--accent-pill-text)]">
-      <span>PROCESSING</span>
-    </div>
+    <div className="hidden sm:block w-20 h-2.5 rounded-full skeleton-shimmer motion-reduce:animate-none shrink-0" />
   </div>
 );
 
@@ -819,4 +841,342 @@ export const WorkspaceModuleSkeleton: React.FC<{
     </div>
   </div>
 );
+
+// ==========================================
+// 11. UNIVERSAL PHASE 17 APP / HOMEPAGE / ADMIN SKELETONS
+// ==========================================
+
+export const AppRouteSkeleton: React.FC = () => (
+  <div
+    className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6"
+    role="status"
+    aria-label="Loading view"
+  >
+    <div className="bento-card p-6 sm:p-8 space-y-4">
+      <div className="flex items-center justify-between gap-4">
+        <SkeletonLine width="w-40" height="h-3" />
+        <SkeletonRect className="w-28 h-8 rounded-xl" />
+      </div>
+      <SkeletonLine width="w-2/3 sm:w-1/2" height="h-8" />
+      <SkeletonLine width="w-4/5" height="h-4" />
+    </div>
+    <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+      {[1, 2, 3].map((i) => (
+        <div key={i} className="bento-card p-5 space-y-3">
+          <SkeletonLine width="w-24" height="h-3" />
+          <SkeletonLine width="w-4/5" height="h-5" />
+          <SkeletonRect className="w-full h-24 rounded-xl" />
+        </div>
+      ))}
+    </div>
+  </div>
+);
+
+export const AuthHydrationSkeleton: React.FC = () => (
+  <div
+    className="bento-card mx-auto max-w-3xl p-6 sm:p-8 space-y-5"
+    role="status"
+    aria-label="Restoring workspace session"
+  >
+    <div className="flex items-center justify-between border-b border-[var(--bento-border)] pb-4">
+      <div className="space-y-2">
+        <SkeletonLine width="w-32" height="h-3" />
+        <SkeletonLine width="w-56" height="h-6" />
+      </div>
+      <SkeletonRect className="w-24 h-9 rounded-xl" />
+    </div>
+    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+      {[1, 2, 3].map((i) => (
+        <SkeletonRect key={i} className="w-full h-20 rounded-2xl" />
+      ))}
+    </div>
+    <SkeletonRect className="w-full h-32 rounded-2xl" />
+  </div>
+);
+
+export const HomepageSkeleton: React.FC = () => (
+  <div
+    className="space-y-6 sm:space-y-8 pb-12"
+    role="status"
+    aria-label="Loading KeedoHub homepage"
+  >
+    {/* Top Masthead Strip */}
+    <div className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] px-4 py-3 flex items-center justify-between gap-4">
+      <SkeletonLine width="w-64" height="h-3.5" />
+      <SkeletonLine width="w-36" height="h-3" className="hidden sm:block" />
+    </div>
+
+    {/* Asymmetric Hero Stage */}
+    <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+      <div className="lg:col-span-7 bento-card p-6 sm:p-8 space-y-5 flex flex-col justify-between">
+        <div className="space-y-4">
+          <SkeletonRect className="w-full h-11 rounded-xl" />
+          <SkeletonLine width="w-28" height="h-3" />
+          <SkeletonLine width="w-11/12" height="h-10" />
+          <SkeletonLine width="w-3/4" height="h-10" />
+          <SkeletonLine width="w-4/5" height="h-4" />
+        </div>
+        <div className="grid grid-cols-2 gap-3 pt-2">
+          <SkeletonRect className="w-full h-11 rounded-xl" />
+          <SkeletonRect className="w-full h-11 rounded-xl" />
+        </div>
+      </div>
+
+      <div className="lg:col-span-5 bento-card p-5 space-y-3">
+        <SkeletonRect className="w-full aspect-[16/10] rounded-xl" />
+        <div className="grid grid-cols-4 gap-2">
+          {[1, 2, 3, 4].map((i) => (
+            <SkeletonRect key={i} className="w-full h-12 rounded-lg" />
+          ))}
+        </div>
+      </div>
+    </div>
+
+    {/* Portfolio Preview Row */}
+    <PortfolioGridSkeleton count={4} />
+  </div>
+);
+
+export const PortfolioPageSkeleton: React.FC = () => (
+  <div
+    className="grid grid-cols-1 md:grid-cols-2 gap-5"
+    role="status"
+    aria-label="Loading portfolio case studies"
+  >
+    {[0, 1, 2, 3].map((i) => (
+      <div
+        key={i}
+        className="rounded-3xl border border-[var(--bento-border)] bg-[var(--bento-card)] overflow-hidden"
+      >
+        <div className="p-4 sm:p-5 border-b border-[var(--bento-border)]">
+          <SkeletonRect className="w-full aspect-[16/10] rounded-2xl" />
+        </div>
+        <div className="p-5 sm:p-6 space-y-2.5">
+          <SkeletonLine width="w-40" height="h-3" />
+          <SkeletonLine width="w-3/4" height="h-5" />
+          <SkeletonLine width="w-full" height="h-3.5" />
+          <div className="pt-3 border-t border-[var(--bento-border)] flex items-center justify-between">
+            <SkeletonLine width="w-28" height="h-3" />
+            <SkeletonLine width="w-24" height="h-3" />
+          </div>
+        </div>
+      </div>
+    ))}
+  </div>
+);
+
+export const JournalPageSkeleton: React.FC = () => (
+  <div
+    className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6"
+    role="status"
+    aria-label="Loading journal dispatches"
+  >
+    {[0, 1, 2].map((i) => (
+      <div key={i} className="bento-card p-5 space-y-3">
+        <SkeletonRect className="w-full h-36 rounded-2xl" />
+        <SkeletonLine width="w-24" height="h-3" />
+        <SkeletonLine width="w-11/12" height="h-5" />
+        <SkeletonLine width="w-full" height="h-3.5" />
+        <SkeletonLine width="w-3/4" height="h-3.5" />
+      </div>
+    ))}
+  </div>
+);
+
+export const WorkspaceSectionSkeleton: React.FC = () => (
+  <div
+    className="space-y-6"
+    role="status"
+    aria-label="Loading workspace section"
+  >
+    <div className="bento-card p-5 sm:p-6 flex flex-wrap items-center justify-between gap-4">
+      <div className="space-y-2 flex-1 min-w-[200px]">
+        <SkeletonLine width="w-32" height="h-3" />
+        <SkeletonLine width="w-64" height="h-6" />
+        <SkeletonLine width="w-96 max-w-full" height="h-3.5" />
+      </div>
+      <SkeletonRect className="w-36 h-10 rounded-xl" />
+    </div>
+    <WorkspaceModuleSkeleton cards={4} />
+  </div>
+);
+
+export const DocumentsGallerySkeleton: React.FC = () => (
+  <div
+    className="space-y-6"
+    role="status"
+    aria-label="Loading business documents gallery"
+  >
+    <div className="bento-card p-5 flex flex-wrap items-center justify-between gap-3">
+      <div className="space-y-1.5">
+        <SkeletonLine width="w-40" height="h-4" />
+        <SkeletonLine width="w-72" height="h-3" />
+      </div>
+      <SkeletonRect className="w-40 h-10 rounded-xl" />
+    </div>
+    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+      {[0, 1, 2, 3, 4, 5].map((i) => (
+        <div key={i} className="bento-card p-4 space-y-3">
+          <SkeletonRect className="w-full aspect-[4/3] rounded-xl" />
+          <SkeletonLine width="w-24" height="h-3" />
+          <SkeletonLine width="w-3/4" height="h-4" />
+          <div className="pt-2 border-t border-[var(--bento-border)] flex justify-between">
+            <SkeletonLine width="w-20" height="h-3" />
+            <SkeletonRect className="w-20 h-7 rounded-lg" />
+          </div>
+        </div>
+      ))}
+    </div>
+  </div>
+);
+
+export const MembershipDetailSkeleton: React.FC = () => (
+  <div
+    className="space-y-6"
+    role="status"
+    aria-label="Loading membership subscription details"
+  >
+    <div className="bento-card p-6 space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="space-y-2">
+          <SkeletonLine width="w-32" height="h-3" />
+          <SkeletonLine width="w-56" height="h-6" />
+        </div>
+        <SkeletonRect className="w-28 h-8 rounded-xl" />
+      </div>
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2">
+        {[1, 2, 3, 4].map((i) => (
+          <SkeletonRect key={i} className="w-full h-16 rounded-xl" />
+        ))}
+      </div>
+    </div>
+    <MembershipGridSkeleton count={2} />
+  </div>
+);
+
+export const ProductionQueueSkeleton: React.FC = () => (
+  <div
+    className="space-y-4"
+    role="status"
+    aria-label="Loading production queue"
+  >
+    {[0, 1, 2, 3].map((i) => (
+      <div
+        key={i}
+        className="bento-card p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+      >
+        <div className="space-y-2 flex-1">
+          <div className="flex items-center gap-2">
+            <SkeletonRect className="w-20 h-5 rounded-md" />
+            <SkeletonLine width="w-28" height="h-3" />
+          </div>
+          <SkeletonLine width="w-2/3" height="h-5" />
+          <SkeletonLine width="w-4/5" height="h-3" />
+        </div>
+        <div className="flex items-center gap-2">
+          <SkeletonRect className="w-24 h-9 rounded-xl" />
+          <SkeletonRect className="w-24 h-9 rounded-xl" />
+        </div>
+      </div>
+    ))}
+  </div>
+);
+
+export const AdminOverviewSkeleton: React.FC = () => (
+  <div
+    className="space-y-6"
+    role="status"
+    aria-label="Loading Admin overview telemetry"
+  >
+    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+      {[1, 2, 3, 4, 5, 6].map((i) => (
+        <div key={i} className="bento-card p-4 space-y-2">
+          <SkeletonLine width="w-20" height="h-2.5" />
+          <SkeletonLine width="w-16" height="h-6" />
+          <SkeletonLine width="w-24" height="h-2.5" />
+        </div>
+      ))}
+    </div>
+    <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+      <SkeletonRect className="w-full h-64 rounded-2xl" />
+      <SkeletonRect className="w-full h-64 rounded-2xl" />
+    </div>
+  </div>
+);
+
+export const AdminTableSkeleton: React.FC<{ rows?: number }> = ({ rows = 5 }) => (
+  <div
+    className="bento-card overflow-hidden"
+    role="status"
+    aria-label="Loading management ledger"
+  >
+    <div className="p-4 border-b border-[var(--bento-border)] flex items-center justify-between gap-3">
+      <SkeletonLine width="w-48" height="h-4" />
+      <SkeletonRect className="w-48 h-9 rounded-xl" />
+    </div>
+    <div className="divide-y divide-[var(--bento-border)]">
+      {Array.from({ length: rows }).map((_, i) => (
+        <div key={i} className="p-4 flex items-center justify-between gap-4">
+          <div className="space-y-1.5 flex-1">
+            <SkeletonLine width="w-1/3" height="h-4" />
+            <SkeletonLine width="w-1/2" height="h-3" />
+          </div>
+          <SkeletonRect className="w-20 h-7 rounded-lg" />
+          <SkeletonRect className="w-24 h-8 rounded-lg" />
+        </div>
+      ))}
+    </div>
+  </div>
+);
+
+export const AdminPanelGridSkeleton: React.FC<{ panels?: number }> = ({ panels = 4 }) => (
+  <div
+    className="grid grid-cols-1 md:grid-cols-2 gap-4"
+    role="status"
+    aria-label="Loading configuration panels"
+  >
+    {Array.from({ length: panels }).map((_, i) => (
+      <div key={i} className="bento-card p-5 space-y-3">
+        <SkeletonLine width="w-40" height="h-4" />
+        <SkeletonLine width="w-full" height="h-3" />
+        <SkeletonRect className="w-full h-24 rounded-xl" />
+      </div>
+    ))}
+  </div>
+);
+
+export const BrandRoomSkeleton: React.FC = () => (
+  <div
+    className="space-y-6"
+    role="status"
+    aria-label="Loading Brand Room studio"
+  >
+    <div className="bento-card p-5 flex flex-wrap items-center justify-between gap-4">
+      <div className="space-y-2">
+        <SkeletonLine width="w-36" height="h-3" />
+        <SkeletonLine width="w-64" height="h-6" />
+      </div>
+      <div className="flex items-center gap-2">
+        <SkeletonRect className="w-28 h-9 rounded-xl" />
+        <SkeletonRect className="w-28 h-9 rounded-xl" />
+      </div>
+    </div>
+    <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+      <div className="lg:col-span-4 bento-card p-5 space-y-3">
+        {[1, 2, 3, 4].map((i) => (
+          <SkeletonRect key={i} className="w-full h-11 rounded-xl" />
+        ))}
+      </div>
+      <div className="lg:col-span-8 bento-card p-5 space-y-4">
+        <SkeletonRect className="w-full aspect-video rounded-xl" />
+        <div className="grid grid-cols-3 gap-3">
+          {[1, 2, 3].map((i) => (
+            <SkeletonRect key={i} className="w-full h-16 rounded-xl" />
+          ))}
+        </div>
+      </div>
+    </div>
+  </div>
+);
+
 

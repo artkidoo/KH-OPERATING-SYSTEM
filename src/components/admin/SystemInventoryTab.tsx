@@ -25,6 +25,7 @@ import {
   SystemInventoryReport,
   SystemOperationalState,
 } from "../../types";
+import { AdminPanelGridSkeleton } from "../skeletons/ModuleSkeletons";
 
 interface SystemInventoryTabProps {
   currentUserRole: SystemAdminRole;
@@ -188,12 +189,7 @@ export const SystemInventoryTab: React.FC<SystemInventoryTabProps> = ({ currentU
   }, [filteredItems]);
 
   if (loading && !inventory) {
-    return (
-      <div className="py-16 flex items-center justify-center gap-2 text-xs text-theme-muted">
-        <RefreshCw className="w-4 h-4 animate-spin text-theme-accent" />
-        <span>Discovering Core Platform, Infrastructure, Payments, AI &amp; Connector Systems…</span>
-      </div>
-    );
+    return <AdminPanelGridSkeleton panels={6} />;
   }
 
   return (

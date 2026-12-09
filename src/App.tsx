@@ -5,11 +5,15 @@ import { AuthProvider, useAuth } from "./context/AuthContext";
 import { WorkspaceProvider } from "./context/WorkspaceContext";
 import { CreativeBrainProvider } from "./context/CreativeBrainContext";
 import { Header } from "./components/Header";
-import { HeroStudioOS } from "./components/HeroStudioOS";
+import { HomepageRouter } from "./components/homepage/HomepageRouter";
 import { Footer } from "./components/Footer";
 import { CommandPalette } from "./components/CommandPalette";
 import { BriefModal } from "./components/BriefModal";
 import { SeoHead } from "./components/seo/SeoHead";
+import {
+  AppRouteSkeleton,
+  AuthHydrationSkeleton,
+} from "./components/skeletons/ModuleSkeletons";
 // Resilient lazy-loader helper with exponential backoff retry for transient chunk fetch failures.
 function lazyWithRetry<T extends React.ComponentType<any>>(
   factory: () => Promise<{ default: T }>,
@@ -187,11 +191,7 @@ const ProductionCenter = lazyWithRetry(() =>
   import("./components/ProductionCenter").then((m) => ({ default: m.ProductionCenter }))
 );
 
-const LazyFallback = (
-  <div className="min-h-[60vh] flex items-center justify-center">
-    <div className="text-sm text-[var(--bento-muted)]">Loading KeedoHub…</div>
-  </div>
-);
+const LazyFallback = <AppRouteSkeleton />;
 
 function MainAppContent() {
   const [activeTab, setActiveTabState] = useState<ActiveTab>(() => {
@@ -468,9 +468,7 @@ function MainAppContent() {
           <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
             {/* Private Route Protection: wait for persisted session hydration before deciding access. */}
             {isAuthLoading && !isPublicRoute ? (
-              <div className="bento-card mx-auto flex min-h-48 max-w-xl items-center justify-center p-8 text-center">
-                <p className="text-sm text-theme-muted">Verifying your Keedohub session…</p>
-              </div>
+              <AuthHydrationSkeleton />
             ) : !user && !isPublicRoute ? (
               <AuthGate
                 areaName={isAdminRoute ? "Admin / Operations Control Center" : activeTab}
@@ -486,7 +484,7 @@ function MainAppContent() {
                 <Suspense fallback={LazyFallback}>
                   <>
                 {activeTab === "overview" && (
-                  <HeroStudioOS
+                  <HomepageRouter
                     setActiveTab={setActiveTab}
                     openBriefModal={(identity) => {
                       setBriefProjectType(identity);

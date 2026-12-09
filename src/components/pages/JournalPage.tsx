@@ -18,6 +18,7 @@ import {
   ChevronRight,
   UserCheck
 } from "lucide-react";
+import { JournalPageSkeleton } from "../skeletons/ModuleSkeletons";
 
 export type JournalPillar = "all" | "artist" | "brand" | "creative_intelligence";
 
@@ -179,6 +180,7 @@ export const JournalPage: React.FC<JournalPageProps> = ({ onOpenAuth, onNavigate
   const [selectedPillar, setSelectedPillar] = useState<JournalPillar>("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [articles, setArticles] = useState<JournalArticle[]>(JOURNAL_ARTICLES);
+  const [blogLoading, setBlogLoading] = useState<boolean>(true);
   const [siteNotice, setSiteNotice] = useState<{ enabled: boolean; type: string; text: string } | null>(null);
   const [activeArticleSlug, setActiveArticleSlug] = useState<string | null>(() => {
     if (typeof window === "undefined") return null;
@@ -210,6 +212,7 @@ export const JournalPage: React.FC<JournalPageProps> = ({ onOpenAuth, onNavigate
 
   useEffect(() => {
     let active = true;
+    setBlogLoading(true);
     api.publicContent
       .getBlog()
       .then((res) => {
@@ -220,9 +223,11 @@ export const JournalPage: React.FC<JournalPageProps> = ({ onOpenAuth, onNavigate
         if (res.systemNoticeBanner?.enabled && res.systemNoticeBanner.text) {
           setSiteNotice(res.systemNoticeBanner);
         }
+        setBlogLoading(false);
       })
       .catch(() => {
-        // Retain static baseline articles cleanly if offline
+        if (!active) return;
+        setBlogLoading(false);
       });
 
     const onPopState = () => {
@@ -353,6 +358,9 @@ export const JournalPage: React.FC<JournalPageProps> = ({ onOpenAuth, onNavigate
           </div>
         )}
         {/* Article Grid (responsive 1-col mobile, 2-col tablet+) */}
+        {blogLoading && activeArticleSlug && !activeArticle ? (
+          <JournalPageSkeleton />
+        ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-5 lg:gap-6">
           {filteredArticles.map((article) => {
             const isArtist = article.pillar === "artist";
@@ -442,6 +450,7 @@ export const JournalPage: React.FC<JournalPageProps> = ({ onOpenAuth, onNavigate
             );
           })}
         </div>
+        )}
 
         {/* Acquisition Banner */}
         <div className="mt-8 relative overflow-hidden rounded-3xl border border-[var(--accent-border)] bg-[var(--accent-light)] p-6 sm:p-10 text-center shadow-sm">

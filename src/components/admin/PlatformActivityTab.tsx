@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { api } from "../../services/api";
 import { ActivityLog, AdminAuditLogItem, SystemAdminRole } from "../../types";
+import { AdminTableSkeleton } from "../skeletons/ModuleSkeletons";
 
 interface PlatformActivityTabProps {
   currentUserRole: SystemAdminRole;
@@ -193,10 +194,7 @@ export const PlatformActivityTab: React.FC<PlatformActivityTabProps> = ({
       {/* Log Feed List */}
       <div className="rounded-2xl border border-border/60 bg-card/60 overflow-hidden shadow-sm">
         {loading ? (
-          <div className="py-16 text-center text-muted-foreground space-y-2">
-            <RefreshCw className="w-6 h-6 animate-spin mx-auto text-theme-accent" />
-            <div className="text-xs">Streaming audit telemetry...</div>
-          </div>
+          <AdminTableSkeleton rows={6} />
         ) : viewMode === "admin_audit" ? (
           auditLogs.length === 0 ? (
             <div className="py-12 text-center text-muted-foreground text-xs">

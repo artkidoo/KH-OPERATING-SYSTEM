@@ -27,6 +27,10 @@ import {
   defaultBusinessDocumentTemplates,
   normalizeDocumentTemplate,
 } from "../../src/data/businessDocuments";
+import {
+  createInitialHomepageExperienceState,
+  normalizeHomepageExperienceState,
+} from "../domain/homepageManager";
 
 export interface MigrationReport {
   version: number;
@@ -1360,8 +1364,33 @@ export function runDomainMigrations(data: DatabaseSchema): MigrationReport {
     appliedSteps.push("migrate_v14_brand_room_planner_and_motion");
   }
 
+  // ---- Migration v15: Homepage Experience Manager & Switchable Variants (idempotent) ----
+  let v15Touched = false;
+  if (!data.platform_settings) {
+    (data as any).platform_settings = { id: "global", updatedAt: new Date().toISOString() };
+    v15Touched = true;
+  }
+  const existingHomepage = (data.platform_settings as any).homepageExperience;
+  if (!existingHomepage || typeof existingHomepage !== "object") {
+    (data.platform_settings as any).homepageExperience = createInitialHomepageExperienceState();
+    v15Touched = true;
+  } else {
+    const normalizedHomepage = normalizeHomepageExperienceState(existingHomepage);
+    const beforeStr = JSON.stringify(existingHomepage);
+    const afterStr = JSON.stringify(normalizedHomepage);
+    if (beforeStr !== afterStr) {
+      (data.platform_settings as any).homepageExperience = normalizedHomepage;
+      v15Touched = true;
+    }
+  }
+
+  if (v15Touched) {
+    changed = true;
+    appliedSteps.push("migrate_v15_homepage_experience");
+  }
+
   return {
-    version: 14,
+    version: 15,
     appliedSteps,
     changed,
     stats,

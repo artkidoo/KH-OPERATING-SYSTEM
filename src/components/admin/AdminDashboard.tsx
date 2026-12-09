@@ -63,12 +63,14 @@ import { ProductionConfigTab } from "./ProductionConfigTab";
 import { BillingAdminTab } from "./BillingAdminTab";
 import { BrandRoomTab } from "./BrandRoomTab";
 import { CmsAdminTab } from "./CmsAdminTab";
+import { HomepageExperienceTab } from "./HomepageExperienceTab";
 import { SeoDiscoverabilityTab } from "./SeoDiscoverabilityTab";
 import { OutboxIntegrationsTab } from "./OutboxIntegrationsTab";
 import { SystemInventoryTab } from "./SystemInventoryTab";
 import { ProductionCenter } from "../ProductionCenter";
 import { hasAdminAccess, hasFullAdminAccess, getEffectiveAdminRole } from "../../utils/adminAccess";
 import { OpsConsole, OpsSection } from "./OpsConsole";
+import { AuthHydrationSkeleton } from "../skeletons/ModuleSkeletons";
 
 export type AdminSubTab =
   | OpsSection
@@ -81,6 +83,7 @@ export type AdminSubTab =
   | "document-templates"
   | "brand-room"
   | "cms"
+  | "homepage"
   | "seo"
   | "comms-integrations"
   | "systems-inventory"
@@ -122,6 +125,7 @@ const SUB_TAB_PATH: Record<AdminSubTab, string> = {
   "document-templates": "templates",
   "brand-room": "brand-room",
   cms: "cms",
+  homepage: "homepage",
   seo: "seo",
   "comms-integrations": "integrations",
   "systems-inventory": "inventory",
@@ -518,6 +522,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             description: "Manage Portfolio Case Studies, confidentiality guards, public /journal articles & announcements",
           },
           {
+            id: "homepage",
+            label: "Homepage Experience",
+            shortLabel: "Homepage",
+            icon: <Globe className="w-3.5 h-3.5" />,
+            description:
+              "Preview, customize, publish & safely revert KeedoHub's switchable homepage architectures",
+          },
+          {
             id: "seo",
             label: "SEO & Discoverability",
             shortLabel: "SEO / GEO",
@@ -691,11 +703,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   if (isLoading) {
     return (
       <main className="min-h-screen bg-theme-main text-theme-main flex items-center justify-center p-6">
-        <section className="bento-card w-full max-w-lg p-8 text-center">
-          <RefreshCw className="mx-auto mb-4 size-8 text-theme-accent animate-spin" aria-hidden="true" />
-          <h1 className="text-xl font-bold">Verifying operations authorization…</h1>
-          <p className="mt-2 text-sm text-theme-muted">Checking your staff role with the server.</p>
-        </section>
+        <div className="w-full max-w-3xl">
+          <AuthHydrationSkeleton />
+        </div>
       </main>
     );
   }
@@ -1220,6 +1230,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             )}
             {safeSubTab === "cms" && (
               <CmsAdminTab currentUserRole={effectiveRole} onRefreshStats={fetchOverviewStats} />
+            )}
+            {safeSubTab === "homepage" && (
+              <HomepageExperienceTab
+                currentUserRole={effectiveRole}
+                onRefreshStats={fetchOverviewStats}
+                onOpenPublicHome={onOpenPublicHome}
+              />
             )}
             {safeSubTab === "seo" && (
               <SeoDiscoverabilityTab currentUserRole={effectiveRole} onRefreshStats={fetchOverviewStats} />

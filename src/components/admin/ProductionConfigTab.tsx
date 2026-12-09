@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from "react";
 import { Settings, Save, RefreshCw, Factory, Crown, Loader2, Check } from "lucide-react";
 import { api } from "../../services/api";
+import { AdminPanelGridSkeleton } from "../skeletons/ModuleSkeletons";
 
 export function ProductionConfigTab({ currentUserRole }: { currentUserRole: string }) {
   const [planConfigs, setPlanConfigs] = useState<any[]>([]);
@@ -53,7 +54,7 @@ export function ProductionConfigTab({ currentUserRole }: { currentUserRole: stri
     setPlanConfigs((prev) => prev.map((p, i) => (i === idx ? { ...p, [key]: value } : p)));
   };
 
-  if (loading) return <div className="p-8 flex items-center justify-center text-zinc-500"><Loader2 className="w-5 h-5 animate-spin" /></div>;
+  if (loading) return <AdminPanelGridSkeleton panels={4} />;
 
   return (
     <div className="space-y-6">
