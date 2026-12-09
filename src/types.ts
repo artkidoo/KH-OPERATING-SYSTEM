@@ -4778,6 +4778,10 @@ export interface BrandCreativeProject {
   title: string;
   templateId: string;
   templateVersion: number;
+  templateCapabilities?: {
+    supportedFormats: BrandCreativeFormatId[];
+    supportsImageSlot: boolean;
+  };
   collectionId?: string;
   compositionFamilyId: string;
   activeFormatId: BrandCreativeFormatId;

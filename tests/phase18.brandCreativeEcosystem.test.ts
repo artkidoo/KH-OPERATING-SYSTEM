@@ -76,6 +76,7 @@ describe("Phase 18 — Brand Creative Ecosystem: Catalog Governance, Neutral Bra
   let brandToken = "";
   let brandWorkspaceId = "";
   let otherBrandToken = "";
+  let otherBrandWorkspaceId = "";
   let brandViewerToken = "";
 
   before(async () => {
@@ -170,6 +171,7 @@ describe("Phase 18 — Brand Creative Ecosystem: Catalog Governance, Neutral Bra
     });
     assert.equal(otherBrandSignup.status, 201);
     otherBrandToken = otherBrandSignup.json.token;
+    otherBrandWorkspaceId = otherBrandSignup.json.workspaces[0].id;
 
     const viewerSignup = await apiFetch("/api/auth/signup", {
       method: "POST",
@@ -433,6 +435,99 @@ describe("Phase 18 — Brand Creative Ecosystem: Catalog Governance, Neutral Bra
       catalogAfterRetire.json.templates.some((t: any) => t.id === tplId),
       false
     );
+  });
+
+  it("keeps hidden directions out of AI copy while preserving saved project capabilities", async () => {
+    const workspace = otherBrandWorkspaceId;
+    const catalogPath = `/api/workspaces/${workspace}/brand-creative/catalog`;
+    const projectPath = `/api/workspaces/${workspace}/brand-creative/projects`;
+    const copyPath = `/api/workspaces/${workspace}/brand-creative/ai-copy`;
+    const collection = await apiFetch("/api/admin/brand-catalog/collections", {
+      method: "POST", token: adminToken, body: { name: "Private schedule test", status: "published" },
+    });
+    assert.equal(collection.status, 201);
+    const collectionId = collection.json.collection.id;
+    const createdTemplate = await apiFetch("/api/admin/brand-catalog/templates", {
+      method: "POST", token: adminToken,
+      body: {
+        name: "Private schedule direction", collectionId, status: "published", tierAccess: "free",
+        supportedFormats: ["sq_1_1", "portrait_4_5", "story_9_16"],
+        defaultFormatId: "sq_1_1", supportsImageSlot: false,
+        defaultCopy: { headlineTemplate: "SECRET UPCOMING COPY" },
+      },
+    });
+    assert.equal(createdTemplate.status, 201);
+    const template = createdTemplate.json.template;
+    const makeProject = () => apiFetch(projectPath, {
+      method: "POST", token: otherBrandToken, body: { title: "Saved direction", templateId: template.id },
+    });
+    const saved = await makeProject();
+    const legacy = await makeProject();
+    assert.equal(saved.status, 201);
+    assert.equal(legacy.status, 201);
+    assert.deepEqual(saved.json.project.templateCapabilities.supportedFormats, template.supportedFormats);
+    db.updateBrandCreativeProject(legacy.json.project.id, workspace, { templateCapabilities: undefined });
+
+    const patchCollection = (body: any) => apiFetch(`/api/admin/brand-catalog/collections/${collectionId}`, {
+      method: "PATCH", token: adminToken, body,
+    });
+    const copy = (templateId: any) => apiFetch(copyPath, {
+      method: "POST", token: otherBrandToken, body: { templateId },
+    });
+    const before = await apiFetch(catalogPath, { token: otherBrandToken });
+    const beforeUsage = before.json.quota.generationsUsed;
+    for (const change of [
+      { status: "published", releaseAt: "2099-01-01T00:00:00Z" },
+      { status: "published", releaseAt: "2000-01-01T00:00:00Z", retireAt: "2001-01-01T00:00:00Z" },
+      { status: "draft", releaseAt: null, retireAt: null },
+      { status: "retired" },
+    ]) {
+      const patched = await patchCollection(change);
+      assert.equal(patched.status, 200);
+      const rejected = await copy(template.id);
+      assert.equal(rejected.status, 404);
+      assert.equal(JSON.stringify(rejected.json).includes("SECRET UPCOMING COPY"), false);
+    }
+    assert.equal((await copy("not-a-template")).status, 404);
+    const hiddenCatalog = await apiFetch(catalogPath, { token: otherBrandToken });
+    assert.equal(hiddenCatalog.json.quota.generationsUsed, beforeUsage);
+    assert.equal(hiddenCatalog.json.templates.some((item: any) => item.id === template.id), false);
+    const savedView = hiddenCatalog.json.projects.find((p: any) => p.id === saved.json.project.id);
+    const legacyView = hiddenCatalog.json.projects.find((p: any) => p.id === legacy.json.project.id);
+    assert.deepEqual(savedView.templateCapabilities.supportedFormats, template.supportedFormats);
+    assert.deepEqual(legacyView.templateCapabilities.supportedFormats, template.supportedFormats);
+    assert.equal(JSON.stringify(legacyView.templateCapabilities).includes("SECRET UPCOMING COPY"), false);
+    const { getProjectSupportedFormats } = await import("../src/utils/brandCreativeProject");
+    assert.deepEqual(getProjectSupportedFormats(savedView, null, "sq_1_1"), template.supportedFormats);
+    assert.deepEqual(getProjectSupportedFormats(legacyView, null, "sq_1_1"), template.supportedFormats);
+    assert.equal((await apiFetch(catalogPath, { token: brandToken })).status, 403);
+    const update = await apiFetch(`${projectPath}/${legacyView.id}`, {
+      method: "PUT", token: otherBrandToken, body: { title: "Still editable" },
+    });
+    assert.deepEqual(update.json.project.templateCapabilities.supportedFormats, template.supportedFormats);
+    const genericCopy = await apiFetch(copyPath, { method: "POST", token: otherBrandToken, body: {} });
+    assert.equal(genericCopy.status, 200);
+
+    await patchCollection({ status: "published", releaseAt: null, retireAt: null });
+    const allowed = await copy(template.id);
+    assert.equal(allowed.status, 200);
+    assert.equal(allowed.json.copy.headline, "SECRET UPCOMING COPY");
+    const pro = before.json.templates.find((item: any) => item.tierAccess === "pro");
+    assert.equal((await copy(pro.id)).status, 403);
+    await apiFetch(`/api/admin/workspaces/${workspace}/membership`, {
+      method: "POST", token: adminToken, body: { tier: "pro", reason: "Saved project test" },
+    });
+    assert.equal((await copy(pro.id)).status, 200);
+    await patchCollection({ status: "retired" });
+    const batch = await apiFetch(`/api/workspaces/${workspace}/brand-creative/exports`, {
+      method: "POST", token: otherBrandToken,
+      body: { projectId: legacyView.id, exportType: "batch_pack", count: template.supportedFormats.length },
+    });
+    assert.equal(batch.status, 200);
+    assert.deepEqual(batch.json.project.templateCapabilities.supportedFormats, template.supportedFormats);
+    await apiFetch(`/api/admin/brand-catalog/templates/${template.id}`, { method: "DELETE", token: adminToken });
+    const afterDeletion = await apiFetch(catalogPath, { token: otherBrandToken });
+    assert.deepEqual(afterDeletion.json.projects.find((p: any) => p.id === savedView.id).templateCapabilities.supportedFormats, template.supportedFormats);
   });
 
   it("3. Enforces Pro gating, unsafe image URL sanitization, My Work raster saving, quotas & AI copy fallback", async () => {

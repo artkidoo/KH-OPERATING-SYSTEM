@@ -48,6 +48,7 @@ import {
   NeutralArtboard,
   renderArtboardToPngDataUrl,
 } from "../../utils/creativeArtboardEngine";
+import { getProjectSupportedFormats } from "../../utils/brandCreativeProject";
 import { buildMemberArtboardConfig } from "./memberBrandRenderer";
 import { BrandMotionPreview, downloadMemberMotionHtml } from "./BrandMotionPreview";
 
@@ -318,7 +319,7 @@ export const BrandCreativeStudio: React.FC<BrandCreativeStudioProps> = ({
     setAiLoading(true);
     try {
       const res = await api.brandCreative.aiAdaptCopy(wsId, {
-        templateId: selectedTemplate?.id || activeProject?.templateId,
+        templateId: selectedTemplate?.id,
         focus: aiFocus.trim() || undefined,
         linkedProductId: linkedProductId || undefined,
         linkedMomentId: linkedMomentId || undefined,
@@ -404,7 +405,7 @@ export const BrandCreativeStudio: React.FC<BrandCreativeStudioProps> = ({
           onNotify("Multi-format batch pack export requires Brand Pro.", "info");
           return;
         }
-        const batchFormats = (selectedTemplate?.supportedFormats || [activeFormatMeta.id])
+        const batchFormats = getProjectSupportedFormats(activeProject, selectedTemplate, activeFormatMeta.id)
           .map((fid) => formats.find((f) => f.id === fid))
           .filter((f): f is BrandCreativeFormatMeta => Boolean(f));
         const res = await api.brandCreative.recordExport(wsId, {
@@ -957,8 +958,8 @@ export const BrandCreativeStudio: React.FC<BrandCreativeStudioProps> = ({
               <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[var(--bento-border)]">
                 <div className="flex flex-wrap items-center gap-1.5">
                   {formats.map((f) => {
-                    const isSupported =
-                      !selectedTemplate || selectedTemplate.supportedFormats.includes(f.id);
+                    const supportedFormats = activeProject?.templateCapabilities?.supportedFormats || selectedTemplate?.supportedFormats;
+                    const isSupported = !supportedFormats || supportedFormats.includes(f.id);
                     const isActive = activeFormatMeta.id === f.id;
                     return (
                       <button
@@ -1420,7 +1421,7 @@ export const BrandCreativeStudio: React.FC<BrandCreativeStudioProps> = ({
                   </div>
 
                   {/* Optional Safe Brand Photo URL Slot */}
-                  {(!selectedTemplate || selectedTemplate.supportsImageSlot) && (
+                  {(activeProject?.templateCapabilities?.supportsImageSlot ?? selectedTemplate?.supportsImageSlot ?? true) && (
                     <div>
                       <label className="block text-[10px] font-mono uppercase tracking-wider text-[var(--bento-muted)] mb-1">
                         Optional Focal Image URL (HTTPS or Upload Path)

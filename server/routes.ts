@@ -14131,6 +14131,26 @@ function sanitizeMemberDesignState(
   };
 }
 
+function getAvailableBrandCreativeTemplate(id: unknown) {
+  const template = typeof id === "string" && id ? db.getBrandCreativeTemplateById(id) : undefined;
+  return template?.status === "published" && isCreativeCollectionAvailable(db.getBrandCreativeCollectionById(template.collectionId))
+    ? template
+    : undefined;
+}
+
+function presentBrandCreativeProject(project: NonNullable<ReturnType<typeof db.getBrandCreativeProjectById>>) {
+  if (project.templateCapabilities) return project;
+  const template = db.getBrandCreativeTemplateById(project.templateId);
+  if (!template) return project;
+  return {
+    ...project,
+    templateCapabilities: {
+      supportedFormats: [...template.supportedFormats],
+      supportsImageSlot: template.supportsImageSlot,
+    },
+  };
+}
+
 apiRouter.get(
   "/workspaces/:workspaceId/brand-creative/catalog",
   requireAuth,
@@ -14149,7 +14169,7 @@ apiRouter.get(
         brandPlan,
         isPro: quota.canUseProTemplates,
       });
-      const projects = db.getBrandCreativeProjects(workspaceId);
+      const projects = db.getBrandCreativeProjects(workspaceId).map(presentBrandCreativeProject);
       res.json({
         collections: view.collections,
         templates: view.templates,
@@ -14169,7 +14189,7 @@ apiRouter.get(
   requireWorkspaceAccess,
   requireWorkspaceIdentity("brand"),
   (req: AuthenticatedRequest, res: Response) => {
-    const projects = db.getBrandCreativeProjects(req.params.workspaceId);
+    const projects = db.getBrandCreativeProjects(req.params.workspaceId).map(presentBrandCreativeProject);
     res.json({ projects, quota: buildWorkspaceBrandCreativeQuota(req.params.workspaceId) });
   }
 );
@@ -14194,8 +14214,8 @@ apiRouter.post(
     });
     if (!titleCheck.ok) return res.status(400).json({ error: titleCheck.error });
 
-    const template = db.getBrandCreativeTemplateById(String(templateId || ""));
-    if (!template || template.status !== "published" || !isCreativeCollectionAvailable(db.getBrandCreativeCollectionById(template.collectionId))) {
+    const template = getAvailableBrandCreativeTemplate(templateId);
+    if (!template) {
       return res.status(404).json({ error: "Creative direction template not found or not published" });
     }
 
@@ -14231,6 +14251,10 @@ apiRouter.post(
       title: titleCheck.value,
       templateId: template.id,
       templateVersion: template.version,
+      templateCapabilities: {
+        supportedFormats: [...template.supportedFormats],
+        supportsImageSlot: template.supportsImageSlot,
+      },
       collectionId: template.collectionId,
       compositionFamilyId: template.compositionFamilyId,
       activeFormatId: safeFormatId,
@@ -14311,7 +14335,7 @@ apiRouter.put(
       updatedBy: req.user!.id,
     });
 
-    res.json({ project: updated });
+    res.json({ project: updated && presentBrandCreativeProject(updated) });
   }
 );
 
@@ -14438,7 +14462,7 @@ apiRouter.post(
     res.status(201).json({
       success: true,
       asset,
-      project: updatedProject,
+      project: updatedProject && presentBrandCreativeProject(updatedProject),
       quota: buildWorkspaceBrandCreativeQuota(workspaceId),
     });
   }
@@ -14500,7 +14524,7 @@ apiRouter.post(
 
     res.json({
       success: true,
-      project,
+      project: project && presentBrandCreativeProject(project),
       quota: buildWorkspaceBrandCreativeQuota(workspaceId),
     });
   }
@@ -14532,11 +14556,14 @@ apiRouter.post(
     const focusCheck = validateBoundedString(focus, "focus", { maxLength: 500 });
     if (!focusCheck.ok) return res.status(400).json({ error: focusCheck.error });
 
+    const template = templateId === undefined ? undefined : getAvailableBrandCreativeTemplate(templateId);
+    if (templateId !== undefined && !template) {
+      return res.status(404).json({ error: "Creative direction template not found or not published" });
+    }
+    if (template?.tierAccess === "pro" && !quota.canUseProTemplates) {
+      return res.status(403).json({ error: "This direction is reserved for Brand Pro workspaces.", code: "PRO_PLAN_REQUIRED" });
+    }
     const brandPlan = computeWorkspaceBrandPlan(workspaceId);
-    const template =
-      typeof templateId === "string"
-        ? db.getBrandCreativeTemplateById(templateId)
-        : undefined;
     const product = linkedProductId
       ? brandPlan.products.find((p) => p.id === linkedProductId)
       : brandPlan.products[0];
