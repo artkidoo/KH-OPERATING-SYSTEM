@@ -1,4 +1,5 @@
 import express from "express";
+import { createServer } from "node:http";
 import path from "path";
 import dotenv from "dotenv";
 import { createApiApp, mountProductionStatic } from "./server/app";
@@ -43,15 +44,14 @@ async function startServer() {
   await db.initialize();
 
   const app = createApiApp();
+  const server = createServer(app);
+  let vite: import("vite").ViteDevServer | undefined;
 
   // Vite middleware setup
   if (!isProduction) {
     const { createServer: createViteServer } = await import("vite");
-    const vite = await createViteServer({
-      // The preview host manages reloads outside the app server. Disabling Vite's
-      // middleware websocket prevents stale HMR clients from reconnecting to a
-      // closed development server after the Express process restarts.
-      server: { middlewareMode: true, hmr: false, allowedHosts: true },
+    vite = await createViteServer({
+      server: { middlewareMode: true, hmr: { server }, allowedHosts: true },
       appType: "spa",
     });
     app.use(vite.middlewares);
@@ -60,7 +60,7 @@ async function startServer() {
     mountProductionStatic(app, distPath);
   }
 
-  const server = app.listen(PORT, "0.0.0.0", () => {
+  server.listen(PORT, "0.0.0.0", () => {
     console.log(`Keedohub Creative OS server running on http://0.0.0.0:${PORT}`);
     notificationService.startOutboxWorker(30_000);
   });
@@ -73,6 +73,11 @@ async function startServer() {
     console.log(`\n[Keedohub] ${signal} received — shutting down gracefully…`);
     // Force-exit if graceful shutdown takes too long.
     setTimeout(() => process.exit(1), 15000).unref();
+    try {
+      await vite?.close();
+    } catch (err) {
+      console.error("[Keedohub] Error during Vite shutdown:", err);
+    }
     server.close(async () => {
       try {
         await notificationService.stopOutboxWorker();
