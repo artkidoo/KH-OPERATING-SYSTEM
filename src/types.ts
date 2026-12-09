@@ -4323,3 +4323,174 @@ export interface SystemInventoryReport {
   documentedModules?: DocumentedSupportModule[];
 }
 
+// ==========================================
+// PHASE 16: BRAND ROOM CREATIVE STUDIO — PLANNER & MOTION FOUNDATIONS
+// ==========================================
+
+export type BrandRoomCuratedPillarId =
+  | 'brand_positioning'
+  | 'artist_release'
+  | 'business_growth'
+  | 'creative_ops'
+  | 'culture_launch'
+  | 'direct_conversion';
+
+export interface BrandRoomCuratedPillarMeta {
+  id: BrandRoomCuratedPillarId;
+  label: string;
+  description: string;
+  categoryIds: BrandRoomCategoryId[];
+}
+
+export type BrandRoomContentPlanStatus =
+  | 'planned'
+  | 'draft'
+  | 'in_production'
+  | 'approved'
+  | 'published';
+
+export type BrandRoomIndustryType =
+  | 'keedohub_platform'
+  | 'creative_agency'
+  | 'music_entertainment'
+  | 'fashion_apparel'
+  | 'tech_saas'
+  | 'hospitality_lifestyle'
+  | 'beauty_wellness'
+  | 'b2b_consulting';
+
+export type BrandRoomPlatformChannel =
+  | 'Instagram'
+  | 'LinkedIn'
+  | 'X'
+  | 'TikTok'
+  | 'YouTube'
+  | 'Newsletter'
+  | 'Blog';
+
+export interface BrandRoomIndustryMeta {
+  id: BrandRoomIndustryType;
+  label: string;
+  audienceSummary: string;
+  editorialTone: string;
+}
+
+export interface BrandRoomDailyRecommendation {
+  id: string;
+  dayOfWeek: 'Monday' | 'Tuesday' | 'Wednesday' | 'Thursday' | 'Friday' | 'Saturday' | 'Sunday';
+  dayIndex: number;
+  dateIso: string;
+  industry: BrandRoomIndustryType;
+  platform: BrandRoomPlatformChannel;
+  formatId: BrandRoomFormatId;
+  category: BrandRoomCategoryId;
+  pillarLabel: string;
+  title: string;
+  hookHeadline: string;
+  subheadline: string;
+  creativeAngle: string;
+  visualDirection: string;
+  motionPresetId?: BrandRoomMotionPresetId;
+  motionDirectionId?: BrandRoomMotionDirectionId;
+  recommendedTiming: string;
+  ctaLabel: string;
+  captionStarter: string;
+}
+
+export interface BrandRoomContentPlanItem {
+  id: string;
+  title: string;
+  scheduledDate: string; // YYYY-MM-DD
+  platform: BrandRoomPlatformChannel;
+  industry: BrandRoomIndustryType;
+  formatId: BrandRoomFormatId;
+  category: BrandRoomCategoryId;
+  status: BrandRoomContentPlanStatus;
+  objective: string;
+  headline: string;
+  creativeDirection: string;
+  visualNote: string;
+  caption: string;
+  ctaLabel: string;
+  linkedAssetId?: string;
+  linkedMotionId?: string;
+  recommendationId?: string;
+  publishedUrl?: string;
+  notes?: string;
+  createdBy: string;
+  updatedBy?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type BrandRoomMotionPresetId =
+  | 'kinetic_typography'
+  | 'editorial_sweep'
+  | 'brutalist_stutter'
+  | 'signal_pulse'
+  | 'split_reveal'
+  | 'product_spotlight';
+
+export type BrandRoomMotionDirectionId =
+  | 'kinetic_typo_ad'
+  | 'brand_typo_lockup'
+  | 'motion_poster'
+  | 'product_promo'
+  | 'social_loop'
+  | 'animated_announcement';
+
+export type BrandRoomMotionAspectRatio = '1:1' | '4:5' | '9:16' | '16:9';
+
+export interface BrandRoomMotionPresetMeta {
+  id: BrandRoomMotionPresetId;
+  label: string;
+  pacing: string;
+  durationSec: number;
+  description: string;
+  defaultSpeed: 0.5 | 1 | 1.5;
+  recommendedUse: string;
+}
+
+export interface BrandRoomMotionDirectionMeta {
+  id: BrandRoomMotionDirectionId;
+  label: string;
+  categoryLabel: string;
+  description: string;
+  defaultPresetId: BrandRoomMotionPresetId;
+  defaultAspectRatio: BrandRoomMotionAspectRatio;
+}
+
+export interface BrandRoomMotionExportEntry {
+  id: string;
+  format: 'html_motion' | 'poster_png' | 'svg_frame';
+  exportedBy: string;
+  exportedAt: string;
+}
+
+export interface BrandRoomMotionComposition {
+  id: string;
+  title: string;
+  directionId: BrandRoomMotionDirectionId;
+  presetId: BrandRoomMotionPresetId;
+  aspectRatio: BrandRoomMotionAspectRatio;
+  paletteId: string;
+  illustrationId: BrandRoomIllustrationId;
+  eyebrow: string;
+  headline: string;
+  subheadline: string;
+  kineticWords: string[];
+  ctaLabel: string;
+  durationSec: number;
+  defaultSpeed: 0.5 | 1 | 1.5;
+  loop: boolean;
+  showBrandKitFooter: boolean;
+  status: BrandRoomAssetStatus;
+  linkedPlanId?: string;
+  exportHistory: BrandRoomMotionExportEntry[];
+  createdBy: string;
+  updatedBy?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+

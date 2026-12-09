@@ -21,6 +21,7 @@ import {
   normalizeBrandDnaRecord,
 } from "../domain/brandCreativeOS";
 import { DEFAULT_CMS_BLOG_POSTS } from "../domain/brandRoom";
+import { DEFAULT_BRAND_ROOM_MOTION_COMPOSITIONS } from "../domain/brandRoomStudio";
 import {
   LEGACY_TEMPLATE_ID_MAP,
   defaultBusinessDocumentTemplates,
@@ -1330,8 +1331,37 @@ export function runDomainMigrations(data: DatabaseSchema): MigrationReport {
     appliedSteps.push("migrate_v13_curated_document_catalogue");
   }
 
+  // ---- Migration v14: Brand Room Content Planner & Motion Creative Foundations (idempotent) ----
+  let v14Touched = false;
+  if (!Array.isArray((data as any).brand_room_content_plans)) {
+    (data as any).brand_room_content_plans = [];
+    v14Touched = true;
+  }
+  if (!Array.isArray((data as any).brand_room_motion_compositions)) {
+    (data as any).brand_room_motion_compositions = [];
+    v14Touched = true;
+  }
+  const motionInitialized = Boolean((data.platform_settings as any)?.brandRoomMotionInitialized);
+  if (!motionInitialized && (data as any).brand_room_motion_compositions.length === 0) {
+    (data as any).brand_room_motion_compositions = DEFAULT_BRAND_ROOM_MOTION_COMPOSITIONS.map((item) => ({
+      ...item,
+      kineticWords: [...item.kineticWords],
+      exportHistory: [...(item.exportHistory || [])],
+    }));
+    (data.platform_settings as any).brandRoomMotionInitialized = true;
+    v14Touched = true;
+  } else if (!motionInitialized) {
+    (data.platform_settings as any).brandRoomMotionInitialized = true;
+    v14Touched = true;
+  }
+
+  if (v14Touched) {
+    changed = true;
+    appliedSteps.push("migrate_v14_brand_room_planner_and_motion");
+  }
+
   return {
-    version: 13,
+    version: 14,
     appliedSteps,
     changed,
     stats,

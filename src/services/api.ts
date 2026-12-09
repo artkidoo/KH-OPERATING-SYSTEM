@@ -117,6 +117,16 @@ import {
   BrandRoomSimilarityWarning,
   BrandRoomMemoryDiagnostics,
   GenerationStatusInfo,
+  BrandRoomCuratedPillarMeta,
+  BrandRoomIndustryMeta,
+  BrandRoomPlatformChannel,
+  BrandRoomContentPlanStatus,
+  BrandRoomDailyRecommendation,
+  BrandRoomContentPlanItem,
+  BrandRoomMotionPresetMeta,
+  BrandRoomMotionDirectionMeta,
+  BrandRoomMotionComposition,
+  BrandRoomIndustryType,
   SeoPlatformConfig,
   SeoPublicRouteDefault,
   SeoAuditReport,
@@ -2667,6 +2677,12 @@ export const api = {
           illustrations: BrandRoomIllustrationMeta[];
           contactTreatments: BrandRoomContactTreatmentMeta[];
           series: BrandRoomSeriesMeta[];
+          curatedPillars?: BrandRoomCuratedPillarMeta[];
+          industries?: BrandRoomIndustryMeta[];
+          platforms?: BrandRoomPlatformChannel[];
+          planStatuses?: BrandRoomContentPlanStatus[];
+          motionPresets?: BrandRoomMotionPresetMeta[];
+          motionDirections?: BrandRoomMotionDirectionMeta[];
           brandKit: BrandRoomBrandKit;
           generationStatus?: GenerationStatusInfo;
           memoryDiagnostics?: BrandRoomMemoryDiagnostics;
@@ -2911,6 +2927,114 @@ export const api = {
       deleteAsset: async (assetId: string) => {
         return request<{ success: boolean }>(
           `/api/admin/brand-room/assets/${encodeURIComponent(assetId)}`,
+          { method: "DELETE" }
+        );
+      },
+      // Phase 16: Content Planner
+      listContentPlans: async (params?: {
+        status?: string;
+        platform?: string;
+        industry?: string;
+        fromDate?: string;
+        toDate?: string;
+      }) => {
+        const sp = new URLSearchParams();
+        if (params?.status) sp.set("status", params.status);
+        if (params?.platform) sp.set("platform", params.platform);
+        if (params?.industry) sp.set("industry", params.industry);
+        if (params?.fromDate) sp.set("fromDate", params.fromDate);
+        if (params?.toDate) sp.set("toDate", params.toDate);
+        const qs = sp.toString();
+        return request<{ success: boolean; items: BrandRoomContentPlanItem[]; total: number }>(
+          `/api/admin/brand-room/planner${qs ? `?${qs}` : ""}`
+        );
+      },
+      getWeeklyRecommendations: async (params?: {
+        industry?: BrandRoomIndustryType | string;
+        weekStartDate?: string;
+        platformFocus?: string;
+      }) => {
+        return request<{
+          success: boolean;
+          weekStartDate: string;
+          industry: BrandRoomIndustryType;
+          recommendations: BrandRoomDailyRecommendation[];
+        }>("/api/admin/brand-room/planner/recommendations", {
+          method: "POST",
+          body: JSON.stringify(params || {}),
+        });
+      },
+      createContentPlan: async (data: Partial<BrandRoomContentPlanItem> & { title: string }) => {
+        return request<{ success: boolean; item: BrandRoomContentPlanItem }>(
+          "/api/admin/brand-room/planner",
+          {
+            method: "POST",
+            body: JSON.stringify(data),
+          }
+        );
+      },
+      updateContentPlan: async (itemId: string, updates: Partial<BrandRoomContentPlanItem>) => {
+        return request<{ success: boolean; item: BrandRoomContentPlanItem }>(
+          `/api/admin/brand-room/planner/${encodeURIComponent(itemId)}`,
+          {
+            method: "PUT",
+            body: JSON.stringify(updates),
+          }
+        );
+      },
+      deleteContentPlan: async (itemId: string) => {
+        return request<{ success: boolean }>(
+          `/api/admin/brand-room/planner/${encodeURIComponent(itemId)}`,
+          { method: "DELETE" }
+        );
+      },
+      // Phase 16: Motion Creative
+      listMotionCompositions: async (params?: {
+        directionId?: string;
+        presetId?: string;
+        aspectRatio?: string;
+        status?: string;
+      }) => {
+        const sp = new URLSearchParams();
+        if (params?.directionId) sp.set("directionId", params.directionId);
+        if (params?.presetId) sp.set("presetId", params.presetId);
+        if (params?.aspectRatio) sp.set("aspectRatio", params.aspectRatio);
+        if (params?.status) sp.set("status", params.status);
+        const qs = sp.toString();
+        return request<{ success: boolean; compositions: BrandRoomMotionComposition[]; total: number }>(
+          `/api/admin/brand-room/motion${qs ? `?${qs}` : ""}`
+        );
+      },
+      createMotionComposition: async (data: Partial<BrandRoomMotionComposition> & { title: string }) => {
+        return request<{ success: boolean; composition: BrandRoomMotionComposition }>(
+          "/api/admin/brand-room/motion",
+          {
+            method: "POST",
+            body: JSON.stringify(data),
+          }
+        );
+      },
+      updateMotionComposition: async (id: string, updates: Partial<BrandRoomMotionComposition>) => {
+        return request<{ success: boolean; composition: BrandRoomMotionComposition }>(
+          `/api/admin/brand-room/motion/${encodeURIComponent(id)}`,
+          {
+            method: "PUT",
+            body: JSON.stringify(updates),
+          }
+        );
+      },
+      recordMotionExport: async (id: string, format: "html_motion" | "poster_png" | "svg_frame") => {
+        return request<{ success: boolean; composition: BrandRoomMotionComposition }>(
+          `/api/admin/brand-room/motion/${encodeURIComponent(id)}/export`,
+          {
+            method: "POST",
+            body: JSON.stringify({ format }),
+          }
+        );
+      },
+      deleteMotionComposition: async (id: string) => {
+        return request<{ success: boolean }>(
+          `/api/admin/brand-room/motion/${encodeURIComponent(id)}`,
           { method: "DELETE" }
         );
       },

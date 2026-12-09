@@ -44,9 +44,13 @@ import type {
   CmsBlogPost,
   PortfolioCaseStudy,
   BrandRoomIdeaRecord,
+  BrandRoomContentPlanItem,
+  BrandRoomMotionComposition,
+  BrandRoomMotionExportEntry,
   SeoPlatformConfig,
 } from "../src/types";
 import { DEFAULT_BRAND_KIT, DEFAULT_CMS_BLOG_POSTS } from "./domain/brandRoom";
+import { DEFAULT_BRAND_ROOM_MOTION_COMPOSITIONS } from "./domain/brandRoomStudio";
 
 dotenv.config();
 
@@ -2057,6 +2061,8 @@ export interface DatabaseSchema {
   cms_blog_posts: CmsBlogPost[];
   portfolio_case_studies: PortfolioCaseStudy[];
   brand_room_ideas: BrandRoomIdeaRecord[];
+  brand_room_content_plans: BrandRoomContentPlanItem[];
+  brand_room_motion_compositions: BrandRoomMotionComposition[];
   platform_settings: PlatformSettingsRecord;
 }
 
@@ -8490,6 +8496,185 @@ export class Database {
     const before = (this.data.brand_room_ideas || []).length;
     this.data.brand_room_ideas = (this.data.brand_room_ideas || []).filter((i) => i.id !== id);
     if (this.data.brand_room_ideas.length === before) return false;
+    this.persist();
+    return true;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Phase 16 — Brand Room Content Planner & Motion Creative Persistence
+  // ---------------------------------------------------------------------------
+  public getBrandRoomContentPlans(filter?: {
+    status?: string;
+    platform?: string;
+    industry?: string;
+    fromDate?: string;
+    toDate?: string;
+  }): BrandRoomContentPlanItem[] {
+    let list = [...(this.data.brand_room_content_plans || [])];
+    if (filter?.status && filter.status !== "all") {
+      list = list.filter((p) => p.status === filter.status);
+    }
+    if (filter?.platform && filter.platform !== "all") {
+      list = list.filter((p) => p.platform === filter.platform);
+    }
+    if (filter?.industry && filter.industry !== "all") {
+      list = list.filter((p) => p.industry === filter.industry);
+    }
+    if (filter?.fromDate) {
+      list = list.filter((p) => p.scheduledDate >= filter.fromDate!);
+    }
+    if (filter?.toDate) {
+      list = list.filter((p) => p.scheduledDate <= filter.toDate!);
+    }
+    return list.sort((a, b) => a.scheduledDate.localeCompare(b.scheduledDate) || b.updatedAt.localeCompare(a.updatedAt));
+  }
+
+  public getBrandRoomContentPlanById(id: string): BrandRoomContentPlanItem | undefined {
+    return (this.data.brand_room_content_plans || []).find((p) => p.id === id);
+  }
+
+  public createBrandRoomContentPlan(
+    input: Omit<BrandRoomContentPlanItem, "id" | "createdAt" | "updatedAt">
+  ): BrandRoomContentPlanItem {
+    if (!this.data.brand_room_content_plans) this.data.brand_room_content_plans = [];
+    const now = new Date().toISOString();
+    const record: BrandRoomContentPlanItem = {
+      id: "brp_" + crypto.randomUUID().substring(0, 8),
+      ...input,
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.data.brand_room_content_plans.unshift(record);
+    this.persist();
+    return record;
+  }
+
+  public updateBrandRoomContentPlan(
+    id: string,
+    updates: Partial<Omit<BrandRoomContentPlanItem, "id" | "createdAt" | "createdBy">>
+  ): BrandRoomContentPlanItem | undefined {
+    const existing = this.getBrandRoomContentPlanById(id);
+    if (!existing) return undefined;
+    Object.assign(existing, updates, { updatedAt: new Date().toISOString() });
+    this.persist();
+    return existing;
+  }
+
+  public deleteBrandRoomContentPlan(id: string): boolean {
+    const before = (this.data.brand_room_content_plans || []).length;
+    this.data.brand_room_content_plans = (this.data.brand_room_content_plans || []).filter((p) => p.id !== id);
+    if (this.data.brand_room_content_plans.length === before) return false;
+    this.persist();
+    return true;
+  }
+
+  private ensureBrandRoomMotionSeeded(): void {
+    const ps = this.getPlatformSettings() as any;
+    if (!Array.isArray(this.data.brand_room_motion_compositions)) {
+      this.data.brand_room_motion_compositions = [];
+    }
+    if (!ps.brandRoomMotionInitialized && this.data.brand_room_motion_compositions.length === 0) {
+      this.data.brand_room_motion_compositions = DEFAULT_BRAND_ROOM_MOTION_COMPOSITIONS.map((item) => ({
+        ...item,
+        kineticWords: [...item.kineticWords],
+        exportHistory: [...(item.exportHistory || [])],
+      }));
+      this.updatePlatformSettings({ brandRoomMotionInitialized: true } as any);
+    }
+  }
+
+  public getBrandRoomMotionCompositions(filter?: {
+    directionId?: string;
+    presetId?: string;
+    aspectRatio?: string;
+    status?: string;
+  }): BrandRoomMotionComposition[] {
+    this.ensureBrandRoomMotionSeeded();
+    let list = [...(this.data.brand_room_motion_compositions || [])];
+    if (filter?.directionId && filter.directionId !== "all") {
+      list = list.filter((m) => m.directionId === filter.directionId);
+    }
+    if (filter?.presetId && filter.presetId !== "all") {
+      list = list.filter((m) => m.presetId === filter.presetId);
+    }
+    if (filter?.aspectRatio && filter.aspectRatio !== "all") {
+      list = list.filter((m) => m.aspectRatio === filter.aspectRatio);
+    }
+    if (filter?.status && filter.status !== "all") {
+      list = list.filter((m) => m.status === filter.status);
+    }
+    return list.sort((a, b) => (b.updatedAt || b.createdAt).localeCompare(a.updatedAt || a.createdAt));
+  }
+
+  public getBrandRoomMotionCompositionById(id: string): BrandRoomMotionComposition | undefined {
+    this.ensureBrandRoomMotionSeeded();
+    return (this.data.brand_room_motion_compositions || []).find((m) => m.id === id);
+  }
+
+  public createBrandRoomMotionComposition(
+    input: Omit<BrandRoomMotionComposition, "id" | "createdAt" | "updatedAt">
+  ): BrandRoomMotionComposition {
+    this.ensureBrandRoomMotionSeeded();
+    const ps = this.getPlatformSettings() as any;
+    if (!ps.brandRoomMotionInitialized) {
+      this.updatePlatformSettings({ brandRoomMotionInitialized: true } as any);
+    }
+    const now = new Date().toISOString();
+    const record: BrandRoomMotionComposition = {
+      id: "brm_" + crypto.randomUUID().substring(0, 8),
+      ...input,
+      kineticWords: Array.isArray(input.kineticWords) ? input.kineticWords : [],
+      exportHistory: Array.isArray(input.exportHistory) ? input.exportHistory : [],
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.data.brand_room_motion_compositions.unshift(record);
+    this.persist();
+    return record;
+  }
+
+  public updateBrandRoomMotionComposition(
+    id: string,
+    updates: Partial<Omit<BrandRoomMotionComposition, "id" | "createdAt" | "createdBy">>
+  ): BrandRoomMotionComposition | undefined {
+    this.ensureBrandRoomMotionSeeded();
+    const existing = this.getBrandRoomMotionCompositionById(id);
+    if (!existing) return undefined;
+    Object.assign(existing, updates, { updatedAt: new Date().toISOString() });
+    this.persist();
+    return existing;
+  }
+
+  public recordBrandRoomMotionExport(
+    id: string,
+    entry: Omit<BrandRoomMotionExportEntry, "id" | "exportedAt">
+  ): BrandRoomMotionComposition | undefined {
+    const existing = this.getBrandRoomMotionCompositionById(id);
+    if (!existing) return undefined;
+    existing.exportHistory = [
+      {
+        id: "brmexp_" + crypto.randomUUID().substring(0, 8),
+        ...entry,
+        exportedAt: new Date().toISOString(),
+      },
+      ...(existing.exportHistory || []),
+    ].slice(0, 30);
+    existing.updatedAt = new Date().toISOString();
+    this.persist();
+    return existing;
+  }
+
+  public deleteBrandRoomMotionComposition(id: string): boolean {
+    this.ensureBrandRoomMotionSeeded();
+    const ps = this.getPlatformSettings() as any;
+    if (!ps.brandRoomMotionInitialized) {
+      this.updatePlatformSettings({ brandRoomMotionInitialized: true } as any);
+    }
+    const before = (this.data.brand_room_motion_compositions || []).length;
+    this.data.brand_room_motion_compositions = (this.data.brand_room_motion_compositions || []).filter(
+      (m) => m.id !== id
+    );
+    if (this.data.brand_room_motion_compositions.length === before) return false;
     this.persist();
     return true;
   }

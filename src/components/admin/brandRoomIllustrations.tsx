@@ -677,6 +677,29 @@ export const EditorialIllustrationStage: React.FC<{
   );
 };
 
+export function renderVectorIllustrationJsx(
+  illustrationId: BrandRoomIllustrationId,
+  colors: {
+    accent: string;
+    ink: string;
+    muted: string;
+    surface: string;
+    background: string;
+  }
+): React.ReactNode {
+  const syntheticPalette: BrandRoomPaletteMeta = {
+    id: "obsidian_signal",
+    name: "Dynamic",
+    background: colors.background,
+    surface: colors.surface,
+    accent: colors.accent,
+    textPrimary: colors.ink,
+    textMuted: colors.muted,
+  };
+  const primitives = getIllustrationPrimitives(illustrationId, syntheticPalette);
+  return <>{primitives.map((p, idx) => renderPrimitiveReact(p, idx))}</>;
+}
+
 export function buildIllustrationSvgMarkup(
   illustrationId: BrandRoomIllustrationId,
   box: IllustrationBox,

@@ -62,6 +62,22 @@ import {
   pickDefaultIllustrationForCategory,
   scoreContentSimilarity,
 } from "./domain/brandRoom";
+import {
+  BRAND_ROOM_CURATED_PILLARS,
+  BRAND_ROOM_INDUSTRIES,
+  BRAND_ROOM_MOTION_DIRECTIONS,
+  BRAND_ROOM_MOTION_PRESETS,
+  BRAND_ROOM_PLAN_STATUSES,
+  BRAND_ROOM_PLATFORMS,
+  generateWeeklyContentPlanRecommendations,
+  isValidContentPlanStatus,
+  isValidIndustryType,
+  isValidMotionAspectRatio,
+  isValidMotionDirectionId,
+  isValidMotionPresetId,
+  isValidPlatformChannel,
+  normalizeIsoDate,
+} from "./domain/brandRoomStudio";
 import { notificationService } from "./notifications/notificationService";
 import { makeInlineArtworkPngDataUri, resetDemoData } from "./seed/devSeed";
 import { isAdminDemoEnabled, isDemoEmail, isProductionEnv } from "./config/devDemoConfig";
@@ -11289,6 +11305,12 @@ apiRouter.get(
       illustrations: BRAND_ROOM_ILLUSTRATIONS,
       contactTreatments: BRAND_ROOM_CONTACT_TREATMENTS,
       series: BRAND_ROOM_SERIES,
+      curatedPillars: BRAND_ROOM_CURATED_PILLARS,
+      industries: BRAND_ROOM_INDUSTRIES,
+      platforms: BRAND_ROOM_PLATFORMS,
+      planStatuses: BRAND_ROOM_PLAN_STATUSES,
+      motionPresets: BRAND_ROOM_MOTION_PRESETS,
+      motionDirections: BRAND_ROOM_MOTION_DIRECTIONS,
       brandKit: db.getBrandRoomBrandKit(),
       generationStatus: {
         layerA: {
@@ -12099,6 +12121,463 @@ apiRouter.delete(
       targetId: existing.id,
       targetName: existing.title,
       details: { category: existing.category },
+      ipAddress: req.ip || "127.0.0.1",
+      result: "success",
+    });
+    res.json({ success: true });
+  }
+);
+
+// ==========================================
+// PHASE 16: BRAND ROOM CONTENT PLANNER & MOTION CREATIVE STUDIO
+// ==========================================
+
+apiRouter.get(
+  "/admin/brand-room/planner",
+  requireAuth,
+  requireAdmin(["super_admin", "admin", "support"]),
+  (req: AuthenticatedRequest, res: Response) => {
+    const q = req.query as Record<string, string | undefined>;
+    const items = db.getBrandRoomContentPlans({
+      status: q.status,
+      platform: q.platform,
+      industry: q.industry,
+      fromDate: q.fromDate,
+      toDate: q.toDate,
+    });
+    res.json({ success: true, items, total: items.length });
+  }
+);
+
+apiRouter.post(
+  "/admin/brand-room/planner/recommendations",
+  requireAuth,
+  requireAdmin(["super_admin", "admin", "support"]),
+  (req: AuthenticatedRequest, res: Response) => {
+    const b = req.body || {};
+    const result = generateWeeklyContentPlanRecommendations({
+      industry: b.industry,
+      weekStartDate: b.weekStartDate,
+      platformFocus: b.platformFocus,
+    });
+    res.json({ success: true, ...result });
+  }
+);
+
+apiRouter.post(
+  "/admin/brand-room/planner",
+  requireAuth,
+  requireAdmin(["super_admin", "admin"]),
+  (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const b = req.body || {};
+      const titleCheck = validateBoundedString(b.title, "title", { required: true, minLength: 2, maxLength: 140 });
+      if (!titleCheck.ok) return res.status(400).json({ error: titleCheck.error });
+
+      const scheduledDate = normalizeIsoDate(b.scheduledDate);
+      const platform = isValidPlatformChannel(b.platform) ? b.platform : "Instagram";
+      const industry = isValidIndustryType(b.industry) ? b.industry : "keedohub_platform";
+      const formatId = isValidBrandRoomFormat(b.formatId) ? b.formatId : "ig_feed";
+      const category = isValidBrandRoomCategory(b.category) ? b.category : "platform_awareness";
+      const status = isValidContentPlanStatus(b.status) ? b.status : "planned";
+
+      if (b.linkedAssetId && !db.getBrandRoomAssetById(String(b.linkedAssetId))) {
+        return res.status(404).json({ error: "Referenced Brand Room asset not found" });
+      }
+      if (b.linkedMotionId && !db.getBrandRoomMotionCompositionById(String(b.linkedMotionId))) {
+        return res.status(404).json({ error: "Referenced motion composition not found" });
+      }
+
+      let safePublishedUrl: string | undefined;
+      if (b.publishedUrl && String(b.publishedUrl).trim()) {
+        const u = validateAssetUrlField(b.publishedUrl, "publishedUrl", { required: false });
+        if (!u.ok) return res.status(400).json({ error: u.error });
+        safePublishedUrl = u.value || undefined;
+      }
+
+      const item = db.createBrandRoomContentPlan({
+        title: titleCheck.value,
+        scheduledDate,
+        platform,
+        industry,
+        formatId,
+        category,
+        status,
+        objective: validateBoundedString(b.objective, "objective", { maxLength: 240 }).value || "Drive consistent brand cadence",
+        headline: validateBoundedString(b.headline, "headline", { maxLength: 160 }).value || titleCheck.value,
+        creativeDirection: validateBoundedString(b.creativeDirection, "creativeDirection", { maxLength: 500 }).value || "",
+        visualNote: validateBoundedString(b.visualNote, "visualNote", { maxLength: 400 }).value || "",
+        caption: validateBoundedString(b.caption, "caption", { maxLength: 2200 }).value || "",
+        ctaLabel: validateBoundedString(b.ctaLabel, "ctaLabel", { maxLength: 60 }).value || "Explore",
+        linkedAssetId: b.linkedAssetId ? String(b.linkedAssetId) : undefined,
+        linkedMotionId: b.linkedMotionId ? String(b.linkedMotionId) : undefined,
+        recommendationId: b.recommendationId ? String(b.recommendationId) : undefined,
+        publishedUrl: safePublishedUrl,
+        notes: validateBoundedString(b.notes, "notes", { maxLength: 600 }).value || undefined,
+        createdBy: req.user!.id,
+      });
+
+      db.createAdminAuditLog({
+        adminUserId: req.user!.id,
+        adminEmail: req.user!.email,
+        adminName: req.user!.fullName,
+        adminRole: req.user!.systemRole || "admin",
+        action: "BRAND_ROOM_PLAN_CREATED",
+        targetType: "brand_room",
+        targetId: item.id,
+        targetName: item.title,
+        details: { scheduledDate: item.scheduledDate, platform: item.platform, status: item.status },
+        ipAddress: req.ip || "127.0.0.1",
+        result: "success",
+      });
+
+      res.status(201).json({ success: true, item });
+    } catch (err: any) {
+      console.error("[Brand Room Planner Create Error]", err);
+      res.status(500).json({ error: "Failed to create content plan entry" });
+    }
+  }
+);
+
+apiRouter.put(
+  "/admin/brand-room/planner/:itemId",
+  requireAuth,
+  requireAdmin(["super_admin", "admin"]),
+  (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const existing = db.getBrandRoomContentPlanById(req.params.itemId);
+      if (!existing) return res.status(404).json({ error: "Content plan entry not found" });
+
+      const b = req.body || {};
+      const updates: Record<string, any> = { updatedBy: req.user!.id };
+
+      if (b.title !== undefined) {
+        const tc = validateBoundedString(b.title, "title", { required: true, minLength: 2, maxLength: 140 });
+        if (!tc.ok) return res.status(400).json({ error: tc.error });
+        updates.title = tc.value;
+      }
+      if (b.scheduledDate !== undefined) updates.scheduledDate = normalizeIsoDate(b.scheduledDate);
+      if (b.platform !== undefined) {
+        if (!isValidPlatformChannel(b.platform)) return res.status(400).json({ error: "Invalid platform" });
+        updates.platform = b.platform;
+      }
+      if (b.industry !== undefined) {
+        if (!isValidIndustryType(b.industry)) return res.status(400).json({ error: "Invalid industry" });
+        updates.industry = b.industry;
+      }
+      if (b.formatId !== undefined) {
+        if (!isValidBrandRoomFormat(b.formatId)) return res.status(400).json({ error: "Invalid formatId" });
+        updates.formatId = b.formatId;
+      }
+      if (b.category !== undefined) {
+        if (!isValidBrandRoomCategory(b.category)) return res.status(400).json({ error: "Invalid category" });
+        updates.category = b.category;
+      }
+      if (b.status !== undefined) {
+        if (!isValidContentPlanStatus(b.status)) {
+          return res.status(400).json({ error: "status must be planned, draft, in_production, approved, or published" });
+        }
+        updates.status = b.status;
+      }
+      if (b.linkedAssetId !== undefined) {
+        if (b.linkedAssetId && !db.getBrandRoomAssetById(String(b.linkedAssetId))) {
+          return res.status(404).json({ error: "Referenced Brand Room asset not found" });
+        }
+        updates.linkedAssetId = b.linkedAssetId || undefined;
+      }
+      if (b.linkedMotionId !== undefined) {
+        if (b.linkedMotionId && !db.getBrandRoomMotionCompositionById(String(b.linkedMotionId))) {
+          return res.status(404).json({ error: "Referenced motion composition not found" });
+        }
+        updates.linkedMotionId = b.linkedMotionId || undefined;
+      }
+      if (b.publishedUrl !== undefined) {
+        const u = validateAssetUrlField(b.publishedUrl, "publishedUrl", { required: false });
+        if (!u.ok) return res.status(400).json({ error: u.error });
+        updates.publishedUrl = u.value || undefined;
+      }
+
+      for (const [k, maxLen] of [
+        ["objective", 240],
+        ["headline", 160],
+        ["creativeDirection", 500],
+        ["visualNote", 400],
+        ["caption", 2200],
+        ["ctaLabel", 60],
+        ["notes", 600],
+      ] as const) {
+        if (b[k] !== undefined) {
+          const check = validateBoundedString(b[k], k, { maxLength: maxLen });
+          if (!check.ok) return res.status(400).json({ error: check.error });
+          updates[k] = check.value;
+        }
+      }
+
+      const updated = db.updateBrandRoomContentPlan(existing.id, updates);
+      db.createAdminAuditLog({
+        adminUserId: req.user!.id,
+        adminEmail: req.user!.email,
+        adminName: req.user!.fullName,
+        adminRole: req.user!.systemRole || "admin",
+        action: "BRAND_ROOM_PLAN_UPDATED",
+        targetType: "brand_room",
+        targetId: existing.id,
+        targetName: updated?.title || existing.title,
+        details: { updatedFields: Object.keys(updates), status: updated?.status },
+        ipAddress: req.ip || "127.0.0.1",
+        result: "success",
+      });
+
+      res.json({ success: true, item: updated });
+    } catch (err: any) {
+      console.error("[Brand Room Planner Update Error]", err);
+      res.status(500).json({ error: "Failed to update content plan entry" });
+    }
+  }
+);
+
+apiRouter.delete(
+  "/admin/brand-room/planner/:itemId",
+  requireAuth,
+  requireAdmin(["super_admin", "admin"]),
+  (req: AuthenticatedRequest, res: Response) => {
+    const existing = db.getBrandRoomContentPlanById(req.params.itemId);
+    if (!existing) return res.status(404).json({ error: "Content plan entry not found" });
+    db.deleteBrandRoomContentPlan(existing.id);
+    db.createAdminAuditLog({
+      adminUserId: req.user!.id,
+      adminEmail: req.user!.email,
+      adminName: req.user!.fullName,
+      adminRole: req.user!.systemRole || "admin",
+      action: "BRAND_ROOM_PLAN_DELETED",
+      targetType: "brand_room",
+      targetId: existing.id,
+      targetName: existing.title,
+      details: { scheduledDate: existing.scheduledDate },
+      ipAddress: req.ip || "127.0.0.1",
+      result: "success",
+    });
+    res.json({ success: true });
+  }
+);
+
+apiRouter.get(
+  "/admin/brand-room/motion",
+  requireAuth,
+  requireAdmin(["super_admin", "admin", "support"]),
+  (req: AuthenticatedRequest, res: Response) => {
+    const q = req.query as Record<string, string | undefined>;
+    const compositions = db.getBrandRoomMotionCompositions({
+      directionId: q.directionId,
+      presetId: q.presetId,
+      aspectRatio: q.aspectRatio,
+      status: q.status,
+    });
+    res.json({ success: true, compositions, total: compositions.length });
+  }
+);
+
+apiRouter.post(
+  "/admin/brand-room/motion",
+  requireAuth,
+  requireAdmin(["super_admin", "admin"]),
+  (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const b = req.body || {};
+      const titleCheck = validateBoundedString(b.title, "title", { required: true, minLength: 2, maxLength: 140 });
+      if (!titleCheck.ok) return res.status(400).json({ error: titleCheck.error });
+
+      const directionId = isValidMotionDirectionId(b.directionId) ? b.directionId : "kinetic_typo_ad";
+      const presetId = isValidMotionPresetId(b.presetId) ? b.presetId : "kinetic_typography";
+      const aspectRatio = isValidMotionAspectRatio(b.aspectRatio) ? b.aspectRatio : "4:5";
+      const paletteId = isValidBrandRoomPalette(b.paletteId) ? b.paletteId : "signal_black";
+      const illustrationId = isValidBrandRoomIllustration(b.illustrationId)
+        ? b.illustrationId
+        : "brand_identity_architecture";
+
+      const durationSec = Math.max(3, Math.min(15, Number(b.durationSec) || 6));
+      const defaultSpeed: 0.5 | 1 | 1.5 =
+        b.defaultSpeed === 0.5 || b.defaultSpeed === 1.5 ? b.defaultSpeed : 1;
+      const status = ["draft", "in_review", "approved", "archived"].includes(b.status)
+        ? b.status
+        : "draft";
+
+      const kineticWords = Array.isArray(b.kineticWords)
+        ? b.kineticWords.map((w: unknown) => String(w || "").trim().slice(0, 28)).filter(Boolean).slice(0, 6)
+        : ["DIRECTION", "PRECISION", "CADENCE"];
+
+      const composition = db.createBrandRoomMotionComposition({
+        title: titleCheck.value,
+        directionId,
+        presetId,
+        aspectRatio,
+        paletteId,
+        illustrationId,
+        eyebrow: validateBoundedString(b.eyebrow, "eyebrow", { maxLength: 60 }).value || "KEEDOHUB STUDIO",
+        headline: validateBoundedString(b.headline, "headline", { maxLength: 140 }).value || titleCheck.value.toUpperCase(),
+        subheadline: validateBoundedString(b.subheadline, "subheadline", { maxLength: 240 }).value || "",
+        kineticWords,
+        ctaLabel: validateBoundedString(b.ctaLabel, "ctaLabel", { maxLength: 48 }).value || "Open Workspace",
+        durationSec,
+        defaultSpeed,
+        loop: b.loop !== false,
+        showBrandKitFooter: b.showBrandKitFooter !== false,
+        status,
+        linkedPlanId: b.linkedPlanId ? String(b.linkedPlanId) : undefined,
+        exportHistory: [],
+        createdBy: req.user!.id,
+      });
+
+      db.createAdminAuditLog({
+        adminUserId: req.user!.id,
+        adminEmail: req.user!.email,
+        adminName: req.user!.fullName,
+        adminRole: req.user!.systemRole || "admin",
+        action: "BRAND_ROOM_MOTION_CREATED",
+        targetType: "brand_room",
+        targetId: composition.id,
+        targetName: composition.title,
+        details: { directionId: composition.directionId, presetId: composition.presetId, aspectRatio: composition.aspectRatio },
+        ipAddress: req.ip || "127.0.0.1",
+        result: "success",
+      });
+
+      res.status(201).json({ success: true, composition });
+    } catch (err: any) {
+      console.error("[Brand Room Motion Create Error]", err);
+      res.status(500).json({ error: "Failed to save motion composition" });
+    }
+  }
+);
+
+apiRouter.put(
+  "/admin/brand-room/motion/:id",
+  requireAuth,
+  requireAdmin(["super_admin", "admin"]),
+  (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const existing = db.getBrandRoomMotionCompositionById(req.params.id);
+      if (!existing) return res.status(404).json({ error: "Motion composition not found" });
+
+      const b = req.body || {};
+      const updates: Record<string, any> = { updatedBy: req.user!.id };
+
+      if (b.title !== undefined) {
+        const tc = validateBoundedString(b.title, "title", { required: true, minLength: 2, maxLength: 140 });
+        if (!tc.ok) return res.status(400).json({ error: tc.error });
+        updates.title = tc.value;
+      }
+      if (b.directionId !== undefined) {
+        if (!isValidMotionDirectionId(b.directionId)) return res.status(400).json({ error: "Invalid directionId" });
+        updates.directionId = b.directionId;
+      }
+      if (b.presetId !== undefined) {
+        if (!isValidMotionPresetId(b.presetId)) return res.status(400).json({ error: "Invalid presetId" });
+        updates.presetId = b.presetId;
+      }
+      if (b.aspectRatio !== undefined) {
+        if (!isValidMotionAspectRatio(b.aspectRatio)) return res.status(400).json({ error: "Invalid aspectRatio" });
+        updates.aspectRatio = b.aspectRatio;
+      }
+      if (b.paletteId !== undefined) {
+        if (!isValidBrandRoomPalette(b.paletteId)) return res.status(400).json({ error: "Invalid paletteId" });
+        updates.paletteId = b.paletteId;
+      }
+      if (b.illustrationId !== undefined) {
+        if (!isValidBrandRoomIllustration(b.illustrationId)) return res.status(400).json({ error: "Invalid illustrationId" });
+        updates.illustrationId = b.illustrationId;
+      }
+      if (b.status !== undefined) {
+        if (!["draft", "in_review", "approved", "archived"].includes(b.status)) {
+          return res.status(400).json({ error: "Invalid status" });
+        }
+        updates.status = b.status;
+      }
+      if (b.durationSec !== undefined) {
+        updates.durationSec = Math.max(3, Math.min(15, Number(b.durationSec) || existing.durationSec));
+      }
+      if (b.defaultSpeed !== undefined) {
+        updates.defaultSpeed = b.defaultSpeed === 0.5 || b.defaultSpeed === 1.5 ? b.defaultSpeed : 1;
+      }
+      if (b.loop !== undefined) updates.loop = Boolean(b.loop);
+      if (b.showBrandKitFooter !== undefined) updates.showBrandKitFooter = Boolean(b.showBrandKitFooter);
+      if (Array.isArray(b.kineticWords)) {
+        updates.kineticWords = b.kineticWords.map((w: unknown) => String(w || "").trim().slice(0, 28)).filter(Boolean).slice(0, 6);
+      }
+
+      for (const [k, maxLen] of [
+        ["eyebrow", 60],
+        ["headline", 140],
+        ["subheadline", 240],
+        ["ctaLabel", 48],
+      ] as const) {
+        if (b[k] !== undefined) {
+          const check = validateBoundedString(b[k], k, { maxLength: maxLen });
+          if (!check.ok) return res.status(400).json({ error: check.error });
+          updates[k] = check.value;
+        }
+      }
+
+      const updated = db.updateBrandRoomMotionComposition(existing.id, updates);
+      db.createAdminAuditLog({
+        adminUserId: req.user!.id,
+        adminEmail: req.user!.email,
+        adminName: req.user!.fullName,
+        adminRole: req.user!.systemRole || "admin",
+        action: "BRAND_ROOM_MOTION_UPDATED",
+        targetType: "brand_room",
+        targetId: existing.id,
+        targetName: updated?.title || existing.title,
+        details: { updatedFields: Object.keys(updates) },
+        ipAddress: req.ip || "127.0.0.1",
+        result: "success",
+      });
+
+      res.json({ success: true, composition: updated });
+    } catch (err: any) {
+      console.error("[Brand Room Motion Update Error]", err);
+      res.status(500).json({ error: "Failed to update motion composition" });
+    }
+  }
+);
+
+apiRouter.post(
+  "/admin/brand-room/motion/:id/export",
+  requireAuth,
+  requireAdmin(["super_admin", "admin"]),
+  (req: AuthenticatedRequest, res: Response) => {
+    const existing = db.getBrandRoomMotionCompositionById(req.params.id);
+    if (!existing) return res.status(404).json({ error: "Motion composition not found" });
+    const format = req.body?.format;
+    if (!["html_motion", "poster_png", "svg_frame"].includes(format)) {
+      return res.status(400).json({ error: "format must be html_motion, poster_png, or svg_frame" });
+    }
+    const updated = db.recordBrandRoomMotionExport(existing.id, {
+      format,
+      exportedBy: req.user!.email,
+    });
+    res.json({ success: true, composition: updated });
+  }
+);
+
+apiRouter.delete(
+  "/admin/brand-room/motion/:id",
+  requireAuth,
+  requireAdmin(["super_admin", "admin"]),
+  (req: AuthenticatedRequest, res: Response) => {
+    const existing = db.getBrandRoomMotionCompositionById(req.params.id);
+    if (!existing) return res.status(404).json({ error: "Motion composition not found" });
+    db.deleteBrandRoomMotionComposition(existing.id);
+    db.createAdminAuditLog({
+      adminUserId: req.user!.id,
+      adminEmail: req.user!.email,
+      adminName: req.user!.fullName,
+      adminRole: req.user!.systemRole || "admin",
+      action: "BRAND_ROOM_MOTION_DELETED",
+      targetType: "brand_room",
+      targetId: existing.id,
+      targetName: existing.title,
+      details: { directionId: existing.directionId },
       ipAddress: req.ip || "127.0.0.1",
       result: "success",
     });
