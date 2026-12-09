@@ -35,6 +35,7 @@ import {
   DEFAULT_BRAND_CREATIVE_COLLECTIONS,
   DEFAULT_BRAND_CREATIVE_TEMPLATES,
 } from "../domain/brandCreativeCatalog";
+import { PHASE19_COLLECTIONS, PHASE19_TEMPLATES } from "../domain/brandCreativeSupply";
 
 export interface MigrationReport {
   version: number;
@@ -1482,8 +1483,22 @@ export function runDomainMigrations(data: DatabaseSchema): MigrationReport {
     appliedSteps.push("migrate_v17_classic_homepage_default");
   }
 
+  if (!(data.platform_settings as any).brandCreativeSupplyInitialized_v19) {
+    const collectionIds = new Set(data.brand_creative_collections.map((c) => c.id));
+    const templateIds = new Set(data.brand_creative_templates.map((t) => t.id));
+    for (const collection of PHASE19_COLLECTIONS) {
+      if (!collectionIds.has(collection.id)) data.brand_creative_collections.push(structuredClone(collection));
+    }
+    for (const template of PHASE19_TEMPLATES) {
+      if (!templateIds.has(template.id)) data.brand_creative_templates.push(structuredClone(template));
+    }
+    (data.platform_settings as any).brandCreativeSupplyInitialized_v19 = true;
+    changed = true;
+    appliedSteps.push("migrate_v18_creative_supply");
+  }
+
   return {
-    version: 17,
+    version: 18,
     appliedSteps,
     changed,
     stats,

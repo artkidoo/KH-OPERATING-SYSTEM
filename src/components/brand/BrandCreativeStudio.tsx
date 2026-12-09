@@ -48,6 +48,7 @@ import {
   NeutralArtboard,
   renderArtboardToPngDataUrl,
 } from "../../utils/creativeArtboardEngine";
+import { getProjectSupportedFormats } from "../../utils/brandCreativeProject";
 import { buildMemberArtboardConfig } from "./memberBrandRenderer";
 import { BrandMotionPreview, downloadMemberMotionHtml } from "./BrandMotionPreview";
 
@@ -115,7 +116,9 @@ export const BrandCreativeStudio: React.FC<BrandCreativeStudioProps> = ({
   const [selectedCollectionId, setSelectedCollectionId] = useState<string>("all");
   const [selectedObjective, setSelectedObjective] = useState<string>("all");
   const [selectedContentType, setSelectedContentType] = useState<string>("all");
-  const [industryFilter, setIndustryFilter] = useState<"all" | "matched">("matched");
+  const [industryFilter, setIndustryFilter] = useState("matched");
+  const [selectedFormat, setSelectedFormat] = useState("all");
+  const [industries, setIndustries] = useState<Array<{ id: string; label: string }>>([]);
   const [searchQuery, setSearchQuery] = useState("");
 
   // Active Workbench State
@@ -152,6 +155,7 @@ export const BrandCreativeStudio: React.FC<BrandCreativeStudioProps> = ({
       setPaletteMeta(res.metadata?.paletteVariants || []);
       setObjectives(res.metadata?.objectives || []);
       setContentTypes(res.metadata?.contentTypes || []);
+      setIndustries(res.metadata?.industries || []);
       setMotionPresets(res.metadata?.motionPresets || []);
       setProjects(res.projects || []);
       setQuota(res.quota || null);
@@ -173,9 +177,9 @@ export const BrandCreativeStudio: React.FC<BrandCreativeStudioProps> = ({
       if (selectedCollectionId !== "all" && t.collectionId !== selectedCollectionId) return false;
       if (selectedObjective !== "all" && t.objective !== selectedObjective) return false;
       if (selectedContentType !== "all" && t.contentType !== selectedContentType) return false;
-      if (industryFilter === "matched" && wsInd && !t.recommendedIndustries.includes(wsInd)) {
-        return false;
-      }
+      const industry = industryFilter === "matched" ? wsInd : industryFilter;
+      if (industry && industry !== "all" && !t.recommendedIndustries.includes(industry) && !t.recommendedIndustries.includes("general_business")) return false;
+      if (selectedFormat !== "all" && !t.supportedFormats.includes(selectedFormat as BrandCreativeFormatId)) return false;
       if (q) {
         const hay = `${t.name} ${t.summary} ${t.collectionName || ""} ${t.compositionFamilyName || ""}`.toLowerCase();
         if (!hay.includes(q)) return false;
@@ -188,6 +192,7 @@ export const BrandCreativeStudio: React.FC<BrandCreativeStudioProps> = ({
     selectedObjective,
     selectedContentType,
     industryFilter,
+    selectedFormat,
     searchQuery,
     plan?.brandProfile?.industry,
   ]);
@@ -314,7 +319,7 @@ export const BrandCreativeStudio: React.FC<BrandCreativeStudioProps> = ({
     setAiLoading(true);
     try {
       const res = await api.brandCreative.aiAdaptCopy(wsId, {
-        templateId: selectedTemplate?.id || activeProject?.templateId,
+        templateId: selectedTemplate?.id,
         focus: aiFocus.trim() || undefined,
         linkedProductId: linkedProductId || undefined,
         linkedMomentId: linkedMomentId || undefined,
@@ -400,7 +405,7 @@ export const BrandCreativeStudio: React.FC<BrandCreativeStudioProps> = ({
           onNotify("Multi-format batch pack export requires Brand Pro.", "info");
           return;
         }
-        const batchFormats = (selectedTemplate?.supportedFormats || [activeFormatMeta.id])
+        const batchFormats = getProjectSupportedFormats(activeProject, selectedTemplate, activeFormatMeta.id)
           .map((fid) => formats.find((f) => f.id === fid))
           .filter((f): f is BrandCreativeFormatMeta => Boolean(f));
         const res = await api.brandCreative.recordExport(wsId, {
@@ -653,6 +658,20 @@ export const BrandCreativeStudio: React.FC<BrandCreativeStudioProps> = ({
       {/* MODE 1: CURATED DIRECTION CATALOG */}
       {mode === "catalog" && (
         <div className="space-y-4">
+          {collections.some((c) => c.isPack) && (
+            <section className="bento-card rounded-2xl p-4" aria-label="Coordinated creative packs">
+              <h2 className="text-sm font-bold text-[var(--bento-text)]">Coordinated creative packs</h2>
+              <p className="mt-1 text-xs text-[var(--bento-muted)]">Explore related directions, then personalize and save each asset separately in your studio.</p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                {collections.filter((c) => c.isPack).map((c) => (
+                  <button key={c.id} type="button" onClick={() => { setSelectedCollectionId(c.id); setIndustryFilter("all"); setSelectedObjective("all"); setSelectedContentType("all"); setSelectedFormat("all"); setSearchQuery(""); }} className="rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] px-3 py-2 text-left text-xs text-[var(--bento-text)] hover:border-[var(--accent-border)]">
+                    <span className="block font-semibold">{c.name}</span>
+                    <span className="text-[var(--bento-muted)]">{templates.filter((t) => t.collectionId === c.id).length} related directions</span>
+                  </button>
+                ))}
+              </div>
+            </section>
+          )}
           {/* Collection Filter Strip + Controls */}
           <div className="bento-card rounded-2xl p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -685,25 +704,15 @@ export const BrandCreativeStudio: React.FC<BrandCreativeStudioProps> = ({
               </div>
 
               <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() =>
-                    setIndustryFilter((prev) => (prev === "matched" ? "all" : "matched"))
-                  }
-                  className={`rounded-lg border px-2.5 py-1.5 text-xs font-mono uppercase tracking-wide cursor-pointer ${
-                    industryFilter === "matched"
-                      ? "border-[var(--accent-border)] bg-[var(--bento-elevated)] text-[var(--accent-pill-text)] font-bold"
-                      : "border-[var(--bento-border)] bg-[var(--bento-bg)] text-[var(--bento-muted)]"
-                  }`}
-                >
-                  {industryFilter === "matched"
-                    ? `Aligned: ${plan?.brandProfile?.industryLabel || "My Industry"}`
-                    : "All Industries"}
-                </button>
+                <select aria-label="Filter by industry" value={industryFilter} onChange={(e) => setIndustryFilter(e.target.value)} className="rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] px-3 py-1.5 text-xs text-[var(--bento-text)]">
+                  <option value="matched">My industry: {plan?.brandProfile?.industryLabel || "All"}</option>
+                  <option value="all">All industries</option>
+                  {industries.map((industry) => <option key={industry.id} value={industry.id}>{industry.label}</option>)}
+                </select>
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2.5">
               <div className="relative">
                 <Search className="w-3.5 h-3.5 text-[var(--bento-muted)] absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
@@ -742,6 +751,10 @@ export const BrandCreativeStudio: React.FC<BrandCreativeStudioProps> = ({
                   </option>
                 ))}
               </select>
+              <select aria-label="Filter by format" value={selectedFormat} onChange={(e) => setSelectedFormat(e.target.value)} className="rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] px-3 py-1.5 text-xs text-[var(--bento-text)]">
+                <option value="all">All formats</option>
+                {formats.map((format) => <option key={format.id} value={format.id}>{format.label}</option>)}
+              </select>
             </div>
           </div>
 
@@ -758,6 +771,7 @@ export const BrandCreativeStudio: React.FC<BrandCreativeStudioProps> = ({
                   setSelectedObjective("all");
                   setSelectedContentType("all");
                   setIndustryFilter("all");
+                  setSelectedFormat("all");
                   setSearchQuery("");
                 }}
                 className="rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] px-3 py-1.5 text-xs font-semibold text-[var(--bento-text)] cursor-pointer"
@@ -944,8 +958,8 @@ export const BrandCreativeStudio: React.FC<BrandCreativeStudioProps> = ({
               <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[var(--bento-border)]">
                 <div className="flex flex-wrap items-center gap-1.5">
                   {formats.map((f) => {
-                    const isSupported =
-                      !selectedTemplate || selectedTemplate.supportedFormats.includes(f.id);
+                    const supportedFormats = activeProject?.templateCapabilities?.supportedFormats || selectedTemplate?.supportedFormats;
+                    const isSupported = !supportedFormats || supportedFormats.includes(f.id);
                     const isActive = activeFormatMeta.id === f.id;
                     return (
                       <button
@@ -1407,7 +1421,7 @@ export const BrandCreativeStudio: React.FC<BrandCreativeStudioProps> = ({
                   </div>
 
                   {/* Optional Safe Brand Photo URL Slot */}
-                  {(!selectedTemplate || selectedTemplate.supportsImageSlot) && (
+                  {(activeProject?.templateCapabilities?.supportsImageSlot ?? selectedTemplate?.supportsImageSlot ?? true) && (
                     <div>
                       <label className="block text-[10px] font-mono uppercase tracking-wider text-[var(--bento-muted)] mb-1">
                         Optional Focal Image URL (HTTPS or Upload Path)

@@ -576,7 +576,11 @@ describe("KEEDOHUB — PHASE 14: GROWTH, DISCOVERABILITY, PORTFOLIO CMS & CREATI
       // Public endpoint returns the updated persisted template
       const pubRes = await apiFetch("/api/public/document-templates");
       assert.equal(pubRes.status, 200);
-      assert.equal(pubRes.json.templates[0].name, "Northstar Profile (Phase 14 Persisted)");
+      const persistedTemplate = pubRes.json.templates.find(
+        (template: any) => template.id === "company-profile-editorial"
+      );
+      assert.ok(persistedTemplate, "updated template should appear in the public catalog");
+      assert.equal(persistedTemplate.name, "Northstar Profile (Phase 14 Persisted)");
 
       // Support role blocked from updating document templates -> 403
       const supportUpdate = await apiFetch("/api/admin/document-templates", {
