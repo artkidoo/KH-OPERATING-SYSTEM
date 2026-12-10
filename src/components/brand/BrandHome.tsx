@@ -72,6 +72,34 @@ export function BrandHome({
 
   const brandName = plan?.brandProfile?.brandName || w.brandCore?.brandName || ws?.name || "Your Brand";
   const industryLabel = plan?.brandProfile?.industryLabel || w.brandCore?.industry || "Brand Workspace";
+  const fallbackTokenPalette = [
+    plan?.designTokens?.primaryColor
+      ? { hex: plan.designTokens.primaryColor, name: "Primary" }
+      : null,
+    plan?.designTokens?.secondaryColor
+      ? { hex: plan.designTokens.secondaryColor, name: "Secondary" }
+      : null,
+    plan?.designTokens?.accentColor
+      ? { hex: plan.designTokens.accentColor, name: "Accent" }
+      : null,
+  ].filter(Boolean) as { name?: string; hex: string; role?: string }[];
+
+  const brandPalette: { name?: string; hex: string; role?: string }[] = (
+    w.brandCore?.colorPalette?.length ? w.brandCore.colorPalette : fallbackTokenPalette
+  ).slice(0, 5);
+  const brandTypography =
+    w.brandCore?.typographyPairing ||
+    (plan?.designTokens?.headingFont
+      ? {
+          heading: plan.designTokens.headingFont,
+          body: plan.designTokens.bodyFont || "Sans",
+        }
+      : undefined);
+  const brandMood =
+    w.brandCore?.visualDirection?.moodSummary ||
+    plan?.designTokens?.visualDirection ||
+    "";
+  const brandPrimaryHex = brandPalette[0]?.hex || "";
 
   const handleQuickPursue = async (oppKey: string, oppTitle: string) => {
     setPursueKey(oppKey);
@@ -95,10 +123,16 @@ export function BrandHome({
 
   return (
     <div className="workspace-page space-y-5">
-      <div className="bento-card-highlight p-4 sm:p-6">
+      <div
+        className="bento-card-highlight p-4 sm:p-6"
+        style={brandPrimaryHex ? { borderColor: `${brandPrimaryHex}55` } : undefined}
+      >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 font-mono text-[10px] font-bold tracking-[0.18em] text-[var(--accent-pill-text)] uppercase">
-            <span className="h-[2px] w-4 bg-theme-accent shrink-0" />
+            <span
+              className="h-[2px] w-4 shrink-0"
+              style={{ backgroundColor: brandPrimaryHex || "var(--accent-color)" }}
+            />
             <span>Brand Creative Department</span>
           </div>
           <span className="font-mono text-[11px] font-medium text-[var(--bento-muted)]">
@@ -109,6 +143,40 @@ export function BrandHome({
         <p className="mt-1 text-xs text-[var(--bento-muted)]">
           {plan?.brandProfile?.tagline || "Your ongoing Brand Creative OS — grounded in Brand DNA, active offers, and upcoming moments."}
         </p>
+
+        {(brandPalette.length > 0 || brandTypography?.heading || brandMood) && (
+          <div className="mt-3 pt-3 border-t border-[var(--bento-border)] flex flex-wrap items-center gap-3 text-[11px]">
+            {brandPalette.length > 0 && (
+              <div className="flex items-center gap-1.5">
+                <span className="text-[10px] font-mono uppercase tracking-wider text-[var(--bento-subtle)] mr-1">
+                  Palette
+                </span>
+                {brandPalette.map((sw, idx) => (
+                  <span
+                    key={`${sw.hex}-${idx}`}
+                    className="h-4 w-4 rounded-sm border border-white/20 shadow-xs"
+                    style={{ backgroundColor: sw.hex }}
+                    title={`${sw.name || sw.role || "Color"}: ${sw.hex}`}
+                  />
+                ))}
+              </div>
+            )}
+            {brandTypography?.heading && (
+              <span className="text-[var(--bento-muted)] font-mono">
+                Type:{" "}
+                <strong className="text-[var(--bento-text)]">
+                  {brandTypography.heading}
+                  {brandTypography.body ? ` / ${brandTypography.body}` : ""}
+                </strong>
+              </span>
+            )}
+            {brandMood && (
+              <span className="text-[var(--bento-subtle)] truncate max-w-md">
+                {brandMood}
+              </span>
+            )}
+          </div>
+        )}
 
         <div className="mt-4">
           <div className="flex items-center justify-between text-xs">

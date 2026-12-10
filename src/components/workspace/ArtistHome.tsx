@@ -83,6 +83,21 @@ export function ArtistHome({
   const subgenre = artistDNA?.subgenre || artistDNA?.soundDescription || "";
   const location = artistDNA?.location || "";
   const bio = artistDNA?.bio || artistDNA?.story || "";
+  const dnaPrimaryColor =
+    artistDNA?.preferredColours?.primary ||
+    artistDNA?.preferences?.preferredColours?.primary ||
+    "";
+  const dnaAccentColor =
+    artistDNA?.preferredColours?.accent ||
+    artistDNA?.preferredColours?.secondary ||
+    artistDNA?.preferences?.preferredColours?.accent ||
+    "";
+  const visualDirectionSummary =
+    artistDNA?.visualPersonality ||
+    artistDNA?.visualDirection ||
+    artistDNA?.preferences?.visualPersonality ||
+    "";
+  const activeCoverUrl = activePlan?.coverMilestone?.coverUrl || currentRelease?.coverUrl || "";
 
   // Calculate Profile Completion from genuine Artist DNA fields
   const profileFields = [
@@ -92,8 +107,8 @@ export function ArtistHome({
     { name: "Genre", filled: !!artistDNA?.genre },
     { name: "Streaming Links", filled: !!(artistDNA?.streamingLinks?.spotify || artistDNA?.streamingLinks?.appleMusic) },
     { name: "Social Handles", filled: !!(artistDNA?.socialLinks?.instagram || artistDNA?.socialLinks?.tiktok) },
-    { name: "Visual Personality", filled: !!(artistDNA?.visualPersonality || artistDNA?.visualDirection) },
-    { name: "Color Palette", filled: !!artistDNA?.preferredColours?.primary },
+    { name: "Visual Personality", filled: !!visualDirectionSummary },
+    { name: "Color Palette", filled: !!dnaPrimaryColor },
   ];
   const filledCount = profileFields.filter((f) => f.filled).length;
   const completionPct = Math.round((filledCount / profileFields.length) * 100);
@@ -119,15 +134,52 @@ export function ArtistHome({
 
   const keyDeliverables = (activePlan?.deliverables || []).slice(0, 4);
   const recentDeliveries = assets.slice(0, 4);
+  const nextUnlockedDeliverable = (activePlan?.deliverables || []).find(
+    (d) => d.unlocked && d.status === "suggested_opportunity"
+  );
+
+  const recommendedNextStep =
+    !currentRelease
+      ? "Register your next release to initialize a cover-first rollout plan"
+      : activePlan?.coverMilestone?.status === "awaiting_review"
+      ? `Review & approve cover artwork proof for "${activePlan.releaseTitle}"`
+      : activePlan?.coverMilestone?.status === "not_requested"
+      ? `Commission Milestone 1 Cover Artwork for "${activePlan.releaseTitle}"`
+      : nextUnlockedDeliverable
+      ? `Commission ${nextUnlockedDeliverable.title} (${nextUnlockedDeliverable.offsetLabel})`
+      : completionPct < 100
+      ? `Complete ${profileFields.find((f) => !f.filled)?.name || "Artist DNA"} for tighter studio calibration`
+      : `Track active rollout deliverables for "${activePlan?.releaseTitle || currentRelease.title}"`;
 
   return (
     <div className="workspace-page space-y-6 max-w-6xl mx-auto">
       {/* Hero Banner */}
-      <div className="bento-card-highlight relative overflow-hidden p-4 sm:p-6 md:p-8">
+      <div
+        className="bento-card-highlight relative overflow-hidden p-4 sm:p-6 md:p-8"
+        style={
+          dnaPrimaryColor
+            ? { borderColor: `${dnaPrimaryColor}55` }
+            : undefined
+        }
+      >
+        {activeCoverUrl && (
+          <div className="pointer-events-none absolute inset-0 overflow-hidden opacity-20">
+            <img
+              src={activeCoverUrl}
+              alt=""
+              className="w-full h-full object-cover blur-2xl scale-110"
+              referrerPolicy="no-referrer"
+            />
+            <div className="absolute inset-0 bg-gradient-to-r from-[var(--bento-card)] via-[var(--bento-card)]/90 to-[var(--bento-card)]/75" />
+          </div>
+        )}
         <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-4 sm:gap-6">
           <div className="space-y-2">
             <div className="flex items-center gap-2 font-mono text-[10px] font-bold tracking-wider text-[var(--accent-pill-text)] uppercase">
-              <span className="h-[2px] w-4 bg-theme-accent shrink-0" />
+              <span
+                className="h-[2px] w-4 shrink-0"
+                style={{ backgroundColor: dnaPrimaryColor || "var(--accent-color)" }}
+              />
               <span>Artist Release OS</span>
             </div>
             <h1 className="text-xl sm:text-2xl md:text-3xl font-bold text-[var(--bento-text)] tracking-tight">
@@ -170,15 +222,38 @@ export function ArtistHome({
           </div>
         </div>
 
-        {/* Identity & Profile Readiness Bar */}
-        <div className="mt-6 pt-5 border-t border-[var(--bento-border)] grid grid-cols-1 md:grid-cols-4 gap-4">
-          <div className="md:col-span-1 space-y-1">
+        {/* Identity, DNA Tokens & Profile Readiness Bar */}
+        <div className="relative z-10 mt-6 pt-5 border-t border-[var(--bento-border)] grid grid-cols-1 md:grid-cols-4 gap-4">
+          <div className="md:col-span-1 space-y-1.5">
             <span className="text-[10px] font-bold tracking-wider text-[var(--bento-subtle)] uppercase">
-              Sonic Identity
+              Sonic &amp; Visual DNA
             </span>
             <p className="text-xs font-bold text-[var(--bento-text)]">
               {genre} {subgenre ? `· ${subgenre}` : ""}
             </p>
+            {(dnaPrimaryColor || dnaAccentColor || visualDirectionSummary) && (
+              <div className="flex items-center gap-2 pt-0.5">
+                {dnaPrimaryColor && (
+                  <span
+                    className="h-3.5 w-3.5 rounded-sm border border-white/20 shrink-0"
+                    style={{ backgroundColor: dnaPrimaryColor }}
+                    title={`Primary DNA: ${dnaPrimaryColor}`}
+                  />
+                )}
+                {dnaAccentColor && (
+                  <span
+                    className="h-3.5 w-3.5 rounded-sm border border-white/20 shrink-0"
+                    style={{ backgroundColor: dnaAccentColor }}
+                    title={`Accent DNA: ${dnaAccentColor}`}
+                  />
+                )}
+                {visualDirectionSummary && (
+                  <span className="text-[11px] text-[var(--bento-muted)] truncate">
+                    {visualDirectionSummary}
+                  </span>
+                )}
+              </div>
+            )}
             {location && <p className="text-[11px] text-[var(--bento-muted)]">{location}</p>}
           </div>
 
@@ -207,13 +282,11 @@ export function ArtistHome({
                 style={{ width: `${completionPct}%` }}
               />
             </div>
-            <div className="flex items-center justify-between text-[11px] text-[var(--bento-muted)] tabular-nums">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--bento-muted)] tabular-nums">
               <span>{completionPct}% Ready for Studio Calibration</span>
-              {completionPct < 100 && (
-                <span className="text-[var(--bento-subtle)]">
-                  Add {profileFields.find((f) => !f.filled)?.name || "details"} in Profile
-                </span>
-              )}
+              <span className="text-[var(--bento-text)] font-medium">
+                Next action: {recommendedNextStep}
+              </span>
             </div>
           </div>
         </div>

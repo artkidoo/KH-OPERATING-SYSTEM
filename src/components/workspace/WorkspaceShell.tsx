@@ -47,6 +47,7 @@ export type ShellSection =
   | "home"
   | "creative-department"
   | "my-work"
+  | "review"
   | "projects"
   | "music"
   | "releases"
@@ -89,6 +90,7 @@ const CREATIVE_SECTIONS = new Set<ShellSection>([
 
 const MY_WORK_SECTIONS = new Set<ShellSection>([
   "my-work",
+  "review",
   "requests",
   "projects",
   "library",
@@ -213,6 +215,7 @@ export function WorkspaceShell({
   const currentGroup = primaryGroupForSection(section);
 
   const myWorkSubTabForSection = (s: ShellSection): MyWorkSubTab => {
+    if (s === "review") return "review";
     if (s === "projects") return "projects";
     if (s === "library") return "library";
     return "requests";

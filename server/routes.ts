@@ -33,6 +33,13 @@ import {
   isValidHomepageVariantId,
 } from "./domain/homepageManager";
 import { CreativeBrainService, compileWorkspaceContext, executeBrainTool } from "./ai/creativeBrainService";
+import {
+  buildInitialJobOrchestrationSummary,
+  cancelOrchestrationRun,
+  retryOrchestrationRun,
+  sanitizeBrainRunForClient,
+  startOrchestrationRun,
+} from "./ai/productionOrchestrator";
 import { MemoryRetrievalService } from "./ai/memoryRetrievalService";
 import { evaluateBriefDirection, buildAdminJobIntelligence } from "./ai/creativeIntelligenceService";
 import { COMPOSITION_FAMILIES } from "./domain/creativeIntelligence";
@@ -1190,7 +1197,7 @@ apiRouter.post("/auth/demo", authRateLimit, async (req: Request, res: Response) 
       const seededArtistJob = db.getProductionJobByRequestId(activeArtistReq.id);
       if (seededArtistJob) {
         db.updateProductionJob(seededArtistJob.id, {
-          dueDate: "2026-11-25",
+          dueDate: new Date(Date.now() + 10 * 86400000).toISOString().split("T")[0],
           clientVisibleNotes: "Version 1 sleeve concept is now ready for your review. Please inspect lighting, title typography, and let us know if revisions are required.",
         });
         if (seededArtistJob.deliverables[0]) {
@@ -1206,12 +1213,6 @@ apiRouter.post("/auth/demo", authRateLimit, async (req: Request, res: Response) 
           });
         }
       }
-      db.addNotification(
-        demoWorkspace.id,
-        "Demo Cover Proof Ready",
-        "Version 1 sleeve concept for 'Midnight in Lagos' is ready for your review.",
-        "request"
-      );
     } else {
       const project = db.createProject(demoWorkspace.id, {
         title: "Brand Refresh 2026",
@@ -1221,7 +1222,7 @@ apiRouter.post("/auth/demo", authRateLimit, async (req: Request, res: Response) 
         priority: "high",
         budget: 0,
         currency: "USD",
-        deadline: "2026-12-01",
+        deadline: new Date(Date.now() + 18 * 86400000).toISOString().split("T")[0],
         tags: ["brand", "identity"],
         tasks: [],
       });
@@ -1259,7 +1260,7 @@ apiRouter.post("/auth/demo", authRateLimit, async (req: Request, res: Response) 
         serviceName: "Brand Identity",
         budget: 500,
         currency: "USD",
-        deadline: "2026-11-28",
+        deadline: new Date(Date.now() + 7 * 86400000).toISOString().split("T")[0],
         briefDetails: "Complete brand identity package",
         status: "completed",
         title: "Brand Identity Package",
@@ -1277,7 +1278,7 @@ apiRouter.post("/auth/demo", authRateLimit, async (req: Request, res: Response) 
         serviceName: "Brand Identity System & Vector Suite",
         budget: 450,
         currency: "USD",
-        deadline: "2026-12-15",
+        deadline: new Date(Date.now() + 14 * 86400000).toISOString().split("T")[0],
         briefDetails: "Executive brand guidelines, vector marks, and typography tokens.",
         status: "review",
         title: "Brand Identity System & Vector Suite",
@@ -1292,7 +1293,7 @@ apiRouter.post("/auth/demo", authRateLimit, async (req: Request, res: Response) 
       const seededBrandJob = db.getProductionJobByRequestId(activeBrandReq.id);
       if (seededBrandJob) {
         db.updateProductionJob(seededBrandJob.id, {
-          dueDate: "2026-12-15",
+          dueDate: new Date(Date.now() + 14 * 86400000).toISOString().split("T")[0],
           clientVisibleNotes: "Brand guidelines v1 is ready for executive review. You may approve or submit specific revision feedback directly.",
         });
         if (seededBrandJob.deliverables[0]) {
@@ -1308,12 +1309,6 @@ apiRouter.post("/auth/demo", authRateLimit, async (req: Request, res: Response) 
           });
         }
       }
-      db.addNotification(
-        demoWorkspace.id,
-        "Brand Guidelines v1 Ready",
-        "Demo Brand Co. identity system v1 is ready for review.",
-        "request"
-      );
     }
     
     db.save();
@@ -1967,14 +1962,21 @@ apiRouter.post("/workspaces/:workspaceId/projects", requireAuth, requireWorkspac
     `Created project '${project.title}'`
   );
 
-  db.addNotification(
-    req.params.workspaceId,
-    `Project Created: ${project.title}`,
-    `New project logged under category ${project.category}. Target deadline: ${project.deadline}`,
-    "info",
-    "project-console",
-    req.user!.id
-  );
+  db.emitOperationalNotification(req.params.workspaceId, {
+    eventType: "lifecycleUpdates",
+    fingerprint: `project_created:${project.id}`,
+    title: `Project Created: ${project.title}`,
+    message: `New project logged under ${project.category}. Target deadline: ${project.deadline}`,
+    category: "production",
+    severity: "low",
+    type: "info",
+    actionTab: "projects",
+    actionLabel: "Open Projects",
+    entityType: "project",
+    entityId: project.id,
+    entityTitle: project.title,
+    userId: req.user!.id,
+  });
 
   res.status(201).json({ project });
 });
@@ -2241,15 +2243,6 @@ apiRouter.post("/workspaces/:workspaceId/releases", requireAuth, requireWorkspac
       `Created release '${release.title}' by ${release.artistName}`
     );
 
-    db.addNotification(
-      req.params.workspaceId,
-      `New Release Scheduled: ${release.title}`,
-      `Artist OS Workspace configured. Target drop date: ${release.releaseDate}`,
-      "success",
-      "command-center",
-      req.user!.id
-    );
-
     void notificationService.emit({
       workspaceId: req.params.workspaceId,
       eventType: "release.created",
@@ -2263,7 +2256,7 @@ apiRouter.post("/workspaces/:workspaceId/releases", requireAuth, requireWorkspac
       entityType: "release",
       entityId: release.id,
       entityTitle: release.title,
-      actionTab: "music",
+      actionTab: "releases",
       actionLabel: "View Release",
       idempotencyKey: `release.created:${release.id}`,
       channels: ["in_app"],
@@ -2341,7 +2334,7 @@ function handleUpdateRelease(req: AuthenticatedRequest, res: Response) {
         entityType: "release",
         entityId: updated.id,
         entityTitle: updated.title,
-        actionTab: "music",
+        actionTab: "releases",
         actionLabel: "View Release",
         idempotencyKey: `release.cover_approved:${updated.id}`,
         channels: ["in_app"],
@@ -2360,9 +2353,9 @@ function handleUpdateRelease(req: AuthenticatedRequest, res: Response) {
         entityType: "release",
         entityId: updated.id,
         entityTitle: updated.title,
-        actionTab: "music",
+        actionTab: "releases",
         actionLabel: "View Release",
-        idempotencyKey: `release.updated:${updated.id}:${Date.now()}`,
+        idempotencyKey: `release.updated:${updated.id}:${new Date().toISOString().slice(0, 10)}`,
         channels: ["in_app"],
       });
     }
@@ -4935,14 +4928,25 @@ apiRouter.post("/workspaces/:workspaceId/creative-requests", requireAuth, requir
     updatedAt: new Date().toISOString(),
   } as any);
 
-  // Sync to canonical Production Job engine
+  // Sync to canonical Production Job engine with initial Creative Brain orchestration brief & route
   const proj = projectId ? db.getProjects(req.params.workspaceId).find((p) => p.id === projectId) : undefined;
+  const resolvedIdentity: "artist" | "brand" = (ws?.identityType as any) || (serviceId?.startsWith("brand") ? "brand" : "artist");
+  const initialOrchestration = buildInitialJobOrchestrationSummary({
+    workspaceId: req.params.workspaceId,
+    identity: resolvedIdentity,
+    serviceId: serviceId || "custom-studio-request",
+    serviceName: labelCheck.value,
+    requestType: requestType || serviceName || "custom",
+    briefDetails: finalBrief,
+    releaseId,
+    productId: linkedProduct?.id,
+  });
   const createdJob = db.createProductionJob(req.params.workspaceId, {
     requestId: creativeRequest.id,
     userId: req.user!.id,
     customerName: req.user!.fullName || "Customer",
     customerEmail: req.user!.email,
-    identity: (ws?.identityType as any) || (serviceId?.startsWith("brand") ? "brand" : "artist"),
+    identity: resolvedIdentity,
     projectId,
     releaseId,
     releaseAssetKey: resolvedReleaseAssetKey,
@@ -4955,13 +4959,14 @@ apiRouter.post("/workspaces/:workspaceId/creative-requests", requireAuth, requir
     serviceId: serviceId || "custom-studio-request",
     serviceName: labelCheck.value,
     deliverables: [],
-    assignedStudio: (assignedStudio as any) || "artwork",
+    assignedStudio: (assignedStudio as any) || initialOrchestration.recommendedStudio || "artwork",
     assignedProducer: undefined,
     assignedAdminId: undefined,
     priority: priority || "medium",
     dueDate: deadline || linkedMoment?.targetDate || "Flexible",
     status: "SUBMITTED",
     originalBriefDetails: finalBrief,
+    orchestrationSummary: initialOrchestration,
     internalNotes: "New studio request submitted. Pending triage.",
     clientVisibleNotes: "Your request has been received and added to the studio intake queue.",
     revisions: [],
@@ -5147,8 +5152,8 @@ apiRouter.post("/workspaces/:workspaceId/creative-requests/:requestId/clarify", 
       entityType: "production_job",
       entityId: pairedJob.id,
       entityTitle: pairedJob.serviceName,
-      actionTab: "my-work",
-      actionLabel: "View Job",
+      actionTab: "requests",
+      actionLabel: "View Request",
       idempotencyKey: `pjob_clarify_recv:${pairedJob.id}:${result.clarification.id}`,
       channels: ["in_app"],
     });
@@ -5224,7 +5229,7 @@ apiRouter.post("/workspaces/:workspaceId/creative-requests/:requestId/revision",
       category: "studio",
       severity: "medium",
       type: "info",
-      actionTab: "my-work",
+      actionTab: "requests",
       actionLabel: "View Revision Status",
       entityType: "creative_request",
       entityId: found.id,
@@ -5436,8 +5441,8 @@ apiRouter.post(["/workspaces/:workspaceId/production-jobs/:jobId/revision", "/wo
       category: "studio",
       severity: "medium",
       type: "info",
-      actionTab: "my-work",
-      actionLabel: "Open My Work",
+      actionTab: "requests",
+      actionLabel: "View Requests",
       entityType: "production_job",
       entityId: job.id,
       entityTitle: job.serviceName,
@@ -5886,7 +5891,7 @@ apiRouter.post("/admin/production/jobs/:jobId/transition", requireAuth, requireA
           category: "approval",
           severity: "high",
           type: "request",
-          actionTab: "my-work",
+          actionTab: "review",
           actionLabel: "Open Review Room",
           entityType: "production_job",
           entityId: job.id,
@@ -6032,7 +6037,7 @@ apiRouter.post("/admin/production/jobs/:jobId/internal-qc", requireAuth, require
           category: "approval",
           severity: "high",
           type: "request",
-          actionTab: "my-work",
+          actionTab: "review",
           actionLabel: "Open Review Room",
           entityType: "production_job",
           entityId: job.id,
@@ -6116,7 +6121,7 @@ apiRouter.post("/admin/production/jobs/:jobId/deliverables/:deliverableId/versio
   if (isTerminalJobStatus(job.status)) {
     return res.status(409).json({ error: `Cannot upload new deliverable versions for job in status '${job.status}'` });
   }
-  const { title, previewUrl, fileUrl, fileSize, fileSizeBytes, fileType, checksum, specsVerified, validationSummary, notes, status } = req.body || {};
+  const { title, previewUrl, fileUrl, fileSize, fileSizeBytes, fileType, checksum, specsVerified, validationSummary, notes, status, artifactOrigin, executionRunId } = req.body || {};
   if (!previewUrl && !fileUrl) {
     return res.status(400).json({ error: "previewUrl or fileUrl is required" });
   }
@@ -6129,6 +6134,11 @@ apiRouter.post("/admin/production/jobs/:jobId/deliverables/:deliverableId/versio
   if (!specCheck.ok) {
     return res.status(400).json({ error: "error" in specCheck ? specCheck.error : "Invalid deliverable specification" });
   }
+
+  const resolvedArtifactOrigin =
+    artifactOrigin === "ai_generated_draft" || artifactOrigin === "deterministic_render" || artifactOrigin === "human_refined_draft"
+      ? artifactOrigin
+      : "human_refined_draft";
 
   const result = db.addDeliverableVersion(job.id, req.params.deliverableId, {
     title,
@@ -6144,6 +6154,8 @@ apiRouter.post("/admin/production/jobs/:jobId/deliverables/:deliverableId/versio
     uploadedBy: req.user!.fullName || "Studio Producer",
     actorId: req.user!.id,
     status: status || "client_review",
+    artifactOrigin: resolvedArtifactOrigin,
+    executionRunId: typeof executionRunId === "string" ? executionRunId.trim() : undefined,
   });
   logProductionAudit(req, "PRODUCTION_VERSION_UPLOADED", "production_job", job.id, job.serviceName, {
     deliverableId: req.params.deliverableId,
@@ -6162,7 +6174,7 @@ apiRouter.post("/admin/production/jobs/:jobId/deliverables/:deliverableId/versio
         category: "approval",
         severity: "high",
         type: "request",
-        actionTab: "my-work",
+        actionTab: "review",
         actionLabel: "Review Deliverable",
         entityType: "production_job",
         entityId: job.id,
@@ -6284,6 +6296,70 @@ apiRouter.get("/admin/production/jobs/:jobId/intelligence", requireAuth, require
     return res.json({ success: true, intelligence });
   } catch (err: any) {
     return res.status(500).json({ error: err?.message || "Failed to evaluate job intelligence" });
+  }
+});
+
+// Phase 23: Admin Approval Provenance Checkpoint (distinct from Internal QC and Client Approval)
+apiRouter.post("/admin/production/jobs/:jobId/admin-approve", requireAuth, requireAdmin(["super_admin", "admin"]), (req: AuthenticatedRequest, res: Response) => {
+  const job = db.getProductionJobById(req.params.jobId);
+  if (!job) return res.status(404).json({ error: "Production job not found" });
+  const { deliverableId, note } = req.body || {};
+  try {
+    const updated = db.recordAdminJobApproval(job.id, {
+      deliverableId: typeof deliverableId === "string" ? deliverableId : undefined,
+      note: typeof note === "string" ? note.trim().slice(0, 1000) : undefined,
+      actor: {
+        id: req.user!.id,
+        name: req.user!.fullName || req.user!.email || "Studio Admin",
+        role: req.user!.systemRole || "admin",
+      },
+    });
+    logProductionAudit(req, "PRODUCTION_ADMIN_APPROVED", "production_job", job.id, job.serviceName, {
+      workspaceId: job.workspaceId,
+      deliverableId,
+    });
+    return res.json({ success: true, job: updated });
+  } catch (err: any) {
+    return res.status(err.statusCode || 409).json({ error: err.message });
+  }
+});
+
+// Phase 23: Admin Production Orchestration Runs Inspection, Retry & Cancellation
+apiRouter.get("/admin/production/orchestration/runs", requireAuth, requireAdmin(["super_admin", "admin", "support"]), (req: AuthenticatedRequest, res: Response) => {
+  const workspaceId = typeof req.query.workspaceId === "string" ? req.query.workspaceId : undefined;
+  const runs = db.getBrainExecutionRuns(workspaceId);
+  const summary = {
+    totalRuns: runs.length,
+    completedRuns: runs.filter((r) => r.status === "completed").length,
+    failedRuns: runs.filter((r) => r.status === "failed").length,
+    cancelledRuns: runs.filter((r) => r.status === "cancelled").length,
+    totalEstimatedCostUsd: Number(runs.reduce((acc, r) => acc + (r.costMetrics?.estimatedCostUsd || 0), 0).toFixed(6)),
+    totalGeminiCalls: runs.reduce((acc, r) => acc + (r.costMetrics?.geminiCallsCount || 0), 0),
+  };
+  return res.json({ success: true, runs, summary });
+});
+
+apiRouter.post("/admin/production/orchestration/runs/:runId/retry", requireAuth, requireAdmin(["super_admin", "admin"]), async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const run = await retryOrchestrationRun(req.params.runId, {
+      simulateFailureAtStage: req.body?.simulateFailureAtStage,
+    });
+    return res.json({ success: true, run });
+  } catch (err: any) {
+    return res.status(409).json({ error: err.message || "Failed to retry execution run" });
+  }
+});
+
+apiRouter.post("/admin/production/orchestration/runs/:runId/cancel", requireAuth, requireAdmin(["super_admin", "admin"]), (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const run = cancelOrchestrationRun(
+      req.params.runId,
+      { id: req.user!.id, name: req.user!.fullName || req.user!.email || "Studio Admin" },
+      typeof req.body?.reason === "string" ? req.body.reason.trim() : undefined
+    );
+    return res.json({ success: true, run });
+  } catch (err: any) {
+    return res.status(409).json({ error: err.message || "Failed to cancel execution run" });
   }
 });
 
@@ -6991,14 +7067,21 @@ apiRouter.post("/workspaces/:workspaceId/studio/requests", requireAuth, requireW
     `Submitted Studio request for '${title}' (${serviceName})`
   );
 
-  db.addNotification(
-    req.params.workspaceId,
-    "Studio Request & Quote Ready",
-    `Your request for '${title}' has been received and Quote #${quote.id.substring(0, 8)} is ready for your review.`,
-    "request",
-    "studio",
-    req.user!.id
-  );
+  db.emitOperationalNotification(req.params.workspaceId, {
+    eventType: "lifecycleUpdates",
+    fingerprint: `studio_req:${newRequest.id}`,
+    title: "Studio Request & Quote Ready",
+    message: `Your request for '${title}' has been received and Quote #${quote.id.substring(0, 8)} is ready for review.`,
+    category: "studio",
+    severity: "medium",
+    type: "request",
+    actionTab: "requests",
+    actionLabel: "View Request",
+    entityType: "studio_request",
+    entityId: newRequest.id,
+    entityTitle: title,
+    userId: req.user!.id,
+  });
 
   res.status(201).json({ request: newRequest, quote });
 });
@@ -7174,14 +7257,21 @@ apiRouter.post("/workspaces/:workspaceId/studio/quotes/:quoteId/status", require
         `Approved quote for '${result.quote.serviceName}' ($${result.quote.price})`
       );
 
-      db.addNotification(
-        req.params.workspaceId,
-        "Studio Project Activated",
-        `Quote approved! Project '${result.project?.title || result.quote.serviceName}' is now active in Keedohub Studio production.`,
-        "success",
-        "studio",
-        req.user!.id
-      );
+      db.emitOperationalNotification(req.params.workspaceId, {
+        eventType: "lifecycleUpdates",
+        fingerprint: `studio_quote_approved:${req.params.quoteId}`,
+        title: "Studio Project Activated",
+        message: `Quote approved! '${result.project?.title || result.quote.serviceName}' is now active in Studio production.`,
+        category: "studio",
+        severity: "low",
+        type: "success",
+        actionTab: "requests",
+        actionLabel: "Open Requests",
+        entityType: "studio_quote",
+        entityId: req.params.quoteId,
+        entityTitle: result.project?.title || result.quote.serviceName,
+        userId: req.user!.id,
+      });
     } else if (status === "DECLINED") {
       db.logActivity(
         req.params.workspaceId,
@@ -7700,6 +7790,90 @@ apiRouter.get("/ai/creative-brain/context", requireAuth, requireWorkspaceAccess,
   );
 
   res.json({ context });
+});
+
+// Phase 23: Workspace-Scoped Creative Brain Orchestration Pipeline Runs
+apiRouter.post("/workspaces/:workspaceId/brain/orchestrate", requireAuth, requireWorkspaceAccess, aiRateLimit, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const { title, prompt, jobId, serviceId, executionModeOverride, idempotencyKey, simulateFailureAtStage } = req.body || {};
+    const titleCheck = validateBoundedString(title, "title", { required: true, minLength: 2, maxLength: 180 });
+    if (!titleCheck.ok) return res.status(400).json({ error: titleCheck.error });
+
+    if (jobId) {
+      const targetJob = db.getProductionJobById(String(jobId));
+      if (!targetJob || targetJob.workspaceId !== req.params.workspaceId) {
+        return res.status(404).json({ error: "Target production job not found in this workspace" });
+      }
+    }
+
+    const isAdmin = req.user?.systemRole === "admin" || req.user?.systemRole === "super_admin";
+    const result = await startOrchestrationRun({
+      workspaceId: req.params.workspaceId,
+      userId: req.user!.id,
+      jobId: jobId ? String(jobId) : undefined,
+      serviceId: serviceId ? String(serviceId) : undefined,
+      title: titleCheck.value,
+      prompt: typeof prompt === "string" ? prompt : undefined,
+      executionModeOverride,
+      idempotencyKey: typeof idempotencyKey === "string" ? idempotencyKey : undefined,
+      simulateFailureAtStage: isAdmin ? simulateFailureAtStage : undefined,
+    });
+
+    res.status(result.idempotentReplay ? 200 : 201).json({
+      success: true,
+      idempotentReplay: result.idempotentReplay,
+      run: isAdmin ? result.run : sanitizeBrainRunForClient(result.run),
+    });
+  } catch (err: any) {
+    res.status(400).json({ error: err.message || "Failed to run Creative Brain orchestration" });
+  }
+});
+
+apiRouter.get("/workspaces/:workspaceId/brain/runs", requireAuth, requireWorkspaceAccess, (req: AuthenticatedRequest, res: Response) => {
+  const isAdmin = req.user?.systemRole === "admin" || req.user?.systemRole === "super_admin";
+  const runs = db.getBrainExecutionRuns(req.params.workspaceId).map((r) => (isAdmin ? r : sanitizeBrainRunForClient(r)));
+  res.json({ success: true, runs });
+});
+
+apiRouter.get("/workspaces/:workspaceId/brain/runs/:runId", requireAuth, requireWorkspaceAccess, (req: AuthenticatedRequest, res: Response) => {
+  const run = db.getBrainExecutionRunById(req.params.runId);
+  if (!run || run.workspaceId !== req.params.workspaceId) {
+    return res.status(404).json({ error: "Execution run not found in this workspace" });
+  }
+  const isAdmin = req.user?.systemRole === "admin" || req.user?.systemRole === "super_admin";
+  res.json({ success: true, run: isAdmin ? run : sanitizeBrainRunForClient(run) });
+});
+
+apiRouter.post("/workspaces/:workspaceId/brain/runs/:runId/retry", requireAuth, requireWorkspaceAccess, async (req: AuthenticatedRequest, res: Response) => {
+  const existing = db.getBrainExecutionRunById(req.params.runId);
+  if (!existing || existing.workspaceId !== req.params.workspaceId) {
+    return res.status(404).json({ error: "Execution run not found in this workspace" });
+  }
+  const isAdmin = req.user?.systemRole === "admin" || req.user?.systemRole === "super_admin";
+  try {
+    const run = await retryOrchestrationRun(existing.id);
+    res.json({ success: true, run: isAdmin ? run : sanitizeBrainRunForClient(run) });
+  } catch (err: any) {
+    res.status(409).json({ error: err.message || "Failed to retry execution run" });
+  }
+});
+
+apiRouter.post("/workspaces/:workspaceId/brain/runs/:runId/cancel", requireAuth, requireWorkspaceAccess, (req: AuthenticatedRequest, res: Response) => {
+  const existing = db.getBrainExecutionRunById(req.params.runId);
+  if (!existing || existing.workspaceId !== req.params.workspaceId) {
+    return res.status(404).json({ error: "Execution run not found in this workspace" });
+  }
+  const isAdmin = req.user?.systemRole === "admin" || req.user?.systemRole === "super_admin";
+  try {
+    const run = cancelOrchestrationRun(
+      existing.id,
+      { id: req.user!.id, name: req.user!.fullName || req.user!.email || "Workspace Member" },
+      typeof req.body?.reason === "string" ? req.body.reason.trim() : undefined
+    );
+    res.json({ success: true, run: isAdmin ? run : sanitizeBrainRunForClient(run) });
+  } catch (err: any) {
+    res.status(409).json({ error: err.message || "Failed to cancel execution run" });
+  }
 });
 
 // Strategic Recommendations Feed
@@ -9054,14 +9228,21 @@ apiRouter.post(
         `Invited ${name} (${email}) as ${role.toUpperCase()}`
       );
 
-      db.addNotification(
-        workspaceId,
-        `New Team Member Invited: ${name}`,
-        `${name} (${email}) has been granted ${role.toUpperCase()} access to the workspace.`,
-        "info",
-        "overview",
-        req.user?.id
-      );
+      db.emitOperationalNotification(workspaceId, {
+        eventType: "lifecycleUpdates",
+        fingerprint: `member_invited:${newMember.id}`,
+        title: `Team Member Invited: ${name}`,
+        message: `${name} (${email}) has been granted ${role.toUpperCase()} access.`,
+        category: "system",
+        severity: "low",
+        type: "info",
+        actionTab: "home",
+        actionLabel: "Open Home",
+        entityType: "member",
+        entityId: newMember.id,
+        entityTitle: name,
+        userId: req.user?.id,
+      });
 
       res.status(201).json({ member: newMember });
     } catch (err: any) {
@@ -9264,14 +9445,21 @@ apiRouter.post(
 
       // Create notification for team
       if (!finalIsInternal) {
-        db.addNotification(
-          workspaceId,
-          `New Feedback on ${entityTitle || entityType}`,
-          `${req.user?.fullName || "A team member"} commented: "${contentCheck.value.substring(0, 80)}"`,
-          "info",
-          entityType === "studio_deliverable" ? "studio" : entityType === "release" ? "artist-os" : "workflow",
-          userId
-        );
+        db.emitOperationalNotification(workspaceId, {
+          eventType: "lifecycleUpdates",
+          fingerprint: `comment:${entityType}:${entityId}`,
+          title: `New Feedback on ${entityTitle || entityType}`,
+          message: `${req.user?.fullName || "A team member"} commented: "${contentCheck.value.substring(0, 80)}"`,
+          category: entityType === "studio_deliverable" ? "approval" : "production",
+          severity: "low",
+          type: "info",
+          actionTab: entityType === "studio_deliverable" ? "review" : entityType === "release" ? "releases" : "projects",
+          actionLabel: entityType === "studio_deliverable" ? "Open Review" : entityType === "release" ? "Open Releases" : "Open Projects",
+          entityType,
+          entityId,
+          entityTitle: entityTitle || entityType,
+          userId,
+        });
       }
 
       res.status(201).json({ comment });
@@ -9605,14 +9793,21 @@ apiRouter.post(
         `Created approval request: "${title}" (${currentVersion || 'v1'})`
       );
 
-      db.addNotification(
-        workspaceId,
-        `Approval Requested: ${title}`,
-        `A sign-off request has been opened for ${entityTitle || title}. Due ${newRequest.dueDate}.`,
-        "warning",
-        entityType === "studio_deliverable" ? "studio" : "workflow",
-        userId
-      );
+      db.emitOperationalNotification(workspaceId, {
+        eventType: "reviewReadyAlerts",
+        fingerprint: `approval_req:${newRequest.id}`,
+        title: `Approval Requested: ${title}`,
+        message: `A sign-off request has been opened for ${entityTitle || title}. Due ${newRequest.dueDate}.`,
+        category: "approval",
+        severity: "high",
+        type: "warning",
+        actionTab: "review",
+        actionLabel: "Open Review Room",
+        entityType: "approval",
+        entityId: newRequest.id,
+        entityTitle: entityTitle || title,
+        userId,
+      });
 
       res.status(201).json({ approvalRequest: newRequest });
     } catch (err: any) {
@@ -9663,14 +9858,22 @@ apiRouter.post(
         `${status === "approved" ? "Approved" : "Requested changes for"} "${result.request.title}" (${result.request.currentVersion})`
       );
 
-      db.addNotification(
-        workspaceId,
-        status === "approved" ? `Approved: ${result.request.title}` : `Changes Requested: ${result.request.title}`,
-        `${req.user?.fullName || "Reviewer"} marked "${result.request.title}" as ${status.replace("_", " ").toUpperCase()}: ${notes || ""}`,
-        status === "approved" ? "success" : "warning",
-        result.request.entityType === "studio_deliverable" ? "studio" : "workflow",
-        userId
-      );
+      db.resolveNotificationsByFingerprintPrefix(workspaceId, `approval_req:${approvalId}`);
+      db.emitOperationalNotification(workspaceId, {
+        eventType: status === "approved" ? "deliveryAlerts" : "revisionAlerts",
+        fingerprint: `approval_dec:${approvalId}:${status}`,
+        title: status === "approved" ? `Approved: ${result.request.title}` : `Changes Requested: ${result.request.title}`,
+        message: `${req.user?.fullName || "Reviewer"} marked "${result.request.title}" as ${status.replace("_", " ")}${notes ? `: ${notes}` : "."}`,
+        category: "approval",
+        severity: status === "approved" ? "low" : "medium",
+        type: status === "approved" ? "success" : "warning",
+        actionTab: "review",
+        actionLabel: "Open Review Room",
+        entityType: "approval",
+        entityId: approvalId,
+        entityTitle: result.request.title,
+        userId,
+      });
 
       res.json(result);
     } catch (err: any) {
@@ -10469,6 +10672,28 @@ apiRouter.post(
         result: "success",
       });
 
+      if (ticket.workspaceId && db.getWorkspaceById(ticket.workspaceId)) {
+        void notificationService.emit({
+          workspaceId: ticket.workspaceId,
+          eventType: "support.ticket_updated",
+          title: `Support Update (${ticket.ticketNumber}): ${ticket.subject}`,
+          message:
+            resolutionNotes?.trim() ||
+            `Support ticket status moved to ${String(ticket.status).replace(/_/g, " ")}.`,
+          category: "support",
+          severity: ticket.status === "resolved" ? "low" : "medium",
+          type: ticket.status === "resolved" ? "success" : "info",
+          userId: ticket.userId,
+          entityType: "support_ticket",
+          entityId: ticket.id,
+          entityTitle: ticket.subject,
+          actionTab: "home",
+          actionLabel: "Open Home",
+          idempotencyKey: `support_upd:${ticket.id}:${ticket.status}:${Date.now()}`,
+          channels: ["in_app"],
+        });
+      }
+
       res.json({ success: true, ticket });
     } catch (err: any) {
       console.error("[Admin Update Ticket Error]", err);
@@ -10523,6 +10748,45 @@ apiRouter.post(
   }
 );
 
+// Live Admin Operational Notification Feed
+apiRouter.get(
+  "/admin/notifications",
+  requireAuth,
+  requireAdmin(["super_admin", "admin", "support"]),
+  (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const canAccessProduction = isFullSystemAdmin(req.user!.systemRole);
+      const data = db.getAdminNotifications(req.user!.id, { canAccessProduction });
+      res.json({ success: true, ...data });
+    } catch (err: any) {
+      console.error("[Admin Notifications Feed Error]", err);
+      res.status(500).json({ error: "Failed to load admin notifications" });
+    }
+  }
+);
+
+apiRouter.post(
+  "/admin/notifications/read",
+  requireAuth,
+  requireAdmin(["super_admin", "admin", "support"]),
+  (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { ids, all } = req.body || {};
+      const canAccessProduction = isFullSystemAdmin(req.user!.systemRole);
+      const unreadCount = db.markAdminNotificationsRead(
+        req.user!.id,
+        Array.isArray(ids) ? ids : undefined,
+        Boolean(all),
+        { canAccessProduction }
+      );
+      res.json({ success: true, unreadCount });
+    } catch (err: any) {
+      console.error("[Admin Notifications Read Error]", err);
+      res.status(500).json({ error: "Failed to update admin notifications" });
+    }
+  }
+);
+
 // 22. Admin Notification & Outbox Telemetry HQ (Phase 8)
 apiRouter.get(
   "/admin/notifications/health",
@@ -10560,7 +10824,12 @@ apiRouter.post(
         ipAddress: req.ip || "127.0.0.1",
         result: "success",
       });
-      res.json({ success: true, ...result });
+      res.json({
+        success: true,
+        ...result,
+        sent: result.succeeded,
+        failed: result.deadLettered,
+      });
     } catch (err: any) {
       console.error("[Admin Retry Deliveries Error]", err);
       res.status(500).json({ error: "Failed to retry outbox deliveries" });
@@ -13495,22 +13764,49 @@ apiRouter.patch(
           nextStatus === "needs_information"
             ? `Admin requested additional details for ${tpl.name}: ${infoPrompt || adminNotes || "Please review."}`
             : nextStatus === "approved" || nextStatus === "ready"
-            ? `${tpl.name} is approved and ready for personalized preview & download.`
+            ? `${tpl.name} is approved and ready for preview & export.`
             : nextStatus === "rejected"
             ? `Your request for ${tpl.name} was not approved. ${adminNotes || ""}`
             : `${tpl.name} request moved to ${nextStatus.replace(/_/g, " ")}.`;
-        db.addNotification(
-          ws.id,
-          `Document Update: ${tpl.name}`,
-          msg,
-          nextStatus === "approved" || nextStatus === "ready"
-            ? "success"
-            : nextStatus === "needs_information"
-            ? "warning"
-            : "info",
-          "documents",
-          existing.userId
-        );
+
+        if (nextStatus === "needs_information") {
+          db.emitOperationalNotification(ws.id, {
+            eventType: "clarificationAlerts",
+            fingerprint: `doc_req_info:${updated.id}`,
+            title: `Info Needed: ${tpl.name}`,
+            message: msg,
+            category: "documents",
+            severity: "high",
+            type: "warning",
+            actionTab: "documents",
+            actionLabel: "Open Documents",
+            entityType: "document_request",
+            entityId: updated.id,
+            entityTitle: tpl.name,
+            userId: existing.userId,
+          });
+        } else {
+          if (nextStatus === "approved" || nextStatus === "ready" || nextStatus === "rejected") {
+            db.resolveNotificationsByFingerprintPrefix(ws.id, `doc_req_info:${updated.id}`);
+          }
+          void notificationService.emit({
+            workspaceId: ws.id,
+            eventType: nextStatus === "approved" || nextStatus === "ready" ? "documents.ready" : "documents.request_updated",
+            title: nextStatus === "approved" || nextStatus === "ready" ? `Document Ready: ${tpl.name}` : `Document Update: ${tpl.name}`,
+            message: msg,
+            category: "documents",
+            severity: nextStatus === "approved" || nextStatus === "ready" ? "medium" : "low",
+            type: nextStatus === "approved" || nextStatus === "ready" ? "success" : "info",
+            userId: existing.userId,
+            entityType: "document_request",
+            entityId: updated.id,
+            entityTitle: tpl.name,
+            actionTab: "documents",
+            actionLabel: "Open Documents",
+            idempotencyKey: `doc_req_upd:${updated.id}:${nextStatus}:${now}`,
+            channels: ["in_app"],
+          });
+        }
       }
 
       res.json({ success: true, request: updated, generatedDocument: generatedDoc || null });
@@ -13656,6 +13952,24 @@ apiRouter.post(
         templateSnapshot: JSON.parse(JSON.stringify(tpl)),
       });
 
+      void notificationService.emit({
+        workspaceId: ws.id,
+        eventType: "documents.request_submitted",
+        title: `Document Requested: ${tpl.name}`,
+        message: `Your request for '${tpl.name}' has been queued for admin review.`,
+        category: "documents",
+        severity: "low",
+        type: "info",
+        userId: req.user!.id,
+        entityType: "document_request",
+        entityId: reqObj.id,
+        entityTitle: tpl.name,
+        actionTab: "documents",
+        actionLabel: "Open Documents",
+        idempotencyKey: `doc_req_sub:${reqObj.id}`,
+        channels: ["in_app"],
+      });
+
       res.status(201).json({ success: true, request: reqObj });
     } catch (err: any) {
       res.status(400).json({ error: err.message || "Failed to create document request" });
@@ -13722,6 +14036,25 @@ apiRouter.patch(
             },
           ],
         });
+        db.resolveNotificationsByFingerprintPrefix(req.params.workspaceId, `doc_req_info:${existing.id}`);
+        void notificationService.emit({
+          workspaceId: req.params.workspaceId,
+          eventType: "documents.request_updated",
+          title: `Document Details Submitted: ${existing.templateName}`,
+          message: `Updated details for '${existing.templateName}' sent back for review.`,
+          category: "documents",
+          severity: "low",
+          type: "info",
+          userId: req.user!.id,
+          entityType: "document_request",
+          entityId: existing.id,
+          entityTitle: existing.templateName,
+          actionTab: "documents",
+          actionLabel: "Open Documents",
+          idempotencyKey: `doc_req_info_recv:${existing.id}:${Date.now()}`,
+          channels: ["in_app"],
+        });
+
         return res.json({ success: true, request: updated });
       }
 

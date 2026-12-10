@@ -1,8 +1,7 @@
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useCallback } from "react";
 import {
   Bell,
   CheckCircle2,
-  Clock,
   ExternalLink,
   CheckCheck,
   Trash2,
@@ -16,15 +15,26 @@ import {
   ShieldCheck,
   RotateCcw,
   SlidersHorizontal,
+  FileText,
+  CreditCard,
+  LifeBuoy,
+  ArrowLeft,
 } from "lucide-react";
-import { NotificationItem, ActiveTab, WorkspaceNotificationPreferences } from "../types";
+import {
+  NotificationItem,
+  AdminNotificationItem,
+  ActiveTab,
+  WorkspaceNotificationPreferences,
+} from "../types";
 import { api } from "../services/api";
 
 interface NotificationCenterModalProps {
   isOpen: boolean;
   onClose: () => void;
+  mode?: "workspace" | "admin";
   workspaceId?: string;
-  onNavigateTab: (tab: ActiveTab, entityId?: string) => void;
+  onNavigateTab?: (tab: ActiveTab | string, sectionOrEntityId?: string) => void;
+  onAdminNavigate?: (targetTab: string, jobId?: string) => void;
   onOpenAuth?: (mode: "login" | "signup") => void;
 }
 
@@ -56,48 +66,140 @@ const PREFERENCE_ROWS: Array<{
   {
     key: "blockedAlerts",
     label: "On-hold / blocked alerts",
-    description: "Surface operational holds requiring client or studio dependency clearance.",
+    description: "Surface operational holds requiring client or studio action.",
   },
   {
     key: "lifecycleUpdates",
-    label: "Production lifecycle updates",
-    description: "General stage changes, studio notes, and Creative Radar reminders.",
+    label: "Workspace & document updates",
+    description: "Document request approvals, stage updates, and studio notes.",
   },
 ];
+
+function formatRelativeTime(value: string | number | undefined): string {
+  if (!value) return "now";
+  const ms = typeof value === "number" ? value : new Date(value).getTime();
+  if (!Number.isFinite(ms)) return "now";
+  const diffSec = Math.max(0, Math.floor((Date.now() - ms) / 1000));
+  if (diffSec < 60) return "now";
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `${diffMin}m`;
+  const diffHr = Math.floor(diffMin / 60);
+  if (diffHr < 24) return `${diffHr}h`;
+  const diffDay = Math.floor(diffHr / 24);
+  if (diffDay < 7) return `${diffDay}d`;
+  return new Date(ms).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+}
+
+function formatCategoryLabel(category?: string): string {
+  switch (category) {
+    case "approval":
+      return "Review";
+    case "studio":
+    case "production":
+      return "Studio";
+    case "release":
+      return "Release";
+    case "documents":
+      return "Documents";
+    case "support":
+      return "Support";
+    case "billing":
+      return "Billing";
+    case "security":
+      return "Security";
+    case "campaign":
+    case "brand":
+      return "Brand";
+    case "radar":
+      return "Attention";
+    default:
+      return "Workspace";
+  }
+}
+
+function getCategoryIcon(category?: string, severity?: string) {
+  if (severity === "critical") {
+    return <Radio className="w-4 h-4 text-red-500 shrink-0" />;
+  }
+  switch (category) {
+    case "radar":
+      return <Radio className="w-4 h-4 text-rose-500 shrink-0" />;
+    case "approval":
+      return <ShieldCheck className="w-4 h-4 text-violet-500 shrink-0" />;
+    case "studio":
+    case "production":
+      return <Palette className="w-4 h-4 text-blue-500 shrink-0" />;
+    case "release":
+      return <Disc3 className="w-4 h-4 text-emerald-500 shrink-0" />;
+    case "documents":
+      return <FileText className="w-4 h-4 text-amber-500 shrink-0" />;
+    case "support":
+      return <LifeBuoy className="w-4 h-4 text-cyan-500 shrink-0" />;
+    case "billing":
+      return <CreditCard className="w-4 h-4 text-amber-500 shrink-0" />;
+    case "campaign":
+    case "brand":
+      return <Flame className="w-4 h-4 text-amber-500 shrink-0" />;
+    case "task":
+      return <CheckCircle2 className="w-4 h-4 text-cyan-500 shrink-0" />;
+    default:
+      return <Sparkles className="w-4 h-4 text-[var(--bento-muted)] shrink-0" />;
+  }
+}
+
+function emitNotificationsChanged() {
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent("keedohub:notifications-changed"));
+  }
+}
 
 export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = ({
   isOpen,
   onClose,
+  mode = "workspace",
   workspaceId,
   onNavigateTab,
+  onAdminNavigate,
   onOpenAuth,
 }) => {
-  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const isAdminMode = mode === "admin";
+  const [workspaceNotifs, setWorkspaceNotifs] = useState<NotificationItem[]>([]);
+  const [adminNotifs, setAdminNotifs] = useState<AdminNotificationItem[]>([]);
   const [isLoading, setIsLoading] = useState(false);
-  const [filterCategory, setFilterCategory] = useState<string>("all");
-  const [showResolved, setShowResolved] = useState<boolean>(false);
-  const [showPreferences, setShowPreferences] = useState<boolean>(false);
+  const [viewFilter, setViewFilter] = useState<"all" | "unread" | "done">("all");
+  const [showPreferences, setShowPreferences] = useState(false);
   const [preferences, setPreferences] = useState<WorkspaceNotificationPreferences | null>(null);
   const [savingPrefs, setSavingPrefs] = useState(false);
   const [prefsError, setPrefsError] = useState<string | null>(null);
 
-  const loadNotifications = async () => {
+  const loadNotifications = useCallback(async () => {
+    if (isAdminMode) {
+      try {
+        setIsLoading(true);
+        const res = await api.admin.notifications.list();
+        setAdminNotifs(res.notifications || []);
+      } catch (err) {
+        console.error("Failed to load admin notifications", err);
+      } finally {
+        setIsLoading(false);
+      }
+      return;
+    }
+
     if (!workspaceId) return;
     try {
       setIsLoading(true);
       const res = await api.workflow.getNotifications(workspaceId);
-      if (res.notifications) {
-        setNotifications(res.notifications);
-      }
+      setWorkspaceNotifs(res.notifications || []);
     } catch (err) {
       console.error("Failed to load notifications", err);
     } finally {
       setIsLoading(false);
     }
-  };
+  }, [isAdminMode, workspaceId]);
 
-  const loadPreferences = async () => {
-    if (!workspaceId) return;
+  const loadPreferences = useCallback(async () => {
+    if (isAdminMode || !workspaceId) return;
     try {
       setPrefsError(null);
       const res = await api.notifications.getPreferences(workspaceId);
@@ -105,14 +207,20 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
     } catch (err: unknown) {
       setPrefsError(err instanceof Error ? err.message : "Failed to load preferences.");
     }
-  };
+  }, [isAdminMode, workspaceId]);
 
   useEffect(() => {
-    if (isOpen && workspaceId) {
-      loadNotifications();
-      loadPreferences();
+    if (!isOpen) {
+      setShowPreferences(false);
+      return;
     }
-  }, [isOpen, workspaceId]);
+    if (isAdminMode) {
+      void loadNotifications();
+    } else if (workspaceId) {
+      void loadNotifications();
+      void loadPreferences();
+    }
+  }, [isOpen, isAdminMode, workspaceId, loadNotifications, loadPreferences]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -139,161 +247,196 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
     }
   };
 
-  const handleMarkRead = async (notifId: string, e?: React.MouseEvent) => {
-    if (e) e.stopPropagation();
+  const handleMarkWorkspaceRead = async (notifId: string) => {
     if (!workspaceId) return;
     try {
       await api.workflow.markNotificationRead(workspaceId, notifId);
-      setNotifications((prev) =>
+      setWorkspaceNotifs((prev) =>
         prev.map((n) => (n.id === notifId ? { ...n, read: true } : n))
       );
+      emitNotificationsChanged();
     } catch (err) {
       console.error("Failed to mark read", err);
     }
   };
 
-  const handleResolve = async (notifId: string, e?: React.MouseEvent) => {
+  const handleResolveWorkspace = async (notifId: string, e?: React.MouseEvent) => {
     if (e) e.stopPropagation();
     if (!workspaceId) return;
     try {
       await api.workflow.markNotificationResolved(workspaceId, notifId);
-      setNotifications((prev) =>
+      setWorkspaceNotifs((prev) =>
         prev.map((n) =>
           n.id === notifId
             ? { ...n, resolved: true, read: true, resolvedAt: new Date().toISOString() }
             : n
         )
       );
+      emitNotificationsChanged();
     } catch (err) {
       console.error("Failed to resolve notification", err);
     }
   };
 
   const handleMarkAllRead = async () => {
+    if (isAdminMode) {
+      try {
+        await api.admin.notifications.markRead({ all: true });
+        setAdminNotifs((prev) => prev.map((n) => ({ ...n, read: true })));
+        emitNotificationsChanged();
+      } catch (err) {
+        console.error("Failed to mark admin notifications read", err);
+      }
+      return;
+    }
+
     if (!workspaceId) return;
     try {
       await api.workflow.markAllNotificationsRead(workspaceId);
-      setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+      setWorkspaceNotifs((prev) => prev.map((n) => ({ ...n, read: true })));
+      emitNotificationsChanged();
     } catch (err) {
       console.error("Failed to mark all read", err);
     }
   };
 
   const handleDismissAll = async () => {
-    if (!workspaceId) return;
+    if (isAdminMode || !workspaceId) return;
     try {
       await api.workflow.dismissAllNotifications(workspaceId);
-      setNotifications((prev) =>
-        prev.map((n) => ({ ...n, resolved: true, read: true, resolvedAt: new Date().toISOString() }))
+      setWorkspaceNotifs((prev) =>
+        prev.map((n) => ({
+          ...n,
+          resolved: true,
+          read: true,
+          resolvedAt: new Date().toISOString(),
+        }))
       );
+      emitNotificationsChanged();
     } catch (err) {
       console.error("Failed to dismiss all", err);
     }
   };
 
-  const handleActionClick = (notif: NotificationItem) => {
-    handleMarkRead(notif.id);
+  const handleWorkspaceItemClick = (notif: NotificationItem) => {
+    void handleMarkWorkspaceRead(notif.id);
     onClose();
+    if (!onNavigateTab) return;
 
-    if (notif.actionTab && (notif.actionTab as string) !== "studio") {
-      if ((notif.actionTab as string) === "my-work") {
-        onNavigateTab("command-center", "my-work" as any);
-      } else {
-        onNavigateTab(notif.actionTab, notif.entityId);
-      }
-    } else {
-      switch (notif.category) {
-        case "radar":
-          onNavigateTab("command-center", "home" as any);
-          break;
-        case "approval":
-        case "studio":
-          onNavigateTab("command-center", "my-work" as any);
-          break;
-        case "release":
-          onNavigateTab("command-center", "music" as any);
-          break;
-        case "campaign":
-          onNavigateTab("command-center", "brand" as any);
-          break;
-        case "task":
-        case "workflow":
-          onNavigateTab("command-center", "projects" as any);
-          break;
-        default:
-          onNavigateTab("command-center");
-      }
+    const rawTab = String(notif.actionTab || "").replace(/^\/+/, "");
+    switch (rawTab) {
+      case "overview":
+      case "creative-radar":
+        onNavigateTab("command-center", "home");
+        break;
+      case "my-work":
+        onNavigateTab("command-center", "my-work");
+        break;
+      case "review":
+        onNavigateTab("command-center", "review");
+        break;
+      case "projects":
+      case "project-console":
+      case "workflow":
+        onNavigateTab("command-center", "projects");
+        break;
+      case "library":
+      case "resource-vault":
+        onNavigateTab("command-center", "library");
+        break;
+      case "requests":
+      case "studio":
+        onNavigateTab("command-center", "requests");
+        break;
+      case "documents":
+        onNavigateTab("command-center", "documents");
+        break;
+      case "releases":
+      case "music":
+      case "artist-os":
+        onNavigateTab("command-center", "releases");
+        break;
+      case "brand":
+      case "brand-os":
+      case "brand-profile":
+        onNavigateTab("command-center", "brand-profile");
+        break;
+      case "membership":
+        onNavigateTab("command-center", "membership");
+        break;
+      case "profile":
+        onNavigateTab("command-center", "profile");
+        break;
+      case "creative-department":
+        onNavigateTab("command-center", "creative-department");
+        break;
+      default:
+        if (notif.category === "approval") {
+          onNavigateTab("command-center", "review");
+        } else if (notif.category === "studio" || notif.category === "production") {
+          onNavigateTab("command-center", "requests");
+        } else if (notif.category === "release") {
+          onNavigateTab("command-center", "releases");
+        } else if (notif.category === "documents") {
+          onNavigateTab("command-center", "documents");
+        } else if (notif.category === "billing") {
+          onNavigateTab("command-center", "membership");
+        } else if (notif.category === "brand" || notif.category === "campaign") {
+          onNavigateTab("command-center", "brand-profile");
+        } else {
+          onNavigateTab("command-center", "home");
+        }
     }
   };
 
-  const filteredNotifications = useMemo(() => {
-    return notifications.filter((n) => {
-      if (!showResolved && n.resolved) return false;
-      if (showResolved && !n.resolved) return false;
-      if (filterCategory !== "all" && n.category !== filterCategory) return false;
+  const handleAdminItemClick = (item: AdminNotificationItem) => {
+    if (!item.read) {
+      void api.admin.notifications
+        .markRead({ ids: [item.id] })
+        .then(() => {
+          setAdminNotifs((prev) =>
+            prev.map((n) => (n.id === item.id ? { ...n, read: true } : n))
+          );
+          emitNotificationsChanged();
+        })
+        .catch(() => undefined);
+    }
+    onClose();
+    onAdminNavigate?.(item.targetTab, item.jobId);
+  };
+
+  const visibleWorkspaceNotifs = useMemo(() => {
+    return workspaceNotifs.filter((n) => {
+      if (viewFilter === "done") return Boolean(n.resolved);
+      if (n.resolved) return false;
+      if (viewFilter === "unread") return !n.read;
       return true;
     });
-  }, [notifications, filterCategory, showResolved]);
+  }, [workspaceNotifs, viewFilter]);
 
-  const unreadCount = useMemo(
-    () => notifications.filter((n) => !n.read && !n.resolved).length,
-    [notifications]
-  );
+  const visibleAdminNotifs = useMemo(() => {
+    if (viewFilter === "unread") return adminNotifs.filter((n) => !n.read);
+    return adminNotifs;
+  }, [adminNotifs, viewFilter]);
 
-  const getCategoryIcon = (category: string) => {
-    switch (category) {
-      case "radar":
-        return <Radio className="w-4 h-4 text-rose-500" />;
-      case "approval":
-        return <ShieldCheck className="w-4 h-4 text-purple-500" />;
-      case "studio":
-        return <Palette className="w-4 h-4 text-blue-500" />;
-      case "release":
-        return <Disc3 className="w-4 h-4 text-emerald-500" />;
-      case "campaign":
-        return <Flame className="w-4 h-4 text-amber-500" />;
-      case "task":
-        return <CheckCircle2 className="w-4 h-4 text-cyan-500" />;
-      default:
-        return <Sparkles className="w-4 h-4 text-[var(--bento-muted)]" />;
-    }
-  };
+  const unreadCount = useMemo(() => {
+    if (isAdminMode) return adminNotifs.filter((n) => !n.read).length;
+    return workspaceNotifs.filter((n) => !n.read && !n.resolved).length;
+  }, [isAdminMode, adminNotifs, workspaceNotifs]);
 
-  const getSeverityBadge = (severity?: string) => {
-    switch (severity) {
-      case "critical":
-        return (
-          <span className="px-2 py-0.5 rounded-md text-[10px] font-mono font-bold bg-red-500/15 text-red-600 dark:text-red-300 border border-red-500/30">
-            CRITICAL
-          </span>
-        );
-      case "warning":
-        return (
-          <span className="px-2 py-0.5 rounded-md text-[10px] font-mono font-bold bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30">
-            ACTION NEEDED
-          </span>
-        );
-      case "success":
-        return (
-          <span className="px-2 py-0.5 rounded-md text-[10px] font-mono font-bold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30">
-            COMPLETED
-          </span>
-        );
-      default:
-        return (
-          <span className="px-2 py-0.5 rounded-md text-[10px] font-mono font-bold bg-blue-500/15 text-blue-700 dark:text-blue-300 border border-blue-500/30">
-            INFO
-          </span>
-        );
-    }
-  };
+  const activeTotalCount = useMemo(() => {
+    if (isAdminMode) return adminNotifs.length;
+    return workspaceNotifs.filter((n) => !n.resolved).length;
+  }, [isAdminMode, adminNotifs, workspaceNotifs]);
 
   if (!isOpen) return null;
+
+  const isSignedOutWorkspace = !isAdminMode && !workspaceId;
 
   return (
     <div
       id="notification-center-backdrop"
-      className="fixed inset-0 z-50 bg-black/45 sm:bg-black/25 backdrop-blur-[2px] flex items-start justify-center sm:justify-end pt-16 sm:pt-[68px] px-3 sm:pr-6 pb-4 animate-fade-in"
+      className="fixed inset-0 z-50 bg-black/35 sm:bg-black/20 flex items-start justify-center sm:justify-end pt-14 sm:pt-[62px] px-2.5 sm:pr-5 pb-3"
       onClick={onClose}
     >
       <div
@@ -301,54 +444,63 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
         role="dialog"
         aria-modal="true"
         aria-labelledby="notif-modal-title"
-        className="w-full max-w-[420px] max-h-[min(78vh,600px)] flex flex-col rounded-2xl bg-[var(--bento-card)] border border-[var(--bento-border)] shadow-2xl overflow-hidden text-[var(--bento-text)] text-left"
+        className="w-full max-w-[380px] max-h-[min(72vh,460px)] flex flex-col rounded-xl bg-[var(--bento-card)] border border-[var(--bento-border)] shadow-xl overflow-hidden text-[var(--bento-text)] text-left"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Compact Header */}
-        <div className="px-4 py-3 border-b border-[var(--bento-border)] flex items-center justify-between gap-2 bg-[var(--bento-elevated)] shrink-0">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-8 h-8 rounded-xl bg-[var(--accent-light)] border border-[var(--accent-border)] flex items-center justify-center text-[var(--accent-pill-text)] shrink-0">
-              <Bell className="w-4 h-4" />
-            </div>
-            <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <h2 id="notif-modal-title" className="text-sm font-bold tracking-tight text-[var(--bento-text)] truncate">
-                  Notifications
-                </h2>
-                {workspaceId && unreadCount > 0 && (
-                  <span className="px-1.5 py-0.5 rounded-md text-[10px] font-mono font-bold tabular-nums bg-theme-accent text-white">
-                    {unreadCount} new
-                  </span>
-                )}
-              </div>
-              <p className="text-[11px] text-[var(--bento-muted)] truncate">
-                {workspaceId ? "Studio reviews, clarifications & alerts" : "Workspace-scoped alerts"}
-              </p>
-            </div>
+        {/* Slim Header */}
+        <div className="px-3.5 py-2.5 border-b border-[var(--bento-border)] flex items-center justify-between gap-2 bg-[var(--bento-elevated)] shrink-0">
+          <div className="flex items-center gap-2 min-w-0">
+            {showPreferences && (
+              <button
+                type="button"
+                onClick={() => setShowPreferences(false)}
+                className="p-1 rounded-md text-[var(--bento-muted)] hover:text-[var(--bento-text)] hover:bg-[var(--bento-card)] transition-colors cursor-pointer"
+                aria-label="Back to notifications"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+              </button>
+            )}
+            <h2
+              id="notif-modal-title"
+              className="text-sm font-bold tracking-tight text-[var(--bento-text)] truncate"
+            >
+              {showPreferences
+                ? "Alert Preferences"
+                : isAdminMode
+                ? "Admin Alerts"
+                : "Notifications"}
+            </h2>
+            {!showPreferences && (isAdminMode || workspaceId) && unreadCount > 0 && (
+              <span className="text-[11px] font-medium tabular-nums text-[var(--bento-muted)] shrink-0">
+                · {unreadCount} unread
+              </span>
+            )}
           </div>
 
           <div className="flex items-center gap-1 shrink-0">
-            {workspaceId && (
+            {(isAdminMode || workspaceId) && (
               <>
-                <button
-                  type="button"
-                  onClick={() => setShowPreferences((prev) => !prev)}
-                  className={`p-1.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer ${
-                    showPreferences
-                      ? "bg-theme-accent text-white border-transparent"
-                      : "bg-[var(--bento-card)] hover:bg-[var(--bento-card-hover)] border-[var(--bento-border)] text-[var(--bento-muted)] hover:text-[var(--bento-text)]"
-                  }`}
-                  title="Notification preferences"
-                  aria-label="Notification preferences"
-                >
-                  <SlidersHorizontal className="w-3.5 h-3.5" />
-                </button>
+                {!isAdminMode && (
+                  <button
+                    type="button"
+                    onClick={() => setShowPreferences((prev) => !prev)}
+                    className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
+                      showPreferences
+                        ? "bg-theme-accent text-white"
+                        : "text-[var(--bento-muted)] hover:text-[var(--bento-text)] hover:bg-[var(--bento-card)]"
+                    }`}
+                    title="Notification preferences"
+                    aria-label="Notification preferences"
+                  >
+                    <SlidersHorizontal className="w-3.5 h-3.5" />
+                  </button>
+                )}
                 <button
                   id="notif-refresh-btn"
                   type="button"
-                  onClick={loadNotifications}
+                  onClick={() => void loadNotifications()}
                   disabled={isLoading}
-                  className="p-1.5 rounded-lg bg-[var(--bento-card)] hover:bg-[var(--bento-card-hover)] border border-[var(--bento-border)] text-[var(--bento-muted)] hover:text-[var(--bento-text)] transition-colors cursor-pointer"
+                  className="p-1.5 rounded-lg text-[var(--bento-muted)] hover:text-[var(--bento-text)] hover:bg-[var(--bento-card)] transition-colors cursor-pointer"
                   title="Refresh notifications"
                   aria-label="Refresh notifications"
                 >
@@ -360,7 +512,7 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
               id="notif-close-btn"
               type="button"
               onClick={onClose}
-              className="p-1.5 rounded-lg bg-[var(--bento-card)] hover:bg-[var(--bento-card-hover)] border border-[var(--bento-border)] text-[var(--bento-muted)] hover:text-[var(--bento-text)] transition-colors cursor-pointer"
+              className="p-1.5 rounded-lg text-[var(--bento-muted)] hover:text-[var(--bento-text)] hover:bg-[var(--bento-card)] transition-colors cursor-pointer"
               title="Close (Esc)"
               aria-label="Close notifications"
             >
@@ -369,17 +521,15 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
           </div>
         </div>
 
-        {!workspaceId ? (
-          <div className="p-6 text-center space-y-3">
-            <div className="w-10 h-10 rounded-xl bg-[var(--bento-elevated)] border border-[var(--bento-border)] flex items-center justify-center mx-auto text-[var(--accent-pill-text)]">
-              <Bell className="w-4 h-4" />
-            </div>
+        {isSignedOutWorkspace ? (
+          <div className="p-5 text-center space-y-3">
+            <Bell className="w-5 h-5 text-[var(--accent-pill-text)] mx-auto" />
             <div className="space-y-1">
-              <h3 className="font-['Space_Grotesk'] text-sm font-bold text-[var(--bento-text)]">
+              <h3 className="text-sm font-bold text-[var(--bento-text)]">
                 Sign in for workspace alerts
               </h3>
               <p className="text-xs leading-relaxed text-[var(--bento-muted)]">
-                Production reviews, brief clarifications, and asset deliveries stay scoped to your workspace.
+                Reviews, document updates, and deliveries appear here once signed in.
               </p>
             </div>
             <div className="flex items-center justify-center gap-2 pt-1">
@@ -389,7 +539,7 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
                   onClose();
                   onOpenAuth?.("login");
                 }}
-                className="px-3.5 py-2 rounded-xl bg-theme-accent text-white text-xs font-bold cursor-pointer"
+                className="px-3.5 py-1.5 rounded-lg bg-theme-accent text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
               >
                 Sign in
               </button>
@@ -399,74 +549,69 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
                   onClose();
                   onOpenAuth?.("signup");
                 }}
-                className="px-3.5 py-2 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] text-[var(--bento-text)] text-xs font-semibold cursor-pointer"
+                className="px-3.5 py-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-elevated)] text-[var(--bento-text)] text-xs font-medium cursor-pointer whitespace-nowrap"
               >
                 Create workspace
               </button>
             </div>
           </div>
         ) : showPreferences ? (
-          <div className="flex-1 overflow-y-auto p-4 space-y-3">
-            <div>
-              <h3 className="text-sm font-bold text-[var(--bento-text)]">Operational Notification Preferences</h3>
-              <p className="text-xs text-[var(--bento-muted)]">
-                Control which production lifecycle alerts appear for this workspace.
-              </p>
-            </div>
-
+          <div className="flex-1 overflow-y-auto divide-y divide-[var(--bento-border)]">
             {prefsError && (
-              <div className="rounded-xl border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-600 dark:text-red-300">
-                {prefsError}
-              </div>
+              <div className="px-3.5 py-2 text-xs text-red-500 bg-red-500/10">{prefsError}</div>
             )}
-
             {preferences ? (
-              <div className="space-y-2">
-                {PREFERENCE_ROWS.map((row) => {
-                  const enabled = Boolean(preferences[row.key]);
-                  return (
-                    <label
-                      key={row.key}
-                      className="flex items-center justify-between gap-4 rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-3.5 cursor-pointer"
-                    >
-                      <div>
-                        <p className="text-xs font-bold text-[var(--bento-text)]">{row.label}</p>
-                        <p className="text-[11px] text-[var(--bento-muted)] mt-0.5">{row.description}</p>
-                      </div>
-                      <input
-                        type="checkbox"
-                        checked={enabled}
-                        disabled={savingPrefs}
-                        onChange={(e) => handleTogglePreference({ [row.key]: e.target.checked })}
-                        className="h-4 w-4 accent-[var(--accent-color)] cursor-pointer"
-                      />
-                    </label>
-                  );
-                })}
-              </div>
+              PREFERENCE_ROWS.map((row) => (
+                <label
+                  key={row.key}
+                  className="flex items-center justify-between gap-3 px-3.5 py-2.5 cursor-pointer hover:bg-[var(--bento-elevated)]/40 transition-colors"
+                >
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-[var(--bento-text)]">{row.label}</p>
+                    <p className="text-[11px] text-[var(--bento-muted)] leading-snug mt-0.5">
+                      {row.description}
+                    </p>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(preferences[row.key])}
+                    disabled={savingPrefs}
+                    onChange={(e) => handleTogglePreference({ [row.key]: e.target.checked })}
+                    className="h-4 w-4 accent-[var(--accent-color)] cursor-pointer shrink-0"
+                  />
+                </label>
+              ))
             ) : (
-              <p className="text-xs text-[var(--bento-muted)] py-6 text-center">Loading preferences...</p>
+              <p className="text-xs text-[var(--bento-muted)] py-8 text-center">
+                Loading preferences...
+              </p>
             )}
           </div>
         ) : (
           <>
-            {/* Compact Filter & Action Toolbar */}
-            <div className="px-3.5 py-2.5 border-b border-[var(--bento-border)] bg-[var(--bento-bg)] space-y-2 shrink-0">
-              <div className="flex items-center gap-1 overflow-x-auto scrollbar-none text-[11px]">
-                {[
-                  { id: "all", label: "All" },
-                  { id: "approval", label: "Approvals" },
-                  { id: "studio", label: "Studio" },
-                  { id: "release", label: "Releases" },
-                ].map((tab) => (
+            {/* Single-Row Toolbar */}
+            <div className="px-3 py-1.5 border-b border-[var(--bento-border)] bg-[var(--bento-bg)] flex items-center justify-between gap-2 shrink-0">
+              <div className="flex items-center gap-0.5 bg-[var(--bento-card)] border border-[var(--bento-border)] rounded-lg p-0.5 text-[11px]">
+                {(
+                  isAdminMode
+                    ? [
+                        { id: "all" as const, label: "All" },
+                        { id: "unread" as const, label: "Unread" },
+                      ]
+                    : [
+                        { id: "all" as const, label: "All" },
+                        { id: "unread" as const, label: "Unread" },
+                        { id: "done" as const, label: "Done" },
+                      ]
+                ).map((tab) => (
                   <button
                     key={tab.id}
                     type="button"
-                    onClick={() => setFilterCategory(tab.id)}
-                    className={`px-2.5 py-1 rounded-lg font-medium transition-all whitespace-nowrap cursor-pointer ${
-                      filterCategory === tab.id
-                        ? "bg-theme-accent text-white font-bold shadow-xs"
-                        : "bg-[var(--bento-card)] text-[var(--bento-muted)] hover:text-[var(--bento-text)] border border-[var(--bento-border)]"
+                    onClick={() => setViewFilter(tab.id)}
+                    className={`px-2.5 py-1 rounded-md font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                      viewFilter === tab.id
+                        ? "bg-theme-accent text-white font-semibold"
+                        : "text-[var(--bento-muted)] hover:text-[var(--bento-text)]"
                     }`}
                   >
                     {tab.label}
@@ -474,137 +619,189 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
                 ))}
               </div>
 
-              <div className="flex items-center justify-between gap-2">
-                <button
-                  type="button"
-                  onClick={() => setShowResolved(!showResolved)}
-                  className={`px-2 py-1 rounded-lg text-[11px] font-medium border transition-colors cursor-pointer ${
-                    showResolved
-                      ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/35"
-                      : "bg-[var(--bento-card)] text-[var(--bento-muted)] border-[var(--bento-border)] hover:text-[var(--bento-text)]"
-                  }`}
-                >
-                  {showResolved ? "Resolved" : "Active"}
-                </button>
-
-                {!showResolved && (
-                  <div className="flex items-center gap-1.5">
+              {viewFilter !== "done" && (
+                <div className="flex items-center gap-2 shrink-0">
+                  {unreadCount > 0 && (
                     <button
                       id="notif-mark-all-read-btn"
                       type="button"
-                      onClick={handleMarkAllRead}
-                      className="flex items-center gap-1 px-2 py-1 rounded-lg bg-[var(--bento-card)] hover:bg-[var(--bento-card-hover)] border border-[var(--bento-border)] text-[11px] text-[var(--bento-muted)] hover:text-[var(--bento-text)] transition-colors cursor-pointer"
-                      title="Mark all active notifications as read"
+                      onClick={() => void handleMarkAllRead()}
+                      className="inline-flex items-center gap-1 px-1.5 py-1 rounded-md text-[11px] font-medium text-[var(--bento-muted)] hover:text-[var(--bento-text)] transition-colors cursor-pointer whitespace-nowrap"
                     >
                       <CheckCheck className="w-3 h-3 text-blue-500" />
                       <span>Mark read</span>
                     </button>
+                  )}
+                  {!isAdminMode && activeTotalCount > 0 && (
                     <button
                       id="notif-dismiss-all-btn"
                       type="button"
-                      onClick={handleDismissAll}
-                      className="flex items-center gap-1 px-2 py-1 rounded-lg bg-[var(--bento-card)] hover:bg-[var(--bento-card-hover)] border border-[var(--bento-border)] text-[11px] text-[var(--bento-muted)] hover:text-red-500 transition-colors cursor-pointer"
-                      title="Dismiss all active notifications"
+                      onClick={() => void handleDismissAll()}
+                      className="inline-flex items-center gap-1 px-1.5 py-1 rounded-md text-[11px] font-medium text-[var(--bento-muted)] hover:text-red-500 transition-colors cursor-pointer whitespace-nowrap"
                     >
                       <Trash2 className="w-3 h-3" />
                       <span>Clear</span>
                     </button>
-                  </div>
-                )}
-              </div>
+                  )}
+                </div>
+              )}
             </div>
 
-            {/* Notification List */}
-            <div className="flex-1 overflow-y-auto p-3 space-y-2 scrollbar-thin">
+            {/* Compact Notification Rows */}
+            <div className="flex-1 overflow-y-auto divide-y divide-[var(--bento-border)] scrollbar-thin">
               {isLoading ? (
-                <div className="py-8 text-center text-[var(--bento-muted)]">
-                  <div className="w-6 h-6 rounded-full border-2 border-[var(--accent-color)] border-t-transparent animate-spin mx-auto mb-2" />
-                  <p className="text-xs">Loading notifications...</p>
+                <div className="py-10 text-center text-[var(--bento-muted)]">
+                  <div className="w-5 h-5 rounded-full border-2 border-[var(--accent-color)] border-t-transparent animate-spin mx-auto mb-2" />
+                  <p className="text-xs">Loading...</p>
                 </div>
-              ) : filteredNotifications.length === 0 ? (
-                <div className="py-8 px-4 text-center text-[var(--bento-muted)]">
-                  <div className="w-9 h-9 rounded-xl bg-[var(--bento-elevated)] border border-[var(--bento-border)] flex items-center justify-center mx-auto mb-2">
-                    <CheckCircle2 className="w-4 h-4 text-emerald-500" />
+              ) : isAdminMode ? (
+                visibleAdminNotifs.length === 0 ? (
+                  <div className="py-10 px-4 text-center text-[var(--bento-muted)]">
+                    <CheckCircle2 className="w-5 h-5 text-emerald-500 mx-auto mb-1.5" />
+                    <p className="text-xs font-semibold text-[var(--bento-text)]">
+                      {viewFilter === "unread" ? "No unread alerts" : "Queues clear"}
+                    </p>
+                    <p className="text-[11px] text-[var(--bento-muted)] mt-0.5">
+                      Real-time operations alerts appear automatically when work needs attention.
+                    </p>
                   </div>
-                  <h3 className="text-xs font-bold text-[var(--bento-text)]">
-                    {showResolved ? "No resolved alerts" : "All caught up"}
-                  </h3>
-                  <p className="text-[11px] text-[var(--bento-muted)] mt-1">
-                    {showResolved
-                      ? "Resolved alerts appear here for reference."
-                      : "No unread notifications in this filter."}
+                ) : (
+                  visibleAdminNotifs.map((item) => (
+                    <div
+                      key={item.id}
+                      id={`notif-card-${item.id}`}
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => handleAdminItemClick(item)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          handleAdminItemClick(item);
+                        }
+                      }}
+                      className={`group px-3.5 py-2.5 flex items-start gap-2.5 transition-colors cursor-pointer ${
+                        !item.read
+                          ? "bg-[var(--bento-elevated)]/70 hover:bg-[var(--bento-card-hover)]"
+                          : "hover:bg-[var(--bento-elevated)]/40"
+                      }`}
+                    >
+                      <div className="mt-0.5">{getCategoryIcon(item.category, item.severity)}</div>
+
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-baseline justify-between gap-2">
+                          <span
+                            className={`text-xs leading-snug truncate group-hover:text-[var(--accent-pill-text)] transition-colors ${
+                              !item.read
+                                ? "font-semibold text-[var(--bento-text)]"
+                                : "font-medium text-[var(--bento-muted)]"
+                            }`}
+                          >
+                            {item.title}
+                          </span>
+                          <span className="text-[11px] tabular-nums text-[var(--bento-subtle)] shrink-0">
+                            {formatRelativeTime(item.createdAt)}
+                          </span>
+                        </div>
+
+                        <p className="text-[11.5px] text-[var(--bento-muted)] leading-snug line-clamp-2 mt-0.5">
+                          {item.message}
+                        </p>
+
+                        <div className="flex items-center justify-between gap-2 mt-1 text-[11px] text-[var(--bento-subtle)]">
+                          <span className="truncate">
+                            {item.workspaceName ? `${item.workspaceName} · ` : ""}
+                            {formatCategoryLabel(item.category)}
+                            {item.severity === "critical" ? " · Urgent" : ""}
+                          </span>
+                          <span className="inline-flex items-center gap-0.5 font-semibold text-[var(--accent-pill-text)] shrink-0">
+                            {item.actionLabel}
+                            <ChevronRight className="w-3 h-3" />
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  ))
+                )
+              ) : visibleWorkspaceNotifs.length === 0 ? (
+                <div className="py-10 px-4 text-center text-[var(--bento-muted)]">
+                  <CheckCircle2 className="w-5 h-5 text-emerald-500 mx-auto mb-1.5" />
+                  <p className="text-xs font-semibold text-[var(--bento-text)]">
+                    {viewFilter === "done"
+                      ? "No completed alerts"
+                      : viewFilter === "unread"
+                      ? "No unread notifications"
+                      : "All caught up"}
+                  </p>
+                  <p className="text-[11px] text-[var(--bento-muted)] mt-0.5">
+                    {viewFilter === "done"
+                      ? "Resolved alerts appear here."
+                      : "Updates from Studio, Documents, and Releases appear here."}
                   </p>
                 </div>
               ) : (
-                filteredNotifications.map((item) => {
-                  const ts = item.timestamp || (item as any).createdAt || Date.now();
+                visibleWorkspaceNotifs.map((item) => {
+                  const ts = item.timestamp || item.createdAt;
                   return (
                     <div
                       key={item.id}
                       id={`notif-card-${item.id}`}
-                      onClick={() => handleActionClick(item)}
-                      className={`group relative p-4 rounded-2xl border transition-all cursor-pointer ${
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => handleWorkspaceItemClick(item)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          handleWorkspaceItemClick(item);
+                        }
+                      }}
+                      className={`group px-3.5 py-2.5 flex items-start gap-2.5 transition-colors cursor-pointer ${
                         !item.read
-                          ? "bg-[var(--bento-elevated)] hover:bg-[var(--bento-card-hover)] border-[var(--accent-border)] shadow-xs"
-                          : "bg-[var(--bento-bg)] hover:bg-[var(--bento-elevated)] border-[var(--bento-border)]"
+                          ? "bg-[var(--bento-elevated)]/70 hover:bg-[var(--bento-card-hover)]"
+                          : "hover:bg-[var(--bento-elevated)]/40"
                       }`}
                     >
-                      {!item.read && (
-                        <span className="absolute top-4 right-4 w-2 h-2 rounded-full bg-[var(--accent-color)]" />
-                      )}
+                      <div className="mt-0.5">{getCategoryIcon(item.category, item.severity)}</div>
 
-                      <div className="flex items-start gap-3.5">
-                        <div className="p-2.5 rounded-xl bg-[var(--bento-card)] border border-[var(--bento-border)] shrink-0 mt-0.5">
-                          {getCategoryIcon(item.category)}
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-baseline justify-between gap-2">
+                          <span
+                            className={`text-xs leading-snug truncate group-hover:text-[var(--accent-pill-text)] transition-colors ${
+                              !item.read
+                                ? "font-semibold text-[var(--bento-text)]"
+                                : "font-medium text-[var(--bento-muted)]"
+                            }`}
+                          >
+                            {item.title}
+                          </span>
+                          <span className="text-[11px] tabular-nums text-[var(--bento-subtle)] shrink-0">
+                            {formatRelativeTime(ts)}
+                          </span>
                         </div>
 
-                        <div className="flex-1 min-w-0 pr-6">
-                          <div className="flex flex-wrap items-center gap-2 mb-1">
-                            <span className="text-xs font-bold text-[var(--bento-text)] group-hover:text-[var(--accent-pill-text)] transition-colors">
-                              {item.title}
-                            </span>
-                            {getSeverityBadge(item.severity)}
-                            {item.resolved && (
-                              <span className="px-1.5 py-0.5 rounded text-[9px] font-mono bg-emerald-500/15 text-emerald-600 dark:text-emerald-300">
-                                RESOLVED
-                              </span>
-                            )}
-                          </div>
+                        <p className="text-[11.5px] text-[var(--bento-muted)] leading-snug line-clamp-2 mt-0.5">
+                          {item.message}
+                        </p>
 
-                          <p className="text-xs text-[var(--bento-muted)] leading-relaxed line-clamp-2">
-                            {item.message}
-                          </p>
+                        <div className="flex items-center justify-between gap-2 mt-1 text-[11px]">
+                          <span className="text-[var(--bento-subtle)] truncate">
+                            {formatCategoryLabel(item.category)}
+                            {item.entityTitle ? ` · ${item.entityTitle}` : ""}
+                          </span>
 
-                          <div className="flex flex-wrap items-center gap-3 mt-2.5 pt-2 border-t border-[var(--bento-border)] text-[11px] text-[var(--bento-subtle)]">
-                            <div className="flex items-center gap-1 tabular-nums">
-                              <Clock className="w-3 h-3" />
-                              <span>{new Date(ts).toLocaleString()}</span>
-                            </div>
-
-                            {item.entityTitle && (
-                              <span className="px-2 py-0.5 rounded-md bg-[var(--bento-card)] text-[var(--bento-muted)] border border-[var(--bento-border)] text-[10px] font-mono truncate max-w-[200px]">
-                                {item.entityType?.toUpperCase()}: {item.entityTitle}
-                              </span>
-                            )}
-
-                            <div className="ml-auto flex items-center gap-2">
+                          <div className="flex items-center gap-2 shrink-0">
+                            {!item.resolved && (
                               <button
                                 type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  handleResolve(item.id);
-                                }}
-                                className="px-2 py-1 rounded-lg bg-[var(--bento-card)] hover:bg-[var(--bento-card-hover)] border border-[var(--bento-border)] text-[10px] font-medium text-[var(--bento-muted)] hover:text-emerald-500 transition-colors cursor-pointer"
-                                title="Resolve notification"
+                                onClick={(e) => void handleResolveWorkspace(item.id, e)}
+                                className="text-[11px] font-medium text-[var(--bento-subtle)] hover:text-emerald-500 px-1 py-0.5 rounded hover:bg-[var(--bento-card)] transition-colors cursor-pointer"
                               >
-                                Resolve
+                                Done
                               </button>
-
-                              <span className="flex items-center gap-1 font-bold text-[var(--accent-pill-text)] group-hover:translate-x-0.5 transition-transform text-[11px]">
-                                {item.actionLabel || "Inspect Item"}
-                                <ChevronRight className="w-3.5 h-3.5" />
-                              </span>
-                            </div>
+                            )}
+                            <span className="inline-flex items-center gap-0.5 font-semibold text-[var(--accent-pill-text)]">
+                              {item.actionLabel || "Open"}
+                              <ChevronRight className="w-3 h-3" />
+                            </span>
                           </div>
                         </div>
                       </div>
@@ -614,18 +811,24 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
               )}
             </div>
 
-            {/* Footer */}
-            <div className="px-4 py-2.5 border-t border-[var(--bento-border)] bg-[var(--bento-elevated)] flex items-center justify-between text-[11px] text-[var(--bento-muted)] shrink-0">
-              <span>Workspace activity feed</span>
+            {/* Slim Footer */}
+            <div className="px-3.5 py-2 border-t border-[var(--bento-border)] bg-[var(--bento-elevated)] flex items-center justify-between text-[11px] text-[var(--bento-muted)] shrink-0">
+              <span className="tabular-nums">
+                {activeTotalCount} {isAdminMode ? "live" : "active"}
+              </span>
               <button
                 type="button"
                 onClick={() => {
                   onClose();
-                  onNavigateTab("command-center", "my-work" as any);
+                  if (isAdminMode) {
+                    onAdminNavigate?.("overview");
+                  } else {
+                    onNavigateTab?.("command-center", "my-work");
+                  }
                 }}
-                className="text-[var(--accent-pill-text)] hover:underline font-bold flex items-center gap-1 cursor-pointer"
+                className="text-[var(--accent-pill-text)] hover:underline font-semibold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
               >
-                <span>Open My Work</span>
+                <span>{isAdminMode ? "Open Pulse" : "Open My Work"}</span>
                 <ExternalLink className="w-3 h-3" />
               </button>
             </div>

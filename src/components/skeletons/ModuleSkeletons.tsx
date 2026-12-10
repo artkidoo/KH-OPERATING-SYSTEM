@@ -676,22 +676,76 @@ export const DeliverablesGridSkeleton: React.FC<{
     {Array.from({ length: count }).map((_, i) => (
       <div
         key={i}
-        className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-3.5 sm:p-4 flex flex-col justify-between gap-3"
+        className="rounded-xl sm:rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-2.5 sm:p-4 flex flex-col justify-between gap-2 sm:gap-3 min-w-0"
       >
-        <div className="flex items-start justify-between gap-2">
-          <div className="space-y-1.5 flex-1">
-            <SkeletonBadge width="w-16" className="h-4" />
-            <SkeletonLine width="w-3/4" height="h-4" />
-            <SkeletonLine width="w-full" height="h-3" />
+        <div className="space-y-2">
+          <div className="h-20 sm:h-24 w-full rounded-lg sm:rounded-xl skeleton-shimmer motion-reduce:animate-none border border-[var(--bento-border)]" />
+          <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-1.5">
+            <div className="space-y-1 flex-1 min-w-0">
+              <SkeletonLine width="w-4/5" height="h-3.5" />
+              <SkeletonLine width="w-2/3" height="h-2.5" />
+            </div>
+            <SkeletonRect className="w-16 h-4 rounded-md shrink-0" />
           </div>
-          <SkeletonRect className="w-7 h-7 rounded-lg" />
+          <SkeletonLine width="w-full" height="h-2.5" />
         </div>
-        <div className="border-t border-[var(--bento-border)] pt-2.5 flex items-center justify-between">
-          <SkeletonLine width="w-20" height="h-3" />
-          <SkeletonBadge width="w-16" className="h-6" />
+        <div className="border-t border-[var(--bento-border)] pt-2 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5">
+          <SkeletonLine width="w-20" height="h-2.5" />
+          <SkeletonRect className="w-full sm:w-16 h-7 sm:h-6 rounded-lg" />
         </div>
       </div>
     ))}
+  </div>
+);
+
+export const ReleasesListGridSkeleton: React.FC<{
+  count?: number;
+  className?: string;
+}> = ({ count = 4, className = "" }) => (
+  <div
+    className={`grid grid-cols-2 lg:grid-cols-1 gap-2.5 ${className}`}
+    aria-label="Loading releases catalog"
+    role="status"
+  >
+    {Array.from({ length: count }).map((_, i) => (
+      <div
+        key={i}
+        className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-2.5 sm:p-3.5 flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3 min-w-0"
+      >
+        <div className="w-full aspect-square sm:w-14 sm:h-14 sm:aspect-auto rounded-xl skeleton-shimmer motion-reduce:animate-none shrink-0 border border-[var(--bento-border)]" />
+        <div className="min-w-0 flex-1 space-y-1.5">
+          <SkeletonLine width="w-3/4" height="h-3.5" />
+          <SkeletonLine width="w-1/2" height="h-2.5" />
+          <SkeletonLine width="w-2/3" height="h-2.5" />
+        </div>
+      </div>
+    ))}
+  </div>
+);
+
+export const ReleaseStrategySkeleton: React.FC = () => (
+  <div
+    className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-4 space-y-3"
+    aria-label="Loading grounded release strategy"
+    role="status"
+  >
+    <div className="flex items-center justify-between gap-2">
+      <SkeletonLine width="w-40" height="h-3.5" />
+      <SkeletonLine width="w-24" height="h-2.5" />
+    </div>
+    <SkeletonLine width="w-4/5" height="h-3" />
+    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+      {[0, 1, 2].map((i) => (
+        <div
+          key={i}
+          className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-3 space-y-1.5"
+        >
+          <SkeletonLine width="w-20" height="h-2.5" />
+          <SkeletonLine width="w-full" height="h-3" />
+          <SkeletonLine width="w-3/4" height="h-3" />
+        </div>
+      ))}
+    </div>
   </div>
 );
 

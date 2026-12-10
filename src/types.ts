@@ -345,7 +345,25 @@ export interface Workspace {
 export type TaskPriority = 'low' | 'medium' | 'high' | 'urgent';
 export type TaskStatus = 'todo' | 'in-progress' | 'in_progress' | 'pending' | 'review' | 'approved' | 'completed' | 'blocked' | 'cancelled';
 export type WorkflowState = 'pending' | 'in_progress' | 'review' | 'approved' | 'completed';
-export type NotificationCategory = 'radar' | 'task' | 'approval' | 'studio' | 'release' | 'campaign' | 'deadline' | 'system' | 'content' | 'project' | 'workflow' | 'collaboration';
+export type NotificationCategory =
+  | 'radar'
+  | 'task'
+  | 'approval'
+  | 'studio'
+  | 'release'
+  | 'campaign'
+  | 'deadline'
+  | 'system'
+  | 'content'
+  | 'project'
+  | 'workflow'
+  | 'collaboration'
+  | 'documents'
+  | 'support'
+  | 'billing'
+  | 'security'
+  | 'brand'
+  | 'production';
 export type NotificationSeverity = 'critical' | 'high' | 'warning' | 'info' | 'success' | 'request';
 
 export interface TaskItem {
@@ -872,6 +890,22 @@ export interface NotificationItem {
   timestamp?: string;
 }
 
+export interface AdminNotificationItem {
+  id: string;
+  title: string;
+  message: string;
+  severity: 'critical' | 'high' | 'medium' | 'low';
+  category: 'production' | 'approval' | 'documents' | 'support' | 'billing' | 'system';
+  targetTab: string;
+  actionLabel: string;
+  workspaceId?: string;
+  workspaceName?: string;
+  jobId?: string;
+  entityId?: string;
+  createdAt: string;
+  read: boolean;
+}
+
 export interface NotificationOutboxItem {
   id: string;
   workspaceId: string;
@@ -1175,6 +1209,90 @@ export interface DeliverableComment {
   createdAt: string;
 }
 
+export type DeliverableArtifactOrigin =
+  | 'ai_generated_draft'
+  | 'human_refined_draft'
+  | 'deterministic_render';
+
+export type DeliverableProvenanceStage =
+  | 'ai_generated_draft'
+  | 'human_refined_draft'
+  | 'internal_qc_approved'
+  | 'admin_approved'
+  | 'client_approved'
+  | 'final_delivery';
+
+export type BrainExecutionStage =
+  | 'context_resolution'
+  | 'creative_brief'
+  | 'planning'
+  | 'execution_routing'
+  | 'asset_execution'
+  | 'internal_qc'
+  | 'review_ready'
+  | 'delivered';
+
+export type BrainExecutionMode =
+  | 'ai_image_or_copy'
+  | 'deterministic_render'
+  | 'human_production';
+
+export interface BrainExecutionStageLog {
+  stage: BrainExecutionStage;
+  status: 'completed' | 'failed' | 'skipped';
+  summary: string;
+  at: string;
+}
+
+export interface BrainExecutionRun {
+  id: string;
+  workspaceId: string;
+  userId?: string;
+  identity: 'artist' | 'brand';
+  jobId?: string;
+  serviceId: string;
+  title: string;
+  prompt?: string;
+  executionMode: BrainExecutionMode;
+  currentStage: BrainExecutionStage;
+  status: 'queued' | 'running' | 'completed' | 'failed' | 'cancelled';
+  attemptCount: number;
+  idempotencyKey?: string;
+  failedStage?: BrainExecutionStage;
+  errorMessage?: string;
+  cancelledAt?: string;
+  cancelledBy?: string;
+  startedAt?: string;
+  completedAt?: string;
+  stageLogs: BrainExecutionStageLog[];
+  failureHistory?: Array<{ attempt: number; stage: BrainExecutionStage; error: string; at: string }>;
+  uniquenessCheck?: {
+    passed: boolean;
+    antiRepetitionRisk: 'low' | 'moderate' | 'high';
+    collisionCount: number;
+    explanations: string[];
+  };
+  costMetrics?: {
+    estimatedInputTokens: number;
+    estimatedOutputTokens: number;
+    estimatedCostUsd: number;
+    geminiCallsCount: number;
+    modelUsed: string;
+  };
+  outputArtifact?: {
+    brief: string;
+    contextDigest: string;
+    compositionFamilyId: string;
+    compositionFamilyName: string;
+    aspectRatio: string;
+    executionMode: BrainExecutionMode;
+    aiDraftCopy?: string;
+    checklist: string[];
+  };
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface ProductionDeliverableVersion {
   id: string;
   deliverableId: string;
@@ -1193,6 +1311,20 @@ export interface ProductionDeliverableVersion {
   uploadedBy: string;
   uploadedAt: string;
   status: 'internal' | 'internal_review' | 'client_review' | 'revision_requested' | 'approved' | 'delivered';
+  artifactOrigin?: DeliverableArtifactOrigin;
+  provenanceStage?: DeliverableProvenanceStage;
+  executionRunId?: string;
+  qcApprovedAt?: string;
+  qcApprovedBy?: string;
+  qcApprovedByName?: string;
+  adminApprovedAt?: string;
+  adminApprovedBy?: string;
+  adminApprovedByName?: string;
+  clientApprovedAt?: string;
+  clientApprovedBy?: string;
+  clientApprovedByName?: string;
+  finalDeliveredAt?: string;
+  immutableSnapshotHash?: string;
   comments?: DeliverableComment[];
 }
 
@@ -1290,6 +1422,24 @@ export interface ProductionJob {
   revisions: ProductionRevision[];
   approvals: ProductionApproval[];
   finalDelivery?: ProductionFinalDelivery;
+  executionRunId?: string;
+  orchestrationSummary?: {
+    executionMode: BrainExecutionMode;
+    routeRationale: string;
+    recommendedStudio: string;
+    briefSummary: string;
+    recommendedCompositionId: string;
+    recommendedCompositionName: string;
+    antiRepetitionRisk: 'low' | 'moderate' | 'high';
+    uniquenessScore: number;
+    generatedAt: string;
+  };
+  adminApproval?: {
+    approvedAt: string;
+    approvedBy?: string;
+    approvedByName: string;
+    note?: string;
+  };
   creativeDirection?: {
     compositionFamilyId: string;
     compositionFamilyName: string;
@@ -3179,6 +3329,7 @@ export interface AdminOverviewStats {
     suspendedWorkspaces: number;
     outboxFailed: number;
     outboxPending: number;
+    pendingDocumentRequests?: number;
     brandRoomDrafts: number;
     brandRoomApproved: number;
     cmsPublishedPosts: number;

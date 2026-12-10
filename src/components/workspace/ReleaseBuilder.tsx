@@ -750,15 +750,15 @@ export function ReleaseBuilder({
             </div>
 
             {/* Live Synthesis Card */}
-            <div className="rounded-2xl border border-zinc-800 bg-zinc-900/50 p-4 flex items-center justify-between">
+            <div className="rounded-2xl border border-zinc-800 bg-zinc-900/50 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
-                <p className="text-xs font-bold text-white">Creative Package Output Ready</p>
+                <p className="text-xs font-bold text-white">Cover-First Release Rollout Ready</p>
                 <p className="text-[11px] text-zinc-400">
-                  Finalizing will automatically generate 25+ assets across Social, Streaming, Press, Print, Motion, Merch, and Copy.
+                  Initializes your structured release dossier, Milestone 1 cover artwork brief, and sequenced rollout schedule calibrated to Artist DNA.
                 </p>
               </div>
-              <span className="text-xs font-bold text-red-400 bg-red-500/10 border border-red-500/20 px-3 py-1 rounded-full">
-                100+ Asset Engine
+              <span className="shrink-0 text-[11px] font-mono font-bold text-red-400 bg-red-500/10 border border-red-500/20 px-3 py-1 rounded-md w-fit">
+                Release Plan OS
               </span>
             </div>
           </div>

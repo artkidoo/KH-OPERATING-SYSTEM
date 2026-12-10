@@ -210,6 +210,7 @@ export function getTabFromPath(path: string): ActiveTab {
         normalized.startsWith("/workspace") ||
         normalized.startsWith("/creative-department") ||
         normalized.startsWith("/my-work") ||
+        normalized.startsWith("/review") ||
         normalized.startsWith("/music") ||
         normalized.startsWith("/releases") ||
         normalized.startsWith("/asset-kits") ||
@@ -283,6 +284,7 @@ export function getPathFromTab(tab: ActiveTab | string, section?: string): strin
     case "command-center": {
       if (section === "creative-department") return "/creative-department";
       if (section === "my-work") return "/my-work";
+      if (section === "review") return "/review";
       if (section === "projects") return "/projects";
       if (section === "library") return "/library";
       if (section === "music" || section === "releases") return "/releases";
@@ -367,6 +369,8 @@ export function getSectionFromPath(path: string): string {
       return "creative-department";
     case "/my-work":
       return "my-work";
+    case "/review":
+      return "review";
     case "/projects":
     case "/project-console":
       return "projects";

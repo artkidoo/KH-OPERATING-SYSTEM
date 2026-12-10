@@ -8,6 +8,9 @@ import {
   ProductionQueuesAndWorkload,
   InternalQcCheckItem,
   ProductionCollaborator,
+  BrainExecutionRun,
+  DeliverableArtifactOrigin,
+  DeliverableProvenanceStage,
 } from "../types";
 import {
   ShieldCheck,
@@ -35,10 +38,30 @@ import {
   ClipboardCheck,
   History,
   HelpCircle,
+  Cpu,
 } from "lucide-react";
 
 import { canAdvanceProduction } from "../domain/productionWorkflow";
 import { ProductionQueueSkeleton } from "./skeletons/ModuleSkeletons";
+
+const PROVENANCE_BADGES: Record<DeliverableProvenanceStage, { label: string; cls: string }> = {
+  ai_generated_draft: { label: "1 · AI Draft", cls: "bg-purple-500/15 text-purple-300 border-purple-500/30" },
+  human_refined_draft: { label: "2 · Human Refined", cls: "bg-sky-500/15 text-sky-300 border-sky-500/30" },
+  internal_qc_approved: { label: "3 · Internal QC Approved", cls: "bg-indigo-500/15 text-indigo-300 border-indigo-500/30" },
+  admin_approved: { label: "4 · Admin Approved", cls: "bg-cyan-500/15 text-cyan-300 border-cyan-500/30" },
+  client_approved: { label: "5 · Client Approved", cls: "bg-emerald-500/15 text-emerald-300 border-emerald-500/30" },
+  final_delivery: { label: "6 · Final Delivery", cls: "bg-emerald-600/25 text-emerald-200 border-emerald-500/40" },
+};
+
+function formatExecutionModeBadge(mode?: string): { label: string; cls: string } {
+  if (mode === "ai_image_or_copy") {
+    return { label: "AI Draft Route", cls: "bg-purple-500/15 text-purple-300 border-purple-500/30" };
+  }
+  if (mode === "deterministic_render") {
+    return { label: "Deterministic Render", cls: "bg-cyan-500/15 text-cyan-300 border-cyan-500/30" };
+  }
+  return { label: "Human Studio Production", cls: "bg-amber-500/15 text-amber-300 border-amber-500/30" };
+}
 
 const PRODUCTION_STATUSES: { id: ProductionJobStatus; label: string; color: string }[] = [
   { id: "SUBMITTED", label: "Submitted", color: "bg-zinc-800 text-zinc-300 border-zinc-700" },
@@ -184,7 +207,23 @@ export function ProductionCenter({
   const [newVerFileSize, setNewVerFileSize] = useState("");
   const [newVerNotes, setNewVerNotes] = useState("");
   const [newVerStatus, setNewVerStatus] = useState<"client_review" | "internal_review" | "internal">("client_review");
+  const [newVerArtifactOrigin, setNewVerArtifactOrigin] = useState<DeliverableArtifactOrigin>("human_refined_draft");
   const [submittingVersion, setSubmittingVersion] = useState(false);
+  const [submittingAdminApprove, setSubmittingAdminApprove] = useState(false);
+
+  // Orchestration Queue & Admin Cost Telemetry
+  const [showOrchestrationPanel, setShowOrchestrationPanel] = useState(false);
+  const [orchestrationRuns, setOrchestrationRuns] = useState<BrainExecutionRun[]>([]);
+  const [orchestrationSummary, setOrchestrationSummary] = useState<{
+    totalRuns: number;
+    completedRuns: number;
+    failedRuns: number;
+    cancelledRuns: number;
+    totalEstimatedCostUsd: number;
+    totalGeminiCalls: number;
+  } | null>(null);
+  const [loadingOrchestration, setLoadingOrchestration] = useState(false);
+  const [orchestrationActionId, setOrchestrationActionId] = useState<string | null>(null);
 
   // New deliverable package form
   const [showAddDeliverable, setShowAddDeliverable] = useState(false);
@@ -206,6 +245,19 @@ export function ProductionCenter({
   >("override_warnings");
   const [overrideRationale, setOverrideRationale] = useState("");
   const [submittingOverride, setSubmittingOverride] = useState(false);
+
+  const fetchOrchestrationRuns = async () => {
+    try {
+      setLoadingOrchestration(true);
+      const res = await api.production.orchestration.list();
+      setOrchestrationRuns(res.runs || []);
+      setOrchestrationSummary(res.summary || null);
+    } catch {
+      setOrchestrationRuns([]);
+    } finally {
+      setLoadingOrchestration(false);
+    }
+  };
 
   const fetchJobIntelligence = async (jobId: string) => {
     try {
@@ -272,6 +324,7 @@ export function ProductionCenter({
 
   useEffect(() => {
     void fetchJobs();
+    void fetchOrchestrationRuns();
   }, [queueFilter, statusFilter, studioFilter, producerFilter]);
 
   const selectedJob = jobs.find((j) => j.id === selectedJobId) || jobs[0] || null;
@@ -540,6 +593,8 @@ export function ProductionCenter({
         fileSize: newVerFileSize.trim() || undefined,
         notes: newVerNotes.trim() || undefined,
         status: newVerStatus,
+        artifactOrigin: newVerArtifactOrigin,
+        executionRunId: selectedJob.executionRunId,
       });
 
       const invNote =
@@ -559,11 +614,55 @@ export function ProductionCenter({
       setNewVerFileUrl("");
       setNewVerFileSize("");
       setNewVerNotes("");
+      setNewVerArtifactOrigin("human_refined_draft");
       await fetchJobs();
     } catch (err: unknown) {
       await handleConcurrencyOrError(err, "Error attaching version");
     } finally {
       setSubmittingVersion(false);
+    }
+  };
+
+  const handleAdminApprove = async (deliverableId?: string) => {
+    if (!selectedJob) return;
+    try {
+      setSubmittingAdminApprove(true);
+      await api.production.jobs.adminApprove(selectedJob.id, {
+        deliverableId,
+        note: "Studio Admin provenance approval confirmed.",
+      });
+      onNotify("Admin Approval provenance checkpoint recorded.", "success");
+      await fetchJobs();
+    } catch (err: unknown) {
+      await handleConcurrencyOrError(err, "Failed to record Admin Approval");
+    } finally {
+      setSubmittingAdminApprove(false);
+    }
+  };
+
+  const handleRetryOrchestrationRun = async (runId: string) => {
+    try {
+      setOrchestrationActionId(runId);
+      await api.production.orchestration.retry(runId);
+      onNotify("Creative Brain orchestration run retried.", "success");
+      await fetchOrchestrationRuns();
+    } catch (err: unknown) {
+      onNotify(err instanceof Error ? err.message : "Failed to retry run", "error");
+    } finally {
+      setOrchestrationActionId(null);
+    }
+  };
+
+  const handleCancelOrchestrationRun = async (runId: string) => {
+    try {
+      setOrchestrationActionId(runId);
+      await api.production.orchestration.cancel(runId, "Cancelled by Studio Admin");
+      onNotify("Execution run cancelled.", "info");
+      await fetchOrchestrationRuns();
+    } catch (err: unknown) {
+      onNotify(err instanceof Error ? err.message : "Failed to cancel run", "error");
+    } finally {
+      setOrchestrationActionId(null);
     }
   };
 
@@ -657,7 +756,22 @@ export function ProductionCenter({
           </div>
         </div>
 
-        <div className="flex items-center gap-2 self-start md:self-auto">
+        <div className="flex flex-wrap items-center gap-2 self-start md:self-auto">
+          <button
+            type="button"
+            onClick={() => {
+              const next = !showOrchestrationPanel;
+              setShowOrchestrationPanel(next);
+              if (next) void fetchOrchestrationRuns();
+            }}
+            className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-bold transition-colors cursor-pointer ${
+              showOrchestrationPanel
+                ? "border-cyan-500/50 bg-cyan-500/10 text-cyan-300"
+                : "border-zinc-700 bg-zinc-900 text-zinc-300 hover:bg-zinc-800 hover:text-white"
+            }`}
+          >
+            <Cpu className="w-3.5 h-3.5" /> Orchestration &amp; Telemetry
+          </button>
           <button
             type="button"
             onClick={() => setShowWorkloadPanel((prev) => !prev)}
@@ -671,7 +785,10 @@ export function ProductionCenter({
           </button>
           <button
             type="button"
-            onClick={() => void fetchJobs()}
+            onClick={() => {
+              void fetchJobs();
+              void fetchOrchestrationRuns();
+            }}
             className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-900 px-3.5 py-2 text-xs font-bold text-zinc-300 hover:bg-zinc-800 hover:text-white transition-colors cursor-pointer"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} /> Refresh
@@ -707,6 +824,102 @@ export function ProductionCenter({
           );
         })}
       </div>
+
+      {/* Collapsible Creative Brain Orchestration Queue & Cost Telemetry (Admin Only) */}
+      {showOrchestrationPanel && (
+        <div className="rounded-2xl border border-zinc-800 bg-zinc-950 p-4 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800 pb-2.5">
+            <div>
+              <h3 className="text-xs font-bold uppercase tracking-wider text-white flex items-center gap-1.5">
+                <Cpu className="w-3.5 h-3.5 text-cyan-400" /> Creative Brain Orchestration &amp; Internal Cost Telemetry
+              </h3>
+              <p className="text-[11px] text-zinc-400">
+                Admin-only execution stages, mode routing, uniqueness gates, Gemini token telemetry, and retry/cancel controls.
+              </p>
+            </div>
+            {orchestrationSummary && (
+              <div className="flex flex-wrap items-center gap-3 text-[11px] font-mono tabular-nums text-zinc-300">
+                <span>Runs: {orchestrationSummary.totalRuns}</span>
+                <span className="text-emerald-400">Done: {orchestrationSummary.completedRuns}</span>
+                {orchestrationSummary.failedRuns > 0 && (
+                  <span className="text-red-400">Failed: {orchestrationSummary.failedRuns}</span>
+                )}
+                <span className="text-cyan-400">Gemini Calls: {orchestrationSummary.totalGeminiCalls}</span>
+                <span className="text-amber-300">Est. Cost: ${orchestrationSummary.totalEstimatedCostUsd.toFixed(4)}</span>
+              </div>
+            )}
+          </div>
+
+          {loadingOrchestration && orchestrationRuns.length === 0 ? (
+            <p className="text-xs text-zinc-400 py-2">Loading orchestration pipeline runs...</p>
+          ) : orchestrationRuns.length === 0 ? (
+            <p className="text-xs text-zinc-500 py-2">No Brain execution runs logged yet.</p>
+          ) : (
+            <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
+              {orchestrationRuns.slice(0, 12).map((run) => {
+                const routeBadge = formatExecutionModeBadge(run.executionMode);
+                const busy = orchestrationActionId === run.id;
+                return (
+                  <div
+                    key={run.id}
+                    className="rounded-xl border border-zinc-800 bg-zinc-900/50 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
+                  >
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-bold text-white truncate">{run.title}</span>
+                        <span className={`rounded border px-1.5 py-0.5 text-[9px] font-bold uppercase ${routeBadge.cls}`}>
+                          {routeBadge.label}
+                        </span>
+                        <span
+                          className={`rounded px-1.5 py-0.5 text-[9px] font-mono font-bold uppercase ${
+                            run.status === "completed"
+                              ? "bg-emerald-500/15 text-emerald-300"
+                              : run.status === "failed"
+                              ? "bg-red-500/15 text-red-300"
+                              : run.status === "cancelled"
+                              ? "bg-zinc-800 text-zinc-400"
+                              : "bg-amber-500/15 text-amber-300"
+                          }`}
+                        >
+                          {run.status} · stage: {run.currentStage.replace(/_/g, " ")}
+                        </span>
+                      </div>
+                      <p className="text-[10px] font-mono text-zinc-400">
+                        Attempts: {run.attemptCount}
+                        {run.uniquenessCheck ? ` · Uniqueness Risk: ${run.uniquenessCheck.antiRepetitionRisk}` : ""}
+                        {run.costMetrics ? ` · Tokens: ${run.costMetrics.estimatedInputTokens + run.costMetrics.estimatedOutputTokens} ($${run.costMetrics.estimatedCostUsd.toFixed(4)})` : ""}
+                        {run.errorMessage ? ` · Error: ${run.errorMessage}` : ""}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      {(run.status === "failed" || run.status === "cancelled") && (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void handleRetryOrchestrationRun(run.id)}
+                          className="rounded-lg border border-cyan-500/40 bg-cyan-500/15 px-2.5 py-1 text-[10px] font-bold text-cyan-200 hover:bg-cyan-500/25 cursor-pointer disabled:opacity-50"
+                        >
+                          {busy ? "Retrying..." : "Retry"}
+                        </button>
+                      )}
+                      {(run.status === "queued" || run.status === "running" || run.status === "failed") && (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void handleCancelOrchestrationRun(run.id)}
+                          className="rounded-lg border border-red-500/40 bg-red-500/10 px-2.5 py-1 text-[10px] font-bold text-red-300 hover:bg-red-500/20 cursor-pointer disabled:opacity-50"
+                        >
+                          Cancel
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Collapsible Real Workload & Overdue Panel */}
       {showWorkloadPanel && workload && (
@@ -1036,6 +1249,22 @@ export function ProductionCenter({
                     </button>
                   )}
 
+                  {selectedJob.status !== "DELIVERED" && selectedJob.status !== "CANCELLED" && (
+                    <button
+                      type="button"
+                      disabled={submittingAdminApprove}
+                      onClick={() => void handleAdminApprove()}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-cyan-500/40 bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-200 px-3 py-1.5 text-xs font-bold transition-colors cursor-pointer disabled:opacity-50"
+                    >
+                      <ShieldCheck className="w-3.5 h-3.5" />
+                      {submittingAdminApprove
+                        ? "Recording..."
+                        : selectedJob.adminApproval
+                        ? "Re-Verify Admin Approval"
+                        : "Admin Approve Proof"}
+                    </button>
+                  )}
+
                   {canAdvanceProduction(selectedJob.status, "CLIENT_REVIEW") &&
                     selectedJob.status !== "CLIENT_REVIEW" && (
                       <button
@@ -1058,6 +1287,49 @@ export function ProductionCenter({
                   )}
                 </div>
               </div>
+
+              {/* Creative Brain Execution Route & Provenance Banner */}
+              {(selectedJob.orchestrationSummary || selectedJob.adminApproval) && (
+                <div className="rounded-2xl border border-zinc-800 bg-zinc-900/50 p-4 space-y-2.5 text-xs">
+                  {selectedJob.orchestrationSummary && (
+                    <>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span
+                            className={`rounded border px-2 py-0.5 text-[10px] font-bold uppercase ${
+                              formatExecutionModeBadge(selectedJob.orchestrationSummary.executionMode).cls
+                            }`}
+                          >
+                            {formatExecutionModeBadge(selectedJob.orchestrationSummary.executionMode).label}
+                          </span>
+                          <span className="font-mono text-[11px] text-zinc-300">
+                            Composition: <strong className="text-white">{selectedJob.orchestrationSummary.recommendedCompositionName}</strong>
+                          </span>
+                        </div>
+                        <span className="rounded border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-mono font-bold text-emerald-300 tabular-nums">
+                          Uniqueness: {selectedJob.orchestrationSummary.uniquenessScore}/100 ({selectedJob.orchestrationSummary.antiRepetitionRisk} risk)
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-zinc-300 leading-relaxed">
+                        {selectedJob.orchestrationSummary.briefSummary}
+                      </p>
+                      <p className="text-[10px] text-zinc-500">
+                        {selectedJob.orchestrationSummary.routeRationale}
+                      </p>
+                    </>
+                  )}
+                  {selectedJob.adminApproval && (
+                    <div className="pt-2 border-t border-zinc-800/80 flex items-center justify-between text-[11px] text-cyan-300">
+                      <span className="font-semibold">
+                        Admin Approval Provenance: Signed off by {selectedJob.adminApproval.approvedByName}
+                      </span>
+                      <span className="font-mono text-zinc-400">
+                        {new Date(selectedJob.adminApproval.approvedAt).toLocaleString()}
+                      </span>
+                    </div>
+                  )}
+                </div>
+              )}
 
               {/* Inline Block Reason Box */}
               {showBlockBox && (
@@ -2041,18 +2313,32 @@ export function ProductionCenter({
                           />
                         </div>
 
-                        <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
-                          <div className="flex items-center gap-2">
-                            <label className="text-xs text-zinc-300 font-bold">Publish to:</label>
-                            <select
-                              value={newVerStatus}
-                              onChange={(e) => setNewVerStatus(e.target.value as any)}
-                              className="rounded-lg bg-zinc-900 border border-zinc-700 px-2 py-1 text-xs text-white"
-                            >
-                              <option value="client_review">Client Review (Visible to Client)</option>
-                              <option value="internal_review">Internal QC Review First</option>
-                              <option value="internal">Internal Team Draft Only</option>
-                            </select>
+                        <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+                          <div className="flex flex-wrap items-center gap-3">
+                            <div className="flex items-center gap-2">
+                              <label className="text-xs text-zinc-300 font-bold">Origin:</label>
+                              <select
+                                value={newVerArtifactOrigin}
+                                onChange={(e) => setNewVerArtifactOrigin(e.target.value as DeliverableArtifactOrigin)}
+                                className="rounded-lg bg-zinc-900 border border-zinc-700 px-2 py-1 text-xs text-white"
+                              >
+                                <option value="human_refined_draft">Human Refined Draft</option>
+                                <option value="ai_generated_draft">AI Generated Draft</option>
+                                <option value="deterministic_render">Deterministic Render</option>
+                              </select>
+                            </div>
+                            <div className="flex items-center gap-2">
+                              <label className="text-xs text-zinc-300 font-bold">Publish to:</label>
+                              <select
+                                value={newVerStatus}
+                                onChange={(e) => setNewVerStatus(e.target.value as any)}
+                                className="rounded-lg bg-zinc-900 border border-zinc-700 px-2 py-1 text-xs text-white"
+                              >
+                                <option value="client_review">Client Review (Visible to Client)</option>
+                                <option value="internal_review">Internal QC Review First</option>
+                                <option value="internal">Internal Team Draft Only</option>
+                              </select>
+                            </div>
                           </div>
 
                           <div className="flex gap-2">
@@ -2078,47 +2364,59 @@ export function ProductionCenter({
 
                     {del.versions && del.versions.length > 0 ? (
                       <div className="space-y-2 pt-2 border-t border-zinc-800/60">
-                        {del.versions.map((ver) => (
-                          <div
-                            key={ver.id}
-                            className="rounded-xl border border-zinc-800 bg-zinc-950 p-2.5 flex items-center justify-between text-xs gap-2"
-                          >
-                            <div className="flex items-center gap-3 min-w-0">
-                              <span className="rounded-lg bg-zinc-800 px-2 py-0.5 text-xs font-bold font-mono text-zinc-200 tabular-nums">
-                                v{ver.versionNumber}
-                              </span>
-                              <div className="min-w-0">
-                                <p className="font-bold text-white truncate">{ver.title}</p>
-                                <p className="text-[10px] text-zinc-500 font-mono truncate">
-                                  by {ver.uploadedBy} · {ver.fileType || "asset"} · {new Date(ver.uploadedAt).toLocaleDateString()}
-                                </p>
+                        {del.versions.map((ver) => {
+                          const provKey: DeliverableProvenanceStage =
+                            ver.provenanceStage ||
+                            (ver.artifactOrigin === "ai_generated_draft"
+                              ? "ai_generated_draft"
+                              : "human_refined_draft");
+                          const prov = PROVENANCE_BADGES[provKey] || PROVENANCE_BADGES.human_refined_draft;
+                          return (
+                            <div
+                              key={ver.id}
+                              className="rounded-xl border border-zinc-800 bg-zinc-950 p-2.5 flex flex-col sm:flex-row sm:items-center justify-between text-xs gap-2"
+                            >
+                              <div className="flex items-center gap-3 min-w-0">
+                                <span className="rounded-lg bg-zinc-800 px-2 py-0.5 text-xs font-bold font-mono text-zinc-200 tabular-nums">
+                                  v{ver.versionNumber}
+                                </span>
+                                <div className="min-w-0">
+                                  <p className="font-bold text-white truncate">{ver.title}</p>
+                                  <p className="text-[10px] text-zinc-500 font-mono truncate">
+                                    by {ver.uploadedBy} · {ver.fileType || "asset"} · {new Date(ver.uploadedAt).toLocaleDateString()}
+                                    {ver.immutableSnapshotHash ? ` · Seal #${ver.immutableSnapshotHash.slice(0, 8)}` : ""}
+                                  </p>
+                                </div>
+                              </div>
+
+                              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                                <span className={`rounded-md border px-2 py-0.5 text-[9px] font-bold uppercase ${prov.cls}`}>
+                                  {prov.label}
+                                </span>
+                                <span
+                                  className={`rounded-md px-2 py-0.5 text-[9px] font-bold uppercase ${
+                                    ver.status === "approved" || ver.status === "delivered"
+                                      ? "bg-emerald-500/10 text-emerald-400"
+                                      : ver.status === "client_review"
+                                      ? "bg-amber-500/10 text-amber-400"
+                                      : "bg-zinc-800 text-zinc-400"
+                                  }`}
+                                >
+                                  {ver.status}
+                                </span>
+                                <a
+                                  href={ver.fileUrl || ver.previewUrl}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="p-1 text-zinc-400 hover:text-white"
+                                  title="Open preview"
+                                >
+                                  <ExternalLink className="w-3.5 h-3.5" />
+                                </a>
                               </div>
                             </div>
-
-                            <div className="flex items-center gap-2 shrink-0">
-                              <span
-                                className={`rounded-md px-2 py-0.5 text-[9px] font-bold uppercase ${
-                                  ver.status === "approved" || ver.status === "delivered"
-                                    ? "bg-emerald-500/10 text-emerald-400"
-                                    : ver.status === "client_review"
-                                    ? "bg-amber-500/10 text-amber-400"
-                                    : "bg-zinc-800 text-zinc-400"
-                                }`}
-                              >
-                                {ver.status}
-                              </span>
-                              <a
-                                href={ver.fileUrl || ver.previewUrl}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="p-1 text-zinc-400 hover:text-white"
-                                title="Open preview"
-                              >
-                                <ExternalLink className="w-3.5 h-3.5" />
-                              </a>
-                            </div>
-                          </div>
-                        ))}
+                          );
+                        })}
                       </div>
                     ) : (
                       <p className="text-[11px] text-zinc-500 italic">No versions uploaded yet.</p>

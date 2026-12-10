@@ -23,6 +23,7 @@ import {
   MemoryBlockRule,
   MemoryRetrievalResult,
   NotificationItem,
+  AdminNotificationItem,
   ActivityLog,
   CreativeRequest,
   IdentityType,
@@ -1586,12 +1587,23 @@ export const api = {
           validationSummary?: string;
           notes?: string;
           status?: string;
+          artifactOrigin?: "ai_generated_draft" | "human_refined_draft" | "deterministic_render";
+          executionRunId?: string;
         }
       ) => {
         return request<{ job: ProductionJob; version: any; invalidatedApprovalsCount?: number }>(
           `/api/admin/production/jobs/${encodeURIComponent(jobId)}/deliverables/${encodeURIComponent(deliverableId)}/versions`,
           {
             method: "POST", body: JSON.stringify(data),
+          }
+        );
+      },
+      adminApprove: async (jobId: string, data?: { deliverableId?: string; note?: string }) => {
+        return request<{ success: boolean; job: ProductionJob }>(
+          `/api/admin/production/jobs/${encodeURIComponent(jobId)}/admin-approve`,
+          {
+            method: "POST",
+            body: JSON.stringify(data || {}),
           }
         );
       },
@@ -1629,6 +1641,35 @@ export const api = {
         return request<{ success: boolean; job: ProductionJob; intelligence: AdminJobIntelligenceReport }>(
           `/api/admin/production/jobs/${encodeURIComponent(jobId)}/rubric-override`,
           { method: "POST", body: JSON.stringify(data) }
+        );
+      },
+    },
+    orchestration: {
+      list: async (workspaceId?: string) => {
+        const q = workspaceId ? `?workspaceId=${encodeURIComponent(workspaceId)}` : "";
+        return request<{
+          success: boolean;
+          runs: any[];
+          summary: {
+            totalRuns: number;
+            completedRuns: number;
+            failedRuns: number;
+            cancelledRuns: number;
+            totalEstimatedCostUsd: number;
+            totalGeminiCalls: number;
+          };
+        }>(`/api/admin/production/orchestration/runs${q}`);
+      },
+      retry: async (runId: string) => {
+        return request<{ success: boolean; run: any }>(
+          `/api/admin/production/orchestration/runs/${encodeURIComponent(runId)}/retry`,
+          { method: "POST", body: JSON.stringify({}) }
+        );
+      },
+      cancel: async (runId: string, reason?: string) => {
+        return request<{ success: boolean; run: any }>(
+          `/api/admin/production/orchestration/runs/${encodeURIComponent(runId)}/cancel`,
+          { method: "POST", body: JSON.stringify({ reason }) }
         );
       },
     },
@@ -1716,6 +1757,43 @@ export const api = {
       if (contextType) url += `&contextType=${encodeURIComponent(contextType)}`;
       if (contextId) url += `&contextId=${encodeURIComponent(contextId)}`;
       return request<{ context: any }>(url);
+    },
+
+    orchestrate: async (
+      workspaceId: string,
+      data: {
+        title: string;
+        prompt?: string;
+        jobId?: string;
+        serviceId?: string;
+        executionModeOverride?: "ai_image_or_copy" | "deterministic_render" | "human_production";
+        idempotencyKey?: string;
+      }
+    ) => {
+      return request<{ success: boolean; idempotentReplay: boolean; run: any }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/brain/orchestrate`,
+        { method: "POST", body: JSON.stringify(data) }
+      );
+    },
+
+    listBrainRuns: async (workspaceId: string) => {
+      return request<{ success: boolean; runs: any[] }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/brain/runs`
+      );
+    },
+
+    retryBrainRun: async (workspaceId: string, runId: string) => {
+      return request<{ success: boolean; run: any }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/brain/runs/${encodeURIComponent(runId)}/retry`,
+        { method: "POST", body: JSON.stringify({}) }
+      );
+    },
+
+    cancelBrainRun: async (workspaceId: string, runId: string, reason?: string) => {
+      return request<{ success: boolean; run: any }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/brain/runs/${encodeURIComponent(runId)}/cancel`,
+        { method: "POST", body: JSON.stringify({ reason }) }
+      );
     },
 
     brandStrategy: async (workspaceId: string, prompt?: string, focusArea?: string) => {
@@ -2547,6 +2625,21 @@ export const api = {
     },
 
     notifications: {
+      list: async (options?: { signal?: AbortSignal }) => {
+        return request<{ success: boolean; notifications: AdminNotificationItem[]; unreadCount: number }>(
+          "/api/admin/notifications",
+          { signal: options?.signal }
+        );
+      },
+      markRead: async (payload: { ids?: string[]; all?: boolean }) => {
+        return request<{ success: boolean; unreadCount: number }>(
+          "/api/admin/notifications/read",
+          {
+            method: "POST",
+            body: JSON.stringify(payload),
+          }
+        );
+      },
       getHealth: async () => {
         return request<{ success: boolean; health: any; outboxRecords: any[] }>(
           "/api/admin/notifications/health"

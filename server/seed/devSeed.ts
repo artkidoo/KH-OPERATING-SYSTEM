@@ -1334,7 +1334,7 @@ function ensureArtistSeeded(coverPng: string, promoPng: string): boolean {
     priority: "high",
     budget: 650,
     currency: "USD",
-    deadline: "2026-11-20",
+    deadline: new Date(Date.now() + 21 * 86400000).toISOString().split("T")[0],
     tags: ["single", "rollout", "artwork"],
     tasks: [
       { id: "tsk_art_1", text: "Approve master cover artwork v1", completed: false, priority: "urgent", status: "review" },
@@ -1347,7 +1347,7 @@ function ensureArtistSeeded(coverPng: string, promoPng: string): boolean {
     artistName: "Luna Vance",
     genre: "Afro-Fusion",
     releaseType: "Single",
-    releaseDate: "2026-11-28",
+    releaseDate: new Date(Date.now() + 28 * 86400000).toISOString().split("T")[0],
     status: "ready",
     narrative: "A nocturnal drive from Victoria Island to Lekki captured over warm analog synths.",
     coverUrl: coverPng,
@@ -1400,7 +1400,7 @@ function ensureArtistSeeded(coverPng: string, promoPng: string): boolean {
     serviceName: "Master Cover Artwork & Single Packaging",
     budget: 280,
     currency: "USD",
-    deadline: "2026-11-18",
+    deadline: new Date(Date.now() + 14 * 86400000).toISOString().split("T")[0],
     briefDetails: "3000x3000px square cover + social rollout crops adhering to crimson/obsidian palette.",
     status: "review",
     title: "Midnight in Lagos — Cover Packaging",
@@ -1425,13 +1425,6 @@ function ensureArtistSeeded(coverPng: string, promoPng: string): boolean {
       status: "client_review",
     });
   }
-
-  db.addNotification(
-    artistWs.id,
-    "Deliverable Ready for Review",
-    "Cover Packaging v1 for 'Midnight in Lagos' is ready for your approval.",
-    "request"
-  );
 
   return true;
 }
@@ -1494,7 +1487,7 @@ function ensureBrandSeeded(brandPng: string): boolean {
     priority: "high",
     budget: 1200,
     currency: "USD",
-    deadline: "2026-12-10",
+    deadline: new Date(Date.now() + 21 * 86400000).toISOString().split("T")[0],
     tags: ["brand", "identity", "deck"],
     tasks: [
       { id: "tsk_br_1", text: "Review vector logo grid v1", completed: false, priority: "high", status: "review" },
@@ -1518,7 +1511,7 @@ function ensureBrandSeeded(brandPng: string): boolean {
 
   db.createMilestone(brandWs.id, {
     title: "Q4 Flagship Brand Unveiling",
-    targetDate: "2026-12-15",
+    targetDate: new Date(Date.now() + 25 * 86400000).toISOString().split("T")[0],
     status: "in-progress",
     completed: false,
     momentCategory: "product_launch",
@@ -1555,7 +1548,7 @@ function ensureBrandSeeded(brandPng: string): boolean {
     serviceName: "Brand Identity System & Vector Suite",
     budget: 450,
     currency: "USD",
-    deadline: "2026-12-04",
+    deadline: new Date(Date.now() + 14 * 86400000).toISOString().split("T")[0],
     briefDetails: "Ultramarine & bone design tokens, vector logomark suite, and executive PDF guidelines.",
     status: "review",
     title: "Kinetix Identity System & Guidelines",
@@ -1580,13 +1573,6 @@ function ensureBrandSeeded(brandPng: string): boolean {
       status: "client_review",
     });
   }
-
-  db.addNotification(
-    brandWs.id,
-    "Brand Identity v1 Uploaded",
-    "Vector mark proofs for Kinetix Design Labs are awaiting executive review.",
-    "request"
-  );
 
   return true;
 }

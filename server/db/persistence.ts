@@ -82,6 +82,7 @@ const ARRAY_COLLECTIONS = [
   "brand_creative_templates",
   "brand_creative_projects",
   "brand_creative_usage_logs",
+  "brain_execution_runs",
 ] as const;
 
 export type ArrayCollectionKey = (typeof ARRAY_COLLECTIONS)[number];
@@ -154,6 +155,7 @@ export function createEmptyDatabase(): DatabaseSchema {
     brand_creative_templates: [],
     brand_creative_projects: [],
     brand_creative_usage_logs: [],
+    brain_execution_runs: [],
     platform_settings: {
       id: "global",
       maintenanceMode: false,

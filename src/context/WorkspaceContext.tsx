@@ -566,7 +566,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
           api.milestones.list(activeWorkspace.id).catch(() => ({ milestones: [] })),
           api.tasks.list(activeWorkspace.id).catch(() => ({ tasks: [] })),
           api.creativeMemory.get(activeWorkspace.id).catch(() => ({ creativeMemory: null })),
-          api.notifications.list(activeWorkspace.id).catch(() => ({ notifications: [] })),
+          api.workflow.getNotifications(activeWorkspace.id, { resolved: false }).catch(() => ({ notifications: [] })),
           api.activityLogs.list(activeWorkspace.id).catch(() => ({ activityLogs: [] })),
           api.creativeRequests.list(activeWorkspace.id).catch(() => ({ requests: [] })),
           !isArtist
@@ -597,6 +597,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         setTasks(tasksRes.tasks || []);
         setCreativeMemory(memoryRes.creativeMemory || null);
         setNotifications(notifRes.notifications || []);
+        if (typeof window !== "undefined") {
+          window.dispatchEvent(new CustomEvent("keedohub:notifications-changed"));
+        }
         setActivityLogs(activityRes.activityLogs || []);
         setCreativeRequests(reqRes.requests || []);
         setBusinessDocuments(!isArtist ? docsRes.documents || [] : []);
@@ -1135,8 +1138,11 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   // Notifications
   const markNotificationAsRead = async (notifId: string) => {
     if (!activeWorkspace) return;
-    await api.notifications.markRead(activeWorkspace.id, notifId);
+    await api.workflow.markNotificationRead(activeWorkspace.id, notifId);
     setNotifications((prev) => prev.map((n) => (n.id === notifId ? { ...n, read: true } : n)));
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent("keedohub:notifications-changed"));
+    }
   };
 
   // Creative Requests

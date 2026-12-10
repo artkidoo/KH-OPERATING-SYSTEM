@@ -56,6 +56,11 @@ export type CanonicalNotificationEvent =
   | "brand.production_status"
   | "brand.review_approval"
   | "brand.deliverable_ready"
+  // Documents & Support
+  | "documents.request_submitted"
+  | "documents.request_updated"
+  | "documents.ready"
+  | "support.ticket_updated"
   // Account & Security
   | "security.email_verification"
   | "security.profile_updated"
@@ -67,7 +72,7 @@ export interface EmitNotificationEventParams {
   eventType: CanonicalNotificationEvent;
   title: string;
   message: string;
-  category?: "billing" | "production" | "release" | "brand" | "approval" | "radar" | "security" | "system";
+  category?: "billing" | "production" | "release" | "brand" | "approval" | "documents" | "support" | "studio" | "radar" | "security" | "system";
   severity?: "critical" | "high" | "medium" | "low";
   type?: "info" | "success" | "warning" | "request" | "critical";
   identityContext?: "artist" | "brand" | "all";
@@ -141,6 +146,9 @@ export const notificationService = {
       return prefs.releaseAlerts !== false;
     }
     if (eventType.startsWith("brand.")) {
+      return prefs.lifecycleUpdates !== false;
+    }
+    if (eventType.startsWith("documents.") || eventType.startsWith("support.")) {
       return prefs.lifecycleUpdates !== false;
     }
 

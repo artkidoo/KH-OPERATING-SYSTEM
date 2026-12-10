@@ -44,12 +44,14 @@ import {
   Briefcase,
   Layers,
   Megaphone,
+  Bell,
 } from "lucide-react";
 import { useAuth } from "../../context/AuthContext";
 import { api } from "../../services/api";
 import { AdminOverviewStats, SystemAdminRole } from "../../types";
 import { AuthModal } from "../AuthModal";
 import { KeedohubLogo } from "../KeedohubLogo";
+import { NotificationCenterModal } from "../NotificationCenterModal";
 import { AdminOverviewTab } from "./AdminOverviewTab";
 import { UserManagementTab } from "./UserManagementTab";
 import { WorkspaceManagementTab } from "./WorkspaceManagementTab";
@@ -221,6 +223,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [isQuickJumpOpen, setIsQuickJumpOpen] = useState(false);
   const [selectedQuickIndex, setSelectedQuickIndex] = useState(0);
   const [navSearch, setNavSearch] = useState("");
+  const [isAdminNotifOpen, setIsAdminNotifOpen] = useState(false);
+  const [adminUnreadCount, setAdminUnreadCount] = useState(0);
   const [expandedDomain, setExpandedDomain] = useState<AdminDomainId | null>(null);
   const [mobileExpandedDomain, setMobileExpandedDomain] = useState<
     AdminDomainId | "__none__" | null
@@ -300,6 +304,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
+  const fetchAdminUnreadCount = async (signal?: AbortSignal) => {
+    try {
+      const res = await api.admin.notifications.list({ signal });
+      if (!signal?.aborted) {
+        setAdminUnreadCount(res.unreadCount ?? 0);
+      }
+    } catch {
+      // Ignore abort / transient fetch errors
+    }
+  };
+
   const fetchOverviewStats = async () => {
     setLoading(true);
     try {
@@ -310,10 +325,21 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     } finally {
       setLoading(false);
     }
+    void fetchAdminUnreadCount();
   };
 
   useEffect(() => {
-    if (hasAdminAccess(effectiveRole)) void fetchOverviewStats();
+    if (!hasAdminAccess(effectiveRole)) return;
+    const controller = new AbortController();
+    void fetchOverviewStats();
+    const timer = setInterval(() => void fetchAdminUnreadCount(controller.signal), 30000);
+    const onChanged = () => void fetchAdminUnreadCount();
+    window.addEventListener("keedohub:notifications-changed", onChanged);
+    return () => {
+      controller.abort();
+      clearInterval(timer);
+      window.removeEventListener("keedohub:notifications-changed", onChanged);
+    };
   }, [effectiveRole]);
 
   const alertsCount = stats?.operationalAlerts?.length || 0;
@@ -912,6 +938,33 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             <kbd className="hidden xl:inline text-[10px] font-mono opacity-60 px-1 rounded bg-theme-elevated border border-theme-main">
               {isMac ? "⌘K" : "Ctrl+K"}
             </kbd>
+          </button>
+
+          <button
+            id="admin-notification-center-btn"
+            type="button"
+            onClick={() => setIsAdminNotifOpen(true)}
+            className="relative p-1.5 rounded-lg border border-theme-main hover:bg-theme-elevated text-theme-muted hover:text-theme-main flex items-center justify-center transition-colors cursor-pointer"
+            title={
+              adminUnreadCount > 0
+                ? `Admin Alerts (${adminUnreadCount} unread)`
+                : "Admin Alerts"
+            }
+            aria-label={
+              adminUnreadCount > 0
+                ? `Admin Alerts (${adminUnreadCount} unread)`
+                : "Admin Alerts"
+            }
+          >
+            <Bell className="w-3.5 h-3.5" />
+            {adminUnreadCount > 0 && (
+              <span
+                aria-hidden="true"
+                className="absolute -top-1 -right-1 min-w-[14px] h-3.5 px-1 rounded-full bg-red-600 text-white text-[9px] font-mono font-bold flex items-center justify-center leading-none tabular-nums"
+              >
+                {adminUnreadCount > 9 ? "9+" : adminUnreadCount}
+              </span>
+            )}
           </button>
 
           <button
@@ -1539,6 +1592,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           </div>
         </div>
       )}
+
+      <NotificationCenterModal
+        isOpen={isAdminNotifOpen}
+        onClose={() => setIsAdminNotifOpen(false)}
+        mode="admin"
+        onAdminNavigate={(targetTab, jobId) => {
+          if (jobId) {
+            setPendingJobId(jobId);
+          }
+          setActiveSubTab((targetTab as AdminSubTab) || "overview");
+        }}
+      />
     </div>
   );
 };

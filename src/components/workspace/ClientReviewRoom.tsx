@@ -783,12 +783,36 @@ export function ClientReviewRoom({
                           </div>
                         )}
 
-                        {/* Version info footer */}
+                        {/* Version info & Provenance footer */}
                         <div className="p-3 bg-[var(--bento-card)] border-t border-[var(--bento-border)] flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--bento-muted)] font-mono">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span>
+                              v{currentVersion.versionNumber} uploaded by {currentVersion.uploadedBy}
+                            </span>
+                            {(currentVersion.provenanceStage || currentVersion.artifactOrigin) && (
+                              <span className="rounded border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-1.5 py-0.5 text-[9px] font-bold uppercase text-[var(--bento-text)]">
+                                {currentVersion.provenanceStage === "final_delivery"
+                                  ? "Final Delivery · Verified Seal"
+                                  : currentVersion.provenanceStage === "client_approved"
+                                  ? "Client Approved"
+                                  : currentVersion.provenanceStage === "admin_approved"
+                                  ? "Studio Admin Approved"
+                                  : currentVersion.provenanceStage === "internal_qc_approved"
+                                  ? "Studio QC Cleared"
+                                  : currentVersion.artifactOrigin === "ai_generated_draft"
+                                  ? "AI Draft Proof"
+                                  : currentVersion.artifactOrigin === "deterministic_render"
+                                  ? "Parametric Render"
+                                  : "Studio Proof"}
+                              </span>
+                            )}
+                          </div>
                           <span>
-                            v{currentVersion.versionNumber} uploaded by {currentVersion.uploadedBy}
+                            {currentVersion.immutableSnapshotHash
+                              ? `#${currentVersion.immutableSnapshotHash.slice(0, 8)} · `
+                              : ""}
+                            {currentVersion.fileSize || del.format}
                           </span>
-                          <span>{currentVersion.fileSize || del.format}</span>
                         </div>
                       </div>
                     ) : (

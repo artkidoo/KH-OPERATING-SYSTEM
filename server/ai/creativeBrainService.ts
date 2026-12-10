@@ -1070,7 +1070,7 @@ export function executeBrainTool(params: ExecuteToolParams): BrainActionReceipt 
           'Creative Brain Task Created',
           `New task created: "${text}"`,
           'success',
-          '/project-console',
+          'projects',
           userId
         );
 
@@ -1138,7 +1138,7 @@ export function executeBrainTool(params: ExecuteToolParams): BrainActionReceipt 
           'Project Created',
           `Creative Brain initialized project "${title}"`,
           'success',
-          '/project-console',
+          'projects',
           userId
         );
 
@@ -1220,7 +1220,7 @@ export function executeBrainTool(params: ExecuteToolParams): BrainActionReceipt 
           'Release Scheduled',
           `New release blueprint "${title}" created for ${releaseDate}`,
           'success',
-          '/artist-os',
+          'releases',
           userId
         );
 
@@ -1287,7 +1287,7 @@ export function executeBrainTool(params: ExecuteToolParams): BrainActionReceipt 
           'Campaign Project Created',
           `Creative Brain created campaign project "${title}"`,
           'success',
-          '/project-console',
+          'projects',
           userId
         );
 

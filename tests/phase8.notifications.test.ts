@@ -61,6 +61,8 @@ test("KeedoHub Phase 8 — Notifications & Connected Workflows", async (t) => {
     "brand"
   );
   assert.ok(brandWs.id);
+  assert.equal(db.getNotifications(artistWs.id).length, 0, "Workspace creation must not emit fake welcome notifications");
+  assert.equal(db.getNotifications(brandWs.id).length, 0, "Brand workspace creation must not emit fake welcome notifications");
 
   await t.test("Email delivery abstraction & truthful readiness", async () => {
     const readiness = emailDeliveryService.getReadiness();
@@ -162,5 +164,69 @@ test("KeedoHub Phase 8 — Notifications & Connected Workflows", async (t) => {
     assert.ok(health);
     assert.ok(health.stats);
     assert.equal(typeof health.stats.totalOutbox, "number");
+  });
+
+  await t.test("Admin live operational notification feed (no fake alerts, role-scoped, persistent read)", async () => {
+    const adminUser = db.createUser(
+      `admin_phase8_${Date.now()}@test.com`,
+      "password123",
+      "Phase 8 Admin"
+    );
+    const supportUser = db.createUser(
+      `support_phase8_${Date.now()}@test.com`,
+      "password123",
+      "Phase 8 Support"
+    );
+
+    const initialFeed = db.getAdminNotifications(adminUser.id, { canAccessProduction: true });
+    assert.equal(initialFeed.notifications.length, 0, "Clean database must produce zero fake admin notifications");
+    assert.equal(initialFeed.unreadCount, 0);
+
+    // Real creative request + support ticket + document request
+    const req = db.createCreativeRequest(brandWs.id, {
+      userId: brandUser.id,
+      serviceId: "brand_identity",
+      serviceName: "Brand Identity System",
+      budget: 500,
+      currency: "USD",
+      deadline: new Date(Date.now() + 7 * 86400000).toISOString().split("T")[0],
+      briefDetails: "Full identity suite",
+      status: "pending",
+      title: "Brand Identity Brief",
+      requestType: "brand asset",
+      lifecycleStatus: "SUBMITTED",
+    });
+    assert.ok(req.id);
+
+    const ticket = db.createSupportTicket({
+      workspaceId: brandWs.id,
+      workspaceName: brandWs.name,
+      userId: brandUser.id,
+      userEmail: brandUser.email,
+      userName: brandUser.fullName,
+      category: "billing",
+      priority: "critical",
+      subject: "Invoice inquiry",
+      message: "Need billing check",
+      status: "open",
+    });
+    assert.ok(ticket.id);
+
+    const fullAdminFeed = db.getAdminNotifications(adminUser.id, { canAccessProduction: true });
+    assert.ok(fullAdminFeed.notifications.some((n) => n.category === "production" && n.targetTab === "requests"));
+    assert.ok(fullAdminFeed.notifications.some((n) => n.category === "support" && n.targetTab === "support"));
+    assert.equal(fullAdminFeed.unreadCount, fullAdminFeed.notifications.length);
+
+    // Support role must not see production-only alerts
+    const supportFeed = db.getAdminNotifications(supportUser.id, { canAccessProduction: false });
+    assert.ok(!supportFeed.notifications.some((n) => n.category === "production"));
+    assert.ok(supportFeed.notifications.some((n) => n.category === "support"));
+
+    // Mark all read persists per admin user
+    const remainingUnread = db.markAdminNotificationsRead(adminUser.id, undefined, true, { canAccessProduction: true });
+    assert.equal(remainingUnread, 0);
+    const afterRead = db.getAdminNotifications(adminUser.id, { canAccessProduction: true });
+    assert.equal(afterRead.unreadCount, 0);
+    assert.ok(afterRead.notifications.every((n) => n.read));
   });
 });

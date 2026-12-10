@@ -29,7 +29,60 @@ import {
 } from "lucide-react";
 import { ArtistReleasePlan, ReleaseAiRecommendations, ReleaseDeliverableStatus } from "../../types";
 import { RequestCoverArtworkModal } from "./RequestCoverArtworkModal";
-import { DeliverablesGridSkeleton } from "../skeletons/ModuleSkeletons";
+import {
+  DeliverablesGridSkeleton,
+  ReleasesListGridSkeleton,
+  ReleaseStrategySkeleton,
+  useDelayedLoading,
+} from "../skeletons/ModuleSkeletons";
+
+function ProgressiveArtworkImage({
+  src,
+  alt,
+  className = "w-full h-full object-cover",
+  fallback,
+}: {
+  src?: string;
+  alt: string;
+  className?: string;
+  fallback?: React.ReactNode;
+}) {
+  const [loaded, setLoaded] = useState(false);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    setLoaded(false);
+    setFailed(false);
+  }, [src]);
+
+  if (!src || failed) {
+    return (
+      <div className="w-full h-full flex items-center justify-center bg-[var(--bento-elevated)] text-[var(--bento-subtle)]">
+        {fallback || <Disc3 className="w-6 h-6" />}
+      </div>
+    );
+  }
+
+  return (
+    <div className="relative w-full h-full bg-[var(--bento-elevated)]">
+      {!loaded && (
+        <div className="absolute inset-0 skeleton-shimmer motion-reduce:animate-none" />
+      )}
+      <img
+        src={src}
+        alt={alt}
+        loading="lazy"
+        decoding="async"
+        onLoad={() => setLoaded(true)}
+        onError={() => setFailed(true)}
+        className={`${className} transition-opacity duration-300 ${
+          loaded ? "opacity-100" : "opacity-0"
+        }`}
+        referrerPolicy="no-referrer"
+      />
+    </div>
+  );
+}
 
 export function ReleasesView({
   onNotify,
@@ -41,6 +94,7 @@ export function ReleasesView({
 }) {
   const {
     releases,
+    isLoading: isLoadingWorkspace,
     createRelease,
     updateRelease,
     rescheduleRelease,
@@ -55,6 +109,10 @@ export function ReleasesView({
   const [releasePlan, setReleasePlan] = useState<ArtistReleasePlan | null>(null);
   const [aiRecommendations, setAiRecommendations] = useState<ReleaseAiRecommendations | null>(null);
   const [isLoadingPlan, setIsLoadingPlan] = useState(false);
+  const [isLoadingRecommendations, setIsLoadingRecommendations] = useState(false);
+  const [visibleDeliverablesCount, setVisibleDeliverablesCount] = useState(4);
+  const loadMoreSentinelRef = React.useRef<HTMLDivElement | null>(null);
+  const activeFetchSeqRef = React.useRef(0);
 
   const [isNewReleaseModalOpen, setIsNewReleaseModalOpen] = useState(false);
   const [isCoverArtworkModalOpen, setIsCoverArtworkModalOpen] = useState(false);
@@ -129,23 +187,54 @@ export function ReleasesView({
     if (!activeWorkspace?.id || !selectedRelease?.id) {
       setReleasePlan(null);
       setAiRecommendations(null);
+      setIsLoadingPlan(false);
+      setIsLoadingRecommendations(false);
       return;
     }
-    setIsLoadingPlan(true);
-    try {
-      const [planRes, recRes] = await Promise.all([
-        api.releases.getPlan(activeWorkspace.id, selectedRelease.id),
-        api.releases.getAiRecommendations(activeWorkspace.id, selectedRelease.id).catch(() => null),
-      ]);
-      setReleasePlan(planRes.plan);
-      if (recRes?.recommendations) {
-        setAiRecommendations(recRes.recommendations);
-      }
-    } catch {
-      setReleasePlan(null);
-    } finally {
-      setIsLoadingPlan(false);
+    const fetchSeq = ++activeFetchSeqRef.current;
+    const isSwitchingRelease = releasePlan?.releaseId !== selectedRelease.id;
+    if (isSwitchingRelease) {
+      setAiRecommendations(null);
+      setVisibleDeliverablesCount(4);
     }
+
+    setIsLoadingPlan(true);
+    setIsLoadingRecommendations(true);
+
+    // Stage 1: Fetch core release plan independently so Cover Milestone + Rollout Deliverables render first
+    api.releases
+      .getPlan(activeWorkspace.id, selectedRelease.id)
+      .then((planRes) => {
+        if (activeFetchSeqRef.current !== fetchSeq) return;
+        setReleasePlan(planRes.plan);
+      })
+      .catch(() => {
+        if (activeFetchSeqRef.current !== fetchSeq) return;
+        setReleasePlan(null);
+      })
+      .finally(() => {
+        if (activeFetchSeqRef.current === fetchSeq) {
+          setIsLoadingPlan(false);
+        }
+      });
+
+    // Stage 2: Fetch grounded AI strategy asynchronously without blocking deliverables grid
+    api.releases
+      .getAiRecommendations(activeWorkspace.id, selectedRelease.id)
+      .then((recRes) => {
+        if (activeFetchSeqRef.current !== fetchSeq) return;
+        if (recRes?.recommendations) {
+          setAiRecommendations(recRes.recommendations);
+        }
+      })
+      .catch(() => {
+        if (activeFetchSeqRef.current !== fetchSeq) return;
+      })
+      .finally(() => {
+        if (activeFetchSeqRef.current === fetchSeq) {
+          setIsLoadingRecommendations(false);
+        }
+      });
   }, [activeWorkspace?.id, selectedRelease?.id, selectedRelease?.updatedAt]);
 
   useEffect(() => {
@@ -160,6 +249,36 @@ export function ReleasesView({
     setConfirmAudioDelete(false);
     setAudioUploadProgress(0);
   }, [loadReleasePlanAndStrategy]);
+
+  // Stage 3: Progressive batched reveal of Rollout Deliverables cards (4 initial + incremental batches)
+  const totalDeliverables = releasePlan?.deliverables?.length || 0;
+  useEffect(() => {
+    if (!releasePlan?.releaseId || totalDeliverables <= visibleDeliverablesCount) return;
+
+    const advanceBatch = () => {
+      setVisibleDeliverablesCount((prev) => Math.min(totalDeliverables, prev + 4));
+    };
+
+    const el = loadMoreSentinelRef.current;
+    let observer: IntersectionObserver | null = null;
+    if (el && typeof IntersectionObserver !== "undefined") {
+      observer = new IntersectionObserver(
+        (entries) => {
+          if (entries.some((entry) => entry.isIntersecting)) {
+            advanceBatch();
+          }
+        },
+        { rootMargin: "120px" }
+      );
+      observer.observe(el);
+    }
+
+    const timer = window.setTimeout(advanceBatch, 180);
+    return () => {
+      observer?.disconnect();
+      window.clearTimeout(timer);
+    };
+  }, [releasePlan?.releaseId, totalDeliverables, visibleDeliverablesCount]);
 
   const handleCreateRelease = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -535,21 +654,26 @@ export function ReleasesView({
     }
   };
 
-  const coverUnlocked = releasePlan?.coverMilestone?.coverUnlocked ?? Boolean(selectedRelease?.coverUrl);
-  const completedCount = releasePlan ? releasePlan.stats.delivered + releasePlan.stats.approved : 0;
-  const totalCount = releasePlan?.stats.total || 0;
+  const isPlanSwitching = Boolean(selectedRelease && releasePlan?.releaseId !== selectedRelease.id);
+  const showDelayedPlanSkeleton = useDelayedLoading(isLoadingPlan && (!releasePlan || isPlanSwitching), 90);
+  const showPlanSkeleton = (isLoadingPlan && isPlanSwitching) || showDelayedPlanSkeleton || (isLoadingWorkspace && releases.length === 0);
+  const activeReleasePlan = isPlanSwitching ? null : releasePlan;
+
+  const coverUnlocked = activeReleasePlan?.coverMilestone?.coverUnlocked ?? Boolean(selectedRelease?.coverUrl);
+  const completedCount = activeReleasePlan ? activeReleasePlan.stats.delivered + activeReleasePlan.stats.approved : 0;
+  const totalCount = activeReleasePlan?.stats.total || 0;
   const pct = totalCount > 0 ? Math.round((completedCount / totalCount) * 100) : 0;
 
   return (
-    <div className="workspace-page space-y-6 max-w-6xl mx-auto">
+    <div className="workspace-page space-y-5 sm:space-y-6 max-w-6xl mx-auto">
       {/* Top Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
+        <div className="min-w-0">
           <div className="inline-flex items-center gap-2 font-mono text-[10px] font-bold tracking-[0.18em] text-[var(--accent-pill-text)] uppercase mb-1">
             <span className="h-[1px] w-4 bg-[var(--accent-color)]" />
             <span>Artist Release OS</span>
           </div>
-          <h1 className="text-2xl md:text-3xl font-bold text-[var(--bento-text)]">Releases &amp; Asset Kits</h1>
+          <h1 className="text-xl sm:text-2xl md:text-3xl font-bold text-[var(--bento-text)]">Releases &amp; Asset Kits</h1>
           <p className="text-xs md:text-sm text-[var(--bento-muted)]">
             Lock your Cover Artwork anchor first, then commission DNA-calibrated rollout deliverables with KeedoHub Studio.
           </p>
@@ -559,7 +683,7 @@ export function ReleasesView({
           {selectedRelease && selectedRelease.status !== "cancelled" && (
             <button
               onClick={() => setIsCoverArtworkModalOpen(true)}
-              className="flex items-center justify-center gap-1.5 sm:gap-2 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-card)] hover:bg-[var(--bento-elevated)] px-3 sm:px-4 py-2.5 text-xs font-bold text-[var(--bento-text)] transition-colors cursor-pointer whitespace-nowrap"
+              className="flex items-center justify-center gap-1.5 sm:gap-2 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-card)] hover:bg-[var(--bento-elevated)] px-3 sm:px-4 py-2.5 text-xs font-bold text-[var(--bento-text)] transition-colors cursor-pointer whitespace-nowrap min-h-[40px]"
             >
               <Sparkles className="w-4 h-4 text-[var(--accent-pill-text)] shrink-0" />
               <span className="sm:hidden">Cover Art</span>
@@ -568,7 +692,7 @@ export function ReleasesView({
           )}
           <button
             onClick={() => setIsNewReleaseModalOpen(true)}
-            className={`bg-theme-accent flex items-center justify-center gap-1.5 sm:gap-2 rounded-xl px-3 sm:px-4 py-2.5 text-xs font-bold shadow-sm transition-all cursor-pointer whitespace-nowrap ${
+            className={`bg-theme-accent flex items-center justify-center gap-1.5 sm:gap-2 rounded-xl px-3 sm:px-4 py-2.5 text-xs font-bold shadow-sm transition-all cursor-pointer whitespace-nowrap min-h-[40px] ${
               !(selectedRelease && selectedRelease.status !== "cancelled") ? "col-span-2 sm:col-span-1" : ""
             }`}
           >
@@ -579,9 +703,9 @@ export function ReleasesView({
       </div>
 
       {/* Main Layout */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Left Column: Releases List */}
-        <div className="lg:col-span-1 space-y-4">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 sm:gap-6">
+        {/* Left Column: Releases List (2-column grid on mobile, single stacked column on lg+) */}
+        <div className="lg:col-span-1 space-y-3 sm:space-y-4">
           <div className="relative">
             <Search className="w-4 h-4 absolute left-3 top-2.5 text-[var(--bento-subtle)]" />
             <input
@@ -593,58 +717,54 @@ export function ReleasesView({
             />
           </div>
 
-          <div className={filteredReleases.length > 1 ? "grid grid-cols-2 lg:grid-cols-1 gap-2.5" : "space-y-2.5"}>
-            {filteredReleases.length === 0 ? (
-              <div className="bento-card border-dashed p-8 text-center space-y-3">
-                <Music className="w-8 h-8 text-[var(--bento-subtle)] mx-auto" />
-                <p className="text-xs text-[var(--bento-muted)]">No releases registered yet.</p>
-                <button
-                  onClick={() => setIsNewReleaseModalOpen(true)}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent-light)] border border-[var(--accent-border)] px-3 py-1 text-xs font-bold text-[var(--accent-pill-text)] hover:opacity-85 cursor-pointer"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>Create First Release</span>
-                </button>
-              </div>
-            ) : (
-              filteredReleases.map((release) => {
+          {isLoadingWorkspace && releases.length === 0 ? (
+            <ReleasesListGridSkeleton count={4} />
+          ) : filteredReleases.length === 0 ? (
+            <div className="bento-card border-dashed p-6 sm:p-8 text-center space-y-3">
+              <Music className="w-8 h-8 text-[var(--bento-subtle)] mx-auto" />
+              <p className="text-xs text-[var(--bento-muted)]">No releases registered yet.</p>
+              <button
+                onClick={() => setIsNewReleaseModalOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent-light)] border border-[var(--accent-border)] px-3 py-1.5 text-xs font-bold text-[var(--accent-pill-text)] hover:opacity-85 cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Create First Release</span>
+              </button>
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 lg:grid-cols-1 gap-2.5">
+              {filteredReleases.map((release) => {
                 const isSelected = selectedRelease?.id === release.id;
+                const singleReleaseSpan = filteredReleases.length === 1 ? "col-span-2 lg:col-span-1" : "";
                 return (
                   <div
                     key={release.id}
                     onClick={() => setSelectedReleaseId(release.id)}
-                    className={`group relative rounded-2xl border p-2.5 sm:p-3.5 transition-all cursor-pointer ${
+                    className={`group relative rounded-2xl border p-2.5 sm:p-3.5 transition-all cursor-pointer min-w-0 ${singleReleaseSpan} ${
                       isSelected
                         ? "border-[var(--accent-border)] bg-[var(--accent-light)] shadow-sm"
                         : "border-[var(--bento-border)] bg-[var(--bento-card)] hover:bg-[var(--bento-card-hover)]"
                     }`}
                   >
-                    <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3">
+                    <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3 min-w-0">
                       <div className="relative w-full aspect-square sm:w-14 sm:h-14 sm:aspect-auto rounded-xl bg-[var(--bento-elevated)] overflow-hidden shrink-0 border border-[var(--bento-border)]">
-                        {release.coverUrl ? (
-                          <img
-                            src={release.coverUrl}
-                            alt={release.title}
-                            className="w-full h-full object-cover"
-                            referrerPolicy="no-referrer"
-                          />
-                        ) : (
-                          <div className="w-full h-full flex items-center justify-center bg-[var(--bento-elevated)] text-[var(--bento-subtle)]">
-                            <Disc3 className="w-6 h-6" />
-                          </div>
-                        )}
-                        <span className="absolute bottom-1 right-1 rounded bg-black/80 px-1 py-0.5 text-[9px] font-bold text-white uppercase">
+                        <ProgressiveArtworkImage
+                          src={release.coverUrl}
+                          alt={release.title}
+                          fallback={<Disc3 className="w-6 h-6" />}
+                        />
+                        <span className="absolute bottom-1 right-1 rounded bg-black/80 px-1.5 py-0.5 text-[9px] font-bold text-white uppercase">
                           {release.releaseType || "Single"}
                         </span>
                       </div>
 
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center justify-between gap-1">
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 min-w-0">
                           <h3 className="text-xs font-bold text-[var(--bento-text)] truncate">
                             {release.title}
                           </h3>
                           <span
-                            className={`rounded-md px-1.5 sm:px-2 py-0.5 text-[9px] font-mono font-bold shrink-0 capitalize border ${
+                            className={`rounded-md px-1.5 sm:px-2 py-0.5 text-[9px] font-mono font-bold shrink-0 w-fit capitalize border ${
                               release.status === "cancelled"
                                 ? "bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-500/30"
                                 : release.status === "postponed"
@@ -657,24 +777,24 @@ export function ReleasesView({
                             {String(release.status || "planning").replace(/_/g, " ")}
                           </span>
                         </div>
-                        <p className="text-[11px] text-[var(--bento-muted)] truncate mt-0.5">
+                        <p className="text-[11px] text-[var(--bento-muted)] truncate">
                           {release.artistName}
                         </p>
-                        <div className="flex items-center gap-2 text-[10px] text-[var(--bento-subtle)] mt-1">
-                          <span className="flex items-center gap-1">
-                            <Calendar className="w-3 h-3" />
-                            {release.releaseDate || "TBA"}
+                        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[10px] text-[var(--bento-subtle)]">
+                          <span className="inline-flex items-center gap-1 whitespace-nowrap">
+                            <Calendar className="w-3 h-3 shrink-0" />
+                            <span>{release.releaseDate || "TBA"}</span>
                           </span>
-                          <span>·</span>
-                          <span>{release.genre || "Music"}</span>
+                          <span aria-hidden="true">·</span>
+                          <span className="truncate">{release.genre || "Music"}</span>
                         </div>
                       </div>
                     </div>
                   </div>
                 );
-              })
-            )}
-          </div>
+              })}
+            </div>
+          )}
         </div>
 
         {/* Right 2 Columns: Release Plan, Cover Milestone 1 & Lifecycle */}
@@ -682,9 +802,9 @@ export function ReleasesView({
           {selectedRelease ? (
             <div className="space-y-6">
               {/* Warnings Banner */}
-              {releasePlan && releasePlan.warnings.length > 0 && (
+              {activeReleasePlan && activeReleasePlan.warnings.length > 0 && (
                 <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-4 space-y-1">
-                  {releasePlan.warnings.map((w, i) => (
+                  {activeReleasePlan.warnings.map((w, i) => (
                     <div key={i} className="flex items-start gap-2 text-xs text-amber-800 dark:text-amber-200">
                       <AlertCircle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
                       <span>{w}</span>
@@ -695,27 +815,35 @@ export function ReleasesView({
 
               {/* Release Header Dossier */}
               <div className="bento-card p-4 sm:p-6 md:p-8 relative overflow-hidden">
-                <div className="flex flex-col md:flex-row gap-4 sm:gap-6 items-start">
-                  <div className="w-28 h-28 sm:w-32 sm:h-32 md:w-36 md:h-36 rounded-2xl bg-[var(--bento-elevated)] border border-[var(--bento-border)] overflow-hidden shrink-0 relative group shadow-sm">
-                    {releasePlan?.coverMilestone?.coverUrl || selectedRelease.coverUrl ? (
-                      <img
-                        src={releasePlan?.coverMilestone?.coverUrl || selectedRelease.coverUrl}
-                        alt={selectedRelease.title}
-                        className="w-full h-full object-cover"
-                        referrerPolicy="no-referrer"
-                      />
-                    ) : (
-                      <div className="w-full h-full flex flex-col items-center justify-center p-3 text-center bg-[var(--bento-elevated)] text-[var(--bento-subtle)]">
-                        <Disc3 className="w-8 h-8 mb-1" />
-                        <span className="text-[10px]">
-                          {releasePlan?.coverMilestone?.label || "Cover Pending"}
-                        </span>
-                      </div>
-                    )}
+                {(activeReleasePlan?.coverMilestone?.coverUrl || selectedRelease.coverUrl) && (
+                  <div className="pointer-events-none absolute inset-0 overflow-hidden opacity-15">
+                    <img
+                      src={activeReleasePlan?.coverMilestone?.coverUrl || selectedRelease.coverUrl}
+                      alt=""
+                      className="w-full h-full object-cover blur-3xl scale-110"
+                      referrerPolicy="no-referrer"
+                    />
+                    <div className="absolute inset-0 bg-gradient-to-r from-[var(--bento-card)] via-[var(--bento-card)]/90 to-[var(--bento-card)]/75" />
+                  </div>
+                )}
+                <div className="relative z-10 flex flex-col sm:flex-row gap-4 sm:gap-6 items-start">
+                  <div className="w-24 h-24 sm:w-32 sm:h-32 md:w-36 md:h-36 rounded-2xl bg-[var(--bento-elevated)] border border-[var(--bento-border)] overflow-hidden shrink-0 relative group shadow-sm">
+                    <ProgressiveArtworkImage
+                      src={activeReleasePlan?.coverMilestone?.coverUrl || selectedRelease.coverUrl}
+                      alt={selectedRelease.title}
+                      fallback={
+                        <div className="flex flex-col items-center justify-center p-2 sm:p-3 text-center">
+                          <Disc3 className="w-7 h-7 sm:w-8 sm:h-8 mb-1" />
+                          <span className="text-[10px] leading-tight">
+                            {activeReleasePlan?.coverMilestone?.label || "Cover Pending"}
+                          </span>
+                        </div>
+                      }
+                    />
                   </div>
 
-                  <div className="min-w-0 flex-1 space-y-3">
-                    <div className="flex flex-wrap items-center gap-2 font-mono text-[10px]">
+                  <div className="min-w-0 flex-1 space-y-3 w-full">
+                    <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 font-mono text-[10px]">
                       <span className="rounded-md bg-[var(--accent-light)] border border-[var(--accent-border)] px-2 py-0.5 font-bold text-[var(--accent-pill-text)] uppercase">
                         {selectedRelease.releaseType || "Single"}
                       </span>
@@ -726,8 +854,8 @@ export function ReleasesView({
                       <span className="text-[var(--bento-subtle)]">·</span>
                       <span className="rounded-md bg-emerald-500/10 border border-emerald-500/30 px-2 py-0.5 font-bold text-emerald-700 dark:text-emerald-400 tabular-nums">
                         Release Date: {selectedRelease.releaseDate || "TBA"}
-                        {releasePlan?.daysUntilRelease !== null && releasePlan?.daysUntilRelease !== undefined
-                          ? ` (${releasePlan.daysUntilRelease >= 0 ? `T-${releasePlan.daysUntilRelease}d` : `T+${Math.abs(releasePlan.daysUntilRelease)}d`})`
+                        {activeReleasePlan?.daysUntilRelease !== null && activeReleasePlan?.daysUntilRelease !== undefined
+                          ? ` (${activeReleasePlan.daysUntilRelease >= 0 ? `T-${activeReleasePlan.daysUntilRelease}d` : `T+${Math.abs(activeReleasePlan.daysUntilRelease)}d`})`
                           : ""}
                       </span>
                       {selectedRelease.previousReleaseDate && (
@@ -749,7 +877,7 @@ export function ReleasesView({
 
                     {/* Schedule / Lifecycle Action Row */}
                     {selectedRelease.status !== "cancelled" && (
-                      <div className="flex flex-wrap items-center gap-2 pt-1">
+                      <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 pt-1">
                         <button
                           onClick={() => {
                             setEditTitle(selectedRelease.title || "");
@@ -762,7 +890,7 @@ export function ReleasesView({
                             setShowPostponeForm(false);
                             setConfirmCancelOpen(false);
                           }}
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] hover:bg-[var(--bento-elevated)] px-2.5 py-1 text-[11px] font-semibold text-[var(--bento-text)] cursor-pointer"
+                          className="inline-flex items-center justify-center sm:justify-start gap-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] hover:bg-[var(--bento-elevated)] px-2.5 py-2 sm:py-1 text-[11px] font-semibold text-[var(--bento-text)] cursor-pointer whitespace-nowrap"
                         >
                           <span>Edit Details</span>
                         </button>
@@ -774,18 +902,18 @@ export function ReleasesView({
                             setShowPostponeForm(false);
                             setConfirmCancelOpen(false);
                           }}
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] hover:bg-[var(--bento-elevated)] px-2.5 py-1 text-[11px] font-semibold text-[var(--bento-text)] cursor-pointer"
+                          className="inline-flex items-center justify-center sm:justify-start gap-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] hover:bg-[var(--bento-elevated)] px-2.5 py-2 sm:py-1 text-[11px] font-semibold text-[var(--bento-text)] cursor-pointer whitespace-nowrap"
                         >
-                          <RefreshCw className="w-3 h-3" />
+                          <RefreshCw className="w-3 h-3 shrink-0" />
                           <span>Reschedule Date</span>
                         </button>
                         {selectedRelease.status === "postponed" ? (
                           <button
                             onClick={handleResumeRelease}
                             disabled={isUpdatingLifecycle}
-                            className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 hover:bg-emerald-500/20 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 cursor-pointer disabled:opacity-50"
+                            className="inline-flex items-center justify-center sm:justify-start gap-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 hover:bg-emerald-500/20 px-2.5 py-2 sm:py-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 cursor-pointer disabled:opacity-50 whitespace-nowrap"
                           >
-                            <CheckCircle2 className="w-3 h-3" />
+                            <CheckCircle2 className="w-3 h-3 shrink-0" />
                             <span>Resume Planning</span>
                           </button>
                         ) : (
@@ -796,9 +924,9 @@ export function ReleasesView({
                               setShowRescheduleForm(false);
                               setConfirmCancelOpen(false);
                             }}
-                            className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/30 bg-amber-500/10 hover:bg-amber-500/20 px-2.5 py-1 text-[11px] font-semibold text-amber-700 dark:text-amber-300 cursor-pointer"
+                            className="inline-flex items-center justify-center sm:justify-start gap-1.5 rounded-lg border border-amber-500/30 bg-amber-500/10 hover:bg-amber-500/20 px-2.5 py-2 sm:py-1 text-[11px] font-semibold text-amber-700 dark:text-amber-300 cursor-pointer whitespace-nowrap"
                           >
-                            <PauseCircle className="w-3 h-3" />
+                            <PauseCircle className="w-3 h-3 shrink-0" />
                             <span>Postpone</span>
                           </button>
                         )}
@@ -809,9 +937,9 @@ export function ReleasesView({
                             setShowRescheduleForm(false);
                             setShowPostponeForm(false);
                           }}
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/30 bg-rose-500/10 hover:bg-rose-500/20 px-2.5 py-1 text-[11px] font-semibold text-rose-700 dark:text-rose-300 cursor-pointer"
+                          className="inline-flex items-center justify-center sm:justify-start gap-1.5 rounded-lg border border-rose-500/30 bg-rose-500/10 hover:bg-rose-500/20 px-2.5 py-2 sm:py-1 text-[11px] font-semibold text-rose-700 dark:text-rose-300 cursor-pointer whitespace-nowrap"
                         >
-                          <XCircle className="w-3 h-3" />
+                          <XCircle className="w-3 h-3 shrink-0" />
                           <span>Cancel Release</span>
                         </button>
                       </div>
@@ -945,9 +1073,9 @@ export function ReleasesView({
                 </div>
 
                 {selectedRelease.songStory && (
-                  <div className="mt-4 rounded-xl bg-[var(--bento-bg)] border border-[var(--bento-border)] p-3 text-xs text-[var(--bento-text)]">
+                  <div className="relative z-10 mt-4 rounded-xl bg-[var(--bento-bg)] border border-[var(--bento-border)] p-3 text-xs text-[var(--bento-text)]">
                     <span className="text-[10px] font-bold text-[var(--bento-subtle)] uppercase block mb-1">
-                      Song Narrative & Context
+                      Song Narrative &amp; Context
                     </span>
                     <p className="line-clamp-2 italic text-[var(--bento-muted)]">
                       "{selectedRelease.songStory}"
@@ -1201,23 +1329,24 @@ export function ReleasesView({
                     <p className="text-[11px] font-bold text-[var(--bento-muted)] uppercase tracking-wider">
                       Client Review Proofs ({releasePlan.coverMilestone.clientReviewVersionsCount})
                     </p>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
                       {coverJob.deliverables.flatMap((d) =>
                         (d.versions || []).map((v) => (
-                          <div key={v.id} className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-3 flex items-center gap-3">
+                          <div key={v.id} className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-2.5 sm:p-3 flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3 min-w-0">
                             {v.previewUrl && (
-                              <img
-                                src={v.previewUrl}
-                                alt={v.title}
-                                className="w-14 h-14 rounded-lg object-cover border border-[var(--bento-border)]"
-                                referrerPolicy="no-referrer"
-                              />
+                              <div className="w-full aspect-square sm:w-14 sm:h-14 sm:aspect-auto rounded-lg overflow-hidden border border-[var(--bento-border)] shrink-0">
+                                <ProgressiveArtworkImage
+                                  src={v.previewUrl}
+                                  alt={v.title}
+                                  fallback={<Disc3 className="w-5 h-5" />}
+                                />
+                              </div>
                             )}
                             <div className="min-w-0 flex-1">
                               <p className="text-xs font-bold text-[var(--bento-text)] truncate">{v.title}</p>
-                              <p className="text-[10px] text-[var(--bento-muted)]">
+                              <p className="text-[10px] text-[var(--bento-muted)] line-clamp-1">
                                 Version v{v.versionNumber} ·{" "}
-                                {releasePlan.coverMilestone.status === "revision_requested"
+                                {releasePlan?.coverMilestone.status === "revision_requested"
                                   ? "Revision requested with Studio"
                                   : "Ready for review"}
                               </p>
@@ -1250,21 +1379,21 @@ export function ReleasesView({
               </div>
 
               {/* Release Asset Kit / Rollout Timeline */}
-              <div className="bento-card p-4 sm:p-6 md:p-8 space-y-5">
+              <div className="bento-card p-4 sm:p-6 md:p-8 space-y-4 sm:space-y-5">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  <div>
-                    <h3 className="text-lg font-bold text-[var(--bento-text)] flex items-center gap-2">
-                      <Layers className="w-5 h-5 text-[var(--accent-pill-text)]" />
+                  <div className="min-w-0">
+                    <h3 className="text-base sm:text-lg font-bold text-[var(--bento-text)] flex items-center gap-2">
+                      <Layers className="w-5 h-5 text-[var(--accent-pill-text)] shrink-0" />
                       <span>Release Rollout Deliverables</span>
                     </h3>
                     <p className="text-xs text-[var(--bento-muted)]">
-                      {releasePlan
-                        ? `Calibrated to ${releasePlan.personalizationContext.genre} · Plan allowance: ${releasePlan.entitlementContext.revisionLimit} revision cycles/request`
-                        : "Loading server release plan..."}
+                      {activeReleasePlan
+                        ? `Calibrated to ${activeReleasePlan.personalizationContext.genre} · Plan allowance: ${activeReleasePlan.entitlementContext.revisionLimit} revision cycles/request`
+                        : "Syncing server release plan..."}
                     </p>
                   </div>
 
-                  <div className="flex items-center gap-2 text-xs text-[var(--bento-muted)] tabular-nums">
+                  <div className="flex items-center gap-2 text-xs text-[var(--bento-muted)] tabular-nums shrink-0">
                     <span className="font-mono font-bold text-[var(--bento-text)]">{completedCount}/{totalCount}</span>
                     <span>Approved or Delivered ({pct}%)</span>
                   </div>
@@ -1280,117 +1409,160 @@ export function ReleasesView({
                   />
                 </div>
 
-                {isLoadingPlan && !releasePlan ? (
+                {showPlanSkeleton ? (
                   <DeliverablesGridSkeleton count={4} />
                 ) : (
-                  <div className="grid grid-cols-2 gap-2.5 sm:gap-3 pt-1">
-                    {(releasePlan?.deliverables || []).map((item) => {
-                      const badge = formatDeliverableStatus(item.status);
-                      const isLocked = !item.unlocked;
-                      const isDone = item.status === "delivered" || item.status === "approved";
-                      const isBusy = requestingKey === item.key;
+                  <>
+                    <div className="grid grid-cols-2 gap-2.5 sm:gap-3 pt-1">
+                      {(activeReleasePlan?.deliverables || [])
+                        .slice(0, visibleDeliverablesCount)
+                        .map((item) => {
+                          const badge = formatDeliverableStatus(item.status);
+                          const isLocked = !item.unlocked;
+                          const isDone = item.status === "delivered" || item.status === "approved";
+                          const isBusy = requestingKey === item.key;
+                          const previewAsset = item.deliveredAssets?.[0];
+                          const previewImgUrl =
+                            (previewAsset &&
+                              ((previewAsset.metadata?.previewUrl as string | undefined) ||
+                                previewAsset.url)) ||
+                            (item.isCoverMilestone ? activeReleasePlan?.coverMilestone?.coverUrl : "");
 
-                      return (
-                        <div
-                          key={item.key}
-                          className={`rounded-2xl border p-3 sm:p-4 flex flex-col justify-between gap-2.5 sm:gap-3 transition-colors ${
-                            isLocked
-                              ? "border-[var(--bento-border)] bg-[var(--bento-bg)] opacity-80"
-                              : "border-[var(--bento-border)] bg-[var(--bento-bg)] hover:border-[var(--accent-border)]"
-                          }`}
-                        >
-                          <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-1.5 sm:gap-2">
-                            <div className="min-w-0">
-                              <div className="flex items-center gap-1.5">
-                                {isLocked && <Lock className="w-3 h-3 text-[var(--bento-subtle)] shrink-0" />}
-                                <h4 className="text-xs font-bold text-[var(--bento-text)] truncate">
-                                  {item.title}
-                                </h4>
-                              </div>
-                              <p className="text-[10px] text-[var(--bento-subtle)] mt-0.5 line-clamp-1">
-                                {item.offsetLabel} {item.targetDate ? `· ${item.targetDate}` : ""} · {item.format}
-                              </p>
-                            </div>
-                            <span
-                              className={`rounded-md px-2 py-0.5 text-[9px] sm:text-[10px] font-mono font-bold border shrink-0 w-fit ${badge.cls}`}
+                          return (
+                            <div
+                              key={item.key}
+                              className={`rounded-xl sm:rounded-2xl border p-2.5 sm:p-4 flex flex-col justify-between gap-2 sm:gap-3 min-w-0 transition-colors ${
+                                isLocked
+                                  ? "border-[var(--bento-border)] bg-[var(--bento-bg)] opacity-85"
+                                  : "border-[var(--bento-border)] bg-[var(--bento-bg)] hover:border-[var(--accent-border)]"
+                              }`}
                             >
-                              {badge.label}
-                            </span>
-                          </div>
+                              {previewImgUrl && (
+                                <div className="h-20 sm:h-28 w-full rounded-lg sm:rounded-xl overflow-hidden border border-[var(--bento-border)] bg-[var(--bento-elevated)]">
+                                  <ProgressiveArtworkImage
+                                    src={previewImgUrl}
+                                    alt={item.title}
+                                    fallback={<Layers className="w-5 h-5" />}
+                                  />
+                                </div>
+                              )}
+                              <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-1.5 sm:gap-2 min-w-0">
+                                <div className="min-w-0">
+                                  <div className="flex items-start sm:items-center gap-1.5">
+                                    {isLocked && (
+                                      <Lock className="w-3 h-3 text-[var(--bento-subtle)] shrink-0 mt-0.5 sm:mt-0" />
+                                    )}
+                                    <h4 className="text-[11px] sm:text-xs font-bold text-[var(--bento-text)] line-clamp-2 sm:truncate leading-snug">
+                                      {item.title}
+                                    </h4>
+                                  </div>
+                                  <p className="text-[9px] sm:text-[10px] text-[var(--bento-subtle)] mt-0.5 line-clamp-1">
+                                    {item.offsetLabel} {item.targetDate ? `· ${item.targetDate}` : ""} · {item.format}
+                                  </p>
+                                </div>
+                                <span
+                                  className={`rounded-md px-1.5 sm:px-2 py-0.5 text-[9px] sm:text-[10px] font-mono font-bold border shrink-0 w-fit ${badge.cls}`}
+                                >
+                                  {badge.label}
+                                </span>
+                              </div>
 
-                          <p className="text-[11px] text-[var(--bento-muted)] line-clamp-2">
-                            {isLocked && item.lockReason ? item.lockReason : item.rationale}
-                          </p>
+                              <p className="text-[10px] sm:text-[11px] text-[var(--bento-muted)] line-clamp-2 leading-relaxed">
+                                {isLocked && item.lockReason ? item.lockReason : item.rationale}
+                              </p>
 
-                          <div className="flex flex-wrap items-center justify-between gap-1.5 pt-2 border-t border-[var(--bento-border)]">
-                            <span className="text-[10px] text-[var(--bento-subtle)] truncate max-w-full sm:max-w-[60%]">
-                              {item.entitlementNote}
-                            </span>
+                              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 pt-2 border-t border-[var(--bento-border)] min-w-0">
+                                <span className="text-[9px] sm:text-[10px] text-[var(--bento-subtle)] truncate max-w-full sm:max-w-[60%]">
+                                  {item.entitlementNote}
+                                </span>
 
-                            {item.status === "delivered" ? (
-                              <button
-                                onClick={() => onNavigateSection?.("library")}
-                                className="inline-flex items-center gap-1 rounded-lg bg-[var(--bento-elevated)] px-2.5 py-1 text-[10px] font-bold text-emerald-700 dark:text-emerald-300 hover:opacity-85 cursor-pointer shrink-0"
-                              >
-                                <Download className="w-3 h-3" />
-                                <span>Library</span>
-                              </button>
-                            ) : isDone || item.status === "in_production" || item.status === "requested" || item.status === "awaiting_review" || item.status === "revision_requested" ? (
-                              <button
-                                onClick={() => onNavigateSection?.("requests")}
-                                className="rounded-lg bg-[var(--bento-elevated)] px-2.5 py-1 text-[10px] font-bold text-[var(--bento-text)] hover:opacity-85 cursor-pointer shrink-0"
-                              >
-                                Track Job
-                              </button>
-                            ) : (
-                              <button
-                                onClick={() => handleRequestDeliverable(item)}
-                                disabled={isLocked || isBusy}
-                                title={item.lockReason}
-                                className={`rounded-lg px-2.5 py-1 text-[10px] font-bold border transition-colors shrink-0 ${
-                                  isLocked
-                                    ? "bg-[var(--bento-card)] border-[var(--bento-border)] text-[var(--bento-subtle)] cursor-not-allowed"
-                                    : "bg-[var(--bento-card)] hover:bg-[var(--accent-light)] border-[var(--bento-border)] hover:border-[var(--accent-border)] text-[var(--bento-text)] hover:text-[var(--accent-pill-text)] cursor-pointer"
-                                }`}
-                              >
-                                {isBusy ? "Requesting..." : isLocked ? "Locked" : "Request"}
-                              </button>
-                            )}
-                          </div>
+                                {item.status === "delivered" ? (
+                                  <button
+                                    onClick={() => onNavigateSection?.("library")}
+                                    className="w-full sm:w-auto inline-flex items-center justify-center gap-1 rounded-lg bg-[var(--bento-elevated)] px-2.5 py-1.5 sm:py-1 text-[10px] font-bold text-emerald-700 dark:text-emerald-300 hover:opacity-85 cursor-pointer shrink-0 whitespace-nowrap min-h-[34px] sm:min-h-0"
+                                  >
+                                    <Download className="w-3 h-3" />
+                                    <span>Library</span>
+                                  </button>
+                                ) : isDone || item.status === "in_production" || item.status === "requested" || item.status === "awaiting_review" || item.status === "revision_requested" ? (
+                                  <button
+                                    onClick={() => onNavigateSection?.("requests")}
+                                    className="w-full sm:w-auto inline-flex items-center justify-center rounded-lg bg-[var(--bento-elevated)] px-2.5 py-1.5 sm:py-1 text-[10px] font-bold text-[var(--bento-text)] hover:opacity-85 cursor-pointer shrink-0 whitespace-nowrap min-h-[34px] sm:min-h-0"
+                                  >
+                                    Track Job
+                                  </button>
+                                ) : (
+                                  <button
+                                    onClick={() => handleRequestDeliverable(item)}
+                                    disabled={isLocked || isBusy}
+                                    title={item.lockReason}
+                                    className={`w-full sm:w-auto inline-flex items-center justify-center rounded-lg px-2.5 py-1.5 sm:py-1 text-[10px] font-bold border transition-colors shrink-0 whitespace-nowrap min-h-[34px] sm:min-h-0 ${
+                                      isLocked
+                                        ? "bg-[var(--bento-card)] border-[var(--bento-border)] text-[var(--bento-subtle)] cursor-not-allowed"
+                                        : "bg-[var(--bento-card)] hover:bg-[var(--accent-light)] border-[var(--bento-border)] hover:border-[var(--accent-border)] text-[var(--bento-text)] hover:text-[var(--accent-pill-text)] cursor-pointer"
+                                    }`}
+                                  >
+                                    {isBusy ? "Requesting..." : isLocked ? "Locked" : "Request"}
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
+                    </div>
+
+                    {/* Progressive Loading Tail Sentinel + Manual Expand */}
+                    {totalDeliverables > visibleDeliverablesCount && (
+                      <div ref={loadMoreSentinelRef} className="space-y-2.5 pt-1">
+                        <DeliverablesGridSkeleton
+                          count={Math.min(2, totalDeliverables - visibleDeliverablesCount)}
+                        />
+                        <div className="flex items-center justify-center">
+                          <button
+                            type="button"
+                            onClick={() => setVisibleDeliverablesCount(totalDeliverables)}
+                            className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] hover:bg-[var(--bento-elevated)] px-4 py-2 text-xs font-bold text-[var(--bento-text)] cursor-pointer"
+                          >
+                            <span>Load Remaining Deliverables ({totalDeliverables - visibleDeliverablesCount})</span>
+                          </button>
                         </div>
-                      );
-                    })}
-                  </div>
+                      </div>
+                    )}
+                  </>
                 )}
 
-                {/* Grounded AI Strategy Guidance */}
-                {aiRecommendations && (
-                  <div className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-4 space-y-3">
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-2">
-                        <Sparkles className="w-4 h-4 text-[var(--accent-pill-text)]" />
-                        <span className="text-xs font-bold text-[var(--bento-text)]">
-                          Grounded Release Strategy
+                {/* Grounded AI Strategy Guidance — Decoupled Progressive Load */}
+                {isLoadingRecommendations && !aiRecommendations ? (
+                  <ReleaseStrategySkeleton />
+                ) : (
+                  aiRecommendations && (
+                    <div className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-4 space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <Sparkles className="w-4 h-4 text-[var(--accent-pill-text)]" />
+                          <span className="text-xs font-bold text-[var(--bento-text)]">
+                            Grounded Release Strategy
+                          </span>
+                        </div>
+                        <span className="text-[10px] text-[var(--bento-subtle)]">
+                          {aiRecommendations.groundedFactsUsed.platforms.join(" · ")}
                         </span>
                       </div>
-                      <span className="text-[10px] text-[var(--bento-subtle)]">
-                        {aiRecommendations.groundedFactsUsed.platforms.join(" · ")}
-                      </span>
+                      <p className="text-xs text-[var(--bento-muted)]">{aiRecommendations.focusPriority}</p>
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                        {aiRecommendations.creativeAngles.map((ang, idx) => (
+                          <div key={idx} className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-3 space-y-1">
+                            <span className="text-[10px] font-bold text-[var(--accent-pill-text)] uppercase">{ang.stage}</span>
+                            <p className="text-[11px] text-[var(--bento-text)]">{ang.angle}</p>
+                          </div>
+                        ))}
+                      </div>
                     </div>
-                    <p className="text-xs text-[var(--bento-muted)]">{aiRecommendations.focusPriority}</p>
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                      {aiRecommendations.creativeAngles.map((ang, idx) => (
-                        <div key={idx} className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-3 space-y-1">
-                          <span className="text-[10px] font-bold text-[var(--accent-pill-text)] uppercase">{ang.stage}</span>
-                          <p className="text-[11px] text-[var(--bento-text)]">{ang.angle}</p>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
+                  )
                 )}
 
-                <div className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-4 flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-3">
+                <div className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
                     <CheckCircle2 className="w-5 h-5 text-emerald-500 shrink-0" />
                     <p className="text-xs text-[var(--bento-muted)]">
                       Delivered release masters are organized automatically inside{" "}
@@ -1399,7 +1571,7 @@ export function ReleasesView({
                   </div>
                   <button
                     onClick={() => onNavigateSection?.("library")}
-                    className="flex items-center gap-1 text-xs font-bold text-[var(--accent-pill-text)] hover:opacity-80 cursor-pointer shrink-0"
+                    className="inline-flex items-center gap-1 text-xs font-bold text-[var(--accent-pill-text)] hover:opacity-80 cursor-pointer shrink-0 self-start sm:self-auto whitespace-nowrap"
                   >
                     <span>View in Library</span>
                     <ArrowRight className="w-3.5 h-3.5" />
@@ -1407,8 +1579,12 @@ export function ReleasesView({
                 </div>
               </div>
             </div>
+          ) : isLoadingWorkspace ? (
+            <div className="bento-card p-4 sm:p-6 md:p-8 space-y-5">
+              <DeliverablesGridSkeleton count={4} />
+            </div>
           ) : (
-            <div className="bento-card p-12 text-center space-y-4">
+            <div className="bento-card p-8 sm:p-12 text-center space-y-4">
               <Disc3 className="w-12 h-12 text-[var(--bento-subtle)] mx-auto" />
               <h3 className="text-lg font-bold text-[var(--bento-text)]">Select or Create a Release</h3>
               <p className="text-xs text-[var(--bento-muted)] max-w-md mx-auto">

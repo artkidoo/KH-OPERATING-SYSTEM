@@ -274,6 +274,7 @@ export interface PlatformSettingsRecord {
   businessDocumentTemplates?: any[] | null;
   homepageExperience?: HomepageExperienceState | null;
   brandCreativeCatalogInitialized?: boolean;
+  adminAlertReads?: Record<string, string[]>;
 }
 
 export interface MemberPermissions {
@@ -1310,6 +1311,90 @@ export interface DeliverableCommentRecord {
   createdAt: string;
 }
 
+export type DeliverableArtifactOrigin =
+  | 'ai_generated_draft'
+  | 'human_refined_draft'
+  | 'deterministic_render';
+
+export type DeliverableProvenanceStage =
+  | 'ai_generated_draft'
+  | 'human_refined_draft'
+  | 'internal_qc_approved'
+  | 'admin_approved'
+  | 'client_approved'
+  | 'final_delivery';
+
+export type BrainExecutionStage =
+  | 'context_resolution'
+  | 'creative_brief'
+  | 'planning'
+  | 'execution_routing'
+  | 'asset_execution'
+  | 'internal_qc'
+  | 'review_ready'
+  | 'delivered';
+
+export type BrainExecutionMode =
+  | 'ai_image_or_copy'
+  | 'deterministic_render'
+  | 'human_production';
+
+export interface BrainExecutionStageLog {
+  stage: BrainExecutionStage;
+  status: 'completed' | 'failed' | 'skipped';
+  summary: string;
+  at: string;
+}
+
+export interface BrainExecutionRunRecord {
+  id: string;
+  workspaceId: string;
+  userId: string;
+  identity: 'artist' | 'brand';
+  jobId?: string;
+  serviceId: string;
+  title: string;
+  prompt?: string;
+  executionMode: BrainExecutionMode;
+  currentStage: BrainExecutionStage;
+  status: 'queued' | 'running' | 'completed' | 'failed' | 'cancelled';
+  attemptCount: number;
+  idempotencyKey?: string;
+  failedStage?: BrainExecutionStage;
+  errorMessage?: string;
+  cancelledAt?: string;
+  cancelledBy?: string;
+  startedAt?: string;
+  completedAt?: string;
+  stageLogs: BrainExecutionStageLog[];
+  failureHistory?: Array<{ attempt: number; stage: BrainExecutionStage; error: string; at: string }>;
+  uniquenessCheck?: {
+    passed: boolean;
+    antiRepetitionRisk: 'low' | 'moderate' | 'high';
+    collisionCount: number;
+    explanations: string[];
+  };
+  costMetrics?: {
+    estimatedInputTokens: number;
+    estimatedOutputTokens: number;
+    estimatedCostUsd: number;
+    geminiCallsCount: number;
+    modelUsed: string;
+  };
+  outputArtifact?: {
+    brief: string;
+    contextDigest: string;
+    compositionFamilyId: string;
+    compositionFamilyName: string;
+    aspectRatio: string;
+    executionMode: BrainExecutionMode;
+    aiDraftCopy?: string;
+    checklist: string[];
+  };
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface ProductionDeliverableVersionRecord {
   id: string;
   deliverableId: string;
@@ -1328,6 +1413,20 @@ export interface ProductionDeliverableVersionRecord {
   uploadedBy: string;
   uploadedAt: string;
   status: 'internal' | 'internal_review' | 'client_review' | 'revision_requested' | 'approved' | 'delivered';
+  artifactOrigin?: DeliverableArtifactOrigin;
+  provenanceStage?: DeliverableProvenanceStage;
+  executionRunId?: string;
+  qcApprovedAt?: string;
+  qcApprovedBy?: string;
+  qcApprovedByName?: string;
+  adminApprovedAt?: string;
+  adminApprovedBy?: string;
+  adminApprovedByName?: string;
+  clientApprovedAt?: string;
+  clientApprovedBy?: string;
+  clientApprovedByName?: string;
+  finalDeliveredAt?: string;
+  immutableSnapshotHash?: string;
   comments?: DeliverableCommentRecord[];
 }
 
@@ -1421,6 +1520,24 @@ export interface ProductionJobRecord {
   revisions: ProductionRevisionRecord[];
   approvals: ProductionApprovalRecord[];
   finalDelivery?: ProductionFinalDeliveryRecord;
+  executionRunId?: string;
+  orchestrationSummary?: {
+    executionMode: BrainExecutionMode;
+    routeRationale: string;
+    recommendedStudio: string;
+    briefSummary: string;
+    recommendedCompositionId: string;
+    recommendedCompositionName: string;
+    antiRepetitionRisk: 'low' | 'moderate' | 'high';
+    uniquenessScore: number;
+    generatedAt: string;
+  };
+  adminApproval?: {
+    approvedAt: string;
+    approvedBy: string;
+    approvedByName: string;
+    note?: string;
+  };
   creativeDirection?: {
     compositionFamilyId: string;
     compositionFamilyName: string;
@@ -2090,6 +2207,7 @@ export interface DatabaseSchema {
   brand_creative_templates: BrandCreativeTemplate[];
   brand_creative_projects: BrandCreativeProject[];
   brand_creative_usage_logs: BrandCreativeUsageLog[];
+  brain_execution_runs: BrainExecutionRunRecord[];
   platform_settings: PlatformSettingsRecord;
 }
 
@@ -2751,16 +2869,6 @@ export class Database {
       user.defaultWorkspaceId = workspaceId;
     }
 
-    // Add welcome notification
-    this.addNotification(
-      workspaceId,
-      `Workspace '${name}' Created`,
-      `Your ${identityType.toUpperCase()} workspace is ready. Access all workstations and persistent storage.`,
-      "success",
-      "overview",
-      userId
-    );
-
     // Add activity log
     this.logActivity(workspaceId, userId, user?.email || "system", "CREATE_WORKSPACE", "workspace", workspaceId, `Created workspace: ${name}`);
 
@@ -3047,7 +3155,7 @@ export class Database {
       initialCounts.memories++;
     }
 
-    // 4. Record Activity Log & Notification
+    // 4. Record Activity Log
     this.logActivity(
       workspaceId,
       userId,
@@ -3056,15 +3164,6 @@ export class Database {
       "workspace",
       workspaceId,
       `Completed onboarding initialization for ${data.name} as ${data.identityType.toUpperCase()}`
-    );
-
-    this.addNotification(
-      workspaceId,
-      `Creative OS Ready: ${data.name}`,
-      `Your ${data.identityType.toUpperCase()} workspace is configured with strategic pillars, goals, and Creative Memory.`,
-      "success",
-      "command-center",
-      userId
     );
 
     this.save();
@@ -7853,6 +7952,7 @@ export class Database {
     const transactions = this.data.payment_transactions || [];
     const subscriptions = this.data.subscriptions || [];
     const outbox = this.data.notification_outbox || [];
+    const documentRequests = this.data.document_requests || [];
     const brandRoomAssets = this.data.brand_room_assets || [];
     const brandRoomCollections = this.data.brand_room_collections || [];
     const products = this.data.products || [];
@@ -7906,6 +8006,9 @@ export class Database {
 
     const outboxFailed = outbox.filter((o) => o.status === "failed" || o.status === "dead_letter").length;
     const outboxPending = outbox.filter((o) => o.status === "pending" || o.status === "processing").length;
+    const pendingDocumentRequests = documentRequests.filter(
+      (d) => d.status === "requested" || d.status === "under_review" || d.status === "needs_information"
+    ).length;
 
     const brandRoomDrafts = brandRoomAssets.filter((a) => a.status === "draft" || a.status === "in_review").length;
     const brandRoomApproved = brandRoomAssets.filter((a) => a.status === "approved").length;
@@ -7962,6 +8065,16 @@ export class Database {
         detail: "Review deliverables awaiting internal QC or resolve blocked briefs.",
         targetTab: "attention",
         count: pendingQcJobs + blockedJobs + overdueJobs,
+      });
+    }
+    if (pendingDocumentRequests > 0) {
+      operationalAlerts.push({
+        id: "alert_pending_documents",
+        severity: "warning",
+        title: `${pendingDocumentRequests} pending document request${pendingDocumentRequests === 1 ? "" : "s"}`,
+        detail: "Workspace document requests awaiting admin review or approval.",
+        targetTab: "document-templates",
+        count: pendingDocumentRequests,
       });
     }
     if (outboxFailed > 0) {
@@ -8040,6 +8153,7 @@ export class Database {
         suspendedWorkspaces,
         outboxFailed,
         outboxPending,
+        pendingDocumentRequests,
         brandRoomDrafts,
         brandRoomApproved,
         cmsPublishedPosts,
@@ -8072,6 +8186,306 @@ export class Database {
         nodeVersion: process.version,
       },
     };
+  }
+
+  public getAdminNotifications(
+    adminUserId: string,
+    options: { canAccessProduction?: boolean } = {}
+  ): {
+    notifications: Array<{
+      id: string;
+      title: string;
+      message: string;
+      severity: "critical" | "high" | "medium" | "low";
+      category: "production" | "approval" | "documents" | "support" | "billing" | "system";
+      targetTab: string;
+      actionLabel: string;
+      workspaceId?: string;
+      workspaceName?: string;
+      jobId?: string;
+      entityId?: string;
+      createdAt: string;
+      read: boolean;
+    }>;
+    unreadCount: number;
+  } {
+    const canAccessProduction = options.canAccessProduction !== false;
+    const settings = this.getPlatformSettings();
+    const readSet = new Set<string>(settings.adminAlertReads?.[adminUserId] || []);
+    const workspacesById = new Map((this.data.workspaces || []).map((w) => [w.id, w]));
+    const nowMs = Date.now();
+    const items: Array<{
+      id: string;
+      title: string;
+      message: string;
+      severity: "critical" | "high" | "medium" | "low";
+      category: "production" | "approval" | "documents" | "support" | "billing" | "system";
+      targetTab: string;
+      actionLabel: string;
+      workspaceId?: string;
+      workspaceName?: string;
+      jobId?: string;
+      entityId?: string;
+      createdAt: string;
+      read: boolean;
+    }> = [];
+
+    if (canAccessProduction) {
+      const jobs = this.data.production_jobs || [];
+      const requests = this.data.creative_requests || [];
+      const jobsByReqId = new Map(jobs.map((j) => [j.requestId, j]));
+
+      for (const job of jobs) {
+        if (isTerminalJobStatus(job.status)) continue;
+        const ws = workspacesById.get(job.workspaceId);
+        const wsName = ws?.name || "Workspace";
+        const ts = job.updatedAt || job.createdAt || new Date().toISOString();
+
+        if (job.status === "REVISION_REQUESTED") {
+          const latestRev = job.revisions?.[job.revisions.length - 1];
+          const id = `adm_job_rev:${job.id}:${latestRev?.id || ts}`;
+          items.push({
+            id,
+            title: `Revision requested: ${job.serviceName}`,
+            message: latestRev?.reason || `${wsName} requested changes on current deliverable.`,
+            severity: "high",
+            category: "production",
+            targetTab: "production-jobs",
+            actionLabel: "Open job",
+            workspaceId: job.workspaceId,
+            workspaceName: wsName,
+            jobId: job.id,
+            entityId: job.id,
+            createdAt: latestRev?.createdAt || ts,
+            read: readSet.has(id),
+          });
+        } else if (job.status === "INTERNAL_REVIEW") {
+          const id = `adm_job_qc:${job.id}:${ts}`;
+          items.push({
+            id,
+            title: `Internal QC pending: ${job.serviceName}`,
+            message: `${wsName} deliverable is awaiting studio quality sign-off.`,
+            severity: "high",
+            category: "approval",
+            targetTab: "review",
+            actionLabel: "Review QC",
+            workspaceId: job.workspaceId,
+            workspaceName: wsName,
+            jobId: job.id,
+            entityId: job.id,
+            createdAt: ts,
+            read: readSet.has(id),
+          });
+        } else if (job.status === "BLOCKED") {
+          const id = `adm_job_blocked:${job.id}:${job.blockedAt || ts}`;
+          items.push({
+            id,
+            title: `Production blocked: ${job.serviceName}`,
+            message: job.blockedReason || `${wsName} job requires studio unblock action.`,
+            severity: "critical",
+            category: "production",
+            targetTab: "attention",
+            actionLabel: "Resolve blocker",
+            workspaceId: job.workspaceId,
+            workspaceName: wsName,
+            jobId: job.id,
+            entityId: job.id,
+            createdAt: job.blockedAt || ts,
+            read: readSet.has(id),
+          });
+        } else if (job.dueDate && job.dueDate !== "Flexible") {
+          const dueMs = new Date(job.dueDate).getTime();
+          if (Number.isFinite(dueMs) && dueMs < nowMs) {
+            const id = `adm_job_overdue:${job.id}:${job.dueDate}`;
+            items.push({
+              id,
+              title: `Overdue job: ${job.serviceName}`,
+              message: `${wsName} target date (${job.dueDate}) has passed.`,
+              severity: "high",
+              category: "production",
+              targetTab: "attention",
+              actionLabel: "Open attention",
+              workspaceId: job.workspaceId,
+              workspaceName: wsName,
+              jobId: job.id,
+              entityId: job.id,
+              createdAt: ts,
+              read: readSet.has(id),
+            });
+          }
+        }
+      }
+
+      for (const req of requests) {
+        if (isTerminalRequestStatus(req.lifecycleStatus || req.status)) continue;
+        if (req.assignedAdminId || req.assignedProducer) continue;
+        const linkedJob = jobsByReqId.get(req.id);
+        const ws = workspacesById.get(req.workspaceId);
+        const wsName = ws?.name || "Workspace";
+        const ts = req.updatedAt || req.createdAt || new Date().toISOString();
+        const id = `adm_req_unassigned:${req.id}:${ts}`;
+        items.push({
+          id,
+          title: `Unassigned brief: ${req.title || req.serviceName}`,
+          message: `${wsName} brief is queued for studio producer assignment.`,
+          severity: "medium",
+          category: "production",
+          targetTab: "requests",
+          actionLabel: "Assign brief",
+          workspaceId: req.workspaceId,
+          workspaceName: wsName,
+          jobId: linkedJob?.id,
+          entityId: req.id,
+          createdAt: ts,
+          read: readSet.has(id),
+        });
+      }
+    }
+
+    for (const docReq of this.data.document_requests || []) {
+      if (!["requested", "under_review", "needs_information"].includes(docReq.status)) continue;
+      const ws = workspacesById.get(docReq.workspaceId);
+      const wsName = ws?.name || "Workspace";
+      const ts = docReq.updatedAt || docReq.createdAt || new Date().toISOString();
+      const id = `adm_doc_req:${docReq.id}:${docReq.status}:${ts}`;
+      items.push({
+        id,
+        title: `Document request: ${docReq.templateName}`,
+        message:
+          docReq.status === "needs_information"
+            ? `${wsName} has not yet submitted requested brief updates.`
+            : `${wsName} requested generation & approval.`,
+        severity: docReq.status === "requested" ? "high" : "medium",
+        category: "documents",
+        targetTab: "document-templates",
+        actionLabel: "Review docs",
+        workspaceId: docReq.workspaceId,
+        workspaceName: wsName,
+        entityId: docReq.id,
+        createdAt: ts,
+        read: readSet.has(id),
+      });
+    }
+
+    for (const ticket of this.data.support_tickets || []) {
+      if (ticket.status !== "open" && ticket.status !== "in_progress") continue;
+      const ts = ticket.resolvedAt || ticket.createdAt || new Date().toISOString();
+      const id = `adm_ticket:${ticket.id}:${ticket.status}:${ts}`;
+      items.push({
+        id,
+        title: `Ticket ${ticket.ticketNumber}: ${ticket.subject}`,
+        message: `${ticket.workspaceName || "Workspace"} (${ticket.priority}) awaits support action.`,
+        severity: ticket.priority === "critical" ? "critical" : ticket.priority === "high" ? "high" : "medium",
+        category: "support",
+        targetTab: "support",
+        actionLabel: "Open support",
+        workspaceId: ticket.workspaceId,
+        workspaceName: ticket.workspaceName || "Workspace",
+        entityId: ticket.id,
+        createdAt: ts,
+        read: readSet.has(id),
+      });
+    }
+
+    for (const tx of this.data.payment_transactions || []) {
+      if (tx.status !== "failed" && tx.status !== "disputed") continue;
+      const ws = tx.workspaceId ? workspacesById.get(tx.workspaceId) : undefined;
+      const ts = tx.updatedAt || tx.createdAt || new Date().toISOString();
+      const id = `adm_pay:${tx.id}:${tx.status}`;
+      items.push({
+        id,
+        title: `Payment ${tx.status}: ${ws?.name || "Workspace"}`,
+        message: `${tx.currency || "USD"} ${tx.amount} transaction flagged ${tx.status}.`,
+        severity: "critical",
+        category: "billing",
+        targetTab: "billing",
+        actionLabel: "Open billing",
+        workspaceId: tx.workspaceId,
+        workspaceName: ws?.name,
+        entityId: tx.id,
+        createdAt: ts,
+        read: readSet.has(id),
+      });
+    }
+
+    for (const sub of this.data.subscriptions || []) {
+      if (sub.status !== "past_due" && sub.status !== "grace_period") continue;
+      const ws = workspacesById.get(sub.workspaceId);
+      const ts = sub.updatedAt || sub.createdAt || new Date().toISOString();
+      const id = `adm_sub:${sub.workspaceId}:${sub.status}:${ts}`;
+      items.push({
+        id,
+        title: `Subscription ${sub.status.replace(/_/g, " ")}: ${ws?.name || "Workspace"}`,
+        message: `${sub.tier} plan requires billing follow-up.`,
+        severity: sub.status === "past_due" ? "critical" : "high",
+        category: "billing",
+        targetTab: "billing",
+        actionLabel: "Review plan",
+        workspaceId: sub.workspaceId,
+        workspaceName: ws?.name,
+        entityId: sub.workspaceId,
+        createdAt: ts,
+        read: readSet.has(id),
+      });
+    }
+
+    const failedOutbox = (this.data.notification_outbox || []).filter(
+      (o) => o.status === "failed" || o.status === "dead_letter"
+    );
+    if (failedOutbox.length > 0) {
+      const latestOutbox = failedOutbox[0];
+      const ts = latestOutbox.updatedAt || latestOutbox.createdAt || new Date().toISOString();
+      const id = `adm_outbox_failed:${failedOutbox.length}:${latestOutbox.id}`;
+      items.push({
+        id,
+        title: `${failedOutbox.length} failed email delivery item${failedOutbox.length === 1 ? "" : "s"}`,
+        message: "Outbox contains failed or dead-letter notification deliveries.",
+        severity: "medium",
+        category: "system",
+        targetTab: "comms-integrations",
+        actionLabel: "Open outbox",
+        createdAt: ts,
+        read: readSet.has(id),
+      });
+    }
+
+    const severityRank: Record<string, number> = { critical: 0, high: 1, medium: 2, low: 3 };
+    items.sort((a, b) => {
+      if (a.read !== b.read) return a.read ? 1 : -1;
+      const sr = (severityRank[a.severity] ?? 3) - (severityRank[b.severity] ?? 3);
+      if (sr !== 0) return sr;
+      return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+    });
+
+    const unreadCount = items.filter((i) => !i.read).length;
+    return { notifications: items.slice(0, 60), unreadCount };
+  }
+
+  public markAdminNotificationsRead(
+    adminUserId: string,
+    ids?: string[],
+    all?: boolean,
+    options: { canAccessProduction?: boolean } = {}
+  ): number {
+    const { notifications } = this.getAdminNotifications(adminUserId, options);
+    const activeIds = new Set(notifications.map((n) => n.id));
+    const settings = this.getPlatformSettings();
+    const map = { ...(settings.adminAlertReads || {}) };
+    const nextRead = new Set<string>((map[adminUserId] || []).filter((id) => activeIds.has(id)));
+
+    if (all) {
+      for (const n of notifications) nextRead.add(n.id);
+    } else if (Array.isArray(ids)) {
+      for (const id of ids) {
+        if (typeof id === "string" && activeIds.has(id)) {
+          nextRead.add(id);
+        }
+      }
+    }
+
+    map[adminUserId] = Array.from(nextRead).slice(-250);
+    this.updatePlatformSettings({ adminAlertReads: map });
+    return notifications.filter((n) => !nextRead.has(n.id)).length;
   }
 
   public getAdminAuditLogs(filter?: {
@@ -9642,6 +10056,10 @@ export class Database {
     if (data.requestId) {
       const existing = this.data.production_jobs.find((j) => j.requestId === data.requestId);
       if (existing) {
+        if ((data as any).orchestrationSummary && !existing.orchestrationSummary) {
+          existing.orchestrationSummary = (data as any).orchestrationSummary;
+          this.save();
+        }
         return existing;
       }
     }
@@ -10118,6 +10536,17 @@ export class Database {
             if (v.status === "internal_review") {
               v.status = "client_review";
             }
+            if (
+              (!payload.deliverableId || v.deliverableId === payload.deliverableId) &&
+              (!payload.versionNumber || v.versionNumber === payload.versionNumber)
+            ) {
+              v.qcApprovedAt = now;
+              v.qcApprovedBy = payload.actor.id;
+              v.qcApprovedByName = payload.actor.name;
+              if (v.provenanceStage !== "client_approved" && v.provenanceStage !== "final_delivery" && v.provenanceStage !== "admin_approved") {
+                v.provenanceStage = "internal_qc_approved";
+              }
+            }
           });
         });
       } else {
@@ -10125,6 +10554,22 @@ export class Database {
         err.statusCode = 409;
         throw err;
       }
+    } else if (payload.verdict === "passed") {
+      job.deliverables.forEach((d) => {
+        (d.versions || []).forEach((v) => {
+          if (
+            (!payload.deliverableId || v.deliverableId === payload.deliverableId) &&
+            (!payload.versionNumber || v.versionNumber === payload.versionNumber)
+          ) {
+            v.qcApprovedAt = now;
+            v.qcApprovedBy = payload.actor.id;
+            v.qcApprovedByName = payload.actor.name;
+            if (!v.provenanceStage || v.provenanceStage === "ai_generated_draft" || v.provenanceStage === "human_refined_draft") {
+              v.provenanceStage = "internal_qc_approved";
+            }
+          }
+        });
+      });
     }
 
     const updated = this.updateProductionJob(
@@ -10312,6 +10757,8 @@ export class Database {
       uploadedBy: string;
       actorId?: string;
       status?: "internal_review" | "client_review" | "revision_requested" | "approved" | "delivered";
+      artifactOrigin?: DeliverableArtifactOrigin;
+      executionRunId?: string;
     }
   ): { job: ProductionJobRecord; version: ProductionDeliverableVersionRecord; invalidatedApprovalsCount: number } {
     this.ensureProductionJobs();
@@ -10327,6 +10774,9 @@ export class Database {
     const versionNumber = (deliverable.currentVersionNumber || 0) + 1;
     const versionStatus = versionData.status || "client_review";
     const now = new Date().toISOString();
+    const resolvedOrigin: DeliverableArtifactOrigin = versionData.artifactOrigin || "human_refined_draft";
+    const initialStage: DeliverableProvenanceStage =
+      resolvedOrigin === "ai_generated_draft" ? "ai_generated_draft" : "human_refined_draft";
 
     const newVersion: ProductionDeliverableVersionRecord = {
       id: "dver_" + crypto.randomUUID().substring(0, 8),
@@ -10346,6 +10796,9 @@ export class Database {
       uploadedBy: versionData.uploadedBy,
       uploadedAt: now,
       status: versionStatus,
+      artifactOrigin: resolvedOrigin,
+      provenanceStage: initialStage,
+      ...(versionData.executionRunId ? { executionRunId: versionData.executionRunId } : {}),
       comments: [],
     };
 
@@ -10585,6 +11038,7 @@ export class Database {
 
     let approvedVersionNum: number | undefined = approvalData.versionNumber;
 
+    const now = new Date().toISOString();
     if (approvalData.deliverableId) {
       const del = job.deliverables.find((d) => d.id === approvalData.deliverableId);
       if (!del) {
@@ -10603,6 +11057,10 @@ export class Database {
       }
       del.status = "approved";
       latestClientVer.status = "approved";
+      latestClientVer.clientApprovedAt = now;
+      latestClientVer.clientApprovedBy = approvalData.approvedBy;
+      latestClientVer.clientApprovedByName = approvalData.approvedByName;
+      latestClientVer.provenanceStage = "client_approved";
       approvedVersionNum = latestClientVer.versionNumber;
     } else {
       const deliverablesWithVersions = job.deliverables.filter((d) => (d.versions || []).length > 0);
@@ -10623,12 +11081,15 @@ export class Database {
         d.status = "approved";
         if (latestClientVer) {
           latestClientVer.status = "approved";
+          latestClientVer.clientApprovedAt = now;
+          latestClientVer.clientApprovedBy = approvalData.approvedBy;
+          latestClientVer.clientApprovedByName = approvalData.approvedByName;
+          latestClientVer.provenanceStage = "client_approved";
           approvedVersionNum = latestClientVer.versionNumber;
         }
       });
     }
 
-    const now = new Date().toISOString();
     const apprv: ProductionApprovalRecord = {
       id: "papp_" + crypto.randomUUID().substring(0, 8),
       jobId: job.id,
@@ -10909,6 +11370,13 @@ export class Database {
       }
       del.status = "delivered";
       latestVer.status = "delivered";
+      latestVer.finalDeliveredAt = now;
+      latestVer.provenanceStage = "final_delivery";
+      latestVer.immutableSnapshotHash = crypto
+        .createHash("sha256")
+        .update(`${job.id}:${del.id}:v${latestVer.versionNumber}:${latestVer.fileUrl}:${latestVer.clientApprovedAt || now}`)
+        .digest("hex")
+        .slice(0, 24);
       const existingAsset = (this.data.assets || []).find(
         (a) =>
           a.workspaceId === job.workspaceId &&
@@ -11491,6 +11959,114 @@ export class Database {
     const all = this.data.billing_audit_logs || [];
     const filtered = workspaceId ? all.filter((l) => l.workspaceId === workspaceId) : [...all];
     return filtered.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+  }
+
+  public recordAdminJobApproval(
+    jobId: string,
+    payload: {
+      deliverableId?: string;
+      note?: string;
+      actor: { id: string; name: string; role: string };
+    }
+  ): ProductionJobRecord {
+    this.ensureProductionJobs();
+    const job = this.getProductionJobById(jobId);
+    if (!job) throw new Error("Production job not found: " + jobId);
+    if (isTerminalJobStatus(job.status)) {
+      const err: any = new Error(`Cannot record admin approval when job is '${job.status}'`);
+      err.statusCode = 409;
+      throw err;
+    }
+    const now = new Date().toISOString();
+    for (const del of job.deliverables || []) {
+      if (payload.deliverableId && del.id !== payload.deliverableId) continue;
+      for (const ver of del.versions || []) {
+        if (ver.versionNumber === del.currentVersionNumber) {
+          ver.adminApprovedAt = now;
+          ver.adminApprovedBy = payload.actor.id;
+          ver.adminApprovedByName = payload.actor.name;
+          if (ver.provenanceStage !== "client_approved" && ver.provenanceStage !== "final_delivery") {
+            ver.provenanceStage = "admin_approved";
+          }
+        }
+      }
+    }
+    return this.updateProductionJob(
+      job.id,
+      {
+        adminApproval: {
+          approvedAt: now,
+          approvedBy: payload.actor.id,
+          approvedByName: payload.actor.name,
+          ...(payload.note ? { note: payload.note } : {}),
+        },
+      },
+      {
+        actor: payload.actor,
+        historyAction: "ADMIN_APPROVED_DELIVERABLE",
+        historyNote: `Studio Admin (${payload.actor.name}) approved proof quality${payload.note ? `: ${payload.note}` : ""}`,
+        visibility: "internal",
+      }
+    );
+  }
+
+  public getBrainExecutionRuns(workspaceId?: string): BrainExecutionRunRecord[] {
+    if (!Array.isArray(this.data.brain_execution_runs)) {
+      this.data.brain_execution_runs = [];
+    }
+    const rows = workspaceId
+      ? this.data.brain_execution_runs.filter((r) => r.workspaceId === workspaceId)
+      : [...this.data.brain_execution_runs];
+    return rows.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+  }
+
+  public getBrainExecutionRunById(runId: string): BrainExecutionRunRecord | undefined {
+    if (!Array.isArray(this.data.brain_execution_runs)) {
+      this.data.brain_execution_runs = [];
+    }
+    return this.data.brain_execution_runs.find((r) => r.id === runId);
+  }
+
+  public findBrainExecutionRunByIdempotencyKey(
+    workspaceId: string,
+    idempotencyKey: string
+  ): BrainExecutionRunRecord | undefined {
+    if (!idempotencyKey) return undefined;
+    if (!Array.isArray(this.data.brain_execution_runs)) {
+      this.data.brain_execution_runs = [];
+    }
+    return this.data.brain_execution_runs.find(
+      (r) => r.workspaceId === workspaceId && r.idempotencyKey === idempotencyKey
+    );
+  }
+
+  public createBrainExecutionRun(
+    payload: Omit<BrainExecutionRunRecord, "id" | "createdAt" | "updatedAt">
+  ): BrainExecutionRunRecord {
+    if (!Array.isArray(this.data.brain_execution_runs)) {
+      this.data.brain_execution_runs = [];
+    }
+    const now = new Date().toISOString();
+    const record: BrainExecutionRunRecord = {
+      id: "brun_" + crypto.randomUUID().slice(0, 10),
+      ...payload,
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.data.brain_execution_runs.unshift(record);
+    this.save();
+    return record;
+  }
+
+  public updateBrainExecutionRun(
+    runId: string,
+    updates: Partial<BrainExecutionRunRecord>
+  ): BrainExecutionRunRecord {
+    const existing = this.getBrainExecutionRunById(runId);
+    if (!existing) throw new Error("Brain execution run not found: " + runId);
+    Object.assign(existing, updates, { updatedAt: new Date().toISOString() });
+    this.save();
+    return existing;
   }
 }
 

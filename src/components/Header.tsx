@@ -110,15 +110,21 @@ export const Header: React.FC<HeaderProps> = ({
       }
     };
 
+    const handleNotificationsChanged = () => {
+      void fetchUnread();
+    };
+
     void fetchUnread();
     const timer = setInterval(() => void fetchUnread(), 30000);
     document.addEventListener("visibilitychange", handleVisibility);
+    window.addEventListener("keedohub:notifications-changed", handleNotificationsChanged);
 
     return () => {
       cancelled = true;
       activeController?.abort();
       clearInterval(timer);
       document.removeEventListener("visibilitychange", handleVisibility);
+      window.removeEventListener("keedohub:notifications-changed", handleNotificationsChanged);
     };
   }, [user, activeWorkspace?.id]);
 

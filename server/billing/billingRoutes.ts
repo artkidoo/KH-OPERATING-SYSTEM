@@ -134,14 +134,6 @@ function applyVerifiedPaymentSuccess(params: {
 
   if (ws) {
     try {
-      db.addNotification(
-        ws.id,
-        "Pro Membership Activated",
-        `Your ${subscription.planCode.replace("_", " ").toUpperCase()} subscription is active through ${periodEnd.slice(0, 10)}.`,
-        "success",
-        "membership",
-        params.tx.userId
-      );
       void notificationService.emit({
         workspaceId: ws.id,
         eventType: "billing.payment_confirmed",

@@ -243,6 +243,7 @@ function MainAppContent() {
     "home",
     "creative-department",
     "my-work",
+    "review",
     "projects",
     "music",
     "releases",
@@ -271,36 +272,30 @@ function MainAppContent() {
       ? sectionOrEntityId
       : undefined;
 
-    if (tab === "workspace-hub" || (tab as string) === "workspace") {
+    if (tab === "workspace-hub" || (tab as string) === "workspace" || (tab as string) === "creative-radar") {
       resolvedTab = "command-center";
       targetSection = targetSection || "home";
-    } else if (tab === "artist-os") {
+    } else if (tab === "artist-os" || tab === "artist-brain") {
       resolvedTab = "command-center";
-      targetSection = targetSection || "music";
+      targetSection = targetSection || "releases";
     } else if (tab === "brand-os") {
       resolvedTab = "command-center";
       targetSection = targetSection || "brand-profile";
-    } else if (tab === "project-console") {
+    } else if (tab === "project-console" || (tab as string) === "workflow") {
       resolvedTab = "command-center";
       targetSection = targetSection || "projects";
     } else if (tab === "resource-vault") {
       resolvedTab = "command-center";
       targetSection = targetSection || "library";
-    } else if (tab === "requests") {
+    } else if ((tab as string) === "studio" && !hasAdminAccess(user?.systemRole)) {
       resolvedTab = "command-center";
       targetSection = targetSection || "requests";
-    } else if (tab === "membership") {
-      resolvedTab = "command-center";
-      targetSection = targetSection || "membership";
-    } else if (tab === "profile") {
-      resolvedTab = "command-center";
-      targetSection = targetSection || "profile";
-    } else if (tab === "artist-brain") {
-      resolvedTab = "command-center";
-      targetSection = "releases";
     } else if (tab === "cover-studio" && !hasAdminAccess(user?.systemRole)) {
       resolvedTab = "command-center";
       targetSection = "releases";
+    } else if (isShellSection(tab)) {
+      resolvedTab = "command-center";
+      targetSection = targetSection || tab;
     }
 
     if (targetSection) {

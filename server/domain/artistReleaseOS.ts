@@ -286,6 +286,12 @@ export function sanitizeJobForArtistClient(job: ProductionJobRecord): SanitizedR
   delete copy.intelligenceSnapshot;
   delete copy.qcReviews;
   delete copy.blockedBy;
+  if (copy.adminApproval && typeof copy.adminApproval === "object") {
+    copy.adminApproval = {
+      approvedAt: copy.adminApproval.approvedAt,
+      approvedByName: copy.adminApproval.approvedByName,
+    };
+  }
   if (copy.creativeDirection && typeof copy.creativeDirection === "object") {
     const dirCopy = { ...copy.creativeDirection };
     delete dirCopy.selectedBy;
