@@ -147,6 +147,28 @@ import {
   BrandCreativeTemplateStatus,
   BrandCreativeTreatmentMeta,
   MemberBrandCreativeDesignState,
+  CultureFranchiseMeta,
+  CultureFranchiseId,
+  CultureEditorialStage,
+  CultureContentType,
+  CultureRadarCategory,
+  CultureRadarItem,
+  CultureSubmission,
+  CultureSubmissionType,
+  CultureSubmissionStatus,
+  CultureChallengeBrief,
+  CultureResourceDrop,
+  CultureInteractiveToolId,
+  CultureInteractiveToolResult,
+  CultureRepurposedAssets,
+  CultureRecommendationItem,
+  NativePromotionCampaign,
+  NativePromotionAudience,
+  NativePromotionPlacement,
+  NativePromotionEventType,
+  NativePromotionAnalyticsItem,
+  NewsletterSubscriber,
+  UserCulturePreferences,
 } from "../types";
 import type {
   BusinessDocumentTemplate,
@@ -2718,6 +2740,164 @@ export const api = {
       },
     },
 
+    culture: {
+      getOverview: async () => {
+        return request<{
+          success: boolean;
+          franchises: CultureFranchiseMeta[];
+          editorialStages: CultureEditorialStage[];
+          contentTypes: CultureContentType[];
+          posts: CmsBlogPost[];
+          radar: CultureRadarItem[];
+          submissions: CultureSubmission[];
+          challenges: CultureChallengeBrief[];
+          drops: CultureResourceDrop[];
+          promotions: NativePromotionCampaign[];
+          promotionAnalytics: NativePromotionAnalyticsItem[];
+          subscribersCount: number;
+          subscribers: NewsletterSubscriber[];
+        }>("/api/admin/culture/overview");
+      },
+      transitionBlogStage: async (
+        postId: string,
+        payload: { stage: CultureEditorialStage; note?: string; scheduledFor?: string }
+      ) => {
+        return request<{ success: boolean; post: CmsBlogPost }>(
+          `/api/admin/cms/blog/${encodeURIComponent(postId)}/transition`,
+          {
+            method: "POST",
+            body: JSON.stringify(payload),
+          }
+        );
+      },
+      repurposeBlog: async (postId: string) => {
+        return request<{
+          success: boolean;
+          repurposedAssets: CultureRepurposedAssets;
+          post: CmsBlogPost;
+        }>(`/api/admin/cms/blog/${encodeURIComponent(postId)}/repurpose`, {
+          method: "POST",
+        });
+      },
+      editorialAssist: async (payload: {
+        mode: "brief" | "headline_options" | "draft_outline" | "seo_summary" | "qc_check";
+        topic: string;
+        franchise?: CultureFranchiseId;
+        track?: "artist" | "brand" | "creative_intelligence";
+        existingBody?: string;
+      }) => {
+        return request<{
+          success: boolean;
+          assist: {
+            source: "gemini" | "editorial_engine";
+            reviewRequired: true;
+            headlineSuggestions: string[];
+            outline: string[];
+            seoTitle: string;
+            seoDescription: string;
+            qcNotes: string[];
+          };
+        }>("/api/admin/cms/editorial-assist", {
+          method: "POST",
+          body: JSON.stringify(payload),
+        });
+      },
+      listRadar: async () => {
+        return request<{ success: boolean; items: CultureRadarItem[] }>("/api/admin/culture/radar");
+      },
+      createRadar: async (payload: Partial<CultureRadarItem> & { title: string; summary: string; sourceName: string; sourceUrl: string }) => {
+        return request<{ success: boolean; item: CultureRadarItem }>("/api/admin/culture/radar", {
+          method: "POST",
+          body: JSON.stringify(payload),
+        });
+      },
+      updateRadar: async (id: string, patch: Partial<CultureRadarItem>) => {
+        return request<{ success: boolean; item: CultureRadarItem }>(
+          `/api/admin/culture/radar/${encodeURIComponent(id)}`,
+          { method: "PUT", body: JSON.stringify(patch) }
+        );
+      },
+      deleteRadar: async (id: string) => {
+        return request<{ success: boolean }>(
+          `/api/admin/culture/radar/${encodeURIComponent(id)}`,
+          { method: "DELETE" }
+        );
+      },
+      expireStaleRadar: async () => {
+        return request<{ success: boolean; expiredCount: number; items: CultureRadarItem[] }>(
+          "/api/admin/culture/radar/expire-stale",
+          { method: "POST" }
+        );
+      },
+      listSubmissions: async () => {
+        return request<{ success: boolean; submissions: CultureSubmission[] }>("/api/admin/culture/submissions");
+      },
+      moderateSubmission: async (
+        id: string,
+        payload: { status?: CultureSubmissionStatus; moderatorNote?: string; promoteToPortfolio?: boolean }
+      ) => {
+        return request<{
+          success: boolean;
+          submission: CultureSubmission;
+          promotedPortfolio: PortfolioCaseStudy | null;
+        }>(`/api/admin/culture/submissions/${encodeURIComponent(id)}`, {
+          method: "PATCH",
+          body: JSON.stringify(payload),
+        });
+      },
+      createChallenge: async (payload: Partial<CultureChallengeBrief> & { title: string }) => {
+        return request<{ success: boolean; challenge: CultureChallengeBrief }>(
+          "/api/admin/culture/challenges",
+          { method: "POST", body: JSON.stringify(payload) }
+        );
+      },
+      createDrop: async (payload: Partial<CultureResourceDrop> & { title: string }) => {
+        return request<{ success: boolean; drop: CultureResourceDrop }>(
+          "/api/admin/culture/drops",
+          { method: "POST", body: JSON.stringify(payload) }
+        );
+      },
+      listPromotions: async () => {
+        return request<{
+          success: boolean;
+          promotions: NativePromotionCampaign[];
+          analytics: NativePromotionAnalyticsItem[];
+        }>("/api/admin/promotions");
+      },
+      getPromotionAnalytics: async () => {
+        return request<{
+          success: boolean;
+          analytics: NativePromotionAnalyticsItem[];
+          totals: { impressions: number; clicks: number; dismissals: number; conversions: number };
+        }>("/api/admin/promotions/analytics");
+      },
+      createPromotion: async (payload: Partial<NativePromotionCampaign> & { name: string; headline: string }) => {
+        return request<{ success: boolean; promotion: NativePromotionCampaign }>("/api/admin/promotions", {
+          method: "POST",
+          body: JSON.stringify(payload),
+        });
+      },
+      updatePromotion: async (id: string, patch: Partial<NativePromotionCampaign>) => {
+        return request<{ success: boolean; promotion: NativePromotionCampaign }>(
+          `/api/admin/promotions/${encodeURIComponent(id)}`,
+          { method: "PUT", body: JSON.stringify(patch) }
+        );
+      },
+      deletePromotion: async (id: string) => {
+        return request<{ success: boolean }>(
+          `/api/admin/promotions/${encodeURIComponent(id)}`,
+          { method: "DELETE" }
+        );
+      },
+      listNewsletterSubscribers: async () => {
+        return request<{
+          success: boolean;
+          subscribers: NewsletterSubscriber[];
+          activeCount: number;
+        }>("/api/admin/culture/newsletter");
+      },
+    },
+
     getDocumentTemplates: async () => {
       return request<{ success: boolean; templates: any[] | null }>("/api/admin/document-templates");
     },
@@ -3247,6 +3427,161 @@ export const api = {
     },
     getHomepage: async () => {
       return request<{ success: boolean } & PublicHomepageBundle>("/api/public/homepage");
+    },
+    getCultureFeed: async (track: "artist" | "brand" | "all" = "all") => {
+      return request<{
+        success: boolean;
+        franchises: CultureFranchiseMeta[];
+        posts: CmsBlogPost[];
+        radar: CultureRadarItem[];
+        challenges: CultureChallengeBrief[];
+        drops: CultureResourceDrop[];
+        recommended: CultureRecommendationItem[];
+        preferences: UserCulturePreferences | null;
+        systemNoticeBanner: { enabled: boolean; type: "info" | "warning" | "critical"; text: string } | null;
+      }>(`/api/public/culture/feed?track=${encodeURIComponent(track)}`);
+    },
+    getCultureArticle: async (slug: string, visitorKey?: string) => {
+      const qs = visitorKey ? `?visitorKey=${encodeURIComponent(visitorKey)}` : "";
+      return request<{
+        success: boolean;
+        article: CmsBlogPost;
+        relatedArticles: CmsBlogPost[];
+        nativePromotion: NativePromotionCampaign | null;
+      }>(`/api/public/culture/articles/${encodeURIComponent(slug)}${qs}`);
+    },
+    getCultureRadar: async (params?: { category?: CultureRadarCategory | "all"; track?: string; search?: string }) => {
+      const sp = new URLSearchParams();
+      if (params?.category) sp.set("category", params.category);
+      if (params?.track) sp.set("track", params.track);
+      if (params?.search) sp.set("search", params.search);
+      const qs = sp.toString();
+      return request<{ success: boolean; items: CultureRadarItem[]; total: number }>(
+        `/api/public/culture/radar${qs ? `?${qs}` : ""}`
+      );
+    },
+    downloadCultureDrop: async (idOrSlug: string) => {
+      return request<{
+        success: boolean;
+        drop: CultureResourceDrop;
+        filename: string;
+        contentMarkdown: string;
+      }>(`/api/public/culture/drops/${encodeURIComponent(idOrSlug)}/download`, {
+        method: "POST",
+      });
+    },
+    submitCultureEntry: async (payload: {
+      submissionType: CultureSubmissionType;
+      identityTrack?: "artist" | "brand" | "all";
+      submitterName: string;
+      submitterEmail: string;
+      title: string;
+      summary: string;
+      details?: string;
+      externalUrl?: string;
+      challengeId?: string;
+      workspaceId?: string;
+      consentOriginalRights: boolean;
+      consentPublishFeature: boolean;
+    }) => {
+      return request<{ success: boolean; submission: CultureSubmission }>("/api/public/culture/submissions", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+    },
+    runCultureTool: async (toolId: CultureInteractiveToolId, input: Record<string, any>) => {
+      return request<{ success: boolean; result: CultureInteractiveToolResult }>("/api/public/culture/tools/run", {
+        method: "POST",
+        body: JSON.stringify({ toolId, input }),
+      });
+    },
+    subscribeNewsletter: async (payload: {
+      email: string;
+      name?: string;
+      frequency?: "weekly" | "biweekly";
+      preferredTrack?: "artist" | "brand" | "all";
+      interests?: string[];
+      followedFranchises?: CultureFranchiseId[];
+    }) => {
+      return request<{ success: boolean; subscriber: Partial<NewsletterSubscriber> }>(
+        "/api/public/culture/newsletter/subscribe",
+        {
+          method: "POST",
+          body: JSON.stringify(payload),
+        }
+      );
+    },
+    unsubscribeNewsletter: async (payload: { email?: string; token?: string }) => {
+      return request<{ success: boolean; status: string }>("/api/public/culture/newsletter/unsubscribe", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+    },
+    getEligiblePromotions: async (params: {
+      placement?: NativePromotionPlacement;
+      audience?: NativePromotionAudience;
+      visitorKey?: string;
+      limit?: number;
+    }) => {
+      const sp = new URLSearchParams();
+      if (params.placement) sp.set("placement", params.placement);
+      if (params.audience) sp.set("audience", params.audience);
+      if (params.visitorKey) sp.set("visitorKey", params.visitorKey);
+      if (params.limit) sp.set("limit", String(params.limit));
+      return request<{ success: boolean; promotions: NativePromotionCampaign[] }>(
+        `/api/public/promotions/eligible?${sp.toString()}`
+      );
+    },
+    recordPromotionEvent: async (payload: {
+      campaignId: string;
+      placement?: NativePromotionPlacement;
+      eventType: NativePromotionEventType;
+      visitorKey: string;
+      workspaceId?: string;
+      identityTrack?: "artist" | "brand" | "public";
+      surfacePath?: string;
+    }) => {
+      return request<{ success: boolean; event: any }>("/api/public/promotions/events", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+    },
+  },
+
+  culture: {
+    getPreferences: async () => {
+      return request<{
+        success: boolean;
+        preferences: UserCulturePreferences;
+        submissions: CultureSubmission[];
+      }>("/api/culture/preferences");
+    },
+    updatePreferences: async (patch: Partial<UserCulturePreferences>) => {
+      return request<{ success: boolean; preferences: UserCulturePreferences }>("/api/culture/preferences", {
+        method: "PUT",
+        body: JSON.stringify(patch),
+      });
+    },
+    getRecommendations: async (identity: "artist" | "brand" | "all" = "all") => {
+      return request<{
+        success: boolean;
+        recommended: CultureRecommendationItem[];
+        preferences: UserCulturePreferences;
+      }>(`/api/culture/recommendations?identity=${encodeURIComponent(identity)}`);
+    },
+    saveToolToWorkspace: async (
+      workspaceId: string,
+      payload: { toolId: CultureInteractiveToolId; input: Record<string, any> }
+    ) => {
+      return request<{
+        success: boolean;
+        savedEntityType: string;
+        savedEntity: any;
+        result: CultureInteractiveToolResult;
+      }>(`/api/workspaces/${encodeURIComponent(workspaceId)}/culture/tools/save`, {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
     },
   },
 

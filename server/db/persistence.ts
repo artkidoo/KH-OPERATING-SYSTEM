@@ -83,6 +83,14 @@ const ARRAY_COLLECTIONS = [
   "brand_creative_projects",
   "brand_creative_usage_logs",
   "brain_execution_runs",
+  "culture_radar_items",
+  "culture_submissions",
+  "culture_challenges",
+  "culture_resource_drops",
+  "native_promotions",
+  "native_promotion_events",
+  "newsletter_subscribers",
+  "user_culture_preferences",
 ] as const;
 
 export type ArrayCollectionKey = (typeof ARRAY_COLLECTIONS)[number];
@@ -156,6 +164,14 @@ export function createEmptyDatabase(): DatabaseSchema {
     brand_creative_projects: [],
     brand_creative_usage_logs: [],
     brain_execution_runs: [],
+    culture_radar_items: [],
+    culture_submissions: [],
+    culture_challenges: [],
+    culture_resource_drops: [],
+    native_promotions: [],
+    native_promotion_events: [],
+    newsletter_subscribers: [],
+    user_culture_preferences: [],
     platform_settings: {
       id: "global",
       maintenanceMode: false,

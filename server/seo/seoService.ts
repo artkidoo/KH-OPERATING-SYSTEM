@@ -94,10 +94,10 @@ export const PUBLIC_ROUTE_DEFAULTS: SeoPublicRouteDefault[] = [
   },
   {
     path: "/journal",
-    label: "Blog & Intelligence",
-    defaultTitle: "KeedoHub Blog — Artist Growth, Brand Systems & Creative Intelligence",
+    label: "KH / CULTURE — Editorial, Radar & Tools",
+    defaultTitle: "KH / CULTURE — Creative Intelligence, Radar & Tools — KeedoHub",
     defaultDescription:
-      "Operational playbooks on music release momentum, DSP pitching, brand operating systems, and contextual creative workflows.",
+      "Editorial essays, verified opportunities, creative challenges, and free brand and release planning tools for independent artists and modern businesses.",
     schemaType: "Blog",
     priority: "0.9",
     changefreq: "weekly",

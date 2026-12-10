@@ -503,7 +503,8 @@ function MainAppContent() {
                 {activeTab === "journal" && (
                   <JournalPage
                     onNavigateTab={(tab: string) => setActiveTab(tab as ActiveTab)}
-                    onOpenAuth={(mode) => {
+                    onOpenAuth={(mode, defaultIdentity) => {
+                      if (defaultIdentity) setAuthIdentity(defaultIdentity);
                       setAuthModalMode(mode || "signup");
                       setIsAuthModalOpen(true);
                     }}

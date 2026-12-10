@@ -49,6 +49,15 @@ import { analyticsService } from "./analytics/analyticsService";
 import { WorkflowEngine } from "./workflow/workflowEngine";
 import { serverIntegrationService } from "./integrations/serverIntegrationService";
 import { registerBillingRoutes } from "./billing/billingRoutes";
+import { registerCultureRoutes } from "./routes/cultureRoutes";
+import {
+  CULTURE_CONTENT_TYPES,
+  CULTURE_FRANCHISES,
+  EDITORIAL_STAGES,
+  buildSourceCitationList,
+  sanitizeMultilineText,
+  sanitizePlainText,
+} from "./domain/cultureEngine";
 import { getPaymentProviderStatuses } from "./billing/paymentProviders";
 import { getDatabaseStore } from "./db/persistence";
 import {
@@ -423,6 +432,20 @@ export function requireAuth(req: AuthenticatedRequest, res: Response, next: Next
   req.user = user;
   req.session = session;
   return next();
+}
+
+export function resolveOptionalUser(req: Request): UserRecord | undefined {
+  const authHeader = req.headers.authorization;
+  let token = "";
+  if (authHeader && authHeader.startsWith("Bearer ")) {
+    token = authHeader.split(" ")[1]?.trim() || "";
+  }
+  if (!token || token === "undefined" || token === "null") return undefined;
+  const session = db.getSession(token);
+  if (!session) return undefined;
+  const user = db.getUserById(session.userId);
+  if (!user || user.status === "suspended") return undefined;
+  return user;
 }
 
 // Workspace Access Verification Middleware
@@ -11407,27 +11430,83 @@ apiRouter.post(
         .replace(/^-|-$/g, "")
         .slice(0, 72);
 
+      const validFranchiseIds = new Set<string>(CULTURE_FRANCHISES.map((f) => f.id));
+      const validStages = new Set<string>(EDITORIAL_STAGES);
+      const validContentTypes = new Set<string>(CULTURE_CONTENT_TYPES);
+      const validCovers = new Set<string>([
+        "lead_release",
+        "creative_autopsy",
+        "next_up",
+        "creative_futures",
+        "brand_architecture",
+      ]);
+
+      const franchise = validFranchiseIds.has(String(body.franchise))
+        ? body.franchise
+        : pillar === "brand"
+        ? "fix_this_brand"
+        : pillar === "creative_intelligence"
+        ? "creative_futures"
+        : "next_up";
+
+      const explicitStatus = body.status === "draft" ? "draft" : "published";
+      const editorialStage = validStages.has(String(body.editorialStage))
+        ? body.editorialStage
+        : explicitStatus === "published"
+        ? "published"
+        : "draft";
+      const contentType = validContentTypes.has(String(body.contentType))
+        ? body.contentType
+        : "education";
+      const coverImageKey = validCovers.has(String(body.coverImageKey))
+        ? body.coverImageKey
+        : pillar === "brand"
+        ? "brand_architecture"
+        : pillar === "creative_intelligence"
+        ? "creative_futures"
+        : "lead_release";
+
       const post = db.createCmsBlogPost({
         slug: validateBoundedString(body.slug, "slug", { maxLength: 90 }).value || slugBase || `article-${Date.now()}`,
         pillar,
         pillarLabel,
-        title: titleCheck.value,
-        subtitle: subCheck.value,
+        title: sanitizePlainText(titleCheck.value, 180),
+        subtitle: sanitizePlainText(subCheck.value, 280),
         readTime: validateBoundedString(body.readTime, "readTime", { maxLength: 30 }).value || "5 min read",
         publishedAt:
           validateBoundedString(body.publishedAt, "publishedAt", { maxLength: 40 }).value ||
           new Date().toLocaleDateString("en-US", { month: "long", year: "numeric" }),
         thumbnailSvg: thumb,
         author: { name: authorName, role: authorRole, initials },
-        tags,
-        excerpt: validateBoundedString(body.excerpt, "excerpt", { maxLength: 500 }).value || subCheck.value,
-        content: content.length > 0 ? content : [subCheck.value],
-        takeaways,
+        tags: tags.map((t: string) => sanitizePlainText(t, 40)).filter(Boolean),
+        excerpt: sanitizePlainText(validateBoundedString(body.excerpt, "excerpt", { maxLength: 500 }).value || subCheck.value, 500),
+        content: (content.length > 0 ? content : [subCheck.value]).map((p: string) => sanitizeMultilineText(p, 4000)).filter(Boolean),
+        takeaways: takeaways.map((t: string) => sanitizePlainText(t, 280)).filter(Boolean),
         ctaText:
-          validateBoundedString(body.ctaText, "ctaText", { maxLength: 100 }).value ||
+          sanitizePlainText(validateBoundedString(body.ctaText, "ctaText", { maxLength: 100 }).value, 100) ||
           (pillar === "brand" ? "Open Brand Workspace" : "Launch Artist Workspace"),
         ctaAction: body.ctaAction === "brand_signup" || pillar === "brand" ? "brand_signup" : "artist_signup",
-        status: body.status === "draft" ? "draft" : "published",
+        status: explicitStatus,
+        franchise,
+        editorialStage,
+        contentType,
+        featured: Boolean(body.featured),
+        coverImageKey,
+        scheduledFor: typeof body.scheduledFor === "string" && body.scheduledFor ? body.scheduledFor : undefined,
+        expiresAt: typeof body.expiresAt === "string" && body.expiresAt ? body.expiresAt : undefined,
+        lastVerifiedAt:
+          typeof body.lastVerifiedAt === "string" && body.lastVerifiedAt
+            ? body.lastVerifiedAt
+            : new Date().toISOString(),
+        sources: buildSourceCitationList(body.sources),
+        seoTitle: body.seoTitle ? sanitizePlainText(body.seoTitle, 120) : undefined,
+        seoDescription: body.seoDescription ? sanitizePlainText(body.seoDescription, 220) : undefined,
+        relatedSlugs: Array.isArray(body.relatedSlugs)
+          ? body.relatedSlugs.map((s: unknown) => sanitizePlainText(s, 90)).filter(Boolean)
+          : undefined,
+        linkedToolId: typeof body.linkedToolId === "string" ? (body.linkedToolId as any) : undefined,
+        sourceOrigin:
+          body.sourceOrigin === "ai_assisted_human_reviewed" ? "ai_assisted_human_reviewed" : "editorial",
         updatedBy: req.user!.id,
       });
 
@@ -11440,7 +11519,7 @@ apiRouter.post(
         targetType: "cms",
         targetId: post.id,
         targetName: post.title,
-        details: { status: post.status, pillar: post.pillar },
+        details: { status: post.status, pillar: post.pillar, franchise: post.franchise, editorialStage: post.editorialStage },
         ipAddress: req.ip || "127.0.0.1",
         result: "success",
       });
@@ -11466,20 +11545,29 @@ apiRouter.put(
       const body = req.body || {};
       const updates: Record<string, any> = { updatedBy: req.user!.id };
 
+      if (body.slug !== undefined) {
+        const cleanSlug = sanitizePlainText(body.slug, 90)
+          .toLowerCase()
+          .replace(/[^a-z0-9-]+/g, "-")
+          .replace(/^-|-$/g, "");
+        if (cleanSlug.length >= 3) {
+          updates.slug = cleanSlug;
+        }
+      }
       if (body.title !== undefined) {
         const c = validateBoundedString(body.title, "title", { required: true, minLength: 4, maxLength: 180 });
         if (!c.ok) return res.status(400).json({ error: c.error });
-        updates.title = c.value;
+        updates.title = sanitizePlainText(c.value, 180);
       }
       if (body.subtitle !== undefined) {
         const c = validateBoundedString(body.subtitle, "subtitle", { required: true, minLength: 4, maxLength: 280 });
         if (!c.ok) return res.status(400).json({ error: c.error });
-        updates.subtitle = c.value;
+        updates.subtitle = sanitizePlainText(c.value, 280);
       }
       if (body.excerpt !== undefined) {
         const c = validateBoundedString(body.excerpt, "excerpt", { maxLength: 500 });
         if (!c.ok) return res.status(400).json({ error: c.error });
-        updates.excerpt = c.value;
+        updates.excerpt = sanitizePlainText(c.value, 500);
       }
       if (body.pillar !== undefined && ["artist", "brand", "creative_intelligence"].includes(body.pillar)) {
         updates.pillar = body.pillar;
@@ -11487,7 +11575,7 @@ apiRouter.put(
       if (body.pillarLabel !== undefined) {
         const c = validateBoundedString(body.pillarLabel, "pillarLabel", { maxLength: 60 });
         if (!c.ok) return res.status(400).json({ error: c.error });
-        updates.pillarLabel = c.value;
+        updates.pillarLabel = sanitizePlainText(c.value, 60);
       }
       if (body.thumbnailSvg !== undefined && ["release", "dsp", "brand", "ai"].includes(body.thumbnailSvg)) {
         updates.thumbnailSvg = body.thumbnailSvg;
@@ -11499,22 +11587,62 @@ apiRouter.put(
         updates.publishedAt = validateBoundedString(body.publishedAt, "publishedAt", { maxLength: 40 }).value || existing.publishedAt;
       }
       if (Array.isArray(body.content)) {
-        updates.content = body.content.map((p: unknown) => String(p || "").trim()).filter(Boolean).slice(0, 20);
+        updates.content = body.content.map((p: unknown) => sanitizeMultilineText(p, 4000)).filter(Boolean).slice(0, 24);
       }
       if (Array.isArray(body.takeaways)) {
-        updates.takeaways = body.takeaways.map((t: unknown) => String(t || "").trim()).filter(Boolean).slice(0, 10);
+        updates.takeaways = body.takeaways.map((t: unknown) => sanitizePlainText(t, 280)).filter(Boolean).slice(0, 12);
       }
       if (Array.isArray(body.tags)) {
-        updates.tags = body.tags.map((t: unknown) => String(t || "").trim()).filter(Boolean).slice(0, 8);
+        updates.tags = body.tags.map((t: unknown) => sanitizePlainText(t, 40)).filter(Boolean).slice(0, 10);
       }
       if (body.ctaText !== undefined) {
-        updates.ctaText = validateBoundedString(body.ctaText, "ctaText", { maxLength: 100 }).value || existing.ctaText;
+        updates.ctaText = sanitizePlainText(validateBoundedString(body.ctaText, "ctaText", { maxLength: 100 }).value || existing.ctaText, 100);
       }
       if (body.ctaAction === "artist_signup" || body.ctaAction === "brand_signup") {
         updates.ctaAction = body.ctaAction;
       }
       if (body.status === "published" || body.status === "draft") {
         updates.status = body.status;
+        if (!EDITORIAL_STAGES.includes(body.editorialStage)) {
+          updates.editorialStage =
+            body.status === "published"
+              ? "published"
+              : existing.editorialStage === "archived"
+              ? "archived"
+              : "draft";
+        }
+      }
+      if (CULTURE_FRANCHISES.some((f) => f.id === body.franchise)) {
+        updates.franchise = body.franchise;
+      }
+      if (EDITORIAL_STAGES.includes(body.editorialStage)) {
+        updates.editorialStage = body.editorialStage;
+      }
+      if (CULTURE_CONTENT_TYPES.includes(body.contentType)) {
+        updates.contentType = body.contentType;
+      }
+      if (typeof body.featured === "boolean") {
+        updates.featured = body.featured;
+      }
+      if (
+        ["lead_release", "creative_autopsy", "next_up", "creative_futures", "brand_architecture"].includes(
+          String(body.coverImageKey)
+        )
+      ) {
+        updates.coverImageKey = body.coverImageKey;
+      }
+      if (body.scheduledFor !== undefined) updates.scheduledFor = body.scheduledFor || undefined;
+      if (body.expiresAt !== undefined) updates.expiresAt = body.expiresAt || undefined;
+      if (body.lastVerifiedAt !== undefined) updates.lastVerifiedAt = body.lastVerifiedAt || new Date().toISOString();
+      if (body.sources !== undefined) updates.sources = buildSourceCitationList(body.sources);
+      if (body.seoTitle !== undefined) updates.seoTitle = sanitizePlainText(body.seoTitle, 120) || undefined;
+      if (body.seoDescription !== undefined) updates.seoDescription = sanitizePlainText(body.seoDescription, 220) || undefined;
+      if (Array.isArray(body.relatedSlugs)) {
+        updates.relatedSlugs = body.relatedSlugs.map((s: unknown) => sanitizePlainText(s, 90)).filter(Boolean);
+      }
+      if (body.linkedToolId !== undefined) updates.linkedToolId = body.linkedToolId || undefined;
+      if (body.sourceOrigin === "editorial" || body.sourceOrigin === "ai_assisted_human_reviewed") {
+        updates.sourceOrigin = body.sourceOrigin;
       }
 
       const updated = db.updateCmsBlogPost(req.params.postId, updates);
@@ -11527,7 +11655,7 @@ apiRouter.put(
         targetType: "cms",
         targetId: req.params.postId,
         targetName: updated?.title || existing.title,
-        details: { status: updated?.status },
+        details: { status: updated?.status, franchise: updated?.franchise, editorialStage: updated?.editorialStage },
         ipAddress: req.ip || "127.0.0.1",
         result: "success",
       });
@@ -15296,4 +15424,13 @@ apiRouter.delete(
     res.json({ success: true });
   }
 );
+
+registerCultureRoutes(apiRouter, {
+  requireAuth,
+  requireWorkspaceAccess,
+  requireAdmin,
+  rateLimitPublic: authRateLimit,
+  resolveOptionalUser,
+});
+
 

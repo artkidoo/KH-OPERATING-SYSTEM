@@ -13,6 +13,7 @@ import {
   AlertTriangle,
   Eye,
 } from "lucide-react";
+import { WorkspaceCulturePulse } from "../culture/WorkspaceCulturePulse";
 
 function badgeClassForKitStatus(status: string): string {
   switch (status) {
@@ -437,6 +438,13 @@ export function BrandHome({
           </div>
         </div>
       </div>
+
+      <WorkspaceCulturePulse
+        identity="brand"
+        workspaceId={ws?.id}
+        placement="workspace_contextual"
+        onNavigateSection={onNavigateSection}
+      />
     </div>
   );
 }

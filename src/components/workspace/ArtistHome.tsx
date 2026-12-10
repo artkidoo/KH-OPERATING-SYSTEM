@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { ArtistReleasePlan } from "../../types";
 import { RequestCoverArtworkModal } from "./RequestCoverArtworkModal";
+import { WorkspaceCulturePulse } from "../culture/WorkspaceCulturePulse";
 
 export function ArtistHome({
   onNotify,
@@ -652,6 +653,13 @@ export function ArtistHome({
           </div>
         )}
       </div>
+
+      <WorkspaceCulturePulse
+        identity="artist"
+        workspaceId={activeWorkspace?.id}
+        placement="workspace_contextual"
+        onNavigateSection={onNavigateSection}
+      />
 
       {/* Cover Artwork Request Modal */}
       <RequestCoverArtworkModal

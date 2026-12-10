@@ -1,14 +1,17 @@
-import React from "react";
-import { ActiveTab } from "../../types";
+import React, { useEffect, useState } from "react";
+import { ActiveTab, CultureResourceDrop } from "../../types";
+import { api } from "../../services/api";
 import {
   ArrowRight,
   BookOpen,
   Disc3,
+  Download,
   FileText,
   Layers,
   ShieldCheck,
   Sparkles,
 } from "lucide-react";
+import { NativePromotionSlot } from "../culture/NativePromotionSlot";
 
 interface PageProps {
   onNavigateTab: (tab: ActiveTab, section?: any) => void;
@@ -16,6 +19,47 @@ interface PageProps {
 }
 
 export const ResourcesPage: React.FC<PageProps> = ({ onNavigateTab, openBriefModal }) => {
+  const [drops, setDrops] = useState<CultureResourceDrop[]>([]);
+  const [downloadingId, setDownloadingId] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    api.publicContent
+      .getCultureFeed("all")
+      .then((res) => {
+        if (active && Array.isArray(res.drops)) {
+          setDrops(res.drops);
+        }
+      })
+      .catch(() => {
+        // non-blocking
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleDownloadDrop = async (drop: CultureResourceDrop) => {
+    setDownloadingId(drop.id);
+    try {
+      const res = await api.publicContent.downloadCultureDrop(drop.id);
+      setDrops((prev) => prev.map((d) => (d.id === res.drop.id ? res.drop : d)));
+      const blob = new Blob([res.contentMarkdown], { type: "text/markdown;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = res.filename || `${drop.slug}.md`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    } catch {
+      // ignore error
+    } finally {
+      setDownloadingId(null);
+    }
+  };
+
   const pathways = [
     {
       id: "release-readiness",
@@ -79,21 +123,21 @@ export const ResourcesPage: React.FC<PageProps> = ({ onNavigateTab, openBriefMod
         <div className="max-w-3xl space-y-4">
           <div className="flex items-center gap-2 font-mono text-[10px] sm:text-xs font-bold uppercase tracking-[0.18em] text-[var(--accent-pill-text)]">
             <span className="h-[2px] w-4 bg-theme-accent shrink-0" />
-            <span>Curated Creative Resources</span>
+            <span>Curated Creative Resources &amp; Drops</span>
           </div>
           <h1 className="font-['Space_Grotesk'] text-2xl sm:text-4xl md:text-5xl font-bold text-[var(--bento-text)] tracking-tight leading-tight">
             Creative Resources for Releases and Brand Growth.
           </h1>
           <p className="text-sm sm:text-base text-[var(--bento-muted)] leading-relaxed">
-            Explore the release, identity, marketing, and executive document pathways organized inside KeedoHub.
+            Explore release, identity, marketing, and executive document pathways alongside downloadable playbooks synced from KH / CULTURE.
           </p>
           <div className="pt-1 flex flex-wrap items-center gap-2.5">
             <button
               type="button"
-              onClick={() => onNavigateTab("command-center", "library")}
+              onClick={() => onNavigateTab("journal")}
               className="px-4 sm:px-5 py-2.5 rounded-xl bg-theme-accent text-white font-bold text-xs sm:text-sm font-['Space_Grotesk'] inline-flex items-center gap-2 shadow-sm hover:opacity-95 transition-opacity cursor-pointer"
             >
-              <span>Open Library</span>
+              <span>Open Tools Lab &amp; KH Culture</span>
               <ArrowRight className="w-4 h-4" />
             </button>
             <button
@@ -106,6 +150,62 @@ export const ResourcesPage: React.FC<PageProps> = ({ onNavigateTab, openBriefMod
           </div>
         </div>
       </section>
+
+      {/* Downloadable Creative Drops */}
+      {drops.length > 0 && (
+        <section className="space-y-4">
+          <div className="flex flex-wrap items-end justify-between gap-2 border-b border-[var(--bento-border)] pb-3">
+            <div>
+              <div className="font-mono text-[10px] sm:text-xs font-bold uppercase tracking-wider text-[var(--accent-pill-text)]">
+                Creative Drops
+              </div>
+              <h2 className="font-['Space_Grotesk'] text-xl sm:text-2xl font-bold text-[var(--bento-text)]">
+                Downloadable Playbooks &amp; Checklists
+              </h2>
+            </div>
+            <button
+              type="button"
+              onClick={() => onNavigateTab("journal")}
+              className="text-xs font-bold text-[var(--accent-pill-text)] hover:underline cursor-pointer"
+            >
+              See All in KH / CULTURE
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            {drops.slice(0, 3).map((drop) => (
+              <div
+                key={drop.id}
+                className="bento-card p-5 rounded-2xl border border-[var(--bento-border)] flex flex-col justify-between gap-4"
+              >
+                <div className="space-y-2">
+                  <div className="font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--accent-pill-text)]">
+                    {drop.category} · {drop.track}
+                  </div>
+                  <h3 className="font-['Space_Grotesk'] text-base font-bold text-[var(--bento-text)]">
+                    {drop.title}
+                  </h3>
+                  <p className="text-xs text-[var(--bento-muted)] leading-relaxed">{drop.summary}</p>
+                </div>
+                <div className="pt-3 border-t border-[var(--bento-border)] flex items-center justify-between gap-2">
+                  <span className="font-mono text-[10px] text-[var(--bento-subtle)]">
+                    {drop.downloadCount} downloads
+                  </span>
+                  <button
+                    type="button"
+                    disabled={downloadingId === drop.id}
+                    onClick={() => handleDownloadDrop(drop)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-theme-accent text-white font-['Space_Grotesk'] font-bold text-xs cursor-pointer hover:opacity-95"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>{downloadingId === drop.id ? "Preparing..." : "Download"}</span>
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       <section className="space-y-4 sm:space-y-6">
         <div className="space-y-1">
@@ -151,6 +251,13 @@ export const ResourcesPage: React.FC<PageProps> = ({ onNavigateTab, openBriefMod
           })}
         </div>
       </section>
+
+      <NativePromotionSlot
+        placement="resource_drop"
+        audience="all"
+        surfacePath="/resources"
+        onNavigateTab={onNavigateTab}
+      />
     </div>
   );
 };

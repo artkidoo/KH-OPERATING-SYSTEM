@@ -58,8 +58,23 @@ import type {
   BrandCreativeTemplateStatus,
   BrandCreativeProject,
   BrandCreativeUsageLog,
+  CultureRadarItem,
+  CultureSubmission,
+  CultureChallengeBrief,
+  CultureResourceDrop,
+  NativePromotionCampaign,
+  NativePromotionEventRecord,
+  NewsletterSubscriber,
+  UserCulturePreferences,
 } from "../src/types";
 import { DEFAULT_BRAND_KIT, DEFAULT_CMS_BLOG_POSTS } from "./domain/brandRoom";
+import {
+  computeRadarFreshness,
+  generateUnsubscribeToken,
+  isArticlePubliclyVisible,
+  isRadarPubliclyActive,
+  selectEligibleNativePromotions,
+} from "./domain/cultureEngine";
 import { DEFAULT_BRAND_ROOM_MOTION_COMPOSITIONS } from "./domain/brandRoomStudio";
 import {
   buildDefaultVariantConfigs,
@@ -206,7 +221,7 @@ export interface AdminAuditLogRecord {
   adminName: string;
   adminRole: SystemAdminRole;
   action: string;
-  targetType: 'user' | 'workspace' | 'feature_flag' | 'system' | 'support' | 'security' | 'brand_room' | 'brand_creative_catalog' | 'cms' | 'homepage' | 'creative_request' | 'production_job' | 'asset' | 'billing' | 'document_template' | 'document_request' | 'generated_document';
+  targetType: 'user' | 'workspace' | 'feature_flag' | 'system' | 'support' | 'security' | 'brand_room' | 'brand_creative_catalog' | 'cms' | 'homepage' | 'creative_request' | 'production_job' | 'asset' | 'billing' | 'document_template' | 'document_request' | 'generated_document' | 'culture_radar' | 'culture_submission' | 'culture_drop' | 'culture_challenge' | 'native_promotion' | 'newsletter';
   targetId: string;
   targetName?: string;
   details: string | Record<string, any>;
@@ -2208,6 +2223,14 @@ export interface DatabaseSchema {
   brand_creative_projects: BrandCreativeProject[];
   brand_creative_usage_logs: BrandCreativeUsageLog[];
   brain_execution_runs: BrainExecutionRunRecord[];
+  culture_radar_items: CultureRadarItem[];
+  culture_submissions: CultureSubmission[];
+  culture_challenges: CultureChallengeBrief[];
+  culture_resource_drops: CultureResourceDrop[];
+  native_promotions: NativePromotionCampaign[];
+  native_promotion_events: NativePromotionEventRecord[];
+  newsletter_subscribers: NewsletterSubscriber[];
+  user_culture_preferences: UserCulturePreferences[];
   platform_settings: PlatformSettingsRecord;
 }
 
@@ -8732,12 +8755,16 @@ export class Database {
       raw.length === 0 && !ps.cmsBlogInitialized
         ? DEFAULT_CMS_BLOG_POSTS.map((p) => ({ ...p }))
         : [...raw];
-    const filtered = onlyPublished ? list.filter((p) => p.status === "published") : list;
+    const filtered = onlyPublished ? list.filter((p) => isArticlePubliclyVisible(p)) : list;
     return filtered.sort((a, b) => (b.updatedAt || b.createdAt).localeCompare(a.updatedAt || a.createdAt));
   }
 
   public getCmsBlogPostById(id: string): CmsBlogPost | undefined {
     return this.getCmsBlogPosts(false).find((p) => p.id === id);
+  }
+
+  public getCmsBlogPostBySlug(slug: string, onlyPublished = false): CmsBlogPost | undefined {
+    return this.getCmsBlogPosts(onlyPublished).find((p) => p.slug === slug);
   }
 
   public createCmsBlogPost(
@@ -9371,6 +9398,17 @@ export class Database {
           location: seo.organizationLocation || "Lagos, Nigeria",
           websiteUrl: (kit.websiteUrl || "https://keedohub.com.ng").trim(),
         },
+        featuredPromotions: selectEligibleNativePromotions(
+          this.getNativePromotions(),
+          this.getNativePromotionEvents(),
+          {
+            placement: "homepage_featured",
+            audience: "all",
+            visitorKey: "homepage",
+            limit: 2,
+          }
+        ),
+        radarHighlights: this.getCultureRadarItems(true).slice(0, 4),
       },
     };
   }
@@ -12066,6 +12104,400 @@ export class Database {
     if (!existing) throw new Error("Brain execution run not found: " + runId);
     Object.assign(existing, updates, { updatedAt: new Date().toISOString() });
     this.save();
+    return existing;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Phase 24 — Culture, Creative Radar, Submissions, Challenges, Drops, Native Promotions & Preferences
+  // ---------------------------------------------------------------------------
+  public getCultureRadarItems(onlyPublic = false): CultureRadarItem[] {
+    if (!Array.isArray(this.data.culture_radar_items)) this.data.culture_radar_items = [];
+    const nowMs = Date.now();
+    const mapped = this.data.culture_radar_items.map((item) => ({
+      ...item,
+      freshness: computeRadarFreshness(item, nowMs),
+    }));
+    const list = onlyPublic ? mapped.filter((item) => isRadarPubliclyActive(item, nowMs)) : mapped;
+    return list.sort((a, b) => (b.verifiedAt || b.createdAt).localeCompare(a.verifiedAt || a.createdAt));
+  }
+
+  public getCultureRadarItemById(id: string): CultureRadarItem | undefined {
+    return (this.data.culture_radar_items || []).find((i) => i.id === id);
+  }
+
+  public createCultureRadarItem(
+    input: Omit<CultureRadarItem, "id" | "createdAt" | "updatedAt">
+  ): CultureRadarItem {
+    if (!Array.isArray(this.data.culture_radar_items)) this.data.culture_radar_items = [];
+    const now = new Date().toISOString();
+    const record: CultureRadarItem = {
+      id: "rad_" + crypto.randomUUID().slice(0, 8),
+      ...input,
+      createdAt: now,
+      updatedAt: now,
+    };
+    record.freshness = computeRadarFreshness(record);
+    this.data.culture_radar_items.unshift(record);
+    this.persist();
+    return record;
+  }
+
+  public updateCultureRadarItem(
+    id: string,
+    updates: Partial<Omit<CultureRadarItem, "id" | "createdAt">>
+  ): CultureRadarItem | undefined {
+    const item = (this.data.culture_radar_items || []).find((i) => i.id === id);
+    if (!item) return undefined;
+    Object.assign(item, updates, { updatedAt: new Date().toISOString() });
+    item.freshness = computeRadarFreshness(item);
+    this.persist();
+    return item;
+  }
+
+  public deleteCultureRadarItem(id: string): boolean {
+    const before = (this.data.culture_radar_items || []).length;
+    this.data.culture_radar_items = (this.data.culture_radar_items || []).filter((i) => i.id !== id);
+    if (this.data.culture_radar_items.length === before) return false;
+    this.persist();
+    return true;
+  }
+
+  public expireStaleRadarItems(): { expiredCount: number } {
+    if (!Array.isArray(this.data.culture_radar_items)) return { expiredCount: 0 };
+    const nowMs = Date.now();
+    let expiredCount = 0;
+    for (const item of this.data.culture_radar_items) {
+      if (item.status === "active" && item.expiresAt) {
+        const expMs = Date.parse(item.expiresAt);
+        if (!Number.isNaN(expMs) && expMs <= nowMs) {
+          item.status = "expired";
+          item.freshness = "expired";
+          item.updatedAt = new Date().toISOString();
+          expiredCount += 1;
+        }
+      }
+    }
+    if (expiredCount > 0) this.persist();
+    return { expiredCount };
+  }
+
+  public getCultureSubmissions(filters?: { userId?: string; workspaceId?: string }): CultureSubmission[] {
+    if (!Array.isArray(this.data.culture_submissions)) this.data.culture_submissions = [];
+    let list = [...this.data.culture_submissions];
+    if (filters?.userId) list = list.filter((s) => s.userId === filters.userId);
+    if (filters?.workspaceId) list = list.filter((s) => s.workspaceId === filters.workspaceId);
+    return list.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  }
+
+  public getCultureSubmissionById(id: string): CultureSubmission | undefined {
+    return (this.data.culture_submissions || []).find((s) => s.id === id);
+  }
+
+  public createCultureSubmission(
+    input: Omit<CultureSubmission, "id" | "createdAt" | "updatedAt">
+  ): CultureSubmission {
+    if (!Array.isArray(this.data.culture_submissions)) this.data.culture_submissions = [];
+    const now = new Date().toISOString();
+    const record: CultureSubmission = {
+      id: "sub_" + crypto.randomUUID().slice(0, 8),
+      ...input,
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.data.culture_submissions.unshift(record);
+    this.persist();
+    return record;
+  }
+
+  public updateCultureSubmission(
+    id: string,
+    updates: Partial<Omit<CultureSubmission, "id" | "createdAt">>
+  ): CultureSubmission | undefined {
+    const item = (this.data.culture_submissions || []).find((s) => s.id === id);
+    if (!item) return undefined;
+    Object.assign(item, updates, { updatedAt: new Date().toISOString() });
+    this.persist();
+    return item;
+  }
+
+  public getCultureChallenges(onlyOpen = false): CultureChallengeBrief[] {
+    if (!Array.isArray(this.data.culture_challenges)) this.data.culture_challenges = [];
+    const list = onlyOpen
+      ? this.data.culture_challenges.filter((c) => c.status === "open" || c.status === "judging")
+      : [...this.data.culture_challenges];
+    return list.sort((a, b) => Number(b.featured) - Number(a.featured));
+  }
+
+  public createCultureChallenge(
+    input: Omit<CultureChallengeBrief, "id" | "createdAt" | "updatedAt">
+  ): CultureChallengeBrief {
+    if (!Array.isArray(this.data.culture_challenges)) this.data.culture_challenges = [];
+    const now = new Date().toISOString();
+    const record: CultureChallengeBrief = {
+      id: "chal_" + crypto.randomUUID().slice(0, 8),
+      ...input,
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.data.culture_challenges.unshift(record);
+    this.persist();
+    return record;
+  }
+
+  public updateCultureChallenge(
+    id: string,
+    updates: Partial<Omit<CultureChallengeBrief, "id" | "createdAt">>
+  ): CultureChallengeBrief | undefined {
+    const item = (this.data.culture_challenges || []).find((c) => c.id === id);
+    if (!item) return undefined;
+    Object.assign(item, updates, { updatedAt: new Date().toISOString() });
+    this.persist();
+    return item;
+  }
+
+  public getCultureResourceDrops(onlyPublished = false): CultureResourceDrop[] {
+    if (!Array.isArray(this.data.culture_resource_drops)) this.data.culture_resource_drops = [];
+    const list = onlyPublished
+      ? this.data.culture_resource_drops.filter((d) => d.status === "published")
+      : [...this.data.culture_resource_drops];
+    return list.sort((a, b) => Number(b.featured) - Number(a.featured));
+  }
+
+  public getCultureResourceDropById(idOrSlug: string): CultureResourceDrop | undefined {
+    return (this.data.culture_resource_drops || []).find(
+      (d) => d.id === idOrSlug || d.slug === idOrSlug
+    );
+  }
+
+  public createCultureResourceDrop(
+    input: Omit<CultureResourceDrop, "id" | "downloadCount" | "createdAt" | "updatedAt">
+  ): CultureResourceDrop {
+    if (!Array.isArray(this.data.culture_resource_drops)) this.data.culture_resource_drops = [];
+    const now = new Date().toISOString();
+    const record: CultureResourceDrop = {
+      id: "drop_" + crypto.randomUUID().slice(0, 8),
+      ...input,
+      downloadCount: 0,
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.data.culture_resource_drops.unshift(record);
+    this.persist();
+    return record;
+  }
+
+  public updateCultureResourceDrop(
+    id: string,
+    updates: Partial<Omit<CultureResourceDrop, "id" | "createdAt">>
+  ): CultureResourceDrop | undefined {
+    const item = (this.data.culture_resource_drops || []).find((d) => d.id === id);
+    if (!item) return undefined;
+    Object.assign(item, updates, { updatedAt: new Date().toISOString() });
+    this.persist();
+    return item;
+  }
+
+  public recordCultureDropDownload(idOrSlug: string): CultureResourceDrop | undefined {
+    const item = this.getCultureResourceDropById(idOrSlug);
+    if (!item || item.status !== "published") return undefined;
+    item.downloadCount = (item.downloadCount || 0) + 1;
+    item.updatedAt = new Date().toISOString();
+    this.persist();
+    return item;
+  }
+
+  public getNativePromotions(): NativePromotionCampaign[] {
+    if (!Array.isArray(this.data.native_promotions)) this.data.native_promotions = [];
+    return [...this.data.native_promotions].sort((a, b) => (b.priority || 0) - (a.priority || 0));
+  }
+
+  public getNativePromotionById(id: string): NativePromotionCampaign | undefined {
+    return (this.data.native_promotions || []).find((p) => p.id === id);
+  }
+
+  public createNativePromotion(
+    input: Omit<NativePromotionCampaign, "id" | "createdAt" | "updatedAt">
+  ): NativePromotionCampaign {
+    if (!Array.isArray(this.data.native_promotions)) this.data.native_promotions = [];
+    const now = new Date().toISOString();
+    const record: NativePromotionCampaign = {
+      id: "promo_" + crypto.randomUUID().slice(0, 8),
+      ...input,
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.data.native_promotions.unshift(record);
+    this.persist();
+    return record;
+  }
+
+  public updateNativePromotion(
+    id: string,
+    updates: Partial<Omit<NativePromotionCampaign, "id" | "createdAt">>
+  ): NativePromotionCampaign | undefined {
+    const item = (this.data.native_promotions || []).find((p) => p.id === id);
+    if (!item) return undefined;
+    Object.assign(item, updates, { updatedAt: new Date().toISOString() });
+    this.persist();
+    return item;
+  }
+
+  public deleteNativePromotion(id: string): boolean {
+    const before = (this.data.native_promotions || []).length;
+    this.data.native_promotions = (this.data.native_promotions || []).filter((p) => p.id !== id);
+    if (this.data.native_promotions.length === before) return false;
+    this.persist();
+    return true;
+  }
+
+  public getNativePromotionEvents(): NativePromotionEventRecord[] {
+    if (!Array.isArray(this.data.native_promotion_events)) this.data.native_promotion_events = [];
+    return [...this.data.native_promotion_events];
+  }
+
+  public recordNativePromotionEvent(
+    input: Omit<NativePromotionEventRecord, "id" | "dayKey" | "createdAt">
+  ): NativePromotionEventRecord {
+    if (!Array.isArray(this.data.native_promotion_events)) this.data.native_promotion_events = [];
+    const now = new Date().toISOString();
+    const dayKey = now.slice(0, 10);
+
+    // Prevent noisy duplicate impression rows for the same visitor/campaign/day
+    if (input.eventType === "impression") {
+      const existing = this.data.native_promotion_events.find(
+        (e) =>
+          e.campaignId === input.campaignId &&
+          e.eventType === "impression" &&
+          e.dayKey === dayKey &&
+          ((input.userId && e.userId === input.userId) || e.visitorKey === input.visitorKey)
+      );
+      if (existing) return existing;
+    }
+
+    const record: NativePromotionEventRecord = {
+      id: "pevt_" + crypto.randomUUID().slice(0, 8),
+      ...input,
+      dayKey,
+      createdAt: now,
+    };
+    this.data.native_promotion_events.unshift(record);
+    // Keep bounded event log in storage (last 15,000 events)
+    if (this.data.native_promotion_events.length > 15000) {
+      this.data.native_promotion_events = this.data.native_promotion_events.slice(0, 15000);
+    }
+    this.persist();
+    return record;
+  }
+
+  public getNewsletterSubscribers(): NewsletterSubscriber[] {
+    if (!Array.isArray(this.data.newsletter_subscribers)) this.data.newsletter_subscribers = [];
+    return [...this.data.newsletter_subscribers].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  }
+
+  public upsertNewsletterSubscription(input: {
+    email: string;
+    name?: string;
+    frequency?: "weekly" | "biweekly";
+    interests?: string[];
+    followedFranchises?: any[];
+    preferredTrack?: "artist" | "brand" | "all";
+  }): NewsletterSubscriber {
+    if (!Array.isArray(this.data.newsletter_subscribers)) this.data.newsletter_subscribers = [];
+    const normEmail = input.email.trim().toLowerCase();
+    const now = new Date().toISOString();
+    const existing = this.data.newsletter_subscribers.find((s) => s.email === normEmail);
+    if (existing) {
+      existing.status = "active";
+      if (input.name !== undefined) existing.name = input.name;
+      if (input.frequency) existing.frequency = input.frequency;
+      if (Array.isArray(input.interests)) existing.interests = input.interests;
+      if (Array.isArray(input.followedFranchises)) existing.followedFranchises = input.followedFranchises;
+      if (input.preferredTrack) existing.preferredTrack = input.preferredTrack;
+      existing.updatedAt = now;
+      this.persist();
+      return existing;
+    }
+    const created: NewsletterSubscriber = {
+      id: "nws_" + crypto.randomUUID().slice(0, 8),
+      email: normEmail,
+      name: input.name,
+      frequency: input.frequency || "weekly",
+      interests: Array.isArray(input.interests) ? input.interests : [],
+      followedFranchises: Array.isArray(input.followedFranchises) ? input.followedFranchises : [],
+      preferredTrack: input.preferredTrack || "all",
+      status: "active",
+      unsubscribeToken: generateUnsubscribeToken(),
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.data.newsletter_subscribers.unshift(created);
+    this.persist();
+    return created;
+  }
+
+  public unsubscribeNewsletterByEmailOrToken(params: { email?: string; token?: string }): NewsletterSubscriber | undefined {
+    if (!Array.isArray(this.data.newsletter_subscribers)) return undefined;
+    const sub = this.data.newsletter_subscribers.find(
+      (s) =>
+        (params.token && s.unsubscribeToken === params.token) ||
+        (params.email && s.email === params.email.trim().toLowerCase())
+    );
+    if (!sub) return undefined;
+    sub.status = "unsubscribed";
+    sub.updatedAt = new Date().toISOString();
+    this.persist();
+    return sub;
+  }
+
+  public getUserCulturePreferences(userId: string): UserCulturePreferences {
+    if (!Array.isArray(this.data.user_culture_preferences)) this.data.user_culture_preferences = [];
+    const existing = this.data.user_culture_preferences.find((p) => p.userId === userId);
+    if (existing) return existing;
+    return {
+      id: `ucp_${userId}`,
+      userId,
+      savedArticleSlugs: [],
+      savedDropIds: [],
+      savedRadarIds: [],
+      followedFranchises: [],
+      followedCategories: [],
+      weeklyDigestOptIn: false,
+      digestFrequency: "weekly",
+      updatedAt: new Date().toISOString(),
+    };
+  }
+
+  public updateUserCulturePreferences(
+    userId: string,
+    patch: Partial<Omit<UserCulturePreferences, "id" | "userId">>
+  ): UserCulturePreferences {
+    if (!Array.isArray(this.data.user_culture_preferences)) this.data.user_culture_preferences = [];
+    let existing = this.data.user_culture_preferences.find((p) => p.userId === userId);
+    const now = new Date().toISOString();
+    if (!existing) {
+      existing = {
+        id: "ucp_" + crypto.randomUUID().slice(0, 8),
+        userId,
+        savedArticleSlugs: [],
+        savedDropIds: [],
+        savedRadarIds: [],
+        followedFranchises: [],
+        followedCategories: [],
+        weeklyDigestOptIn: false,
+        digestFrequency: "weekly",
+        updatedAt: now,
+      };
+      this.data.user_culture_preferences.push(existing);
+    }
+    if (Array.isArray(patch.savedArticleSlugs)) existing.savedArticleSlugs = Array.from(new Set(patch.savedArticleSlugs)).slice(0, 100);
+    if (Array.isArray(patch.savedDropIds)) existing.savedDropIds = Array.from(new Set(patch.savedDropIds)).slice(0, 100);
+    if (Array.isArray(patch.savedRadarIds)) existing.savedRadarIds = Array.from(new Set(patch.savedRadarIds)).slice(0, 100);
+    if (Array.isArray(patch.followedFranchises)) existing.followedFranchises = Array.from(new Set(patch.followedFranchises)).slice(0, 10);
+    if (Array.isArray(patch.followedCategories)) existing.followedCategories = Array.from(new Set(patch.followedCategories)).slice(0, 20);
+    if (typeof patch.weeklyDigestOptIn === "boolean") existing.weeklyDigestOptIn = patch.weeklyDigestOptIn;
+    if (patch.digestFrequency === "weekly" || patch.digestFrequency === "biweekly") existing.digestFrequency = patch.digestFrequency;
+    existing.updatedAt = now;
+    this.persist();
     return existing;
   }
 }

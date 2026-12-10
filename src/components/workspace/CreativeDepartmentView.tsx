@@ -3,6 +3,7 @@ import { useMembership } from "../../hooks/useMembership";
 import { useWorkspace } from "../../context/WorkspaceContext";
 import { ActiveTab } from "../../types";
 import { WorkspaceModuleSkeleton } from "../skeletons/ModuleSkeletons";
+import { NativePromotionSlot } from "../culture/NativePromotionSlot";
 
 const ReleasesView = lazy(() =>
   import("./ReleasesView").then((m) => ({ default: m.ReleasesView }))
@@ -173,6 +174,16 @@ export function CreativeDepartmentView({
             />
           )}
         </Suspense>
+
+        <NativePromotionSlot
+          placement="creative_dept"
+          audience="brand"
+          identityTrack="brand"
+          surfacePath="/workspace/creative-department"
+          compact
+          onNavigateSection={onNavigateSection}
+          onNavigateTab={onNavigateTab}
+        />
       </div>
     );
   }
@@ -346,6 +357,16 @@ export function CreativeDepartmentView({
           </div>
         </div>
       )}
+
+      <NativePromotionSlot
+        placement="creative_dept"
+        audience="artist"
+        identityTrack="artist"
+        surfacePath="/workspace/creative-department"
+        compact
+        onNavigateSection={onNavigateSection}
+        onNavigateTab={onNavigateTab}
+      />
     </div>
   );
 }

@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { ShieldCheck } from "lucide-react";
-import { ActiveTab, SeoPlatformConfig, SeoPublicRouteDefault } from "../../types";
+import { ActiveTab, CmsBlogPost, SeoPlatformConfig, SeoPublicRouteDefault } from "../../types";
 import { api } from "../../services/api";
 import { isPublicTab } from "../../utils/navigation";
 
@@ -119,6 +119,7 @@ export const SeoHead: React.FC<SeoHeadProps> = ({ activeTab }) => {
   const [pathname, setPathname] = useState<string>(() =>
     typeof window !== "undefined" ? window.location.pathname : "/"
   );
+  const [articleSeoMeta, setArticleSeoMeta] = useState<CmsBlogPost | null>(null);
   const lastTrackedPageRef = useRef<string>("");
 
   const loadSeo = async () => {
@@ -181,6 +182,27 @@ export const SeoHead: React.FC<SeoHeadProps> = ({ activeTab }) => {
   })();
 
   useEffect(() => {
+    const match = mappedPath.match(/^\/(?:journal|blog)\/([^/]+)$/i);
+    if (!match || isPrivate) {
+      setArticleSeoMeta(null);
+      return;
+    }
+    const slug = decodeURIComponent(match[1]);
+    let active = true;
+    api.publicContent
+      .getCultureArticle(slug)
+      .then((res) => {
+        if (active && res.article) setArticleSeoMeta(res.article);
+      })
+      .catch(() => {
+        if (active) setArticleSeoMeta(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [mappedPath, isPrivate]);
+
+  useEffect(() => {
     if (typeof document === "undefined") return;
 
     const baseSiteUrl = (seoConfig?.siteUrl || window.location.origin || "https://keedohub.com.ng").replace(
@@ -225,14 +247,18 @@ export const SeoHead: React.FC<SeoHeadProps> = ({ activeTab }) => {
 
     const routeDefault = routeDefaults.find((r) => r.path === baseRoutePath);
     const override = seoConfig?.routeOverrides?.[baseRoutePath];
+    const isArticleRoute = mappedPath.startsWith("/journal/") && articleSeoMeta;
 
     const title =
+      (isArticleRoute && (articleSeoMeta.seoTitle || `${articleSeoMeta.title} — ${orgName}`)) ||
       (override?.title && override.title.trim()) ||
       routeDefault?.defaultTitle ||
       seoConfig?.defaultTitle ||
       "KeedoHub — Creative Infrastructure for Artists & Businesses";
 
     const description =
+      (isArticleRoute &&
+        (articleSeoMeta.seoDescription || articleSeoMeta.excerpt || articleSeoMeta.subtitle)) ||
       (override?.description && override.description.trim()) ||
       routeDefault?.defaultDescription ||
       seoConfig?.defaultDescription ||
@@ -344,8 +370,13 @@ export const SeoHead: React.FC<SeoHeadProps> = ({ activeTab }) => {
     } else if (mappedPath.startsWith("/journal/")) {
       graph.push({
         "@type": "Article",
-        headline: title,
+        headline: articleSeoMeta?.title || title,
         description,
+        datePublished: articleSeoMeta?.createdAt,
+        dateModified: articleSeoMeta?.updatedAt || articleSeoMeta?.createdAt,
+        author: articleSeoMeta?.author
+          ? { "@type": "Person", name: articleSeoMeta.author.name }
+          : { "@id": `${baseSiteUrl}/#organization` },
         publisher: { "@id": `${baseSiteUrl}/#organization` },
         mainEntityOfPage: canonicalUrl,
       });
@@ -402,7 +433,7 @@ export const SeoHead: React.FC<SeoHeadProps> = ({ activeTab }) => {
         page_path: mappedPath,
       });
     }
-  }, [activeTab, mappedPath, isPrivate, validGa4Id, consent, seoConfig, routeDefaults]);
+  }, [activeTab, mappedPath, isPrivate, validGa4Id, consent, seoConfig, routeDefaults, articleSeoMeta]);
 
   const handleConsentDecision = (decision: "granted" | "denied") => {
     try {

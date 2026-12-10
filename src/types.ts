@@ -4186,6 +4186,78 @@ export interface BrandRoomAsset {
   updatedAt: string;
 }
 
+export type CultureFranchiseId =
+  | 'the_creative_autopsy'
+  | 'next_up'
+  | 'fix_this_brand'
+  | 'kh_creative_challenge'
+  | 'opportunity_radar'
+  | 'creative_drop'
+  | 'creative_futures';
+
+export type CultureEditorialStage =
+  | 'idea'
+  | 'research'
+  | 'brief'
+  | 'draft'
+  | 'editorial_review'
+  | 'fact_check'
+  | 'design'
+  | 'approved'
+  | 'scheduled'
+  | 'published'
+  | 'archived';
+
+export type CultureContentType =
+  | 'original_reporting'
+  | 'opinion'
+  | 'education'
+  | 'opportunity'
+  | 'community'
+  | 'resource_drop'
+  | 'case_study';
+
+export type CultureCoverImageKey =
+  | 'lead_release'
+  | 'creative_autopsy'
+  | 'next_up'
+  | 'creative_futures'
+  | 'brand_architecture';
+
+export type CultureInteractiveToolId =
+  | 'brand_audit'
+  | 'release_planner'
+  | 'creative_brief_builder'
+  | 'content_idea_engine'
+  | 'creative_direction_builder'
+  | 'campaign_planner';
+
+export interface CultureSourceCitation {
+  label: string;
+  url: string;
+  verifiedAt?: string;
+}
+
+export interface CultureRevisionEntry {
+  id: string;
+  stage: CultureEditorialStage;
+  status: 'published' | 'draft';
+  actorName: string;
+  note: string;
+  timestamp: string;
+}
+
+export interface CultureRepurposedAssets {
+  carouselSlides: string[];
+  shortFormScript: string;
+  newsletterSummary: string;
+  quoteCards: string[];
+  editorialExcerpts: string[];
+  discussionPrompts: string[];
+  generatedAt: string;
+  source?: 'gemini' | 'editorial_engine';
+}
+
 export interface CmsBlogPost {
   id: string;
   slug: string;
@@ -4211,6 +4283,31 @@ export interface CmsBlogPost {
   updatedBy?: string;
   createdAt: string;
   updatedAt: string;
+  // ---- Phase 24 Culture & Editorial Intelligence (optional for full backward compatibility) ----
+  franchise?: CultureFranchiseId;
+  editorialStage?: CultureEditorialStage;
+  contentType?: CultureContentType;
+  featured?: boolean;
+  coverImageKey?: CultureCoverImageKey;
+  coverImageUrl?: string;
+  scheduledFor?: string;
+  expiresAt?: string;
+  lastVerifiedAt?: string;
+  sources?: CultureSourceCitation[];
+  seoTitle?: string;
+  seoDescription?: string;
+  canonicalUrl?: string;
+  relatedSlugs?: string[];
+  repurposedAssets?: CultureRepurposedAssets;
+  revisionHistory?: CultureRevisionEntry[];
+  linkedToolId?: CultureInteractiveToolId;
+  linkedWorkspaceAction?: {
+    label: string;
+    tab: string;
+    section?: string;
+    identity?: 'artist' | 'brand' | 'all';
+  };
+  sourceOrigin?: 'editorial' | 'ai_assisted_human_reviewed';
 }
 
 // ==========================================
@@ -4765,6 +4862,8 @@ export interface HomepageSharedContentBundle {
     location: string;
     websiteUrl: string;
   };
+  featuredPromotions?: NativePromotionCampaign[];
+  radarHighlights?: CultureRadarItem[];
 }
 
 export interface PublicHomepageBundle {
@@ -5000,6 +5099,260 @@ export interface BrandCreativeCatalogItemView extends BrandCreativeTemplate {
   lockedByPlan: boolean;
   hydratedPreviewDesign: MemberBrandCreativeDesignState;
 }
+
+// ==========================================
+// PHASE 24: CULTURE, DISCOVERY & GROWTH ENGINE
+// ==========================================
+
+export interface CultureFranchiseMeta {
+  id: CultureFranchiseId;
+  name: string;
+  tagline: string;
+  description: string;
+  cadence: string;
+  primaryTrack: 'artist' | 'brand' | 'all';
+  editorialStandard: string;
+}
+
+export type CultureRadarCategory =
+  | 'opportunity'
+  | 'artist_spotlight'
+  | 'tool_resource'
+  | 'culture_trend'
+  | 'industry_shift';
+
+export type CultureRadarFreshness =
+  | 'verified_fresh'
+  | 'verify_soon'
+  | 'expiring_soon'
+  | 'expired';
+
+export interface CultureRadarItem {
+  id: string;
+  title: string;
+  category: CultureRadarCategory;
+  track: 'artist' | 'brand' | 'all';
+  summary: string;
+  sourceName: string;
+  sourceUrl: string;
+  verifiedAt: string;
+  expiresAt?: string;
+  urgency: 'now' | 'this_week' | 'evergreen';
+  status: 'active' | 'expired' | 'archived';
+  actionLabel?: string;
+  tags: string[];
+  freshness?: CultureRadarFreshness;
+  featured?: boolean;
+  createdBy?: string;
+  updatedBy?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type CultureSubmissionType =
+  | 'creative_challenge'
+  | 'fix_this_brand'
+  | 'feature_nomination'
+  | 'resource_suggestion'
+  | 'editorial_pitch'
+  | 'opportunity_submission';
+
+export type CultureSubmissionStatus =
+  | 'submitted'
+  | 'in_review'
+  | 'approved'
+  | 'rejected'
+  | 'featured';
+
+export interface CultureSubmission {
+  id: string;
+  submissionType: CultureSubmissionType;
+  identityTrack: 'artist' | 'brand' | 'all';
+  submitterName: string;
+  submitterEmail: string;
+  userId?: string;
+  workspaceId?: string;
+  title: string;
+  summary: string;
+  details: string;
+  externalUrl?: string;
+  challengeId?: string;
+  consentOriginalRights: boolean;
+  consentPublishFeature: boolean;
+  status: CultureSubmissionStatus;
+  moderatorNote?: string;
+  moderatedBy?: string;
+  moderatedAt?: string;
+  promotedPortfolioId?: string;
+  promotedArticleId?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CultureChallengeBrief {
+  id: string;
+  slug: string;
+  title: string;
+  franchiseId: 'kh_creative_challenge' | 'fix_this_brand';
+  track: 'artist' | 'brand' | 'all';
+  summary: string;
+  prompt: string;
+  deliverableFormat: string;
+  deadlineAt: string;
+  status: 'open' | 'judging' | 'closed';
+  featured: boolean;
+  prizeNote: string;
+  criteria: string[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CultureResourceDrop {
+  id: string;
+  slug: string;
+  title: string;
+  category: string;
+  track: 'artist' | 'brand' | 'all';
+  summary: string;
+  format: string;
+  deliverableItems: string[];
+  contentMarkdown: string;
+  downloadCount: number;
+  featured: boolean;
+  status: 'published' | 'draft' | 'archived';
+  linkedTemplateId?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type NativePromotionPlacement =
+  | 'editorial_native'
+  | 'homepage_featured'
+  | 'resource_drop'
+  | 'workspace_contextual'
+  | 'creative_dept'
+  | 'membership_upgrade';
+
+export type NativePromotionAudience = 'artist' | 'brand' | 'all';
+
+export interface NativePromotionCampaign {
+  id: string;
+  slug: string;
+  name: string;
+  disclosureLabel: string; // e.g., "KeedoHub Feature" | "Sponsored by KeedoHub"
+  placement: NativePromotionPlacement;
+  targetAudience: NativePromotionAudience;
+  eyebrow: string;
+  headline: string;
+  description: string;
+  ctaLabel: string;
+  ctaTargetType: 'signup_artist' | 'signup_brand' | 'workspace_tab' | 'membership' | 'external_safe';
+  ctaTargetValue: string;
+  priority: number; // higher renders first
+  maxImpressionsPerVisitor: number; // frequency cap per visitor/campaign
+  suppressOnConversion: boolean;
+  status: 'active' | 'paused' | 'scheduled' | 'archived';
+  startAt?: string;
+  endAt?: string;
+  tags: string[];
+  createdBy: string;
+  updatedBy?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type NativePromotionEventType = 'impression' | 'click' | 'dismiss' | 'signup' | 'workspace_action' | 'conversion';
+
+export interface NativePromotionEventRecord {
+  id: string;
+  campaignId: string;
+  placement: NativePromotionPlacement;
+  eventType: NativePromotionEventType;
+  visitorKey: string;
+  userId?: string;
+  workspaceId?: string;
+  identityTrack?: 'artist' | 'brand' | 'public';
+  dayKey: string; // YYYY-MM-DD
+  surfacePath?: string;
+  createdAt: string;
+}
+
+export interface NativePromotionAnalyticsItem {
+  campaignId: string;
+  campaignName: string;
+  placement: NativePromotionPlacement;
+  targetAudience: NativePromotionAudience;
+  status: NativePromotionCampaign['status'];
+  impressions: number;
+  uniqueViewers: number;
+  clicks: number;
+  dismissals: number;
+  signups: number;
+  workspaceActions: number;
+  conversions: number;
+  ctrPercent: number;
+  conversionRatePercent: number;
+  alerts: string[];
+}
+
+export interface NewsletterSubscriber {
+  id: string;
+  email: string;
+  name?: string;
+  frequency: 'weekly' | 'biweekly';
+  interests: string[];
+  followedFranchises: CultureFranchiseId[];
+  preferredTrack: 'artist' | 'brand' | 'all';
+  status: 'active' | 'unsubscribed';
+  unsubscribeToken: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface UserCulturePreferences {
+  id: string;
+  userId: string;
+  savedArticleSlugs: string[];
+  savedDropIds: string[];
+  savedRadarIds: string[];
+  followedFranchises: CultureFranchiseId[];
+  followedCategories: string[];
+  weeklyDigestOptIn: boolean;
+  digestFrequency: 'weekly' | 'biweekly';
+  updatedAt: string;
+}
+
+export interface CultureRecommendationItem {
+  id: string;
+  kind: 'article' | 'radar' | 'drop' | 'tool';
+  title: string;
+  subtitle: string;
+  slugOrId: string;
+  whyRecommended: string;
+  track: 'artist' | 'brand' | 'all';
+  ctaLabel: string;
+}
+
+export interface CultureInteractiveToolResult {
+  toolId: CultureInteractiveToolId;
+  title: string;
+  score?: number;
+  readinessLabel?: string;
+  summary: string;
+  sections: Array<{
+    heading: string;
+    items: string[];
+  }>;
+  exportMarkdown: string;
+  workspaceSavePayload: {
+    entityHint: 'creative_memory' | 'release' | 'project' | 'content_item';
+    title: string;
+    summary: string;
+    items: string[];
+  };
+  generatedAt: string;
+}
+
 
 
 

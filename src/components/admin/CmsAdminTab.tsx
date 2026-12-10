@@ -18,6 +18,9 @@ import {
 import { api } from "../../services/api";
 import {
   CmsBlogPost,
+  CultureContentType,
+  CultureCoverImageKey,
+  CultureFranchiseId,
   PortfolioCaseStudy,
   PortfolioStatus,
   PortfolioTrack,
@@ -25,6 +28,7 @@ import {
   SystemAdminRole,
 } from "../../types";
 import { AdminTableSkeleton } from "../skeletons/ModuleSkeletons";
+import { CultureGrowthStudio } from "./CultureGrowthStudio";
 
 interface CmsAdminTabProps {
   currentUserRole: SystemAdminRole;
@@ -35,7 +39,7 @@ export const CmsAdminTab: React.FC<CmsAdminTabProps> = ({ currentUserRole, onRef
   const canMutateCms = currentUserRole === "super_admin" || currentUserRole === "admin";
   const isSuperAdmin = currentUserRole === "super_admin";
 
-  const [cmsMode, setCmsMode] = useState<"portfolio" | "blog">("portfolio");
+  const [cmsMode, setCmsMode] = useState<"portfolio" | "blog" | "culture">("portfolio");
   const [posts, setPosts] = useState<CmsBlogPost[]>([]);
   const [portfolioItems, setPortfolioItems] = useState<PortfolioCaseStudy[]>([]);
   const [loading, setLoading] = useState(true);
@@ -80,6 +84,12 @@ export const CmsAdminTab: React.FC<CmsAdminTabProps> = ({ currentUserRole, onRef
   const [ctaText, setCtaText] = useState("Open KeedoHub Workspace");
   const [ctaAction, setCtaAction] = useState<"artist_signup" | "brand_signup">("artist_signup");
   const [status, setStatus] = useState<"published" | "draft">("published");
+  const [franchise, setFranchise] = useState<CultureFranchiseId>("next_up");
+  const [contentType, setContentType] = useState<CultureContentType>("education");
+  const [coverImageKey, setCoverImageKey] = useState<CultureCoverImageKey>("lead_release");
+  const [featured, setFeatured] = useState(false);
+  const [seoTitle, setSeoTitle] = useState("");
+  const [seoDescription, setSeoDescription] = useState("");
 
   // Public Site Banner State (persisted via platform settings)
   const [bannerEnabled, setBannerEnabled] = useState(false);
@@ -273,6 +283,12 @@ export const CmsAdminTab: React.FC<CmsAdminTabProps> = ({ currentUserRole, onRef
     setCtaText("Open KeedoHub Workspace");
     setCtaAction("artist_signup");
     setStatus("published");
+    setFranchise("next_up");
+    setContentType("education");
+    setCoverImageKey("lead_release");
+    setFeatured(false);
+    setSeoTitle("");
+    setSeoDescription("");
   };
 
   const loadPostForEdit = (post: CmsBlogPost) => {
@@ -292,6 +308,12 @@ export const CmsAdminTab: React.FC<CmsAdminTabProps> = ({ currentUserRole, onRef
     setCtaText(post.ctaText);
     setCtaAction(post.ctaAction);
     setStatus(post.status);
+    setFranchise(post.franchise || "next_up");
+    setContentType(post.contentType || "education");
+    setCoverImageKey(post.coverImageKey || "lead_release");
+    setFeatured(Boolean(post.featured));
+    setSeoTitle(post.seoTitle || "");
+    setSeoDescription(post.seoDescription || "");
   };
 
   const handleSavePost = async (e: React.FormEvent) => {
@@ -327,6 +349,12 @@ export const CmsAdminTab: React.FC<CmsAdminTabProps> = ({ currentUserRole, onRef
         ctaText: ctaText.trim() || "Open KeedoHub Workspace",
         ctaAction,
         status,
+        franchise,
+        contentType,
+        coverImageKey,
+        featured,
+        seoTitle: seoTitle.trim() || undefined,
+        seoDescription: seoDescription.trim() || undefined,
       };
 
       if (editingId) {
@@ -450,6 +478,18 @@ export const CmsAdminTab: React.FC<CmsAdminTabProps> = ({ currentUserRole, onRef
             <FileEdit className="w-3.5 h-3.5" />
             <span>Blog &amp; Journal Articles ({posts.length})</span>
           </button>
+          <button
+            type="button"
+            onClick={() => setCmsMode("culture")}
+            className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 cursor-pointer transition-colors ${
+              cmsMode === "culture"
+                ? "bg-theme-accent text-white shadow-sm"
+                : "text-theme-muted hover:text-theme-main hover:bg-theme-elevated"
+            }`}
+          >
+            <Megaphone className="w-3.5 h-3.5" />
+            <span>KH / CULTURE, Radar &amp; Promotions</span>
+          </button>
         </div>
 
         <a
@@ -463,7 +503,14 @@ export const CmsAdminTab: React.FC<CmsAdminTabProps> = ({ currentUserRole, onRef
         </a>
       </div>
 
-      {cmsMode === "portfolio" ? (
+      {cmsMode === "culture" ? (
+        <CultureGrowthStudio
+          currentUserRole={currentUserRole}
+          posts={posts}
+          onPostsUpdated={setPosts}
+          onRefreshStats={onRefreshStats}
+        />
+      ) : cmsMode === "portfolio" ? (
         <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
           {/* Portfolio Case Studies Roster */}
           <div className="xl:col-span-5 rounded-2xl border border-theme-main bg-theme-card p-5 space-y-4">
@@ -1226,6 +1273,104 @@ export const CmsAdminTab: React.FC<CmsAdminTabProps> = ({ currentUserRole, onRef
                     </select>
                   </div>
                 </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-semibold uppercase text-theme-muted mb-1">
+                      Culture Franchise
+                    </label>
+                    <select
+                      value={franchise}
+                      disabled={!canMutateCms}
+                      onChange={(e) => setFranchise(e.target.value as CultureFranchiseId)}
+                      className="w-full px-3 py-2 rounded-xl bg-theme-input border border-theme-main text-xs text-theme-main"
+                    >
+                      <option value="the_creative_autopsy">The Creative Autopsy</option>
+                      <option value="next_up">Next Up</option>
+                      <option value="fix_this_brand">Fix This Brand</option>
+                      <option value="kh_creative_challenge">KH Creative Challenge</option>
+                      <option value="opportunity_radar">Opportunity Radar</option>
+                      <option value="creative_drop">Creative Drop</option>
+                      <option value="creative_futures">Creative Futures</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold uppercase text-theme-muted mb-1">
+                      Content Type
+                    </label>
+                    <select
+                      value={contentType}
+                      disabled={!canMutateCms}
+                      onChange={(e) => setContentType(e.target.value as CultureContentType)}
+                      className="w-full px-3 py-2 rounded-xl bg-theme-input border border-theme-main text-xs text-theme-main"
+                    >
+                      <option value="original_reporting">Original Reporting</option>
+                      <option value="opinion">Editorial Opinion</option>
+                      <option value="education">Operational Education</option>
+                      <option value="opportunity">Opportunity Brief</option>
+                      <option value="community">Community Spotlight</option>
+                      <option value="resource_drop">Resource Drop</option>
+                      <option value="case_study">Case Study</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold uppercase text-theme-muted mb-1">
+                      Editorial Cover Art
+                    </label>
+                    <select
+                      value={coverImageKey}
+                      disabled={!canMutateCms}
+                      onChange={(e) => setCoverImageKey(e.target.value as CultureCoverImageKey)}
+                      className="w-full px-3 py-2 rounded-xl bg-theme-input border border-theme-main text-xs text-theme-main"
+                    >
+                      <option value="lead_release">Release Studio Monograph</option>
+                      <option value="creative_autopsy">The Creative Autopsy</option>
+                      <option value="next_up">Next Up Portrait</option>
+                      <option value="creative_futures">Creative Futures</option>
+                      <option value="brand_architecture">Brand Architecture</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-semibold uppercase text-theme-muted mb-1">
+                      SEO Title Override (Optional)
+                    </label>
+                    <input
+                      type="text"
+                      disabled={!canMutateCms}
+                      value={seoTitle}
+                      onChange={(e) => setSeoTitle(e.target.value)}
+                      placeholder="Custom search engine headline..."
+                      className="w-full px-3 py-2 rounded-xl bg-theme-input border border-theme-main text-xs text-theme-main"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold uppercase text-theme-muted mb-1">
+                      SEO Meta Description (Optional)
+                    </label>
+                    <input
+                      type="text"
+                      disabled={!canMutateCms}
+                      value={seoDescription}
+                      onChange={(e) => setSeoDescription(e.target.value)}
+                      placeholder="Search result summary (120-160 chars)..."
+                      className="w-full px-3 py-2 rounded-xl bg-theme-input border border-theme-main text-xs text-theme-main"
+                    />
+                  </div>
+                </div>
+
+                <label className="flex items-center gap-2 text-xs text-theme-main cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={featured}
+                    disabled={!canMutateCms}
+                    onChange={(e) => setFeatured(e.target.checked)}
+                    className="rounded border-theme-main"
+                  />
+                  <span>Feature as Lead Editorial Dossier on KH / CULTURE</span>
+                </label>
 
                 <div>
                   <label className="block text-[11px] font-semibold uppercase text-theme-muted mb-1">

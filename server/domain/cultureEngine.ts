@@ -1,0 +1,1583 @@
+import crypto from "node:crypto";
+import type {
+  CmsBlogPost,
+  CultureChallengeBrief,
+  CultureContentType,
+  CultureCoverImageKey,
+  CultureEditorialStage,
+  CultureFranchiseId,
+  CultureFranchiseMeta,
+  CultureInteractiveToolId,
+  CultureInteractiveToolResult,
+  CultureRadarFreshness,
+  CultureRadarItem,
+  CultureRecommendationItem,
+  CultureRepurposedAssets,
+  CultureResourceDrop,
+  CultureSourceCitation,
+  CultureSubmission,
+  NativePromotionAnalyticsItem,
+  NativePromotionAudience,
+  NativePromotionCampaign,
+  NativePromotionEventRecord,
+  NativePromotionPlacement,
+  UserCulturePreferences,
+} from "../../src/types";
+import { generateGeminiContent, isGeminiConfigured } from "../ai/geminiClient";
+
+export const CULTURE_FRANCHISES: CultureFranchiseMeta[] = [
+  {
+    id: "the_creative_autopsy",
+    name: "The Creative Autopsy",
+    tagline: "Structural breakdowns of brand systems, release art, and identity decisions.",
+    description:
+      "Detailed visual and strategic dissections examining why standout campaigns, covers, and executive documents succeed—or quietly fail.",
+    cadence: "Bi-weekly Dossier",
+    primaryTrack: "all",
+    editorialStandard: "Original visual & strategic analysis backed by concrete design criteria.",
+  },
+  {
+    id: "next_up",
+    name: "Next Up",
+    tagline: "Independent artists, designers, and creative operators shaping new ground.",
+    description:
+      "Substantive creator profiles spotlighting artists, creative directors, and studios executing disciplined work across Lagos and the global diaspora.",
+    cadence: "Weekly Feature",
+    primaryTrack: "artist",
+    editorialStandard: "Direct interview or verified catalog inspection; zero fabricated stream claims.",
+  },
+  {
+    id: "fix_this_brand",
+    name: "Fix This Brand",
+    tagline: "Live positioning & identity makeovers grounded in Brand DNA.",
+    description:
+      "Community-submitted businesses and artist projects receive concrete positioning diagnoses, palette typography upgrades, and operational clarity.",
+    cadence: "Bi-weekly Critique",
+    primaryTrack: "brand",
+    editorialStandard: "Constructive, real-world brand remediation with actionable templates.",
+  },
+  {
+    id: "kh_creative_challenge",
+    name: "KH Creative Challenge",
+    tagline: "Open briefs testing cover direction, typography, and release systems.",
+    description:
+      "Periodic creative briefs inviting independent designers, art directors, and musicians to submit original work for editorial spotlighting.",
+    cadence: "Monthly Brief",
+    primaryTrack: "all",
+    editorialStandard: "Transparent judging criteria with explicit creator copyright retention.",
+  },
+  {
+    id: "opportunity_radar",
+    name: "Opportunity Radar",
+    tagline: "Verified grants, sync briefs, open funds, and industry calls.",
+    description:
+      "Curated intelligence feed of active creative opportunities, verified with source URLs, eligibility notes, and strict deadline tracking.",
+    cadence: "Continuous Signal Watch",
+    primaryTrack: "all",
+    editorialStandard: "Every radar entry carries a verified primary source URL and expiry window.",
+  },
+  {
+    id: "creative_drop",
+    name: "Creative Drop",
+    tagline: "Downloadable blueprints, pricing checklists, and studio templates.",
+    description:
+      "Practical editorial frameworks packaged for immediate download or direct workspace activation—from release rollout sheets to brand audit kits.",
+    cadence: "Monthly Toolkit",
+    primaryTrack: "all",
+    editorialStandard: "Built directly from KeedoHub operating standards; immediately usable offline.",
+  },
+  {
+    id: "creative_futures",
+    name: "Creative Futures",
+    tagline: "Essays on AI craft, creative memory, and independent infrastructure.",
+    description:
+      "Forward-looking reporting on how independent teams use contextual AI, structured files, and sustainable production models without sacrificing taste.",
+    cadence: "Weekly Essay",
+    primaryTrack: "all",
+    editorialStandard: "Evidence-grounded perspective; clear distinction between opinion and factual capability.",
+  },
+];
+
+export const EDITORIAL_STAGES: CultureEditorialStage[] = [
+  "idea",
+  "research",
+  "brief",
+  "draft",
+  "editorial_review",
+  "fact_check",
+  "design",
+  "approved",
+  "scheduled",
+  "published",
+  "archived",
+];
+
+export const CULTURE_CONTENT_TYPES: CultureContentType[] = [
+  "original_reporting",
+  "opinion",
+  "education",
+  "opportunity",
+  "community",
+  "resource_drop",
+  "case_study",
+];
+
+export function sanitizePlainText(input: unknown, maxLen = 4000): string {
+  const raw = String(input ?? "");
+  // Strip any script/style blocks and angle-bracket tags cleanly to avoid raw HTML injection
+  const stripped = raw
+    .replace(/<script[\s\S]*?>[\s\S]*?<\/script>/gi, " ")
+    .replace(/<style[\s\S]*?>[\s\S]*?<\/style>/gi, " ")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return stripped.slice(0, maxLen);
+}
+
+export function sanitizeMultilineText(input: unknown, maxLen = 8000): string {
+  const raw = String(input ?? "");
+  return raw
+    .replace(/<script[\s\S]*?>[\s\S]*?<\/script>/gi, "")
+    .replace(/<style[\s\S]*?>[\s\S]*?<\/style>/gi, "")
+    .replace(/<[^>]+>/g, "")
+    .trim()
+    .slice(0, maxLen);
+}
+
+export function sanitizeExternalUrl(raw: unknown): { ok: boolean; url: string; error?: string } {
+  const trimmed = String(raw ?? "").trim();
+  if (!trimmed) return { ok: true, url: "" };
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+      return { ok: false, url: "", error: "External URLs must use https:// or http://." };
+    }
+    return { ok: true, url: parsed.toString() };
+  } catch {
+    return { ok: false, url: "", error: "Invalid external URL format." };
+  }
+}
+
+export function isArticlePubliclyVisible(post: CmsBlogPost, nowMs = Date.now()): boolean {
+  if (!post) return false;
+  if (post.status !== "published") return false;
+  if (post.editorialStage === "archived" || post.editorialStage === "draft" || post.editorialStage === "idea") {
+    return false;
+  }
+  if (post.scheduledFor) {
+    const sched = Date.parse(post.scheduledFor);
+    if (!Number.isNaN(sched) && sched > nowMs) return false;
+  }
+  if (post.expiresAt) {
+    const exp = Date.parse(post.expiresAt);
+    if (!Number.isNaN(exp) && exp <= nowMs) return false;
+  }
+  return true;
+}
+
+export function computeRadarFreshness(
+  item: Pick<CultureRadarItem, "verifiedAt" | "expiresAt" | "status">,
+  nowMs = Date.now()
+): CultureRadarFreshness {
+  if (item.status === "expired") return "expired";
+  if (item.expiresAt) {
+    const expMs = Date.parse(item.expiresAt);
+    if (!Number.isNaN(expMs)) {
+      if (expMs <= nowMs) return "expired";
+      if (expMs - nowMs <= 7 * 24 * 60 * 60 * 1000) return "expiring_soon";
+    }
+  }
+  const verMs = Date.parse(item.verifiedAt || "");
+  if (!Number.isNaN(verMs) && nowMs - verMs > 30 * 24 * 60 * 60 * 1000) {
+    return "verify_soon";
+  }
+  return "verified_fresh";
+}
+
+export function isRadarPubliclyActive(item: CultureRadarItem, nowMs = Date.now()): boolean {
+  if (!item || item.status !== "active") return false;
+  const freshness = computeRadarFreshness(item, nowMs);
+  return freshness !== "expired";
+}
+
+// =============================================================================
+// CURATED STARTER CONTENT (SEEDED NON-DESTRUCTIVELY IN MIGRATION V19)
+// =============================================================================
+
+export const PHASE24_ARTICLE_ENRICHMENTS: Record<
+  string,
+  Partial<CmsBlogPost>
+> = {
+  "art-1": {
+    franchise: "creative_futures",
+    editorialStage: "published",
+    contentType: "education",
+    featured: true,
+    coverImageKey: "lead_release",
+    lastVerifiedAt: "2026-09-15T00:00:00.000Z",
+    seoTitle: "The 6-Week Post-Release Engine for Independent Artists — KH Culture",
+    seoDescription:
+      "Sequence Week 1 to Week 6 release visuals, DSP pitch hooks, and listener save-rate touchpoints after release Friday.",
+    linkedToolId: "release_planner",
+    linkedWorkspaceAction: {
+      label: "Open Artist Release OS",
+      tab: "command-center",
+      section: "releases",
+      identity: "artist",
+    },
+    relatedSlugs: ["dsp-pitching-playbook", "the-anatomy-of-dsp-cover-legibility"],
+    sources: [
+      {
+        label: "Spotify for Artists — Pitching & Release Radar Mechanics",
+        url: "https://artists.spotify.com/help/article/pitching-music-to-playlist-editors",
+        verifiedAt: "2026-09-01T00:00:00.000Z",
+      },
+    ],
+  },
+  "art-2": {
+    franchise: "opportunity_radar",
+    editorialStage: "published",
+    contentType: "education",
+    featured: false,
+    coverImageKey: "next_up",
+    lastVerifiedAt: "2026-09-12T00:00:00.000Z",
+    seoTitle: "Direct-to-Editor DSP Pitch Framework — KH Culture",
+    seoDescription:
+      "Structure your ISRC, sonic references, cultural context, and promo commitment cleanly for editorial playlist teams.",
+    linkedToolId: "creative_brief_builder",
+    linkedWorkspaceAction: {
+      label: "Open Artist Workspace",
+      tab: "command-center",
+      section: "releases",
+      identity: "artist",
+    },
+    relatedSlugs: ["post-release-momentum-strategy"],
+    sources: [
+      {
+        label: "Apple Music for Artists — Editorial Guidelines",
+        url: "https://artists.apple.com",
+        verifiedAt: "2026-08-15T00:00:00.000Z",
+      },
+    ],
+  },
+  "brand-1": {
+    franchise: "the_creative_autopsy",
+    editorialStage: "published",
+    contentType: "opinion",
+    featured: true,
+    coverImageKey: "brand_architecture",
+    lastVerifiedAt: "2026-09-18T00:00:00.000Z",
+    seoTitle: "Why Growing Businesses Need Brand Operating Systems — KH Culture",
+    seoDescription:
+      "Unify positioning, business documents, proposals, and creative briefs inside one shared Brand DNA layer.",
+    linkedToolId: "brand_audit",
+    linkedWorkspaceAction: {
+      label: "Open Brand OS",
+      tab: "command-center",
+      section: "brand-profile",
+      identity: "brand",
+    },
+    relatedSlugs: ["fix-this-brand-packaging-trust-gap"],
+    sources: [],
+  },
+  "ci-1": {
+    franchise: "creative_futures",
+    editorialStage: "published",
+    contentType: "original_reporting",
+    featured: false,
+    coverImageKey: "creative_futures",
+    lastVerifiedAt: "2026-09-20T00:00:00.000Z",
+    seoTitle: "Context Over Prompting in Creative Direction — KH Culture",
+    seoDescription:
+      "How persistent creative memory turns AI from generic prompt filler into grounded studio preparation.",
+    linkedToolId: "creative_direction_builder",
+    linkedWorkspaceAction: {
+      label: "Open Creative Department",
+      tab: "command-center",
+      section: "creative-department",
+      identity: "all",
+    },
+    relatedSlugs: ["post-release-momentum-strategy", "brand-operating-systems-vs-scattered-tools"],
+    sources: [],
+  },
+};
+
+export const PHASE24_ADDITIONAL_ARTICLES: CmsBlogPost[] = [
+  {
+    id: "kh-autopsy-1",
+    slug: "the-anatomy-of-dsp-cover-legibility",
+    pillar: "artist",
+    pillarLabel: "The Creative Autopsy",
+    franchise: "the_creative_autopsy",
+    editorialStage: "published",
+    contentType: "case_study",
+    featured: true,
+    coverImageKey: "creative_autopsy",
+    title: "The Creative Autopsy: Why 3000×3000 Cover Art Fails at 64px Mobile Thumbnails",
+    subtitle:
+      "Most cover designs look impressive on a 27-inch studio monitor and turn unreadable inside a streaming queue. Here is the structural grid fix.",
+    readTime: "6 min read",
+    publishedAt: "October 2026",
+    thumbnailSvg: "release",
+    author: {
+      name: "Tunde Bakare",
+      role: "Senior Art Director, KeedoHub",
+      initials: "TB",
+    },
+    tags: ["Cover Art", "Typography", "DSP Standards", "Visual Direction"],
+    excerpt:
+      "A visual autopsy of release cover systems: focal hierarchy, tonal contrast under dark mode overlays, and typographic restraint across streaming feeds.",
+    content: [
+      "Streaming listeners rarely first encounter an album cover in full screen. They discover it inside a 64-pixel square next to 14 competing thumbnails on a bright commute or dimmed bedroom screen.",
+      "When we inspect rejected or low-converting independent artwork in studio triage, three recurring failures appear: ultra-thin serif type placed over busy mid-tone gradients, over-crowded sticker badges, and weak figure-ground contrast.",
+      "High-performing release sleeves resolve silhouette and tonal contrast at thumbnail scale first, then reward closer inspection with tactile grain, photographic lighting, and disciplined negative space at 3000×3000px.",
+    ],
+    takeaways: [
+      "Test every sleeve at 64×64px before locking final typography or photographic crop.",
+      "Avoid thin condensed scripts over mid-luminance gradients; reserve typography for clear planes.",
+      "Establish one unmistakable focal anchor plus a single secondary graphic tension.",
+    ],
+    ctaText: "Build Your Release Visual Direction",
+    ctaAction: "artist_signup",
+    status: "published",
+    lastVerifiedAt: "2026-10-02T00:00:00.000Z",
+    linkedToolId: "creative_direction_builder",
+    linkedWorkspaceAction: {
+      label: "Commission DSP Cover Kit",
+      tab: "command-center",
+      section: "creative-department",
+      identity: "artist",
+    },
+    relatedSlugs: ["post-release-momentum-strategy", "next-up-lagos-atelier-sound"],
+    sources: [
+      {
+        label: "Apple Music Artwork Style Guide",
+        url: "https://help.apple.com/itc/musicstyleguide/",
+        verifiedAt: "2026-10-01T00:00:00.000Z",
+      },
+    ],
+    sourceOrigin: "editorial",
+    createdAt: "2026-10-02T00:00:00.000Z",
+    updatedAt: "2026-10-02T00:00:00.000Z",
+  },
+  {
+    id: "kh-nextup-1",
+    slug: "next-up-lagos-atelier-sound",
+    pillar: "artist",
+    pillarLabel: "Next Up",
+    franchise: "next_up",
+    editorialStage: "published",
+    contentType: "original_reporting",
+    featured: false,
+    coverImageKey: "next_up",
+    title: "Next Up: Inside Independent Studios Building World-Building Around Live Percussion",
+    subtitle:
+      "How a new wave of Lagos and London producers pair tactile acoustic stems with coherent visual print campaigns.",
+    readTime: "7 min read",
+    publishedAt: "October 2026",
+    thumbnailSvg: "dsp",
+    author: {
+      name: "Zainab Adeyemi",
+      role: "Culture Editor, KeedoHub",
+      initials: "ZA",
+    },
+    tags: ["Next Up", "Lagos Culture", "Independent Artists", "Visual World-Building"],
+    excerpt:
+      "Independent creators are trading disposable viral sprints for patient multi-format world-building across sound, print zines, and intimate listening rooms.",
+    content: [
+      "Walk into any serious independent rehearsal space in Yaba or Peckham this season and notice what sits beside the modular synths: archival paper mockups, shot lists, and split sheets signed before a single snippet goes online.",
+      "Rather than chasing algorithmic luck each Friday, emerging acts treat each single like a curated exhibition—pairing crisp master stems with consistent editorial photography, press notes, and limited merchandise drops.",
+      "The shift isn't about larger budgets. It comes from building reusable creative infrastructure early so collaborators step into an existing visual and sonic language.",
+    ],
+    takeaways: [
+      "Document visual references and credits during studio sessions rather than after mastering.",
+      "Treat listening rooms, press one-sheets, and EPKs as part of one unified release narrative.",
+      "Protect songwriter and producer splits early using standardized written split agreements.",
+    ],
+    ctaText: "Organize Your Next Release in Artist OS",
+    ctaAction: "artist_signup",
+    status: "published",
+    lastVerifiedAt: "2026-10-05T00:00:00.000Z",
+    linkedToolId: "release_planner",
+    linkedWorkspaceAction: {
+      label: "Open Artist Documents",
+      tab: "command-center",
+      section: "documents",
+      identity: "artist",
+    },
+    relatedSlugs: ["the-anatomy-of-dsp-cover-legibility", "post-release-momentum-strategy"],
+    sources: [],
+    sourceOrigin: "editorial",
+    createdAt: "2026-10-05T00:00:00.000Z",
+    updatedAt: "2026-10-05T00:00:00.000Z",
+  },
+  {
+    id: "kh-fixbrand-1",
+    slug: "fix-this-brand-packaging-trust-gap",
+    pillar: "brand",
+    pillarLabel: "Fix This Brand",
+    franchise: "fix_this_brand",
+    editorialStage: "published",
+    contentType: "education",
+    featured: false,
+    coverImageKey: "brand_architecture",
+    title: "Fix This Brand: Closing the Gap Between Social Aesthetics and Client Proposals",
+    subtitle:
+      "When your Instagram looks luxury editorial but your quotation arrives as an unformatted spreadsheet, prospects hesitate. Here is the 4-part alignment audit.",
+    readTime: "5 min read",
+    publishedAt: "October 2026",
+    thumbnailSvg: "brand",
+    author: {
+      name: "Elena Rostova",
+      role: "Brand Strategy Director",
+      initials: "ER",
+    },
+    tags: ["Fix This Brand", "Brand Audit", "Proposals", "B2B Trust"],
+    excerpt:
+      "A sharp social presence cannot compensate for fragmented client touchpoints. Learn how to audit and unify your public identity with executive documentation.",
+    content: [
+      "Across dozens of brand audits we run each quarter, the single fastest revenue leak isn't ad spend—it is trust whiplash between top-of-funnel design and bottom-of-funnel paperwork.",
+      "A boutique architecture or hospitality founder invests carefully in photography, then sends an outdated invoice or unbranded PDF scope that undercuts their fee structure within seconds.",
+      "Fixing this does not require a costly agency rebrand. Lock three Brand DNA rules—typography pairing, two primary surface tokens, and plain-spoken positioning—then push those same tokens across every proposal, letterhead, and social announcement.",
+    ],
+    takeaways: [
+      "Audit every document a buyer touches before paying: company profile, quotation, and NDA.",
+      "Eliminate mixed fonts and off-brand accent colors from client proposals.",
+      "Run a quarterly 10-minute Brand Audit scorecard across web, social, and finance docs.",
+    ],
+    ctaText: "Run the Free Brand Audit Tool",
+    ctaAction: "brand_signup",
+    status: "published",
+    lastVerifiedAt: "2026-10-06T00:00:00.000Z",
+    linkedToolId: "brand_audit",
+    linkedWorkspaceAction: {
+      label: "Open Brand Documents Studio",
+      tab: "command-center",
+      section: "documents",
+      identity: "brand",
+    },
+    relatedSlugs: ["brand-operating-systems-vs-scattered-tools"],
+    sources: [],
+    sourceOrigin: "editorial",
+    createdAt: "2026-10-06T00:00:00.000Z",
+    updatedAt: "2026-10-06T00:00:00.000Z",
+  },
+  {
+    id: "kh-drop-1",
+    slug: "creative-drop-q4-campaign-production-kit",
+    pillar: "brand",
+    pillarLabel: "Creative Drop",
+    franchise: "creative_drop",
+    editorialStage: "published",
+    contentType: "resource_drop",
+    featured: false,
+    coverImageKey: "creative_autopsy",
+    title: "Creative Drop #04: The Complete Launch Brief & Executive Scope Checklist",
+    subtitle:
+      "Stop kicking off creative sprints on vague voice notes. Download our structured single-page brief architecture for artists and brand teams.",
+    readTime: "4 min read",
+    publishedAt: "October 2026",
+    thumbnailSvg: "brand",
+    author: {
+      name: "KeedoHub Desk",
+      role: "Production Operations",
+      initials: "KH",
+    },
+    tags: ["Creative Drop", "Creative Brief", "Workflows", "Download"],
+    excerpt:
+      "A ready-to-use brief blueprint covering objective, non-negotiable deliverables, visual constraints, usage rights, and review sign-off gates.",
+    content: [
+      "Most revision spirals start before a designer touches a canvas: a missing aspect ratio, an unclear target audience, or unstated approval owners.",
+      "Creative Drop #04 distills the exact triage fields used inside KeedoHub's studio pipeline into a portable Markdown & Workspace checklist you can run before every drop or campaign.",
+    ],
+    takeaways: [
+      "Specify deliverables and exact aspect ratios before requesting initial concepts.",
+      "Record explicit 'Things to Avoid' alongside inspiration links.",
+      "Assign one final approver to eliminate conflicting revision rounds.",
+    ],
+    ctaText: "Build a Creative Brief Online",
+    ctaAction: "brand_signup",
+    status: "published",
+    lastVerifiedAt: "2026-10-08T00:00:00.000Z",
+    linkedToolId: "creative_brief_builder",
+    linkedWorkspaceAction: {
+      label: "Start a Studio Brief",
+      tab: "command-center",
+      section: "creative-department",
+      identity: "all",
+    },
+    relatedSlugs: ["brand-operating-systems-vs-scattered-tools"],
+    sources: [],
+    sourceOrigin: "editorial",
+    createdAt: "2026-10-08T00:00:00.000Z",
+    updatedAt: "2026-10-08T00:00:00.000Z",
+  },
+];
+
+export const DEFAULT_CULTURE_RADAR_ITEMS: CultureRadarItem[] = [
+  {
+    id: "rad_spotify_radar_pitch",
+    title: "Spotify for Artists Editorial Submission Window (21+ Days Pre-Release)",
+    category: "opportunity",
+    track: "artist",
+    summary:
+      "Submit unreleased masters at least 3 weeks before release Friday with genre mood tags, instrumentation notes, and cultural story to qualify for editorial playlists and Release Radar.",
+    sourceName: "Spotify for Artists",
+    sourceUrl: "https://artists.spotify.com/help/article/pitching-music-to-playlist-editors",
+    verifiedAt: "2026-10-01T00:00:00.000Z",
+    urgency: "evergreen",
+    status: "active",
+    actionLabel: "Open Spotify Editorial Guide",
+    tags: ["DSP Pitch", "Playlists", "Independent Artists"],
+    featured: true,
+    createdAt: "2026-10-01T00:00:00.000Z",
+    updatedAt: "2026-10-01T00:00:00.000Z",
+  },
+  {
+    id: "rad_prs_intl_showcase",
+    title: "International Showcase & Touring Grant Watch — Creator Export Programs",
+    category: "opportunity",
+    track: "artist",
+    summary:
+      "Monitor upcoming quarterly music export and showcase travel stipends open to independent songwriters and live performers preparing verified EPKs and tour riders.",
+    sourceName: "PRS Foundation",
+    sourceUrl: "https://prsfoundation.com/funding-support/",
+    verifiedAt: "2026-10-03T00:00:00.000Z",
+    expiresAt: "2027-06-30T23:59:59.000Z",
+    urgency: "this_week",
+    status: "active",
+    actionLabel: "Check Funding Criteria",
+    tags: ["Grants", "Live Showcase", "Touring"],
+    featured: true,
+    createdAt: "2026-10-03T00:00:00.000Z",
+    updatedAt: "2026-10-03T00:00:00.000Z",
+  },
+  {
+    id: "rad_design_system_print",
+    title: "Shift Toward Tactile Editorial White-Paper Surfaces & Unboxed Typography",
+    category: "culture_trend",
+    track: "brand",
+    summary:
+      "Design-led consumer and B2B studios are replacing neon card gradients with high-contrast archival paper grids, tabular numerals, and stripped-back editorial hierarchy.",
+    sourceName: "KeedoHub Design Desk",
+    sourceUrl: "https://keedohub.com.ng/journal",
+    verifiedAt: "2026-10-05T00:00:00.000Z",
+    urgency: "this_week",
+    status: "active",
+    actionLabel: "Read Creative Autopsy",
+    tags: ["Typography", "Brand Systems", "Editorial"],
+    featured: true,
+    createdAt: "2026-10-05T00:00:00.000Z",
+    updatedAt: "2026-10-05T00:00:00.000Z",
+  },
+  {
+    id: "rad_apple_music_specs",
+    title: "Apple Digital Masters & Cover Artwork Color Profile Standards",
+    category: "tool_resource",
+    track: "artist",
+    summary:
+      "Reference technical specifications for 3000×3000px sRGB sleeve exports, clean metadata credits, and headroom guidance prior to distributor ingestion.",
+    sourceName: "Apple Music Style Guide",
+    sourceUrl: "https://help.apple.com/itc/musicstyleguide/",
+    verifiedAt: "2026-10-04T00:00:00.000Z",
+    urgency: "evergreen",
+    status: "active",
+    actionLabel: "Inspect Technical Specs",
+    tags: ["Artwork Specs", "Audio Mastering", "Distribution"],
+    featured: false,
+    createdAt: "2026-10-04T00:00:00.000Z",
+    updatedAt: "2026-10-04T00:00:00.000Z",
+  },
+  {
+    id: "rad_lagos_collective_spotlight",
+    title: "West African Acoustic-Electronic Fusion & Direct Listener Clubs",
+    category: "artist_spotlight",
+    track: "artist",
+    summary:
+      "Emerging independent collectives in Lagos, Accra, and London are building direct fan patronage around vinyl-grade packaging and intimate studio listening salons.",
+    sourceName: "KH Culture Desk",
+    sourceUrl: "https://keedohub.com.ng/journal/next-up-lagos-atelier-sound",
+    verifiedAt: "2026-10-06T00:00:00.000Z",
+    urgency: "now",
+    status: "active",
+    actionLabel: "Read Next Up Feature",
+    tags: ["Community", "Listening Rooms", "Independent"],
+    featured: false,
+    createdAt: "2026-10-06T00:00:00.000Z",
+    updatedAt: "2026-10-06T00:00:00.000Z",
+  },
+  {
+    id: "rad_b2b_doc_trust",
+    title: "Standardized Digital Proposals & Transparent Split Agreements in Creator Deals",
+    category: "industry_shift",
+    track: "all",
+    summary:
+      "Brands and collaborators increasingly require formal written split sheets, NDAs, and itemized quotations before releasing production budgets or clearing master rights.",
+    sourceName: "KeedoHub Documents Standards",
+    sourceUrl: "https://keedohub.com.ng/resources",
+    verifiedAt: "2026-10-06T00:00:00.000Z",
+    urgency: "evergreen",
+    status: "active",
+    actionLabel: "Explore Document Tools",
+    tags: ["Contracts", "Split Sheets", "Governance"],
+    featured: false,
+    createdAt: "2026-10-06T00:00:00.000Z",
+    updatedAt: "2026-10-06T00:00:00.000Z",
+  },
+];
+
+export const DEFAULT_CULTURE_CHALLENGES: CultureChallengeBrief[] = [
+  {
+    id: "chal_typography_sleeve_01",
+    slug: "kh-challenge-64px-sleeve-architecture",
+    title: "KH Creative Challenge #01: The 64px Type-Only Release Cover",
+    franchiseId: "kh_creative_challenge",
+    track: "artist",
+    summary:
+      "Design a release sleeve system relying purely on typographic grid tension, negative space, and a two-color palette that remains crisp from 3000px down to 64px.",
+    prompt:
+      "Submit your concept URL, track/project title, and short rationale explaining your hierarchy, contrast choices, and how the identity adapts into a 9:16 release story.",
+    deliverableFormat: "Public showcase URL + Concept Rationale (3000×3000 concept & 9:16 adaptation)",
+    deadlineAt: "2027-03-31T23:59:59.000Z",
+    status: "open",
+    featured: true,
+    prizeNote: "Featured editorial breakdown inside KH / CULTURE + Portfolio Showcase spotlight + Studio consultation",
+    criteria: [
+      "Legibility at 64×64px streaming thumbnail scale",
+      "Disciplined typographic hierarchy with zero filler badges",
+      "Cohesive translation from square cover to vertical motion story",
+    ],
+    createdAt: "2026-10-01T00:00:00.000Z",
+    updatedAt: "2026-10-01T00:00:00.000Z",
+  },
+  {
+    id: "chal_fix_this_brand_01",
+    slug: "fix-this-brand-open-clinic",
+    title: "Fix This Brand Clinic: Submit Your Brand or Release Page for Editorial Review",
+    franchiseId: "fix_this_brand",
+    track: "brand",
+    summary:
+      "Nominate your active brand, product offer, or artist EPK for a constructive public critique covering positioning, visual consistency, and conversion clarity.",
+    prompt:
+      "Share your live site or deck link, your core customer or listener target, and the exact conversion or clarity bottleneck you want unpacked.",
+    deliverableFormat: "Website / Portfolio URL + Current Positioning Summary + Key Bottleneck",
+    deadlineAt: "2027-06-30T23:59:59.000Z",
+    status: "open",
+    featured: true,
+    prizeNote: "Published editorial diagnosis with tailored Brand DNA & document upgrade recommendations",
+    criteria: [
+      "Real active brand or artist project with explicit permission to review",
+      "Clear description of target audience and current obstacle",
+    ],
+    createdAt: "2026-10-02T00:00:00.000Z",
+    updatedAt: "2026-10-02T00:00:00.000Z",
+  },
+];
+
+export const DEFAULT_CULTURE_DROPS: CultureResourceDrop[] = [
+  {
+    id: "drop_6wk_release_checklist",
+    slug: "six-week-music-release-rollout-sheet",
+    title: "6-Week Music Release Rollout Sheet",
+    category: "Release Operations",
+    track: "artist",
+    summary:
+      "Day-by-day checklist spanning master QA, ISRC/UPC verification, 3000×3000 cover locking, DSP pitch submission, and Week 1–4 post-release retention.",
+    format: "Markdown Playbook (.md)",
+    deliverableItems: [
+      "T-28 to T-21 Master & DSP Pitch Readiness Checklist",
+      "T-14 Pre-Save & Visual Asset Lock Protocol",
+      "Release Week & Week 2–4 Algorithmic Momentum Cadence",
+    ],
+    contentMarkdown: `# KEEDOHUB — 6-WEEK MUSIC RELEASE ROLLOUT SHEET
+
+## Phase 1 · T-28 to T-21 Days (Foundation & DSP Pitch)
+- [ ] Final master exported (24-bit WAV, verified integrated LUFS and true-peak headroom)
+- [ ] ISRC, UPC, songwriter splits, and producer credits finalized in written split sheet
+- [ ] 3000×3000px sRGB cover artwork tested at 64×64px thumbnail scale
+- [ ] Spotify for Artists & Apple Music pitch drafted with 2 sonic reference points and confirmed promo plan
+
+## Phase 2 · T-14 to T-7 Days (Visual Kit & Pre-Save)
+- [ ] Pre-save link and 1-page EPK bio updated
+- [ ] 3 vertical visual cuts (9:16) prepared without excessive text clutter
+- [ ] Press note and listening notes sent to core curators & collaborators
+
+## Phase 3 · Release Week & Post-Release (Weeks 1–6)
+- [ ] Day 0: Verified smart link across primary bio slots
+- [ ] Week 2: Share studio vocal booth / production breakdown story
+- [ ] Week 3–4: Follow-up visual acoustic cut or lyric spotlight focused on listener save rate
+`,
+    downloadCount: 0,
+    featured: true,
+    status: "published",
+    linkedTemplateId: "artist-release-one-sheet",
+    createdAt: "2026-10-01T00:00:00.000Z",
+    updatedAt: "2026-10-01T00:00:00.000Z",
+  },
+  {
+    id: "drop_brand_audit_scorecard",
+    slug: "executive-brand-consistency-scorecard",
+    title: "Brand Consistency & Trust Scorecard",
+    category: "Brand Systems",
+    track: "brand",
+    summary:
+      "A concise 15-point operational audit verifying whether your positioning, typography, quotations, proposals, and social channels speak with one authority.",
+    format: "Markdown Playbook (.md)",
+    deliverableItems: [
+      "Positioning & Offer Clarity Check (5 criteria)",
+      "Visual & Typographic System Consistency Check (5 criteria)",
+      "Executive Document & Quote-to-Close Readiness Check (5 criteria)",
+    ],
+    contentMarkdown: `# KEEDOHUB — BRAND CONSISTENCY & TRUST SCORECARD
+
+## 1. Positioning & Offer Clarity
+- [ ] Can a buyer explain what you offer and who it serves within 5 seconds?
+- [ ] Are your core products or retainers documented with clear deliverables?
+- [ ] Do your homepage, LinkedIn, and proposal say the same thing?
+
+## 2. Visual & Typographic Integrity
+- [ ] Locked primary + secondary type pairing across decks, web, and print
+- [ ] High-contrast palette with defined background, surface, and single accent roles
+- [ ] Visual references & Things-to-Avoid rules documented for every collaborator
+
+## 3. Commercial Touchpoints
+- [ ] Company profile, quotation, invoice, and NDA share consistent letterhead & marks
+- [ ] Response SLA and milestone acceptance criteria are written into every scope
+`,
+    downloadCount: 0,
+    featured: true,
+    status: "published",
+    linkedTemplateId: "company-profile",
+    createdAt: "2026-10-02T00:00:00.000Z",
+    updatedAt: "2026-10-02T00:00:00.000Z",
+  },
+  {
+    id: "drop_creative_brief_template",
+    slug: "production-grade-creative-brief-blueprint",
+    title: "Production-Grade Creative Brief Blueprint",
+    category: "Creative Production",
+    track: "all",
+    summary:
+      "Structured brief intake framework eliminating ambiguous feedback loops before artwork, motion, or document production begins.",
+    format: "Markdown Playbook (.md)",
+    deliverableItems: [
+      "Objective & Audience Definition Block",
+      "Deliverables, Aspect Ratios & Specs Matrix",
+      "Visual Guardrails, Do/Don't Rules & Sign-Off Owner",
+    ],
+    contentMarkdown: `# KEEDOHUB — PRODUCTION-GRADE CREATIVE BRIEF
+
+1. Project Title & Track (Artist Release / Brand Campaign)
+2. Single Measurable Objective (Launch / Positioning / Direct Inquiry / Conversion)
+3. Exact Deliverables & Dimensions (e.g. 3000x3000 PNG, 9:16 Motion Cut, A4 PDF)
+4. Non-Negotiable Copy / Credits / Legal Disclaimers
+5. Aesthetic Guardrails (3 Do's and 3 Strict Don'ts)
+6. Approval Owner & Target Delivery Date
+`,
+    downloadCount: 0,
+    featured: false,
+    status: "published",
+    createdAt: "2026-10-04T00:00:00.000Z",
+    updatedAt: "2026-10-04T00:00:00.000Z",
+  },
+  {
+    id: "drop_split_sheet_primer",
+    slug: "collaborator-split-agreement-checklist",
+    title: "Studio Session Split & Rights Readiness Guide",
+    category: "Music Rights & Docs",
+    track: "artist",
+    summary:
+      "Practical session checklist ensuring master shares, publishing splits, PRO affiliations, and sample clearances are agreed before release distribution.",
+    format: "Markdown Playbook (.md)",
+    deliverableItems: [
+      "Master vs Publishing Ownership Matrix",
+      "Collaborator Legal & Stage Credits Checklist",
+      "Clearance & Distribution Readiness Sign-Off",
+    ],
+    contentMarkdown: `# KEEDOHUB — STUDIO SPLIT & RIGHTS READINESS CHECKLIST
+
+- [ ] Legal names, stage names, IPI/PRO numbers, and email contacts captured for every writer & producer
+- [ ] Publishing percentages total exactly 100%
+- [ ] Master recording percentages total exactly 100%
+- [ ] Any third-party sample or loop license verified as commercial-release cleared
+- [ ] Executed Split Sheet stored safely inside Artist Documents Vault prior to distribution upload
+`,
+    downloadCount: 0,
+    featured: false,
+    status: "published",
+    linkedTemplateId: "songwriter-split-sheet",
+    createdAt: "2026-10-05T00:00:00.000Z",
+    updatedAt: "2026-10-05T00:00:00.000Z",
+  },
+];
+
+export const DEFAULT_NATIVE_PROMOTIONS: NativePromotionCampaign[] = [
+  {
+    id: "promo_artist_release_os",
+    slug: "artist-release-os-native",
+    name: "Artist Release OS — Managed Rollout & Cover Direction",
+    disclosureLabel: "KeedoHub Feature",
+    placement: "editorial_native",
+    targetAudience: "artist",
+    eyebrow: "ARTIST OPERATING SYSTEM",
+    headline: "Turn your next single into a structured 6-week release kit.",
+    description:
+      "Combine Artist DNA, 3000×3000 DSP cover production, EPK documents, and private audio versioning inside one workspace.",
+    ctaLabel: "Open Artist Workspace",
+    ctaTargetType: "signup_artist",
+    ctaTargetValue: "artist",
+    priority: 90,
+    maxImpressionsPerVisitor: 8,
+    suppressOnConversion: true,
+    status: "active",
+    tags: ["release-os", "artwork", "artist"],
+    createdBy: "system_migration_v19",
+    createdAt: "2026-10-01T00:00:00.000Z",
+    updatedAt: "2026-10-01T00:00:00.000Z",
+  },
+  {
+    id: "promo_brand_dna_docs",
+    slug: "brand-os-executive-docs",
+    name: "Brand OS — Brand DNA & Executive Document Studio",
+    disclosureLabel: "KeedoHub Feature",
+    placement: "homepage_featured",
+    targetAudience: "brand",
+    eyebrow: "BRAND OPERATING SYSTEM",
+    headline: "One Brand DNA feeding your proposals, company profiles, and campaign studio.",
+    description:
+      "Replace scattered spreadsheets and off-brand PDFs with unified Brand OS documentation and managed production.",
+    ctaLabel: "Launch Brand Workspace",
+    ctaTargetType: "signup_brand",
+    ctaTargetValue: "brand",
+    priority: 85,
+    maxImpressionsPerVisitor: 8,
+    suppressOnConversion: true,
+    status: "active",
+    tags: ["brand-os", "documents", "proposals"],
+    createdBy: "system_migration_v19",
+    createdAt: "2026-10-01T00:00:00.000Z",
+    updatedAt: "2026-10-01T00:00:00.000Z",
+  },
+  {
+    id: "promo_managed_studio_contextual",
+    slug: "managed-studio-creative-dept",
+    name: "Managed Creative Studio — Priority Production Desk",
+    disclosureLabel: "KeedoHub Studio",
+    placement: "workspace_contextual",
+    targetAudience: "all",
+    eyebrow: "MANAGED STUDIO DESK",
+    headline: "Need art direction, cover design, or campaign assets delivered to spec?",
+    description:
+      "Commission KeedoHub's studio team directly from your Creative Department with your workspace DNA pre-attached.",
+    ctaLabel: "Open Creative Department",
+    ctaTargetType: "workspace_tab",
+    ctaTargetValue: "creative-department",
+    priority: 80,
+    maxImpressionsPerVisitor: 6,
+    suppressOnConversion: true,
+    status: "active",
+    tags: ["studio", "production", "contextual"],
+    createdBy: "system_migration_v19",
+    createdAt: "2026-10-01T00:00:00.000Z",
+    updatedAt: "2026-10-01T00:00:00.000Z",
+  },
+  {
+    id: "promo_pro_membership_upgrade",
+    slug: "pro-membership-creative-scale",
+    name: "KeedoHub Pro — Expanded Studio Vault & Template Access",
+    disclosureLabel: "Membership Option",
+    placement: "membership_upgrade",
+    targetAudience: "all",
+    eyebrow: "PRO MEMBERSHIP",
+    headline: "Unlock full pro document templates, expanded vault storage, and priority revisions.",
+    description:
+      "Built for active artists shipping multi-single calendars and brands managing high-trust client collateral.",
+    ctaLabel: "Review Membership Plans",
+    ctaTargetType: "membership",
+    ctaTargetValue: "membership",
+    priority: 75,
+    maxImpressionsPerVisitor: 5,
+    suppressOnConversion: true,
+    status: "active",
+    tags: ["membership", "pro", "upgrade"],
+    createdBy: "system_migration_v19",
+    createdAt: "2026-10-01T00:00:00.000Z",
+    updatedAt: "2026-10-01T00:00:00.000Z",
+  },
+];
+
+// =============================================================================
+// 6 INTERACTIVE CREATIVE & BRAND PUBLIC TOOLS (NO LOGIN WALL + WORKSPACE SAVE)
+// =============================================================================
+
+export function evaluateCultureInteractiveTool(
+  toolId: CultureInteractiveToolId,
+  rawInput: Record<string, any>
+): CultureInteractiveToolResult {
+  const now = new Date().toISOString();
+  const brandOrArtistName = sanitizePlainText(rawInput.name || rawInput.title || "Untitled Project", 120) || "Untitled Project";
+
+  if (toolId === "brand_audit") {
+    const hasPositioning = Boolean(rawInput.hasPositioning ?? String(rawInput.positioning || "").trim().length >= 12);
+    const hasVisualSystem = Boolean(rawInput.hasVisualSystem);
+    const hasBrandedDocs = Boolean(rawInput.hasBrandedDocs);
+    const hasClearOffer = Boolean(rawInput.hasClearOffer);
+    const hasConsistentChannels = Boolean(rawInput.hasConsistentChannels);
+    const audience = sanitizePlainText(rawInput.audience || "Core target buyers", 160);
+    const positioningText = sanitizePlainText(rawInput.positioning || "", 240);
+
+    const checks = [
+      { ok: hasPositioning, weight: 25, label: "Clear positioning statement" },
+      { ok: hasVisualSystem, weight: 20, label: "Locked typography & palette rules" },
+      { ok: hasBrandedDocs, weight: 20, label: "Cohesive quotes, profiles & contracts" },
+      { ok: hasClearOffer, weight: 20, label: "Defined flagship product or service offer" },
+      { ok: hasConsistentChannels, weight: 15, label: "Consistent web & social language" },
+    ];
+    const score = checks.reduce((acc, c) => acc + (c.ok ? c.weight : 0), 0);
+    const strengths = checks.filter((c) => c.ok).map((c) => c.label);
+    const gaps = checks.filter((c) => !c.ok).map((c) => `Missing: ${c.label}`);
+    const readinessLabel = score >= 80 ? "High-Trust Brand System" : score >= 50 ? "Developing Foundation" : "Fragmented — Immediate Audit Needed";
+
+    const nextSteps = [
+      !hasPositioning ? `Write a sharp one-sentence positioning statement tailored for ${audience}.` : "Keep positioning anchored inside Brand DNA.",
+      !hasBrandedDocs ? "Standardize your quotation, invoice, and company profile letterhead so deals match your social presence." : "Verify all active commercial templates use current pricing.",
+      !hasVisualSystem ? "Lock 2 fonts and 3 color tokens with explicit 'Do Not Use' guidelines." : "Export visual tokens into Creative Studio projects.",
+    ];
+
+    const exportMarkdown = `# BRAND AUDIT REPORT — ${brandOrArtistName}\n\nScore: **${score}/100 (${readinessLabel})**\nTarget Audience: ${audience}\n${positioningText ? `Positioning Draft: ${positioningText}\n` : ""}\n## Strengths\n${strengths.length ? strengths.map((s) => `- ${s}`).join("\n") : "- Ready to establish baseline"}\n\n## Priority Gaps\n${gaps.length ? gaps.map((g) => `- ${g}`).join("\n") : "- None flagged in core audit"}\n\n## Recommended Actions\n${nextSteps.map((s) => `- ${s}`).join("\n")}\n`;
+
+    return {
+      toolId,
+      title: `Brand Audit — ${brandOrArtistName}`,
+      score,
+      readinessLabel,
+      summary: `${brandOrArtistName} scored ${score}/100 (${readinessLabel}) across positioning, visual discipline, and document consistency.`,
+      sections: [
+        { heading: "Verified Strengths", items: strengths.length ? strengths : ["Ready to anchor foundational Brand DNA"] },
+        { heading: "Conversion & Consistency Gaps", items: gaps.length ? gaps : ["No structural blockers flagged"] },
+        { heading: "Immediate Next Actions", items: nextSteps },
+      ],
+      exportMarkdown,
+      workspaceSavePayload: {
+        entityHint: "creative_memory",
+        title: `Brand Audit: ${brandOrArtistName} (${score}/100)`,
+        summary: `${readinessLabel} for ${audience}`,
+        items: [...gaps, ...nextSteps],
+      },
+      generatedAt: now,
+    };
+  }
+
+  if (toolId === "release_planner") {
+    const releaseTitle = brandOrArtistName;
+    const genre = sanitizePlainText(rawInput.genre || "Independent", 80);
+    const format = sanitizePlainText(rawInput.format || "Single", 40);
+    const targetDateRaw = sanitizePlainText(rawInput.releaseDate || "", 40);
+    const releaseDate = targetDateRaw || new Date(Date.now() + 35 * 86400000).toISOString().slice(0, 10);
+
+    const schedule = [
+      `T-28 Days: Lock 24-bit master audio, ISRC/UPC codes, and signed songwriter split sheet for "${releaseTitle}".`,
+      `T-21 Days: Submit Spotify for Artists & Apple Music editorial pitch (${genre} sonic references + confirmed visual plan).`,
+      `T-14 Days: Finalize 3000×3000px sRGB cover art (checked at 64px thumbnail) and update 1-page EPK bio.`,
+      `T-7 Days: Open pre-save link and distribute 3 short-form studio/story hooks aligned to "${format}" narrative.`,
+      `Release Day (${releaseDate}): Anchor bio smart link and send press/curator dispatch.`,
+      `Week 2–4 Post-Release: Publish lyric breakdown, studio acoustic cut, and live performance recap to sustain save rate.`,
+    ];
+
+    const deliverables = [
+      "3000×3000px DSP Master Sleeve + 64px Contrast Verification",
+      "9:16 Teaser Reel & Tracklist Story Set",
+      "1-Page Electronic Press Kit (EPK) & Music Press Release",
+      "Executed Songwriter Split Sheet",
+    ];
+
+    const exportMarkdown = `# 6-WEEK RELEASE PLAN — ${releaseTitle} (${format})\n\nTarget Release Date: **${releaseDate}** · Genre: **${genre}**\n\n## Rollout Timeline\n${schedule.map((s) => `- ${s}`).join("\n")}\n\n## Core Asset Kit\n${deliverables.map((d) => `- ${d}`).join("\n")}\n`;
+
+    return {
+      toolId,
+      title: `Release Planner — ${releaseTitle}`,
+      readinessLabel: `${format} · ${releaseDate}`,
+      summary: `Structured 6-week rollout covering pre-release DSP pitching, visual lock, and post-release momentum for "${releaseTitle}".`,
+      sections: [
+        { heading: "6-Week Execution Milestones", items: schedule },
+        { heading: "Required Studio & Legal Deliverables", items: deliverables },
+      ],
+      exportMarkdown,
+      workspaceSavePayload: {
+        entityHint: "project",
+        title: `Release Plan: ${releaseTitle} (${format})`,
+        summary: `Target ${releaseDate} · ${genre}`,
+        items: schedule,
+      },
+      generatedAt: now,
+    };
+  }
+
+  if (toolId === "creative_brief_builder") {
+    const objective = sanitizePlainText(rawInput.objective || "Launch asset kit with clear brand alignment", 220);
+    const audience = sanitizePlainText(rawInput.audience || "Core target listeners or clients", 180);
+    const deliverables = sanitizePlainText(rawInput.deliverables || "Primary Hero Asset, Social Cuts, One-Sheet", 240);
+    const avoid = sanitizePlainText(rawInput.avoid || "Generic stock gradients, cluttered text badges", 200);
+    const deadline = sanitizePlainText(rawInput.deadline || "14 days", 60);
+
+    const briefLines = [
+      `Project: ${brandOrArtistName}`,
+      `Primary Objective: ${objective}`,
+      `Target Audience: ${audience}`,
+      `Deliverables Required: ${deliverables}`,
+      `Guardrails / Things to Avoid: ${avoid}`,
+      `Target Delivery Window: ${deadline}`,
+    ];
+    const qcChecklist = [
+      "Single final approver confirmed before production starts",
+      "Exact aspect ratios & export formats (PNG / PDF / WAV) locked",
+      "Brand or Artist DNA color and typography tokens attached",
+    ];
+
+    return {
+      toolId,
+      title: `Creative Brief — ${brandOrArtistName}`,
+      readinessLabel: "Production Ready",
+      summary: `Scoped production brief ready for studio dispatch or team review.`,
+      sections: [
+        { heading: "Scoped Brief Specification", items: briefLines },
+        { heading: "Pre-Production QC Gate", items: qcChecklist },
+      ],
+      exportMarkdown: `# CREATIVE BRIEF — ${brandOrArtistName}\n\n${briefLines.map((b) => `- ${b}`).join("\n")}\n\n## Pre-Production Gate\n${qcChecklist.map((c) => `- [ ] ${c}`).join("\n")}\n`,
+      workspaceSavePayload: {
+        entityHint: "project",
+        title: `Brief: ${brandOrArtistName}`,
+        summary: objective,
+        items: briefLines,
+      },
+      generatedAt: now,
+    };
+  }
+
+  if (toolId === "content_idea_engine") {
+    const track = rawInput.track === "brand" ? "brand" : "artist";
+    const topic = sanitizePlainText(rawInput.topic || brandOrArtistName, 160);
+    const platform = sanitizePlainText(rawInput.platform || "Instagram & Short-Form Video", 80);
+
+    const concepts =
+      track === "artist"
+        ? [
+            `Studio Stem Anatomy (${platform}): Isolate the signature percussion or vocal layer behind "${topic}" with clean timestamps—zero hard sell.`,
+            `Line-by-Line Origin Story: Film a 30-second handheld note unpacking the exact verse or chord shift that unlocked "${topic}".`,
+            `64px Print Proof & Sleeve Reveal: Show physical print mockups or lighting test beside the finished "${topic}" cover art.`,
+            `Save-to-Playlist Listener Prompt: Pair a 15-second mood loop with a subtle question inviting night-drive or study listeners.`,
+          ]
+        : [
+            `Before & After Document Transformation (${platform}): Compare a cluttered slide vs an editorial-grade proposal built for "${topic}".`,
+            `Founder Craft Breakdown: 3 operational rules your team uses to protect quality on "${topic}".`,
+            `Client Problem Autopsy: Explain the single hidden cost prospects face before unifying their "${topic}" workflow.`,
+            `Framework Carousel: Distill "${topic}" into a 5-slide checklist buyers save and forward internally.`,
+          ];
+
+    return {
+      toolId,
+      title: `Content Angles — ${topic}`,
+      readinessLabel: `${track === "artist" ? "Artist" : "Brand"} · ${platform}`,
+      summary: `Four non-repetitive content directions anchored to story craft and audience retention rather than generic promo posts.`,
+      sections: [{ heading: "High-Conviction Content Angles", items: concepts }],
+      exportMarkdown: `# CONTENT IDEA ENGINE — ${topic}\nPlatform Focus: ${platform}\n\n${concepts.map((c, i) => `${i + 1}. ${c}`).join("\n")}\n`,
+      workspaceSavePayload: {
+        entityHint: "content_item",
+        title: `Content Series: ${topic}`,
+        summary: `${track.toUpperCase()} ideas for ${platform}`,
+        items: concepts,
+      },
+      generatedAt: now,
+    };
+  }
+
+  if (toolId === "creative_direction_builder") {
+    const mood = sanitizePlainText(rawInput.mood || "Archival Editorial Minimalism", 120);
+    const palette = sanitizePlainText(rawInput.palette || "Obsidian #0B0B0B, Archival Paper #FAF9F6, Signal Red #FF1E1E", 160);
+    const typo = sanitizePlainText(rawInput.typography || "Editorial Serif Display + Grotesque Sans + Tabular Mono", 160);
+    const dos = [
+      `Lead with tactile physical light, generous whitespace, and clear visual hierarchy for "${brandOrArtistName}".`,
+      `Anchor accent highlights strictly to ${palette}.`,
+      `Enforce ${typo} across covers, social crops, and supporting PDFs.`,
+    ];
+    const donts = [
+      "No rainbow glass gradients, decorative pill badges, or unreadable condensed scripts.",
+      "No unapproved stock mockups that clash with the primary photographic mood.",
+    ];
+
+    return {
+      toolId,
+      title: `Creative Direction — ${brandOrArtistName}`,
+      readinessLabel: mood,
+      summary: `Cohesive art direction sheet unifying visual tone, palette discipline, and typography rules.`,
+      sections: [
+        { heading: "Visual & Typographic System (Do)", items: dos },
+        { heading: "Guardrails (Avoid)", items: donts },
+      ],
+      exportMarkdown: `# CREATIVE DIRECTION — ${brandOrArtistName}\n\nMood Anchor: **${mood}**\nPalette: ${palette}\nTypography: ${typo}\n\n## Visual Rules\n${dos.map((d) => `- ${d}`).join("\n")}\n\n## Guardrails\n${donts.map((d) => `- ${d}`).join("\n")}\n`,
+      workspaceSavePayload: {
+        entityHint: "creative_memory",
+        title: `Direction: ${brandOrArtistName} (${mood})`,
+        summary: `${palette} · ${typo}`,
+        items: [...dos, ...donts],
+      },
+      generatedAt: now,
+    };
+  }
+
+  // campaign_planner
+  const campaignGoal = sanitizePlainText(rawInput.goal || "Qualified inquiries and launch awareness", 200);
+  const weeks = Math.max(2, Math.min(12, Number(rawInput.weeks) || 4));
+  const channels = sanitizePlainText(rawInput.channels || "Editorial Journal, LinkedIn, Instagram, Direct Email", 180);
+  const phases = [
+    `Week 1 (Anchor & Tease): Publish flagship positioning narrative and 1 downloadable framework via ${channels}.`,
+    `Week 2 (Proof & Craft): Release visual anatomy breakdown showcasing real deliverables toward "${campaignGoal}".`,
+    `Weeks 3–${weeks} (Conversion & Direct Invitation): Run targeted native prompts, follow up with interactive tool leads, and review CTR + workspace conversions.`,
+  ];
+
+  return {
+    toolId: "campaign_planner",
+    title: `Campaign Plan — ${brandOrArtistName}`,
+    readinessLabel: `${weeks}-Week Sprint`,
+    summary: `Multi-week ${weeks}-week campaign map aligning editorial value with conversion touchpoints across ${channels}.`,
+    sections: [
+      { heading: "Sprint Sequencing", items: phases },
+      { heading: "Measurement Discipline", items: ["Track unique clicks, saved tools, and qualified workspace signups—avoid vanity impression padding."] },
+    ],
+    exportMarkdown: `# ${weeks}-WEEK CAMPAIGN PLAN — ${brandOrArtistName}\nGoal: ${campaignGoal}\nChannels: ${channels}\n\n${phases.map((p) => `- ${p}`).join("\n")}\n`,
+    workspaceSavePayload: {
+      entityHint: "project",
+      title: `Campaign Plan: ${brandOrArtistName}`,
+      summary: `${weeks}-week sprint · ${campaignGoal}`,
+      items: phases,
+    },
+    generatedAt: now,
+  };
+}
+
+// =============================================================================
+// REPURPOSING & OPTIONAL AI EDITORIAL ASSISTANT (NEVER AUTO-PUBLISHES)
+// =============================================================================
+
+export async function generateArticleRepurposeKit(
+  post: CmsBlogPost
+): Promise<CultureRepurposedAssets> {
+  const now = new Date().toISOString();
+  const fallback: CultureRepurposedAssets = {
+    carouselSlides: [
+      `Slide 1 (Hook): ${post.title}`,
+      `Slide 2 (Problem): ${post.subtitle}`,
+      ...(post.takeaways || []).slice(0, 3).map((t, i) => `Slide ${i + 3} (Framework): ${t}`),
+      `Final Slide (Next Step): ${post.ctaText} on KeedoHub`,
+    ],
+    shortFormScript: `HOOK (0-3s): "${post.title}"\nCORE INSIGHT (3-25s): ${(post.content || [])[0] || post.excerpt}\nACTIONABLE TAKEAWAY (25-40s): ${(post.takeaways || [])[0] || post.subtitle}\nOUTRO (40-45s): Full breakdown inside KH / CULTURE.`,
+    newsletterSummary: `${post.pillarLabel} · ${post.title}\n\n${post.excerpt}\n\nKey takeaway: ${(post.takeaways || [])[0] || post.subtitle}`,
+    quoteCards: [
+      post.subtitle,
+      ...(post.takeaways || []).slice(0, 2),
+    ].filter(Boolean),
+    editorialExcerpts: [
+      post.excerpt,
+      (post.content || [])[0] || "",
+    ].filter(Boolean),
+    discussionPrompts: [
+      `Where does your team see the biggest friction related to ${post.tags?.[0] || post.pillarLabel}?`,
+      `Which step in this framework would change your next release or campaign outcome most?`,
+    ],
+    generatedAt: now,
+    source: "editorial_engine",
+  };
+
+  if (!isGeminiConfigured()) return fallback;
+
+  try {
+    const prompt = `You are the Senior Editor at KeedoHub (KH / CULTURE). Repurpose this approved editorial article cleanly into structured JSON without inventing facts, metrics, or fake endorsements.
+Article Title: ${post.title}
+Subtitle: ${post.subtitle}
+Body: ${(post.content || []).join("\n")}
+Takeaways: ${(post.takeaways || []).join("; ")}
+Return strict JSON with keys: carouselSlides (array of 4-6 strings), shortFormScript (string), newsletterSummary (string), quoteCards (array of 2-3 strings), editorialExcerpts (array of 2 strings), discussionPrompts (array of 2 strings).`;
+
+    const result = await generateGeminiContent({
+      contents: [{ role: "user", parts: [{ text: prompt }] }],
+      config: { responseMimeType: "application/json" },
+    });
+    const raw = result?.text || "";
+    const jsonMatch = raw.match(/\{[\s\S]*\}/);
+    if (!jsonMatch) return fallback;
+    const parsed = JSON.parse(jsonMatch[0]);
+    return {
+      carouselSlides: Array.isArray(parsed.carouselSlides) && parsed.carouselSlides.length ? parsed.carouselSlides.map(String).slice(0, 8) : fallback.carouselSlides,
+      shortFormScript: typeof parsed.shortFormScript === "string" && parsed.shortFormScript.trim() ? parsed.shortFormScript.trim() : fallback.shortFormScript,
+      newsletterSummary: typeof parsed.newsletterSummary === "string" && parsed.newsletterSummary.trim() ? parsed.newsletterSummary.trim() : fallback.newsletterSummary,
+      quoteCards: Array.isArray(parsed.quoteCards) && parsed.quoteCards.length ? parsed.quoteCards.map(String).slice(0, 4) : fallback.quoteCards,
+      editorialExcerpts: Array.isArray(parsed.editorialExcerpts) && parsed.editorialExcerpts.length ? parsed.editorialExcerpts.map(String).slice(0, 3) : fallback.editorialExcerpts,
+      discussionPrompts: Array.isArray(parsed.discussionPrompts) && parsed.discussionPrompts.length ? parsed.discussionPrompts.map(String).slice(0, 3) : fallback.discussionPrompts,
+      generatedAt: now,
+      source: "gemini",
+    };
+  } catch {
+    return fallback;
+  }
+}
+
+export async function runEditorialAiAssist(params: {
+  mode: "brief" | "headline_options" | "draft_outline" | "seo_summary" | "qc_check";
+  topic: string;
+  franchise?: CultureFranchiseId;
+  track?: "artist" | "brand" | "creative_intelligence";
+  existingBody?: string;
+}): Promise<{
+  mode: string;
+  source: "gemini" | "editorial_engine";
+  reviewRequired: true;
+  output: {
+    headlines: string[];
+    seoTitle: string;
+    seoDescription: string;
+    outline: string[];
+    draftParagraphs: string[];
+    takeaways: string[];
+    qcNotes: string[];
+  };
+}> {
+  const topic = sanitizePlainText(params.topic || "Creative Infrastructure", 200);
+  const franchiseMeta = CULTURE_FRANCHISES.find((f) => f.id === params.franchise);
+  const trackLabel = params.track === "brand" ? "Brands" : params.track === "creative_intelligence" ? "Creative Intelligence" : "Independent Artists";
+
+  const deterministic = {
+    mode: params.mode,
+    source: "editorial_engine" as const,
+    reviewRequired: true as const,
+    output: {
+      headlines: [
+        `${franchiseMeta?.name || "KH Culture"}: ${topic} Without the Usual Noise`,
+        `Why ${topic} Decides Momentum for Modern ${trackLabel}`,
+        `Inside the ${topic} Playbook: Craft, Structure & Execution`,
+      ],
+      seoTitle: `${topic} — Strategy & Playbook for ${trackLabel} | KH Culture`.slice(0, 70),
+      seoDescription: `Practical editorial guide on ${topic} built for ${trackLabel}, with clear workflow steps and zero generic filler.`.slice(0, 160),
+      outline: [
+        `1. Diagnosis: What breaks first when teams improvise ${topic}.`,
+        `2. Structural Shift: Anchoring ${topic} inside persistent creative DNA.`,
+        `3. Execution Checklist: Concrete next steps before launch week.`,
+      ],
+      draftParagraphs: [
+        `Across modern creative teams, ${topic.toLowerCase()} rarely fails because of a shortage of ambition—it breaks down when strategy, visual rules, and production files live in disconnected places.`,
+        `By structuring ${topic.toLowerCase()} into repeatable milestones and clear editorial criteria before launch week, independent ${trackLabel.toLowerCase()} protect craft quality without burning revision cycles.`,
+      ],
+      takeaways: [
+        `Audit current gaps in ${topic.toLowerCase()} before commissioning final production.`,
+        `Verify every visual and copy touchpoint reflects locked brand or artist DNA.`,
+      ],
+      qcNotes: [
+        "Human editorial verification required before moving past editorial_review.",
+        "Confirm primary source URLs and remove any unverified claims before fact_check sign-off.",
+      ],
+    },
+  };
+
+  if (!isGeminiConfigured()) return deterministic;
+
+  try {
+    const prompt = `You are assisting an editor at KeedoHub (KH / CULTURE). Task mode: ${params.mode}.
+Topic: ${topic}
+Franchise: ${franchiseMeta?.name || "General Editorial"}
+Audience: ${trackLabel}
+Existing draft text: ${sanitizePlainText(params.existingBody || "", 1500)}
+STRICT RULES:
+- Draft editorial assist ONLY (never fabricate client quotes, fake statistics, or fake awards).
+- Return strict JSON with keys: headlines (array of 3), seoTitle (string <= 70 chars), seoDescription (string <= 160 chars), outline (array of 3), draftParagraphs (array of 2-3), takeaways (array of 3), qcNotes (array of 2-3).`;
+
+    const result = await generateGeminiContent({
+      contents: [{ role: "user", parts: [{ text: prompt }] }],
+      config: { responseMimeType: "application/json" },
+    });
+    const raw = result?.text || "";
+    const jsonMatch = raw.match(/\{[\s\S]*\}/);
+    if (!jsonMatch) return deterministic;
+    const parsed = JSON.parse(jsonMatch[0]);
+    return {
+      mode: params.mode,
+      source: "gemini",
+      reviewRequired: true,
+      output: {
+        headlines: Array.isArray(parsed.headlines) && parsed.headlines.length ? parsed.headlines.map(String).slice(0, 4) : deterministic.output.headlines,
+        seoTitle: typeof parsed.seoTitle === "string" && parsed.seoTitle.trim() ? parsed.seoTitle.trim().slice(0, 72) : deterministic.output.seoTitle,
+        seoDescription: typeof parsed.seoDescription === "string" && parsed.seoDescription.trim() ? parsed.seoDescription.trim().slice(0, 165) : deterministic.output.seoDescription,
+        outline: Array.isArray(parsed.outline) && parsed.outline.length ? parsed.outline.map(String).slice(0, 6) : deterministic.output.outline,
+        draftParagraphs: Array.isArray(parsed.draftParagraphs) && parsed.draftParagraphs.length ? parsed.draftParagraphs.map(String).slice(0, 6) : deterministic.output.draftParagraphs,
+        takeaways: Array.isArray(parsed.takeaways) && parsed.takeaways.length ? parsed.takeaways.map(String).slice(0, 5) : deterministic.output.takeaways,
+        qcNotes: Array.isArray(parsed.qcNotes) && parsed.qcNotes.length ? parsed.qcNotes.map(String).slice(0, 5) : deterministic.output.qcNotes,
+      },
+    };
+  } catch {
+    return deterministic;
+  }
+}
+
+// =============================================================================
+// NATIVE PROMOTION TARGETING, FREQUENCY CAPS, SUPPRESSION & ANALYTICS
+// =============================================================================
+
+export function isPromotionWithinSchedule(
+  promo: NativePromotionCampaign,
+  nowMs = Date.now()
+): boolean {
+  if (promo.status !== "active") return false;
+  if (promo.startAt) {
+    const startMs = Date.parse(promo.startAt);
+    if (!Number.isNaN(startMs) && startMs > nowMs) return false;
+  }
+  if (promo.endAt) {
+    const endMs = Date.parse(promo.endAt);
+    if (!Number.isNaN(endMs) && endMs <= nowMs) return false;
+  }
+  return true;
+}
+
+export function selectEligibleNativePromotions(
+  promotions: NativePromotionCampaign[],
+  events: NativePromotionEventRecord[],
+  options: {
+    placement?: NativePromotionPlacement;
+    audience?: NativePromotionAudience;
+    visitorKey?: string;
+    userId?: string;
+    limit?: number;
+    nowMs?: number;
+  }
+): NativePromotionCampaign[] {
+  const nowMs = options.nowMs ?? Date.now();
+  const limit = Math.max(1, Math.min(options.limit || 2, 10));
+  const actorIds = new Set<string>();
+  if (options.visitorKey) actorIds.add(options.visitorKey);
+  if (options.userId) actorIds.add(options.userId);
+
+  const dismissedCampaigns = new Set<string>();
+  const convertedCampaigns = new Set<string>();
+  const impressionDaysByCampaign = new Map<string, Set<string>>();
+
+  if (actorIds.size > 0) {
+    for (const ev of events || []) {
+      const matchesActor =
+        (ev.visitorKey && actorIds.has(ev.visitorKey)) ||
+        (ev.userId && actorIds.has(ev.userId));
+      if (!matchesActor) continue;
+      if (ev.eventType === "dismiss") {
+        dismissedCampaigns.add(ev.campaignId);
+      } else if (ev.eventType === "conversion" || ev.eventType === "signup") {
+        convertedCampaigns.add(ev.campaignId);
+      } else if (ev.eventType === "impression") {
+        const set = impressionDaysByCampaign.get(ev.campaignId) || new Set<string>();
+        set.add(`${ev.dayKey}:${ev.visitorKey || ev.userId}`);
+        impressionDaysByCampaign.set(ev.campaignId, set);
+      }
+    }
+  }
+
+  const audience = options.audience || "all";
+
+  return (promotions || [])
+    .filter((p) => {
+      if (!isPromotionWithinSchedule(p, nowMs)) return false;
+      if (options.placement && p.placement !== options.placement) return false;
+      if (audience !== "all" && p.targetAudience !== "all" && p.targetAudience !== audience) {
+        return false;
+      }
+      if (dismissedCampaigns.has(p.id)) return false;
+      if (p.suppressOnConversion && convertedCampaigns.has(p.id)) return false;
+      const seenCount = impressionDaysByCampaign.get(p.id)?.size || 0;
+      const cap = typeof p.maxImpressionsPerVisitor === "number" && p.maxImpressionsPerVisitor > 0
+        ? p.maxImpressionsPerVisitor
+        : 10;
+      if (seenCount >= cap) return false;
+      return true;
+    })
+    .sort((a, b) => (b.priority || 0) - (a.priority || 0))
+    .slice(0, limit);
+}
+
+export function computePromotionAnalytics(
+  promotions: NativePromotionCampaign[],
+  events: NativePromotionEventRecord[],
+  nowMs = Date.now()
+): NativePromotionAnalyticsItem[] {
+  return (promotions || []).map((promo) => {
+    const campaignEvents = (events || []).filter((e) => e.campaignId === promo.id);
+
+    // Honest deduplication: count unique (visitorKey/userId, dayKey) impressions so rapid rerenders never pad stats
+    const uniqueImpressionKeys = new Set<string>();
+    const uniqueViewerSet = new Set<string>();
+    let clicks = 0;
+    let dismissals = 0;
+    let signups = 0;
+    let workspaceActions = 0;
+    let conversions = 0;
+
+    for (const ev of campaignEvents) {
+      const actor = ev.userId || ev.visitorKey || ev.id;
+      if (ev.eventType === "impression") {
+        uniqueImpressionKeys.add(`${ev.dayKey}::${actor}`);
+        uniqueViewerSet.add(actor);
+      } else if (ev.eventType === "click") {
+        clicks += 1;
+      } else if (ev.eventType === "dismiss") {
+        dismissals += 1;
+      } else if (ev.eventType === "signup") {
+        signups += 1;
+      } else if (ev.eventType === "workspace_action") {
+        workspaceActions += 1;
+      } else if (ev.eventType === "conversion") {
+        conversions += 1;
+      }
+    }
+
+    const impressions = uniqueImpressionKeys.size;
+    const totalConversions = conversions + signups + workspaceActions;
+    const ctrPercent = impressions > 0 ? Math.round((clicks / impressions) * 1000) / 10 : 0;
+    const conversionRatePercent = clicks > 0 ? Math.round((totalConversions / clicks) * 1000) / 10 : 0;
+
+    const alerts: string[] = [];
+    if (impressions >= 25 && ctrPercent < 1.2) {
+      alerts.push("Underperforming CTR (< 1.2%): consider tightening headline & CTA specificity.");
+    }
+    if (dismissals >= 5 && dismissals > clicks) {
+      alerts.push("High dismissal ratio: review audience targeting or lower frequency cap.");
+    }
+    if (promo.endAt) {
+      const endMs = Date.parse(promo.endAt);
+      if (!Number.isNaN(endMs) && endMs > nowMs && endMs - nowMs <= 7 * 86400000) {
+        alerts.push("Scheduled end date approaching within 7 days.");
+      }
+    }
+
+    return {
+      campaignId: promo.id,
+      campaignName: promo.name,
+      placement: promo.placement,
+      targetAudience: promo.targetAudience,
+      status: promo.status,
+      impressions,
+      uniqueViewers: uniqueViewerSet.size,
+      clicks,
+      dismissals,
+      signups,
+      workspaceActions,
+      conversions: totalConversions,
+      ctrPercent,
+      conversionRatePercent,
+      alerts,
+    };
+  });
+}
+
+// =============================================================================
+// EXPLAINABLE RETURN-VISIT RECOMMENDATIONS
+// =============================================================================
+
+export function buildCultureRecommendations(params: {
+  posts: CmsBlogPost[];
+  radar: CultureRadarItem[];
+  drops: CultureResourceDrop[];
+  identity?: "artist" | "brand" | "all";
+  preferences?: UserCulturePreferences | null;
+  limit?: number;
+}): CultureRecommendationItem[] {
+  const limit = Math.max(1, Math.min(params.limit || 6, 12));
+  const identity = params.identity || "all";
+  const prefs = params.preferences;
+  const followed = new Set<string>(prefs?.followedFranchises || []);
+  const savedSlugs = new Set<string>(prefs?.savedArticleSlugs || []);
+  const results: CultureRecommendationItem[] = [];
+
+  const publishedPosts = (params.posts || []).filter((p) => isArticlePubliclyVisible(p));
+  const rankedPosts = [...publishedPosts].sort((a, b) => {
+    const score = (p: CmsBlogPost) => {
+      let s = p.featured ? 3 : 0;
+      if (p.franchise && followed.has(p.franchise)) s += 5;
+      if (identity !== "all" && p.pillar === identity) s += 4;
+      if (savedSlugs.has(p.slug)) s -= 2; // surface fresh reads first
+      return s;
+    };
+    return score(b) - score(a);
+  });
+
+  for (const post of rankedPosts.slice(0, 3)) {
+    let reason = "Featured KH / CULTURE editorial briefing";
+    if (post.franchise && followed.has(post.franchise)) {
+      const fMeta = CULTURE_FRANCHISES.find((f) => f.id === post.franchise);
+      reason = `From your followed franchise: ${fMeta?.name || post.pillarLabel}`;
+    } else if (identity !== "all" && post.pillar === identity) {
+      reason = `Tailored for your ${identity === "artist" ? "Artist Release" : "Brand DNA"} workflow`;
+    }
+    results.push({
+      id: `rec_art_${post.id}`,
+      kind: "article",
+      title: post.title,
+      subtitle: post.subtitle,
+      slugOrId: post.slug,
+      whyRecommended: reason,
+      track: post.pillar === "brand" ? "brand" : post.pillar === "artist" ? "artist" : "all",
+      ctaLabel: "Read Feature",
+    });
+  }
+
+  const activeRadar = (params.radar || []).filter(
+    (r) => isRadarPubliclyActive(r) && (identity === "all" || r.track === "all" || r.track === identity)
+  );
+  for (const r of activeRadar.slice(0, 2)) {
+    results.push({
+      id: `rec_rad_${r.id}`,
+      kind: "radar",
+      title: r.title,
+      subtitle: r.summary,
+      slugOrId: r.id,
+      whyRecommended:
+        r.urgency === "now"
+          ? "Active time-sensitive signal on Creative Radar"
+          : `Verified ${r.sourceName} resource for ${r.track === "all" ? "all creators" : r.track + " tracks"}`,
+      track: r.track,
+      ctaLabel: r.actionLabel || "Inspect Signal",
+    });
+  }
+
+  const activeDrops = (params.drops || []).filter(
+    (d) => d.status === "published" && (identity === "all" || d.track === "all" || d.track === identity)
+  );
+  if (activeDrops[0]) {
+    results.push({
+      id: `rec_drop_${activeDrops[0].id}`,
+      kind: "drop",
+      title: activeDrops[0].title,
+      subtitle: activeDrops[0].summary,
+      slugOrId: activeDrops[0].id,
+      whyRecommended: `Practical ${activeDrops[0].category} toolkit ready to export or apply`,
+      track: activeDrops[0].track,
+      ctaLabel: "Open Drop",
+    });
+  }
+
+  return results.slice(0, limit);
+}
+
+export function buildSourceCitationList(rawSources: unknown): CultureSourceCitation[] {
+  if (!Array.isArray(rawSources)) return [];
+  const out: CultureSourceCitation[] = [];
+  for (const entry of rawSources.slice(0, 8)) {
+    if (!entry || typeof entry !== "object") continue;
+    const label = sanitizePlainText((entry as any).label, 140);
+    const urlRes = sanitizeExternalUrl((entry as any).url);
+    if (!label || !urlRes.ok || !urlRes.url) continue;
+    out.push({
+      label,
+      url: urlRes.url,
+      verifiedAt: typeof (entry as any).verifiedAt === "string" ? (entry as any).verifiedAt : new Date().toISOString(),
+    });
+  }
+  return out;
+}
+
+export function generateUnsubscribeToken(): string {
+  return crypto.randomBytes(16).toString("hex");
+}

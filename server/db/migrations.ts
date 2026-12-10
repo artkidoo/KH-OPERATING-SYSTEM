@@ -36,6 +36,14 @@ import {
   DEFAULT_BRAND_CREATIVE_TEMPLATES,
 } from "../domain/brandCreativeCatalog";
 import { PHASE19_COLLECTIONS, PHASE19_TEMPLATES } from "../domain/brandCreativeSupply";
+import {
+  DEFAULT_CULTURE_CHALLENGES,
+  DEFAULT_CULTURE_DROPS,
+  DEFAULT_CULTURE_RADAR_ITEMS,
+  DEFAULT_NATIVE_PROMOTIONS,
+  PHASE24_ADDITIONAL_ARTICLES,
+  PHASE24_ARTICLE_ENRICHMENTS,
+} from "../domain/cultureEngine";
 
 export interface MigrationReport {
   version: number;
@@ -169,6 +177,14 @@ export function runDomainMigrations(data: DatabaseSchema): MigrationReport {
     "document_requests",
     "document_template_versions",
     "generated_documents",
+    "culture_radar_items",
+    "culture_submissions",
+    "culture_challenges",
+    "culture_resource_drops",
+    "native_promotions",
+    "native_promotion_events",
+    "newsletter_subscribers",
+    "user_culture_preferences",
   ] as any;
 
   for (const key of arrayKeys) {
@@ -1497,8 +1513,79 @@ export function runDomainMigrations(data: DatabaseSchema): MigrationReport {
     appliedSteps.push("migrate_v18_creative_supply");
   }
 
+  // ---- Migration v19: Phase 24 Culture, Discovery & Growth Engine (idempotent, non-destructive) ----
+  if (!(data.platform_settings as any).cultureGrowthInitialized_v19) {
+    if (!Array.isArray(data.cms_blog_posts)) data.cms_blog_posts = [];
+    if (data.cms_blog_posts.length === 0 && !data.platform_settings.cmsBlogInitialized) {
+      data.cms_blog_posts = DEFAULT_CMS_BLOG_POSTS.map((p) => structuredClone(p));
+      data.platform_settings.cmsBlogInitialized = true;
+    }
+
+    // Non-destructive enrichment of seeded starter articles (only fills missing Phase 24 fields)
+    for (const post of data.cms_blog_posts) {
+      const enrichment = PHASE24_ARTICLE_ENRICHMENTS[post.id];
+      if (enrichment) {
+        if (!post.franchise && enrichment.franchise) post.franchise = enrichment.franchise;
+        if (!post.editorialStage && enrichment.editorialStage) post.editorialStage = enrichment.editorialStage;
+        if (!post.contentType && enrichment.contentType) post.contentType = enrichment.contentType;
+        if (post.featured === undefined && enrichment.featured !== undefined) post.featured = enrichment.featured;
+        if (!post.coverImageKey && enrichment.coverImageKey) post.coverImageKey = enrichment.coverImageKey;
+        if (!post.lastVerifiedAt && enrichment.lastVerifiedAt) post.lastVerifiedAt = enrichment.lastVerifiedAt;
+        if (!post.seoTitle && enrichment.seoTitle) post.seoTitle = enrichment.seoTitle;
+        if (!post.seoDescription && enrichment.seoDescription) post.seoDescription = enrichment.seoDescription;
+        if (!post.linkedToolId && enrichment.linkedToolId) post.linkedToolId = enrichment.linkedToolId;
+        if (!post.linkedWorkspaceAction && enrichment.linkedWorkspaceAction) {
+          post.linkedWorkspaceAction = structuredClone(enrichment.linkedWorkspaceAction);
+        }
+        if (!Array.isArray(post.relatedSlugs) && enrichment.relatedSlugs) {
+          post.relatedSlugs = [...enrichment.relatedSlugs];
+        }
+        if (!Array.isArray(post.sources) && enrichment.sources) {
+          post.sources = structuredClone(enrichment.sources);
+        }
+      } else {
+        if (!post.editorialStage) post.editorialStage = post.status === "published" ? "published" : "draft";
+        if (!post.contentType) post.contentType = "education";
+      }
+    }
+
+    // Add missing franchise showcase articles cleanly without overwriting existing slugs/IDs
+    const existingPostIds = new Set(data.cms_blog_posts.map((p) => p.id));
+    const existingPostSlugs = new Set(data.cms_blog_posts.map((p) => p.slug));
+    for (const extraPost of PHASE24_ADDITIONAL_ARTICLES) {
+      if (!existingPostIds.has(extraPost.id) && !existingPostSlugs.has(extraPost.slug)) {
+        data.cms_blog_posts.push(structuredClone(extraPost));
+      }
+    }
+
+    // Seed starter Creative Radar, Challenges, Resource Drops, and Native Promotions once
+    const existingRadarIds = new Set((data.culture_radar_items || []).map((r) => r.id));
+    for (const r of DEFAULT_CULTURE_RADAR_ITEMS) {
+      if (!existingRadarIds.has(r.id)) data.culture_radar_items.push(structuredClone(r));
+    }
+
+    const existingChallengeIds = new Set((data.culture_challenges || []).map((c) => c.id));
+    for (const c of DEFAULT_CULTURE_CHALLENGES) {
+      if (!existingChallengeIds.has(c.id)) data.culture_challenges.push(structuredClone(c));
+    }
+
+    const existingDropIds = new Set((data.culture_resource_drops || []).map((d) => d.id));
+    for (const d of DEFAULT_CULTURE_DROPS) {
+      if (!existingDropIds.has(d.id)) data.culture_resource_drops.push(structuredClone(d));
+    }
+
+    const existingPromoIds = new Set((data.native_promotions || []).map((p) => p.id));
+    for (const p of DEFAULT_NATIVE_PROMOTIONS) {
+      if (!existingPromoIds.has(p.id)) data.native_promotions.push(structuredClone(p));
+    }
+
+    (data.platform_settings as any).cultureGrowthInitialized_v19 = true;
+    changed = true;
+    appliedSteps.push("migrate_v19_culture_growth_engine");
+  }
+
   return {
-    version: 18,
+    version: 19,
     appliedSteps,
     changed,
     stats,
