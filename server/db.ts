@@ -11433,6 +11433,46 @@ export class Database {
     return rec;
   }
 
+  public getBillingWebhookEvents(limit = 60): BillingWebhookEventRecord[] {
+    const all = this.data.billing_webhook_events || [];
+    return [...all]
+      .sort((a, b) => new Date(b.receivedAt).getTime() - new Date(a.receivedAt).getTime())
+      .slice(0, Math.max(1, limit));
+  }
+
+  public findSubscriptionByProviderHint(hints: {
+    subscriptionCode?: string;
+    customerId?: string;
+    workspaceId?: string;
+    provider?: PaymentProviderId;
+  }): SubscriptionRecord | undefined {
+    const subs = this.data.subscriptions || [];
+    const subCode = (hints.subscriptionCode || "").trim();
+    const custId = (hints.customerId || "").trim();
+    const wsId = (hints.workspaceId || "").trim();
+
+    if (subCode) {
+      const bySubCode = subs.find(
+        (s) =>
+          s.providerSubscriptionCode === subCode &&
+          (!hints.provider || !s.provider || s.provider === hints.provider)
+      );
+      if (bySubCode) return bySubCode;
+    }
+    if (custId) {
+      const byCustomer = subs.find(
+        (s) =>
+          s.providerCustomerId === custId &&
+          (!hints.provider || !s.provider || s.provider === hints.provider)
+      );
+      if (byCustomer) return byCustomer;
+    }
+    if (wsId) {
+      return this.getSubscriptionByWorkspace(wsId);
+    }
+    return undefined;
+  }
+
   public createBillingAuditLog(
     input: Omit<BillingAuditLogRecord, "id" | "createdAt">
   ): BillingAuditLogRecord {

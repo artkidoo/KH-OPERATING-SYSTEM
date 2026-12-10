@@ -20,6 +20,8 @@ import {
   X,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
+import { useWorkspace } from "../context/WorkspaceContext";
+import { emitMembershipUpdated } from "../hooks/useMembership";
 import { api } from "../services/api";
 import type {
   BillingCurrency,
@@ -70,7 +72,13 @@ function statusBadgeStyle(status: string): string {
 
 export function MembershipView({ onNotify }: MembershipViewProps) {
   const { activeWorkspace, refreshUserData } = useAuth();
+  const { fetchWorkspaceData } = useWorkspace();
   const workspaceId = activeWorkspace?.id;
+
+  const syncAfterBillingChange = useCallback(async () => {
+    await Promise.all([refreshUserData(), fetchWorkspaceData()]);
+    emitMembershipUpdated();
+  }, [refreshUserData, fetchWorkspaceData]);
 
   const [data, setData] = useState<WorkspaceMembershipResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -86,6 +94,7 @@ export function MembershipView({ onNotify }: MembershipViewProps) {
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
   const [pendingCheckoutRef, setPendingCheckoutRef] = useState<string | null>(null);
   const [pendingAuthUrl, setPendingAuthUrl] = useState<string | null>(null);
+  const autoUpgradeHandledRef = React.useRef(false);
 
   const [verifyRefInput, setVerifyRefInput] = useState("");
   const [verifying, setVerifying] = useState(false);
@@ -115,6 +124,26 @@ export function MembershipView({ onNotify }: MembershipViewProps) {
     loadMembership();
   }, [loadMembership]);
 
+  // Auto-open Pro checkout modal if arriving with ?upgrade=pro or ?checkout=pro
+  useEffect(() => {
+    if (!data || autoUpgradeHandledRef.current || typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("upgrade") === "pro" || params.get("checkout") === "pro") {
+      autoUpgradeHandledRef.current = true;
+      const proPlan = (data.availablePlans || []).find(
+        (p) => p.availability === "active" && p.purchasable && p.tier === "pro"
+      );
+      if (proPlan && data.entitlements?.effectiveTier !== "pro") {
+        setCheckoutPlan(proPlan);
+      }
+      params.delete("upgrade");
+      params.delete("checkout");
+      const nextSearch = params.toString();
+      const targetPath = window.location.pathname === "/workspace" ? "/membership" : window.location.pathname;
+      window.history.replaceState({}, "", nextSearch ? `${targetPath}?${nextSearch}` : targetPath);
+    }
+  }, [data]);
+
   // Handle verified redirect callback query (?billingCallback=1&reference=...) without ever trusting URL flags
   useEffect(() => {
     if (!workspaceId) return;
@@ -130,7 +159,7 @@ export function MembershipView({ onNotify }: MembershipViewProps) {
           .then(async (res) => {
             if (res.verified) {
               onNotify?.(res.message || "Payment verified and membership activated.", "success");
-              await refreshUserData();
+              await syncAfterBillingChange();
             } else {
               onNotify?.(res.message || "Payment awaiting settlement confirmation.", "info");
             }
@@ -141,12 +170,12 @@ export function MembershipView({ onNotify }: MembershipViewProps) {
           })
           .finally(() => {
             setVerifying(false);
-            const cleanUrl = window.location.pathname;
-            window.history.replaceState({}, "", cleanUrl);
+            const cleanPath = window.location.pathname === "/workspace" ? "/membership" : window.location.pathname;
+            window.history.replaceState({}, "", cleanPath);
           });
       }
     }
-  }, [workspaceId, loadMembership, onNotify, refreshUserData]);
+  }, [workspaceId, loadMembership, onNotify, syncAfterBillingChange]);
 
   const entitlements = data?.entitlements;
   const usage = data?.usage;
@@ -207,7 +236,7 @@ export function MembershipView({ onNotify }: MembershipViewProps) {
         setCheckoutPlan(null);
         setPendingCheckoutRef(null);
         setPendingAuthUrl(null);
-        await refreshUserData();
+        await syncAfterBillingChange();
       } else {
         onNotify?.(res.message || "Payment is still pending confirmation.", "info");
       }
@@ -241,7 +270,7 @@ export function MembershipView({ onNotify }: MembershipViewProps) {
       setShowCancelModal(null);
       setCancelReason("");
       setImmediateDowngrade(false);
-      await refreshUserData();
+      await syncAfterBillingChange();
       await loadMembership();
     } catch (err: any) {
       onNotify?.(err?.message || "Failed to update subscription status.", "error");
@@ -256,7 +285,7 @@ export function MembershipView({ onNotify }: MembershipViewProps) {
     try {
       await api.billing.cancel(workspaceId, { resume: true });
       onNotify?.("Auto-renewal resumed cleanly.", "success");
-      await refreshUserData();
+      await syncAfterBillingChange();
       await loadMembership();
     } catch (err: any) {
       onNotify?.(err?.message || "Unable to resume subscription.", "error");

@@ -469,7 +469,11 @@ export async function verifyProviderTransaction(
         currency: txCurrency,
         paidAt: tx.paid_at ? String(tx.paid_at) : new Date().toISOString(),
         customerId: tx.customer?.customer_code ? String(tx.customer.customer_code) : undefined,
-        subscriptionCode: tx.plan_object?.plan_code ? String(tx.plan_object.plan_code) : undefined,
+        subscriptionCode: tx.subscription_code
+          ? String(tx.subscription_code)
+          : tx.plan_object?.plan_code
+          ? String(tx.plan_object.plan_code)
+          : undefined,
         rawStatus: txStatus,
         metadata: txMeta,
       };

@@ -26,7 +26,7 @@ interface BillingAdminTabProps {
   onRefreshStats?: () => void;
 }
 
-type BillingSubView = "subscriptions" | "transactions" | "catalog" | "audit";
+type BillingSubView = "subscriptions" | "transactions" | "webhooks" | "catalog" | "audit";
 type SubscriptionAdminActionType =
   | "grant_pro_override"
   | "clear_override"
@@ -379,6 +379,7 @@ export const BillingAdminTab: React.FC<BillingAdminTabProps> = ({
             [
               { id: "subscriptions", label: "Subscriptions & Overrides" },
               { id: "transactions", label: "Payment Transactions" },
+              { id: "webhooks", label: `Webhook Events (${data?.webhookEvents?.length || 0})` },
               { id: "catalog", label: "Catalog Pricing & Quotas" },
               { id: "audit", label: "Billing Audit Log" },
             ] as { id: BillingSubView; label: string }[]
@@ -579,6 +580,76 @@ export const BillingAdminTab: React.FC<BillingAdminTabProps> = ({
                             {reconcilingTxId === tx.id ? "Checking…" : "Reconcile"}
                           </button>
                         )}
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* WEBHOOK EVENTS LOG */}
+      {subView === "webhooks" && (
+        <div className="rounded-2xl border border-theme-main bg-theme-card overflow-hidden">
+          <div className="px-4 py-3 border-b border-theme-main flex items-center justify-between">
+            <div>
+              <h3 className="text-sm font-bold text-theme-main">Verified &amp; Rejected Gateway Webhooks</h3>
+              <p className="text-[11px] text-theme-muted">
+                Every Paystack (HMAC-SHA512) and Flutterwave (verif-hash) delivery with replay deduplication.
+              </p>
+            </div>
+            <span className="text-[11px] font-mono text-theme-muted">
+              {(data?.webhookEvents || []).length} event(s)
+            </span>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs border-collapse">
+              <thead>
+                <tr className="border-b border-theme-main bg-theme-elevated/40 text-theme-muted font-semibold">
+                  <th className="py-2.5 px-4">Provider &amp; Event</th>
+                  <th className="py-2.5 px-4">Reference</th>
+                  <th className="py-2.5 px-4">Signature</th>
+                  <th className="py-2.5 px-4">Status</th>
+                  <th className="py-2.5 px-4">Received</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-theme-main/50">
+                {(data?.webhookEvents || []).length === 0 ? (
+                  <tr>
+                    <td colSpan={5} className="py-10 text-center text-theme-muted">
+                      No payment gateway webhook deliveries recorded yet.
+                    </td>
+                  </tr>
+                ) : (
+                  (data?.webhookEvents || []).map((ev) => (
+                    <tr key={ev.id} className="hover:bg-theme-elevated/30">
+                      <td className="py-2.5 px-4">
+                        <div className="font-mono font-bold text-theme-main uppercase">
+                          {ev.provider} · {ev.eventType}
+                        </div>
+                        <div className="text-[11px] text-theme-muted">{ev.rawSummary}</div>
+                      </td>
+                      <td className="py-2.5 px-4 font-mono text-[11px] text-theme-main">
+                        {ev.reference || "—"}
+                      </td>
+                      <td className="py-2.5 px-4">
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold border ${
+                            ev.signatureVerified
+                              ? "bg-emerald-500/15 text-emerald-400 border-emerald-500/30"
+                              : "bg-rose-500/15 text-rose-400 border-rose-500/30"
+                          }`}
+                        >
+                          {ev.signatureVerified ? "VERIFIED" : "REJECTED"}
+                        </span>
+                      </td>
+                      <td className="py-2.5 px-4 font-mono text-[11px] uppercase text-theme-main">
+                        {ev.processingStatus}
+                      </td>
+                      <td className="py-2.5 px-4 font-mono text-[11px] text-theme-muted">
+                        {new Date(ev.receivedAt).toLocaleString()}
                       </td>
                     </tr>
                   ))

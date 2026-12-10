@@ -7,6 +7,14 @@ import { resolveMembershipPlan } from "../domain/membershipPlan";
 import { api } from "../services/api";
 import type { EvaluatedWorkspaceEntitlements, WorkspaceMembershipResponse } from "../types";
 
+export const MEMBERSHIP_UPDATED_EVENT = "keedohub:membership-updated";
+
+export function emitMembershipUpdated(): void {
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent(MEMBERSHIP_UPDATED_EVENT));
+  }
+}
+
 export function useMembership(options: { loadDetails?: boolean } = {}) {
   const { activeWorkspace } = useAuth();
   const { workspace } = useWorkspace();
@@ -35,6 +43,15 @@ export function useMembership(options: { loadDetails?: boolean } = {}) {
       refresh();
     }
   }, [options.loadDetails, wsId, refresh]);
+
+  useEffect(() => {
+    if (typeof window === "undefined" || !wsId) return;
+    const handleUpdate = () => {
+      void refresh();
+    };
+    window.addEventListener(MEMBERSHIP_UPDATED_EVENT, handleUpdate);
+    return () => window.removeEventListener(MEMBERSHIP_UPDATED_EVENT, handleUpdate);
+  }, [wsId, refresh]);
 
   const plan = useMemo(() => {
     if (details?.entitlements?.effectivePlanCode) {

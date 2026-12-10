@@ -3739,6 +3739,19 @@ export interface WorkspaceMembershipResponse {
   providers: PaymentProviderStatusItem[];
 }
 
+export interface BillingWebhookEventItem {
+  id: string;
+  provider: PaymentProviderId;
+  eventId: string;
+  eventType: string;
+  reference?: string;
+  signatureVerified: boolean;
+  processingStatus: 'processed' | 'ignored' | 'rejected';
+  rawSummary: string;
+  receivedAt: string;
+  processedAt?: string;
+}
+
 export interface AdminBillingOverviewResponse {
   providers: PaymentProviderStatusItem[];
   catalog: CatalogPlanItem[];
@@ -3755,6 +3768,7 @@ export interface AdminBillingOverviewResponse {
   >;
   transactions: PaymentTransactionItem[];
   auditLogs: BillingAuditLogItem[];
+  webhookEvents?: BillingWebhookEventItem[];
 }
 
 // ==========================================

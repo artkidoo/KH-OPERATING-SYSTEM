@@ -35,6 +35,19 @@ type ViewTab =
   | "by_project"
   | "by_category";
 
+function isSafeAssetUrl(raw?: string): boolean {
+  if (!raw || typeof raw !== "string") return false;
+  const trimmed = raw.trim();
+  if (!trimmed) return false;
+  if (trimmed.startsWith("/")) return !trimmed.startsWith("//");
+  if (/^https?:\/\//i.test(trimmed)) return true;
+  if (/^blob:/i.test(trimmed)) return true;
+  if (/^data:(image\/(png|jpeg|jpg|webp|gif|svg\+xml)|audio\/|video\/|application\/pdf);/i.test(trimmed)) {
+    return true;
+  }
+  return false;
+}
+
 export function LibraryView({
   onNotify,
 }: {
@@ -42,6 +55,40 @@ export function LibraryView({
 }) {
   const { assets, projects, releases, saveAsset, isLoading = false } = useWorkspace();
   const { identity } = useMembership();
+
+  const handleDownloadAsset = async (asset: any) => {
+    const rawUrl = asset?.url;
+    if (!isSafeAssetUrl(rawUrl)) {
+      onNotify("This deliverable does not have a valid downloadable master URL.", "error");
+      return;
+    }
+    const filename = (asset?.name || asset?.title || "keedohub-master-asset").replace(/[^a-zA-Z0-9._-]+/g, "-");
+    try {
+      if (rawUrl.startsWith("data:") || rawUrl.startsWith("blob:")) {
+        const resp = await fetch(rawUrl);
+        const blob = await resp.blob();
+        const objectUrl = URL.createObjectURL(blob);
+        const anchor = document.createElement("a");
+        anchor.href = objectUrl;
+        anchor.download = filename;
+        document.body.appendChild(anchor);
+        anchor.click();
+        document.body.removeChild(anchor);
+        setTimeout(() => URL.revokeObjectURL(objectUrl), 1500);
+        return;
+      }
+      const anchor = document.createElement("a");
+      anchor.href = rawUrl;
+      anchor.download = filename;
+      anchor.target = "_blank";
+      anchor.rel = "noopener noreferrer";
+      document.body.appendChild(anchor);
+      anchor.click();
+      document.body.removeChild(anchor);
+    } catch {
+      onNotify("Could not start download for this deliverable.", "error");
+    }
+  };
   const [activeTab, setActiveTab] = useState<ViewTab>("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedType, setSelectedType] = useState<string>("all");
@@ -316,7 +363,7 @@ export function LibraryView({
                 className="group bento-card flex flex-col justify-between overflow-hidden transition-all duration-200 cursor-pointer shadow-sm"
               >
                 <div className="relative aspect-square w-full bg-[var(--bento-elevated)] overflow-hidden flex items-center justify-center">
-                  {isImage && asset.url ? (
+                  {isImage && isSafeAssetUrl(asset.url) ? (
                     <img
                       src={asset.url}
                       alt={asset.name || asset.title}
@@ -388,7 +435,7 @@ export function LibraryView({
 
             {/* Preview Box */}
             <div className="relative aspect-video w-full rounded-2xl bg-[var(--bento-bg)] border border-[var(--bento-border)] overflow-hidden flex items-center justify-center">
-              {selectedAsset.url ? (
+              {isSafeAssetUrl(selectedAsset.url) ? (
                 <img
                   src={selectedAsset.url}
                   alt={selectedAsset.name}
@@ -435,8 +482,16 @@ export function LibraryView({
             <div className="flex items-center justify-between border-t border-[var(--bento-border)] pt-4">
               <div className="flex items-center gap-2">
                 <button
+                  type="button"
                   onClick={() => {
-                    navigator.clipboard.writeText(selectedAsset.url || "");
+                    if (!isSafeAssetUrl(selectedAsset.url)) {
+                      onNotify("No shareable URL is available for this deliverable.", "info");
+                      return;
+                    }
+                    const shareUrl = selectedAsset.url.startsWith("/")
+                      ? `${window.location.origin}${selectedAsset.url}`
+                      : selectedAsset.url;
+                    navigator.clipboard.writeText(shareUrl);
                     onNotify("Share link copied to clipboard", "success");
                   }}
                   className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-3 py-2 text-xs font-bold text-[var(--bento-text)] hover:opacity-85 cursor-pointer"
@@ -446,15 +501,13 @@ export function LibraryView({
               </div>
 
               <div className="flex items-center gap-2">
-                <a
-                  href={selectedAsset.url}
-                  download={selectedAsset.name || "master-asset.png"}
-                  target="_blank"
-                  rel="noreferrer"
+                <button
+                  type="button"
+                  onClick={() => handleDownloadAsset(selectedAsset)}
                   className="bg-theme-accent inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold cursor-pointer shadow-sm"
                 >
                   <Download className="w-3.5 h-3.5" /> Download Master File
-                </a>
+                </button>
               </div>
             </div>
           </div>

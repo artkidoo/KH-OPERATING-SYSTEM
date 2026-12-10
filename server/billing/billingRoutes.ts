@@ -803,7 +803,7 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
     "/workspaces/:workspaceId/billing/cancel",
     requireAuth,
     requireWorkspaceAccess,
-    (req: Request, res: Response) => {
+    async (req: Request, res: Response) => {
       const user = getRequestUser(req)!;
       const { workspaceId } = req.params;
       if (!canManageWorkspace(user, workspaceId)) {
@@ -844,6 +844,11 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
             newStatus: "active",
             reason: "Customer resumed subscription before period end.",
           });
+          try {
+            await db.flushPersistence();
+          } catch {
+            return res.status(503).json({ error: "Persistence write failed; please retry shortly.", code: "PERSISTENCE_WRITE_FAILED" });
+          }
           return res.json({
             success: true,
             subscription: restored,
@@ -892,6 +897,12 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
         newStatus: "cancelled",
         reason: cleanReason,
       });
+
+      try {
+        await db.flushPersistence();
+      } catch {
+        return res.status(503).json({ error: "Persistence write failed; please retry shortly.", code: "PERSISTENCE_WRITE_FAILED" });
+      }
 
       void notificationService.emit({
         workspaceId,
@@ -970,7 +981,62 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
     });
 
     if (reference) {
-      const tx = db.getPaymentTransactionByReference(reference);
+      let tx = db.getPaymentTransactionByReference(reference);
+      const subCode =
+        typeof data?.subscription_code === "string"
+          ? data.subscription_code
+          : typeof data?.subscription?.subscription_code === "string"
+          ? data.subscription.subscription_code
+          : undefined;
+      const custCode =
+        typeof data?.customer?.customer_code === "string" ? data.customer.customer_code : undefined;
+      const metaWorkspaceId =
+        typeof data?.metadata?.workspaceId === "string" ? data.metadata.workspaceId : undefined;
+
+      // Cycle 2+ recurring renewals generate a new provider reference not stored locally yet.
+      if (!tx && (eventType === "charge.success" || eventType === "charge.failed" || eventType === "invoice.payment_failed")) {
+        const matchedSub = db.findSubscriptionByProviderHint({
+          subscriptionCode: subCode,
+          customerId: custCode,
+          workspaceId: metaWorkspaceId,
+          provider: "paystack",
+        });
+        if (matchedSub) {
+          const ws = db.getWorkspaceById(matchedSub.workspaceId);
+          if (ws) {
+            const proPlan = getDefaultCanonicalPlan(ws.identityType, "pro");
+            const catalogPlan = buildMergedPlanCatalog(db.getPlatformSettings().planConfigs).find(
+              (p) => p.plan === (matchedSub.planCode.endsWith("_pro") ? matchedSub.planCode : proPlan)
+            );
+            const interval: BillingInterval = matchedSub.billingInterval === "annual" ? "annual" : "monthly";
+            const currency = (matchedSub.currency || String(data?.currency || "NGN").toUpperCase()) as BillingCurrency;
+            const expectedAmount =
+              catalogPlan && (currency === "NGN" || currency === "USD")
+                ? getPlanPrice(catalogPlan, interval, currency)
+                : matchedSub.amount || 0;
+            if (expectedAmount > 0 && (currency === "NGN" || currency === "USD")) {
+              tx = db.createPaymentTransaction({
+                reference,
+                workspaceId: matchedSub.workspaceId,
+                userId: matchedSub.userId,
+                subscriptionId: matchedSub.id,
+                planCode: (catalogPlan?.plan as CanonicalPlanCode) || proPlan,
+                billingInterval: interval,
+                provider: "paystack",
+                amount: expectedAmount,
+                currency,
+                status: "pending",
+                metadata: {
+                  renewal: true,
+                  source: "paystack_webhook",
+                  subscriptionCode: subCode,
+                },
+              });
+            }
+          }
+        }
+      }
+
       if (tx) {
         if (eventType === "charge.success") {
           const paidMajor = Number(data?.amount || 0) / 100;
@@ -980,7 +1046,8 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
               tx,
               providerReference: data?.id ? String(data.id) : undefined,
               paidAt: data?.paid_at ? String(data.paid_at) : undefined,
-              customerId: data?.customer?.customer_code ? String(data.customer.customer_code) : undefined,
+              customerId: custCode,
+              subscriptionCode: subCode,
               webhookEventId: webhookEvent.id,
               actorUserId: "system_webhook",
               actorEmail: "paystack-webhook@keedohub.system",
@@ -1017,8 +1084,25 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
           });
         }
       }
-    } else if ((eventType === "subscription.disable" || eventType === "subscription.not_renew") && data?.subscription_code) {
-      const sub = db.getSubscriptions().find((s) => s.providerSubscriptionCode === String(data.subscription_code));
+    }
+
+    if (eventType === "subscription.disable" || eventType === "subscription.not_renew") {
+      const subCodeHint =
+        typeof data?.subscription_code === "string"
+          ? data.subscription_code
+          : typeof data?.subscription?.subscription_code === "string"
+          ? data.subscription.subscription_code
+          : undefined;
+      const custHint =
+        typeof data?.customer?.customer_code === "string" ? data.customer.customer_code : undefined;
+      const wsHint =
+        typeof data?.metadata?.workspaceId === "string" ? data.metadata.workspaceId : undefined;
+      const sub = db.findSubscriptionByProviderHint({
+        subscriptionCode: subCodeHint,
+        customerId: custHint,
+        workspaceId: wsHint,
+        provider: "paystack",
+      });
       if (sub) {
         const updated = db.upsertWorkspaceSubscription(sub.workspaceId, {
           status: "cancelled",
@@ -1093,10 +1177,64 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
       processedAt: new Date().toISOString(),
     });
 
+    const flwStatus = String(data?.status || "").toLowerCase();
+    const flwCustomerId = data?.customer?.id ? String(data.customer.id) : undefined;
+    const flwSubCode = data?.payment_plan ? String(data.payment_plan) : undefined;
+    const flwMetaWorkspaceId =
+      typeof req.body?.meta?.workspaceId === "string"
+        ? req.body.meta.workspaceId
+        : typeof data?.meta?.workspaceId === "string"
+        ? data.meta.workspaceId
+        : undefined;
+
     if (reference) {
-      const tx = db.getPaymentTransactionByReference(reference);
+      let tx = db.getPaymentTransactionByReference(reference);
+
+      // Cycle 2+ recurring Flutterwave charges generate a new tx_ref.
+      if (!tx && (eventType === "charge.completed" || eventType === "charge.failed")) {
+        const matchedSub = db.findSubscriptionByProviderHint({
+          subscriptionCode: flwSubCode,
+          customerId: flwCustomerId,
+          workspaceId: flwMetaWorkspaceId,
+          provider: "flutterwave",
+        });
+        if (matchedSub) {
+          const ws = db.getWorkspaceById(matchedSub.workspaceId);
+          if (ws) {
+            const proPlan = getDefaultCanonicalPlan(ws.identityType, "pro");
+            const catalogPlan = buildMergedPlanCatalog(db.getPlatformSettings().planConfigs).find(
+              (p) => p.plan === (matchedSub.planCode.endsWith("_pro") ? matchedSub.planCode : proPlan)
+            );
+            const interval: BillingInterval = matchedSub.billingInterval === "annual" ? "annual" : "monthly";
+            const currency = (matchedSub.currency || String(data?.currency || "USD").toUpperCase()) as BillingCurrency;
+            const expectedAmount =
+              catalogPlan && (currency === "NGN" || currency === "USD")
+                ? getPlanPrice(catalogPlan, interval, currency)
+                : matchedSub.amount || 0;
+            if (expectedAmount > 0 && (currency === "NGN" || currency === "USD")) {
+              tx = db.createPaymentTransaction({
+                reference,
+                workspaceId: matchedSub.workspaceId,
+                userId: matchedSub.userId,
+                subscriptionId: matchedSub.id,
+                planCode: (catalogPlan?.plan as CanonicalPlanCode) || proPlan,
+                billingInterval: interval,
+                provider: "flutterwave",
+                amount: expectedAmount,
+                currency,
+                status: "pending",
+                metadata: {
+                  renewal: true,
+                  source: "flutterwave_webhook",
+                  paymentPlan: flwSubCode,
+                },
+              });
+            }
+          }
+        }
+      }
+
       if (tx) {
-        const flwStatus = String(data?.status || "").toLowerCase();
         if (eventType === "charge.completed" && flwStatus === "successful") {
           const paidAmount = Number(data?.amount || 0);
           const paidCurrency = String(data?.currency || tx.currency).toUpperCase();
@@ -1105,7 +1243,8 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
               tx,
               providerReference: data?.id ? String(data.id) : undefined,
               paidAt: data?.created_at ? String(data.created_at) : undefined,
-              customerId: data?.customer?.id ? String(data.customer.id) : undefined,
+              customerId: flwCustomerId,
+              subscriptionCode: flwSubCode,
               webhookEventId: webhookEvent.id,
               actorUserId: "system_webhook",
               actorEmail: "flutterwave-webhook@keedohub.system",
@@ -1141,6 +1280,36 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
             actorRole: "system",
           });
         }
+      }
+    }
+
+    if (eventType === "subscription.cancelled" || flwStatus === "deactivated") {
+      const matchedSub = db.findSubscriptionByProviderHint({
+        subscriptionCode: flwSubCode,
+        customerId: flwCustomerId,
+        workspaceId: flwMetaWorkspaceId,
+        provider: "flutterwave",
+      });
+      if (matchedSub) {
+        const updated = db.upsertWorkspaceSubscription(matchedSub.workspaceId, {
+          status: "cancelled",
+          cancelAtPeriodEnd: true,
+          cancelledAt: new Date().toISOString(),
+          cancellationReason: `Flutterwave webhook ${eventType}`,
+        });
+        db.createBillingAuditLog({
+          workspaceId: matchedSub.workspaceId,
+          subscriptionId: updated.id,
+          actorUserId: "system_webhook",
+          actorEmail: "flutterwave-webhook@keedohub.system",
+          actorRole: "system",
+          action: "WEBHOOK_SUBSCRIPTION_DISABLED",
+          previousPlan: matchedSub.planCode,
+          newPlan: updated.planCode,
+          previousStatus: matchedSub.status,
+          newStatus: "cancelled",
+          reason: `Flutterwave webhook ${eventType}`,
+        });
       }
     }
 
@@ -1187,6 +1356,7 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
         };
       });
       const auditLogs = db.getBillingAuditLogs().slice(0, 100);
+      const webhookEvents = db.getBillingWebhookEvents(60);
 
       res.json({
         providers,
@@ -1194,6 +1364,7 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
         subscriptions: subs,
         transactions,
         auditLogs,
+        webhookEvents,
       });
     }
   );
@@ -1203,7 +1374,7 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
     "/admin/billing/catalog",
     requireAuth,
     requireAdmin(["super_admin", "admin"]),
-    (req: Request, res: Response) => {
+    async (req: Request, res: Response) => {
       const user = getRequestUser(req)!;
       const { planConfigs } = req.body || {};
       if (!Array.isArray(planConfigs) || planConfigs.length === 0) {
@@ -1226,6 +1397,12 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
         ipAddress: req.ip || "127.0.0.1",
         result: "success",
       });
+
+      try {
+        await db.flushPersistence();
+      } catch {
+        return res.status(503).json({ error: "Persistence write failed; please retry.", code: "PERSISTENCE_WRITE_FAILED" });
+      }
 
       res.json({
         plans: buildMergedPlanCatalog(ps.planConfigs),
@@ -1267,6 +1444,7 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
             actorRole: user.systemRole || "admin",
             sourceLabel: "admin_reconcile",
           });
+          await db.flushPersistence();
           return res.json({
             reconciled: true,
             outcome: "succeeded",
@@ -1284,6 +1462,7 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
             actorEmail: user.email,
             actorRole: user.systemRole || "admin",
           });
+          await db.flushPersistence();
           return res.json({
             reconciled: true,
             outcome: "failed",
@@ -1298,6 +1477,9 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
           message: verified.failureReason || "Transaction remains pending with provider.",
         });
       } catch (err: any) {
+        if (err?.code === "PERSISTENCE_WRITE_FAILED") {
+          return res.status(503).json({ error: "Persistence write failed; retry reconciliation.", code: "PERSISTENCE_WRITE_FAILED" });
+        }
         const isProviderErr = err instanceof PaymentProviderError;
         return res.status(isProviderErr ? err.httpStatus : 502).json({
           error: err?.message || "Reconciliation provider call failed.",
@@ -1312,7 +1494,7 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
     "/admin/billing/subscriptions/:subscriptionId/action",
     requireAuth,
     requireAdmin(["super_admin", "admin"]),
-    (req: Request, res: Response) => {
+    async (req: Request, res: Response) => {
       const user = getRequestUser(req)!;
       const sub = db.getSubscriptionById(req.params.subscriptionId);
       if (!sub) return res.status(404).json({ error: "Subscription not found" });
@@ -1429,6 +1611,12 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
         ipAddress: req.ip || "127.0.0.1",
         result: "success",
       });
+
+      try {
+        await db.flushPersistence();
+      } catch {
+        return res.status(503).json({ error: "Persistence write failed; please retry.", code: "PERSISTENCE_WRITE_FAILED" });
+      }
 
       res.json({
         success: true,

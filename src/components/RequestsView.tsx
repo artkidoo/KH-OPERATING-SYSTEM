@@ -102,13 +102,25 @@ const STATUS_LABELS: Record<string, { label: string; color: string }> = {
 
 export function RequestsView({
   onNotify,
+  onNavigateSection,
 }: {
   onNotify: (m: string, t?: "success" | "info" | "error") => void;
+  onNavigateSection?: (section: string) => void;
 }) {
   const { activeWorkspace } = useAuth();
   const { workspace, projects, releases, assets, brandCore } = useWorkspace();
-  const { identity, plan } = useMembership();
+  const { identity, plan, tier, details, entitlements, refresh: refreshEntitlements } = useMembership({
+    loadDetails: true,
+  });
   const wsId = workspace?.id || activeWorkspace?.id || "";
+
+  const requestsUsed = details?.usage?.requestsUsedThisCycle ?? 0;
+  const requestsLimit =
+    entitlements?.limits?.productionRequests ?? (tier === "pro" ? 12 : 2);
+  const includedRevisions =
+    entitlements?.limits?.revisions ?? revisionLimitForPlan(plan);
+  const isBriefQuotaReached = requestsLimit > 0 && requestsUsed >= requestsLimit;
+  const [quotaErrorBanner, setQuotaErrorBanner] = useState<string | null>(null);
 
   const [items, setItems] = useState<CreativeRequest[]>([]);
   const [loading, setLoading] = useState(false);
@@ -229,11 +241,17 @@ export function RequestsView({
       setSelectedReleaseId("");
       setSelectedAudioAssetId("");
       setDirectionPreview(null);
+      setQuotaErrorBanner(null);
       setShowNewModal(false);
       onNotify("Creative request dispatched to KeedoHub Studio.", "success");
       loadRequests();
-    } catch (err: unknown) {
-      onNotify(err instanceof Error ? err.message : "Failed to submit request", "error");
+      void refreshEntitlements();
+    } catch (err: any) {
+      const msg = err instanceof Error ? err.message : "Failed to submit request";
+      if (err?.status === 429 || err?.code === "PRODUCTION_REQUEST_QUOTA_EXCEEDED" || /quota|allowance|upgrade/i.test(msg)) {
+        setQuotaErrorBanner(msg);
+      }
+      onNotify(msg, "error");
     } finally {
       setIsSubmitting(false);
     }
@@ -291,10 +309,18 @@ export function RequestsView({
             <h1 className="mt-1 text-xl sm:text-2xl md:text-3xl font-bold text-[var(--bento-text)] tracking-tight">
               Creative Request Desk
             </h1>
-            <p className="mt-1 text-xs text-[var(--bento-muted)]">
-              Request bespoke agency deliverables, track real-time production lifecycle, and review staging assets before final approval.
-            </p>
-          </div>
+              <p className="mt-1 text-xs text-[var(--bento-muted)]">
+                Request bespoke agency deliverables, track real-time production lifecycle, and review staging assets before final approval.
+              </p>
+              <div className="mt-2.5 flex flex-wrap items-center gap-2 text-[11px] font-mono tabular-nums text-[var(--bento-subtle)]">
+                <span className="rounded-md border border-[var(--bento-border)] bg-[var(--bento-bg)] px-2.5 py-1 text-[var(--bento-text)] font-semibold">
+                  Cycle Briefs: {requestsUsed} / {requestsLimit}
+                </span>
+                <span className="rounded-md border border-[var(--bento-border)] bg-[var(--bento-bg)] px-2.5 py-1">
+                  {includedRevisions} revision rounds included · {plan.toUpperCase()}
+                </span>
+              </div>
+            </div>
 
           <div className="flex items-center gap-2 shrink-0">
             <button
@@ -314,6 +340,24 @@ export function RequestsView({
             </button>
           </div>
         </div>
+
+        {(isBriefQuotaReached || quotaErrorBanner) && (
+          <div className="mt-4 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--bento-text)]">
+            <span>
+              {quotaErrorBanner ||
+                `Monthly production brief allowance reached (${requestsUsed}/${requestsLimit}) on ${plan.toUpperCase()}. Upgrade for up to 12 briefs per 30 days and 3 revision rounds.`}
+            </span>
+            {onNavigateSection && (
+              <button
+                type="button"
+                onClick={() => onNavigateSection("membership")}
+                className="rounded-lg bg-theme-accent px-3 py-1.5 text-[11px] font-bold text-white cursor-pointer shrink-0"
+              >
+                Upgrade Membership
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Requests List */}

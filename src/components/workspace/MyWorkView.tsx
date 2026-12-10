@@ -193,7 +193,9 @@ export function MyWorkView({
           )
         }
       >
-        {subTab === "requests" && <RequestsView onNotify={onNotify} />}
+        {subTab === "requests" && (
+          <RequestsView onNotify={onNotify} onNavigateSection={onNavigateSection} />
+        )}
 
         {subTab === "review" && (
           <div className="space-y-5">
