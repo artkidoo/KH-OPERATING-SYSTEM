@@ -266,10 +266,25 @@ export const SeoHead: React.FC<SeoHeadProps> = ({ activeTab }) => {
 
     const ogTitle = (override?.ogTitle && override.ogTitle.trim()) || title;
     const ogDescription = (override?.ogDescription && override.ogDescription.trim()) || description;
+    const rawArticleCover = isArticleRoute ? (articleSeoMeta.coverImageUrl || "").trim() : "";
+    const resolvedArticleOg =
+      isArticleRoute &&
+      rawArticleCover &&
+      (rawArticleCover.startsWith("https://") ||
+        rawArticleCover.startsWith("http://") ||
+        (rawArticleCover.startsWith("/") && !rawArticleCover.startsWith("//")))
+        ? rawArticleCover.startsWith("http")
+          ? rawArticleCover
+          : `${baseSiteUrl}${rawArticleCover}`
+        : isArticleRoute
+          ? `${baseSiteUrl}/api/public/culture/thumbnail/${encodeURIComponent(articleSeoMeta.slug)}.svg`
+          : "";
     const rawOgImg = seoConfig?.ogImageUrl || "/keedohub-card.png";
-    const ogImage = rawOgImg.startsWith("http")
-      ? rawOgImg
-      : `${baseSiteUrl}${rawOgImg.startsWith("/") ? rawOgImg : `/${rawOgImg}`}`;
+    const ogImage =
+      resolvedArticleOg ||
+      (rawOgImg.startsWith("http")
+        ? rawOgImg
+        : `${baseSiteUrl}${rawOgImg.startsWith("/") ? rawOgImg : `/${rawOgImg}`}`);
 
     const canonicalUrl = `${baseSiteUrl}${mappedPath === "/" ? "/" : mappedPath}`;
     const isRouteIndexable = !override?.noindex;
@@ -372,6 +387,7 @@ export const SeoHead: React.FC<SeoHeadProps> = ({ activeTab }) => {
         "@type": "Article",
         headline: articleSeoMeta?.title || title,
         description,
+        image: ogImage,
         datePublished: articleSeoMeta?.createdAt,
         dateModified: articleSeoMeta?.updatedAt || articleSeoMeta?.createdAt,
         author: articleSeoMeta?.author

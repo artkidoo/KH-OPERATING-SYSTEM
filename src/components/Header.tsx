@@ -230,14 +230,14 @@ export const Header: React.FC<HeaderProps> = ({
             {/* Center: Desktop Primary Navigation */}
             <nav
               aria-label="Public navigation"
-              className="hidden lg:flex items-center gap-0.5 rounded-full bg-[var(--bento-card)]/90 border border-[var(--bento-border)] p-1"
+              className="hidden lg:flex items-center gap-1 rounded-full bg-[var(--bento-card)]/90 border border-[var(--bento-border)] p-1.5"
             >
               <button
                 id="header-nav-home"
                 type="button"
                 onClick={() => setActiveTab("overview")}
                 aria-current={activeTab === "overview" ? "page" : undefined}
-                className={`px-2.5 xl:px-3 py-1.5 rounded-full text-xs transition-colors duration-150 cursor-pointer whitespace-nowrap ${
+                className={`px-3.5 xl:px-4 py-2 rounded-full text-xs xl:text-[13px] transition-colors duration-150 cursor-pointer whitespace-nowrap ${
                   activeTab === "overview"
                     ? "bg-theme-accent text-white font-bold shadow-xs"
                     : "text-[var(--bento-muted)] hover:text-[var(--accent-pill-text)] hover:bg-[var(--accent-light)]"
@@ -251,7 +251,7 @@ export const Header: React.FC<HeaderProps> = ({
                 type="button"
                 onClick={() => setActiveTab("for-artists")}
                 aria-current={activeTab === "for-artists" ? "page" : undefined}
-                className={`px-2.5 xl:px-3 py-1.5 rounded-full text-xs transition-colors duration-150 cursor-pointer whitespace-nowrap ${
+                className={`px-3.5 xl:px-4 py-2 rounded-full text-xs xl:text-[13px] transition-colors duration-150 cursor-pointer whitespace-nowrap ${
                   activeTab === "for-artists"
                     ? "bg-theme-accent text-white font-bold shadow-xs"
                     : "text-[var(--bento-muted)] hover:text-[var(--accent-pill-text)] hover:bg-[var(--accent-light)]"
@@ -265,7 +265,7 @@ export const Header: React.FC<HeaderProps> = ({
                 type="button"
                 onClick={() => setActiveTab("for-businesses")}
                 aria-current={activeTab === "for-businesses" ? "page" : undefined}
-                className={`px-2.5 xl:px-3 py-1.5 rounded-full text-xs transition-colors duration-150 cursor-pointer whitespace-nowrap ${
+                className={`px-3.5 xl:px-4 py-2 rounded-full text-xs xl:text-[13px] transition-colors duration-150 cursor-pointer whitespace-nowrap ${
                   activeTab === "for-businesses"
                     ? "bg-theme-accent text-white font-bold shadow-xs"
                     : "text-[var(--bento-muted)] hover:text-[var(--accent-pill-text)] hover:bg-[var(--accent-light)]"
@@ -278,7 +278,7 @@ export const Header: React.FC<HeaderProps> = ({
                 id="header-nav-how-it-works"
                 type="button"
                 onClick={() => navigateToSection("how-it-works")}
-                className="px-2.5 xl:px-3 py-1.5 rounded-full text-xs text-[var(--bento-muted)] transition-colors duration-150 cursor-pointer whitespace-nowrap hover:text-[var(--accent-pill-text)] hover:bg-[var(--accent-light)]"
+                className="px-3.5 xl:px-4 py-2 rounded-full text-xs xl:text-[13px] text-[var(--bento-muted)] transition-colors duration-150 cursor-pointer whitespace-nowrap hover:text-[var(--accent-pill-text)] hover:bg-[var(--accent-light)]"
               >
                 How it works
               </button>
@@ -288,7 +288,7 @@ export const Header: React.FC<HeaderProps> = ({
                 type="button"
                 onClick={() => setActiveTab("portfolio")}
                 aria-current={activeTab === "portfolio" ? "page" : undefined}
-                className={`px-2.5 xl:px-3 py-1.5 rounded-full text-xs transition-colors duration-150 cursor-pointer whitespace-nowrap ${
+                className={`px-3.5 xl:px-4 py-2 rounded-full text-xs xl:text-[13px] transition-colors duration-150 cursor-pointer whitespace-nowrap ${
                   activeTab === "portfolio"
                     ? "bg-theme-accent text-white font-bold shadow-xs"
                     : "text-[var(--bento-muted)] hover:text-[var(--accent-pill-text)] hover:bg-[var(--accent-light)]"
@@ -302,7 +302,7 @@ export const Header: React.FC<HeaderProps> = ({
                 type="button"
                 onClick={() => setActiveTab("resources")}
                 aria-current={activeTab === "resources" ? "page" : undefined}
-                className={`px-2.5 xl:px-3 py-1.5 rounded-full text-xs transition-colors duration-150 cursor-pointer whitespace-nowrap ${
+                className={`px-3.5 xl:px-4 py-2 rounded-full text-xs xl:text-[13px] transition-colors duration-150 cursor-pointer whitespace-nowrap ${
                   activeTab === "resources"
                     ? "bg-theme-accent text-white font-bold shadow-xs"
                     : "text-[var(--bento-muted)] hover:text-[var(--accent-pill-text)] hover:bg-[var(--accent-light)]"
@@ -316,13 +316,13 @@ export const Header: React.FC<HeaderProps> = ({
                 type="button"
                 onClick={() => setActiveTab("journal")}
                 aria-current={activeTab === "journal" ? "page" : undefined}
-                className={`px-2.5 xl:px-3 py-1.5 rounded-full text-xs transition-colors duration-150 cursor-pointer whitespace-nowrap flex items-center gap-1.5 ${
+                className={`px-3.5 xl:px-4 py-2 rounded-full text-xs xl:text-[13px] transition-colors duration-150 cursor-pointer whitespace-nowrap flex items-center gap-1.5 ${
                   activeTab === "journal"
                     ? "bg-theme-accent text-white font-bold shadow-xs"
                     : "text-[var(--bento-muted)] hover:text-[var(--accent-pill-text)] hover:bg-[var(--accent-light)]"
                 }`}
               >
-                <BookOpen className="hidden xl:inline w-3 h-3 shrink-0 opacity-85" />
+                <BookOpen className="hidden xl:inline w-3.5 h-3.5 shrink-0 opacity-85" />
                 <span>Blog</span>
               </button>
 
@@ -331,7 +331,7 @@ export const Header: React.FC<HeaderProps> = ({
                 type="button"
                 onClick={() => setActiveTab("contact")}
                 aria-current={activeTab === "contact" ? "page" : undefined}
-                className={`px-2.5 xl:px-3 py-1.5 rounded-full text-xs transition-colors duration-150 cursor-pointer whitespace-nowrap ${
+                className={`px-3.5 xl:px-4 py-2 rounded-full text-xs xl:text-[13px] transition-colors duration-150 cursor-pointer whitespace-nowrap ${
                   activeTab === "contact"
                     ? "bg-theme-accent text-white font-bold shadow-xs"
                     : "text-[var(--bento-muted)] hover:text-[var(--accent-pill-text)] hover:bg-[var(--accent-light)]"
@@ -342,13 +342,13 @@ export const Header: React.FC<HeaderProps> = ({
             </nav>
 
             {/* Right: Restrained Utilities + Auth / Workspace Actions */}
-            <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
+            <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
               {/* Notification Bell Trigger (honest auth-aware boundary) */}
               <button
                 id="header-notification-center-btn"
                 type="button"
                 onClick={() => setIsNotificationModalOpen(true)}
-                className="relative w-7 h-7 sm:w-8 sm:h-8 rounded-lg text-[var(--bento-muted)] hover:text-[var(--bento-text)] hover:bg-[var(--bento-elevated)] transition-colors cursor-pointer flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-pill-text)]"
+                className="relative w-8 h-8 sm:w-9 sm:h-9 rounded-xl text-[var(--bento-muted)] hover:text-[var(--bento-text)] hover:bg-[var(--bento-elevated)] transition-colors cursor-pointer flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-pill-text)]"
                 title={
                   user
                     ? unreadNotifCount > 0
@@ -378,7 +378,7 @@ export const Header: React.FC<HeaderProps> = ({
                 id="header-theme-toggle-btn"
                 type="button"
                 onClick={toggleThemeMode}
-                className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg text-[var(--bento-muted)] hover:text-[var(--bento-text)] hover:bg-[var(--bento-elevated)] transition-colors cursor-pointer flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-pill-text)]"
+                className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl text-[var(--bento-muted)] hover:text-[var(--bento-text)] hover:bg-[var(--bento-elevated)] transition-colors cursor-pointer flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-pill-text)]"
                 title={themeMode === "dark" ? "Switch to light mode" : "Switch to dark mode"}
                 aria-label={themeMode === "dark" ? "Switch to light mode" : "Switch to dark mode"}
                 aria-pressed={themeMode === "light"}
@@ -395,7 +395,7 @@ export const Header: React.FC<HeaderProps> = ({
                 id="header-studio-theme-btn"
                 type="button"
                 onClick={() => setIsThemeModalOpen(true)}
-                className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg text-[var(--bento-muted)] hover:text-[var(--accent-pill-text)] hover:bg-[var(--bento-elevated)] transition-colors cursor-pointer flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-pill-text)]"
+                className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl text-[var(--bento-muted)] hover:text-[var(--accent-pill-text)] hover:bg-[var(--bento-elevated)] transition-colors cursor-pointer flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-pill-text)]"
                 title="Studio theme & accent palette"
                 aria-label="Open studio theme and accent palette"
                 aria-haspopup="dialog"
@@ -410,7 +410,7 @@ export const Header: React.FC<HeaderProps> = ({
                   id="header-command-palette-btn"
                   type="button"
                   onClick={openCommandPalette}
-                  className="hidden xl:flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs text-[var(--bento-muted)] hover:text-[var(--bento-text)] hover:bg-[var(--bento-elevated)] transition-colors cursor-pointer"
+                  className="hidden xl:flex items-center gap-1.5 px-2.5 py-2 rounded-xl text-xs text-[var(--bento-muted)] hover:text-[var(--bento-text)] hover:bg-[var(--bento-elevated)] transition-colors cursor-pointer"
                   title="Search OS & Commands (⌘K)"
                   aria-label="Open command search"
                 >
@@ -426,7 +426,7 @@ export const Header: React.FC<HeaderProps> = ({
                     <button
                       type="button"
                       onClick={() => setIsUserMenuOpen(!isUserMenuOpen)}
-                      className="flex items-center gap-1 p-1 rounded-xl bg-[var(--bento-card)] border border-[var(--bento-border)] hover:border-[var(--accent-border)] transition-colors cursor-pointer"
+                      className="flex items-center gap-1.5 p-1.5 rounded-xl bg-[var(--bento-card)] border border-[var(--bento-border)] hover:border-[var(--accent-border)] transition-colors cursor-pointer"
                       title="Account menu"
                       aria-label="Open account menu"
                       aria-expanded={isUserMenuOpen}
@@ -436,14 +436,14 @@ export const Header: React.FC<HeaderProps> = ({
                         <img
                           src={user.avatarUrl}
                           alt=""
-                          className="w-6 h-6 sm:w-7 sm:h-7 rounded-lg object-cover"
+                          className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg object-cover"
                         />
                       ) : (
-                        <span className="w-6 h-6 sm:w-7 sm:h-7 rounded-lg bg-[var(--bento-elevated)] text-[var(--bento-text)] flex items-center justify-center">
-                          <UserIcon className="w-3.5 h-3.5" />
+                        <span className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-[var(--bento-elevated)] text-[var(--bento-text)] flex items-center justify-center">
+                          <UserIcon className="w-4 h-4" />
                         </span>
                       )}
-                      <ChevronDown className="w-3 h-3 text-[var(--bento-muted)] mr-0.5 hidden sm:inline" />
+                      <ChevronDown className="w-3.5 h-3.5 text-[var(--bento-muted)] mr-0.5 hidden sm:inline" />
                     </button>
 
                     {isUserMenuOpen && (
@@ -546,12 +546,12 @@ export const Header: React.FC<HeaderProps> = ({
                   </button>
                 </>
               ) : (
-                <div className="flex items-center gap-1 sm:gap-1.5 ml-0.5">
+                <div className="flex items-center gap-1.5 sm:gap-2 ml-0.5">
                   <button
                     id="header-sign-in-btn"
                     type="button"
                     onClick={() => openAuthModal("login")}
-                    className="inline-flex items-center rounded-xl border border-[var(--bento-border)] px-2 py-1 text-[11px] font-semibold text-[var(--bento-text)] transition-colors hover:bg-[var(--bento-elevated)] cursor-pointer sm:px-3 sm:py-1.5 sm:text-xs whitespace-nowrap"
+                    className="inline-flex items-center rounded-xl border border-[var(--bento-border)] px-3 py-1.5 text-xs font-semibold text-[var(--bento-text)] transition-colors hover:bg-[var(--bento-elevated)] cursor-pointer sm:px-3.5 sm:py-2 whitespace-nowrap"
                   >
                     Sign in
                   </button>
@@ -559,7 +559,7 @@ export const Header: React.FC<HeaderProps> = ({
                     id="header-get-started-btn"
                     type="button"
                     onClick={() => openAuthModal("signup")}
-                    className="inline-flex items-center rounded-xl border border-[var(--accent-border)] bg-theme-accent px-2 py-1 text-[11px] font-bold text-white transition-colors hover:bg-theme-accent/90 cursor-pointer sm:px-3 sm:py-1.5 sm:text-xs whitespace-nowrap"
+                    className="inline-flex items-center rounded-xl border border-[var(--accent-border)] bg-theme-accent px-3.5 py-1.5 text-xs font-bold text-white transition-colors hover:bg-theme-accent/90 cursor-pointer sm:px-4 sm:py-2 whitespace-nowrap"
                   >
                     Join
                   </button>
@@ -571,12 +571,12 @@ export const Header: React.FC<HeaderProps> = ({
         </div>
 
         {/* Mobile / Tablet Scrollable Header Menu Bar (< lg) */}
-        <div className="lg:hidden border-t border-[var(--bento-border)] bg-[var(--bento-bg)]/95 backdrop-blur-md px-3 py-2 overflow-x-auto scrollbar-none flex items-center gap-1.5 whitespace-nowrap">
+        <div className="lg:hidden border-t border-[var(--bento-border)] bg-[var(--bento-bg)]/95 backdrop-blur-md px-3.5 py-2.5 overflow-x-auto scrollbar-none flex items-center gap-2 whitespace-nowrap">
           <button
             type="button"
             onClick={() => setActiveTab("overview")}
             aria-current={activeTab === "overview" ? "page" : undefined}
-            className={`px-3 py-1 rounded-full text-xs transition-colors duration-150 cursor-pointer ${
+            className={`px-3.5 py-1.5 rounded-full text-xs sm:text-[13px] font-medium transition-colors duration-150 cursor-pointer min-h-[34px] flex items-center justify-center ${
               activeTab === "overview"
                 ? "bg-theme-accent text-white font-bold shadow-xs"
                 : "text-[var(--bento-muted)] hover:text-[var(--accent-pill-text)] hover:bg-[var(--accent-light)] bg-[var(--bento-card)] border border-[var(--bento-border)]"
@@ -588,7 +588,7 @@ export const Header: React.FC<HeaderProps> = ({
             type="button"
             onClick={() => setActiveTab("for-artists")}
             aria-current={activeTab === "for-artists" ? "page" : undefined}
-            className={`px-3 py-1 rounded-full text-xs transition-colors duration-150 cursor-pointer ${
+            className={`px-3.5 py-1.5 rounded-full text-xs sm:text-[13px] font-medium transition-colors duration-150 cursor-pointer min-h-[34px] flex items-center justify-center ${
               activeTab === "for-artists"
                 ? "bg-theme-accent text-white font-bold shadow-xs"
                 : "text-[var(--bento-muted)] hover:text-[var(--accent-pill-text)] hover:bg-[var(--accent-light)] bg-[var(--bento-card)] border border-[var(--bento-border)]"
@@ -600,7 +600,7 @@ export const Header: React.FC<HeaderProps> = ({
             type="button"
             onClick={() => setActiveTab("for-businesses")}
             aria-current={activeTab === "for-businesses" ? "page" : undefined}
-            className={`px-3 py-1 rounded-full text-xs transition-colors duration-150 cursor-pointer ${
+            className={`px-3.5 py-1.5 rounded-full text-xs sm:text-[13px] font-medium transition-colors duration-150 cursor-pointer min-h-[34px] flex items-center justify-center ${
               activeTab === "for-businesses"
                 ? "bg-theme-accent text-white font-bold shadow-xs"
                 : "text-[var(--bento-muted)] hover:text-[var(--accent-pill-text)] hover:bg-[var(--accent-light)] bg-[var(--bento-card)] border border-[var(--bento-border)]"
@@ -611,7 +611,7 @@ export const Header: React.FC<HeaderProps> = ({
           <button
             type="button"
             onClick={() => navigateToSection("how-it-works")}
-            className="px-3 py-1 rounded-full text-xs text-[var(--bento-muted)] hover:text-[var(--accent-pill-text)] hover:bg-[var(--accent-light)] bg-[var(--bento-card)] border border-[var(--bento-border)] transition-colors duration-150 cursor-pointer"
+            className="px-3.5 py-1.5 rounded-full text-xs sm:text-[13px] font-medium text-[var(--bento-muted)] hover:text-[var(--accent-pill-text)] hover:bg-[var(--accent-light)] bg-[var(--bento-card)] border border-[var(--bento-border)] transition-colors duration-150 cursor-pointer min-h-[34px] flex items-center justify-center"
           >
             How it works
           </button>
@@ -619,7 +619,7 @@ export const Header: React.FC<HeaderProps> = ({
             type="button"
             onClick={() => setActiveTab("portfolio")}
             aria-current={activeTab === "portfolio" ? "page" : undefined}
-            className={`px-3 py-1 rounded-full text-xs transition-colors duration-150 cursor-pointer ${
+            className={`px-3.5 py-1.5 rounded-full text-xs sm:text-[13px] font-medium transition-colors duration-150 cursor-pointer min-h-[34px] flex items-center justify-center ${
               activeTab === "portfolio"
                 ? "bg-theme-accent text-white font-bold shadow-xs"
                 : "text-[var(--bento-muted)] hover:text-[var(--accent-pill-text)] hover:bg-[var(--accent-light)] bg-[var(--bento-card)] border border-[var(--bento-border)]"
@@ -631,7 +631,7 @@ export const Header: React.FC<HeaderProps> = ({
             type="button"
             onClick={() => setActiveTab("resources")}
             aria-current={activeTab === "resources" ? "page" : undefined}
-            className={`px-3 py-1 rounded-full text-xs transition-colors duration-150 cursor-pointer ${
+            className={`px-3.5 py-1.5 rounded-full text-xs sm:text-[13px] font-medium transition-colors duration-150 cursor-pointer min-h-[34px] flex items-center justify-center ${
               activeTab === "resources"
                 ? "bg-theme-accent text-white font-bold shadow-xs"
                 : "text-[var(--bento-muted)] hover:text-[var(--accent-pill-text)] hover:bg-[var(--accent-light)] bg-[var(--bento-card)] border border-[var(--bento-border)]"
@@ -643,7 +643,7 @@ export const Header: React.FC<HeaderProps> = ({
             type="button"
             onClick={() => setActiveTab("journal")}
             aria-current={activeTab === "journal" ? "page" : undefined}
-            className={`px-3 py-1 rounded-full text-xs transition-colors duration-150 cursor-pointer ${
+            className={`px-3.5 py-1.5 rounded-full text-xs sm:text-[13px] font-medium transition-colors duration-150 cursor-pointer min-h-[34px] flex items-center justify-center ${
               activeTab === "journal"
                 ? "bg-theme-accent text-white font-bold shadow-xs"
                 : "text-[var(--bento-muted)] hover:text-[var(--accent-pill-text)] hover:bg-[var(--accent-light)] bg-[var(--bento-card)] border border-[var(--bento-border)]"
@@ -655,7 +655,7 @@ export const Header: React.FC<HeaderProps> = ({
             type="button"
             onClick={() => setActiveTab("contact")}
             aria-current={activeTab === "contact" ? "page" : undefined}
-            className={`px-3 py-1 rounded-full text-xs transition-colors duration-150 cursor-pointer ${
+            className={`px-3.5 py-1.5 rounded-full text-xs sm:text-[13px] font-medium transition-colors duration-150 cursor-pointer min-h-[34px] flex items-center justify-center ${
               activeTab === "contact"
                 ? "bg-theme-accent text-white font-bold shadow-xs"
                 : "text-[var(--bento-muted)] hover:text-[var(--accent-pill-text)] hover:bg-[var(--accent-light)] bg-[var(--bento-card)] border border-[var(--bento-border)]"

@@ -4224,6 +4224,8 @@ export type CultureCoverImageKey =
   | 'creative_futures'
   | 'brand_architecture';
 
+export type CultureThumbnailStyle = 'auto' | 'generated' | 'editorial_photo';
+
 export type CultureInteractiveToolId =
   | 'brand_audit'
   | 'release_planner'
@@ -4290,6 +4292,11 @@ export interface CmsBlogPost {
   featured?: boolean;
   coverImageKey?: CultureCoverImageKey;
   coverImageUrl?: string;
+  coverCaption?: string;
+  thumbnailStyle?: CultureThumbnailStyle;
+  viewCount?: number;
+  uniqueViewCount?: number;
+  lastViewedAt?: string;
   scheduledFor?: string;
   expiresAt?: string;
   lastVerifiedAt?: string;
@@ -5353,6 +5360,11 @@ export interface CultureInteractiveToolResult {
   generatedAt: string;
 }
 
-
-
-
+export interface ArticleViewEventRecord {
+  id: string;
+  postId: string;
+  slug: string;
+  visitorKey: string;
+  dayKey: string;
+  createdAt: string;
+}

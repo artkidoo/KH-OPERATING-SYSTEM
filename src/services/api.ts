@@ -3450,6 +3450,19 @@ export const api = {
         nativePromotion: NativePromotionCampaign | null;
       }>(`/api/public/culture/articles/${encodeURIComponent(slug)}${qs}`);
     },
+    recordCultureArticleView: async (slug: string, visitorKey?: string, preview?: boolean) => {
+      return request<{
+        success: boolean;
+        slug: string;
+        viewCount: number;
+        uniqueViewCount: number;
+        recorded: boolean;
+        deduplicated: boolean;
+      }>(`/api/public/culture/articles/${encodeURIComponent(slug)}/view`, {
+        method: "POST",
+        body: JSON.stringify({ visitorKey, preview: Boolean(preview) }),
+      });
+    },
     getCultureRadar: async (params?: { category?: CultureRadarCategory | "all"; track?: string; search?: string }) => {
       const sp = new URLSearchParams();
       if (params?.category) sp.set("category", params.category);

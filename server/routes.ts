@@ -55,6 +55,7 @@ import {
   CULTURE_FRANCHISES,
   EDITORIAL_STAGES,
   buildSourceCitationList,
+  sanitizeBlogCoverUrl,
   sanitizeMultilineText,
   sanitizePlainText,
 } from "./domain/cultureEngine";
@@ -11466,6 +11467,16 @@ apiRouter.post(
         ? "creative_futures"
         : "lead_release";
 
+      const coverUrlCheck = sanitizeBlogCoverUrl(body.coverImageUrl);
+      if (!coverUrlCheck.ok) {
+        return res.status(400).json({ error: coverUrlCheck.error || "Invalid coverImageUrl" });
+      }
+      const validThumbnailStyles = new Set(["auto", "generated", "editorial_photo"]);
+      const thumbnailStyle = validThumbnailStyles.has(String(body.thumbnailStyle))
+        ? (body.thumbnailStyle as "auto" | "generated" | "editorial_photo")
+        : "auto";
+      const coverCaption = body.coverCaption ? sanitizePlainText(body.coverCaption, 220) : undefined;
+
       const post = db.createCmsBlogPost({
         slug: validateBoundedString(body.slug, "slug", { maxLength: 90 }).value || slugBase || `article-${Date.now()}`,
         pillar,
@@ -11477,7 +11488,7 @@ apiRouter.post(
           validateBoundedString(body.publishedAt, "publishedAt", { maxLength: 40 }).value ||
           new Date().toLocaleDateString("en-US", { month: "long", year: "numeric" }),
         thumbnailSvg: thumb,
-        author: { name: authorName, role: authorRole, initials },
+        author: { name: "KeedoHub", role: "Editorial", initials: "KH" },
         tags: tags.map((t: string) => sanitizePlainText(t, 40)).filter(Boolean),
         excerpt: sanitizePlainText(validateBoundedString(body.excerpt, "excerpt", { maxLength: 500 }).value || subCheck.value, 500),
         content: (content.length > 0 ? content : [subCheck.value]).map((p: string) => sanitizeMultilineText(p, 4000)).filter(Boolean),
@@ -11492,6 +11503,11 @@ apiRouter.post(
         contentType,
         featured: Boolean(body.featured),
         coverImageKey,
+        coverImageUrl: coverUrlCheck.url || undefined,
+        coverCaption: coverCaption || undefined,
+        thumbnailStyle,
+        viewCount: 0,
+        uniqueViewCount: 0,
         scheduledFor: typeof body.scheduledFor === "string" && body.scheduledFor ? body.scheduledFor : undefined,
         expiresAt: typeof body.expiresAt === "string" && body.expiresAt ? body.expiresAt : undefined,
         lastVerifiedAt:
@@ -11630,6 +11646,19 @@ apiRouter.put(
         )
       ) {
         updates.coverImageKey = body.coverImageKey;
+      }
+      if (body.coverImageUrl !== undefined) {
+        const coverUrlCheck = sanitizeBlogCoverUrl(body.coverImageUrl);
+        if (!coverUrlCheck.ok) {
+          return res.status(400).json({ error: coverUrlCheck.error || "Invalid coverImageUrl" });
+        }
+        updates.coverImageUrl = coverUrlCheck.url || undefined;
+      }
+      if (body.coverCaption !== undefined) {
+        updates.coverCaption = sanitizePlainText(body.coverCaption, 220) || undefined;
+      }
+      if (["auto", "generated", "editorial_photo"].includes(String(body.thumbnailStyle))) {
+        updates.thumbnailStyle = body.thumbnailStyle;
       }
       if (body.scheduledFor !== undefined) updates.scheduledFor = body.scheduledFor || undefined;
       if (body.expiresAt !== undefined) updates.expiresAt = body.expiresAt || undefined;

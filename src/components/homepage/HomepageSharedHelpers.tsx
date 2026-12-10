@@ -73,11 +73,20 @@ export function resolveHomepagePortfolioCards(
 export interface ResolvedJournalCard {
   id: string;
   slug: string;
+  pillar: "artist" | "brand" | "creative_intelligence";
   pillarLabel: string;
+  franchise?: CmsBlogPost["franchise"];
   title: string;
   excerpt: string;
   readTime: string;
   publishedAt: string;
+  thumbnailSvg: "release" | "dsp" | "brand" | "ai";
+  coverImageKey?: CmsBlogPost["coverImageKey"];
+  coverImageUrl?: string;
+  coverCaption?: string;
+  thumbnailStyle?: CmsBlogPost["thumbnailStyle"];
+  author: CmsBlogPost["author"];
+  viewCount?: number;
 }
 
 export function resolveHomepageJournalCards(
@@ -88,21 +97,34 @@ export function resolveHomepageJournalCards(
     return posts.slice(0, limit).map((p) => ({
       id: p.id,
       slug: p.slug,
+      pillar: p.pillar,
       pillarLabel: p.pillarLabel,
+      franchise: p.franchise,
       title: p.title,
       excerpt: p.excerpt,
       readTime: p.readTime,
       publishedAt: p.publishedAt,
+      thumbnailSvg: p.thumbnailSvg || "release",
+      coverImageKey: p.coverImageKey,
+      coverImageUrl: p.coverImageUrl,
+      coverCaption: p.coverCaption,
+      thumbnailStyle: p.thumbnailStyle,
+      author: p.author || { name: "KeedoHub Editorial", role: "Editorial", initials: "KH" },
+      viewCount: typeof p.viewCount === "number" ? p.viewCount : 0,
     }));
   }
   return JOURNAL_ARTICLES.slice(0, limit).map((a) => ({
     id: a.id,
     slug: a.slug,
+    pillar: a.pillar,
     pillarLabel: a.pillarLabel,
     title: a.title,
     excerpt: a.excerpt,
     readTime: a.readTime,
     publishedAt: a.publishedAt,
+    thumbnailSvg: (a.thumbnailSvg as "release" | "dsp" | "brand" | "ai") || "release",
+    author: a.author,
+    viewCount: 0,
   }));
 }
 

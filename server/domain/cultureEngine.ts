@@ -158,6 +158,66 @@ export function sanitizeExternalUrl(raw: unknown): { ok: boolean; url: string; e
   }
 }
 
+const SAFE_IMAGE_DATA_URL_RE = /^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/i;
+const MAX_COVER_IMAGE_URL_LEN = 650_000;
+
+export function sanitizeBlogCoverUrl(raw: unknown): { ok: boolean; url: string; error?: string } {
+  const trimmed = String(raw ?? "").trim();
+  if (!trimmed) return { ok: true, url: "" };
+  if (trimmed.length > MAX_COVER_IMAGE_URL_LEN) {
+    return { ok: false, url: "", error: "Uploaded cover image exceeds maximum size limit." };
+  }
+  const lower = trimmed.toLowerCase();
+  if (
+    lower.startsWith("javascript:") ||
+    lower.startsWith("vbscript:") ||
+    lower.startsWith("data:image/svg") ||
+    lower.startsWith("data:text/")
+  ) {
+    return { ok: false, url: "", error: "Cover image URL or SVG data format is not permitted." };
+  }
+  if (trimmed.startsWith("/") && !trimmed.startsWith("//")) {
+    return { ok: true, url: trimmed.slice(0, 500) };
+  }
+  if (lower.startsWith("data:image/")) {
+    if (!SAFE_IMAGE_DATA_URL_RE.test(trimmed)) {
+      return { ok: false, url: "", error: "Only PNG, JPEG, or WebP base64 images are accepted." };
+    }
+    return { ok: true, url: trimmed };
+  }
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+      return { ok: false, url: "", error: "Cover image URLs must use https://, http://, or relative / paths." };
+    }
+    return { ok: true, url: parsed.toString() };
+  } catch {
+    return { ok: false, url: "", error: "Invalid cover image URL." };
+  }
+}
+
+export function sanitizePublicBlogPost(post: CmsBlogPost): CmsBlogPost {
+  const {
+    updatedBy: _updatedBy,
+    revisionHistory: _revisionHistory,
+    repurposedAssets: _repurposedAssets,
+    ...publicFields
+  } = post;
+  return {
+    ...publicFields,
+    author: {
+      name: "KeedoHub",
+      role: "Editorial",
+      initials: "KH",
+    },
+    viewCount: typeof post.viewCount === "number" && Number.isFinite(post.viewCount) ? Math.max(0, post.viewCount) : 0,
+    uniqueViewCount:
+      typeof post.uniqueViewCount === "number" && Number.isFinite(post.uniqueViewCount)
+        ? Math.max(0, post.uniqueViewCount)
+        : 0,
+  };
+}
+
 export function isArticlePubliclyVisible(post: CmsBlogPost, nowMs = Date.now()): boolean {
   if (!post) return false;
   if (post.status !== "published") return false;
@@ -1581,3 +1641,164 @@ export function buildSourceCitationList(rawSources: unknown): CultureSourceCitat
 export function generateUnsubscribeToken(): string {
   return crypto.randomBytes(16).toString("hex");
 }
+
+function escapeXmlText(input: unknown): string {
+  return String(input ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&apos;");
+}
+
+function wrapEditorialSvgLines(text: string, maxChars = 28, maxLines = 3): string[] {
+  const words = sanitizePlainText(text, 200).split(/\s+/).filter(Boolean);
+  if (words.length === 0) return ["KH / CULTURE"];
+  const lines: string[] = [];
+  let current = "";
+  for (const w of words) {
+    const next = current ? `${current} ${w}` : w;
+    if (next.length <= maxChars) {
+      current = next;
+    } else {
+      if (current) lines.push(current);
+      current = w;
+      if (lines.length === maxLines - 1) break;
+    }
+  }
+  const usedCount = lines.join(" ").split(/\s+/).filter(Boolean).length;
+  const remaining = words.slice(usedCount).join(" ");
+  if (remaining) {
+    lines.push(remaining.length > maxChars + 3 ? `${remaining.slice(0, maxChars).trim()}...` : remaining);
+  } else if (current && lines.length < maxLines) {
+    lines.push(current);
+  }
+  return lines.slice(0, maxLines);
+}
+
+function hashSlugSeed(input: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < input.length; i++) {
+    h ^= input.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+export function buildDeterministicEditorialSvg(post: Pick<
+  CmsBlogPost,
+  "slug" | "title" | "pillar" | "pillarLabel" | "franchise" | "readTime" | "author"
+>): string {
+  const seed = hashSlugSeed(post.slug || post.title || "keedohub");
+  const franchiseMeta = CULTURE_FRANCHISES.find((f) => f.id === post.franchise);
+  const kicker = (franchiseMeta?.name || post.pillarLabel || "KH / CULTURE").toUpperCase();
+  const lines = wrapEditorialSvgLines(post.title, 28, 3);
+  const authorName = sanitizePlainText(post.author?.name || "KeedoHub Editorial", 50);
+  const readTime = sanitizePlainText(post.readTime || "5 min read", 24);
+
+  const isLightPaper =
+    post.franchise === "fix_this_brand" ||
+    (post.pillar === "brand" && !post.franchise && seed % 2 === 0);
+  const bg = isLightPaper ? "#FBF9F5" : "#0B0B0D";
+  const surface = isLightPaper ? "#F1ECE2" : "#141418";
+  const ink = isLightPaper ? "#0B0B0D" : "#FBF9F5";
+  const muted = isLightPaper ? "#5A554E" : "#9E9EA8";
+  const rule = isLightPaper ? "#DDD5C8" : "#24242B";
+  const accent = "#FF1E1E";
+
+  // Variant geometric motif based on franchise / seed
+  const motifKind =
+    post.franchise === "opportunity_radar"
+      ? "radar"
+      : post.franchise === "next_up"
+      ? "wave"
+      : post.franchise === "the_creative_autopsy"
+      ? "specimen"
+      : post.franchise === "fix_this_brand"
+      ? "swiss_grid"
+      : seed % 2 === 0
+      ? "monolith"
+      : "specimen";
+
+  let motifSvg = "";
+  if (motifKind === "radar") {
+    motifSvg = `
+      <circle cx="965" cy="275" r="210" fill="none" stroke="${rule}" stroke-width="1.5"/>
+      <circle cx="965" cy="275" r="145" fill="none" stroke="${rule}" stroke-width="1.5" stroke-dasharray="6 8"/>
+      <circle cx="965" cy="275" r="82" fill="none" stroke="${accent}" stroke-width="2"/>
+      <line x1="740" y1="275" x2="1190" y2="275" stroke="${rule}" stroke-width="1"/>
+      <line x1="965" y1="50" x2="965" y2="500" stroke="${rule}" stroke-width="1"/>
+      <circle cx="1024" cy="216" r="10" fill="${accent}"/>
+    `;
+  } else if (motifKind === "wave") {
+    const bars = Array.from({ length: 14 }, (_, idx) => {
+      const h = 36 + (((seed >> (idx % 12)) + idx * 37) % 190);
+      const x = 790 + idx * 24;
+      const y = 370 - h;
+      const fill = idx === 6 || idx === 10 ? accent : surface;
+      const stroke = idx === 6 || idx === 10 ? accent : rule;
+      return `<rect x="${x}" y="${y}" width="14" height="${h}" fill="${fill}" stroke="${stroke}" stroke-width="1"/>`;
+    }).join("");
+    motifSvg = `
+      <rect x="765" y="120" width="375" height="295" fill="none" stroke="${rule}" stroke-width="1.5"/>
+      ${bars}
+    `;
+  } else if (motifKind === "swiss_grid") {
+    motifSvg = `
+      <rect x="790" y="96" width="340" height="340" fill="${surface}" stroke="${rule}" stroke-width="1.5"/>
+      <line x1="903" y1="96" x2="903" y2="436" stroke="${rule}" stroke-width="1.2"/>
+      <line x1="1016" y1="96" x2="1016" y2="436" stroke="${rule}" stroke-width="1.2"/>
+      <line x1="790" y1="209" x2="1130" y2="209" stroke="${rule}" stroke-width="1.2"/>
+      <line x1="790" y1="322" x2="1130" y2="322" stroke="${rule}" stroke-width="1.2"/>
+      <rect x="903" y="209" width="113" height="113" fill="${accent}"/>
+      <circle cx="846" cy="152" r="24" fill="${ink}"/>
+    `;
+  } else if (motifKind === "monolith") {
+    motifSvg = `
+      <polygon points="820,440 980,95 1140,440" fill="${surface}" stroke="${rule}" stroke-width="1.5"/>
+      <rect x="870" y="190" width="210" height="210" fill="none" stroke="${accent}" stroke-width="2"/>
+      <rect x="935" y="255" width="80" height="80" fill="${accent}"/>
+    `;
+  } else {
+    motifSvg = `
+      <rect x="780" y="100" width="350" height="330" fill="${surface}" stroke="${rule}" stroke-width="1.5"/>
+      <line x1="780" y1="185" x2="1130" y2="185" stroke="${rule}" stroke-width="1"/>
+      <line x1="955" y1="100" x2="955" y2="430" stroke="${rule}" stroke-width="1"/>
+      <circle cx="955" cy="285" r="95" fill="none" stroke="${accent}" stroke-width="2"/>
+      <circle cx="955" cy="285" r="14" fill="${accent}"/>
+    `;
+  }
+
+  const titleStartY = lines.length === 1 ? 265 : lines.length === 2 ? 232 : 205;
+  const titleSvg = lines
+    .map(
+      (line, idx) =>
+        `<text x="64" y="${titleStartY + idx * 66}" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="52" font-weight="800" letter-spacing="-1.2" fill="${ink}">${escapeXmlText(
+          line
+        )}</text>`
+    )
+    .join("\n  ");
+
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" width="1200" height="630" role="img" aria-label="${escapeXmlText(
+    post.title
+  )}">
+  <rect width="1200" height="630" fill="${bg}"/>
+  <line x1="64" y1="92" x2="1136" y2="92" stroke="${rule}" stroke-width="1.5"/>
+  <line x1="64" y1="538" x2="1136" y2="538" stroke="${rule}" stroke-width="1.5"/>
+  ${motifSvg}
+  <rect x="64" y="42" width="14" height="14" fill="${accent}"/>
+  <text x="90" y="55" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="16" font-weight="700" letter-spacing="3.2" fill="${ink}">KH / CULTURE</text>
+  <text x="1136" y="55" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="15" font-weight="700" letter-spacing="2.4" fill="${accent}">${escapeXmlText(
+    kicker
+  )}</text>
+  ${titleSvg}
+  <text x="64" y="582" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="16" font-weight="600" letter-spacing="1.2" fill="${muted}">BY ${escapeXmlText(
+    authorName.toUpperCase()
+  )}</text>
+  <text x="1136" y="582" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="16" font-weight="700" letter-spacing="1.5" fill="${ink}">${escapeXmlText(
+    readTime.toUpperCase()
+  )}</text>
+</svg>`;
+}
+

@@ -1584,8 +1584,36 @@ export function runDomainMigrations(data: DatabaseSchema): MigrationReport {
     appliedSteps.push("migrate_v19_culture_growth_engine");
   }
 
+  // ---- Migration v20: Phase 24.1 Editorial Polish, Thumbnails & Honest View Counters ----
+  if (!(data.platform_settings as any).cultureEditorialPolishInitialized_v20) {
+    if (!Array.isArray((data as any).article_view_events)) {
+      (data as any).article_view_events = [];
+    }
+    if (!Array.isArray(data.cms_blog_posts)) {
+      data.cms_blog_posts = [];
+    }
+    for (const post of data.cms_blog_posts) {
+      if (!post.thumbnailStyle) {
+        post.thumbnailStyle = "auto";
+      }
+      if (typeof post.viewCount !== "number" || !Number.isFinite(post.viewCount) || post.viewCount < 0) {
+        post.viewCount = 0;
+      }
+      if (
+        typeof post.uniqueViewCount !== "number" ||
+        !Number.isFinite(post.uniqueViewCount) ||
+        post.uniqueViewCount < 0
+      ) {
+        post.uniqueViewCount = 0;
+      }
+    }
+    (data.platform_settings as any).cultureEditorialPolishInitialized_v20 = true;
+    changed = true;
+    appliedSteps.push("migrate_v20_editorial_polish");
+  }
+
   return {
-    version: 19,
+    version: 20,
     appliedSteps,
     changed,
     stats,

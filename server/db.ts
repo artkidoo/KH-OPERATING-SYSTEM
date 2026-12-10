@@ -66,6 +66,7 @@ import type {
   NativePromotionEventRecord,
   NewsletterSubscriber,
   UserCulturePreferences,
+  ArticleViewEventRecord,
 } from "../src/types";
 import { DEFAULT_BRAND_KIT, DEFAULT_CMS_BLOG_POSTS } from "./domain/brandRoom";
 import {
@@ -73,6 +74,7 @@ import {
   generateUnsubscribeToken,
   isArticlePubliclyVisible,
   isRadarPubliclyActive,
+  sanitizePublicBlogPost,
   selectEligibleNativePromotions,
 } from "./domain/cultureEngine";
 import { DEFAULT_BRAND_ROOM_MOTION_COMPOSITIONS } from "./domain/brandRoomStudio";
@@ -2231,6 +2233,7 @@ export interface DatabaseSchema {
   native_promotion_events: NativePromotionEventRecord[];
   newsletter_subscribers: NewsletterSubscriber[];
   user_culture_preferences: UserCulturePreferences[];
+  article_view_events: ArticleViewEventRecord[];
   platform_settings: PlatformSettingsRecord;
 }
 
@@ -8756,7 +8759,17 @@ export class Database {
         ? DEFAULT_CMS_BLOG_POSTS.map((p) => ({ ...p }))
         : [...raw];
     const filtered = onlyPublished ? list.filter((p) => isArticlePubliclyVisible(p)) : list;
-    return filtered.sort((a, b) => (b.updatedAt || b.createdAt).localeCompare(a.updatedAt || a.createdAt));
+    const sorted = filtered.sort((a, b) => (b.updatedAt || b.createdAt).localeCompare(a.updatedAt || a.createdAt));
+    return onlyPublished
+      ? sorted.map((p) => sanitizePublicBlogPost(p))
+      : sorted.map((p) => ({
+          ...p,
+          viewCount: typeof p.viewCount === "number" && Number.isFinite(p.viewCount) ? Math.max(0, p.viewCount) : 0,
+          uniqueViewCount:
+            typeof p.uniqueViewCount === "number" && Number.isFinite(p.uniqueViewCount)
+              ? Math.max(0, p.uniqueViewCount)
+              : 0,
+        }));
   }
 
   public getCmsBlogPostById(id: string): CmsBlogPost | undefined {
@@ -8765,6 +8778,96 @@ export class Database {
 
   public getCmsBlogPostBySlug(slug: string, onlyPublished = false): CmsBlogPost | undefined {
     return this.getCmsBlogPosts(onlyPublished).find((p) => p.slug === slug);
+  }
+
+  public recordArticleView(
+    slugOrId: string,
+    options: { visitorKey: string; excludeAdmin?: boolean; now?: Date }
+  ): {
+    post?: CmsBlogPost;
+    viewCount: number;
+    uniqueViewCount: number;
+    recorded: boolean;
+    deduplicated: boolean;
+  } {
+    this.ensureCmsBlogSeededForMutation();
+    const post = (this.data.cms_blog_posts || []).find(
+      (p) => p.slug === slugOrId || p.id === slugOrId
+    );
+    if (!post || !isArticlePubliclyVisible(post)) {
+      return { viewCount: 0, uniqueViewCount: 0, recorded: false, deduplicated: false };
+    }
+
+    const currentViews =
+      typeof post.viewCount === "number" && Number.isFinite(post.viewCount) ? Math.max(0, post.viewCount) : 0;
+    const currentUnique =
+      typeof post.uniqueViewCount === "number" && Number.isFinite(post.uniqueViewCount)
+        ? Math.max(0, post.uniqueViewCount)
+        : 0;
+
+    if (options.excludeAdmin) {
+      return {
+        post: sanitizePublicBlogPost(post),
+        viewCount: currentViews,
+        uniqueViewCount: currentUnique,
+        recorded: false,
+        deduplicated: true,
+      };
+    }
+
+    if (!Array.isArray(this.data.article_view_events)) {
+      this.data.article_view_events = [];
+    }
+
+    const now = options.now || new Date();
+    const nowIso = now.toISOString();
+    const nowMs = now.getTime();
+    const dayKey = nowIso.slice(0, 10);
+    const cleanVisitor = String(options.visitorKey || "anon").trim().slice(0, 80) || "anon";
+
+    const visitorEvents = this.data.article_view_events.filter(
+      (ev) => ev.postId === post.id && ev.visitorKey === cleanVisitor
+    );
+    const hasViewedToday = visitorEvents.some((ev) => ev.dayKey === dayKey);
+    const viewedWithinThrottleWindow = visitorEvents.some((ev) => {
+      const ts = Date.parse(ev.createdAt);
+      return !Number.isNaN(ts) && Math.abs(nowMs - ts) < 15 * 60 * 1000;
+    });
+
+    if (viewedWithinThrottleWindow) {
+      return {
+        post: sanitizePublicBlogPost(post),
+        viewCount: currentViews,
+        uniqueViewCount: currentUnique,
+        recorded: false,
+        deduplicated: true,
+      };
+    }
+
+    post.viewCount = currentViews + 1;
+    post.uniqueViewCount = hasViewedToday ? currentUnique : currentUnique + 1;
+    post.lastViewedAt = nowIso;
+
+    this.data.article_view_events.unshift({
+      id: "av_" + crypto.randomUUID().slice(0, 8),
+      postId: post.id,
+      slug: post.slug,
+      visitorKey: cleanVisitor,
+      dayKey,
+      createdAt: nowIso,
+    });
+    if (this.data.article_view_events.length > 20000) {
+      this.data.article_view_events = this.data.article_view_events.slice(0, 20000);
+    }
+
+    this.persist();
+    return {
+      post: sanitizePublicBlogPost(post),
+      viewCount: post.viewCount,
+      uniqueViewCount: post.uniqueViewCount,
+      recorded: true,
+      deduplicated: hasViewedToday,
+    };
   }
 
   public createCmsBlogPost(

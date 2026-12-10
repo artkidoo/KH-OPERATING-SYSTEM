@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { ArrowUpRight, BookOpen } from "lucide-react";
 import { api } from "../../services/api";
 import type { CultureRecommendationItem, NativePromotionPlacement } from "../../types";
+import { EditorialThumbnail } from "./EditorialThumbnail";
 import { NativePromotionSlot } from "./NativePromotionSlot";
 
 interface WorkspaceCulturePulseProps {
@@ -63,24 +64,47 @@ export const WorkspaceCulturePulse: React.FC<WorkspaceCulturePulseProps> = ({
             {recommendations.map((rec) => (
               <div
                 key={rec.id}
-                className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-3.5 flex flex-col justify-between gap-2"
+                className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-3.5 flex items-start gap-3 justify-between"
               >
-                <div className="space-y-1">
-                  <div className="font-mono text-[9px] uppercase tracking-wider text-[var(--bento-subtle)]">
-                    {rec.kind} · {rec.whyRecommended}
+                {rec.kind === "article" && (
+                  <div className="w-20 shrink-0 rounded-lg overflow-hidden border border-[var(--bento-border)]">
+                    <EditorialThumbnail
+                      article={{
+                        slug: rec.slugOrId,
+                        title: rec.title,
+                        pillar:
+                          rec.track === "brand"
+                            ? "brand"
+                            : rec.track === "artist"
+                            ? "artist"
+                            : "creative_intelligence",
+                        pillarLabel: "KH / CULTURE",
+                        readTime: "Dispatch",
+                        author: { name: "KeedoHub", role: "Editorial", initials: "KH" },
+                      }}
+                      aspectClassName="aspect-[4/3]"
+                      forceGenerated
+                    />
                   </div>
-                  <h4 className="font-['Space_Grotesk'] text-xs sm:text-sm font-bold text-[var(--bento-text)] line-clamp-1">
-                    {rec.title}
-                  </h4>
-                  <p className="text-[11px] text-[var(--bento-muted)] line-clamp-2">{rec.subtitle}</p>
+                )}
+                <div className="flex-1 min-w-0 flex flex-col justify-between gap-2">
+                  <div className="space-y-1">
+                    <div className="font-mono text-[9px] uppercase tracking-wider text-[var(--bento-subtle)]">
+                      {rec.kind} · {rec.whyRecommended}
+                    </div>
+                    <h4 className="font-['Space_Grotesk'] text-xs sm:text-sm font-bold text-[var(--bento-text)] line-clamp-1">
+                      {rec.title}
+                    </h4>
+                    <p className="text-[11px] text-[var(--bento-muted)] line-clamp-2">{rec.subtitle}</p>
+                  </div>
+                  <a
+                    href={rec.kind === "article" ? `/journal/${encodeURIComponent(rec.slugOrId)}` : "/journal"}
+                    className="inline-flex items-center gap-1 text-[11px] font-bold text-[var(--accent-pill-text)] hover:underline w-fit"
+                  >
+                    <span>{rec.ctaLabel}</span>
+                    <ArrowUpRight className="w-3 h-3" />
+                  </a>
                 </div>
-                <a
-                  href={rec.kind === "article" ? `/journal/${encodeURIComponent(rec.slugOrId)}` : "/journal"}
-                  className="inline-flex items-center gap-1 text-[11px] font-bold text-[var(--accent-pill-text)] hover:underline w-fit"
-                >
-                  <span>{rec.ctaLabel}</span>
-                  <ArrowUpRight className="w-3 h-3" />
-                </a>
               </div>
             ))}
           </div>
@@ -89,3 +113,4 @@ export const WorkspaceCulturePulse: React.FC<WorkspaceCulturePulseProps> = ({
     </div>
   );
 };
+

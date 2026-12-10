@@ -37,7 +37,8 @@ export const CULTURE_COVER_ASSETS: Record<
 };
 
 export function resolveCultureCoverImage(
-  article: Pick<CmsBlogPost, "coverImageKey" | "coverImageUrl" | "pillar" | "thumbnailSvg" | "title">
+  article: Pick<CmsBlogPost, "coverImageKey" | "coverImageUrl" | "pillar" | "title"> &
+    Partial<Pick<CmsBlogPost, "thumbnailSvg">>
 ): { src: string; alt: string; key: CultureCoverImageKey } {
   let key: CultureCoverImageKey = "lead_release";
   if (article.coverImageKey && article.coverImageKey in CULTURE_COVER_ASSETS) {

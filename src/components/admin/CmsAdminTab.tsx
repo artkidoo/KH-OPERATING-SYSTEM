@@ -14,6 +14,10 @@ import {
   Lock,
   ExternalLink,
   Star,
+  Eye,
+  Image as ImageIcon,
+  Upload,
+  X,
 } from "lucide-react";
 import { api } from "../../services/api";
 import {
@@ -21,6 +25,7 @@ import {
   CultureContentType,
   CultureCoverImageKey,
   CultureFranchiseId,
+  CultureThumbnailStyle,
   PortfolioCaseStudy,
   PortfolioStatus,
   PortfolioTrack,
@@ -28,6 +33,7 @@ import {
   SystemAdminRole,
 } from "../../types";
 import { AdminTableSkeleton } from "../skeletons/ModuleSkeletons";
+import { EditorialThumbnail, isSafeClientCoverUrl } from "../culture/EditorialThumbnail";
 import { CultureGrowthStudio } from "./CultureGrowthStudio";
 
 interface CmsAdminTabProps {
@@ -87,9 +93,14 @@ export const CmsAdminTab: React.FC<CmsAdminTabProps> = ({ currentUserRole, onRef
   const [franchise, setFranchise] = useState<CultureFranchiseId>("next_up");
   const [contentType, setContentType] = useState<CultureContentType>("education");
   const [coverImageKey, setCoverImageKey] = useState<CultureCoverImageKey>("lead_release");
+  const [coverImageUrl, setCoverImageUrl] = useState("");
+  const [coverCaption, setCoverCaption] = useState("");
+  const [thumbnailStyle, setThumbnailStyle] = useState<CultureThumbnailStyle>("auto");
+  const [editingSlug, setEditingSlug] = useState("");
   const [featured, setFeatured] = useState(false);
   const [seoTitle, setSeoTitle] = useState("");
   const [seoDescription, setSeoDescription] = useState("");
+  const [uploadingCover, setUploadingCover] = useState(false);
 
   // Public Site Banner State (persisted via platform settings)
   const [bannerEnabled, setBannerEnabled] = useState(false);
@@ -286,6 +297,10 @@ export const CmsAdminTab: React.FC<CmsAdminTabProps> = ({ currentUserRole, onRef
     setFranchise("next_up");
     setContentType("education");
     setCoverImageKey("lead_release");
+    setCoverImageUrl("");
+    setCoverCaption("");
+    setThumbnailStyle("auto");
+    setEditingSlug("");
     setFeatured(false);
     setSeoTitle("");
     setSeoDescription("");
@@ -293,6 +308,7 @@ export const CmsAdminTab: React.FC<CmsAdminTabProps> = ({ currentUserRole, onRef
 
   const loadPostForEdit = (post: CmsBlogPost) => {
     setEditingId(post.id);
+    setEditingSlug(post.slug);
     setTitle(post.title);
     setSubtitle(post.subtitle);
     setPillar(post.pillar);
@@ -311,9 +327,63 @@ export const CmsAdminTab: React.FC<CmsAdminTabProps> = ({ currentUserRole, onRef
     setFranchise(post.franchise || "next_up");
     setContentType(post.contentType || "education");
     setCoverImageKey(post.coverImageKey || "lead_release");
+    setCoverImageUrl(post.coverImageUrl || "");
+    setCoverCaption(post.coverCaption || "");
+    setThumbnailStyle(post.thumbnailStyle || "auto");
     setFeatured(Boolean(post.featured));
     setSeoTitle(post.seoTitle || "");
     setSeoDescription(post.seoDescription || "");
+  };
+
+  const handleCoverFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    if (!["image/png", "image/jpeg", "image/jpg", "image/webp"].includes(file.type)) {
+      setNotice({ type: "error", text: "Please select a PNG, JPEG, or WebP image file (SVG files are blocked for security)." });
+      return;
+    }
+    setUploadingCover(true);
+    setNotice(null);
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new window.Image();
+      img.onload = () => {
+        try {
+          const maxWidth = 1200;
+          const scale = img.width > maxWidth ? maxWidth / img.width : 1;
+          const w = Math.max(1, Math.round(img.width * scale));
+          const h = Math.max(1, Math.round(img.height * scale));
+          const canvas = document.createElement("canvas");
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext("2d");
+          if (!ctx) throw new Error("Canvas context unavailable");
+          ctx.drawImage(img, 0, 0, w, h);
+          const dataUrl = canvas.toDataURL("image/jpeg", 0.84);
+          if (dataUrl.length > 600_000) {
+            setNotice({ type: "error", text: "Compressed cover still exceeds 600KB limit. Use a smaller image or external HTTPS URL." });
+          } else {
+            setCoverImageUrl(dataUrl);
+            setNotice({ type: "success", text: `Processed custom cover "${file.name}" for live preview. Save article to publish.` });
+          }
+        } catch {
+          setNotice({ type: "error", text: "Could not process the selected image file." });
+        } finally {
+          setUploadingCover(false);
+        }
+      };
+      img.onerror = () => {
+        setUploadingCover(false);
+        setNotice({ type: "error", text: "Invalid image file." });
+      };
+      img.src = String(reader.result || "");
+    };
+    reader.onerror = () => {
+      setUploadingCover(false);
+      setNotice({ type: "error", text: "Failed to read image file." });
+    };
+    reader.readAsDataURL(file);
   };
 
   const handleSavePost = async (e: React.FormEvent) => {
@@ -352,6 +422,9 @@ export const CmsAdminTab: React.FC<CmsAdminTabProps> = ({ currentUserRole, onRef
         franchise,
         contentType,
         coverImageKey,
+        coverImageUrl: coverImageUrl.trim(),
+        coverCaption: coverCaption.trim() || undefined,
+        thumbnailStyle,
         featured,
         seoTitle: seoTitle.trim() || undefined,
         seoDescription: seoDescription.trim() || undefined,
@@ -360,11 +433,13 @@ export const CmsAdminTab: React.FC<CmsAdminTabProps> = ({ currentUserRole, onRef
       if (editingId) {
         const res = await api.admin.cms.updateBlog(editingId, payload);
         setPosts((prev) => prev.map((p) => (p.id === res.post.id ? res.post : p)));
+        setEditingSlug(res.post.slug);
         setNotice({ type: "success", text: `Updated article "${res.post.title}".` });
       } else {
         const res = await api.admin.cms.createBlog(payload);
         setPosts((prev) => [res.post, ...prev]);
         setEditingId(res.post.id);
+        setEditingSlug(res.post.slug);
         setNotice({ type: "success", text: `Created article "${res.post.title}".` });
       }
       onRefreshStats?.();
@@ -1080,24 +1155,34 @@ export const CmsAdminTab: React.FC<CmsAdminTabProps> = ({ currentUserRole, onRef
                         : "border-theme-main bg-theme-main/40"
                     }`}
                   >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[10px] font-mono uppercase text-theme-muted">{post.pillarLabel}</span>
-                      <span
-                        className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold uppercase ${
-                          post.status === "published"
-                            ? "bg-emerald-500/15 text-emerald-500"
-                            : "bg-amber-500/15 text-amber-500"
-                        }`}
-                      >
-                        {post.status}
-                      </span>
-                    </div>
-                    <div className="text-xs font-bold text-theme-main line-clamp-2">{post.title}</div>
-                    <div className="text-[11px] text-theme-muted flex items-center justify-between">
-                      <span>
-                        {post.author.name} · {post.readTime}
-                      </span>
-                      <span>{post.publishedAt}</span>
+                    <div className="flex items-start gap-3">
+                      <div className="w-20 shrink-0 rounded-lg overflow-hidden border border-theme-main">
+                        <EditorialThumbnail article={post} aspectClassName="aspect-[4/3]" />
+                      </div>
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[10px] font-mono uppercase text-theme-muted truncate">{post.pillarLabel}</span>
+                          <span
+                            className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold uppercase shrink-0 ${
+                              post.status === "published"
+                                ? "bg-emerald-500/15 text-emerald-500"
+                                : "bg-amber-500/15 text-amber-500"
+                            }`}
+                          >
+                            {post.status}
+                          </span>
+                        </div>
+                        <div className="text-xs font-bold text-theme-main line-clamp-2">{post.title}</div>
+                        <div className="text-[11px] text-theme-muted flex flex-wrap items-center justify-between gap-2 tabular-nums">
+                          <span>
+                            {post.author.name} · {post.readTime}
+                          </span>
+                          <span className="inline-flex items-center gap-1 font-mono text-[10px]">
+                            <Eye className="w-3 h-3" />
+                            {(post.viewCount || 0).toLocaleString()} ({post.uniqueViewCount || 0} uniq)
+                          </span>
+                        </div>
+                      </div>
                     </div>
                     <div className="pt-2 border-t border-theme-main/60 flex items-center justify-between gap-2">
                       <button
@@ -1329,6 +1414,172 @@ export const CmsAdminTab: React.FC<CmsAdminTabProps> = ({ currentUserRole, onRef
                       <option value="creative_futures">Creative Futures</option>
                       <option value="brand_architecture">Brand Architecture</option>
                     </select>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-semibold uppercase text-theme-muted mb-1">
+                    Editorial Excerpt / Standfirst
+                  </label>
+                  <textarea
+                    rows={2}
+                    disabled={!canMutateCms}
+                    value={excerpt}
+                    onChange={(e) => setExcerpt(e.target.value)}
+                    placeholder="Concise standfirst displayed on the Lead Dossier card and top of essay..."
+                    className="w-full px-3 py-2 rounded-xl bg-theme-input border border-theme-main text-xs text-theme-main"
+                  />
+                </div>
+
+                {/* Featured Image Upload, Style & Live Dual Preview */}
+                <div className="rounded-2xl border border-theme-main bg-theme-main/30 p-4 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-xs font-bold text-theme-main">
+                      <ImageIcon className="w-4 h-4 text-theme-accent" />
+                      <span>Featured Cover Artwork &amp; Social Preview</span>
+                    </div>
+                    {editingSlug && status === "published" && (
+                      <a
+                        href={`/journal/${encodeURIComponent(editingSlug)}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 text-[11px] font-semibold text-theme-accent hover:underline"
+                      >
+                        <span>View Live Essay</span>
+                        <ExternalLink className="w-3 h-3" />
+                      </a>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-[11px] font-semibold uppercase text-theme-muted mb-1">
+                        Custom Cover URL (Optional — overrides fallback)
+                      </label>
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          type="text"
+                          disabled={!canMutateCms}
+                          value={coverImageUrl}
+                          onChange={(e) => setCoverImageUrl(e.target.value)}
+                          placeholder="https://... or upload PNG/JPG/WebP"
+                          className="w-full px-3 py-2 rounded-xl bg-theme-input border border-theme-main text-xs text-theme-main"
+                        />
+                        {coverImageUrl && canMutateCms && (
+                          <button
+                            type="button"
+                            onClick={() => setCoverImageUrl("")}
+                            title="Remove uploaded cover and revert to automatic artwork"
+                            className="p-2 rounded-xl border border-theme-main text-theme-muted hover:text-rose-500 cursor-pointer shrink-0"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-semibold uppercase text-theme-muted mb-1">
+                        Thumbnail Mode &amp; Upload
+                      </label>
+                      <div className="flex items-center gap-2">
+                        <select
+                          aria-label="Thumbnail Mode"
+                          value={thumbnailStyle}
+                          disabled={!canMutateCms}
+                          onChange={(e) => setThumbnailStyle(e.target.value as CultureThumbnailStyle)}
+                          className="flex-1 px-3 py-2 rounded-xl bg-theme-input border border-theme-main text-xs text-theme-main"
+                        >
+                          <option value="auto">Auto (Upload or Generated Artwork)</option>
+                          <option value="generated">Always Generated Artwork</option>
+                          <option value="editorial_photo">Curated Studio Photo Fallback</option>
+                        </select>
+                        {canMutateCms && (
+                          <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-theme-main bg-theme-elevated text-xs font-semibold text-theme-main hover:border-theme-accent cursor-pointer shrink-0">
+                            <Upload className="w-3.5 h-3.5" />
+                            <span>{uploadingCover ? "..." : "Upload"}</span>
+                            <input
+                              type="file"
+                              accept="image/png,image/jpeg,image/webp"
+                              onChange={handleCoverFileUpload}
+                              className="hidden"
+                            />
+                          </label>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-semibold uppercase text-theme-muted mb-1">
+                      Cover Image Caption (Optional)
+                    </label>
+                    <input
+                      type="text"
+                      disabled={!canMutateCms}
+                      value={coverCaption}
+                      onChange={(e) => setCoverCaption(e.target.value)}
+                      placeholder="Credit or contextual caption beneath cover..."
+                      className="w-full px-3 py-2 rounded-xl bg-theme-input border border-theme-main text-xs text-theme-main"
+                    />
+                  </div>
+
+                  {coverImageUrl && !isSafeClientCoverUrl(coverImageUrl) && (
+                    <div className="text-[11px] text-rose-500 font-semibold">
+                      Invalid cover URL: only https://, http://, relative / paths, or PNG/JPEG/WebP uploads are allowed.
+                    </div>
+                  )}
+
+                  {/* Live Dual Preview */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                    <div className="space-y-1">
+                      <div className="font-mono text-[10px] uppercase tracking-wider text-theme-muted">
+                        Active Card &amp; Article Cover
+                      </div>
+                      <div className="rounded-xl overflow-hidden border border-theme-main">
+                        <EditorialThumbnail
+                          article={{
+                            slug: editingSlug || "draft-preview",
+                            title: title || "Draft Editorial Headline Preview",
+                            pillar,
+                            pillarLabel: pillarLabel || "KH / CULTURE",
+                            franchise,
+                            readTime: readTime || "5 min read",
+                            author: { name: authorName || "KeedoHub Editorial", role: authorRole, initials: "KH" },
+                            coverImageUrl: coverImageUrl.trim() || undefined,
+                            coverImageKey,
+                            thumbnailSvg,
+                            thumbnailStyle,
+                            coverCaption,
+                          }}
+                          aspectClassName="aspect-[16/9]"
+                          lazy={false}
+                        />
+                      </div>
+                    </div>
+                    <div className="space-y-1">
+                      <div className="font-mono text-[10px] uppercase tracking-wider text-theme-muted">
+                        Automatic Deterministic Fallback
+                      </div>
+                      <div className="rounded-xl overflow-hidden border border-theme-main">
+                        <EditorialThumbnail
+                          article={{
+                            slug: editingSlug || "draft-preview",
+                            title: title || "Draft Editorial Headline Preview",
+                            pillar,
+                            pillarLabel: pillarLabel || "KH / CULTURE",
+                            franchise,
+                            readTime: readTime || "5 min read",
+                            author: { name: authorName || "KeedoHub Editorial", role: authorRole, initials: "KH" },
+                            coverImageKey,
+                            thumbnailSvg,
+                          }}
+                          aspectClassName="aspect-[16/9]"
+                          lazy={false}
+                          forceGenerated
+                        />
+                      </div>
+                    </div>
                   </div>
                 </div>
 

@@ -13,6 +13,8 @@ import {
   ArrowUpRight,
   Building2,
   Check,
+  ChevronLeft,
+  ChevronRight,
   Disc3,
   FileText,
   Layers,
@@ -25,10 +27,13 @@ import {
   formatMonthlyPriceSummary,
   formatStorageQuotaLabel,
   hasNoticeBanner,
+  navigateToJournalSlug,
   navigateToPortfolioSlug,
+  resolveHomepageJournalCards,
   resolveHomepagePlanPair,
   resolveHomepagePortfolioCards,
 } from "./homepage/HomepageSharedHelpers";
+import { EditorialThumbnail } from "./culture/EditorialThumbnail";
 import {
   MembershipGridSkeleton,
   ResourceCardGridSkeleton,
@@ -54,6 +59,14 @@ export const HeroStudioOS: React.FC<HeroStudioOSProps> = ({
   const { currentThemeConfig } = useTheme();
   const { user, workspaces, activeWorkspace, switchWorkspace } = useAuth();
   const [activeRole, setActiveRole] = useState<"artist" | "brand">("artist");
+  const [blogPage, setBlogPage] = useState(0);
+  const itemsPerPage = 3;
+  const blogPosts = useMemo(
+    () => resolveHomepageJournalCards(sharedContent?.journalPosts, 12),
+    [sharedContent?.journalPosts]
+  );
+  const totalPages = Math.max(1, Math.ceil(blogPosts.length / itemsPerPage));
+  const currentBlogPosts = blogPosts.slice(blogPage * itemsPerPage, (blogPage + 1) * itemsPerPage);
   const [fetchedPortfolio, setFetchedPortfolio] = useState<PortfolioCaseStudy[]>([]);
   const [portfolioResolved, setPortfolioResolved] = useState<boolean>(
     sharedContent?.portfolio !== undefined
@@ -187,177 +200,154 @@ export const HeroStudioOS: React.FC<HeroStudioOSProps> = ({
           </div>
         )}
 
-        {/* Creativity Mode Hero Showcase + Animated Vector Creative Workstation */}
-        <section
-          aria-label="KeedoHub Creativity Mode Showcase"
-          className="relative overflow-hidden rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] px-4 py-4 sm:px-7 sm:py-5"
+        {/* Crisp Transparent Animated Vector Creative Workstation (Direct SVG, no enclosing card div) */}
+        <svg
+          role="img"
+          aria-label="Animated vector creative workstation laptop"
+          viewBox="0 0 380 232"
+          fill="none"
+          xmlns="http://www.w3.org/2000/svg"
+          className="kh-vector-laptop mx-auto block w-full max-w-[360px] sm:max-w-[400px] h-auto select-none my-1 sm:my-2 pointer-events-none"
         >
-          <div className="grid grid-cols-1 md:grid-cols-12 items-center gap-4 md:gap-6">
-            {/* Left Eyebrow */}
-            <div className="md:col-span-5 lg:col-span-5 text-left min-w-0">
-              <div className="flex items-center gap-2 font-mono text-[10px] font-bold uppercase tracking-[0.16em] text-[var(--accent-pill-text)]">
-                <span className="h-[2px] w-4 bg-theme-accent shrink-0" />
-                <span className="truncate">
-                  {variantConfig?.heroEyebrow || "KEEDOHUB STUDIO OS"}
-                </span>
-                <span aria-hidden="true" className="text-[var(--bento-subtle)]">·</span>
-                <span className="text-[var(--bento-muted)] shrink-0">Creativity Mode</span>
-              </div>
-            </div>
+          {/* Subtle precision corner registration marks */}
+          <path d="M18 14 H28 M18 14 V24" stroke="var(--bento-subtle)" strokeOpacity="0.45" strokeWidth="1.2" strokeLinecap="round" />
+          <path d="M362 14 H352 M362 14 V24" stroke="var(--bento-subtle)" strokeOpacity="0.45" strokeWidth="1.2" strokeLinecap="round" />
 
-            {/* Right Crisp Transparent Animated Vector Laptop Workstation */}
-            <div className="md:col-span-7 lg:col-span-7 relative flex items-center justify-center md:justify-end">
-              <svg
-                role="img"
-                aria-label="Animated vector creative workstation laptop"
-                viewBox="0 0 380 232"
-                fill="none"
-                xmlns="http://www.w3.org/2000/svg"
-                className="kh-vector-laptop w-full max-w-[340px] sm:max-w-[370px] h-auto select-none"
-              >
-                {/* Subtle precision corner registration marks */}
-                <path d="M18 14 H28 M18 14 V24" stroke="var(--bento-subtle)" strokeOpacity="0.45" strokeWidth="1.2" strokeLinecap="round" />
-                <path d="M362 14 H352 M362 14 V24" stroke="var(--bento-subtle)" strokeOpacity="0.45" strokeWidth="1.2" strokeLinecap="round" />
+          {/* Vector Laptop Lid / Outer Shell */}
+          <rect
+            x="48"
+            y="14"
+            width="284"
+            height="182"
+            rx="12"
+            fill="transparent"
+            stroke="var(--bento-border)"
+            strokeWidth="2"
+          />
+          {/* Inner Display Viewport */}
+          <rect
+            x="58"
+            y="24"
+            width="264"
+            height="162"
+            rx="6"
+            fill="transparent"
+            stroke="var(--bento-border)"
+            strokeWidth="1"
+          />
 
-                {/* Vector Laptop Lid / Outer Shell */}
-                <rect
-                  x="48"
-                  y="14"
-                  width="284"
-                  height="182"
-                  rx="12"
-                  fill="var(--bento-bg)"
-                  stroke="var(--bento-border)"
-                  strokeWidth="2"
-                />
-                {/* Inner Display Viewport */}
-                <rect
-                  x="58"
-                  y="24"
-                  width="264"
-                  height="162"
-                  rx="6"
-                  fill="var(--bento-elevated)"
-                  fillOpacity="0.55"
-                  stroke="var(--bento-border)"
-                  strokeWidth="1"
-                />
+          {/* Top App Toolbar Line */}
+          <line x1="58" y1="42" x2="322" y2="42" stroke="var(--bento-border)" strokeWidth="1" />
+          <circle cx="69" cy="33" r="2.2" fill="#FF1E1E" />
+          <circle cx="77" cy="33" r="2.2" fill="var(--bento-subtle)" fillOpacity="0.6" />
+          <circle cx="85" cy="33" r="2.2" fill="var(--bento-subtle)" fillOpacity="0.4" />
+          <rect x="148" y="30" width="84" height="6" rx="3" fill="var(--bento-muted)" fillOpacity="0.22" />
+          <rect x="292" y="29" width="20" height="8" rx="4" fill="#FF1E1E" fillOpacity="0.85" />
 
-                {/* Top App Toolbar Line */}
-                <line x1="58" y1="42" x2="322" y2="42" stroke="var(--bento-border)" strokeWidth="1" />
-                <circle cx="69" cy="33" r="2.2" fill="#FF1E1E" />
-                <circle cx="77" cy="33" r="2.2" fill="var(--bento-subtle)" fillOpacity="0.6" />
-                <circle cx="85" cy="33" r="2.2" fill="var(--bento-subtle)" fillOpacity="0.4" />
-                <rect x="148" y="30" width="84" height="6" rx="3" fill="var(--bento-muted)" fillOpacity="0.22" />
-                <rect x="292" y="29" width="20" height="8" rx="4" fill="#FF1E1E" fillOpacity="0.85" />
+          {/* Left Layer Stack Panel */}
+          <line x1="112" y1="42" x2="112" y2="164" stroke="var(--bento-border)" strokeWidth="1" />
+          <rect x="66" y="54" width="38" height="10" rx="3" fill="#FF1E1E" fillOpacity="0.16" stroke="#FF1E1E" strokeOpacity="0.55" strokeWidth="0.9" />
+          <rect x="70" y="57.5" width="22" height="3" rx="1.5" fill="var(--bento-text)" fillOpacity="0.85" />
+          <rect x="66" y="70" width="38" height="10" rx="3" fill="transparent" stroke="var(--bento-border)" strokeWidth="0.8" />
+          <rect x="70" y="73.5" width="26" height="3" rx="1.5" fill="var(--bento-muted)" fillOpacity="0.55" className="kh-vec-layer-pulse" />
+          <rect x="66" y="86" width="38" height="10" rx="3" fill="transparent" stroke="var(--bento-border)" strokeWidth="0.8" />
+          <rect x="70" y="89.5" width="18" height="3" rx="1.5" fill="var(--bento-muted)" fillOpacity="0.45" />
+          <rect x="66" y="102" width="38" height="10" rx="3" fill="transparent" stroke="var(--bento-border)" strokeWidth="0.8" />
+          <rect x="70" y="105.5" width="28" height="3" rx="1.5" fill="var(--bento-muted)" fillOpacity="0.35" />
 
-                {/* Left Layer Stack Panel */}
-                <line x1="112" y1="42" x2="112" y2="164" stroke="var(--bento-border)" strokeWidth="1" />
-                <rect x="66" y="54" width="38" height="10" rx="3" fill="#FF1E1E" fillOpacity="0.16" stroke="#FF1E1E" strokeOpacity="0.55" strokeWidth="0.9" />
-                <rect x="70" y="57.5" width="22" height="3" rx="1.5" fill="var(--bento-text)" fillOpacity="0.85" />
-                <rect x="66" y="70" width="38" height="10" rx="3" fill="var(--bento-card)" stroke="var(--bento-border)" strokeWidth="0.8" />
-                <rect x="70" y="73.5" width="26" height="3" rx="1.5" fill="var(--bento-muted)" fillOpacity="0.55" className="kh-vec-layer-pulse" />
-                <rect x="66" y="86" width="38" height="10" rx="3" fill="var(--bento-card)" stroke="var(--bento-border)" strokeWidth="0.8" />
-                <rect x="70" y="89.5" width="18" height="3" rx="1.5" fill="var(--bento-muted)" fillOpacity="0.45" />
-                <rect x="66" y="102" width="38" height="10" rx="3" fill="var(--bento-card)" stroke="var(--bento-border)" strokeWidth="0.8" />
-                <rect x="70" y="105.5" width="28" height="3" rx="1.5" fill="var(--bento-muted)" fillOpacity="0.35" />
+          {/* Center Vector Artboard */}
+          <rect
+            x="124"
+            y="52"
+            width="136"
+            height="102"
+            rx="6"
+            fill="transparent"
+            stroke="var(--bento-border)"
+            strokeWidth="1.2"
+          />
+          {/* Artboard Grid Guides */}
+          <line x1="192" y1="52" x2="192" y2="154" stroke="var(--bento-border)" strokeDasharray="3 3" strokeWidth="0.8" />
+          <line x1="124" y1="103" x2="260" y2="103" stroke="var(--bento-border)" strokeDasharray="3 3" strokeWidth="0.8" />
 
-                {/* Center Vector Artboard */}
-                <rect
-                  x="124"
-                  y="52"
-                  width="136"
-                  height="102"
-                  rx="6"
-                  fill="var(--bento-bg)"
-                  stroke="var(--bento-border)"
-                  strokeWidth="1.2"
-                />
-                {/* Artboard Grid Guides */}
-                <line x1="192" y1="52" x2="192" y2="154" stroke="var(--bento-border)" strokeDasharray="3 3" strokeWidth="0.8" />
-                <line x1="124" y1="103" x2="260" y2="103" stroke="var(--bento-border)" strokeDasharray="3 3" strokeWidth="0.8" />
+          {/* Left Cover / Identity Composition Frame inside Artboard */}
+          <rect
+            x="134"
+            y="64"
+            width="54"
+            height="54"
+            rx="4"
+            fill="transparent"
+            stroke="var(--bento-border)"
+            strokeWidth="1"
+          />
+          {/* Animated Rotating Orbital Vector Geometry */}
+          <g className="kh-vec-orbit">
+            <circle
+              cx="161"
+              cy="91"
+              r="16"
+              stroke="var(--bento-text)"
+              strokeOpacity="0.7"
+              strokeWidth="1.2"
+              strokeDasharray="18 6"
+            />
+            <circle cx="177" cy="91" r="2.3" fill="#FF1E1E" />
+          </g>
+          <circle cx="161" cy="91" r="5" fill="#FF1E1E" />
 
-                {/* Left Cover / Identity Composition Frame inside Artboard */}
-                <rect
-                  x="134"
-                  y="64"
-                  width="54"
-                  height="54"
-                  rx="4"
-                  fill="var(--bento-card)"
-                  stroke="var(--bento-border)"
-                  strokeWidth="1"
-                />
-                {/* Animated Rotating Orbital Vector Geometry */}
-                <g className="kh-vec-orbit">
-                  <circle
-                    cx="161"
-                    cy="91"
-                    r="16"
-                    stroke="var(--bento-text)"
-                    strokeOpacity="0.7"
-                    strokeWidth="1.2"
-                    strokeDasharray="18 6"
-                  />
-                  <circle cx="177" cy="91" r="2.3" fill="#FF1E1E" />
-                </g>
-                <circle cx="161" cy="91" r="5" fill="#FF1E1E" />
+          {/* Animated Vector Bezier Curve Drawing */}
+          <path
+            d="M196 112 C206 72, 224 72, 234 94 C240 107, 246 80, 252 68"
+            stroke="#FF1E1E"
+            strokeWidth="2"
+            strokeLinecap="round"
+            className="kh-vec-draw"
+          />
+          <circle cx="196" cy="112" r="2.2" fill="var(--bento-text)" />
+          <circle cx="252" cy="68" r="2.2" fill="#FF1E1E" />
 
-                {/* Animated Vector Bezier Curve Drawing */}
-                <path
-                  d="M196 112 C206 72, 224 72, 234 94 C240 107, 246 80, 252 68"
-                  stroke="#FF1E1E"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  className="kh-vec-draw"
-                />
-                <circle cx="196" cy="112" r="2.2" fill="var(--bento-text)" />
-                <circle cx="252" cy="68" r="2.2" fill="#FF1E1E" />
+          {/* Artboard Typography Placeholder Lines */}
+          <rect x="196" y="124" width="48" height="5" rx="2.5" fill="var(--bento-text)" fillOpacity="0.85" />
+          <rect x="196" y="133" width="34" height="3.5" rx="1.75" fill="var(--bento-muted)" fillOpacity="0.55" />
+          <rect x="134" y="126" width="40" height="4" rx="2" fill="var(--bento-muted)" fillOpacity="0.45" />
+          <rect x="134" y="134" width="28" height="3" rx="1.5" fill="var(--bento-muted)" fillOpacity="0.3" />
 
-                {/* Artboard Typography Placeholder Lines */}
-                <rect x="196" y="124" width="48" height="5" rx="2.5" fill="var(--bento-text)" fillOpacity="0.85" />
-                <rect x="196" y="133" width="34" height="3.5" rx="1.75" fill="var(--bento-muted)" fillOpacity="0.55" />
-                <rect x="134" y="126" width="40" height="4" rx="2" fill="var(--bento-muted)" fillOpacity="0.45" />
-                <rect x="134" y="134" width="28" height="3" rx="1.5" fill="var(--bento-muted)" fillOpacity="0.3" />
+          {/* Right Vector Inspector Panel */}
+          <line x1="270" y1="42" x2="270" y2="164" stroke="var(--bento-border)" strokeWidth="1" />
+          <rect x="278" y="54" width="36" height="18" rx="3" fill="transparent" stroke="var(--bento-border)" strokeWidth="0.9" />
+          <rect x="282" y="59" width="8" height="8" rx="2" fill="#FF1E1E" />
+          <rect x="293" y="59" width="8" height="8" rx="2" fill="var(--bento-text)" fillOpacity="0.8" />
+          <rect x="304" y="59" width="6" height="8" rx="1.5" fill="var(--bento-muted)" fillOpacity="0.4" />
+          <rect x="278" y="80" width="36" height="4" rx="2" fill="var(--bento-muted)" fillOpacity="0.5" />
+          <rect x="278" y="88" width="28" height="4" rx="2" fill="var(--bento-muted)" fillOpacity="0.3" />
+          <rect x="278" y="100" width="36" height="24" rx="3" fill="transparent" stroke="var(--bento-border)" strokeWidth="0.9" />
+          <path d="M283 116 L291 109 L298 114 L308 106" stroke="#FF1E1E" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
 
-                {/* Right Vector Inspector Panel */}
-                <line x1="270" y1="42" x2="270" y2="164" stroke="var(--bento-border)" strokeWidth="1" />
-                <rect x="278" y="54" width="36" height="18" rx="3" fill="var(--bento-card)" stroke="var(--bento-border)" strokeWidth="0.9" />
-                <rect x="282" y="59" width="8" height="8" rx="2" fill="#FF1E1E" />
-                <rect x="293" y="59" width="8" height="8" rx="2" fill="var(--bento-text)" fillOpacity="0.8" />
-                <rect x="304" y="59" width="6" height="8" rx="1.5" fill="var(--bento-muted)" fillOpacity="0.4" />
-                <rect x="278" y="80" width="36" height="4" rx="2" fill="var(--bento-muted)" fillOpacity="0.5" />
-                <rect x="278" y="88" width="28" height="4" rx="2" fill="var(--bento-muted)" fillOpacity="0.3" />
-                <rect x="278" y="100" width="36" height="24" rx="3" fill="var(--bento-card)" stroke="var(--bento-border)" strokeWidth="0.9" />
-                <path d="M283 116 L291 109 L298 114 L308 106" stroke="#FF1E1E" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+          {/* Bottom Timeline Strip inside Vector Screen */}
+          <line x1="58" y1="164" x2="322" y2="164" stroke="var(--bento-border)" strokeWidth="1" />
+          <rect x="72" y="172" width="164" height="4" rx="2" fill="var(--bento-border)" strokeOpacity="0.7" />
+          <g className="kh-vec-playhead">
+            <rect x="72" y="172" width="32" height="4" rx="2" fill="#FF1E1E" />
+            <circle cx="104" cy="174" r="3" fill="var(--bento-text)" />
+          </g>
+          <rect x="252" y="171" width="56" height="6" rx="3" fill="var(--bento-muted)" fillOpacity="0.3" />
 
-                {/* Bottom Timeline Strip inside Vector Screen */}
-                <line x1="58" y1="164" x2="322" y2="164" stroke="var(--bento-border)" strokeWidth="1" />
-                <rect x="72" y="172" width="164" height="4" rx="2" fill="var(--bento-border)" />
-                <g className="kh-vec-playhead">
-                  <rect x="72" y="172" width="32" height="4" rx="2" fill="#FF1E1E" />
-                  <circle cx="104" cy="174" r="3" fill="var(--bento-text)" />
-                </g>
-                <rect x="252" y="171" width="56" height="6" rx="3" fill="var(--bento-muted)" fillOpacity="0.3" />
-
-                {/* Vector Laptop Aluminum Unibody Base */}
-                <path
-                  d="M22 198 H358 C362 198 364 202 362 205 L351 212 C348 214 344 215 339 215 H41 C36 215 32 214 29 212 L18 205 C16 202 18 198 22 198 Z"
-                  fill="var(--bento-elevated)"
-                  stroke="var(--bento-border)"
-                  strokeWidth="1.6"
-                />
-                {/* Thumb Opening Notch */}
-                <path
-                  d="M164 198 H216 V201 C216 202.5 214.5 203.5 213 203.5 H167 C165.5 203.5 164 202.5 164 201 V198 Z"
-                  fill="var(--bento-bg)"
-                  stroke="var(--bento-border)"
-                  strokeWidth="1"
-                />
-              </svg>
-            </div>
-          </div>
-        </section>
+          {/* Vector Laptop Aluminum Unibody Base */}
+          <path
+            d="M22 198 H358 C362 198 364 202 362 205 L351 212 C348 214 344 215 339 215 H41 C36 215 32 214 29 212 L18 205 C16 202 18 198 22 198 Z"
+            fill="transparent"
+            stroke="var(--bento-border)"
+            strokeWidth="1.6"
+          />
+          {/* Thumb Opening Notch */}
+          <path
+            d="M164 198 H216 V201 C216 202.5 214.5 203.5 213 203.5 H167 C165.5 203.5 164 202.5 164 201 V198 Z"
+            fill="transparent"
+            stroke="var(--bento-border)"
+            strokeWidth="1"
+          />
+        </svg>
 
         {/* Hero Matrix: Editorial Control + Studio Architecture Stage */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5 items-stretch">
@@ -667,7 +657,7 @@ export const HeroStudioOS: React.FC<HeroStudioOSProps> = ({
               </section>
             )}
 
-            {/* Curated Creative Resources & Pathways (Grid-First 2-Col Mobile -> 4-Col Desktop) */}
+            {/* Curated Creative Resources & Pathways Replaced with Blog Latest Posts + Next/Prev Pagination */}
             {showSection("capabilities") && (
               <section
                 id="creative-resources"
@@ -680,146 +670,80 @@ export const HeroStudioOS: React.FC<HeroStudioOSProps> = ({
                       <span>CREATIVE PATHWAYS</span>
                     </div>
                     <h2 className="font-['Space_Grotesk'] text-xl font-bold text-[var(--bento-text)] sm:text-3xl">
-                      Resources &amp; Managed Studio
+                      Latest Blog Dispatches &amp; Essays
                     </h2>
                     <p className="text-xs sm:text-sm leading-relaxed text-[var(--bento-muted)]">
-                      {activeRole === "artist"
-                        ? "Release artwork, motion suites, press kits, and permanent master archives."
-                        : "Brand guidelines, campaign kits, executive documents, and managed design support."}
+                      Explore release architecture, design systems, and editorial intelligence from KeedoHub.
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab("resources")}
-                    className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-3.5 py-2 text-xs font-bold text-[var(--bento-text)] hover:border-[var(--accent-border)] transition-colors cursor-pointer self-start sm:self-auto"
-                  >
-                    <Layers className="w-3.5 h-3.5 text-[var(--accent-pill-text)]" />
-                    <span>All Resources</span>
-                    <ArrowRight className="w-3 h-3" />
-                  </button>
+
+                  <div className="flex items-center gap-2 self-start sm:self-auto">
+                    <span className="font-mono text-xs text-[var(--bento-subtle)] tabular-nums mr-1">
+                      Page {blogPage + 1} of {totalPages}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={blogPage === 0}
+                      onClick={() => setBlogPage((p) => Math.max(0, p - 1))}
+                      aria-label="Previous page"
+                      className="p-2 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] text-[var(--bento-text)] hover:border-[var(--accent-border)] cursor-pointer disabled:opacity-40 transition-colors"
+                    >
+                      <ChevronLeft className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={blogPage >= totalPages - 1}
+                      onClick={() => setBlogPage((p) => Math.min(totalPages - 1, p + 1))}
+                      aria-label="Next page"
+                      className="p-2 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] text-[var(--bento-text)] hover:border-[var(--accent-border)] cursor-pointer disabled:opacity-40 transition-colors"
+                    >
+                      <ChevronRight className="w-4 h-4" />
+                    </button>
+                  </div>
                 </div>
 
                 {isLoading ? (
                   <ResourceCardGridSkeleton />
                 ) : (
-                  <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4">
-                    {(activeRole === "artist"
-                      ? [
-                          {
-                            id: "art-res-cover",
-                            icon: Disc3,
-                            tag: "3000×3000 DSP",
-                            title: "Cover Artwork",
-                            desc: "Single, EP, and album sleeve direction formatted for every streaming platform.",
-                            actionLabel: "Releases",
-                            onAction: () => handleOpenWorkspace("artist"),
-                          },
-                          {
-                            id: "art-res-campaign",
-                            icon: Video,
-                            tag: "Motion & Social",
-                            title: "Campaign Suite",
-                            desc: "Countdown loops, Spotify Canvas visualizers, and coordinated rollout visuals.",
-                            actionLabel: "Start Brief",
-                            onAction: () => openBriefModal("artist"),
-                          },
-                          {
-                            id: "art-res-press",
-                            icon: FileText,
-                            tag: "EPK & Dossier",
-                            title: "Press Materials",
-                            desc: "Artist bios, press sheets, booking details, and release narratives ready to send.",
-                            actionLabel: "Documents",
-                            onAction: () =>
-                              user ? setActiveTab("command-center", "documents") : openSignup("artist"),
-                          },
-                          {
-                            id: "art-res-vault",
-                            icon: Layers,
-                            tag: "Catalog Vault",
-                            title: "Asset Library",
-                            desc: "Approved master covers, stems, and campaign assets stored securely in one place.",
-                            actionLabel: "Library",
-                            onAction: () =>
-                              user ? setActiveTab("command-center", "library") : openSignup("artist"),
-                          },
-                        ]
-                      : [
-                          {
-                            id: "brand-res-dna",
-                            icon: Building2,
-                            tag: "Identity OS",
-                            title: "Brand DNA",
-                            desc: "Vector marks, color tokens, typography rules, and visual identity guidelines.",
-                            actionLabel: "Brand OS",
-                            onAction: () => handleOpenWorkspace("brand"),
-                          },
-                          {
-                            id: "brand-res-marketing",
-                            icon: Sparkles,
-                            tag: "Creative Studio",
-                            title: "Campaign Kits",
-                            desc: "Turnkey launch visuals, offer promos, and on-brand artboard exports.",
-                            actionLabel: "Creative Dept",
-                            onAction: () =>
-                              user
-                                ? setActiveTab("command-center", "creative-department")
-                                : openSignup("brand"),
-                          },
-                          {
-                            id: "brand-res-docs",
-                            icon: FileText,
-                            tag: "Executive Docs",
-                            title: "Proposals & Decks",
-                            desc: "Company profiles, client proposals, invoices, and pitch documents ready to export.",
-                            actionLabel: "Documents",
-                            onAction: () =>
-                              user ? setActiveTab("command-center", "documents") : openSignup("brand"),
-                          },
-                          {
-                            id: "brand-res-desk",
-                            icon: Send,
-                            tag: "Studio Production",
-                            title: "Creative Desk",
-                            desc: "Commission custom studio work, review drafts, and track delivery milestones.",
-                            actionLabel: "Start Brief",
-                            onAction: () => openBriefModal("brand"),
-                          },
-                        ]
-                    ).map((res) => {
-                      const Icon = res.icon;
-                      return (
-                        <div
-                          key={res.id}
-                          className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-3 sm:p-4 flex flex-col justify-between text-left space-y-3 transition-colors hover:border-[var(--accent-border)]"
-                        >
-                          <div className="space-y-1.5">
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="w-8 h-8 rounded-lg bg-red-500/10 border border-red-500/20 flex items-center justify-center text-[var(--accent-pill-text)] shrink-0">
-                                <Icon className="w-4 h-4" />
-                              </span>
-                              <span className="font-mono text-[9px] font-bold uppercase tracking-wider text-[var(--bento-subtle)] truncate">
-                                {res.tag}
+                  <div className="grid grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-6">
+                    {currentBlogPosts.map((post) => (
+                      <article
+                        key={post.id}
+                        onClick={() => navigateToJournalSlug(post.slug, setActiveTab)}
+                        className="group cursor-pointer rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] hover:bg-[var(--bento-card-hover)] overflow-hidden flex flex-col justify-between hover:border-[var(--accent-border)] transition-all shadow-xs"
+                      >
+                        <div>
+                          <div className="overflow-hidden border-b border-[var(--bento-border)]">
+                            <EditorialThumbnail
+                              article={post}
+                              aspectClassName="aspect-[16/10]"
+                              imgClassName="transition-transform duration-500 group-hover:scale-[1.02] motion-reduce:transform-none"
+                            />
+                          </div>
+                          <div className="p-4 sm:p-5 space-y-2">
+                            <div className="flex items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-wider text-[var(--accent-pill-text)]">
+                              <span className="font-bold truncate">{post.pillarLabel}</span>
+                              <span className="text-[var(--bento-subtle)] shrink-0 tabular-nums">
+                                {post.readTime}
                               </span>
                             </div>
-                            <h3 className="font-['Space_Grotesk'] text-xs sm:text-sm font-bold text-[var(--bento-text)]">
-                              {res.title}
+                            <h3 className="font-['Space_Grotesk'] text-sm sm:text-base font-bold text-[var(--bento-text)] group-hover:text-[var(--accent-pill-text)] transition-colors line-clamp-2">
+                              {post.title}
                             </h3>
-                            <p className="text-[11px] sm:text-xs leading-snug text-[var(--bento-muted)] line-clamp-2 sm:line-clamp-3">
-                              {res.desc}
+                            <p className="text-xs text-[var(--bento-muted)] line-clamp-2 leading-relaxed">
+                              {post.excerpt}
                             </p>
                           </div>
-                          <button
-                            type="button"
-                            onClick={res.onAction}
-                            className="w-full min-h-9 py-1.5 px-2.5 rounded-xl bg-[var(--bento-card)] hover:bg-[var(--bento-elevated)] border border-[var(--bento-border)] text-[11px] font-semibold text-[var(--bento-text)] flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
-                          >
-                            <span className="truncate">{res.actionLabel}</span>
-                            <ArrowRight className="w-3 h-3 shrink-0" />
-                          </button>
                         </div>
-                      );
-                    })}
+                        <div className="px-4 sm:px-5 py-3 border-t border-[var(--bento-border)] flex items-center justify-between font-mono text-[10px] text-[var(--bento-muted)]">
+                          <span>KeedoHub · {post.publishedAt}</span>
+                          <span className="text-[var(--accent-pill-text)] font-bold inline-flex items-center gap-1">
+                            <span>Read Essay</span>
+                            <ArrowRight className="w-3 h-3" />
+                          </span>
+                        </div>
+                      </article>
+                    ))}
                   </div>
                 )}
               </section>

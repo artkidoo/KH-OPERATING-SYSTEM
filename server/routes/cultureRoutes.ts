@@ -6,6 +6,7 @@ import {
   CULTURE_FRANCHISES,
   EDITORIAL_STAGES,
   buildCultureRecommendations,
+  buildDeterministicEditorialSvg,
   buildSourceCitationList,
   computePromotionAnalytics,
   evaluateCultureInteractiveTool,
@@ -163,6 +164,63 @@ export function registerCultureRoutes(apiRouter: Router, deps: CultureRouteDeps)
       article,
       relatedArticles,
       nativePromotion: nativePromotions[0] || null,
+    });
+  });
+
+  apiRouter.get("/public/culture/thumbnail/:slug", (req: Request, res: Response) => {
+    const rawSlug = decodeURIComponent(String(req.params.slug || "")).trim();
+    const cleanSlug = rawSlug.replace(/\.svg$/i, "").trim();
+    if (!cleanSlug) {
+      return res.status(404).json({ error: "Article thumbnail not found" });
+    }
+    const post = db.getCmsBlogPostBySlug(cleanSlug, false);
+    if (!post) {
+      return res.status(404).json({ error: "Article thumbnail not found" });
+    }
+    const user = resolveOptionalUser(req);
+    const isAdmin = Boolean(user && ["admin", "super_admin", "support"].includes(user.systemRole));
+    const publiclyVisible = isArticlePubliclyVisible(post);
+    if (!publiclyVisible && !(isAdmin && req.query.preview === "1")) {
+      return res.status(404).json({ error: "Article thumbnail not found" });
+    }
+
+    const svg = buildDeterministicEditorialSvg(post);
+    res.setHeader("Content-Type", "image/svg+xml; charset=utf-8");
+    res.setHeader("Cache-Control", publiclyVisible ? "public, max-age=300" : "no-store");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.send(svg);
+  });
+
+  apiRouter.post("/public/culture/articles/:slug/view", rateLimitPublic, (req: Request, res: Response) => {
+    const slug = decodeURIComponent(String(req.params.slug || "")).trim();
+    if (!slug) {
+      return res.status(400).json({ error: "Article slug is required" });
+    }
+    const user = resolveOptionalUser(req);
+    const isAdmin = Boolean(user && ["admin", "super_admin", "support"].includes(user.systemRole));
+    const isPreview = req.body?.preview === true || req.query.preview === "1";
+    const visitorKey =
+      sanitizePlainText(
+        req.body?.visitorKey || (user ? `usr_${user.id}` : req.ip || "anon"),
+        80
+      ) || "anon";
+
+    const result = db.recordArticleView(slug, {
+      visitorKey,
+      excludeAdmin: isAdmin || isPreview,
+    });
+
+    if (!result.post) {
+      return res.status(404).json({ error: "Article not found" });
+    }
+
+    res.json({
+      success: true,
+      slug: result.post.slug,
+      viewCount: result.viewCount,
+      uniqueViewCount: result.uniqueViewCount,
+      recorded: result.recorded,
+      deduplicated: result.deduplicated,
     });
   });
 

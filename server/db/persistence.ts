@@ -91,6 +91,7 @@ const ARRAY_COLLECTIONS = [
   "native_promotion_events",
   "newsletter_subscribers",
   "user_culture_preferences",
+  "article_view_events",
 ] as const;
 
 export type ArrayCollectionKey = (typeof ARRAY_COLLECTIONS)[number];
@@ -172,6 +173,7 @@ export function createEmptyDatabase(): DatabaseSchema {
     native_promotion_events: [],
     newsletter_subscribers: [],
     user_culture_preferences: [],
+    article_view_events: [],
     platform_settings: {
       id: "global",
       maintenanceMode: false,

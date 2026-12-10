@@ -473,8 +473,13 @@ export const CultureGrowthStudio: React.FC<CultureGrowthStudioProps> = ({
                   <span>{selectedPost.editorialStage || selectedPost.status}</span>
                 </div>
                 <div className="font-bold text-theme-main">{selectedPost.title}</div>
-                <div className="text-[11px] text-theme-muted">
-                  Slug: /journal/{selectedPost.slug} · Origin: {selectedPost.sourceOrigin || "editorial"}
+                <div className="text-[11px] text-theme-muted flex flex-wrap items-center justify-between gap-2">
+                  <span>
+                    Slug: /journal/{selectedPost.slug} · Origin: {selectedPost.sourceOrigin || "editorial"}
+                  </span>
+                  <span className="font-mono text-[10px] tabular-nums">
+                    {(selectedPost.viewCount || 0).toLocaleString()} reads · {(selectedPost.uniqueViewCount || 0).toLocaleString()} unique
+                  </span>
                 </div>
               </div>
             )}

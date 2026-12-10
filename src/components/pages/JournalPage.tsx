@@ -6,14 +6,18 @@ import {
   Bookmark,
   BookOpen,
   Compass,
+  Download,
   ExternalLink,
+  Eye,
   Flame,
   Mail,
   Radar,
+  RefreshCw,
   Search,
   ShieldCheck,
   Sliders,
   Sparkles,
+  X,
 } from "lucide-react";
 import { JournalPageSkeleton } from "../skeletons/ModuleSkeletons";
 import type {
@@ -28,7 +32,8 @@ import type {
   NativePromotionCampaign,
   UserCulturePreferences,
 } from "../../types";
-import { resolveCultureCoverImage } from "../culture/cultureAssets";
+import { EditorialThumbnail } from "../culture/EditorialThumbnail";
+import { EditorialArticleCard } from "../culture/EditorialArticleCard";
 import { getCultureVisitorKey, NativePromotionSlot } from "../culture/NativePromotionSlot";
 import { InteractiveToolsLab } from "../culture/InteractiveToolsLab";
 import { CultureArticleView } from "../culture/CultureArticleView";
@@ -190,8 +195,10 @@ export const JOURNAL_ARTICLES: JournalArticle[] = [
 ];
 
 type CultureViewMode = "editorial" | "franchises" | "radar" | "tools" | "participation";
+type EditorialSortMode = "latest" | "most_read";
 
 const LOCAL_PREFS_KEY = "keedohub_local_culture_prefs";
+const PAGE_INCREMENT = 6;
 
 interface JournalPageProps {
   onOpenAuth?: (mode: "login" | "signup", defaultIdentity?: "artist" | "brand") => void;
@@ -203,6 +210,9 @@ export const JournalPage: React.FC<JournalPageProps> = ({ onOpenAuth, onNavigate
   const [viewMode, setViewMode] = useState<CultureViewMode>("editorial");
   const [selectedPillar, setSelectedPillar] = useState<JournalPillar>("all");
   const [selectedFranchise, setSelectedFranchise] = useState<CultureFranchiseId | "all">("all");
+  const [sortBy, setSortBy] = useState<EditorialSortMode>("latest");
+  const [onlySaved, setOnlySaved] = useState(false);
+  const [visibleCount, setVisibleCount] = useState<number>(PAGE_INCREMENT);
   const [searchQuery, setSearchQuery] = useState("");
   const [radarCategoryFilter, setRadarCategoryFilter] = useState<CultureRadarCategory | "all">("all");
 
@@ -214,6 +224,7 @@ export const JournalPage: React.FC<JournalPageProps> = ({ onOpenAuth, onNavigate
   const [recommended, setRecommended] = useState<CultureRecommendationItem[]>([]);
   const [siteNotice, setSiteNotice] = useState<{ enabled: boolean; type: string; text: string } | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
+  const [feedError, setFeedError] = useState<string | null>(null);
 
   const [prefs, setPrefs] = useState<Partial<UserCulturePreferences>>(() => {
     if (typeof window === "undefined") return {};
@@ -290,6 +301,7 @@ export const JournalPage: React.FC<JournalPageProps> = ({ onOpenAuth, onNavigate
 
   const loadFeed = async () => {
     setLoading(true);
+    setFeedError(null);
     try {
       const track =
         activeWorkspace?.identityType === "artist"
@@ -311,9 +323,13 @@ export const JournalPage: React.FC<JournalPageProps> = ({ onOpenAuth, onNavigate
     } catch {
       try {
         const blogRes = await api.publicContent.getBlog();
-        if (Array.isArray(blogRes.posts) && blogRes.posts.length > 0) setArticles(blogRes.posts);
+        if (Array.isArray(blogRes.posts) && blogRes.posts.length > 0) {
+          setArticles(blogRes.posts);
+        } else {
+          setFeedError("Could not load the latest publication feed. Showing cached archive baseline.");
+        }
       } catch {
-        // retain static baseline fallback
+        setFeedError("Could not reach the publication feed right now. Showing offline archive baseline.");
       }
     } finally {
       setLoading(false);
@@ -329,6 +345,10 @@ export const JournalPage: React.FC<JournalPageProps> = ({ onOpenAuth, onNavigate
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
   }, [activeWorkspace?.identityType]);
+
+  useEffect(() => {
+    setVisibleCount(PAGE_INCREMENT);
+  }, [selectedPillar, selectedFranchise, searchQuery, sortBy, onlySaved]);
 
   useEffect(() => {
     if (!activeArticleSlug) {
@@ -363,6 +383,17 @@ export const JournalPage: React.FC<JournalPageProps> = ({ onOpenAuth, onNavigate
     };
   }, [activeArticleSlug, articles.length]);
 
+  const handleArticleViewRecorded = (slug: string, viewCount: number, uniqueViewCount: number) => {
+    setArticles((prev) =>
+      prev.map((a) => (a.slug === slug ? { ...a, viewCount, uniqueViewCount } : a))
+    );
+    setArticleDetailData((prev) =>
+      prev && prev.article.slug === slug
+        ? { ...prev, article: { ...prev.article, viewCount, uniqueViewCount } }
+        : prev
+    );
+  };
+
   const openArticle = (article: CmsBlogPost) => {
     setActiveArticleSlug(article.slug);
     if (typeof window !== "undefined") {
@@ -380,6 +411,14 @@ export const JournalPage: React.FC<JournalPageProps> = ({ onOpenAuth, onNavigate
     if (typeof window !== "undefined") {
       window.history.pushState({ tab: "journal" }, "", "/journal");
     }
+  };
+
+  const resetFilters = () => {
+    setSelectedPillar("all");
+    setSelectedFranchise("all");
+    setSortBy("latest");
+    setOnlySaved(false);
+    setSearchQuery("");
   };
 
   const handleSubscribeNewsletter = async (e: React.FormEvent) => {
@@ -447,27 +486,60 @@ export const JournalPage: React.FC<JournalPageProps> = ({ onOpenAuth, onNavigate
         onOpenAuth={onOpenAuth}
         onNavigateTab={onNavigateTab}
         activeWorkspaceId={activeWorkspace?.id}
+        onArticleViewRecorded={handleArticleViewRecorded}
       />
     );
   }
 
-  const filteredArticles = articles.filter((article) => {
-    const matchesPillar = selectedPillar === "all" || article.pillar === selectedPillar;
-    const matchesFranchise =
-      selectedFranchise === "all" || article.franchise === selectedFranchise;
-    const q = searchQuery.trim().toLowerCase();
-    const matchesSearch =
-      !q ||
-      article.title.toLowerCase().includes(q) ||
-      article.subtitle.toLowerCase().includes(q) ||
-      (article.tags || []).some((t) => t.toLowerCase().includes(q));
-    return matchesPillar && matchesFranchise && matchesSearch;
-  });
+  const filteredArticles = articles
+    .filter((article) => {
+      const matchesPillar = selectedPillar === "all" || article.pillar === selectedPillar;
+      const matchesFranchise =
+        selectedFranchise === "all" || article.franchise === selectedFranchise;
+      const matchesSaved = !onlySaved || savedSlugs.includes(article.slug);
+      const q = searchQuery.trim().toLowerCase();
+      const matchesSearch =
+        !q ||
+        article.title.toLowerCase().includes(q) ||
+        article.subtitle.toLowerCase().includes(q) ||
+        (article.excerpt || "").toLowerCase().includes(q) ||
+        (article.tags || []).some((t) => t.toLowerCase().includes(q));
+      return matchesPillar && matchesFranchise && matchesSaved && matchesSearch;
+    })
+    .sort((a, b) => {
+      if (sortBy === "most_read") {
+        const diff = (b.viewCount || 0) - (a.viewCount || 0);
+        if (diff !== 0) return diff;
+      }
+      return (b.updatedAt || b.createdAt || "").localeCompare(a.updatedAt || a.createdAt || "");
+    });
 
-  const leadArticle = filteredArticles.find((a) => a.featured) || filteredArticles[0] || null;
+  const leadArticle =
+    sortBy === "latest"
+      ? filteredArticles.find((a) => a.featured) || filteredArticles[0] || null
+      : filteredArticles[0] || null;
   const archiveArticles = leadArticle
     ? filteredArticles.filter((a) => a.id !== leadArticle.id)
     : [];
+
+  const hasGenuinePopularViews = articles.some((a) => (a.viewCount || 0) > 0);
+  const dispatchRailArticles = [...archiveArticles]
+    .sort((a, b) => {
+      if (hasGenuinePopularViews) {
+        const diff = (b.viewCount || 0) - (a.viewCount || 0);
+        if (diff !== 0) return diff;
+      }
+      return (b.updatedAt || b.createdAt || "").localeCompare(a.updatedAt || a.createdAt || "");
+    })
+    .slice(0, 3);
+
+  const visibleArchive = archiveArticles.slice(0, visibleCount);
+  const hasMoreArchive = archiveArticles.length > visibleArchive.length;
+  const isUnfilteredView =
+    selectedPillar === "all" &&
+    selectedFranchise === "all" &&
+    !onlySaved &&
+    !searchQuery.trim();
 
   const filteredRadar = radarItems.filter((item) => {
     const matchesCat = radarCategoryFilter === "all" || item.category === radarCategoryFilter;
@@ -490,7 +562,7 @@ export const JournalPage: React.FC<JournalPageProps> = ({ onOpenAuth, onNavigate
               <span className="h-[2px] w-5 bg-theme-accent shrink-0" />
               <span>KH / CULTURE · Editorial Intelligence &amp; Creative Radar</span>
             </div>
-            <h1 className="font-['Space_Grotesk'] text-3xl sm:text-5xl font-bold tracking-tight text-[var(--bento-text)] leading-[1.08]">
+            <h1 className="font-['Space_Grotesk'] text-3xl sm:text-5xl font-bold tracking-tight text-[var(--bento-text)] leading-[1.06]">
               Culture, Craft, Verified Opportunities &amp; Tools.
             </h1>
             <p className="text-sm sm:text-base text-[var(--bento-muted)] leading-relaxed max-w-2xl">
@@ -499,15 +571,26 @@ export const JournalPage: React.FC<JournalPageProps> = ({ onOpenAuth, onNavigate
           </div>
 
           {/* Search Input */}
-          <div className="relative w-full lg:w-72 shrink-0">
-            <Search className="w-3.5 h-3.5 text-[var(--bento-subtle)] absolute left-3 top-1/2 -translate-y-1/2" />
+          <div className="relative w-full lg:w-80 shrink-0">
+            <Search className="w-3.5 h-3.5 text-[var(--bento-subtle)] absolute left-3.5 top-1/2 -translate-y-1/2" />
             <input
               type="text"
+              aria-label="Search essays, radar, topics"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search essays, radar, topics..."
-              className="w-full pl-9 pr-3 py-2.5 bg-[var(--bento-input)] border border-[var(--bento-border)] rounded-xl text-xs text-[var(--bento-text)] placeholder-[var(--bento-subtle)] focus:outline-none focus:border-red-500 transition-colors"
+              className="w-full pl-9 pr-9 py-2.5 bg-[var(--bento-input)] border border-[var(--bento-border)] rounded-xl text-xs text-[var(--bento-text)] placeholder-[var(--bento-subtle)] focus:outline-none focus:border-red-500 transition-colors"
             />
+            {searchQuery && (
+              <button
+                type="button"
+                aria-label="Clear search"
+                onClick={() => setSearchQuery("")}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[var(--bento-subtle)] hover:text-[var(--bento-text)] cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
           </div>
         </div>
 
@@ -546,7 +629,7 @@ export const JournalPage: React.FC<JournalPageProps> = ({ onOpenAuth, onNavigate
             })}
           </div>
 
-          <div className="font-mono text-[11px] text-[var(--bento-muted)]">
+          <div className="font-mono text-[11px] text-[var(--bento-muted)] tabular-nums">
             {articles.length} Essays · {radarItems.length} Live Radar Signals · 6 Free Tools
           </div>
         </nav>
@@ -558,10 +641,24 @@ export const JournalPage: React.FC<JournalPageProps> = ({ onOpenAuth, onNavigate
         </div>
       )}
 
+      {feedError && (
+        <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs text-[var(--bento-text)]">
+          <span>{feedError}</span>
+          <button
+            type="button"
+            onClick={() => void loadFeed()}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-card)] text-xs font-bold hover:border-[var(--accent-border)] cursor-pointer"
+          >
+            <RefreshCw className="w-3 h-3" />
+            <span>Retry Live Feed</span>
+          </button>
+        </div>
+      )}
+
       {/* VIEW 1: EDITORIAL MAGAZINE FEED */}
       {viewMode === "editorial" && (
         <div className="space-y-10">
-          {/* Pillar + Franchise Strip */}
+          {/* Discipline Tabs + Franchise + Sort Controls */}
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--bento-border)] pb-4">
             <div className="flex flex-wrap items-center gap-2">
               {(
@@ -585,163 +682,278 @@ export const JournalPage: React.FC<JournalPageProps> = ({ onOpenAuth, onNavigate
                   {p.label}
                 </button>
               ))}
+
+              {savedSlugs.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setOnlySaved((v) => !v)}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer transition-colors tabular-nums ${
+                    onlySaved
+                      ? "border-[var(--accent-border)] bg-[var(--accent-light)] text-[var(--accent-pill-text)]"
+                      : "border-[var(--bento-border)] bg-[var(--bento-card)] text-[var(--bento-muted)] hover:text-[var(--bento-text)]"
+                  }`}
+                >
+                  <Bookmark className="w-3 h-3" />
+                  <span>Saved ({savedSlugs.length})</span>
+                </button>
+              )}
             </div>
 
-            {franchises.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2">
+              {franchises.length > 0 && (
+                <select
+                  aria-label="Filter by Franchise"
+                  value={selectedFranchise}
+                  onChange={(e) => setSelectedFranchise(e.target.value as CultureFranchiseId | "all")}
+                  className="px-3 py-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-input)] text-xs text-[var(--bento-text)]"
+                >
+                  <option value="all">All Franchises</option>
+                  {franchises.map((f) => (
+                    <option key={f.id} value={f.id}>
+                      {f.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+
               <select
-                aria-label="Filter by Franchise"
-                value={selectedFranchise}
-                onChange={(e) => setSelectedFranchise(e.target.value as CultureFranchiseId | "all")}
+                aria-label="Sort essays"
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value as EditorialSortMode)}
                 className="px-3 py-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-input)] text-xs text-[var(--bento-text)]"
               >
-                <option value="all">All Franchises</option>
-                {franchises.map((f) => (
-                  <option key={f.id} value={f.id}>
-                    {f.name}
-                  </option>
-                ))}
+                <option value="latest">Latest Editions</option>
+                <option value="most_read">Most Read</option>
               </select>
-            )}
+            </div>
           </div>
 
           {loading ? (
             <JournalPageSkeleton />
+          ) : filteredArticles.length === 0 ? (
+            <div className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-10 text-center space-y-4">
+              <div className="font-mono text-[11px] uppercase tracking-[0.18em] text-[var(--accent-pill-text)] font-bold">
+                KH / CULTURE Archive
+              </div>
+              <h2 className="font-['Space_Grotesk'] text-xl font-bold text-[var(--bento-text)]">
+                No published essays match your current filter.
+              </h2>
+              <p className="text-xs sm:text-sm text-[var(--bento-muted)] max-w-md mx-auto">
+                Clear the active discipline, franchise, or search query to inspect the complete editorial catalog.
+              </p>
+              <button
+                type="button"
+                onClick={resetFilters}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-theme-accent text-white font-['Space_Grotesk'] font-bold text-xs cursor-pointer hover:opacity-95"
+              >
+                <span>Reset All Filters</span>
+              </button>
+            </div>
           ) : (
             <>
-              {/* Featured Lead Magazine Story */}
+              {/* Magazine Spread Tier: Lead Feature + Popular / Desk Dispatch Column */}
               {leadArticle && (
-                <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] overflow-hidden">
-                  <div
-                    onClick={() => openArticle(leadArticle)}
-                    className="lg:col-span-7 cursor-pointer bg-zinc-950 overflow-hidden"
-                  >
-                    <img
-                      src={resolveCultureCoverImage(leadArticle).src}
-                      alt={leadArticle.title}
-                      className="w-full h-full min-h-[240px] max-h-[420px] object-cover hover:scale-[1.02] transition-transform duration-500"
-                    />
-                  </div>
-                  <div className="lg:col-span-5 p-6 sm:p-8 flex flex-col justify-between gap-5">
-                    <div className="space-y-3">
-                      <div className="flex items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-[0.16em]">
-                        <span className="font-bold text-[var(--accent-pill-text)]">
-                          LEAD DOSSIER · {leadArticle.pillarLabel}
-                        </span>
-                        <span className="text-[var(--bento-subtle)]">{leadArticle.readTime}</span>
+                <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+                  <div className="lg:col-span-8 rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] overflow-hidden grid grid-cols-1 md:grid-cols-12">
+                    <button
+                      type="button"
+                      onClick={() => openArticle(leadArticle)}
+                      aria-label={`Read lead dossier ${leadArticle.title}`}
+                      className="md:col-span-7 text-left cursor-pointer bg-zinc-950 overflow-hidden group focus:outline-none focus-visible:ring-2 focus-visible:ring-red-500"
+                    >
+                      <EditorialThumbnail
+                        article={leadArticle}
+                        aspectClassName="aspect-[16/10] md:h-full md:aspect-auto min-h-[250px]"
+                        lazy={false}
+                        imgClassName="transition-transform duration-500 group-hover:scale-[1.02] motion-reduce:transform-none"
+                      />
+                    </button>
+
+                    <div className="md:col-span-5 p-6 flex flex-col justify-between gap-5">
+                      <div className="space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-[0.16em]">
+                          <span className="font-bold text-[var(--accent-pill-text)]">
+                            LEAD DOSSIER ·{" "}
+                            {franchises.find((f) => f.id === leadArticle.franchise)?.name ||
+                              leadArticle.pillarLabel}
+                          </span>
+                          <span className="text-[var(--bento-subtle)] tabular-nums">
+                            {leadArticle.readTime}
+                          </span>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => openArticle(leadArticle)}
+                          className="text-left block cursor-pointer focus:outline-none focus-visible:underline"
+                        >
+                          <h2 className="font-['Space_Grotesk'] text-2xl sm:text-[26px] font-bold text-[var(--bento-text)] leading-[1.15] hover:text-[var(--accent-pill-text)] transition-colors">
+                            {leadArticle.title}
+                          </h2>
+                        </button>
+
+                        <p className="text-xs sm:text-sm text-[var(--bento-muted)] leading-relaxed line-clamp-4">
+                          {leadArticle.excerpt || leadArticle.subtitle}
+                        </p>
                       </div>
-                      <h2
-                        onClick={() => openArticle(leadArticle)}
-                        className="font-['Space_Grotesk'] text-2xl sm:text-3xl font-bold text-[var(--bento-text)] leading-tight cursor-pointer hover:text-[var(--accent-pill-text)] transition-colors"
-                      >
-                        {leadArticle.title}
-                      </h2>
-                      <p className="text-xs sm:text-sm text-[var(--bento-muted)] leading-relaxed">
-                        {leadArticle.excerpt}
-                      </p>
+
+                      <div className="pt-4 border-t border-[var(--bento-border)] space-y-3">
+                        <div className="flex items-center justify-between text-xs">
+                          <div>
+                            <div className="font-bold text-[var(--bento-text)]">
+                              {leadArticle.author.name}
+                            </div>
+                            <div className="text-[11px] text-[var(--bento-muted)] tabular-nums">
+                              {leadArticle.publishedAt}
+                              {(leadArticle.viewCount || 0) > 0
+                                ? ` · ${(leadArticle.viewCount || 0).toLocaleString()} reads`
+                                : ""}
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => toggleSaveArticle(leadArticle.slug)}
+                            aria-label={
+                              savedSlugs.includes(leadArticle.slug)
+                                ? "Remove bookmark"
+                                : "Bookmark lead dossier"
+                            }
+                            className={`p-1.5 rounded-lg cursor-pointer ${
+                              savedSlugs.includes(leadArticle.slug)
+                                ? "text-[var(--accent-pill-text)] bg-[var(--accent-light)]"
+                                : "text-[var(--bento-subtle)] hover:text-[var(--bento-text)]"
+                            }`}
+                          >
+                            <Bookmark className="w-4 h-4" />
+                          </button>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => openArticle(leadArticle)}
+                          className="w-full inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-theme-accent text-white font-['Space_Grotesk'] font-bold text-xs cursor-pointer hover:opacity-95"
+                        >
+                          <span>Read Lead Essay</span>
+                          <ArrowRight className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Right Magazine Index Column */}
+                  <aside className="lg:col-span-4 rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-5 flex flex-col justify-between gap-4">
+                    <div className="space-y-4">
+                      <div className="flex items-center justify-between border-b border-[var(--bento-border)] pb-2.5">
+                        <span className="font-mono text-[10px] font-bold uppercase tracking-[0.16em] text-[var(--accent-pill-text)]">
+                          {hasGenuinePopularViews ? "Most Read In KH / CULTURE" : "Editorial Desk Index"}
+                        </span>
+                        <span className="font-mono text-[10px] text-[var(--bento-subtle)] tabular-nums">
+                          {dispatchRailArticles.length} Dispatches
+                        </span>
+                      </div>
+
+                      {dispatchRailArticles.length > 0 ? (
+                        <div className="divide-y divide-[var(--bento-border)]">
+                          {dispatchRailArticles.map((item, idx) => (
+                            <button
+                              key={item.id}
+                              type="button"
+                              onClick={() => openArticle(item)}
+                              className="w-full py-3 first:pt-1 last:pb-1 text-left flex items-start gap-3 group cursor-pointer focus:outline-none focus-visible:underline"
+                            >
+                              <div className="w-20 shrink-0 rounded-lg overflow-hidden border border-[var(--bento-border)]">
+                                <EditorialThumbnail article={item} aspectClassName="aspect-[4/3]" />
+                              </div>
+                              <div className="min-w-0 flex-1 space-y-1">
+                                <div className="font-mono text-[9px] uppercase tracking-wider text-[var(--accent-pill-text)] font-bold truncate tabular-nums">
+                                  0{idx + 1} · {franchises.find((f) => f.id === item.franchise)?.name || item.pillarLabel}
+                                </div>
+                                <h3 className="font-['Space_Grotesk'] text-xs sm:text-[13px] font-bold text-[var(--bento-text)] leading-snug line-clamp-2 group-hover:text-[var(--accent-pill-text)] transition-colors">
+                                  {item.title}
+                                </h3>
+                                <div className="font-mono text-[10px] text-[var(--bento-subtle)] flex items-center gap-2 tabular-nums">
+                                  <span>{item.readTime}</span>
+                                  {(item.viewCount || 0) > 0 && (
+                                    <span className="inline-flex items-center gap-1">
+                                      <Eye className="w-2.5 h-2.5" />
+                                      {(item.viewCount || 0).toLocaleString()}
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                            </button>
+                          ))}
+                        </div>
+                      ) : (
+                        <p className="text-xs text-[var(--bento-muted)]">
+                          Select another discipline or reset filters to compare additional dispatches.
+                        </p>
+                      )}
                     </div>
 
-                    <div className="pt-4 border-t border-[var(--bento-border)] flex items-center justify-between gap-3">
-                      <div className="text-xs">
-                        <div className="font-bold text-[var(--bento-text)]">
-                          {leadArticle.author.name}
-                        </div>
-                        <div className="text-[11px] text-[var(--bento-muted)]">
-                          {leadArticle.publishedAt}
-                        </div>
+                    <button
+                      type="button"
+                      onClick={() => setViewMode("franchises")}
+                      className="pt-3 border-t border-[var(--bento-border)] flex items-center justify-between text-xs font-bold text-[var(--accent-pill-text)] hover:underline cursor-pointer"
+                    >
+                      <span>Explore 7 Editorial Franchises</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+                  </aside>
+                </section>
+              )}
+
+              {/* Asymmetric Editorial Grid + Pagination */}
+              {visibleArchive.length > 0 && (
+                <section className="space-y-6">
+                  <div className="flex flex-wrap items-end justify-between gap-2 border-b border-[var(--bento-border)] pb-3">
+                    <div>
+                      <div className="font-mono text-[10px] font-bold uppercase tracking-[0.18em] text-[var(--accent-pill-text)]">
+                        Publication Archive
                       </div>
+                      <h2 className="font-['Space_Grotesk'] text-xl font-bold text-[var(--bento-text)] mt-0.5">
+                        Recent Essays, Teardowns &amp; Frameworks
+                      </h2>
+                    </div>
+                    <span className="font-mono text-[11px] text-[var(--bento-subtle)] tabular-nums">
+                      Showing {visibleArchive.length + 1} of {filteredArticles.length} stories
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-6">
+                    {visibleArchive.map((article) => (
+                      <EditorialArticleCard
+                        key={article.id}
+                        article={article}
+                        franchises={franchises}
+                        variant="standard"
+                        isSaved={savedSlugs.includes(article.slug)}
+                        onToggleSave={toggleSaveArticle}
+                        onSelect={openArticle}
+                      />
+                    ))}
+                  </div>
+
+                  {hasMoreArchive && (
+                    <div className="flex justify-center pt-2">
                       <button
                         type="button"
-                        onClick={() => openArticle(leadArticle)}
-                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-theme-accent text-white font-['Space_Grotesk'] font-bold text-xs cursor-pointer hover:opacity-95"
+                        onClick={() => setVisibleCount((prev) => prev + PAGE_INCREMENT)}
+                        className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-card)] text-xs font-['Space_Grotesk'] font-bold text-[var(--bento-text)] hover:border-[var(--accent-border)] cursor-pointer transition-colors tabular-nums"
                       >
-                        <span>Read Essay</span>
+                        <span>
+                          Load More Essays ({archiveArticles.length - visibleArchive.length} remaining)
+                        </span>
                         <ArrowRight className="w-3.5 h-3.5" />
                       </button>
                     </div>
-                  </div>
+                  )}
                 </section>
               )}
 
-              {/* Secondary & Archive Editorial Tiers */}
-              {archiveArticles.length > 0 && (
-                <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-                  {archiveArticles.map((article) => {
-                    const cover = resolveCultureCoverImage(article);
-                    const isSaved = savedSlugs.includes(article.slug);
-                    const franchise = franchises.find((f) => f.id === article.franchise);
-                    return (
-                      <article
-                        key={article.id}
-                        className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] overflow-hidden flex flex-col justify-between hover:border-[var(--accent-border)] transition-colors"
-                      >
-                        <div>
-                          <div
-                            onClick={() => openArticle(article)}
-                            className="aspect-[16/10] overflow-hidden cursor-pointer bg-zinc-950"
-                          >
-                            <img
-                              src={cover.src}
-                              alt={cover.alt}
-                              className="w-full h-full object-cover hover:scale-[1.03] transition-transform duration-500"
-                            />
-                          </div>
-                          <div className="p-5 space-y-2.5">
-                            <div className="flex items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-wider">
-                              <span className="font-bold text-[var(--accent-pill-text)] truncate">
-                                {franchise?.name || article.pillarLabel}
-                              </span>
-                              <span className="text-[var(--bento-subtle)] shrink-0">
-                                {article.readTime}
-                              </span>
-                            </div>
-                            <h3
-                              onClick={() => openArticle(article)}
-                              className="font-['Space_Grotesk'] text-base font-bold text-[var(--bento-text)] leading-snug cursor-pointer hover:text-[var(--accent-pill-text)] line-clamp-2"
-                            >
-                              {article.title}
-                            </h3>
-                            <p className="text-xs text-[var(--bento-muted)] leading-relaxed line-clamp-2">
-                              {article.subtitle}
-                            </p>
-                          </div>
-                        </div>
-
-                        <div className="px-5 py-3.5 border-t border-[var(--bento-border)] flex items-center justify-between gap-2">
-                          <span className="text-[11px] text-[var(--bento-muted)] truncate">
-                            {article.author.name} · {article.publishedAt}
-                          </span>
-                          <div className="flex items-center gap-2 shrink-0">
-                            <button
-                              type="button"
-                              onClick={() => toggleSaveArticle(article.slug)}
-                              aria-label={isSaved ? "Remove bookmark" : "Bookmark article"}
-                              className={`p-1 rounded cursor-pointer ${
-                                isSaved
-                                  ? "text-[var(--accent-pill-text)]"
-                                  : "text-[var(--bento-subtle)] hover:text-[var(--bento-text)]"
-                              }`}
-                            >
-                              <Bookmark className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => openArticle(article)}
-                              className="inline-flex items-center gap-1 text-xs font-bold text-[var(--accent-pill-text)] cursor-pointer hover:underline"
-                            >
-                              <span>Read</span>
-                              <ArrowRight className="w-3 h-3" />
-                            </button>
-                          </div>
-                        </div>
-                      </article>
-                    );
-                  })}
-                </section>
-              )}
-
-              {/* Explainable Recommendations & Live Radar Preview */}
+              {/* Explainable Recommendations */}
               {recommended.length > 0 && (
-                <section className="space-y-4 pt-4 border-t border-[var(--bento-border)]">
+                <section className="space-y-4 pt-6 border-t border-[var(--bento-border)]">
                   <div className="flex items-center justify-between">
                     <div>
                       <div className="font-mono text-[10px] font-bold uppercase tracking-[0.18em] text-[var(--accent-pill-text)]">
@@ -752,7 +964,7 @@ export const JournalPage: React.FC<JournalPageProps> = ({ onOpenAuth, onNavigate
                       </h2>
                     </div>
                   </div>
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                  <div className="grid grid-cols-2 md:grid-cols-3 gap-3 sm:gap-4">
                     {recommended.slice(0, 3).map((rec) => (
                       <div
                         key={rec.id}
@@ -792,6 +1004,92 @@ export const JournalPage: React.FC<JournalPageProps> = ({ onOpenAuth, onNavigate
                 </section>
               )}
 
+              {/* Magazine Discovery Pacing: Radar Watchlist + Interactive Tools & Drops Preview */}
+              {isUnfilteredView && (radarItems.length > 0 || drops.length > 0) && (
+                <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 pt-4 border-t border-[var(--bento-border)]">
+                  {radarItems.length > 0 && (
+                    <div className="lg:col-span-7 rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-5 sm:p-6 space-y-4">
+                      <div className="flex items-center justify-between gap-3">
+                        <div>
+                          <div className="font-mono text-[10px] font-bold uppercase tracking-[0.16em] text-[var(--accent-pill-text)]">
+                            Verified Signal Watchlist
+                          </div>
+                          <h3 className="font-['Space_Grotesk'] text-lg font-bold text-[var(--bento-text)]">
+                            Creative Radar Highlights
+                          </h3>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setViewMode("radar")}
+                          className="inline-flex items-center gap-1 text-xs font-bold text-[var(--accent-pill-text)] hover:underline cursor-pointer"
+                        >
+                          <span>Full Radar</span>
+                          <ArrowRight className="w-3 h-3" />
+                        </button>
+                      </div>
+                      <div className="divide-y divide-[var(--bento-border)]">
+                        {radarItems.slice(0, 3).map((item) => (
+                          <div
+                            key={item.id}
+                            className="py-3 first:pt-0 last:pb-0 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                          >
+                            <div className="min-w-0">
+                              <div className="font-mono text-[10px] uppercase tracking-wider text-[var(--bento-subtle)]">
+                                {item.category.replace(/_/g, " ")} · {item.sourceName}
+                              </div>
+                              <div className="font-['Space_Grotesk'] text-sm font-bold text-[var(--bento-text)] truncate">
+                                {item.title}
+                              </div>
+                            </div>
+                            <a
+                              href={item.sourceUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 text-xs font-bold text-[var(--accent-pill-text)] hover:underline shrink-0"
+                            >
+                              <span>Inspect</span>
+                              <ExternalLink className="w-3 h-3" />
+                            </a>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="lg:col-span-5 rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-5 sm:p-6 flex flex-col justify-between gap-4">
+                    <div className="space-y-2">
+                      <div className="font-mono text-[10px] font-bold uppercase tracking-[0.16em] text-[var(--accent-pill-text)]">
+                        Working Studio Utilities
+                      </div>
+                      <h3 className="font-['Space_Grotesk'] text-lg font-bold text-[var(--bento-text)]">
+                        6 Free Tools &amp; Downloadable Blueprints
+                      </h3>
+                      <p className="text-xs text-[var(--bento-muted)] leading-relaxed">
+                        Run an instant Brand Audit, Release Readiness check, or download verified rollout sheets from Creative Drops.
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap gap-2.5 pt-2">
+                      <button
+                        type="button"
+                        onClick={() => setViewMode("tools")}
+                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-theme-accent text-white font-['Space_Grotesk'] font-bold text-xs cursor-pointer hover:opacity-95"
+                      >
+                        <Sliders className="w-3.5 h-3.5" />
+                        <span>Launch Tools Lab</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setViewMode("participation")}
+                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] text-xs font-bold text-[var(--bento-text)] hover:border-[var(--accent-border)] cursor-pointer"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        <span>Creative Drops ({drops.length})</span>
+                      </button>
+                    </div>
+                  </div>
+                </section>
+              )}
+
               {/* Contextual Native Promotion Placement */}
               <NativePromotionSlot
                 placement="editorial_native"
@@ -823,7 +1121,7 @@ export const JournalPage: React.FC<JournalPageProps> = ({ onOpenAuth, onNavigate
               Follow specific series to shape your reading recommendations and digest briefings.
             </p>
           </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          <div className="grid grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">
             {franchises.map((fr) => {
               const isFollowed = followedFranchises.includes(fr.id);
               const count = articles.filter((a) => a.franchise === fr.id).length;
@@ -915,7 +1213,7 @@ export const JournalPage: React.FC<JournalPageProps> = ({ onOpenAuth, onNavigate
             </div>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="grid grid-cols-2 gap-3 sm:gap-4">
             {filteredRadar.map((item) => (
               <div
                 key={item.id}

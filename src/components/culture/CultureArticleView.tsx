@@ -1,17 +1,21 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
   ArrowRight,
   Bookmark,
   CheckCircle2,
   ExternalLink,
+  Eye,
   ShieldCheck,
   Sliders,
   Sparkles,
 } from "lucide-react";
 import type { CmsBlogPost, CultureFranchiseMeta, NativePromotionCampaign } from "../../types";
-import { resolveCultureCoverImage } from "./cultureAssets";
-import { NativePromotionSlot } from "./NativePromotionSlot";
+import { api } from "../../services/api";
+import { EditorialThumbnail, isSafeClientCoverUrl } from "./EditorialThumbnail";
+import { EditorialArticleCard } from "./EditorialArticleCard";
+import { EditorialShareBar } from "./EditorialShareBar";
+import { getCultureVisitorKey, NativePromotionSlot } from "./NativePromotionSlot";
 
 interface CultureArticleViewProps {
   article: CmsBlogPost;
@@ -26,6 +30,7 @@ interface CultureArticleViewProps {
   onOpenAuth?: (mode: "login" | "signup", defaultIdentity?: "artist" | "brand") => void;
   onNavigateTab?: (tab: string, section?: string) => void;
   activeWorkspaceId?: string;
+  onArticleViewRecorded?: (slug: string, viewCount: number, uniqueViewCount: number) => void;
 }
 
 export const CultureArticleView: React.FC<CultureArticleViewProps> = ({
@@ -41,10 +46,41 @@ export const CultureArticleView: React.FC<CultureArticleViewProps> = ({
   onOpenAuth,
   onNavigateTab,
   activeWorkspaceId,
+  onArticleViewRecorded,
 }) => {
   const [scrollProgress, setScrollProgress] = useState(0);
-  const cover = resolveCultureCoverImage(article);
+  const [liveViewCount, setLiveViewCount] = useState<number>(
+    typeof article.viewCount === "number" ? article.viewCount : 0
+  );
+  const trackedSlugsRef = useRef<Set<string>>(new Set());
+
   const franchiseMeta = franchises.find((f) => f.id === article.franchise);
+
+  useEffect(() => {
+    setLiveViewCount(typeof article.viewCount === "number" ? article.viewCount : 0);
+  }, [article.slug, article.viewCount]);
+
+  useEffect(() => {
+    if (!article.slug || trackedSlugsRef.current.has(article.slug)) return;
+    trackedSlugsRef.current.add(article.slug);
+
+    const visitorKey = getCultureVisitorKey();
+    const isPreview =
+      typeof window !== "undefined" &&
+      new URLSearchParams(window.location.search).get("preview") === "1";
+
+    api.publicContent
+      .recordCultureArticleView(article.slug, visitorKey, isPreview)
+      .then((res) => {
+        if (typeof res.viewCount === "number") {
+          setLiveViewCount(res.viewCount);
+          onArticleViewRecorded?.(article.slug, res.viewCount, res.uniqueViewCount || 0);
+        }
+      })
+      .catch(() => {
+        // Non-blocking: never disrupt article reading if view counter fails
+      });
+  }, [article.slug]);
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -75,12 +111,19 @@ export const CultureArticleView: React.FC<CultureArticleViewProps> = ({
     }
   };
 
+  const hasDistinctUpdatedDate = (() => {
+    if (!article.createdAt || !article.updatedAt) return false;
+    const c = Date.parse(article.createdAt);
+    const u = Date.parse(article.updatedAt);
+    return !Number.isNaN(c) && !Number.isNaN(u) && u - c > 24 * 60 * 60 * 1000;
+  })();
+
   return (
     <article className="w-full pb-20 text-left animate-fadeIn">
       {/* Sticky Minimal Reading Progress Rule */}
       <div className="sticky top-0 z-30 h-[3px] w-full bg-[var(--bento-border)] mb-6">
         <div
-          className="h-full bg-theme-accent transition-all duration-150"
+          className="h-full bg-theme-accent transition-all duration-150 motion-reduce:transition-none"
           style={{ width: `${scrollProgress}%` }}
         />
       </div>
@@ -115,9 +158,7 @@ export const CultureArticleView: React.FC<CultureArticleViewProps> = ({
       {/* Magazine Lead Header */}
       <header className="max-w-5xl mx-auto pt-8 pb-8 space-y-6">
         <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--accent-pill-text)]">
-          <span className="font-bold">
-            {franchiseMeta?.name || article.pillarLabel}
-          </span>
+          <span className="font-bold">{franchiseMeta?.name || article.pillarLabel}</span>
           <span className="text-[var(--bento-subtle)]">·</span>
           <span className="text-[var(--bento-muted)]">
             {(article.contentType || "editorial").replace(/_/g, " ")}
@@ -126,9 +167,22 @@ export const CultureArticleView: React.FC<CultureArticleViewProps> = ({
           <span className="text-[var(--bento-muted)]">{article.readTime}</span>
           <span className="text-[var(--bento-subtle)]">·</span>
           <span className="text-[var(--bento-muted)]">{article.publishedAt}</span>
+          {hasDistinctUpdatedDate && (
+            <>
+              <span className="text-[var(--bento-subtle)]">·</span>
+              <span className="text-[var(--bento-subtle)]">
+                Updated {new Date(article.updatedAt).toLocaleDateString()}
+              </span>
+            </>
+          )}
+          <span className="text-[var(--bento-subtle)]">·</span>
+          <span className="inline-flex items-center gap-1 text-[var(--bento-muted)] tabular-nums">
+            <Eye className="w-3.5 h-3.5" />
+            {liveViewCount > 0 ? `${liveViewCount.toLocaleString()} ${liveViewCount === 1 ? "read" : "reads"}` : "0 reads"}
+          </span>
         </div>
 
-        <h1 className="font-['Space_Grotesk'] text-3xl sm:text-4xl md:text-5xl font-bold tracking-tight text-[var(--bento-text)] leading-[1.1]">
+        <h1 className="font-['Space_Grotesk'] text-3xl sm:text-4xl md:text-5xl font-bold tracking-tight text-[var(--bento-text)] leading-[1.08]">
           {article.title}
         </h1>
 
@@ -136,55 +190,71 @@ export const CultureArticleView: React.FC<CultureArticleViewProps> = ({
           {article.subtitle}
         </p>
 
-        {/* Author + Editorial Verification Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-4 pt-4 border-t border-[var(--bento-border)]">
-          <div className="flex items-center gap-3">
-            <span
-              aria-hidden="true"
-              className="w-10 h-10 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-elevated)] text-[var(--bento-text)] flex items-center justify-center text-xs font-mono font-bold shrink-0"
-            >
-              {article.author.initials}
-            </span>
-            <div>
-              <div className="text-xs font-bold text-[var(--bento-text)]">{article.author.name}</div>
-              <div className="text-[11px] text-[var(--bento-muted)]">{article.author.role}</div>
+        {/* Author + Editorial Verification + Share Bar */}
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pt-4 border-t border-[var(--bento-border)]">
+          <div className="flex flex-wrap items-center gap-4">
+            <div className="flex items-center gap-3">
+              <span
+                aria-hidden="true"
+                className="w-10 h-10 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-elevated)] text-[var(--bento-text)] flex items-center justify-center text-xs font-mono font-bold shrink-0"
+              >
+                {article.author.initials}
+              </span>
+              <div>
+                <div className="text-xs font-bold text-[var(--bento-text)]">{article.author.name}</div>
+                <div className="text-[11px] text-[var(--bento-muted)]">{article.author.role}</div>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3 font-mono text-[10px] uppercase tracking-wider text-[var(--bento-muted)]">
+              {article.lastVerifiedAt && (
+                <span className="inline-flex items-center gap-1 text-emerald-500">
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                  Verified {new Date(article.lastVerifiedAt).toLocaleDateString()}
+                </span>
+              )}
+              {article.sourceOrigin === "ai_assisted_human_reviewed" && (
+                <span>Editorial AI Assist · Human Edited</span>
+              )}
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-4 font-mono text-[10px] uppercase tracking-wider text-[var(--bento-muted)]">
-            {article.lastVerifiedAt && (
-              <span className="inline-flex items-center gap-1 text-emerald-500">
-                <ShieldCheck className="w-3.5 h-3.5" />
-                Verified {new Date(article.lastVerifiedAt).toLocaleDateString()}
-              </span>
-            )}
-            {article.sourceOrigin === "ai_assisted_human_reviewed" && (
-              <span>Editorial AI Assist · Human Edited</span>
-            )}
-          </div>
+          <EditorialShareBar slug={article.slug} title={article.title} subtitle={article.subtitle} />
         </div>
 
-        {/* Cover Photography */}
-        <div className="rounded-2xl overflow-hidden border border-[var(--bento-border)] bg-zinc-950">
-          <img
-            src={cover.src}
-            alt={cover.alt}
-            className="w-full aspect-[16/8] object-cover"
-          />
-        </div>
+        {/* Cover Photography / Deterministic Editorial Cover */}
+        <figure className="rounded-2xl overflow-hidden border border-[var(--bento-border)] bg-[var(--bento-elevated)]">
+          <EditorialThumbnail article={article} aspectClassName="aspect-[16/8]" lazy={false} />
+          {article.coverCaption && (
+            <figcaption className="px-4 py-2.5 border-t border-[var(--bento-border)] bg-[var(--bento-card)] font-mono text-[11px] text-[var(--bento-muted)]">
+              {article.coverCaption}
+            </figcaption>
+          )}
+        </figure>
       </header>
 
       {/* Main Long-Form Editorial Column + Operational Rail */}
       <div className="max-w-5xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-start">
         <div className="lg:col-span-8 space-y-6">
-          <p className="text-base sm:text-lg font-medium text-[var(--bento-text)] leading-relaxed border-b border-[var(--bento-border)] pb-5">
-            {article.excerpt}
-          </p>
+          <div className="max-w-prose space-y-6">
+            <p className="text-base sm:text-lg font-medium text-[var(--bento-text)] leading-relaxed border-b border-[var(--bento-border)] pb-5">
+              {article.excerpt}
+            </p>
 
-          <div className="space-y-5 text-sm sm:text-base text-[var(--bento-text)] leading-[1.8]">
-            {article.content.map((para, idx) => (
-              <p key={idx}>{para}</p>
-            ))}
+            <div className="space-y-5 text-sm sm:text-base text-[var(--bento-text)] leading-[1.82]">
+              {article.content.map((para, idx) => (
+                <p
+                  key={idx}
+                  className={
+                    idx === 0
+                      ? "first-letter:float-left first-letter:mr-3 first-letter:mt-1 first-letter:font-['Space_Grotesk'] first-letter:text-5xl first-letter:font-bold first-letter:leading-[0.85] first-letter:text-[var(--accent-pill-text)]"
+                      : undefined
+                  }
+                >
+                  {para}
+                </p>
+              ))}
+            </div>
           </div>
 
           {/* Primary Sources & Attribution */}
@@ -194,23 +264,36 @@ export const CultureArticleView: React.FC<CultureArticleViewProps> = ({
                 Cited Sources &amp; Verification References
               </h3>
               <ul className="space-y-2">
-                {article.sources.map((src, i) => (
-                  <li key={i} className="text-xs flex items-center justify-between gap-3 py-2 border-b border-[var(--bento-border)]">
-                    <span className="text-[var(--bento-text)] font-medium">{src.label}</span>
-                    <a
-                      href={src.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 font-mono text-[11px] text-[var(--accent-pill-text)] hover:underline shrink-0"
+                {article.sources
+                  .filter((src) => isSafeClientCoverUrl(src.url))
+                  .map((src, i) => (
+                    <li
+                      key={i}
+                      className="text-xs flex items-center justify-between gap-3 py-2 border-b border-[var(--bento-border)]"
                     >
-                      <span>Source</span>
-                      <ExternalLink className="w-3 h-3" />
-                    </a>
-                  </li>
-                ))}
+                      <span className="text-[var(--bento-text)] font-medium">{src.label}</span>
+                      <a
+                        href={src.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 font-mono text-[11px] text-[var(--accent-pill-text)] hover:underline shrink-0"
+                      >
+                        <span>Source</span>
+                        <ExternalLink className="w-3 h-3" />
+                      </a>
+                    </li>
+                  ))}
               </ul>
             </div>
           )}
+
+          {/* Bottom Share Echo */}
+          <div className="pt-5 border-t border-[var(--bento-border)] flex flex-wrap items-center justify-between gap-3">
+            <span className="text-xs font-medium text-[var(--bento-muted)]">
+              Found this useful? Share the canonical essay URL.
+            </span>
+            <EditorialShareBar slug={article.slug} title={article.title} subtitle={article.subtitle} />
+          </div>
 
           {/* Contextual Workspace / Utility Action */}
           <div className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -299,34 +382,16 @@ export const CultureArticleView: React.FC<CultureArticleViewProps> = ({
               Continue Reading in KH / CULTURE
             </h3>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            {relatedArticles.map((rel) => {
-              const relCover = resolveCultureCoverImage(rel);
-              return (
-                <button
-                  key={rel.id}
-                  type="button"
-                  onClick={() => onSelectArticle(rel)}
-                  className="text-left rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] overflow-hidden hover:border-[var(--accent-border)] transition-colors cursor-pointer flex flex-col justify-between"
-                >
-                  <div>
-                    <img
-                      src={relCover.src}
-                      alt={relCover.alt}
-                      className="w-full aspect-[16/9] object-cover"
-                    />
-                    <div className="p-4 space-y-1.5">
-                      <div className="font-mono text-[10px] uppercase tracking-wider text-[var(--accent-pill-text)]">
-                        {rel.pillarLabel} · {rel.readTime}
-                      </div>
-                      <h4 className="font-['Space_Grotesk'] text-sm font-bold text-[var(--bento-text)] line-clamp-2">
-                        {rel.title}
-                      </h4>
-                    </div>
-                  </div>
-                </button>
-              );
-            })}
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4">
+            {relatedArticles.map((rel) => (
+              <EditorialArticleCard
+                key={rel.id}
+                article={rel}
+                franchises={franchises}
+                variant="compact"
+                onSelect={onSelectArticle}
+              />
+            ))}
           </div>
         </section>
       )}

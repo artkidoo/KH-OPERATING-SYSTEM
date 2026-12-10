@@ -27,6 +27,7 @@ import {
   resolveHomepageStudios,
   usePrefersReducedMotion,
 } from "./HomepageSharedHelpers";
+import { EditorialThumbnail } from "../culture/EditorialThumbnail";
 
 interface HomepageVariantProps {
   variantConfig: HomepageVariantConfig;
@@ -642,25 +643,35 @@ export const HomepageCinematicInfrastructure: React.FC<HomepageVariantProps> = (
                 <ArrowRight className="w-3.5 h-3.5 text-[#FF1E1E]" />
               </button>
             </div>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div className="grid grid-cols-2 md:grid-cols-3 gap-3 sm:gap-4">
               {journalCards.map((article) => (
                 <article
                   key={article.id}
                   onClick={() => navigateToJournalSlug(article.slug, setActiveTab)}
-                  className="group cursor-pointer border border-[var(--bento-border)] bg-[var(--bento-card)] p-5 flex flex-col justify-between gap-4 hover:border-[#FF1E1E] transition-colors"
+                  className="group cursor-pointer border border-[var(--bento-border)] bg-[var(--bento-card)] overflow-hidden flex flex-col justify-between hover:border-[#FF1E1E] transition-colors"
                 >
-                  <div className="space-y-2">
-                    <div className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#FF1E1E]">
-                      {article.pillarLabel} · {article.readTime}
+                  <div>
+                    <div className="border-b border-[var(--bento-border)] overflow-hidden">
+                      <EditorialThumbnail
+                        article={article}
+                        aspectClassName="aspect-[16/9]"
+                        imgClassName="transition-transform duration-500 group-hover:scale-[1.02] motion-reduce:transform-none"
+                      />
                     </div>
-                    <h3 className="font-['Space_Grotesk'] text-base font-bold text-[var(--bento-text)] group-hover:text-[#FF1E1E] transition-colors">
-                      {article.title}
-                    </h3>
-                    <p className="text-xs text-[var(--bento-muted)] line-clamp-3">
-                      {article.excerpt}
-                    </p>
+                    <div className="p-5 space-y-2">
+                      <div className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#FF1E1E] tabular-nums">
+                        {article.pillarLabel} · {article.readTime}
+                        {(article.viewCount || 0) > 0 ? ` · ${article.viewCount?.toLocaleString()} reads` : ""}
+                      </div>
+                      <h3 className="font-['Space_Grotesk'] text-base font-bold text-[var(--bento-text)] group-hover:text-[#FF1E1E] transition-colors line-clamp-2">
+                        {article.title}
+                      </h3>
+                      <p className="text-xs text-[var(--bento-muted)] line-clamp-2">
+                        {article.excerpt}
+                      </p>
+                    </div>
                   </div>
-                  <div className="pt-3 border-t border-[var(--bento-border)] flex items-center justify-between font-mono text-[10px] text-[var(--bento-muted)]">
+                  <div className="px-5 py-3.5 border-t border-[var(--bento-border)] flex items-center justify-between font-mono text-[10px] text-[var(--bento-muted)]">
                     <span>{article.publishedAt}</span>
                     <span className="text-[var(--bento-text)] font-bold">Open Dispatch →</span>
                   </div>

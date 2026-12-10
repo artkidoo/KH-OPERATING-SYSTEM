@@ -532,7 +532,7 @@ export const PortfolioGridSkeleton: React.FC<{
     {Array.from({ length: count }).map((_, i) => (
       <div
         key={i}
-        className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-bg)] overflow-hidden flex flex-col justify-between"
+        className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] overflow-hidden flex flex-col justify-between"
       >
         <div className="aspect-[4/3] w-full skeleton-shimmer motion-reduce:animate-none border-b border-[var(--bento-border)]" />
         <div className="p-3 sm:p-4 space-y-2 flex-1 flex flex-col justify-between">

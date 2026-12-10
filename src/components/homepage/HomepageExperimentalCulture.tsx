@@ -22,6 +22,7 @@ import {
   resolveHomepageStudios,
   usePrefersReducedMotion,
 } from "./HomepageSharedHelpers";
+import { EditorialThumbnail } from "../culture/EditorialThumbnail";
 
 interface HomepageVariantProps {
   variantConfig: HomepageVariantConfig;
@@ -502,11 +503,15 @@ export const HomepageExperimentalCulture: React.FC<HomepageVariantProps> = ({
                       onClick={() => navigateToJournalSlug(article.slug, setActiveTab)}
                       className="py-3.5 group cursor-pointer flex items-start justify-between gap-3"
                     >
-                      <div className="space-y-1 min-w-0">
-                        <div className="font-mono text-[10px] font-bold uppercase text-[#FF1E1E]">
+                      <div className="w-20 shrink-0 overflow-hidden border border-[var(--bento-border)]">
+                        <EditorialThumbnail article={article} aspectClassName="aspect-[4/3]" />
+                      </div>
+                      <div className="space-y-1 min-w-0 flex-1">
+                        <div className="font-mono text-[10px] font-bold uppercase text-[#FF1E1E] tabular-nums">
                           {article.pillarLabel} · {article.readTime}
+                          {(article.viewCount || 0) > 0 ? ` · ${article.viewCount?.toLocaleString()} reads` : ""}
                         </div>
-                        <h3 className="font-['Space_Grotesk'] text-sm font-bold text-[var(--bento-text)] group-hover:text-[#FF1E1E] transition-colors">
+                        <h3 className="font-['Space_Grotesk'] text-sm font-bold text-[var(--bento-text)] group-hover:text-[#FF1E1E] transition-colors line-clamp-2">
                           {article.title}
                         </h3>
                       </div>
