@@ -35,6 +35,20 @@ import {
   deriveMemberBrandPalettes,
   NeutralArtboard,
 } from "../../utils/creativeArtboardEngine";
+import { AdminTableSkeleton } from "../skeletons/ModuleSkeletons";
+
+const ILLUSTRATION_OPTIONS: Array<{ id: BrandRoomIllustrationId; label: string }> = [
+  { id: "brand_identity_architecture", label: "Brand Architecture Specimen" },
+  { id: "abstract_editorial_sculpture", label: "Architectural Geometric Plane" },
+  { id: "creative_ops_pipeline", label: "Process Pipeline Grid" },
+  { id: "community_creative_circle", label: "Audience Constellation" },
+  { id: "creative_brain_network", label: "Strategic Knowledge Graph" },
+  { id: "membership_ecosystem", label: "Core Hub & Pillars" },
+  { id: "african_creative_futures", label: "Architectural Skyline" },
+  { id: "release_rollout_stages", label: "Momentum Terraces" },
+  { id: "artist_studio_session", label: "Studio Acoustics" },
+  { id: "audio_mastering_waveform", label: "Calibration Spectrum" },
+];
 
 interface CreativeCatalogTabProps {
   currentUserRole: SystemAdminRole;
@@ -158,6 +172,8 @@ export const CreativeCatalogTab: React.FC<CreativeCatalogTabProps> = ({
   // Staging Sample Preview Profile
   const [sampleProfileId, setSampleProfileId] = useState<string>("hospitality");
   const [showVersionHistory, setShowVersionHistory] = useState(false);
+  const [registryStatusFilter, setRegistryStatusFilter] = useState<string>("all");
+  const [registryQuery, setRegistryQuery] = useState("");
 
   const loadData = async () => {
     setLoading(true);
@@ -411,12 +427,17 @@ export const CreativeCatalogTab: React.FC<CreativeCatalogTabProps> = ({
     [templates, editingTplId]
   );
 
+  const filteredAdminTemplates = useMemo(() => {
+    const q = registryQuery.trim().toLowerCase();
+    return templates.filter((t) => {
+      if (registryStatusFilter !== "all" && t.status !== registryStatusFilter) return false;
+      if (q && !`${t.name} ${t.layoutId} ${t.compositionFamilyId}`.toLowerCase().includes(q)) return false;
+      return true;
+    });
+  }, [templates, registryStatusFilter, registryQuery]);
+
   if (loading) {
-    return (
-      <div className="rounded-xl border border-theme-main bg-theme-card p-6 text-xs text-theme-muted">
-        Loading Member Brand Creative Catalog...
-      </div>
-    );
+    return <AdminTableSkeleton rows={6} />;
   }
 
   return (
@@ -528,8 +549,32 @@ export const CreativeCatalogTab: React.FC<CreativeCatalogTabProps> = ({
               )}
             </div>
 
+            <div className="grid grid-cols-2 gap-2">
+              <input
+                type="text"
+                value={registryQuery}
+                onChange={(e) => setRegistryQuery(e.target.value)}
+                placeholder="Search directions..."
+                aria-label="Search creative directions"
+                className="rounded-lg border border-theme-main bg-theme-main px-2.5 py-1.5 text-xs text-theme-main"
+              />
+              <select
+                value={registryStatusFilter}
+                onChange={(e) => setRegistryStatusFilter(e.target.value)}
+                aria-label="Filter directions by lifecycle status"
+                className="rounded-lg border border-theme-main bg-theme-main px-2.5 py-1.5 text-xs text-theme-main"
+              >
+                <option value="all">All Statuses ({templates.length})</option>
+                <option value="published">Published</option>
+                <option value="staging">Staging QA</option>
+                <option value="draft">Draft</option>
+                <option value="retired">Retired</option>
+                <option value="archived">Archived</option>
+              </select>
+            </div>
+
             <div className="space-y-2 max-h-[680px] overflow-y-auto pr-1">
-              {templates.map((tpl) => {
+              {filteredAdminTemplates.map((tpl) => {
                 const selected = editingTplId === tpl.id;
                 return (
                   <div
@@ -861,6 +906,116 @@ export const CreativeCatalogTab: React.FC<CreativeCatalogTabProps> = ({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <div>
                   <label className="block text-[10px] font-mono uppercase text-theme-muted mb-1">
+                    Default Illustration Scene
+                  </label>
+                  <select
+                    value={tplForm.defaultIllustrationId}
+                    onChange={(e) =>
+                      setTplForm({
+                        ...tplForm,
+                        defaultIllustrationId: e.target.value as BrandRoomIllustrationId,
+                      })
+                    }
+                    className="w-full rounded-lg border border-theme-main bg-theme-main px-2 py-1.5 text-xs text-theme-main"
+                  >
+                    {ILLUSTRATION_OPTIONS.map((ill) => (
+                      <option key={ill.id} value={ill.id}>
+                        {ill.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-[10px] font-mono uppercase text-theme-muted mb-1">
+                    Motion Preset (Optional)
+                  </label>
+                  <select
+                    value={tplForm.motionPresetId}
+                    onChange={(e) =>
+                      setTplForm({ ...tplForm, motionPresetId: e.target.value })
+                    }
+                    className="w-full rounded-lg border border-theme-main bg-theme-main px-2 py-1.5 text-xs text-theme-main"
+                  >
+                    <option value="">Static Graphic Only</option>
+                    {(metadata?.motionPresets || []).map((mp: any) => (
+                      <option key={mp.id} value={mp.id}>
+                        {mp.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <fieldset className="space-y-1.5">
+                <legend className="text-[10px] font-mono uppercase text-theme-muted">
+                  Supported Output Formats
+                </legend>
+                <div className="flex flex-wrap gap-2.5">
+                  {(metadata?.formats || []).map((f: BrandCreativeFormatMeta) => {
+                    const checked = tplForm.supportedFormats.includes(f.id);
+                    return (
+                      <label key={f.id} className="flex items-center gap-1.5 text-xs text-theme-main cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={(e) => {
+                            const next = e.target.checked
+                              ? [...tplForm.supportedFormats, f.id]
+                              : tplForm.supportedFormats.filter((x) => x !== f.id);
+                            const safeNext = next.length > 0 ? next : [tplForm.defaultFormatId];
+                            setTplForm({
+                              ...tplForm,
+                              supportedFormats: safeNext,
+                              defaultFormatId: safeNext.includes(tplForm.defaultFormatId)
+                                ? tplForm.defaultFormatId
+                                : safeNext[0],
+                            });
+                          }}
+                        />
+                        <span>{f.shortLabel}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+              </fieldset>
+
+              <div className="flex flex-wrap items-center gap-4">
+                <label className="flex items-center gap-1.5 text-xs text-theme-main cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={tplForm.featured}
+                    onChange={(e) => setTplForm({ ...tplForm, featured: e.target.checked })}
+                  />
+                  <span>Featured direction</span>
+                </label>
+                <label className="flex items-center gap-1.5 text-xs text-theme-main cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={tplForm.supportsImageSlot}
+                    onChange={(e) =>
+                      setTplForm({ ...tplForm, supportsImageSlot: e.target.checked })
+                    }
+                  />
+                  <span>Enable brand photo URL slot</span>
+                </label>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block text-[10px] font-mono uppercase text-theme-muted mb-1">
+                    Eyebrow Token Template
+                  </label>
+                  <input
+                    value={tplForm.eyebrowTemplate}
+                    onChange={(e) =>
+                      setTplForm({ ...tplForm, eyebrowTemplate: e.target.value })
+                    }
+                    className="w-full rounded-lg border border-theme-main bg-theme-main px-2.5 py-1.5 text-xs font-mono text-theme-main"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-mono uppercase text-theme-muted mb-1">
                     Headline Token Template
                   </label>
                   <input
@@ -873,15 +1028,40 @@ export const CreativeCatalogTab: React.FC<CreativeCatalogTabProps> = ({
                 </div>
                 <div>
                   <label className="block text-[10px] font-mono uppercase text-theme-muted mb-1">
-                    Version Note
+                    Subheadline Token Template
                   </label>
                   <input
-                    value={tplForm.versionNote}
-                    onChange={(e) => setTplForm({ ...tplForm, versionNote: e.target.value })}
-                    placeholder="Reason for edit..."
+                    value={tplForm.subheadlineTemplate}
+                    onChange={(e) =>
+                      setTplForm({ ...tplForm, subheadlineTemplate: e.target.value })
+                    }
+                    className="w-full rounded-lg border border-theme-main bg-theme-main px-2.5 py-1.5 text-xs font-mono text-theme-main"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-mono uppercase text-theme-muted mb-1">
+                    CTA Button Label
+                  </label>
+                  <input
+                    value={tplForm.ctaLabel}
+                    onChange={(e) =>
+                      setTplForm({ ...tplForm, ctaLabel: e.target.value })
+                    }
                     className="w-full rounded-lg border border-theme-main bg-theme-main px-2.5 py-1.5 text-xs text-theme-main"
                   />
                 </div>
+              </div>
+
+              <div>
+                <label className="block text-[10px] font-mono uppercase text-theme-muted mb-1">
+                  Version Note
+                </label>
+                <input
+                  value={tplForm.versionNote}
+                  onChange={(e) => setTplForm({ ...tplForm, versionNote: e.target.value })}
+                  placeholder="Reason for edit..."
+                  className="w-full rounded-lg border border-theme-main bg-theme-main px-2.5 py-1.5 text-xs text-theme-main"
+                />
               </div>
 
               {canMutate && (
@@ -910,7 +1090,7 @@ export const CreativeCatalogTab: React.FC<CreativeCatalogTabProps> = ({
                 className="rounded-xl border border-theme-main bg-theme-card p-4 flex items-start justify-between gap-3"
               >
                 <div className="space-y-1">
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <span className="font-bold text-sm text-theme-main">{c.name}</span>
                     <span
                       className={`px-2 py-0.5 rounded border text-[10px] font-mono uppercase ${
@@ -919,8 +1099,22 @@ export const CreativeCatalogTab: React.FC<CreativeCatalogTabProps> = ({
                     >
                       {c.status}
                     </span>
+                    {c.isPack && (
+                      <span className="px-2 py-0.5 rounded border border-sky-500/40 bg-sky-500/10 text-[10px] font-mono uppercase text-sky-300">
+                        Coordinated Pack
+                      </span>
+                    )}
+                    {c.featured && (
+                      <span className="px-2 py-0.5 rounded border border-theme-accent/40 bg-theme-accent/10 text-[10px] font-mono uppercase text-theme-accent">
+                        Featured
+                      </span>
+                    )}
                   </div>
-                  <div className="text-[11px] font-mono text-theme-muted">{c.seasonLabel}</div>
+                  <div className="text-[11px] font-mono text-theme-muted">
+                    {c.seasonLabel}
+                    {c.releaseAt ? ` · Drop: ${new Date(c.releaseAt).toLocaleDateString()}` : ""}
+                    {c.retireAt ? ` · Ends: ${new Date(c.retireAt).toLocaleDateString()}` : ""}
+                  </div>
                   <p className="text-xs text-theme-muted">{c.description}</p>
                 </div>
 

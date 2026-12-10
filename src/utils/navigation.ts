@@ -9,6 +9,8 @@ import { ActiveTab } from "../types";
 
 export const PUBLIC_TABS: ActiveTab[] = [
   "overview",
+  "for-artists",
+  "for-businesses",
   "portfolio",
   "journal",
   "about",
@@ -158,6 +160,12 @@ export function getTabFromPath(path: string): ActiveTab {
     return "journal";
   }
   switch (normalized) {
+    case "/for-artists":
+    case "/artists":
+      return "for-artists";
+    case "/for-businesses":
+    case "/businesses":
+      return "for-businesses";
     case "/about":
       return "about";
     case "/vision":
@@ -321,6 +329,10 @@ export function getPathFromTab(tab: ActiveTab | string, section?: string): strin
       return "/trending";
     case "forum":
       return "/forum";
+    case "for-artists":
+      return "/for-artists";
+    case "for-businesses":
+      return "/for-businesses";
     case "about":
       return "/about";
     case "vision":

@@ -45,12 +45,14 @@ import {
   downloadArtboardPng,
   downloadArtboardSvg,
   downloadMultiFormatBatch,
+  isSafeArtboardImageUrl,
   NeutralArtboard,
   renderArtboardToPngDataUrl,
 } from "../../utils/creativeArtboardEngine";
 import { getProjectSupportedFormats } from "../../utils/brandCreativeProject";
 import { buildMemberArtboardConfig } from "./memberBrandRenderer";
 import { BrandMotionPreview, downloadMemberMotionHtml } from "./BrandMotionPreview";
+import { WorkspaceModuleSkeleton } from "../skeletons/ModuleSkeletons";
 
 interface BrandCreativeStudioProps {
   onNotify: (m: string, t?: "success" | "info" | "error") => void;
@@ -118,6 +120,8 @@ export const BrandCreativeStudio: React.FC<BrandCreativeStudioProps> = ({
   const [selectedContentType, setSelectedContentType] = useState<string>("all");
   const [industryFilter, setIndustryFilter] = useState("matched");
   const [selectedFormat, setSelectedFormat] = useState("all");
+  const [onlyMotion, setOnlyMotion] = useState(false);
+  const [onlyFeatured, setOnlyFeatured] = useState(false);
   const [industries, setIndustries] = useState<Array<{ id: string; label: string }>>([]);
   const [searchQuery, setSearchQuery] = useState("");
 
@@ -177,6 +181,8 @@ export const BrandCreativeStudio: React.FC<BrandCreativeStudioProps> = ({
       if (selectedCollectionId !== "all" && t.collectionId !== selectedCollectionId) return false;
       if (selectedObjective !== "all" && t.objective !== selectedObjective) return false;
       if (selectedContentType !== "all" && t.contentType !== selectedContentType) return false;
+      if (onlyMotion && !t.motionPresetId) return false;
+      if (onlyFeatured && !t.featured) return false;
       const industry = industryFilter === "matched" ? wsInd : industryFilter;
       if (industry && industry !== "all" && !t.recommendedIndustries.includes(industry) && !t.recommendedIndustries.includes("general_business")) return false;
       if (selectedFormat !== "all" && !t.supportedFormats.includes(selectedFormat as BrandCreativeFormatId)) return false;
@@ -191,6 +197,8 @@ export const BrandCreativeStudio: React.FC<BrandCreativeStudioProps> = ({
     selectedCollectionId,
     selectedObjective,
     selectedContentType,
+    onlyMotion,
+    onlyFeatured,
     industryFilter,
     selectedFormat,
     searchQuery,
@@ -249,6 +257,20 @@ export const BrandCreativeStudio: React.FC<BrandCreativeStudioProps> = ({
     [w.products, linkedProductId]
   );
 
+  const linkedMoment = useMemo(
+    () => (plan?.moments || []).find((m) => m.id === linkedMomentId) || null,
+    [plan?.moments, linkedMomentId]
+  );
+
+  const activePackCollection = useMemo(() => {
+    const colId = selectedTemplate?.collectionId || activeProject?.collectionId;
+    if (!colId) return null;
+    const col = collections.find((c) => c.id === colId && c.isPack);
+    if (!col) return null;
+    const siblings = templates.filter((t) => t.collectionId === col.id);
+    return siblings.length > 1 ? { collection: col, siblings } : null;
+  }, [collections, templates, selectedTemplate?.collectionId, activeProject?.collectionId]);
+
   const renderedConfig = useMemo(() => {
     if (!design) return null;
     return buildMemberArtboardConfig({
@@ -256,8 +278,45 @@ export const BrandCreativeStudio: React.FC<BrandCreativeStudioProps> = ({
       format: activeFormatMeta,
       plan,
       linkedProduct,
+      linkedMoment,
     });
-  }, [design, activeFormatMeta, plan, linkedProduct]);
+  }, [design, activeFormatMeta, plan, linkedProduct, linkedMoment]);
+
+  const handleSyncBrandDnaCopy = () => {
+    if (!design) return;
+    const brandName = (plan?.brandProfile?.brandName || "Your Brand").trim();
+    const tagline = (plan?.brandProfile?.tagline || `Crafted by ${brandName}`).trim();
+    const audience = (plan?.brandProfile?.audience || "modern audiences").trim();
+    const market = (plan?.brandProfile?.geographicMarket || "Global").trim();
+    const positioning = (
+      plan?.brandProfile?.positioning ||
+      `Consistent brand storytelling built for ${audience}.`
+    ).trim();
+
+    if (selectedTemplate?.hydratedPreviewDesign && !linkedProduct && !linkedMoment) {
+      setDesign({
+        ...design,
+        eyebrow: selectedTemplate.hydratedPreviewDesign.eyebrow,
+        headline: selectedTemplate.hydratedPreviewDesign.headline,
+        subheadline: selectedTemplate.hydratedPreviewDesign.subheadline,
+        bodyCopy: selectedTemplate.hydratedPreviewDesign.bodyCopy,
+        ctaLabel: selectedTemplate.hydratedPreviewDesign.ctaLabel,
+      });
+    } else {
+      setDesign({
+        ...design,
+        eyebrow: `${brandName.toUpperCase()} · ${(linkedMoment?.title || plan?.brandProfile?.industryLabel || "CAMPAIGN").toUpperCase()}`.slice(0, 120),
+        headline: (linkedProduct?.name || linkedMoment?.title || tagline || brandName).slice(0, 220),
+        subheadline: (
+          linkedProduct?.description ||
+          `Crafted for ${audience} across ${market}.`
+        ).slice(0, 320),
+        bodyCopy: positioning.slice(0, 480),
+      });
+    }
+    setAiSourceNote("Synced directly with Brand DNA tokens");
+    onNotify("Synced copy to current Brand DNA & linked context.", "success");
+  };
 
   const handleSaveProject = async (): Promise<BrandCreativeProject | null> => {
     if (!wsId || !design) return null;
@@ -515,12 +574,13 @@ export const BrandCreativeStudio: React.FC<BrandCreativeStudioProps> = ({
   };
 
   if (loading) {
-    return (
-      <div className="bento-card rounded-2xl p-8 text-center text-xs text-[var(--bento-muted)]">
-        Loading your Brand Creative Ecosystem...
-      </div>
-    );
+    return <WorkspaceModuleSkeleton cards={6} />;
   }
+
+  const isGenerationExhausted =
+    Boolean(quota) && quota!.generationsUsed >= quota!.generationsLimit;
+  const isExportExhausted =
+    Boolean(quota) && quota!.exportsUsed >= quota!.exportsLimit;
 
   const tokens = plan?.designTokens;
 
@@ -599,6 +659,24 @@ export const BrandCreativeStudio: React.FC<BrandCreativeStudioProps> = ({
             </div>
           </div>
         </div>
+
+        {(isGenerationExhausted || isExportExhausted) && (
+          <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--bento-text)]">
+            <span>
+              Monthly Studio {isGenerationExhausted ? "generation" : "export"} allowance reached on{" "}
+              <strong className="font-mono">{quota?.planCode}</strong>. Existing saved drafts remain editable.
+            </span>
+            {onNavigateSection && (
+              <button
+                type="button"
+                onClick={() => onNavigateSection("membership")}
+                className="rounded-lg bg-theme-accent px-3 py-1.5 text-[11px] font-bold text-white cursor-pointer shrink-0"
+              >
+                Upgrade Plan
+              </button>
+            )}
+          </div>
+        )}
 
         {/* Saved Drafts Strip */}
         {projects.length > 0 && (
@@ -703,7 +781,30 @@ export const BrandCreativeStudio: React.FC<BrandCreativeStudioProps> = ({
                 ))}
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setOnlyFeatured((v) => !v)}
+                  className={`rounded-lg border px-2.5 py-1.5 text-xs font-semibold cursor-pointer transition-colors ${
+                    onlyFeatured
+                      ? "border-[var(--accent-border)] bg-[var(--bento-elevated)] text-[var(--accent-pill-text)]"
+                      : "border-[var(--bento-border)] bg-[var(--bento-bg)] text-[var(--bento-muted)] hover:text-[var(--bento-text)]"
+                  }`}
+                >
+                  Featured
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setOnlyMotion((v) => !v)}
+                  className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-semibold cursor-pointer transition-colors ${
+                    onlyMotion
+                      ? "border-[var(--accent-border)] bg-[var(--bento-elevated)] text-[var(--accent-pill-text)]"
+                      : "border-[var(--bento-border)] bg-[var(--bento-bg)] text-[var(--bento-muted)] hover:text-[var(--bento-text)]"
+                  }`}
+                >
+                  <Film className="w-3 h-3" />
+                  <span>Motion Ready</span>
+                </button>
                 <select aria-label="Filter by industry" value={industryFilter} onChange={(e) => setIndustryFilter(e.target.value)} className="rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] px-3 py-1.5 text-xs text-[var(--bento-text)]">
                   <option value="matched">My industry: {plan?.brandProfile?.industryLabel || "All"}</option>
                   <option value="all">All industries</option>
@@ -770,6 +871,8 @@ export const BrandCreativeStudio: React.FC<BrandCreativeStudioProps> = ({
                   setSelectedCollectionId("all");
                   setSelectedObjective("all");
                   setSelectedContentType("all");
+                  setOnlyMotion(false);
+                  setOnlyFeatured(false);
                   setIndustryFilter("all");
                   setSelectedFormat("all");
                   setSearchQuery("");
@@ -949,6 +1052,36 @@ export const BrandCreativeStudio: React.FC<BrandCreativeStudioProps> = ({
               </button>
             </div>
           </div>
+
+          {/* Coordinated Pack Sibling Switcher */}
+          {activePackCollection && (
+            <div className="bento-card rounded-2xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+              <div className="text-[11px] font-mono text-[var(--bento-muted)]">
+                <span className="font-bold text-[var(--accent-pill-text)]">PACK:</span>{" "}
+                <span className="text-[var(--bento-text)] font-semibold">{activePackCollection.collection.name}</span>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {activePackCollection.siblings.map((sib) => {
+                  const isCurrent = selectedTemplate?.id === sib.id;
+                  return (
+                    <button
+                      key={sib.id}
+                      type="button"
+                      onClick={() => openDirectionInStudio(sib)}
+                      disabled={isCurrent}
+                      className={`rounded-md border px-2 py-1 text-[11px] font-semibold transition-colors ${
+                        isCurrent
+                          ? "border-[var(--accent-border)] bg-[var(--bento-elevated)] text-[var(--accent-pill-text)]"
+                          : "border-[var(--bento-border)] bg-[var(--bento-bg)] text-[var(--bento-muted)] hover:text-[var(--bento-text)] cursor-pointer"
+                      }`}
+                    >
+                      {sib.name}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           {/* Main Workbench Grid: Artboard Stage + Personalization Controls */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
@@ -1161,18 +1294,25 @@ export const BrandCreativeStudio: React.FC<BrandCreativeStudioProps> = ({
                     </div>
                   </div>
 
-                  {/* AI Brand DNA Copy Adaptation Box */}
+                  {/* AI Brand DNA Copy Adaptation Box + Free Sync */}
                   <div className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-3 space-y-2">
-                    <div className="flex items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-[var(--accent-pill-text)]">
                         Adapt Copy to Brand DNA
                       </span>
-                      {aiSourceNote && (
-                        <span className="text-[10px] font-mono text-[var(--bento-muted)]">
-                          {aiSourceNote}
-                        </span>
-                      )}
+                      <button
+                        type="button"
+                        onClick={handleSyncBrandDnaCopy}
+                        className="text-[10px] font-mono font-semibold text-[var(--bento-muted)] hover:text-[var(--bento-text)] underline cursor-pointer"
+                      >
+                        Sync DNA Copy
+                      </button>
                     </div>
+                    {aiSourceNote && (
+                      <div className="text-[10px] font-mono text-[var(--bento-muted)]">
+                        {aiSourceNote}
+                      </div>
+                    )}
                     <div className="flex gap-2">
                       <input
                         type="text"
@@ -1184,7 +1324,7 @@ export const BrandCreativeStudio: React.FC<BrandCreativeStudioProps> = ({
                       <button
                         type="button"
                         onClick={handleAiAdaptCopy}
-                        disabled={aiLoading}
+                        disabled={aiLoading || isGenerationExhausted}
                         className="inline-flex items-center gap-1 rounded-lg bg-theme-accent px-3 py-1.5 text-xs font-bold shrink-0 cursor-pointer disabled:opacity-50"
                       >
                         {aiLoading ? (
@@ -1446,6 +1586,11 @@ export const BrandCreativeStudio: React.FC<BrandCreativeStudioProps> = ({
                           </button>
                         )}
                       </div>
+                      {design.imageUrl && !isSafeArtboardImageUrl(design.imageUrl) && (
+                        <p className="mt-1 text-[11px] text-amber-400">
+                          Only HTTPS URLs, /uploads/ paths, or valid raster image data URIs are rendered on the artboard.
+                        </p>
+                      )}
                     </div>
                   )}
 

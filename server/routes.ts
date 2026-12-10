@@ -14246,6 +14246,26 @@ apiRouter.post(
       return res.status(400).json({ error: designCheck.error });
     }
 
+    const brandPlan = computeWorkspaceBrandPlan(workspaceId);
+    const cleanLinkedProductId =
+      typeof linkedProductId === "string" && linkedProductId.trim()
+        ? linkedProductId.trim()
+        : undefined;
+    if (cleanLinkedProductId && !brandPlan.products.some((p) => p.id === cleanLinkedProductId)) {
+      return res
+        .status(400)
+        .json({ error: "Linked product/offer does not belong to this workspace." });
+    }
+    const cleanLinkedMomentId =
+      typeof linkedMomentId === "string" && linkedMomentId.trim()
+        ? linkedMomentId.trim()
+        : undefined;
+    if (cleanLinkedMomentId && !brandPlan.moments.some((m) => m.id === cleanLinkedMomentId)) {
+      return res
+        .status(400)
+        .json({ error: "Linked business moment does not belong to this workspace." });
+    }
+
     const project = db.createBrandCreativeProject({
       workspaceId,
       title: titleCheck.value,
@@ -14258,8 +14278,8 @@ apiRouter.post(
       collectionId: template.collectionId,
       compositionFamilyId: template.compositionFamilyId,
       activeFormatId: safeFormatId,
-      linkedProductId: typeof linkedProductId === "string" ? linkedProductId : undefined,
-      linkedMomentId: typeof linkedMomentId === "string" ? linkedMomentId : undefined,
+      linkedProductId: cleanLinkedProductId,
+      linkedMomentId: cleanLinkedMomentId,
       design: designCheck.value,
       createdBy: req.user!.id,
       updatedBy: req.user!.id,
@@ -14324,13 +14344,42 @@ apiRouter.put(
       ? activeFormatId
       : existing.activeFormatId;
 
+    const brandPlan =
+      typeof linkedProductId === "string" || typeof linkedMomentId === "string"
+        ? computeWorkspaceBrandPlan(workspaceId)
+        : null;
+    if (
+      typeof linkedProductId === "string" &&
+      linkedProductId.trim() &&
+      brandPlan &&
+      !brandPlan.products.some((p) => p.id === linkedProductId.trim())
+    ) {
+      return res
+        .status(400)
+        .json({ error: "Linked product/offer does not belong to this workspace." });
+    }
+    if (
+      typeof linkedMomentId === "string" &&
+      linkedMomentId.trim() &&
+      brandPlan &&
+      !brandPlan.moments.some((m) => m.id === linkedMomentId.trim())
+    ) {
+      return res
+        .status(400)
+        .json({ error: "Linked business moment does not belong to this workspace." });
+    }
+
     const updated = db.updateBrandCreativeProject(existing.id, workspaceId, {
       title: nextTitle.value,
       activeFormatId: safeFormatId,
       linkedProductId:
-        linkedProductId !== undefined ? linkedProductId || undefined : existing.linkedProductId,
+        linkedProductId !== undefined
+          ? (typeof linkedProductId === "string" ? linkedProductId.trim() : "") || undefined
+          : existing.linkedProductId,
       linkedMomentId:
-        linkedMomentId !== undefined ? linkedMomentId || undefined : existing.linkedMomentId,
+        linkedMomentId !== undefined
+          ? (typeof linkedMomentId === "string" ? linkedMomentId.trim() : "") || undefined
+          : existing.linkedMomentId,
       design: designCheck.value,
       updatedBy: req.user!.id,
     });
@@ -14790,6 +14839,13 @@ apiRouter.post(
   requireAdmin(["super_admin", "admin"]),
   (req: AuthenticatedRequest, res: Response) => {
     try {
+      const requestedColId = req.body?.collectionId;
+      if (requestedColId !== undefined) {
+        const col = db.getBrandCreativeCollectionById(String(requestedColId).trim());
+        if (!col) {
+          return res.status(400).json({ error: "Target catalog collection does not exist" });
+        }
+      }
       const template = db.createBrandCreativeTemplate(req.body || {}, req.user!.email);
       db.createAdminAuditLog({
         adminUserId: req.user!.id,
@@ -14817,6 +14873,13 @@ apiRouter.patch(
   requireAdmin(["super_admin", "admin"]),
   (req: AuthenticatedRequest, res: Response) => {
     try {
+      const requestedColId = req.body?.collectionId;
+      if (requestedColId !== undefined) {
+        const col = db.getBrandCreativeCollectionById(String(requestedColId).trim());
+        if (!col) {
+          return res.status(400).json({ error: "Target catalog collection does not exist" });
+        }
+      }
       const updated = db.updateBrandCreativeTemplate(
         req.params.id,
         req.body || {},

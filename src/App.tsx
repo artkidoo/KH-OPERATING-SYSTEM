@@ -163,6 +163,12 @@ const JournalPage = lazyWithRetry(() =>
 const PortfolioPage = lazyWithRetry(() =>
   import("./components/pages/PortfolioPage").then((m) => ({ default: m.PortfolioPage }))
 );
+const ForArtistsPage = lazyWithRetry(() =>
+  import("./components/pages/ForArtistsPage").then((m) => ({ default: m.ForArtistsPage }))
+);
+const ForBusinessesPage = lazyWithRetry(() =>
+  import("./components/pages/ForBusinessesPage").then((m) => ({ default: m.ForBusinessesPage }))
+);
 import { AuthGate } from "./components/auth/AuthGate";
 import { AuthModal } from "./components/AuthModal";
 import type { ShellSection } from "./components/workspace/WorkspaceShell";
@@ -515,6 +521,38 @@ function MainAppContent() {
                     openBriefModal={(identity) => {
                       if (identity) setBriefProjectType(identity);
                       setIsBriefOpen(true);
+                    }}
+                  />
+                )}
+
+                {activeTab === "for-artists" && (
+                  <ForArtistsPage
+                    onNavigateTab={setActiveTab}
+                    openBriefModal={(identity) => {
+                      setBriefProjectType(identity);
+                      setIsBriefOpen(true);
+                    }}
+                    openSignup={(identity, destination) => {
+                      setAuthIdentity(identity);
+                      setAuthModalMode("signup");
+                      setAuthSuccessDestination(destination || null);
+                      setIsAuthModalOpen(true);
+                    }}
+                  />
+                )}
+
+                {activeTab === "for-businesses" && (
+                  <ForBusinessesPage
+                    onNavigateTab={setActiveTab}
+                    openBriefModal={(identity) => {
+                      setBriefProjectType(identity);
+                      setIsBriefOpen(true);
+                    }}
+                    openSignup={(identity, destination) => {
+                      setAuthIdentity(identity);
+                      setAuthModalMode("signup");
+                      setAuthSuccessDestination(destination || null);
+                      setIsAuthModalOpen(true);
                     }}
                   />
                 )}

@@ -127,6 +127,73 @@ export function computeMemberMotionFrame(
   }
 }
 
+function buildPresetAnimationCss(presetId: BrandRoomMotionPresetId, durationSec: number, accentColor: string): string {
+  switch (presetId) {
+    case "editorial_sweep":
+      return `
+        .bar { animation: sweepBar ${durationSec}s cubic-bezier(0.22,1,0.36,1) infinite; }
+        .headline { animation: sweepText ${durationSec}s cubic-bezier(0.22,1,0.36,1) infinite; }
+        .sub { animation: sweepSub ${durationSec}s cubic-bezier(0.22,1,0.36,1) infinite; }
+        @keyframes sweepBar { 0% { transform: scaleX(0); opacity: 0.4; } 45%, 88% { transform: scaleX(1); opacity: 1; } 100% { transform: scaleX(0.15); opacity: 0.4; } }
+        @keyframes sweepText { 0% { opacity: 0; transform: translateX(-22px); } 25%, 88% { opacity: 1; transform: translateX(0); } 100% { opacity: 0.35; transform: translateX(8px); } }
+        @keyframes sweepSub { 0%, 10% { opacity: 0; transform: translateX(-12px); } 34%, 88% { opacity: 1; transform: translateX(0); } 100% { opacity: 0.4; transform: translateX(4px); } }
+      `;
+    case "split_reveal":
+      return `
+        .bar { animation: splitBar ${durationSec}s ease-in-out infinite; }
+        .headline { animation: splitReveal ${durationSec}s cubic-bezier(0.16,1,0.3,1) infinite; }
+        .cta { animation: splitCta ${durationSec}s cubic-bezier(0.16,1,0.3,1) infinite; }
+        @keyframes splitBar { 0%, 100% { transform: scaleX(0.15); } 40%, 80% { transform: scaleX(1); } }
+        @keyframes splitReveal { 0% { opacity: 0; clip-path: inset(0 100% 0 0); } 30%, 88% { opacity: 1; clip-path: inset(0 0 0 0); } 100% { opacity: 0.3; clip-path: inset(0 0 0 25%); } }
+        @keyframes splitCta { 0%, 18% { opacity: 0; transform: translateY(10px); } 40%, 88% { opacity: 1; transform: translateY(0); } 100% { opacity: 0.4; transform: translateY(4px); } }
+      `;
+    case "product_spotlight":
+      return `
+        .stage::before { content: ""; position: absolute; inset: -20%; background: radial-gradient(circle at 75% 32%, ${accentColor}33, transparent 58%); pointer-events: none; animation: spotGlow ${durationSec}s ease-in-out infinite; }
+        .bar { animation: barReveal ${durationSec}s cubic-bezier(0.22,1,0.36,1) infinite; }
+        .headline { animation: spotScale ${durationSec}s cubic-bezier(0.16,1,0.3,1) infinite; }
+        @keyframes spotGlow { 0%, 100% { opacity: 0.25; transform: scale(0.92); } 50% { opacity: 0.9; transform: scale(1.06); } }
+        @keyframes barReveal { 0% { transform: scaleX(0); } 35%, 90% { transform: scaleX(1); } 100% { transform: scaleX(0.12); } }
+        @keyframes spotScale { 0% { opacity: 0; transform: scale(0.95) translateY(10px); } 24%, 86% { opacity: 1; transform: scale(1) translateY(0); } 100% { opacity: 0.45; transform: scale(0.98) translateY(-2px); } }
+      `;
+    case "signal_pulse":
+      return `
+        .bar { animation: barReveal ${durationSec}s linear infinite; }
+        .eyebrow { animation: signalBlink ${durationSec}s ease-in-out infinite; }
+        .headline { animation: headlineRise ${durationSec}s cubic-bezier(0.16,1,0.3,1) infinite; }
+        .cta { animation: signalCta ${durationSec}s ease-in-out infinite; }
+        @keyframes signalBlink { 0%, 100% { opacity: 0.65; } 50% { opacity: 1; } }
+        @keyframes signalCta { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.04); } }
+        @keyframes barReveal { 0% { transform: scaleX(0); } 40%, 88% { transform: scaleX(1); } 100% { transform: scaleX(0.2); } }
+        @keyframes headlineRise { 0% { opacity: 0; transform: translateY(14px); } 20%, 88% { opacity: 1; transform: translateY(0); } 100% { opacity: 0.4; transform: translateY(-3px); } }
+      `;
+    case "brutalist_stutter":
+      return `
+        .bar { animation: brutalBar ${durationSec}s steps(4, end) infinite; }
+        .headline { animation: brutalSnap ${durationSec}s steps(3, end) infinite; }
+        @keyframes brutalBar { 0% { transform: scaleX(0.1); } 25% { transform: scaleX(0.65); } 50%, 85% { transform: scaleX(1); } 100% { transform: scaleX(0.25); } }
+        @keyframes brutalSnap { 0% { opacity: 0.15; transform: translateY(16px); } 20%, 72% { opacity: 1; transform: translateY(0); } 78% { opacity: 0.72; transform: translateX(-3px); } 84% { opacity: 1; transform: translateX(0); } 100% { opacity: 0.45; } }
+      `;
+    case "kinetic_typography":
+    default:
+      return `
+        .bar { animation: barReveal ${durationSec}s cubic-bezier(0.22,1,0.36,1) infinite; }
+        .headline { animation: headlineRise ${durationSec}s cubic-bezier(0.16,1,0.3,1) infinite; }
+        @keyframes barReveal { 0% { transform: scaleX(0); } 35%, 90% { transform: scaleX(1); } 100% { transform: scaleX(0.12); } }
+        @keyframes headlineRise { 0% { opacity: 0; transform: translateY(18px); } 20%, 88% { opacity: 1; transform: translateY(0); } 100% { opacity: 0.4; transform: translateY(-4px); } }
+      `;
+  }
+}
+
+const MOTION_PRESET_LABELS: Record<BrandRoomMotionPresetId, string> = {
+  kinetic_typography: "Kinetic Typography",
+  editorial_sweep: "Editorial Sweep",
+  split_reveal: "Split Reveal",
+  product_spotlight: "Product Spotlight",
+  signal_pulse: "Signal Pulse",
+  brutalist_stutter: "Brutalist Stutter",
+};
+
 export function buildMemberMotionHtmlPackage(params: {
   title: string;
   spec: NeutralArtboardSpec;
@@ -145,13 +212,15 @@ export function buildMemberMotionHtmlPackage(params: {
   const subheadline = escapeXml(cleanArtboardCopy(params.spec.subheadline));
   const ctaLabel = escapeXml(cleanArtboardCopy(params.spec.ctaLabel || "Explore Offer"));
   const footerLeft = escapeXml(cleanArtboardCopy(params.spec.footerLeftText || brandUpper));
+  const presetLabel = MOTION_PRESET_LABELS[params.presetId] || "Kinetic Typography";
+  const presetCss = buildPresetAnimationCss(params.presetId, durationSec, params.palette.accent);
 
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
-<title>${safeTitle} — Interactive Motion Poster</title>
+<title>${safeTitle} — ${escapeXml(presetLabel)} Motion Poster</title>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body {
@@ -184,9 +253,10 @@ export function buildMemberMotionHtmlPackage(params: {
     width: 100%;
     background: ${params.palette.accent};
     transform-origin: left center;
-    animation: barReveal ${durationSec}s cubic-bezier(0.22,1,0.36,1) infinite;
   }
   .eyebrow {
+    position: relative;
+    z-index: 2;
     font-family: ui-monospace, Menlo, monospace;
     font-size: 12px;
     letter-spacing: 0.2em;
@@ -195,21 +265,26 @@ export function buildMemberMotionHtmlPackage(params: {
     text-transform: uppercase;
   }
   .headline {
+    position: relative;
+    z-index: 2;
     font-family: ${escapeXml(params.identity.headingFont || "Space Grotesk")}, system-ui, sans-serif;
     font-size: clamp(24px, 4.2vw, 48px);
     line-height: 1.05;
     font-weight: 800;
     letter-spacing: -0.025em;
     margin-top: 14px;
-    animation: headlineRise ${durationSec}s cubic-bezier(0.16,1,0.3,1) infinite;
   }
   .sub {
+    position: relative;
+    z-index: 2;
     font-size: clamp(13px, 1.8vw, 18px);
     line-height: 1.45;
     color: ${params.palette.textMuted};
     margin-top: 14px;
   }
   .cta {
+    position: relative;
+    z-index: 2;
     display: inline-block;
     margin-top: 22px;
     padding: 11px 22px;
@@ -220,6 +295,8 @@ export function buildMemberMotionHtmlPackage(params: {
     font-size: 13px;
   }
   .footer {
+    position: relative;
+    z-index: 2;
     border-top: 1px solid rgba(148,163,184,0.2);
     padding-top: 14px;
     display: flex;
@@ -228,23 +305,14 @@ export function buildMemberMotionHtmlPackage(params: {
     font-size: 11px;
     color: ${params.palette.textMuted};
   }
-  @keyframes barReveal {
-    0% { transform: scaleX(0); }
-    35%, 90% { transform: scaleX(1); }
-    100% { transform: scaleX(0.12); }
-  }
-  @keyframes headlineRise {
-    0% { opacity: 0; transform: translateY(18px); }
-    20%, 88% { opacity: 1; transform: translateY(0); }
-    100% { opacity: 0.4; transform: translateY(-4px); }
-  }
+  ${presetCss}
   @media (prefers-reduced-motion: reduce) {
-    *, *::before, *::after { animation: none !important; transition: none !important; }
+    *, *::before, *::after { animation: none !important; transition: none !important; clip-path: none !important; }
   }
 </style>
 </head>
 <body>
-  <article class="stage" role="img" aria-label="${headline}">
+  <article class="stage" data-motion-preset="${escapeXml(params.presetId)}" role="img" aria-label="${headline}">
     <div class="bar"></div>
     <div class="eyebrow">${escapeXml(brandUpper)} · ${eyebrow}</div>
     <div>
@@ -254,7 +322,7 @@ export function buildMemberMotionHtmlPackage(params: {
     </div>
     <div class="footer">
       <span>${footerLeft}</span>
-      <span>${params.format.width}x${params.format.height}</span>
+      <span>${params.format.width}x${params.format.height} · ${escapeXml(presetLabel)}</span>
     </div>
   </article>
 </body>

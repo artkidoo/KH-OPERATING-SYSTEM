@@ -859,6 +859,8 @@ const VALID_LAYOUTS = new Set<BrandRoomLayoutId>([
   "cinematic_banner",
   "manifesto_column",
   "product_release_grid",
+  "collage_poster",
+  "spotlight_metric",
 ]);
 
 const VALID_ILLUSTRATIONS = new Set<BrandRoomIllustrationId>([

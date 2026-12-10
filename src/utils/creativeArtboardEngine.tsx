@@ -1705,8 +1705,19 @@ async function svgMarkupToCanvas(
   try {
     const img = await new Promise<HTMLImageElement>((resolve, reject) => {
       const image = new Image();
-      image.onload = () => resolve(image);
-      image.onerror = () => reject(new Error("Failed to rasterize SVG artwork"));
+      const timeoutId = window.setTimeout(() => {
+        image.onload = null;
+        image.onerror = null;
+        reject(new Error("Timed out rasterizing SVG artwork"));
+      }, 10000);
+      image.onload = () => {
+        window.clearTimeout(timeoutId);
+        resolve(image);
+      };
+      image.onerror = () => {
+        window.clearTimeout(timeoutId);
+        reject(new Error("Failed to rasterize SVG artwork"));
+      };
       image.src = url;
     });
     const canvas = document.createElement("canvas");

@@ -29,7 +29,6 @@ import {
   resolveHomepagePlanPair,
   resolveHomepagePortfolioCards,
 } from "./homepage/HomepageSharedHelpers";
-import heroCreativeVector from "../assets/images/hero_creative_vector.png";
 import {
   MembershipGridSkeleton,
   ResourceCardGridSkeleton,
@@ -59,7 +58,7 @@ export const HeroStudioOS: React.FC<HeroStudioOSProps> = ({
   const [portfolioResolved, setPortfolioResolved] = useState<boolean>(
     sharedContent?.portfolio !== undefined
   );
-  const [heroVectorError, setHeroVectorError] = useState(false);
+  const [selectedStageTile, setSelectedStageTile] = useState(0);
 
   const rawPortfolio =
     sharedContent?.portfolio !== undefined ? sharedContent.portfolio : fetchedPortfolio;
@@ -188,14 +187,14 @@ export const HeroStudioOS: React.FC<HeroStudioOSProps> = ({
           </div>
         )}
 
-        {/* Creativity Mode Hero Ads Banner (Compact Horizontal Strip + Transparent Vector) */}
+        {/* Creativity Mode Hero Showcase + Animated Vector Creative Workstation */}
         <section
           aria-label="KeedoHub Creativity Mode Showcase"
-          className="relative overflow-hidden rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] px-4 py-3 sm:px-6 sm:py-3.5"
+          className="relative overflow-hidden rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] px-4 py-4 sm:px-7 sm:py-5"
         >
-          <div className="grid grid-cols-1 md:grid-cols-12 items-center gap-3 md:gap-4">
-            {/* Left Copy & Action */}
-            <div className="md:col-span-6 lg:col-span-5 text-left space-y-1.5 min-w-0">
+          <div className="grid grid-cols-1 md:grid-cols-12 items-center gap-4 md:gap-6">
+            {/* Left Eyebrow */}
+            <div className="md:col-span-5 lg:col-span-5 text-left min-w-0">
               <div className="flex items-center gap-2 font-mono text-[10px] font-bold uppercase tracking-[0.16em] text-[var(--accent-pill-text)]">
                 <span className="h-[2px] w-4 bg-theme-accent shrink-0" />
                 <span className="truncate">
@@ -204,61 +203,158 @@ export const HeroStudioOS: React.FC<HeroStudioOSProps> = ({
                 <span aria-hidden="true" className="text-[var(--bento-subtle)]">·</span>
                 <span className="text-[var(--bento-muted)] shrink-0">Creativity Mode</span>
               </div>
-              <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3">
-                <p className="font-['Space_Grotesk'] text-sm sm:text-base font-bold text-[var(--bento-text)] leading-snug max-w-md">
-                  {activeRole === "artist"
-                    ? "Sketch your next release cover, rollout kit, and press sheet."
-                    : "Compose campaigns, brand identity kits, and executive decks."}
-                </p>
-                <button
-                  type="button"
-                  onClick={() => setActiveTab("resources")}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-theme-accent px-3.5 py-2 text-xs font-bold text-white whitespace-nowrap shrink-0 hover:opacity-95 transition-opacity cursor-pointer"
-                >
-                  <span>Explore Studio</span>
-                  <ArrowUpRight className="w-3.5 h-3.5 shrink-0" />
-                </button>
-              </div>
             </div>
 
-            {/* Right Transparent PNG Hand + Pen + Keyboard Animation Stage */}
-            <div className="md:col-span-6 lg:col-span-7 relative flex items-center justify-center md:justify-end min-h-[84px] sm:min-h-[108px]">
-              {/* Subtle studio spotlight + animated creative pen stroke & keystroke pulse */}
-              <div
-                aria-hidden="true"
-                className="kh-banner-spotlight pointer-events-none absolute inset-y-0 right-0 w-full md:w-[92%] rounded-xl opacity-80 dark:opacity-100"
-              />
+            {/* Right Crisp Transparent Animated Vector Laptop Workstation */}
+            <div className="md:col-span-7 lg:col-span-7 relative flex items-center justify-center md:justify-end">
               <svg
-                aria-hidden="true"
-                viewBox="0 0 360 90"
-                className="pointer-events-none absolute inset-0 w-full h-full opacity-65"
+                role="img"
+                aria-label="Animated vector creative workstation laptop"
+                viewBox="0 0 380 232"
                 fill="none"
+                xmlns="http://www.w3.org/2000/svg"
+                className="kh-vector-laptop w-full max-w-[340px] sm:max-w-[370px] h-auto select-none"
               >
-                <path
-                  d="M12 68 C 58 20, 128 84, 184 36"
-                  stroke="currentColor"
-                  strokeWidth="1.5"
-                  strokeLinecap="round"
-                  className="kh-pen-trace text-[var(--accent-pill-text)]"
-                />
-                <rect x="242" y="12" width="12" height="7" rx="2" className="kh-key-tap fill-[var(--accent-pill-text)]" />
-                <rect x="258" y="12" width="12" height="7" rx="2" className="kh-key-tap kh-key-tap-delay-1 fill-[var(--bento-muted)]" />
-                <rect x="274" y="12" width="22" height="7" rx="2" className="kh-key-tap kh-key-tap-delay-2 fill-[var(--accent-pill-text)]" />
-              </svg>
+                {/* Subtle precision corner registration marks */}
+                <path d="M18 14 H28 M18 14 V24" stroke="var(--bento-subtle)" strokeOpacity="0.45" strokeWidth="1.2" strokeLinecap="round" />
+                <path d="M362 14 H352 M362 14 V24" stroke="var(--bento-subtle)" strokeOpacity="0.45" strokeWidth="1.2" strokeLinecap="round" />
 
-              {!heroVectorError ? (
-                <img
-                  src={heroCreativeVector}
-                  alt="Creative hand sketching with stylus pen beside a mechanical studio keyboard"
-                  referrerPolicy="no-referrer"
-                  onError={() => setHeroVectorError(true)}
-                  className="kh-hero-vector-float relative z-10 h-20 sm:h-24 lg:h-28 w-auto max-w-full object-contain select-none bg-transparent dark:drop-shadow-[0_1px_1px_rgba(255,255,255,0.22)]"
+                {/* Vector Laptop Lid / Outer Shell */}
+                <rect
+                  x="48"
+                  y="14"
+                  width="284"
+                  height="182"
+                  rx="12"
+                  fill="var(--bento-bg)"
+                  stroke="var(--bento-border)"
+                  strokeWidth="2"
                 />
-              ) : (
-                <div className="relative z-10 flex items-center gap-3 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-4 py-2.5 text-xs font-mono text-[var(--bento-muted)]">
-                  <span>Creativity Mode · Pen &amp; Keyboard Studio</span>
-                </div>
-              )}
+                {/* Inner Display Viewport */}
+                <rect
+                  x="58"
+                  y="24"
+                  width="264"
+                  height="162"
+                  rx="6"
+                  fill="var(--bento-elevated)"
+                  fillOpacity="0.55"
+                  stroke="var(--bento-border)"
+                  strokeWidth="1"
+                />
+
+                {/* Top App Toolbar Line */}
+                <line x1="58" y1="42" x2="322" y2="42" stroke="var(--bento-border)" strokeWidth="1" />
+                <circle cx="69" cy="33" r="2.2" fill="#FF1E1E" />
+                <circle cx="77" cy="33" r="2.2" fill="var(--bento-subtle)" fillOpacity="0.6" />
+                <circle cx="85" cy="33" r="2.2" fill="var(--bento-subtle)" fillOpacity="0.4" />
+                <rect x="148" y="30" width="84" height="6" rx="3" fill="var(--bento-muted)" fillOpacity="0.22" />
+                <rect x="292" y="29" width="20" height="8" rx="4" fill="#FF1E1E" fillOpacity="0.85" />
+
+                {/* Left Layer Stack Panel */}
+                <line x1="112" y1="42" x2="112" y2="164" stroke="var(--bento-border)" strokeWidth="1" />
+                <rect x="66" y="54" width="38" height="10" rx="3" fill="#FF1E1E" fillOpacity="0.16" stroke="#FF1E1E" strokeOpacity="0.55" strokeWidth="0.9" />
+                <rect x="70" y="57.5" width="22" height="3" rx="1.5" fill="var(--bento-text)" fillOpacity="0.85" />
+                <rect x="66" y="70" width="38" height="10" rx="3" fill="var(--bento-card)" stroke="var(--bento-border)" strokeWidth="0.8" />
+                <rect x="70" y="73.5" width="26" height="3" rx="1.5" fill="var(--bento-muted)" fillOpacity="0.55" className="kh-vec-layer-pulse" />
+                <rect x="66" y="86" width="38" height="10" rx="3" fill="var(--bento-card)" stroke="var(--bento-border)" strokeWidth="0.8" />
+                <rect x="70" y="89.5" width="18" height="3" rx="1.5" fill="var(--bento-muted)" fillOpacity="0.45" />
+                <rect x="66" y="102" width="38" height="10" rx="3" fill="var(--bento-card)" stroke="var(--bento-border)" strokeWidth="0.8" />
+                <rect x="70" y="105.5" width="28" height="3" rx="1.5" fill="var(--bento-muted)" fillOpacity="0.35" />
+
+                {/* Center Vector Artboard */}
+                <rect
+                  x="124"
+                  y="52"
+                  width="136"
+                  height="102"
+                  rx="6"
+                  fill="var(--bento-bg)"
+                  stroke="var(--bento-border)"
+                  strokeWidth="1.2"
+                />
+                {/* Artboard Grid Guides */}
+                <line x1="192" y1="52" x2="192" y2="154" stroke="var(--bento-border)" strokeDasharray="3 3" strokeWidth="0.8" />
+                <line x1="124" y1="103" x2="260" y2="103" stroke="var(--bento-border)" strokeDasharray="3 3" strokeWidth="0.8" />
+
+                {/* Left Cover / Identity Composition Frame inside Artboard */}
+                <rect
+                  x="134"
+                  y="64"
+                  width="54"
+                  height="54"
+                  rx="4"
+                  fill="var(--bento-card)"
+                  stroke="var(--bento-border)"
+                  strokeWidth="1"
+                />
+                {/* Animated Rotating Orbital Vector Geometry */}
+                <g className="kh-vec-orbit">
+                  <circle
+                    cx="161"
+                    cy="91"
+                    r="16"
+                    stroke="var(--bento-text)"
+                    strokeOpacity="0.7"
+                    strokeWidth="1.2"
+                    strokeDasharray="18 6"
+                  />
+                  <circle cx="177" cy="91" r="2.3" fill="#FF1E1E" />
+                </g>
+                <circle cx="161" cy="91" r="5" fill="#FF1E1E" />
+
+                {/* Animated Vector Bezier Curve Drawing */}
+                <path
+                  d="M196 112 C206 72, 224 72, 234 94 C240 107, 246 80, 252 68"
+                  stroke="#FF1E1E"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  className="kh-vec-draw"
+                />
+                <circle cx="196" cy="112" r="2.2" fill="var(--bento-text)" />
+                <circle cx="252" cy="68" r="2.2" fill="#FF1E1E" />
+
+                {/* Artboard Typography Placeholder Lines */}
+                <rect x="196" y="124" width="48" height="5" rx="2.5" fill="var(--bento-text)" fillOpacity="0.85" />
+                <rect x="196" y="133" width="34" height="3.5" rx="1.75" fill="var(--bento-muted)" fillOpacity="0.55" />
+                <rect x="134" y="126" width="40" height="4" rx="2" fill="var(--bento-muted)" fillOpacity="0.45" />
+                <rect x="134" y="134" width="28" height="3" rx="1.5" fill="var(--bento-muted)" fillOpacity="0.3" />
+
+                {/* Right Vector Inspector Panel */}
+                <line x1="270" y1="42" x2="270" y2="164" stroke="var(--bento-border)" strokeWidth="1" />
+                <rect x="278" y="54" width="36" height="18" rx="3" fill="var(--bento-card)" stroke="var(--bento-border)" strokeWidth="0.9" />
+                <rect x="282" y="59" width="8" height="8" rx="2" fill="#FF1E1E" />
+                <rect x="293" y="59" width="8" height="8" rx="2" fill="var(--bento-text)" fillOpacity="0.8" />
+                <rect x="304" y="59" width="6" height="8" rx="1.5" fill="var(--bento-muted)" fillOpacity="0.4" />
+                <rect x="278" y="80" width="36" height="4" rx="2" fill="var(--bento-muted)" fillOpacity="0.5" />
+                <rect x="278" y="88" width="28" height="4" rx="2" fill="var(--bento-muted)" fillOpacity="0.3" />
+                <rect x="278" y="100" width="36" height="24" rx="3" fill="var(--bento-card)" stroke="var(--bento-border)" strokeWidth="0.9" />
+                <path d="M283 116 L291 109 L298 114 L308 106" stroke="#FF1E1E" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+
+                {/* Bottom Timeline Strip inside Vector Screen */}
+                <line x1="58" y1="164" x2="322" y2="164" stroke="var(--bento-border)" strokeWidth="1" />
+                <rect x="72" y="172" width="164" height="4" rx="2" fill="var(--bento-border)" />
+                <g className="kh-vec-playhead">
+                  <rect x="72" y="172" width="32" height="4" rx="2" fill="#FF1E1E" />
+                  <circle cx="104" cy="174" r="3" fill="var(--bento-text)" />
+                </g>
+                <rect x="252" y="171" width="56" height="6" rx="3" fill="var(--bento-muted)" fillOpacity="0.3" />
+
+                {/* Vector Laptop Aluminum Unibody Base */}
+                <path
+                  d="M22 198 H358 C362 198 364 202 362 205 L351 212 C348 214 344 215 339 215 H41 C36 215 32 214 29 212 L18 205 C16 202 18 198 22 198 Z"
+                  fill="var(--bento-elevated)"
+                  stroke="var(--bento-border)"
+                  strokeWidth="1.6"
+                />
+                {/* Thumb Opening Notch */}
+                <path
+                  d="M164 198 H216 V201 C216 202.5 214.5 203.5 213 203.5 H167 C165.5 203.5 164 202.5 164 201 V198 Z"
+                  fill="var(--bento-bg)"
+                  stroke="var(--bento-border)"
+                  strokeWidth="1"
+                />
+              </svg>
             </div>
           </div>
         </section>
@@ -327,58 +423,72 @@ export const HeroStudioOS: React.FC<HeroStudioOSProps> = ({
             </div>
           </div>
 
-          {/* Right Stage: Creative Studio Matrix Visual (Swiss-Lagos Dark Card) */}
-          <div className="lg:col-span-5 dark-surface-preserve rounded-2xl sm:rounded-3xl border border-white/10 bg-[#0B0C10] text-white p-4 sm:p-6 flex flex-col justify-between gap-4 relative overflow-hidden">
+          {/* Right Stage: Creative Studio Matrix Visual (Native Theme Surface, Static Selection, Blinking Green Indicator) */}
+          <div className="lg:col-span-5 bento-card p-4 sm:p-6 flex flex-col justify-between gap-4 relative overflow-hidden">
             {/* Clean architectural top index */}
-            <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-3">
+            <div className="flex items-center justify-between gap-2 border-b border-[var(--bento-border)] pb-3">
               <div>
-                <div className="font-mono text-[10px] font-bold uppercase tracking-[0.18em] text-[#FF3B3B]">
+                <div className="font-mono text-[10px] font-bold uppercase tracking-[0.18em] text-[var(--accent-pill-text)]">
                   {currentRole.stageCode}
                 </div>
-                <div className="font-['Space_Grotesk'] text-sm sm:text-base font-bold text-white mt-0.5">
+                <div className="font-['Space_Grotesk'] text-sm sm:text-base font-bold text-[var(--bento-text)] mt-0.5">
                   {currentRole.stageFocus}
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => setActiveTab("resources")}
-                className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-white/[0.04] px-2.5 py-1.5 font-mono text-[10px] font-semibold text-zinc-200 hover:border-[#FF3B3B] transition-colors cursor-pointer shrink-0"
+                className="inline-flex items-center gap-1 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] px-2.5 py-1.5 font-mono text-[10px] font-semibold text-[var(--bento-text)] hover:border-[var(--accent-border)] transition-colors cursor-pointer shrink-0 whitespace-nowrap"
               >
                 <span>Pathways</span>
                 <ArrowUpRight className="w-3 h-3" />
               </button>
             </div>
 
-            {/* 2x2 Interactive Creative OS Matrix */}
+            {/* 2x2 Creative OS Matrix (no auto-selection or move hover animation) */}
             <div className="grid grid-cols-2 gap-2.5 flex-1">
-              {currentRole.stageTiles.map((tile) => (
-                <div
-                  key={tile.code}
-                  className="rounded-xl border border-white/10 bg-white/[0.03] p-3 sm:p-3.5 flex flex-col justify-between gap-2 hover:border-white/25 transition-colors"
-                >
-                  <div className="flex items-center justify-between font-mono text-[10px] text-zinc-400">
-                    <span className="text-[#FF3B3B] font-bold">{tile.code}</span>
-                    <Sparkles className="w-3 h-3 text-zinc-500" />
-                  </div>
-                  <div>
-                    <div className="font-['Space_Grotesk'] text-xs sm:text-sm font-bold text-white leading-snug">
-                      {tile.title}
+              {currentRole.stageTiles.map((tile, idx) => {
+                const isFocused = selectedStageTile === idx;
+                return (
+                  <button
+                    key={tile.code}
+                    type="button"
+                    onClick={() => setSelectedStageTile(idx)}
+                    className={`rounded-xl border p-3 sm:p-3.5 flex flex-col justify-between gap-2 text-left transition-colors duration-150 cursor-pointer relative overflow-hidden ${
+                      isFocused
+                        ? "border-emerald-500/50 bg-[var(--bento-bg)] shadow-xs"
+                        : "border-[var(--bento-border)] bg-[var(--bento-bg)]/70 hover:border-[var(--accent-border)] hover:bg-[var(--bento-bg)]"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between font-mono text-[10px] text-[var(--bento-subtle)]">
+                      <span className="text-[var(--accent-pill-text)] font-bold tabular-nums">{tile.code}</span>
+                      <span
+                        aria-hidden="true"
+                        className={`h-2 w-2 rounded-full ${
+                          isFocused ? "bg-emerald-500 kh-green-blink" : "bg-[var(--bento-border)]"
+                        }`}
+                      />
                     </div>
-                    <p className="text-[11px] text-zinc-400 mt-0.5 leading-snug">
-                      {tile.detail}
-                    </p>
-                  </div>
-                </div>
-              ))}
+                    <div>
+                      <div className="font-['Space_Grotesk'] text-xs sm:text-sm font-bold text-[var(--bento-text)] leading-snug">
+                        {tile.title}
+                      </div>
+                      <p className="text-[11px] text-[var(--bento-muted)] mt-0.5 leading-snug">
+                        {tile.detail}
+                      </p>
+                    </div>
+                  </button>
+                );
+              })}
             </div>
 
             {/* Bottom Architectural Footer */}
-            <div className="pt-3 border-t border-white/10 flex items-center justify-between gap-2 font-mono text-[10px] text-zinc-400">
+            <div className="pt-3 border-t border-[var(--bento-border)] flex items-center justify-between gap-2 font-mono text-[10px] text-[var(--bento-muted)]">
               <span>Brief → QA Review → Vault</span>
               <button
                 type="button"
                 onClick={() => handleOpenWorkspace(activeRole)}
-                className="text-white hover:text-[#FF3B3B] font-bold inline-flex items-center gap-1 cursor-pointer"
+                className="text-[var(--bento-text)] hover:text-[var(--accent-pill-text)] font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
               >
                 <span>Launch</span>
                 <ArrowRight className="w-3 h-3" />

@@ -234,6 +234,7 @@ export function LibraryView({
               <option value="all">All File Types</option>
               {identity === "brand" ? (
                 <>
+                  <option value="brand">Brand Studio</option>
                   <option value="artwork">Logos & Vectors</option>
                   <option value="social">Social Graphics & Kits</option>
                   <option value="presentation">Presentations & Decks</option>
@@ -304,6 +305,7 @@ export function LibraryView({
               asset.url?.startsWith("data:image") ||
               asset.url?.includes("http") ||
               asset.type === "image" ||
+              asset.category === "brand" ||
               asset.category === "artwork" ||
               asset.category === "cover";
 

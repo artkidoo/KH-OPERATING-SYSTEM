@@ -27,6 +27,8 @@ export type ActiveTab =
   | 'trending'
   | 'journal'
   | 'portfolio'
+  | 'for-artists'
+  | 'for-businesses'
   | 'integrations'
   | 'removed';
 

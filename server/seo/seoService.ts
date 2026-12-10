@@ -63,6 +63,26 @@ export const PUBLIC_ROUTE_DEFAULTS: SeoPublicRouteDefault[] = [
     changefreq: "weekly",
   },
   {
+    path: "/for-artists",
+    label: "For Artists — Release OS",
+    defaultTitle: "For Artists — Release Architecture, Cover Art & Press Systems — KeedoHub",
+    defaultDescription:
+      "Plan music releases, organize artist DNA, commission 3000x3000 DSP cover artwork, build press kits, and protect master assets in one dedicated Artist OS.",
+    schemaType: "WebPage",
+    priority: "0.9",
+    changefreq: "weekly",
+  },
+  {
+    path: "/for-businesses",
+    label: "For Businesses — Brand OS",
+    defaultTitle: "For Businesses — Brand DNA, Campaign Production & Executive Docs — KeedoHub",
+    defaultDescription:
+      "Unify brand identity rules, industry-aware campaign production, company profiles, proposals, and launch decks inside one managed Brand OS.",
+    schemaType: "WebPage",
+    priority: "0.9",
+    changefreq: "weekly",
+  },
+  {
     path: "/portfolio",
     label: "Portfolio & Case Studies",
     defaultTitle: "Studio Portfolio & Output Specimens — KeedoHub",

@@ -17,6 +17,8 @@ describe("KeedoHub public navigation", () => {
   it("resolves every public header and footer destination to its intended page", () => {
     const destinations = [
       ["/home", "overview"],
+      ["/for-artists", "for-artists"],
+      ["/for-businesses", "for-businesses"],
       ["/about", "about"],
       ["/vision", "vision"],
       ["/story", "story"],
@@ -107,6 +109,8 @@ describe("KeedoHub public navigation", () => {
       "src/components/HeroStudioOS.tsx",
       "src/components/BriefModal.tsx",
       "src/components/NotificationCenterModal.tsx",
+      "src/components/pages/ForArtistsPage.tsx",
+      "src/components/pages/ForBusinessesPage.tsx",
       "src/components/pages/ContactPage.tsx",
       "src/components/pages/FAQPage.tsx",
       "src/components/pages/JournalPage.tsx",
@@ -158,6 +162,68 @@ describe("KeedoHub public navigation", () => {
           `${path.relative(process.cwd(), filePath)} matched banned pattern ${rx}`,
         );
       }
+    }
+  });
+
+  it("renders animated vector laptop on native KeedoHub HeroStudioOS surfaces, routes For artists & For businesses to pages, and avoids duplicating Header links in Footer", () => {
+    const heroSource = fs.readFileSync(
+      path.resolve(process.cwd(), "src/components/HeroStudioOS.tsx"),
+      "utf8"
+    );
+    assert.equal(heroSource.includes("Explore Studio"), false);
+    for (const obsoleteToken of [
+      "hero_creative_vector",
+      "creative_laptop_workstation",
+      "kh-key-stroke",
+      "kh-stylus-spark",
+      "kh-pen-trace",
+      "kh-hero-vector-float",
+      "kh-laptop-workstation",
+      "kh-timeline-sweep",
+      "kh-os-scan",
+      "dark-surface-preserve",
+      "hover:-translate-y-0.5",
+      "setActiveStageTile",
+      "#F5F5F7",
+      "Compose campaigns, brand identity kits, and executive decks.",
+      "On-brand artboards, campaign packs, and executive presentation systems ready for export.",
+      "Sketch your next release cover, rollout kit, and press sheet.",
+      "Organized release canvases, press folios, and approved master artwork in one workstation.",
+    ]) {
+      assert.equal(
+        heroSource.includes(obsoleteToken),
+        false,
+        `HeroStudioOS should not contain obsolete/unwanted code (${obsoleteToken})`
+      );
+    }
+    assert.equal(heroSource.includes("kh-vector-laptop"), true);
+    assert.equal(heroSource.includes("kh-vec-draw"), true);
+    assert.equal(heroSource.includes("kh-green-blink"), true);
+
+    const headerSource = fs.readFileSync(
+      path.resolve(process.cwd(), "src/components/Header.tsx"),
+      "utf8"
+    );
+    assert.equal(headerSource.includes('setActiveTab("for-artists")'), true);
+    assert.equal(headerSource.includes('setActiveTab("for-businesses")'), true);
+
+    const footerSource = fs.readFileSync(
+      path.resolve(process.cwd(), "src/components/Footer.tsx"),
+      "utf8"
+    );
+    for (const duplicateId of [
+      "footer-link-home",
+      "footer-link-artists",
+      "footer-link-businesses",
+      "footer-link-portfolio",
+      "footer-link-resources",
+      "footer-link-journal",
+    ]) {
+      assert.equal(
+        footerSource.includes(duplicateId),
+        false,
+        `Footer should not duplicate header navigation item (${duplicateId})`
+      );
     }
   });
 });

@@ -1,4 +1,5 @@
 import {
+  BrandBusinessMomentView,
   BrandCreativeFormatMeta,
   BrandCreativePaletteVariantId,
   BrandCreativePlan,
@@ -74,20 +75,26 @@ export function resolveMemberFooterContact(
 export function buildMemberSpecStrip(
   plan?: Partial<BrandCreativePlan> | null,
   linkedProduct?: ProductService | null,
-  categoryLabel?: string
+  categoryLabel?: string,
+  linkedMoment?: BrandBusinessMomentView | null
 ): Array<{ k: string; v: string }> {
   const brandName = plan?.brandProfile?.brandName || "Brand Edition";
   const market = plan?.brandProfile?.geographicMarket || "Core Market";
-  const thirdValue =
+  const secondKey = linkedMoment && !linkedProduct ? "MOMENT" : "OFFER";
+  const secondValue =
     linkedProduct?.name ||
+    linkedMoment?.title ||
     plan?.brandProfile?.industryLabel ||
     categoryLabel ||
     "Brand Release";
+  const thirdKey = linkedProduct && linkedMoment ? "MOMENT" : "REGION";
+  const thirdValue =
+    linkedProduct && linkedMoment ? linkedMoment.title : market;
 
   return [
     { k: "BRAND", v: brandName.slice(0, 20) },
-    { k: "OFFER", v: thirdValue.slice(0, 22) },
-    { k: "REGION", v: market.slice(0, 20) },
+    { k: secondKey, v: secondValue.slice(0, 22) },
+    { k: thirdKey, v: thirdValue.slice(0, 20) },
   ];
 }
 
@@ -97,6 +104,7 @@ export function buildMemberArtboardConfig(params: {
   plan?: Partial<BrandCreativePlan> | null;
   fallbackTokens?: Partial<BrandDesignTokenSnapshot>;
   linkedProduct?: ProductService | null;
+  linkedMoment?: BrandBusinessMomentView | null;
 }): {
   spec: NeutralArtboardSpec;
   format: BrandCreativeFormatMeta;
@@ -128,7 +136,12 @@ export function buildMemberArtboardConfig(params: {
     showFooter: params.design.showFooterContact !== false,
     footerLeftText: footer.leftText,
     footerRightText: footer.rightText,
-    specCells: buildMemberSpecStrip(params.plan, params.linkedProduct, params.design.categoryLabel),
+    specCells: buildMemberSpecStrip(
+      params.plan,
+      params.linkedProduct,
+      params.design.categoryLabel,
+      params.linkedMoment
+    ),
   };
 
   return {
