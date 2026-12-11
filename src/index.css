@@ -7,14 +7,14 @@
     --font-body: 'Plus Jakarta Sans', sans-serif;
     --font-mono: 'JetBrains Mono', monospace;
 
-    /* Default Theme: Keedohub Crimson (Signature Red) */
-    --accent-color: #DC2626;
-    --accent-hover: #B91C1C;
-    --accent-glow: rgba(220, 38, 38, 0.25);
-    --accent-light: rgba(220, 38, 38, 0.14);
-    --accent-border: rgba(220, 38, 38, 0.35);
+    /* Default Theme: Keedohub Crimson (Signature Dark Vibe Red) */
+    --accent-color: #991B1B;
+    --accent-hover: #7F1D1D;
+    --accent-glow: rgba(153, 27, 27, 0.32);
+    --accent-light: rgba(153, 27, 27, 0.18);
+    --accent-border: rgba(185, 28, 28, 0.42);
     --accent-text: #FFFFFF;
-    --accent-pill-text: #EF4444;
+    --accent-pill-text: #C53030;
 
     /* Dark Mode Tokens */
     --bento-bg: #09090B;
@@ -52,13 +52,13 @@
 
   /* 4 Curated Keedohub Color Themes */
   [data-theme="keedohub-red"] {
-    --accent-color: #DC2626;
-    --accent-hover: #B91C1C;
-    --accent-glow: rgba(220, 38, 38, 0.25);
-    --accent-light: rgba(220, 38, 38, 0.14);
-    --accent-border: rgba(220, 38, 38, 0.35);
+    --accent-color: #991B1B;
+    --accent-hover: #7F1D1D;
+    --accent-glow: rgba(153, 27, 27, 0.32);
+    --accent-light: rgba(153, 27, 27, 0.18);
+    --accent-border: rgba(185, 28, 28, 0.42);
     --accent-text: #FFFFFF;
-    --accent-pill-text: #EF4444;
+    --accent-pill-text: #C53030;
   }
 
   [data-theme="flame-gold"] {
@@ -109,9 +109,9 @@
 
   html.light:not([data-theme]),
   html.light[data-theme="keedohub-red"] {
-    --accent-pill-text: #B91C1C;
-    --accent-light: rgba(220, 38, 38, 0.09);
-    --accent-border: rgba(220, 38, 38, 0.28);
+    --accent-pill-text: #991B1B;
+    --accent-light: rgba(153, 27, 27, 0.1);
+    --accent-border: rgba(153, 27, 27, 0.32);
   }
 
   /* Dark Mode Overrides */

@@ -5,12 +5,12 @@ export const THEME_OPTIONS: ThemeOption[] = [
   {
     id: "keedohub-red",
     name: "Keedohub Crimson",
-    tagline: "Signature Keedohub Studio Crimson & Carbon Slate",
-    primaryColor: "#DC2626",
-    secondaryColor: "#EF4444",
-    badgeBg: "rgba(220, 38, 38, 0.12)",
-    badgeText: "#EF4444",
-    glowColor: "rgba(220, 38, 38, 0.25)",
+    tagline: "Signature Dark Vibe Red & Carbon Slate",
+    primaryColor: "#991B1B",
+    secondaryColor: "#C53030",
+    badgeBg: "rgba(153, 27, 27, 0.16)",
+    badgeText: "#C53030",
+    glowColor: "rgba(153, 27, 27, 0.32)",
   },
   {
     id: "flame-gold",

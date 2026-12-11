@@ -27,7 +27,7 @@ export const ThemeSelectorModal: React.FC<ThemeSelectorModalProps> = ({ isOpen, 
   const getThemeIcon = (id: ColorTheme) => {
     switch (id) {
       case "keedohub-red":
-        return <Sparkles className="w-3.5 h-3.5 text-[#EF4444]" />;
+        return <Sparkles className="w-3.5 h-3.5 text-[#C53030]" />;
       case "flame-gold":
         return <Flame className="w-3.5 h-3.5 text-[#F97316]" />;
       case "neon-emerald":

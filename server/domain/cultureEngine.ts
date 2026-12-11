@@ -1696,15 +1696,13 @@ export function buildDeterministicEditorialSvg(post: Pick<
   const authorName = sanitizePlainText(post.author?.name || "KeedoHub Editorial", 50);
   const readTime = sanitizePlainText(post.readTime || "5 min read", 24);
 
-  const isLightPaper =
-    post.franchise === "fix_this_brand" ||
-    (post.pillar === "brand" && !post.franchise && seed % 2 === 0);
-  const bg = isLightPaper ? "#FBF9F5" : "#0B0B0D";
-  const surface = isLightPaper ? "#F1ECE2" : "#141418";
-  const ink = isLightPaper ? "#0B0B0D" : "#FBF9F5";
-  const muted = isLightPaper ? "#5A554E" : "#9E9EA8";
-  const rule = isLightPaper ? "#DDD5C8" : "#24242B";
-  const accent = "#FF1E1E";
+  // Standard default studio gray palette across all generated thumbnails (never white)
+  const bg = "#23232A";
+  const surface = "#2E2E38";
+  const ink = "#FAFAFA";
+  const muted = "#A1A1AA";
+  const rule = "#3F3F4C";
+  const accent = "#991B1B";
 
   // Variant geometric motif based on franchise / seed
   const motifKind =

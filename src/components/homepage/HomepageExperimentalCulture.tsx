@@ -112,9 +112,9 @@ export const HomepageExperimentalCulture: React.FC<HomepageVariantProps> = ({
       <div className="space-y-8 sm:space-y-12">
         {/* Shared CMS Notice */}
         {hasNoticeBanner(sharedContent) && (
-          <div className="border border-[#FF1E1E] bg-[var(--bento-card)] px-4 py-2 flex items-center justify-between gap-3 text-xs font-mono text-[var(--bento-text)]">
+          <div className="border border-[#991B1B] bg-[var(--bento-card)] px-4 py-2 flex items-center justify-between gap-3 text-xs font-mono text-[var(--bento-text)]">
             <span className="truncate">{sharedContent?.systemNoticeBanner?.text}</span>
-            <span className="font-bold uppercase tracking-widest text-[#FF1E1E] shrink-0">
+            <span className="font-bold uppercase tracking-widest text-[#991B1B] shrink-0">
               Dispatch
             </span>
           </div>
@@ -125,7 +125,7 @@ export const HomepageExperimentalCulture: React.FC<HomepageVariantProps> = ({
           {/* Masthead Strip */}
           <div className="px-4 sm:px-7 py-3 border-b-2 border-[var(--bento-border)] flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3">
-              <span className="bg-[#FF1E1E] text-white font-mono text-[10px] font-bold uppercase tracking-[0.2em] px-2.5 py-1">
+              <span className="bg-[#991B1B] text-white font-mono text-[10px] font-bold uppercase tracking-[0.2em] px-2.5 py-1">
                 EDITION 03
               </span>
               <span className="font-mono text-[10px] sm:text-xs font-bold uppercase tracking-[0.18em] text-[var(--bento-muted)]">
@@ -161,7 +161,7 @@ export const HomepageExperimentalCulture: React.FC<HomepageVariantProps> = ({
             <div className="lg:col-span-7 p-5 sm:p-8 lg:p-10 flex flex-col justify-between gap-8 border-b-2 lg:border-b-0 lg:border-r-2 border-[var(--bento-border)]">
               <div className="space-y-5">
                 <div className="flex items-baseline justify-between gap-4">
-                  <span className="font-doc-prestige italic text-2xl sm:text-3xl text-[#FF1E1E]">
+                  <span className="font-doc-prestige italic text-2xl sm:text-3xl text-[#991B1B]">
                     {activeRole === "artist"
                       ? "Culture built for permanence."
                       : "Identity engineered to scale."}
@@ -186,7 +186,7 @@ export const HomepageExperimentalCulture: React.FC<HomepageVariantProps> = ({
                     id="hero-primary-cta-btn"
                     type="button"
                     onClick={() => handleOpenWorkspace(activeRole)}
-                    className="inline-flex min-h-12 items-center gap-2.5 bg-[#FF1E1E] px-6 py-3 text-xs sm:text-sm font-black uppercase tracking-wider text-white hover:bg-[#e01818] transition-colors cursor-pointer"
+                    className="inline-flex min-h-12 items-center gap-2.5 bg-[#991B1B] px-6 py-3 text-xs sm:text-sm font-black uppercase tracking-wider text-white hover:bg-[#7F1D1D] transition-colors cursor-pointer"
                   >
                     <span>
                       {user
@@ -203,9 +203,9 @@ export const HomepageExperimentalCulture: React.FC<HomepageVariantProps> = ({
                     id="hero-request-brief-btn"
                     type="button"
                     onClick={() => openBriefModal(activeRole)}
-                    className="inline-flex min-h-12 items-center gap-2 border-2 border-[var(--bento-border)] px-5 py-3 text-xs sm:text-sm font-bold uppercase tracking-wider text-[var(--bento-text)] hover:border-[#FF1E1E] transition-colors cursor-pointer"
+                    className="inline-flex min-h-12 items-center gap-2 border-2 border-[var(--bento-border)] px-5 py-3 text-xs sm:text-sm font-bold uppercase tracking-wider text-[var(--bento-text)] hover:border-[#991B1B] transition-colors cursor-pointer"
                   >
-                    <Send className="w-3.5 h-3.5 text-[#FF1E1E]" />
+                    <Send className="w-3.5 h-3.5 text-[#991B1B]" />
                     <span>{variantConfig.secondaryCtaLabel || "Commission Brief"}</span>
                   </button>
                 </div>
@@ -240,7 +240,7 @@ export const HomepageExperimentalCulture: React.FC<HomepageVariantProps> = ({
                       alt={portfolioCards[0].alt}
                       className="w-full h-full object-cover"
                     />
-                    <div className="absolute top-3 left-3 bg-[#FF1E1E] text-white font-mono text-[9px] font-bold uppercase tracking-widest px-2 py-1">
+                    <div className="absolute top-3 left-3 bg-[#991B1B] text-white font-mono text-[9px] font-bold uppercase tracking-widest px-2 py-1">
                       {portfolioCards[0].badgeText}
                     </div>
                   </div>
@@ -268,7 +268,7 @@ export const HomepageExperimentalCulture: React.FC<HomepageVariantProps> = ({
                       key={cap.studio}
                       className="border border-white/15 bg-white/[0.03] p-3 flex flex-col justify-between gap-2"
                     >
-                      <span className="font-mono text-[9px] uppercase tracking-widest text-[#FF1E1E]">
+                      <span className="font-mono text-[9px] uppercase tracking-widest text-[#991B1B]">
                         0{idx + 1} · {cap.studio.replace("_", " ")}
                       </span>
                       <div>
@@ -289,7 +289,7 @@ export const HomepageExperimentalCulture: React.FC<HomepageVariantProps> = ({
                 <button
                   type="button"
                   onClick={() => setActiveTab("resources")}
-                  className="text-white hover:text-[#FF1E1E] inline-flex items-center gap-1 cursor-pointer font-bold"
+                  className="text-white hover:text-[#991B1B] inline-flex items-center gap-1 cursor-pointer font-bold"
                 >
                   <span>RESOURCES</span>
                   <ArrowUpRight className="w-3.5 h-3.5" />
@@ -299,7 +299,7 @@ export const HomepageExperimentalCulture: React.FC<HomepageVariantProps> = ({
           </div>
 
           {/* Compositor-Only Kinetic Culture Ticker */}
-          <div className="overflow-hidden border-t-2 border-[var(--bento-border)] bg-[#FF1E1E] text-white py-2.5">
+          <div className="overflow-hidden border-t-2 border-[var(--bento-border)] bg-[#991B1B] text-white py-2.5">
             {animateTicker ? (
               <div className="kh-marquee-track font-mono text-[11px] font-bold uppercase tracking-[0.22em]">
                 {tickerPhrases.map((phrase, idx) => (
@@ -331,7 +331,7 @@ export const HomepageExperimentalCulture: React.FC<HomepageVariantProps> = ({
             >
               <div className="space-y-3">
                 <div className="flex items-center justify-between">
-                  <span className="font-doc-prestige italic text-4xl text-[#FF1E1E]">I.</span>
+                  <span className="font-doc-prestige italic text-4xl text-[#991B1B]">I.</span>
                   <span className="font-mono text-[10px] font-bold uppercase tracking-[0.2em] text-[var(--bento-muted)]">
                     ARTIST DIRECTION
                   </span>
@@ -346,7 +346,7 @@ export const HomepageExperimentalCulture: React.FC<HomepageVariantProps> = ({
               <button
                 type="button"
                 onClick={() => handleOpenWorkspace("artist")}
-                className="self-start inline-flex items-center gap-2 font-mono text-xs font-bold uppercase tracking-wider text-[#FF1E1E] hover:underline cursor-pointer"
+                className="self-start inline-flex items-center gap-2 font-mono text-xs font-bold uppercase tracking-wider text-[#991B1B] hover:underline cursor-pointer"
               >
                 <span>{user ? "Open Artist Workspace" : "Enter Artist Track"}</span>
                 <ArrowRight className="w-3.5 h-3.5" />
@@ -359,7 +359,7 @@ export const HomepageExperimentalCulture: React.FC<HomepageVariantProps> = ({
             >
               <div className="space-y-3">
                 <div className="flex items-center justify-between">
-                  <span className="font-doc-prestige italic text-4xl text-[#FF1E1E]">II.</span>
+                  <span className="font-doc-prestige italic text-4xl text-[#991B1B]">II.</span>
                   <span className="font-mono text-[10px] font-bold uppercase tracking-[0.2em] text-zinc-400">
                     BRAND OPERATIONS
                   </span>
@@ -374,10 +374,10 @@ export const HomepageExperimentalCulture: React.FC<HomepageVariantProps> = ({
               <button
                 type="button"
                 onClick={() => handleOpenWorkspace("brand")}
-                className="self-start inline-flex items-center gap-2 font-mono text-xs font-bold uppercase tracking-wider text-white hover:text-[#FF1E1E] cursor-pointer"
+                className="self-start inline-flex items-center gap-2 font-mono text-xs font-bold uppercase tracking-wider text-white hover:text-[#991B1B] cursor-pointer"
               >
                 <span>{user ? "Open Business Workspace" : "Enter Business Track"}</span>
-                <ArrowRight className="w-3.5 h-3.5 text-[#FF1E1E]" />
+                <ArrowRight className="w-3.5 h-3.5 text-[#991B1B]" />
               </button>
             </article>
           </section>
@@ -388,7 +388,7 @@ export const HomepageExperimentalCulture: React.FC<HomepageVariantProps> = ({
           <section id="studio-specimens" className="space-y-4">
             <div className="flex flex-wrap items-end justify-between gap-3 border-b-2 border-[var(--bento-border)] pb-3">
               <div>
-                <span className="font-mono text-[10px] font-bold uppercase tracking-[0.2em] text-[#FF1E1E]">
+                <span className="font-mono text-[10px] font-bold uppercase tracking-[0.2em] text-[#991B1B]">
                   Client-Approved Archive
                 </span>
                 <h2 className="font-['Space_Grotesk'] text-2xl sm:text-4xl font-black uppercase tracking-tight text-[var(--bento-text)]">
@@ -398,10 +398,10 @@ export const HomepageExperimentalCulture: React.FC<HomepageVariantProps> = ({
               <button
                 type="button"
                 onClick={() => setActiveTab("portfolio")}
-                className="font-mono text-xs font-bold uppercase tracking-wider text-[var(--bento-text)] hover:text-[#FF1E1E] inline-flex items-center gap-1.5 cursor-pointer"
+                className="font-mono text-xs font-bold uppercase tracking-wider text-[var(--bento-text)] hover:text-[#991B1B] inline-flex items-center gap-1.5 cursor-pointer"
               >
                 <span>View Full Portfolio</span>
-                <ArrowRight className="w-3.5 h-3.5 text-[#FF1E1E]" />
+                <ArrowRight className="w-3.5 h-3.5 text-[#991B1B]" />
               </button>
             </div>
 
@@ -410,7 +410,7 @@ export const HomepageExperimentalCulture: React.FC<HomepageVariantProps> = ({
                 <article
                   key={card.id}
                   onClick={() => navigateToPortfolioSlug(card.slug, setActiveTab)}
-                  className="group cursor-pointer border-2 border-[var(--bento-border)] bg-[var(--bento-card)] hover:border-[#FF1E1E] transition-colors flex flex-col justify-between"
+                  className="group cursor-pointer border-2 border-[var(--bento-border)] bg-[var(--bento-card)] hover:border-[#991B1B] transition-colors flex flex-col justify-between"
                 >
                   <div className="aspect-[4/3] w-full overflow-hidden bg-black border-b border-[var(--bento-border)] relative">
                     <img
@@ -424,7 +424,7 @@ export const HomepageExperimentalCulture: React.FC<HomepageVariantProps> = ({
                   </div>
                   <div className="p-4 space-y-2 flex-1 flex flex-col justify-between">
                     <div className="space-y-1">
-                      <div className="font-mono text-[9px] font-bold uppercase tracking-wider text-[#FF1E1E] truncate">
+                      <div className="font-mono text-[9px] font-bold uppercase tracking-wider text-[#991B1B] truncate">
                         {card.tag}
                       </div>
                       <h3 className="font-['Space_Grotesk'] text-base font-bold text-[var(--bento-text)]">
@@ -436,7 +436,7 @@ export const HomepageExperimentalCulture: React.FC<HomepageVariantProps> = ({
                     </div>
                     <div className="pt-2 border-t border-[var(--bento-border)] flex items-center justify-between font-mono text-[10px] text-[var(--bento-muted)]">
                       <span>{card.badgeText}</span>
-                      <ArrowUpRight className="w-3.5 h-3.5 text-[#FF1E1E]" />
+                      <ArrowUpRight className="w-3.5 h-3.5 text-[#991B1B]" />
                     </div>
                   </div>
                 </article>
@@ -450,7 +450,7 @@ export const HomepageExperimentalCulture: React.FC<HomepageVariantProps> = ({
           <section className="grid grid-cols-1 lg:grid-cols-12 gap-6">
             {showSection("capabilities") && (
               <div className="lg:col-span-6 border-2 border-[var(--bento-border)] bg-[var(--bento-card)] p-5 sm:p-7 space-y-4">
-                <div className="font-mono text-[10px] font-bold uppercase tracking-[0.2em] text-[#FF1E1E]">
+                <div className="font-mono text-[10px] font-bold uppercase tracking-[0.2em] text-[#991B1B]">
                   Studio Capabilities
                 </div>
                 <h2 className="font-['Space_Grotesk'] text-2xl font-black uppercase text-[var(--bento-text)]">
@@ -461,7 +461,7 @@ export const HomepageExperimentalCulture: React.FC<HomepageVariantProps> = ({
                     <div key={cap.studio} className="py-3.5 flex items-start justify-between gap-4">
                       <div className="space-y-1">
                         <div className="font-['Space_Grotesk'] text-sm font-bold text-[var(--bento-text)]">
-                          <span className="font-mono text-[#FF1E1E] mr-2">0{idx + 1}</span>
+                          <span className="font-mono text-[#991B1B] mr-2">0{idx + 1}</span>
                           {cap.label}
                         </div>
                         <p className="text-xs text-[var(--bento-muted)]">{cap.description}</p>
@@ -469,7 +469,7 @@ export const HomepageExperimentalCulture: React.FC<HomepageVariantProps> = ({
                       <button
                         type="button"
                         onClick={() => openBriefModal(activeRole)}
-                        className="shrink-0 font-mono text-[10px] font-bold uppercase border border-[var(--bento-border)] px-2.5 py-1 hover:border-[#FF1E1E] cursor-pointer"
+                        className="shrink-0 font-mono text-[10px] font-bold uppercase border border-[var(--bento-border)] px-2.5 py-1 hover:border-[#991B1B] cursor-pointer"
                       >
                         Brief
                       </button>
@@ -482,13 +482,13 @@ export const HomepageExperimentalCulture: React.FC<HomepageVariantProps> = ({
             {showSection("journal") && (
               <div className="lg:col-span-6 border-2 border-[var(--bento-border)] bg-[var(--bento-card)] p-5 sm:p-7 space-y-4">
                 <div className="flex items-center justify-between">
-                  <span className="font-mono text-[10px] font-bold uppercase tracking-[0.2em] text-[#FF1E1E]">
+                  <span className="font-mono text-[10px] font-bold uppercase tracking-[0.2em] text-[#991B1B]">
                     Cultural Dispatches
                   </span>
                   <button
                     type="button"
                     onClick={() => setActiveTab("journal")}
-                    className="font-mono text-[10px] font-bold uppercase text-[var(--bento-text)] hover:text-[#FF1E1E] cursor-pointer"
+                    className="font-mono text-[10px] font-bold uppercase text-[var(--bento-text)] hover:text-[#991B1B] cursor-pointer"
                   >
                     All Essays →
                   </button>
@@ -507,15 +507,15 @@ export const HomepageExperimentalCulture: React.FC<HomepageVariantProps> = ({
                         <EditorialThumbnail article={article} aspectClassName="aspect-[4/3]" />
                       </div>
                       <div className="space-y-1 min-w-0 flex-1">
-                        <div className="font-mono text-[10px] font-bold uppercase text-[#FF1E1E] tabular-nums">
+                        <div className="font-mono text-[10px] font-bold uppercase text-[#991B1B] tabular-nums">
                           {article.pillarLabel} · {article.readTime}
                           {(article.viewCount || 0) > 0 ? ` · ${article.viewCount?.toLocaleString()} reads` : ""}
                         </div>
-                        <h3 className="font-['Space_Grotesk'] text-sm font-bold text-[var(--bento-text)] group-hover:text-[#FF1E1E] transition-colors line-clamp-2">
+                        <h3 className="font-['Space_Grotesk'] text-sm font-bold text-[var(--bento-text)] group-hover:text-[#991B1B] transition-colors line-clamp-2">
                           {article.title}
                         </h3>
                       </div>
-                      <ArrowUpRight className="w-4 h-4 text-[var(--bento-muted)] group-hover:text-[#FF1E1E] shrink-0 mt-1" />
+                      <ArrowUpRight className="w-4 h-4 text-[var(--bento-muted)] group-hover:text-[#991B1B] shrink-0 mt-1" />
                     </article>
                   ))}
                 </div>
@@ -529,7 +529,7 @@ export const HomepageExperimentalCulture: React.FC<HomepageVariantProps> = ({
           <section id="membership" className="border-2 border-[var(--bento-border)] bg-[var(--bento-card)] p-6 sm:p-8 space-y-5">
             <div className="flex flex-wrap items-end justify-between gap-3 border-b border-[var(--bento-border)] pb-4">
               <div>
-                <div className="font-mono text-[10px] font-bold uppercase tracking-[0.2em] text-[#FF1E1E]">
+                <div className="font-mono text-[10px] font-bold uppercase tracking-[0.2em] text-[#991B1B]">
                   Infrastructure Access · {activeRole === "artist" ? "Artist" : "Brand"} Track
                 </div>
                 <h2 className="font-['Space_Grotesk'] text-2xl sm:text-3xl font-black uppercase text-[var(--bento-text)] mt-1">
@@ -539,7 +539,7 @@ export const HomepageExperimentalCulture: React.FC<HomepageVariantProps> = ({
               <button
                 type="button"
                 onClick={() => openSignup(activeRole, "membership")}
-                className="font-mono text-xs font-bold uppercase text-[#FF1E1E] hover:underline cursor-pointer"
+                className="font-mono text-xs font-bold uppercase text-[#991B1B] hover:underline cursor-pointer"
               >
                 Compare All Plans →
               </button>
@@ -553,13 +553,13 @@ export const HomepageExperimentalCulture: React.FC<HomepageVariantProps> = ({
                     key={plan.plan}
                     className={`p-5 sm:p-6 border-2 flex flex-col justify-between gap-4 ${
                       isPro
-                        ? "border-[#FF1E1E] bg-[var(--bento-elevated)]"
+                        ? "border-[#991B1B] bg-[var(--bento-elevated)]"
                         : "border-[var(--bento-border)] bg-[var(--bento-bg)]"
                     }`}
                   >
                     <div className="space-y-2">
                       <div className="flex items-center justify-between font-mono text-xs">
-                        <span className="font-bold uppercase text-[#FF1E1E]">{plan.label}</span>
+                        <span className="font-bold uppercase text-[#991B1B]">{plan.label}</span>
                         <span className="font-bold text-[var(--bento-text)]">
                           {formatMonthlyPriceSummary(plan)}
                         </span>
@@ -575,8 +575,8 @@ export const HomepageExperimentalCulture: React.FC<HomepageVariantProps> = ({
                       onClick={() => openSignup(activeRole, "membership")}
                       className={`min-h-10 font-mono text-xs font-bold uppercase tracking-wider px-4 py-2 flex items-center justify-center gap-2 cursor-pointer transition-colors ${
                         isPro
-                          ? "bg-[#FF1E1E] text-white hover:bg-[#e01818]"
-                          : "border border-[var(--bento-border)] text-[var(--bento-text)] hover:border-[#FF1E1E]"
+                          ? "bg-[#991B1B] text-white hover:bg-[#7F1D1D]"
+                          : "border border-[var(--bento-border)] text-[var(--bento-text)] hover:border-[#991B1B]"
                       }`}
                     >
                       <span>{isPro ? "Activate Pro Studio" : "Start Free"}</span>

@@ -211,9 +211,9 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   const themeActions = [
     {
       id: "theme-crimson",
-      title: "Switch Theme: Keedohub Crimson (Signature Red)",
-      description: "High-contrast Carbon Noir & Crimson Red styling",
-      icon: <Sparkles className="w-4 h-4 text-[#EF4444]" />,
+      title: "Switch Theme: Keedohub Crimson (Dark Vibe Red)",
+      description: "High-contrast Carbon Noir & Dark Vibe Crimson styling",
+      icon: <Sparkles className="w-4 h-4 text-[#C53030]" />,
       action: () => {
         setColorTheme("keedohub-red");
         onClose();

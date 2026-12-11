@@ -123,17 +123,13 @@ export const EditorialThumbnail: React.FC<EditorialThumbnailProps> = ({
       String(article.pillarLabel || "KH / CULTURE").toUpperCase();
     const lines = wrapTitleLines(article.title, 26, 3);
 
-    const isLightPaper =
-      article.franchise === "fix_this_brand" ||
-      article.pillar === "brand" ||
-      seed % 2 === 0;
-
-    const bg = isLightPaper ? "#FBF9F5" : "#23232A";
-    const surface = isLightPaper ? "#EFE9DD" : "#2E2E38";
-    const ink = isLightPaper ? "#121214" : "#FAFAFA";
-    const muted = isLightPaper ? "#5C564E" : "#A1A1AA";
-    const rule = isLightPaper ? "#DDD4C6" : "#3F3F4C";
-    const accent = "#FF1E1E";
+    // Standard default studio gray palette across all thumbnails (never white)
+    const bg = "#23232A";
+    const surface = "#2E2E38";
+    const ink = "#FAFAFA";
+    const muted = "#A1A1AA";
+    const rule = "#3F3F4C";
+    const accent = "#991B1B";
 
     const titleLower = (article.title || "").toLowerCase();
     const motif =

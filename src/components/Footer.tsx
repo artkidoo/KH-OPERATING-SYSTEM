@@ -62,7 +62,7 @@ export const Footer: React.FC<FooterProps> = ({ setActiveTab, openBriefModal }) 
                   href={`mailto:${publicContact.officialEmail}`}
                   className="hover:text-[var(--bento-text)] transition-colors inline-flex items-center gap-1 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-pill-text)]"
                 >
-                  <Mail className="w-3 h-3 text-[#FF1E1E] shrink-0" />
+                  <Mail className="w-3 h-3 text-[var(--accent-pill-text)] shrink-0" />
                   <span>{publicContact.officialEmail}</span>
                 </a>
               ) : (
@@ -71,7 +71,7 @@ export const Footer: React.FC<FooterProps> = ({ setActiveTab, openBriefModal }) 
                   onClick={() => handleNavigate("contact")}
                   className="hover:text-[var(--bento-text)] transition-colors inline-flex items-center gap-1 rounded cursor-pointer text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-pill-text)]"
                 >
-                  <Mail className="w-3 h-3 text-[#FF1E1E] shrink-0" />
+                  <Mail className="w-3 h-3 text-[var(--accent-pill-text)] shrink-0" />
                   <span>Studio Contact Desk</span>
                 </button>
               )}

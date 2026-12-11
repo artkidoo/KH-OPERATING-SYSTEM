@@ -238,15 +238,15 @@ export const HeroStudioOS: React.FC<HeroStudioOSProps> = ({
 
           {/* Top App Toolbar Line */}
           <line x1="58" y1="42" x2="322" y2="42" stroke="var(--bento-border)" strokeWidth="1" />
-          <circle cx="69" cy="33" r="2.2" fill="#FF1E1E" />
+          <circle cx="69" cy="33" r="2.2" fill="#991B1B" />
           <circle cx="77" cy="33" r="2.2" fill="var(--bento-subtle)" fillOpacity="0.6" />
           <circle cx="85" cy="33" r="2.2" fill="var(--bento-subtle)" fillOpacity="0.4" />
           <rect x="148" y="30" width="84" height="6" rx="3" fill="var(--bento-muted)" fillOpacity="0.22" />
-          <rect x="292" y="29" width="20" height="8" rx="4" fill="#FF1E1E" fillOpacity="0.85" />
+          <rect x="292" y="29" width="20" height="8" rx="4" fill="#991B1B" fillOpacity="0.85" />
 
           {/* Left Layer Stack Panel */}
           <line x1="112" y1="42" x2="112" y2="164" stroke="var(--bento-border)" strokeWidth="1" />
-          <rect x="66" y="54" width="38" height="10" rx="3" fill="#FF1E1E" fillOpacity="0.16" stroke="#FF1E1E" strokeOpacity="0.55" strokeWidth="0.9" />
+          <rect x="66" y="54" width="38" height="10" rx="3" fill="#991B1B" fillOpacity="0.16" stroke="#991B1B" strokeOpacity="0.55" strokeWidth="0.9" />
           <rect x="70" y="57.5" width="22" height="3" rx="1.5" fill="var(--bento-text)" fillOpacity="0.85" />
           <rect x="66" y="70" width="38" height="10" rx="3" fill="transparent" stroke="var(--bento-border)" strokeWidth="0.8" />
           <rect x="70" y="73.5" width="26" height="3" rx="1.5" fill="var(--bento-muted)" fillOpacity="0.55" className="kh-vec-layer-pulse" />
@@ -292,20 +292,20 @@ export const HeroStudioOS: React.FC<HeroStudioOSProps> = ({
               strokeWidth="1.2"
               strokeDasharray="18 6"
             />
-            <circle cx="177" cy="91" r="2.3" fill="#FF1E1E" />
+            <circle cx="177" cy="91" r="2.3" fill="#991B1B" />
           </g>
-          <circle cx="161" cy="91" r="5" fill="#FF1E1E" />
+          <circle cx="161" cy="91" r="5" fill="#991B1B" />
 
           {/* Animated Vector Bezier Curve Drawing */}
           <path
             d="M196 112 C206 72, 224 72, 234 94 C240 107, 246 80, 252 68"
-            stroke="#FF1E1E"
+            stroke="#991B1B"
             strokeWidth="2"
             strokeLinecap="round"
             className="kh-vec-draw"
           />
           <circle cx="196" cy="112" r="2.2" fill="var(--bento-text)" />
-          <circle cx="252" cy="68" r="2.2" fill="#FF1E1E" />
+          <circle cx="252" cy="68" r="2.2" fill="#991B1B" />
 
           {/* Artboard Typography Placeholder Lines */}
           <rect x="196" y="124" width="48" height="5" rx="2.5" fill="var(--bento-text)" fillOpacity="0.85" />
@@ -316,19 +316,19 @@ export const HeroStudioOS: React.FC<HeroStudioOSProps> = ({
           {/* Right Vector Inspector Panel */}
           <line x1="270" y1="42" x2="270" y2="164" stroke="var(--bento-border)" strokeWidth="1" />
           <rect x="278" y="54" width="36" height="18" rx="3" fill="transparent" stroke="var(--bento-border)" strokeWidth="0.9" />
-          <rect x="282" y="59" width="8" height="8" rx="2" fill="#FF1E1E" />
+          <rect x="282" y="59" width="8" height="8" rx="2" fill="#991B1B" />
           <rect x="293" y="59" width="8" height="8" rx="2" fill="var(--bento-text)" fillOpacity="0.8" />
           <rect x="304" y="59" width="6" height="8" rx="1.5" fill="var(--bento-muted)" fillOpacity="0.4" />
           <rect x="278" y="80" width="36" height="4" rx="2" fill="var(--bento-muted)" fillOpacity="0.5" />
           <rect x="278" y="88" width="28" height="4" rx="2" fill="var(--bento-muted)" fillOpacity="0.3" />
           <rect x="278" y="100" width="36" height="24" rx="3" fill="transparent" stroke="var(--bento-border)" strokeWidth="0.9" />
-          <path d="M283 116 L291 109 L298 114 L308 106" stroke="#FF1E1E" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+          <path d="M283 116 L291 109 L298 114 L308 106" stroke="#991B1B" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
 
           {/* Bottom Timeline Strip inside Vector Screen */}
           <line x1="58" y1="164" x2="322" y2="164" stroke="var(--bento-border)" strokeWidth="1" />
           <rect x="72" y="172" width="164" height="4" rx="2" fill="var(--bento-border)" strokeOpacity="0.7" />
           <g className="kh-vec-playhead">
-            <rect x="72" y="172" width="32" height="4" rx="2" fill="#FF1E1E" />
+            <rect x="72" y="172" width="32" height="4" rx="2" fill="#991B1B" />
             <circle cx="104" cy="174" r="3" fill="var(--bento-text)" />
           </g>
           <rect x="252" y="171" width="56" height="6" rx="3" fill="var(--bento-muted)" fillOpacity="0.3" />

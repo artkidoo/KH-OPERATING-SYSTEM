@@ -36,7 +36,7 @@ export const KeedohubLogo: React.FC<KeedohubLogoProps> = ({
   const currentSize = sizeMap[size] || sizeMap.md;
 
   // Determine colors based on theme
-  // Red color: #DC2626 / #E11D48
+  // Red color: #991B1B / #E11D48
   // Secondary color: White in dark mode, Black/Charcoal in light mode (using CSS variable or currentColor)
   const secondaryColorClass =
     theme === "dark"
@@ -64,7 +64,7 @@ export const KeedohubLogo: React.FC<KeedohubLogoProps> = ({
           {/* 1. Red angled block on left with V-notch */}
           <path
             d="M 120 126 H 226 L 126 226 L 226 326 H 120 Z"
-            className="fill-[#DC2626] transition-colors"
+            className="fill-[#991B1B] transition-colors"
           />
 
           {/* 2. KH Monogram Arrow & H shape (White in Dark mode, Black in Light mode) */}
@@ -85,7 +85,7 @@ export const KeedohubLogo: React.FC<KeedohubLogoProps> = ({
                 : theme === "light"
                 ? "text-zinc-950"
                 : "text-[var(--bento-text)]"
-            } group-hover:text-[#DC2626] transition-colors`}
+            } group-hover:text-[#991B1B] transition-colors`}
           >
             KEEDOHUB
           </span>
@@ -137,7 +137,7 @@ export const KeedohubIconBadge: React.FC<{
       >
         <path
           d="M 120 126 H 226 L 126 226 L 226 326 H 120 Z"
-          className="fill-[#DC2626]"
+          className="fill-[#991B1B]"
         />
         <path
           d="M 180 226 L 286 126 V 202 H 346 V 126 H 396 V 326 H 346 V 250 H 286 V 326 Z"
@@ -175,7 +175,7 @@ export const KeedohubBrandCard: React.FC<{
         >
           <path
             d="M 120 126 H 226 L 126 226 L 226 326 H 120 Z"
-            fill="#DC2626"
+            fill="#991B1B"
           />
           <path
             d="M 180 226 L 286 126 V 202 H 346 V 126 H 396 V 326 H 346 V 250 H 286 V 326 Z"
