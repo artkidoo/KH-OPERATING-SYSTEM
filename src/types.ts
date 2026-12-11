@@ -1008,6 +1008,12 @@ export interface WorkspaceNotificationPreferences {
   billingAlerts?: boolean;
   releaseAlerts?: boolean;
   emailNotifications?: boolean;
+  weeklyDigestOptIn?: boolean;
+  digestFrequency?: "weekly" | "biweekly" | "off";
+  resourceDropAlerts?: boolean;
+  quietMode?: boolean;
+  maxWeeklyLifecycleEmails?: number;
+  unsubscribedAt?: string | null;
 }
 
 export interface BriefClarification {
@@ -5369,3 +5375,317 @@ export interface ArticleViewEventRecord {
   dayKey: string;
   createdAt: string;
 }
+
+// =============================================================================
+// PHASE 25: MEMBER ACTIVATION & LIFECYCLE INTELLIGENCE
+// =============================================================================
+
+export type LifecycleStateName =
+  | "registered"
+  | "onboarding_incomplete"
+  | "activated"
+  | "exploring"
+  | "active_project"
+  | "awaiting_customer_action"
+  | "awaiting_production"
+  | "deliverable_available"
+  | "dormant"
+  | "returning"
+  | "membership_eligible"
+  | "membership_active";
+
+export interface ActivationMilestone {
+  id: string;
+  title: string;
+  description: string;
+  completed: boolean;
+  completedAt?: string;
+  actionSection: string;
+  actionLabel: string;
+  weight: number;
+}
+
+export interface PendingPublicHandoff {
+  source: string;
+  track?: IdentityType;
+  toolId?: CultureInteractiveToolId;
+  toolInput?: Record<string, string>;
+  toolTitle?: string;
+  cultureSlug?: string;
+  promotionId?: string;
+  savedArticleSlugs?: string[];
+  savedDropIds?: string[];
+  savedRadarIds?: string[];
+  followedFranchises?: CultureFranchiseId[];
+  createdAt: string;
+  appliedAt?: string;
+}
+
+export interface OnboardingDraftRecord {
+  id: string;
+  userId: string;
+  workspaceId?: string;
+  identityType: IdentityType;
+  currentStep: number;
+  skipped: boolean;
+  skippedAt?: string;
+  completed: boolean;
+  completedAt?: string;
+  fields: Record<string, any>;
+  pendingHandoff?: PendingPublicHandoff | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface LifecycleTransitionEntry {
+  from: LifecycleStateName | null;
+  to: LifecycleStateName;
+  reason: string;
+  triggerEvent: string;
+  at: string;
+}
+
+export interface LifecycleStateRecord {
+  id: string;
+  workspaceId: string;
+  userId: string;
+  identityType: IdentityType;
+  state: LifecycleStateName;
+  previousState?: LifecycleStateName;
+  activationScore: number;
+  isActivated: boolean;
+  activatedAt?: string;
+  milestonesCompleted: string[];
+  lastTransitionReason: string;
+  stateEnteredAt: string;
+  lastMemberActivityAt: string;
+  dormantSince?: string;
+  transitionHistory: LifecycleTransitionEntry[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface LifecycleAttributionContext {
+  channel?: string;
+  cultureSlug?: string;
+  toolId?: string;
+  promotionId?: string;
+  challengeId?: string;
+  dropId?: string;
+}
+
+export interface LifecycleEventRecord {
+  id: string;
+  workspaceId?: string;
+  userId: string;
+  identityType?: IdentityType;
+  eventType: string;
+  source?: string;
+  idempotencyKey: string;
+  entityType?: string;
+  entityId?: string;
+  attribution?: LifecycleAttributionContext;
+  payload?: Record<string, any>;
+  status: "processed" | "deduplicated" | "failed";
+  attempts: number;
+  lastError?: string;
+  createdAt: string;
+  processedAt?: string;
+}
+
+export interface GuidanceDismissalRecord {
+  id: string;
+  workspaceId: string;
+  userId: string;
+  guidanceId: string;
+  action: "dismissed" | "snoozed" | "completed";
+  snoozeUntil?: string;
+  reason?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ContextualGuidanceItem {
+  id: string;
+  category:
+    | "activation"
+    | "onboarding"
+    | "continuation"
+    | "review"
+    | "tool"
+    | "resource"
+    | "editorial"
+    | "membership";
+  priority: number;
+  title: string;
+  summary: string;
+  reason: string;
+  ctaLabel: string;
+  targetSection?: string;
+  targetTab?: string;
+  targetSlug?: string;
+  dismissible: boolean;
+  entityId?: string;
+  badge?: string;
+}
+
+export interface LifecycleContinueWorkItem {
+  id: string;
+  kind: "release" | "project" | "request" | "review" | "creative_project" | "document";
+  title: string;
+  subtitle: string;
+  status: string;
+  targetSection: string;
+  entityId?: string;
+  updatedAt: string;
+}
+
+export interface LifecycleRecentDeliverableItem {
+  id: string;
+  title: string;
+  kind: "asset" | "deliverable" | "document";
+  url?: string;
+  format?: string;
+  createdAt: string;
+  targetSection: string;
+}
+
+export interface LifecycleWorkspaceSummary {
+  lifecycle: LifecycleStateRecord;
+  activation: {
+    score: number;
+    completedCount: number;
+    totalCount: number;
+    isActivated: boolean;
+    bannerDismissed: boolean;
+    milestones: ActivationMilestone[];
+  };
+  onboarding: {
+    completed: boolean;
+    skipped: boolean;
+    currentStep: number;
+    hasDraft: boolean;
+    missingEssentialFields: string[];
+    completenessPct: number;
+  };
+  guidance: ContextualGuidanceItem[];
+  continueWork: LifecycleContinueWorkItem[];
+  recentDeliverables: LifecycleRecentDeliverableItem[];
+  savedCulture: {
+    savedArticles: Array<{ id: string; slug: string; title: string; category: string }>;
+    savedDrops: Array<{ id: string; title: string; resourceType: string }>;
+    followedFranchises: CultureFranchiseId[];
+  };
+  membershipContext: {
+    effectiveTier: "free" | "pro";
+    effectivePlanCode: string;
+    planLabel: string;
+    usage: {
+      storagePct: number;
+      requestsPct: number;
+      generationsPct: number;
+      exportsPct: number;
+    };
+    upgradeRecommended: boolean;
+    upgradeReason?: string;
+    proValueHighlights: string[];
+  };
+}
+
+export interface MembershipDiscoverySummary {
+  workspaceId: string;
+  identityType: IdentityType;
+  effectiveTier: "free" | "pro";
+  effectivePlanCode: string;
+  plans: Array<{
+    plan: string;
+    name: string;
+    tier: string;
+    availability: "active" | "coming_soon";
+    purchasable: boolean;
+    tagline: string;
+    storageMB: number;
+    generations: number;
+    exports: number;
+    productionRequests: number;
+    revisions: number;
+    pricing: {
+      monthlyUSD: number;
+      annualUSD: number;
+      monthlyNGN: number;
+      annualNGN: number;
+    };
+    features: string[];
+  }>;
+  breakdown: {
+    includedInCurrentPlan: Array<{ label: string; detail: string }>;
+    unlockedWithPro: Array<{ label: string; detail: string }>;
+    bespokeStudioServices: Array<{ label: string; detail: string }>;
+    futureExpansionRoadmap: Array<{ label: string; detail: string }>;
+  };
+  usageHeadroom: {
+    storagePct: number;
+    requestsPct: number;
+    generationsPct: number;
+    exportsPct: number;
+    nearLimitReasons: string[];
+  };
+}
+
+export interface AdminLifecycleOverview {
+  generatedAt: string;
+  totals: {
+    totalUsers: number;
+    totalWorkspaces: number;
+    artistWorkspaces: number;
+    brandWorkspaces: number;
+    onboardingCompleted: number;
+    onboardingIncomplete: number;
+    onboardingSkipped: number;
+    onboardingCompletionRatePct: number;
+    activatedWorkspaces: number;
+    activationRatePct: number;
+    dormantWorkspaces: number;
+    returningWorkspaces: number;
+    activeMembershipWorkspaces: number;
+    membershipEligibleWorkspaces: number;
+  };
+  stateDistribution: Array<{
+    state: LifecycleStateName;
+    count: number;
+    artistCount: number;
+    brandCount: number;
+  }>;
+  activationFunnel: Array<{
+    stage: string;
+    count: number;
+    ratePct: number;
+  }>;
+  featureAdoption: Array<{
+    feature: string;
+    workspacesUsing: number;
+    adoptionRatePct: number;
+  }>;
+  conversionAttribution: Array<{
+    source: string;
+    events: number;
+    activatedWorkspaces: number;
+    proSubscriptions: number;
+  }>;
+  notificationHealth: {
+    providerReadiness: string;
+    activeProvider: string;
+    workerActive: boolean;
+    totalOutbox: number;
+    delivered: number;
+    failed: number;
+    deadLetter: number;
+    disabled: number;
+    pending: number;
+    optedOutWorkspaces: number;
+    frequencyCappedEvents: number;
+  };
+  recentEvents: LifecycleEventRecord[];
+  automationFailures: LifecycleEventRecord[];
+}
+

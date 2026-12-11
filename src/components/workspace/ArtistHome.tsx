@@ -25,6 +25,7 @@ import { ArtistReleasePlan } from "../../types";
 import { RequestCoverArtworkModal } from "./RequestCoverArtworkModal";
 import { WorkspaceCulturePulse } from "../culture/WorkspaceCulturePulse";
 import { WorkspaceVectorScene } from "./WorkspaceVectorScene";
+import { LifecycleIntelligenceStrip } from "./LifecycleIntelligenceStrip";
 
 export function ArtistHome({
   onNotify,
@@ -390,6 +391,13 @@ export function ArtistHome({
           </button>
         ))}
       </nav>
+
+      <LifecycleIntelligenceStrip
+        workspaceId={activeWorkspace?.id}
+        identity="artist"
+        onNavigateSection={onNavigateSection}
+        onNotify={onNotify}
+      />
 
       {/* Current Release & Rollout Gate */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

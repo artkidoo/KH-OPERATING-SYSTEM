@@ -1,6 +1,11 @@
 import React, { createContext, useContext, useState, useEffect, ReactNode, useCallback } from "react";
 import { User, Workspace, IdentityType, OnboardingPayload } from "../types";
 import { api, getStoredToken, setStoredToken, AUTH_EXPIRED_EVENT } from "../services/api";
+import {
+  clearPendingPublicHandoff,
+  collectLocalCulturePreferencesForHandoff,
+  readPendingPublicHandoff,
+} from "../utils/publicHandoff";
 
 interface OnboardingModalOptions {
   isNewAccount?: boolean;
@@ -113,6 +118,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setOnboardingOptions({});
   };
 
+  const syncPendingHandoffIfAny = useCallback(async (workspaceId?: string | null, isDemoSession?: boolean) => {
+    if (!workspaceId || isDemoSession) return;
+    const handoff = readPendingPublicHandoff() || collectLocalCulturePreferencesForHandoff();
+    if (!handoff) return;
+    try {
+      await api.lifecycle.applyHandoff(workspaceId, handoff);
+      clearPendingPublicHandoff();
+    } catch {
+      // Non-blocking: leave handoff in storage only if server call failed temporarily
+    }
+  }, []);
+
   const completeOnboarding = async (payload: OnboardingPayload): Promise<Workspace> => {
     const res = await api.workspaces.initializeOnboarding(payload);
     const initializedWs = res.workspace;
@@ -129,6 +146,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setActiveWorkspace(initializedWs);
     setIsOnboardingOpen(false);
     setOnboardingOptions({});
+    void syncPendingHandoffIfAny(initializedWs.id, isDemo);
     return initializedWs;
   };
 
@@ -140,7 +158,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setWorkspaces(res.workspaces);
       setActiveWorkspace(res.activeWorkspace);
       setToken(getStoredToken());
-      setIsDemo(Boolean(res.isDemo));
+      const demoFlag = Boolean(res.isDemo);
+      setIsDemo(demoFlag);
+      void syncPendingHandoffIfAny(res.activeWorkspace?.id, demoFlag);
       return res.user;
     } finally {
       setIsLoading(false);
@@ -216,17 +236,35 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }): Promise<User> => {
     setIsLoading(true);
     try {
-      const res = await api.auth.signup(data);
+      const pendingHandoff = readPendingPublicHandoff() || collectLocalCulturePreferencesForHandoff();
+      const res = await api.auth.signup({
+        ...data,
+        ...(pendingHandoff
+          ? {
+              attributionSource: pendingHandoff.source,
+              attribution: {
+                channel: pendingHandoff.source,
+                toolId: pendingHandoff.toolId,
+                cultureSlug: pendingHandoff.cultureSlug,
+                promotionId: pendingHandoff.promotionId,
+              },
+            }
+          : {}),
+      });
       setUser(res.user);
       setWorkspaces(res.workspaces);
       setActiveWorkspace(res.activeWorkspace);
       setToken(getStoredToken());
       setIsDemo(false);
-      
+
+      if (res.activeWorkspace?.id) {
+        void syncPendingHandoffIfAny(res.activeWorkspace.id, false);
+      }
+
       // Trigger progressive setup wizard for newly registered user
       setOnboardingOptions({
         isNewAccount: true,
-        defaultIdentity: data.identityType || "artist",
+        defaultIdentity: data.identityType || pendingHandoff?.track || "artist",
         existingWorkspaceId: res.activeWorkspace?.id,
       });
       setIsOnboardingOpen(true);

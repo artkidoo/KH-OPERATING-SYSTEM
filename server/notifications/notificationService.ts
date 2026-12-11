@@ -65,7 +65,11 @@ export type CanonicalNotificationEvent =
   | "security.email_verification"
   | "security.profile_updated"
   | "security.role_updated"
-  | "security.admin_action";
+  | "security.admin_action"
+  // Lifecycle & Retention
+  | "lifecycle.dormant"
+  | "lifecycle.deliverable_available"
+  | "lifecycle.returning";
 
 export interface EmitNotificationEventParams {
   workspaceId: string;

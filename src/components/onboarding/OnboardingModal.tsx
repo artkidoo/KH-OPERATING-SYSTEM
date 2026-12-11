@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import {
   Sparkles,
   Music,
@@ -11,10 +11,12 @@ import {
   ShieldCheck,
   Disc,
   Target,
+  BookmarkCheck,
 } from "lucide-react";
 import { IdentityType, OnboardingPayload } from "../../types";
 import { useAuth } from "../../context/AuthContext";
 import { api } from "../../services/api";
+import { readPendingPublicHandoff } from "../../utils/publicHandoff";
 
 interface IdentityCardConfig {
   type: IdentityType;
@@ -52,6 +54,8 @@ export const OnboardingModal: React.FC = () => {
     onboardingOptions,
     activeWorkspace,
     user,
+    isDemo,
+    refreshUserData,
   } = useAuth();
 
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
@@ -76,6 +80,9 @@ export const OnboardingModal: React.FC = () => {
   const [mainOffer, setMainOffer] = useState("");
   const [idempotencyKey, setIdempotencyKey] = useState("");
   const [draftRestored, setDraftRestored] = useState(false);
+  const [serverDraftStatus, setServerDraftStatus] = useState<"idle" | "saving" | "saved">("idle");
+  const [isSkipping, setIsSkipping] = useState(false);
+  const hasHydratedRef = useRef(false);
 
   // Prompt Interpreter
   const [naturalLanguageInput, setNaturalLanguageInput] = useState("");
@@ -92,10 +99,53 @@ export const OnboardingModal: React.FC = () => {
     `onb_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
 
   useEffect(() => {
-    if (!isOnboardingOpen) return;
+    if (!isOnboardingOpen) {
+      hasHydratedRef.current = false;
+      return;
+    }
 
+    let cancelled = false;
+    const targetWsId = onboardingOptions.existingWorkspaceId || activeWorkspace?.id;
     const defaultId = onboardingOptions.defaultIdentity || activeWorkspace?.identityType || "artist";
     let restored = false;
+
+    const applyFields = (
+      saved: Record<string, any>,
+      identityFallback: IdentityType,
+      stepValue?: number
+    ) => {
+      setSelectedIdentity(identityFallback);
+      setWorkspaceName(
+        saved.workspaceName || activeWorkspace?.name || (user?.fullName ? `${user.fullName}'s OS` : "")
+      );
+      setGenreOrNiche(saved.genreOrNiche ?? activeWorkspace?.genreOrNiche ?? "");
+      setStage(saved.stage || "Emerging & Active");
+      setPrimaryGoal(saved.primaryGoal || "");
+      setTargetAudience(saved.targetAudience || "");
+      setPositioning(saved.positioning ?? activeWorkspace?.bio ?? "");
+      setSelectedPlatforms(
+        Array.isArray(saved.selectedPlatforms) && saved.selectedPlatforms.length > 0
+          ? saved.selectedPlatforms
+          : identityFallback === "artist"
+          ? ["spotify", "instagram", "tiktok", "youtube"]
+          : ["instagram", "linkedin", "tiktok", "youtube"]
+      );
+      setReleaseTitle(saved.releaseTitle || "");
+      setReleaseFormat(saved.releaseFormat || "Single");
+      setReleaseDate(saved.releaseDate || "");
+      setProjectTitle(saved.projectTitle || "");
+      setProjectDescription(saved.projectDescription || "");
+      setProjectTargetDate(saved.projectTargetDate || "");
+      setMainOffer(saved.mainOffer || "");
+      setNaturalLanguageInput(saved.naturalLanguageInput || "");
+      const nextStep = stepValue ?? saved.step;
+      setStep(nextStep && [1, 2, 3, 4].includes(nextStep) ? (nextStep as 1 | 2 | 3 | 4) : 1);
+      setIdempotencyKey(
+        typeof saved.idempotencyKey === "string" && saved.idempotencyKey
+          ? saved.idempotencyKey
+          : makeIdempotencyKey()
+      );
+    };
 
     try {
       const raw = localStorage.getItem(draftStorageKey);
@@ -107,36 +157,7 @@ export const OnboardingModal: React.FC = () => {
           (!onboardingOptions.defaultIdentity ||
             saved.selectedIdentity === onboardingOptions.defaultIdentity)
         ) {
-          setSelectedIdentity(saved.selectedIdentity || defaultId);
-          setWorkspaceName(
-            saved.workspaceName || activeWorkspace?.name || (user?.fullName ? `${user.fullName}'s OS` : "")
-          );
-          setGenreOrNiche(saved.genreOrNiche ?? activeWorkspace?.genreOrNiche ?? "");
-          setStage(saved.stage || "Emerging & Active");
-          setPrimaryGoal(saved.primaryGoal || "");
-          setTargetAudience(saved.targetAudience || "");
-          setPositioning(saved.positioning ?? activeWorkspace?.bio ?? "");
-          setSelectedPlatforms(
-            Array.isArray(saved.selectedPlatforms) && saved.selectedPlatforms.length > 0
-              ? saved.selectedPlatforms
-              : defaultId === "artist"
-              ? ["spotify", "instagram", "tiktok", "youtube"]
-              : ["instagram", "linkedin", "tiktok", "youtube"]
-          );
-          setReleaseTitle(saved.releaseTitle || "");
-          setReleaseFormat(saved.releaseFormat || "Single");
-          setReleaseDate(saved.releaseDate || "");
-          setProjectTitle(saved.projectTitle || "");
-          setProjectDescription(saved.projectDescription || "");
-          setProjectTargetDate(saved.projectTargetDate || "");
-          setMainOffer(saved.mainOffer || "");
-          setNaturalLanguageInput(saved.naturalLanguageInput || "");
-          setStep(saved.step && [1, 2, 3, 4].includes(saved.step) ? saved.step : 1);
-          setIdempotencyKey(
-            typeof saved.idempotencyKey === "string" && saved.idempotencyKey
-              ? saved.idempotencyKey
-              : makeIdempotencyKey()
-          );
+          applyFields(saved, saved.selectedIdentity || defaultId, saved.step);
           restored = true;
         }
       }
@@ -145,35 +166,60 @@ export const OnboardingModal: React.FC = () => {
     }
 
     if (!restored) {
-      setSelectedIdentity(defaultId);
-      setWorkspaceName(activeWorkspace?.name || (user?.fullName ? `${user.fullName}'s OS` : ""));
-      setGenreOrNiche(activeWorkspace?.genreOrNiche || "");
-      setPositioning(activeWorkspace?.bio || "");
-      setStage("Emerging & Active");
-      setPrimaryGoal("");
-      setTargetAudience("");
-      setReleaseTitle("");
-      setReleaseFormat("Single");
-      setReleaseDate("");
-      setProjectTitle("");
-      setProjectDescription("");
-      setProjectTargetDate("");
-      setMainOffer("");
-      setNaturalLanguageInput("");
-      setSelectedPlatforms(
-        defaultId === "artist"
-          ? ["spotify", "instagram", "tiktok", "youtube"]
-          : ["instagram", "linkedin", "tiktok", "youtube"]
-      );
-      setStep(1);
-      setIdempotencyKey(makeIdempotencyKey());
+      applyFields({}, defaultId, 1);
     }
 
     setDraftRestored(restored);
     setError(null);
-  }, [isOnboardingOpen, onboardingOptions, activeWorkspace, user, draftStorageKey]);
 
-  // Persist draft automatically while modal is open
+    if (user && !isDemo) {
+      api.workspaces
+        .getOnboardingDraft(targetWsId)
+        .then((res) => {
+          if (cancelled) return;
+          const serverDraft = res.draft;
+          if (serverDraft && !serverDraft.completed && serverDraft.fields) {
+            const draftIdentity =
+              onboardingOptions.defaultIdentity ||
+              serverDraft.identityType ||
+              defaultId;
+            applyFields(serverDraft.fields, draftIdentity, serverDraft.currentStep);
+            setDraftRestored(true);
+          }
+          hasHydratedRef.current = true;
+        })
+        .catch(() => {
+          if (!cancelled) hasHydratedRef.current = true;
+        });
+    } else {
+      hasHydratedRef.current = true;
+    }
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isOnboardingOpen, onboardingOptions, activeWorkspace, user, isDemo, draftStorageKey]);
+
+  const currentDraftFields = {
+    workspaceName,
+    genreOrNiche,
+    stage,
+    primaryGoal,
+    targetAudience,
+    positioning,
+    selectedPlatforms,
+    releaseTitle,
+    releaseFormat,
+    releaseDate,
+    projectTitle,
+    projectDescription,
+    projectTargetDate,
+    mainOffer,
+    naturalLanguageInput,
+    idempotencyKey,
+  };
+
+  // Persist draft locally + sync with server while modal is open
   useEffect(() => {
     if (!isOnboardingOpen || !idempotencyKey) return;
     try {
@@ -182,27 +228,34 @@ export const OnboardingModal: React.FC = () => {
         JSON.stringify({
           step,
           selectedIdentity,
-          workspaceName,
-          genreOrNiche,
-          stage,
-          primaryGoal,
-          targetAudience,
-          positioning,
-          selectedPlatforms,
-          releaseTitle,
-          releaseFormat,
-          releaseDate,
-          projectTitle,
-          projectDescription,
-          projectTargetDate,
-          mainOffer,
-          naturalLanguageInput,
-          idempotencyKey,
+          ...currentDraftFields,
         })
       );
     } catch {
       // Ignore storage quota issues
     }
+
+    if (!user || isDemo || !hasHydratedRef.current) return;
+    const targetWsId = onboardingOptions.existingWorkspaceId || activeWorkspace?.id;
+    const wsMatchesIdentity =
+      targetWsId &&
+      (!activeWorkspace || activeWorkspace.id !== targetWsId || activeWorkspace.identityType === selectedIdentity);
+
+    const timer = window.setTimeout(() => {
+      setServerDraftStatus("saving");
+      api.workspaces
+        .saveOnboardingDraft({
+          workspaceId: wsMatchesIdentity ? targetWsId : undefined,
+          identityType: selectedIdentity,
+          currentStep: step,
+          fields: currentDraftFields,
+          pendingHandoff: readPendingPublicHandoff() || undefined,
+        })
+        .then(() => setServerDraftStatus("saved"))
+        .catch(() => setServerDraftStatus("idle"));
+    }, 550);
+
+    return () => window.clearTimeout(timer);
   }, [
     isOnboardingOpen,
     draftStorageKey,
@@ -224,6 +277,10 @@ export const OnboardingModal: React.FC = () => {
     projectTargetDate,
     mainOffer,
     naturalLanguageInput,
+    user,
+    isDemo,
+    onboardingOptions.existingWorkspaceId,
+    activeWorkspace,
   ]);
 
   if (!isOnboardingOpen) return null;
@@ -349,38 +406,72 @@ export const OnboardingModal: React.FC = () => {
     setIdempotencyKey(makeIdempotencyKey());
   };
 
+  const handleSkipAndSave = async () => {
+    setIsSkipping(true);
+    try {
+      const targetWsId = onboardingOptions.existingWorkspaceId || activeWorkspace?.id;
+      const wsMatchesIdentity =
+        targetWsId &&
+        (!activeWorkspace || activeWorkspace.id !== targetWsId || activeWorkspace.identityType === selectedIdentity);
+      if (user && !isDemo) {
+        await api.workspaces.skipOnboarding({
+          workspaceId: wsMatchesIdentity ? targetWsId : undefined,
+          identityType: selectedIdentity,
+          currentStep: step,
+          fields: currentDraftFields,
+        });
+        await refreshUserData().catch(() => {});
+      }
+    } catch {
+      // Fall back gracefully — local draft is preserved
+    } finally {
+      setIsSkipping(false);
+      closeOnboarding();
+    }
+  };
+
   return (
     <div
       id="onboarding-modal-overlay"
-      className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-4 md:p-6 bg-black/65 backdrop-blur-xl overflow-y-auto"
+      className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-4 md:p-6 bg-black/80 backdrop-blur-xl overflow-y-auto"
     >
       <div
         id="onboarding-modal-container"
-        className="relative w-full max-w-3xl rounded-3xl border border-[var(--bento-border)] bg-[var(--bento-bg)]/84 backdrop-blur-2xl shadow-2xl overflow-hidden flex flex-col my-auto max-h-[92vh] text-left"
+        className="relative w-full max-w-3xl rounded-3xl border border-white/[0.1] bg-[#0B0B0B]/95 backdrop-blur-2xl shadow-2xl overflow-hidden flex flex-col my-auto max-h-[92vh] text-left"
       >
-        <div className="pointer-events-none absolute inset-0 bg-bento-grid opacity-25" />
+        <div className="pointer-events-none absolute inset-0 bg-bento-grid opacity-20" />
 
         {/* OS Window Chrome Bar */}
-        <div className="relative z-10 px-5 sm:px-6 pt-3.5 pb-2 border-b border-[var(--bento-border)] flex items-center justify-between gap-2 font-mono text-[10px] text-[var(--bento-muted)] shrink-0">
+        <div className="relative z-10 px-5 sm:px-6 pt-3.5 pb-2 border-b border-white/[0.08] flex items-center justify-between gap-2 font-mono text-[10px] text-[var(--bento-muted)] shrink-0">
           <div className="flex items-center gap-2 min-w-0">
-            <span className="h-2 w-2 rounded-full bg-[var(--accent-color)] shrink-0" />
-            <span className="truncate font-bold text-[var(--bento-text)]">
+            <span className="h-2 w-2 rounded-full bg-[#FF1E1E] shrink-0" />
+            <span className="truncate font-bold text-[var(--bento-text)] tabular-nums">
               keedohub.os / setup · step 0{step}/04
             </span>
+            {serverDraftStatus === "saved" && (
+              <span className="hidden sm:inline-flex items-center gap-1 text-[10px] text-emerald-400">
+                <BookmarkCheck className="w-3 h-3" />
+                Saved
+              </span>
+            )}
           </div>
           <div className="flex items-center gap-2 shrink-0">
             <button
               id="btn-skip-onboarding"
-              onClick={closeOnboarding}
-              className="text-[11px] font-sans font-semibold text-[var(--bento-muted)] hover:text-[var(--bento-text)] px-2.5 py-1 rounded-lg hover:bg-[var(--bento-elevated)] transition-colors cursor-pointer whitespace-nowrap"
+              type="button"
+              onClick={handleSkipAndSave}
+              disabled={isSkipping}
+              className="text-[11px] font-sans font-semibold text-[var(--bento-muted)] hover:text-white px-2.5 py-1 rounded-lg border border-white/[0.08] hover:border-white/20 transition-colors cursor-pointer whitespace-nowrap disabled:opacity-50"
             >
-              Skip for now
+              {isSkipping ? "Saving..." : "Skip & Save Progress"}
             </button>
             <button
               id="btn-close-onboarding-modal"
-              onClick={closeOnboarding}
-              className="text-[var(--bento-muted)] hover:text-[var(--bento-text)] p-1 rounded-lg hover:bg-[var(--bento-elevated)] transition-colors cursor-pointer"
-              aria-label="Close"
+              type="button"
+              onClick={handleSkipAndSave}
+              disabled={isSkipping}
+              className="text-[var(--bento-muted)] hover:text-[var(--bento-text)] p-1 rounded-lg hover:bg-white/[0.06] transition-colors cursor-pointer"
+              aria-label="Close and save progress"
             >
               <X className="h-4 w-4" />
             </button>
@@ -950,20 +1041,20 @@ export const OnboardingModal: React.FC = () => {
         </div>
 
         {/* Footer Navigation */}
-        <div className="relative z-10 px-5 sm:px-6 py-4 border-t border-[var(--bento-border)] flex items-center justify-between gap-3 shrink-0">
+        <div className="relative z-10 px-5 sm:px-6 py-4 border-t border-white/[0.08] flex flex-wrap items-center justify-between gap-3 shrink-0">
           <div>
             {step > 1 ? (
               <button
                 type="button"
                 id="btn-onboarding-back"
                 onClick={() => setStep((prev) => (prev - 1) as any)}
-                className="workspace-os-panel px-4 py-2 text-[var(--bento-text)] hover:border-[var(--accent-border)] text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                className="workspace-os-panel px-4 py-2 text-[var(--bento-text)] hover:border-[#FF1E1E]/50 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
               >
                 <ArrowLeft className="h-3.5 w-3.5" /> Back
               </button>
             ) : (
               <div className="hidden sm:flex items-center gap-3 text-[11px] text-[var(--bento-subtle)]">
-                <span>Draft auto-saved. Adjust anytime in Workspace Settings.</span>
+                <span>Progress saves automatically. Resume anytime from Home.</span>
                 {draftRestored && (
                   <button
                     type="button"
@@ -977,7 +1068,15 @@ export const OnboardingModal: React.FC = () => {
             )}
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              onClick={handleSkipAndSave}
+              disabled={isSkipping}
+              className="px-3.5 py-2 rounded-xl border border-white/[0.08] text-xs font-semibold text-[var(--bento-muted)] hover:text-white hover:border-white/20 transition-colors cursor-pointer disabled:opacity-50"
+            >
+              {isSkipping ? "Saving..." : "Save & Exit"}
+            </button>
             {step < 4 ? (
               <button
                 type="button"
@@ -992,7 +1091,7 @@ export const OnboardingModal: React.FC = () => {
                   }
                   setStep((prev) => (prev + 1) as any);
                 }}
-                className="px-5 py-2 rounded-xl bg-theme-accent text-xs font-bold inline-flex items-center gap-1.5 shadow-sm hover:opacity-95 transition-opacity cursor-pointer"
+                className="px-5 py-2 rounded-xl bg-[#FF1E1E] hover:bg-[#e01818] text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-sm transition-colors cursor-pointer"
               >
                 Continue <ArrowRight className="h-3.5 w-3.5" />
               </button>
@@ -1002,7 +1101,7 @@ export const OnboardingModal: React.FC = () => {
                 id="btn-onboarding-finish"
                 onClick={handleSubmit}
                 disabled={isSubmitting}
-                className="px-6 py-2.5 rounded-xl bg-theme-accent text-xs font-bold inline-flex items-center gap-2 shadow-md hover:opacity-95 transition-opacity disabled:opacity-50 cursor-pointer"
+                className="px-6 py-2.5 rounded-xl bg-[#FF1E1E] hover:bg-[#e01818] text-white text-xs font-bold inline-flex items-center gap-2 shadow-md transition-colors disabled:opacity-50 cursor-pointer"
               >
                 {isSubmitting ? (
                   <>

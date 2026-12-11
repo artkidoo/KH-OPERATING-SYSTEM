@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { api } from "../../services/api";
 import { useAuth } from "../../context/AuthContext";
+import { savePendingPublicHandoff } from "../../utils/publicHandoff";
 import {
   ArrowRight,
   Bookmark,
@@ -136,6 +137,13 @@ export const JournalPage: React.FC<JournalPageProps> = ({ onOpenAuth, onNavigate
     const next = savedSlugs.includes(slug)
       ? savedSlugs.filter((s) => s !== slug)
       : [...savedSlugs, slug];
+    if (!user) {
+      savePendingPublicHandoff({
+        source: "kh_culture",
+        cultureSlug: slug,
+        savedArticleSlugs: next,
+      });
+    }
     void updateLocalOrRemotePrefs({ savedArticleSlugs: next });
   };
 
@@ -143,6 +151,12 @@ export const JournalPage: React.FC<JournalPageProps> = ({ onOpenAuth, onNavigate
     const next = savedDropIds.includes(dropId)
       ? savedDropIds.filter((s) => s !== dropId)
       : [...savedDropIds, dropId];
+    if (!user) {
+      savePendingPublicHandoff({
+        source: "kh_culture_drops",
+        savedDropIds: next,
+      });
+    }
     void updateLocalOrRemotePrefs({ savedDropIds: next });
   };
 
@@ -150,6 +164,12 @@ export const JournalPage: React.FC<JournalPageProps> = ({ onOpenAuth, onNavigate
     const next = followedFranchises.includes(franchiseId)
       ? followedFranchises.filter((f) => f !== franchiseId)
       : [...followedFranchises, franchiseId];
+    if (!user) {
+      savePendingPublicHandoff({
+        source: "kh_culture_franchises",
+        followedFranchises: next,
+      });
+    }
     void updateLocalOrRemotePrefs({ followedFranchises: next });
   };
 

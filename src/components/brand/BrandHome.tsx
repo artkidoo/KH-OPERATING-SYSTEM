@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { WorkspaceCulturePulse } from "../culture/WorkspaceCulturePulse";
 import { WorkspaceVectorScene } from "../workspace/WorkspaceVectorScene";
+import { LifecycleIntelligenceStrip } from "../workspace/LifecycleIntelligenceStrip";
 
 function statusClassForKit(status: string): string {
   switch (status) {
@@ -318,6 +319,13 @@ export function BrandHome({
           </button>
         ))}
       </nav>
+
+      <LifecycleIntelligenceStrip
+        workspaceId={ws?.id}
+        identity="brand"
+        onNavigateSection={onNavigateSection}
+        onNotify={onNotify}
+      />
 
       {((plan?.warnings && plan.warnings.length > 0) || reviewJobs.length > 0) && (
         <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-4 space-y-2">

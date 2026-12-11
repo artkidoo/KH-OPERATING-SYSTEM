@@ -169,6 +169,14 @@ import {
   NativePromotionAnalyticsItem,
   NewsletterSubscriber,
   UserCulturePreferences,
+  OnboardingDraftRecord,
+  PendingPublicHandoff,
+  LifecycleWorkspaceSummary,
+  LifecycleEventRecord,
+  LifecycleAttributionContext,
+  GuidanceDismissalRecord,
+  MembershipDiscoverySummary,
+  AdminLifecycleOverview,
 } from "../types";
 import type {
   BusinessDocumentTemplate,
@@ -381,6 +389,8 @@ export const api = {
       workspaceName?: string;
       bio?: string;
       genreOrNiche?: string;
+      attributionSource?: string;
+      attribution?: Record<string, any>;
     }) => {
       const res = await request<{
         token: string;
@@ -580,6 +590,36 @@ export const api = {
       return request<OnboardingAIInterpretation>("/api/onboarding/interpret", {
         method: "POST",
         body: JSON.stringify({ prompt, currentIdentity }),
+      });
+    },
+
+    getOnboardingDraft: async (workspaceId?: string) => {
+      const qs = workspaceId ? `?workspaceId=${encodeURIComponent(workspaceId)}` : "";
+      return request<{ success: boolean; draft: OnboardingDraftRecord | null }>(`/api/onboarding/draft${qs}`);
+    },
+
+    saveOnboardingDraft: async (payload: {
+      workspaceId?: string;
+      identityType: IdentityType;
+      currentStep?: number;
+      fields?: Record<string, any>;
+      pendingHandoff?: PendingPublicHandoff | null;
+    }) => {
+      return request<{ success: boolean; draft: OnboardingDraftRecord }>("/api/onboarding/draft", {
+        method: "PUT",
+        body: JSON.stringify(payload),
+      });
+    },
+
+    skipOnboarding: async (payload: {
+      workspaceId?: string;
+      identityType: IdentityType;
+      currentStep?: number;
+      fields?: Record<string, any>;
+    }) => {
+      return request<{ success: boolean; draft: OnboardingDraftRecord }>("/api/onboarding/skip", {
+        method: "POST",
+        body: JSON.stringify(payload),
       });
     },
 
@@ -4298,6 +4338,116 @@ export const api = {
         `/api/admin/brand-catalog/templates/${encodeURIComponent(id)}`,
         { method: "DELETE" }
       );
+    },
+  },
+
+  lifecycle: {
+    getSummary: async (workspaceId: string) => {
+      return request<{
+        success: boolean;
+        summary: LifecycleWorkspaceSummary;
+        emailReadiness: { status: string; activeProvider: string };
+      }>(`/api/workspaces/${encodeURIComponent(workspaceId)}/lifecycle`);
+    },
+
+    recordEvent: async (
+      workspaceId: string,
+      payload: {
+        eventType: string;
+        idempotencyKey: string;
+        source?: string;
+        entityType?: string;
+        entityId?: string;
+        attribution?: LifecycleAttributionContext;
+        payload?: Record<string, any>;
+      }
+    ) => {
+      return request<{
+        success: boolean;
+        deduplicated: boolean;
+        event: LifecycleEventRecord;
+        summary: LifecycleWorkspaceSummary | null;
+      }>(`/api/workspaces/${encodeURIComponent(workspaceId)}/lifecycle/events`, {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+    },
+
+    dismissGuidance: async (
+      workspaceId: string,
+      guidanceId: string,
+      payload: {
+        action?: "dismissed" | "snoozed" | "completed";
+        snoozeDays?: number;
+        reason?: string;
+      } = {}
+    ) => {
+      return request<{
+        success: boolean;
+        record: GuidanceDismissalRecord;
+        summary: LifecycleWorkspaceSummary | null;
+      }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/lifecycle/guidance/${encodeURIComponent(
+          guidanceId
+        )}/dismiss`,
+        {
+          method: "POST",
+          body: JSON.stringify(payload),
+        }
+      );
+    },
+
+    applyHandoff: async (workspaceId: string, handoff: PendingPublicHandoff) => {
+      return request<{
+        success: boolean;
+        applied: boolean;
+        alreadyApplied?: boolean;
+        savedEntityType?: string;
+        savedEntityId?: string;
+        culturePrefsUpdated: boolean;
+        summary: LifecycleWorkspaceSummary | null;
+      }>(`/api/workspaces/${encodeURIComponent(workspaceId)}/lifecycle/handoff`, {
+        method: "POST",
+        body: JSON.stringify({ handoff }),
+      });
+    },
+
+    getMembershipDiscovery: async (workspaceId: string) => {
+      return request<{ success: boolean; discovery: MembershipDiscoverySummary }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/membership-discovery`
+      );
+    },
+
+    unsubscribeNotifications: async (workspaceId: string) => {
+      return request<{ success: boolean; preferences: WorkspaceNotificationPreferences }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/notifications/unsubscribe`,
+        { method: "POST" }
+      );
+    },
+
+    getAdminOverview: async () => {
+      return request<{ success: boolean; overview: AdminLifecycleOverview }>(
+        "/api/admin/lifecycle/overview"
+      );
+    },
+
+    runAdminEvaluateSweep: async (payload: {
+      triggerRetentionAlerts?: boolean;
+      workspaceIds?: string[];
+    } = {}) => {
+      return request<{
+        success: boolean;
+        sweep: {
+          evaluated: number;
+          transitions: number;
+          retentionTriggered: number;
+          retentionSuppressed: number;
+        };
+        overview: AdminLifecycleOverview;
+      }>("/api/admin/lifecycle/evaluate", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
     },
   },
 };

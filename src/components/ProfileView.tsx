@@ -3,7 +3,7 @@ import { useAuth } from "../context/AuthContext";
 import { useMembership } from "../hooks/useMembership";
 import { api } from "../services/api";
 import { WorkspaceNotificationPreferences } from "../types";
-import { Bell, CheckCircle2, Crown, MailCheck, Save, ShieldAlert, User } from "lucide-react";
+import { Bell, CheckCircle2, Crown, MailCheck, MailX, Save, ShieldAlert, SlidersHorizontal, User } from "lucide-react";
 
 const PREF_ITEMS: Array<{
   key: keyof WorkspaceNotificationPreferences;
@@ -16,6 +16,8 @@ const PREF_ITEMS: Array<{
   { key: "deliveryAlerts", label: "Final deliverables", desc: "When final assets are delivered into your Library." },
   { key: "blockedAlerts", label: "On-hold alerts", desc: "When a production job is paused or blocked." },
   { key: "lifecycleUpdates", label: "Workspace & lifecycle signals", desc: "Stage updates, studio notes, and Radar reminders." },
+  { key: "weeklyDigestOptIn", label: "Weekly creative briefings", desc: "Curated workspace progress summaries and lifecycle digests." },
+  { key: "resourceDropAlerts", label: "KH Culture drop alerts", desc: "Notifications when relevant editorial drops or creative kits launch." },
 ];
 
 export function ProfileView({
@@ -36,7 +38,9 @@ export function ProfileView({
   const [verifMsg, setVerifMsg] = useState<string | null>(null);
 
   const [prefs, setPrefs] = useState<WorkspaceNotificationPreferences | null>(null);
+  const [emailReadiness, setEmailReadiness] = useState<{ status: string; activeProvider: string } | null>(null);
   const [saving, setSaving] = useState(false);
+  const [unsubscribing, setUnsubscribing] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
 
   useEffect(() => {
@@ -49,6 +53,10 @@ export function ProfileView({
       .getPreferences(activeWorkspace.id)
       .then((res) => setPrefs(res.preferences))
       .catch(() => setPrefs(null));
+    api.lifecycle
+      .getSummary(activeWorkspace.id)
+      .then((res) => setEmailReadiness(res.emailReadiness))
+      .catch(() => setEmailReadiness(null));
   }, [activeWorkspace?.id]);
 
   const handleSaveAccount = async (e: React.FormEvent) => {
@@ -112,11 +120,26 @@ export function ProfileView({
     try {
       const res = await api.notifications.updatePreferences(activeWorkspace.id, patch);
       setPrefs(res.preferences);
-      setStatusMsg("Saved notification preferences.");
+      setStatusMsg("Saved notification & retention preferences.");
     } catch (err: unknown) {
       setStatusMsg(err instanceof Error ? err.message : "Failed to save preferences.");
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleUnsubscribeAll = async () => {
+    if (!activeWorkspace?.id) return;
+    setUnsubscribing(true);
+    setStatusMsg(null);
+    try {
+      const res = await api.lifecycle.unsubscribeNotifications(activeWorkspace.id);
+      setPrefs(res.preferences);
+      setStatusMsg("Unsubscribed from all email briefings and lifecycle digests.");
+    } catch (err: unknown) {
+      setStatusMsg(err instanceof Error ? err.message : "Failed to unsubscribe from briefings.");
+    } finally {
+      setUnsubscribing(false);
     }
   };
 
@@ -274,37 +297,146 @@ export function ProfileView({
         )}
       </div>
 
-      {/* Notification Preferences */}
+      {/* Notification & Retention Preferences */}
       {activeWorkspace?.id && (
-        <div className="bento-card p-5 space-y-4">
-          <div className="flex items-center gap-2">
-            <Bell className="w-4 h-4 text-[var(--accent-pill-text)]" />
-            <div>
-              <h3 className="text-sm font-bold text-[var(--bento-text)]">Notification Preferences</h3>
-              <p className="text-xs text-[var(--bento-muted)]">Choose which operational studio alerts are emitted for this workspace.</p>
+        <div className="bento-card p-5 space-y-5">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <Bell className="w-4 h-4 text-[var(--accent-pill-text)]" />
+              <div>
+                <h3 className="text-sm font-bold text-[var(--bento-text)]">Notification &amp; Retention Preferences</h3>
+                <p className="text-xs text-[var(--bento-muted)]">
+                  Control studio alerts, creative briefing cadence, quiet hours, and email opt-outs for this workspace.
+                </p>
+              </div>
             </div>
+
+            {emailReadiness && (
+              <span
+                className={`px-2.5 py-1 rounded-md border text-[10px] font-mono uppercase tracking-wider ${
+                  emailReadiness.status === "ready"
+                    ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30"
+                    : "bg-[var(--bento-elevated)] text-[var(--bento-muted)] border-[var(--bento-border)]"
+                }`}
+              >
+                {emailReadiness.status === "ready"
+                  ? `Email Gateway: ${emailReadiness.activeProvider}`
+                  : "Email Gateway: Unconfigured (In-App Only)"}
+              </span>
+            )}
           </div>
 
           {prefs ? (
-            <div className="grid gap-2 sm:grid-cols-2">
-              {PREF_ITEMS.map((item) => (
-                <label
-                  key={item.key}
-                  className="flex items-start justify-between gap-3 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-3 cursor-pointer"
-                >
+            <div className="space-y-4">
+              <div className="grid gap-2 sm:grid-cols-2">
+                {PREF_ITEMS.map((item) => (
+                  <label
+                    key={item.key}
+                    className="flex items-start justify-between gap-3 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-3 cursor-pointer"
+                  >
+                    <div>
+                      <p className="text-xs font-bold text-[var(--bento-text)]">{item.label}</p>
+                      <p className="text-[11px] text-[var(--bento-muted)] mt-0.5">{item.desc}</p>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={Boolean(prefs[item.key])}
+                      disabled={saving}
+                      onChange={(e) => updatePref({ [item.key]: e.target.checked })}
+                      className="mt-0.5 h-4 w-4 accent-[var(--accent-color)] cursor-pointer"
+                    />
+                  </label>
+                ))}
+              </div>
+
+              {/* Retention Cadence, Cap & Quiet Mode */}
+              <div className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] p-4 space-y-4">
+                <div className="flex items-center gap-2">
+                  <SlidersHorizontal className="w-3.5 h-3.5 text-[var(--bento-muted)]" />
+                  <h4 className="text-xs font-bold text-[var(--bento-text)] uppercase tracking-wider">
+                    Briefing Cadence &amp; Frequency Cap
+                  </h4>
+                </div>
+
+                <div className="grid gap-3 sm:grid-cols-3">
                   <div>
-                    <p className="text-xs font-bold text-[var(--bento-text)]">{item.label}</p>
-                    <p className="text-[11px] text-[var(--bento-muted)] mt-0.5">{item.desc}</p>
+                    <label className="block text-[11px] font-bold text-[var(--bento-muted)] mb-1">
+                      Digest Frequency
+                    </label>
+                    <select
+                      value={prefs.digestFrequency || "weekly"}
+                      disabled={saving}
+                      onChange={(e) =>
+                        updatePref({
+                          digestFrequency: e.target.value as "weekly" | "biweekly" | "off",
+                          weeklyDigestOptIn: e.target.value !== "off",
+                        })
+                      }
+                      className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)]"
+                    >
+                      <option value="weekly">Weekly briefing</option>
+                      <option value="biweekly">Bi-weekly briefing</option>
+                      <option value="off">Paused / Off</option>
+                    </select>
                   </div>
-                  <input
-                    type="checkbox"
-                    checked={Boolean(prefs[item.key])}
-                    disabled={saving}
-                    onChange={(e) => updatePref({ [item.key]: e.target.checked })}
-                    className="mt-0.5 h-4 w-4 accent-[var(--accent-color)] cursor-pointer"
-                  />
-                </label>
-              ))}
+
+                  <div>
+                    <label className="block text-[11px] font-bold text-[var(--bento-muted)] mb-1">
+                      Max Lifecycle Emails / Week
+                    </label>
+                    <select
+                      value={String(prefs.maxWeeklyLifecycleEmails ?? 2)}
+                      disabled={saving}
+                      onChange={(e) =>
+                        updatePref({ maxWeeklyLifecycleEmails: Number(e.target.value) })
+                      }
+                      className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)]"
+                    >
+                      <option value="0">0 (Disabled)</option>
+                      <option value="1">1 email / week</option>
+                      <option value="2">2 emails / week (Default)</option>
+                      <option value="4">4 emails / week</option>
+                    </select>
+                  </div>
+
+                  <label className="flex items-center justify-between gap-3 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] px-3 py-2 cursor-pointer">
+                    <div>
+                      <p className="text-xs font-bold text-[var(--bento-text)]">Quiet Mode</p>
+                      <p className="text-[10px] text-[var(--bento-muted)]">Suppresses automated nudges</p>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={Boolean(prefs.quietMode)}
+                      disabled={saving}
+                      onChange={(e) => updatePref({ quietMode: e.target.checked })}
+                      className="h-4 w-4 accent-[var(--accent-color)] cursor-pointer"
+                    />
+                  </label>
+                </div>
+
+                {emailReadiness && emailReadiness.status !== "ready" && (
+                  <p className="text-[11px] text-[var(--bento-muted)]">
+                    Outbound email delivery is currently unconfigured on this server (RESEND_API_KEY / SENDGRID_API_KEY not set). Critical studio updates still appear in-app.
+                  </p>
+                )}
+
+                <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[var(--bento-border)]">
+                  <p className="text-[11px] text-[var(--bento-muted)]">
+                    {prefs.unsubscribedAt
+                      ? `Unsubscribed from email briefings on ${prefs.unsubscribedAt.slice(0, 10)}.`
+                      : "You can unsubscribe from all lifecycle briefings in one click."}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={handleUnsubscribeAll}
+                    disabled={unsubscribing}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] hover:border-red-500/40 hover:text-red-500 text-xs font-semibold text-[var(--bento-text)] cursor-pointer disabled:opacity-50 transition-colors"
+                  >
+                    <MailX className="w-3.5 h-3.5" />
+                    <span>{unsubscribing ? "Updating..." : "Unsubscribe from all briefings"}</span>
+                  </button>
+                </div>
+              </div>
             </div>
           ) : (
             <p className="text-xs text-[var(--bento-muted)]">Loading workspace notification settings...</p>

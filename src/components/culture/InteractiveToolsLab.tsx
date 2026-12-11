@@ -9,6 +9,7 @@ import {
   Sliders,
 } from "lucide-react";
 import { api } from "../../services/api";
+import { capturePendingToolHandoff } from "../../utils/publicHandoff";
 import type { CultureInteractiveToolId, CultureInteractiveToolResult } from "../../types";
 
 interface InteractiveToolSpec {
@@ -231,6 +232,12 @@ export const InteractiveToolsLab: React.FC<InteractiveToolsLabProps> = ({
 
   const handleSaveToWorkspace = async () => {
     if (!isAuthenticated || !activeWorkspaceId) {
+      capturePendingToolHandoff({
+        toolId: activeSpec.id,
+        toolTitle: activeSpec.name,
+        toolInput: currentInputs,
+        track: activeSpec.track === "brand" ? "brand" : "artist",
+      });
       if (onOpenAuth) {
         onOpenAuth("signup", activeSpec.track === "brand" ? "brand" : "artist");
       }

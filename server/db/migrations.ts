@@ -185,6 +185,11 @@ export function runDomainMigrations(data: DatabaseSchema): MigrationReport {
     "native_promotion_events",
     "newsletter_subscribers",
     "user_culture_preferences",
+    "article_view_events",
+    "onboarding_drafts",
+    "lifecycle_states",
+    "lifecycle_events",
+    "guidance_dismissals",
   ] as any;
 
   for (const key of arrayKeys) {
@@ -1612,8 +1617,64 @@ export function runDomainMigrations(data: DatabaseSchema): MigrationReport {
     appliedSteps.push("migrate_v20_editorial_polish");
   }
 
+  // ---- Migration v21: Phase 25 Member Activation & Lifecycle Intelligence ----
+  if (!(data.platform_settings as any).lifecycleIntelligenceInitialized_v21) {
+    if (!Array.isArray((data as any).onboarding_drafts)) (data as any).onboarding_drafts = [];
+    if (!Array.isArray((data as any).lifecycle_states)) (data as any).lifecycle_states = [];
+    if (!Array.isArray((data as any).lifecycle_events)) (data as any).lifecycle_events = [];
+    if (!Array.isArray((data as any).guidance_dismissals)) (data as any).guidance_dismissals = [];
+
+    const existingStateByWs = new Set(
+      ((data as any).lifecycle_states || []).map((s: any) => s.workspaceId)
+    );
+    const nowIso = new Date().toISOString();
+    for (const ws of data.workspaces || []) {
+      if (existingStateByWs.has(ws.id)) continue;
+      const onboardingCompleted = Boolean((ws.settings as any)?.onboardingCompleted);
+      const hasSub = (data.subscriptions || []).some(
+        (s) => s.workspaceId === ws.id && s.tier === "pro" && s.status === "active"
+      );
+      const initialState = hasSub
+        ? "membership_active"
+        : onboardingCompleted
+        ? "activated"
+        : "registered";
+      (data as any).lifecycle_states.push({
+        id: `lcs_${ws.id}`,
+        workspaceId: ws.id,
+        userId: ws.ownerId,
+        identityType: ws.identityType === "brand" ? "brand" : "artist",
+        state: initialState,
+        activationScore: onboardingCompleted ? 50 : 0,
+        isActivated: onboardingCompleted || hasSub,
+        activatedAt: onboardingCompleted || hasSub ? ws.updatedAt || ws.createdAt || nowIso : undefined,
+        milestonesCompleted: onboardingCompleted
+          ? [ws.identityType === "brand" ? "brand_core_identity" : "artist_core_identity"]
+          : [],
+        lastTransitionReason: "Initialized baseline lifecycle state via v21 migration.",
+        stateEnteredAt: ws.updatedAt || ws.createdAt || nowIso,
+        lastMemberActivityAt: ws.updatedAt || ws.createdAt || nowIso,
+        transitionHistory: [
+          {
+            from: null,
+            to: initialState,
+            reason: "Initialized baseline lifecycle state via v21 migration.",
+            triggerEvent: "migration.v21",
+            at: nowIso,
+          },
+        ],
+        createdAt: ws.createdAt || nowIso,
+        updatedAt: nowIso,
+      });
+    }
+
+    (data.platform_settings as any).lifecycleIntelligenceInitialized_v21 = true;
+    changed = true;
+    appliedSteps.push("migrate_v21_lifecycle_intelligence");
+  }
+
   return {
-    version: 20,
+    version: 21,
     appliedSteps,
     changed,
     stats,

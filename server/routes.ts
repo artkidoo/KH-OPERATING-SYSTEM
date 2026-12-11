@@ -50,6 +50,7 @@ import { WorkflowEngine } from "./workflow/workflowEngine";
 import { serverIntegrationService } from "./integrations/serverIntegrationService";
 import { registerBillingRoutes } from "./billing/billingRoutes";
 import { registerCultureRoutes } from "./routes/cultureRoutes";
+import { registerLifecycleRoutes } from "./routes/lifecycleRoutes";
 import {
   CULTURE_CONTENT_TYPES,
   CULTURE_FRANCHISES,
@@ -864,6 +865,21 @@ apiRouter.post("/auth/signup", authRateLimit, async (req: Request, res: Response
     const initialType: IdentityType = identityType || "artist";
     const initialName = wsNameCheck.value || `${nameCheck.value.split(" ")[0]}'s ${initialType.charAt(0).toUpperCase() + initialType.slice(1)} OS`;
     const workspace = db.createWorkspace(user.id, initialName, initialType, bioCheck.value, nicheCheck.value);
+    db.recordLifecycleEvent({
+      userId: user.id,
+      workspaceId: workspace.id,
+      identityType: initialType,
+      eventType: "member.registered",
+      source: req.body?.attributionSource ? String(req.body.attributionSource).slice(0, 80) : "signup",
+      idempotencyKey: `signup:${user.id}:${workspace.id}`,
+      entityType: "workspace",
+      entityId: workspace.id,
+      attribution:
+        req.body?.attribution && typeof req.body.attribution === "object"
+          ? req.body.attribution
+          : undefined,
+    });
+    db.evaluateAndPersistWorkspaceLifecycle(workspace.id, user.id);
     const verif = db.createEmailVerificationToken(user.id, user.email);
     await db.flushPersistence();
     const isProd = (process.env.NODE_ENV || "").toLowerCase().trim() === "production";
@@ -14518,7 +14534,7 @@ function buildWorkspaceBrandCreativeQuota(workspaceId: string) {
     storageBytes: 2048 * 1024 * 1024,
     generations: 20,
     exports: 20,
-    productionRequests: 2,
+    productionRequests: 3,
     revisions: 2,
   };
   return {
@@ -15460,6 +15476,12 @@ registerCultureRoutes(apiRouter, {
   requireAdmin,
   rateLimitPublic: authRateLimit,
   resolveOptionalUser,
+});
+
+registerLifecycleRoutes(apiRouter, {
+  requireAuth,
+  requireWorkspaceAccess,
+  requireAdmin,
 });
 
 

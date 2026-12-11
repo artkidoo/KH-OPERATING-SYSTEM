@@ -67,6 +67,15 @@ import type {
   NewsletterSubscriber,
   UserCulturePreferences,
   ArticleViewEventRecord,
+  OnboardingDraftRecord,
+  PendingPublicHandoff,
+  LifecycleStateRecord,
+  LifecycleEventRecord,
+  LifecycleAttributionContext,
+  GuidanceDismissalRecord,
+  LifecycleWorkspaceSummary,
+  MembershipDiscoverySummary,
+  AdminLifecycleOverview,
 } from "../src/types";
 import { DEFAULT_BRAND_KIT, DEFAULT_CMS_BLOG_POSTS } from "./domain/brandRoom";
 import {
@@ -74,6 +83,7 @@ import {
   generateUnsubscribeToken,
   isArticlePubliclyVisible,
   isRadarPubliclyActive,
+  evaluateCultureInteractiveTool,
   sanitizePublicBlogPost,
   selectEligibleNativePromotions,
 } from "./domain/cultureEngine";
@@ -89,6 +99,11 @@ import {
   normalizeBrandCreativeCollectionInput,
   normalizeBrandCreativeTemplateInput,
 } from "./domain/brandCreativeCatalog";
+import {
+  buildAdminLifecycleOverview,
+  buildMembershipDiscoverySummary,
+  buildWorkspaceLifecycleSummary,
+} from "./domain/lifecycleIntelligence";
 
 dotenv.config();
 
@@ -133,6 +148,9 @@ const ALLOWED_WORKSPACE_SETTINGS_KEYS = new Set([
   "notifications",
   "notificationPreferences",
   "onboardingCompleted",
+  "onboardingSkipped",
+  "onboardingSkippedAt",
+  "onboardingStep",
   "onboardingProfile",
   "theme",
   "accentTheme",
@@ -1123,6 +1141,12 @@ export interface WorkspaceNotificationPreferences {
   billingAlerts?: boolean;
   releaseAlerts?: boolean;
   emailNotifications?: boolean;
+  weeklyDigestOptIn?: boolean;
+  digestFrequency?: "weekly" | "biweekly" | "off";
+  resourceDropAlerts?: boolean;
+  quietMode?: boolean;
+  maxWeeklyLifecycleEmails?: number;
+  unsubscribedAt?: string | null;
 }
 
 export const DEFAULT_NOTIFICATION_PREFERENCES: WorkspaceNotificationPreferences = {
@@ -1135,6 +1159,12 @@ export const DEFAULT_NOTIFICATION_PREFERENCES: WorkspaceNotificationPreferences 
   billingAlerts: true,
   releaseAlerts: true,
   emailNotifications: false,
+  weeklyDigestOptIn: false,
+  digestFrequency: "weekly",
+  resourceDropAlerts: true,
+  quietMode: false,
+  maxWeeklyLifecycleEmails: 2,
+  unsubscribedAt: null,
 };
 
 export interface BriefClarificationRecord {
@@ -2234,6 +2264,10 @@ export interface DatabaseSchema {
   newsletter_subscribers: NewsletterSubscriber[];
   user_culture_preferences: UserCulturePreferences[];
   article_view_events: ArticleViewEventRecord[];
+  onboarding_drafts: OnboardingDraftRecord[];
+  lifecycle_states: LifecycleStateRecord[];
+  lifecycle_events: LifecycleEventRecord[];
+  guidance_dismissals: GuidanceDismissalRecord[];
   platform_settings: PlatformSettingsRecord;
 }
 
@@ -2979,6 +3013,7 @@ export class Database {
       ws.settings = {
         ...(ws.settings || {}),
         onboardingCompleted: true,
+        onboardingSkipped: false,
         onboardingCompletedAt: (ws.settings as any)?.onboardingCompletedAt || new Date().toISOString(),
         ...(data.idempotencyKey ? { onboardingIdempotencyKey: data.idempotencyKey.trim() } : {}),
         stage: data.stage,
@@ -2998,6 +3033,7 @@ export class Database {
       ws.settings = {
         ...(ws.settings || {}),
         onboardingCompleted: true,
+        onboardingSkipped: false,
         onboardingCompletedAt: new Date().toISOString(),
         ...(data.idempotencyKey ? { onboardingIdempotencyKey: data.idempotencyKey.trim() } : {}),
         stage: data.stage,
@@ -3100,9 +3136,14 @@ export class Database {
         });
       }
     } else {
-      // Brand OS Master Entity Creation
+      // Brand OS Master Entity Creation (populates Brand DNA + Brand Core strictly from user-provided fields)
+      const brandPlatforms = Array.isArray(data.platforms)
+        ? data.platforms.slice(0, 20)
+        : [];
       const brandCore = this.getBrandCore(workspaceId);
       if (brandCore) {
+        if (data.name) brandCore.brandName = data.name;
+        if (data.genreOrNiche) brandCore.industry = data.genreOrNiche;
         if (data.targetAudience) {
           brandCore.audience = {
             ...brandCore.audience,
@@ -3113,17 +3154,47 @@ export class Database {
           brandCore.positioning = {
             ...brandCore.positioning,
             positioningStatement: data.positioning,
+            ...(data.primaryGoal ? { valueProposition: data.primaryGoal } : {}),
+          };
+        } else if (data.primaryGoal) {
+          brandCore.positioning = {
+            ...brandCore.positioning,
+            valueProposition: data.primaryGoal,
           };
         }
         brandCore.updatedAt = new Date().toISOString();
       }
+
+      const existingBrandDna = this.getBrandDNA(workspaceId);
+      const nextOffers = [...(existingBrandDna?.offers || [])];
+      if (data.mainOffer && !nextOffers.some((o) => o.name.toLowerCase() === data.mainOffer!.trim().toLowerCase())) {
+        nextOffers.unshift({
+          id: "off_" + crypto.randomUUID().slice(0, 8),
+          name: data.mainOffer.trim(),
+          price: "Custom",
+          type: "offer",
+          description: data.positioning || "",
+        });
+      }
+      this.updateBrandDNA(workspaceId, {
+        identity: data.name || existingBrandDna?.identity || ws.name,
+        businessCategory: data.genreOrNiche || existingBrandDna?.businessCategory || ws.genreOrNiche || "",
+        positioning: data.positioning || existingBrandDna?.positioning || "",
+        audience: data.targetAudience || existingBrandDna?.audience || "",
+        valueProposition: data.primaryGoal || existingBrandDna?.valueProposition || "",
+        offers: nextOffers,
+        growthGoals: data.primaryGoal
+          ? Array.from(new Set([data.primaryGoal, ...(existingBrandDna?.growthGoals || [])]))
+          : existingBrandDna?.growthGoals || [],
+        platforms: brandPlatforms.length > 0 ? brandPlatforms : existingBrandDna?.platforms || [],
+      });
 
       if (data.mainOffer) {
         const products = this.getProducts(workspaceId);
         if (products.length > 0) {
           this.updateProduct(products[0].id, workspaceId, {
             name: data.mainOffer,
-            tagline: data.positioning || `Premier ${data.genreOrNiche || "brand"} offering`,
+            tagline: data.positioning || products[0].tagline || "",
             targetAudience: data.targetAudience || products[0].targetAudience,
           });
         }
@@ -3192,6 +3263,23 @@ export class Database {
       `Completed onboarding initialization for ${data.name} as ${data.identityType.toUpperCase()}`
     );
 
+    this.markOnboardingDraftCompleted(userId, workspaceId);
+    this.recordLifecycleEvent({
+      userId,
+      workspaceId,
+      identityType: resolvedIdentity,
+      eventType: "onboarding.completed",
+      source: "onboarding",
+      idempotencyKey: `onb_completed:${workspaceId}:${data.idempotencyKey || "latest"}`,
+      entityType: "workspace",
+      entityId: workspaceId,
+      payload: {
+        name: ws.name,
+        identityType: resolvedIdentity,
+        initializedEntities: initialCounts,
+      },
+    });
+    this.evaluateAndPersistWorkspaceLifecycle(workspaceId, userId);
     this.save();
     return { workspace: ws, initializedEntities: initialCounts };
   }
@@ -3284,6 +3372,10 @@ export class Database {
     this.data.revisions = (this.data.revisions || []).filter((r) => r.workspaceId !== workspaceId);
     this.data.support_tickets = (this.data.support_tickets || []).filter((t) => t.workspaceId !== workspaceId);
     this.data.subscriptions = (this.data.subscriptions || []).filter((s) => s.workspaceId !== workspaceId);
+    this.data.onboarding_drafts = (this.data.onboarding_drafts || []).filter((d) => d.workspaceId !== workspaceId);
+    this.data.lifecycle_states = (this.data.lifecycle_states || []).filter((s) => s.workspaceId !== workspaceId);
+    this.data.lifecycle_events = (this.data.lifecycle_events || []).filter((e) => e.workspaceId !== workspaceId);
+    this.data.guidance_dismissals = (this.data.guidance_dismissals || []).filter((g) => g.workspaceId !== workspaceId);
 
     // Update user default workspace if it was deleted
     this.data.users.forEach((u) => {
@@ -5323,12 +5415,52 @@ export class Database {
       billingAlerts: typeof patch.billingAlerts === "boolean" ? patch.billingAlerts : current.billingAlerts ?? true,
       releaseAlerts: typeof patch.releaseAlerts === "boolean" ? patch.releaseAlerts : current.releaseAlerts ?? true,
       emailNotifications: typeof patch.emailNotifications === "boolean" ? patch.emailNotifications : current.emailNotifications ?? false,
+      weeklyDigestOptIn: typeof patch.weeklyDigestOptIn === "boolean" ? patch.weeklyDigestOptIn : current.weeklyDigestOptIn ?? false,
+      digestFrequency:
+        patch.digestFrequency === "weekly" || patch.digestFrequency === "biweekly" || patch.digestFrequency === "off"
+          ? patch.digestFrequency
+          : current.digestFrequency ?? "weekly",
+      resourceDropAlerts: typeof patch.resourceDropAlerts === "boolean" ? patch.resourceDropAlerts : current.resourceDropAlerts ?? true,
+      quietMode: typeof patch.quietMode === "boolean" ? patch.quietMode : current.quietMode ?? false,
+      maxWeeklyLifecycleEmails:
+        typeof patch.maxWeeklyLifecycleEmails === "number" && Number.isFinite(patch.maxWeeklyLifecycleEmails)
+          ? Math.max(0, Math.min(7, Math.round(patch.maxWeeklyLifecycleEmails)))
+          : current.maxWeeklyLifecycleEmails ?? 2,
+      unsubscribedAt:
+        patch.unsubscribedAt !== undefined ? patch.unsubscribedAt : current.unsubscribedAt ?? null,
     };
     ws.settings = {
       ...(ws.settings || {}),
       notificationPreferences: next,
     };
     ws.updatedAt = new Date().toISOString();
+    // Synchronize workspace owner email opt-out with newsletter subscribers & culture prefs
+    if (ws.ownerId) {
+      const owner = this.getUserById(ws.ownerId);
+      if (owner?.email) {
+        const sub = (this.data.newsletter_subscribers || []).find(
+          (n) => n.email.toLowerCase() === owner.email.toLowerCase()
+        );
+        if (sub && next.unsubscribedAt) {
+          sub.status = "unsubscribed";
+          sub.updatedAt = ws.updatedAt;
+        } else if (sub && typeof patch.weeklyDigestOptIn === "boolean") {
+          sub.status = patch.weeklyDigestOptIn && !next.unsubscribedAt ? "active" : "unsubscribed";
+          if (next.digestFrequency === "weekly" || next.digestFrequency === "biweekly") {
+            sub.frequency = next.digestFrequency;
+          }
+          sub.updatedAt = ws.updatedAt;
+        }
+      }
+      if (typeof patch.weeklyDigestOptIn === "boolean" || next.unsubscribedAt) {
+        this.updateUserCulturePreferences(ws.ownerId, {
+          weeklyDigestOptIn: Boolean(!next.unsubscribedAt && next.weeklyDigestOptIn),
+          ...(next.digestFrequency === "weekly" || next.digestFrequency === "biweekly"
+            ? { digestFrequency: next.digestFrequency }
+            : {}),
+        });
+      }
+    }
     this.save();
     return next;
   }
@@ -12602,6 +12734,504 @@ export class Database {
     existing.updatedAt = now;
     this.persist();
     return existing;
+  }
+
+  // ===========================================================================
+  // PHASE 25 — ONBOARDING DRAFTS, LIFECYCLE INTELLIGENCE & RETENTION
+  // ===========================================================================
+
+  public getOnboardingDraft(userId: string, workspaceId?: string): OnboardingDraftRecord | null {
+    if (!Array.isArray(this.data.onboarding_drafts)) this.data.onboarding_drafts = [];
+    if (workspaceId) {
+      const exact = this.data.onboarding_drafts.find(
+        (d) => d.userId === userId && d.workspaceId === workspaceId
+      );
+      if (exact) return exact;
+    }
+    return (
+      this.data.onboarding_drafts.find((d) => d.userId === userId && !d.completed) ||
+      this.data.onboarding_drafts.find((d) => d.userId === userId) ||
+      null
+    );
+  }
+
+  public saveOnboardingDraft(params: {
+    userId: string;
+    workspaceId?: string;
+    identityType: IdentityType;
+    currentStep?: number;
+    skipped?: boolean;
+    fields?: Record<string, any>;
+    pendingHandoff?: PendingPublicHandoff | null;
+  }): OnboardingDraftRecord {
+    if (!Array.isArray(this.data.onboarding_drafts)) this.data.onboarding_drafts = [];
+    const now = new Date().toISOString();
+    let draft = params.workspaceId
+      ? this.data.onboarding_drafts.find(
+          (d) => d.userId === params.userId && d.workspaceId === params.workspaceId
+        )
+      : this.data.onboarding_drafts.find((d) => d.userId === params.userId && !d.completed);
+
+    if (!draft) {
+      draft = {
+        id: "onbd_" + crypto.randomUUID().slice(0, 8),
+        userId: params.userId,
+        workspaceId: params.workspaceId,
+        identityType: params.identityType,
+        currentStep: Math.max(1, Math.min(4, Number(params.currentStep || 1))),
+        skipped: Boolean(params.skipped),
+        skippedAt: params.skipped ? now : undefined,
+        completed: false,
+        fields: params.fields && typeof params.fields === "object" ? { ...params.fields } : {},
+        pendingHandoff: params.pendingHandoff ?? null,
+        createdAt: now,
+        updatedAt: now,
+      };
+      this.data.onboarding_drafts.unshift(draft);
+    } else {
+      draft.workspaceId = params.workspaceId || draft.workspaceId;
+      draft.identityType = params.identityType || draft.identityType;
+      if (typeof params.currentStep === "number" && Number.isFinite(params.currentStep)) {
+        draft.currentStep = Math.max(1, Math.min(4, Math.round(params.currentStep)));
+      }
+      if (typeof params.skipped === "boolean") {
+        draft.skipped = params.skipped;
+        draft.skippedAt = params.skipped ? draft.skippedAt || now : undefined;
+      }
+      if (params.fields && typeof params.fields === "object") {
+        draft.fields = { ...(draft.fields || {}), ...params.fields };
+      }
+      if (params.pendingHandoff !== undefined) {
+        draft.pendingHandoff = params.pendingHandoff;
+      }
+      draft.updatedAt = now;
+    }
+
+    if (draft.workspaceId) {
+      const ws = this.getWorkspaceById(draft.workspaceId);
+      if (ws && ws.ownerId === params.userId) {
+        ws.settings = {
+          ...(ws.settings || {}),
+          onboardingStep: draft.currentStep,
+          onboardingSkipped: Boolean(draft.skipped),
+          ...(draft.skipped ? { onboardingSkippedAt: draft.skippedAt || now } : {}),
+        };
+        ws.updatedAt = now;
+      }
+    }
+
+    this.persist();
+    return draft;
+  }
+
+  public markOnboardingDraftCompleted(userId: string, workspaceId?: string): void {
+    if (!Array.isArray(this.data.onboarding_drafts)) return;
+    const now = new Date().toISOString();
+    let changed = false;
+    for (const draft of this.data.onboarding_drafts) {
+      if (draft.userId !== userId) continue;
+      if (workspaceId && draft.workspaceId && draft.workspaceId !== workspaceId) continue;
+      draft.workspaceId = workspaceId || draft.workspaceId;
+      draft.completed = true;
+      draft.skipped = false;
+      draft.completedAt = now;
+      draft.updatedAt = now;
+      changed = true;
+    }
+    if (changed) this.persist();
+  }
+
+  public skipOnboarding(params: {
+    userId: string;
+    workspaceId?: string;
+    identityType: IdentityType;
+    currentStep?: number;
+    fields?: Record<string, any>;
+  }): OnboardingDraftRecord {
+    const draft = this.saveOnboardingDraft({
+      userId: params.userId,
+      workspaceId: params.workspaceId,
+      identityType: params.identityType,
+      currentStep: params.currentStep || 1,
+      skipped: true,
+      fields: params.fields,
+    });
+    if (draft.workspaceId) {
+      this.recordLifecycleEvent({
+        userId: params.userId,
+        workspaceId: draft.workspaceId,
+        identityType: params.identityType,
+        eventType: "onboarding.skipped",
+        source: "onboarding",
+        idempotencyKey: `onb_skip:${draft.workspaceId}:${draft.currentStep}`,
+        entityType: "workspace",
+        entityId: draft.workspaceId,
+        payload: { currentStep: draft.currentStep },
+      });
+      this.evaluateAndPersistWorkspaceLifecycle(draft.workspaceId, params.userId);
+    }
+    return draft;
+  }
+
+  public recordLifecycleEvent(params: {
+    userId: string;
+    workspaceId?: string;
+    identityType?: IdentityType;
+    eventType: string;
+    source?: string;
+    idempotencyKey: string;
+    entityType?: string;
+    entityId?: string;
+    attribution?: LifecycleAttributionContext;
+    payload?: Record<string, any>;
+  }): { event: LifecycleEventRecord; deduplicated: boolean } {
+    if (!Array.isArray(this.data.lifecycle_events)) this.data.lifecycle_events = [];
+    const cleanKey = (params.idempotencyKey || "").trim();
+    if (cleanKey) {
+      const existing = this.data.lifecycle_events.find((e) => e.idempotencyKey === cleanKey);
+      if (existing) {
+        return { event: existing, deduplicated: true };
+      }
+    }
+
+    const now = new Date().toISOString();
+    const record: LifecycleEventRecord = {
+      id: "lce_" + crypto.randomUUID().slice(0, 8),
+      workspaceId: params.workspaceId,
+      userId: params.userId,
+      identityType: params.identityType,
+      eventType: String(params.eventType || "workspace.activity").slice(0, 80),
+      source: params.source ? String(params.source).slice(0, 80) : undefined,
+      idempotencyKey: cleanKey || `lce_${crypto.randomUUID()}`,
+      entityType: params.entityType,
+      entityId: params.entityId,
+      attribution: params.attribution,
+      payload: params.payload,
+      status: "processed",
+      attempts: 1,
+      createdAt: now,
+      processedAt: now,
+    };
+
+    this.data.lifecycle_events.unshift(record);
+    if (this.data.lifecycle_events.length > 5000) {
+      this.data.lifecycle_events = this.data.lifecycle_events.slice(0, 5000);
+    }
+    this.persist();
+    return { event: record, deduplicated: false };
+  }
+
+  public getLifecycleState(workspaceId: string): LifecycleStateRecord | null {
+    if (!Array.isArray(this.data.lifecycle_states)) this.data.lifecycle_states = [];
+    return this.data.lifecycle_states.find((s) => s.workspaceId === workspaceId) || null;
+  }
+
+  public getGuidanceDismissals(workspaceId: string, userId: string): GuidanceDismissalRecord[] {
+    if (!Array.isArray(this.data.guidance_dismissals)) this.data.guidance_dismissals = [];
+    return this.data.guidance_dismissals.filter(
+      (d) => d.workspaceId === workspaceId && d.userId === userId
+    );
+  }
+
+  public dismissGuidance(params: {
+    workspaceId: string;
+    userId: string;
+    guidanceId: string;
+    action: "dismissed" | "snoozed" | "completed";
+    snoozeDays?: number;
+    reason?: string;
+  }): GuidanceDismissalRecord {
+    if (!Array.isArray(this.data.guidance_dismissals)) this.data.guidance_dismissals = [];
+    const now = new Date();
+    const nowIso = now.toISOString();
+    const snoozeUntil =
+      params.action === "snoozed"
+        ? new Date(now.getTime() + Math.max(1, Math.min(30, params.snoozeDays || 7)) * 86400000).toISOString()
+        : undefined;
+    let existing = this.data.guidance_dismissals.find(
+      (d) =>
+        d.workspaceId === params.workspaceId &&
+        d.userId === params.userId &&
+        d.guidanceId === params.guidanceId
+    );
+    if (!existing) {
+      existing = {
+        id: "gd_" + crypto.randomUUID().slice(0, 8),
+        workspaceId: params.workspaceId,
+        userId: params.userId,
+        guidanceId: params.guidanceId,
+        action: params.action,
+        snoozeUntil,
+        reason: params.reason,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      };
+      this.data.guidance_dismissals.unshift(existing);
+    } else {
+      existing.action = params.action;
+      existing.snoozeUntil = snoozeUntil;
+      existing.reason = params.reason ?? existing.reason;
+      existing.updatedAt = nowIso;
+    }
+    this.persist();
+    return existing;
+  }
+
+  public evaluateAndPersistWorkspaceLifecycle(
+    workspaceId: string,
+    actingUserId?: string,
+    now?: Date
+  ): LifecycleWorkspaceSummary | null {
+    const ws = this.getWorkspaceById(workspaceId);
+    if (!ws) return null;
+    const ownerOrActorId = actingUserId || ws.ownerId;
+    const user = this.getUserById(ownerOrActorId) || null;
+    const entitlements = this.getWorkspaceEntitlements(workspaceId, true);
+    if (!entitlements) return null;
+
+    if (!Array.isArray(this.data.lifecycle_states)) this.data.lifecycle_states = [];
+    const existingState = this.getLifecycleState(workspaceId);
+    const onboardingDraft = this.getOnboardingDraft(ws.ownerId, workspaceId);
+
+    const summary = buildWorkspaceLifecycleSummary({
+      workspace: ws,
+      user,
+      onboardingDraft,
+      existingState,
+      artistDna: ws.identityType === "artist" ? this.getArtistDNA(workspaceId) : null,
+      brandDna: ws.identityType === "brand" ? this.getBrandDNA(workspaceId) : null,
+      brandCore: ws.identityType === "brand" ? this.getBrandCore(workspaceId) || null : null,
+      releases: ws.identityType === "artist" ? this.getReleases(workspaceId) : [],
+      projects: this.getProjects(workspaceId),
+      creativeRequests: this.getCreativeRequests(workspaceId),
+      productionJobs: this.getProductionJobs(workspaceId),
+      assets: this.getAssets(workspaceId),
+      generatedDocuments: this.getGeneratedDocuments(workspaceId),
+      memoryItems: this.getCreativeMemoryItems(workspaceId),
+      brandCreativeProjects: ws.identityType === "brand" ? this.getBrandCreativeProjects(workspaceId) : [],
+      culturePrefs: this.getUserCulturePreferences(ownerOrActorId),
+      entitlements,
+      usageMetrics: this.getWorkspaceUsageMetrics(workspaceId),
+      dismissals: this.getGuidanceDismissals(workspaceId, ownerOrActorId),
+      publishedPosts: this.getCmsBlogPosts(true),
+      publishedDrops: this.getCultureResourceDrops(true),
+      lifecycleEvents: (this.data.lifecycle_events || []).filter((e) => e.workspaceId === workspaceId),
+      now,
+    });
+
+    const idx = this.data.lifecycle_states.findIndex((s) => s.workspaceId === workspaceId);
+    if (idx === -1) {
+      this.data.lifecycle_states.unshift(summary.lifecycle);
+    } else {
+      this.data.lifecycle_states[idx] = summary.lifecycle;
+    }
+
+    // Emit idempotent activation milestone event first time workspace reaches activation
+    if (summary.lifecycle.isActivated && !existingState?.isActivated) {
+      this.recordLifecycleEvent({
+        userId: ws.ownerId,
+        workspaceId,
+        identityType: ws.identityType,
+        eventType: "workspace.activated",
+        source: "lifecycle_engine",
+        idempotencyKey: `ws_activated:${workspaceId}`,
+        entityType: "workspace",
+        entityId: workspaceId,
+        payload: { activationScore: summary.activation.score },
+      });
+    }
+
+    this.persist();
+    return summary;
+  }
+
+  public applyPublicHandoffToWorkspace(
+    workspaceId: string,
+    userId: string,
+    handoff: PendingPublicHandoff
+  ): {
+    applied: boolean;
+    savedEntityType?: string;
+    savedEntityId?: string;
+    culturePrefsUpdated: boolean;
+    alreadyApplied?: boolean;
+  } {
+    const ws = this.getWorkspaceById(workspaceId);
+    if (!ws) throw new Error("Workspace not found");
+
+    const handoffKey = `handoff:${workspaceId}:${handoff.toolId || "culture"}:${handoff.createdAt || "once"}`;
+    if ((this.data.lifecycle_events || []).some((e) => e.idempotencyKey === handoffKey)) {
+      return { applied: false, culturePrefsUpdated: false, alreadyApplied: true };
+    }
+
+    let culturePrefsUpdated = false;
+    if (
+      (Array.isArray(handoff.savedArticleSlugs) && handoff.savedArticleSlugs.length > 0) ||
+      (Array.isArray(handoff.savedDropIds) && handoff.savedDropIds.length > 0) ||
+      (Array.isArray(handoff.savedRadarIds) && handoff.savedRadarIds.length > 0) ||
+      (Array.isArray(handoff.followedFranchises) && handoff.followedFranchises.length > 0)
+    ) {
+      const current = this.getUserCulturePreferences(userId);
+      this.updateUserCulturePreferences(userId, {
+        savedArticleSlugs: Array.from(
+          new Set([...(current.savedArticleSlugs || []), ...(handoff.savedArticleSlugs || [])])
+        ),
+        savedDropIds: Array.from(
+          new Set([...(current.savedDropIds || []), ...(handoff.savedDropIds || [])])
+        ),
+        savedRadarIds: Array.from(
+          new Set([...(current.savedRadarIds || []), ...(handoff.savedRadarIds || [])])
+        ),
+        followedFranchises: Array.from(
+          new Set([...(current.followedFranchises || []), ...(handoff.followedFranchises || [])])
+        ) as any,
+      });
+      culturePrefsUpdated = true;
+    }
+
+    let savedEntityType: string | undefined;
+    let savedEntityId: string | undefined;
+
+    if (handoff.toolId) {
+      const result = evaluateCultureInteractiveTool(handoff.toolId, handoff.toolInput || {});
+      const entityHint = result.workspaceSavePayload.entityHint;
+      if (entityHint === "release" && ws.identityType === "artist") {
+        const rel = this.createRelease(workspaceId, {
+          title: result.workspaceSavePayload.title,
+          artistName: ws.name,
+          releaseType: "single",
+          genre: ws.genreOrNiche || "Contemporary",
+          releaseDate: new Date(Date.now() + 30 * 86400000).toISOString().split("T")[0],
+          status: "planning",
+          targetPlatforms: ["Spotify", "Apple Music", "Instagram", "TikTok"],
+          phases: [],
+          checklist: [],
+          narrative: result.workspaceSavePayload.summary,
+        });
+        savedEntityType = "release";
+        savedEntityId = rel.id;
+      } else if (entityHint === "project") {
+        const proj = this.createProject(workspaceId, {
+          title: result.workspaceSavePayload.title,
+          description: result.workspaceSavePayload.summary,
+          category: ws.identityType === "brand" ? "Brand Campaign" : "Release Campaign",
+          status: "planning",
+          priority: "medium",
+          budget: 0,
+          currency: "USD",
+          deadline: new Date(Date.now() + 30 * 86400000).toISOString().split("T")[0],
+          tags: ["culture-tool", handoff.toolId],
+          tasks: result.workspaceSavePayload.items.slice(0, 6).map((item, idx) => ({
+            id: `tsk_ho_${idx}_${Date.now()}`,
+            text: item,
+            completed: false,
+            priority: idx === 0 ? "high" : "medium",
+          })),
+        });
+        savedEntityType = "project";
+        savedEntityId = proj.id;
+      } else {
+        const mem = this.createCreativeMemoryItem(workspaceId, {
+          category: "strategy",
+          scope: "workspace",
+          title: result.workspaceSavePayload.title,
+          content: `${result.summary}\n\n${result.exportMarkdown}`,
+          tags: ["culture-tool", "handoff", handoff.toolId],
+          confidence: 95,
+          source: "user_explicit",
+          status: "active",
+          isPinned: true,
+        });
+        savedEntityType = "creative_memory";
+        savedEntityId = mem.id;
+      }
+    }
+
+    this.recordLifecycleEvent({
+      userId,
+      workspaceId,
+      identityType: ws.identityType,
+      eventType: "public_handoff.applied",
+      source: handoff.source || "kh_culture",
+      idempotencyKey: handoffKey,
+      entityType: savedEntityType,
+      entityId: savedEntityId,
+      attribution: {
+        channel: handoff.source || "kh_culture",
+        toolId: handoff.toolId,
+        cultureSlug: handoff.cultureSlug,
+        promotionId: handoff.promotionId,
+      },
+      payload: {
+        culturePrefsUpdated,
+        savedEntityType,
+      },
+    });
+    this.evaluateAndPersistWorkspaceLifecycle(workspaceId, userId);
+
+    return {
+      applied: true,
+      savedEntityType,
+      savedEntityId,
+      culturePrefsUpdated,
+    };
+  }
+
+  public getMembershipDiscovery(workspaceId: string): MembershipDiscoverySummary | null {
+    const ws = this.getWorkspaceById(workspaceId);
+    if (!ws) return null;
+    const entitlements = this.getWorkspaceEntitlements(workspaceId, true);
+    if (!entitlements) return null;
+    const usage = this.getWorkspaceUsageMetrics(workspaceId);
+    const creativeUsage = ws.identityType === "brand" ? this.getBrandCreativeUsageMetrics(workspaceId) : null;
+    return buildMembershipDiscoverySummary({
+      workspaceId,
+      identityType: ws.identityType,
+      entitlements,
+      usageMetrics: {
+        storageBytesUsed: usage.storageBytesUsed,
+        requestsUsedThisCycle: usage.requestsUsedThisCycle,
+        generationsUsed: creativeUsage?.generationsUsedThisCycle || 0,
+        exportsUsed: creativeUsage?.exportsUsedThisCycle || 0,
+      },
+      platformPlanConfigs: this.getPlatformSettings().planConfigs,
+    });
+  }
+
+  public getAdminLifecycleOverview(outboxHealth: {
+    providerReadiness: string;
+    activeProvider: string;
+    workerActive: boolean;
+    stats: {
+      totalOutbox: number;
+      delivered: number;
+      failed: number;
+      deadLetter: number;
+      pending: number;
+      disabled: number;
+    };
+  }): AdminLifecycleOverview {
+    const workspaces = this.data.workspaces || [];
+    const optedOutWorkspaces = workspaces.filter((w) => {
+      const prefs = this.getWorkspaceNotificationPreferences(w.id);
+      return Boolean(prefs.unsubscribedAt || prefs.quietMode || (!prefs.lifecycleUpdates && !prefs.emailNotifications));
+    }).length;
+
+    return buildAdminLifecycleOverview({
+      users: this.data.users || [],
+      workspaces,
+      lifecycleStates: this.data.lifecycle_states || [],
+      lifecycleEvents: this.data.lifecycle_events || [],
+      onboardingDrafts: this.data.onboarding_drafts || [],
+      subscriptions: this.data.subscriptions || [],
+      releases: this.data.releases || [],
+      projects: this.data.projects || [],
+      creativeRequests: this.data.creative_requests || [],
+      generatedDocuments: this.data.generated_documents || [],
+      brandCreativeProjects: this.data.brand_creative_projects || [],
+      outboxHealth,
+      optedOutWorkspaces,
+    });
   }
 }
 

@@ -6,6 +6,7 @@ import { createApiApp, mountProductionStatic } from "./server/app";
 import { validateProductionConfig } from "./server/config/productionConfig";
 import { db } from "./server/db";
 import { notificationService } from "./server/notifications/notificationService";
+import { runLifecycleEvaluationSweep } from "./server/routes/lifecycleRoutes";
 
 dotenv.config();
 
@@ -60,9 +61,16 @@ async function startServer() {
     mountProductionStatic(app, distPath);
   }
 
+  let lifecycleSweepTimer: NodeJS.Timeout | null = null;
   server.listen(PORT, "0.0.0.0", () => {
     console.log(`Keedohub Creative OS server running on http://0.0.0.0:${PORT}`);
     notificationService.startOutboxWorker(30_000);
+    lifecycleSweepTimer = setInterval(() => {
+      void runLifecycleEvaluationSweep({ triggerRetentionAlerts: true }).catch((err) =>
+        console.warn("[LifecycleSweep] Scheduled pass warning:", (err as Error)?.message)
+      );
+    }, 30 * 60_000);
+    lifecycleSweepTimer.unref?.();
   });
 
   // Graceful shutdown: stop background workers and drain pending DB writes before exiting.
@@ -73,6 +81,10 @@ async function startServer() {
     console.log(`\n[Keedohub] ${signal} received — shutting down gracefully…`);
     // Force-exit if graceful shutdown takes too long.
     setTimeout(() => process.exit(1), 15000).unref();
+    if (lifecycleSweepTimer) {
+      clearInterval(lifecycleSweepTimer);
+      lifecycleSweepTimer = null;
+    }
     try {
       await vite?.close();
     } catch (err) {

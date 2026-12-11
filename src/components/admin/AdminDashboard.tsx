@@ -70,6 +70,7 @@ import { HomepageExperienceTab } from "./HomepageExperienceTab";
 import { SeoDiscoverabilityTab } from "./SeoDiscoverabilityTab";
 import { OutboxIntegrationsTab } from "./OutboxIntegrationsTab";
 import { SystemInventoryTab } from "./SystemInventoryTab";
+import { LifecycleCommandTab } from "./LifecycleCommandTab";
 import { ProductionCenter } from "../ProductionCenter";
 import { hasAdminAccess, hasFullAdminAccess, getEffectiveAdminRole } from "../../utils/adminAccess";
 import { OpsConsole, OpsSection } from "./OpsConsole";
@@ -80,6 +81,7 @@ export type AdminSubTab =
   | OpsSection
   | "users"
   | "ws-mgmt"
+  | "lifecycle-command"
   | "billing"
   | "overview"
   | "production-jobs"
@@ -123,6 +125,7 @@ const SUB_TAB_PATH: Record<AdminSubTab, string> = {
   search: "search",
   users: "account",
   "ws-mgmt": "workspace-mgmt",
+  "lifecycle-command": "lifecycle",
   billing: "billing",
   overview: "pulse",
   "production-jobs": "production-engine",
@@ -401,6 +404,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             shortLabel: "Summary",
             icon: <Layers className="w-3.5 h-3.5" />,
             description: "Active Artist OS & Brand OS workspace health breakdown",
+          },
+          {
+            id: "lifecycle-command",
+            label: "Lifecycle & Activation",
+            shortLabel: "Lifecycle",
+            icon: <Activity className="w-3.5 h-3.5" />,
+            description: "Member funnel, 12-state lifecycle matrix, attribution & retention health",
           },
         ],
       },
@@ -1352,6 +1362,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             )}
             {safeSubTab === "ws-mgmt" && (
               <WorkspaceManagementTab
+                currentUserRole={effectiveRole}
+                onRefreshStats={fetchOverviewStats}
+              />
+            )}
+            {safeSubTab === "lifecycle-command" && (
+              <LifecycleCommandTab
                 currentUserRole={effectiveRole}
                 onRefreshStats={fetchOverviewStats}
               />

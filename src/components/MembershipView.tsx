@@ -27,6 +27,7 @@ import type {
   BillingCurrency,
   BillingInterval,
   CatalogPlanItem,
+  MembershipDiscoverySummary,
   PaymentProviderId,
   WorkspaceMembershipResponse,
 } from "../types";
@@ -81,6 +82,7 @@ export function MembershipView({ onNotify }: MembershipViewProps) {
   }, [refreshUserData, fetchWorkspaceData]);
 
   const [data, setData] = useState<WorkspaceMembershipResponse | null>(null);
+  const [discovery, setDiscovery] = useState<MembershipDiscoverySummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -109,8 +111,12 @@ export function MembershipView({ onNotify }: MembershipViewProps) {
     setLoading(true);
     setError(null);
     try {
-      const res = await api.billing.getWorkspaceMembership(workspaceId);
+      const [res, discRes] = await Promise.all([
+        api.billing.getWorkspaceMembership(workspaceId),
+        api.lifecycle.getMembershipDiscovery(workspaceId).catch(() => null),
+      ]);
       setData(res);
+      setDiscovery(discRes?.discovery || null);
       const preferredCur = activeWorkspace?.settings?.defaultCurrency === "NGN" ? "NGN" : "USD";
       setCurrency((prev) => prev || preferredCur);
     } catch (err: any) {
@@ -480,14 +486,98 @@ export function MembershipView({ onNotify }: MembershipViewProps) {
       </div>
 
       {/* Membership vs Studio Production Clarity */}
-      <div className="bento-card p-4 md:p-5 flex items-start gap-3">
-        <Info className="w-4 h-4 text-[var(--accent-pill-text)] shrink-0 mt-0.5" />
-        <div className="text-xs text-[var(--bento-muted)] leading-relaxed">
-          <span className="font-bold text-[var(--bento-text)]">How KeedoHub Billing Works: </span>
-          Workspace membership unlocks Creative OS software infrastructure, library capacity, Creative Brain depth,
-          monthly studio brief allowances, and structured revision rounds. Individual KeedoHub Studio commissions
-          (such as custom cover art, full brand systems, or bespoke motion packages) are quoted transparently per brief.
+      <div className="bento-card p-4 md:p-5 space-y-4">
+        <div className="flex items-start gap-3">
+          <Info className="w-4 h-4 text-[var(--accent-pill-text)] shrink-0 mt-0.5" />
+          <div className="text-xs text-[var(--bento-muted)] leading-relaxed">
+            <span className="font-bold text-[var(--bento-text)]">How KeedoHub Billing Works: </span>
+            Workspace membership unlocks Creative OS software infrastructure, library capacity, Creative Brain depth,
+            monthly studio brief allowances, and structured revision rounds. Individual KeedoHub Studio commissions
+            (such as custom cover art, full brand systems, or bespoke motion packages) are quoted transparently per brief.
+          </div>
         </div>
+
+        {discovery && (
+          <div className="space-y-3 pt-2 border-t border-[var(--bento-border)]">
+            {/* Usage Headroom Strip */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              {[
+                { label: "Vault Storage", pct: discovery.usageHeadroom.storagePct },
+                { label: "Studio Briefs", pct: discovery.usageHeadroom.requestsPct },
+                { label: "Studio Generations", pct: discovery.usageHeadroom.generationsPct },
+                { label: "Clean Exports", pct: discovery.usageHeadroom.exportsPct },
+              ].map((meter) => (
+                <div
+                  key={meter.label}
+                  className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-2.5 space-y-1.5"
+                >
+                  <div className="flex items-center justify-between text-[10px]">
+                    <span className="font-semibold text-[var(--bento-muted)]">{meter.label}</span>
+                    <span className="font-mono font-bold text-[var(--bento-text)] tabular-nums">{meter.pct}%</span>
+                  </div>
+                  <div className="h-1 w-full rounded-full bg-[var(--bento-elevated)] overflow-hidden">
+                    <div
+                      className={`h-full transition-all ${
+                        meter.pct >= 80 ? "bg-[#FF1E1E]" : "bg-emerald-500"
+                      }`}
+                      style={{ width: `${Math.min(100, meter.pct)}%` }}
+                    />
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {discovery.usageHeadroom.nearLimitReasons.length > 0 && (
+              <div className="rounded-xl border border-[#FF1E1E]/30 bg-[#FF1E1E]/5 px-3 py-2 text-[11px] text-[var(--bento-text)]">
+                <span className="font-bold">Headroom Notice: </span>
+                {discovery.usageHeadroom.nearLimitReasons.join(" · ")}
+              </div>
+            )}
+
+            {/* 4-Block Plan & Value Transparency Matrix */}
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
+              {[
+                {
+                  title: "Included in Current Plan",
+                  items: discovery.breakdown.includedInCurrentPlan,
+                  tone: "border-[var(--bento-border)]",
+                },
+                {
+                  title: "Unlocked with Pro",
+                  items: discovery.breakdown.unlockedWithPro,
+                  tone: "border-[#FF1E1E]/30",
+                },
+                {
+                  title: "Bespoke Studio Production",
+                  items: discovery.breakdown.bespokeStudioServices,
+                  tone: "border-[var(--bento-border)]",
+                },
+                {
+                  title: "Expansion Roadmap",
+                  items: discovery.breakdown.futureExpansionRoadmap,
+                  tone: "border-[var(--bento-border)] opacity-85",
+                },
+              ].map((col) => (
+                <div
+                  key={col.title}
+                  className={`rounded-2xl border ${col.tone} bg-[var(--bento-bg)] p-3.5 space-y-2`}
+                >
+                  <h4 className="text-[11px] font-bold uppercase tracking-wider text-[var(--bento-text)]">
+                    {col.title}
+                  </h4>
+                  <ul className="space-y-2">
+                    {col.items.map((item) => (
+                      <li key={item.label} className="text-[11px] leading-snug">
+                        <span className="font-semibold text-[var(--bento-text)] block">{item.label}</span>
+                        <span className="text-[var(--bento-muted)]">{item.detail}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Plans Comparison Section */}
