@@ -4,43 +4,43 @@ import { ColorTheme, ThemeMode, ThemeOption } from "../types";
 export const THEME_OPTIONS: ThemeOption[] = [
   {
     id: "keedohub-red",
-    name: "Keedohub Crimson",
-    tagline: "Signature Dark Vibe Red & Carbon Slate",
+    name: "Crimson",
+    tagline: "Deep Studio Crimson",
     primaryColor: "#991B1B",
-    secondaryColor: "#C53030",
-    badgeBg: "rgba(153, 27, 27, 0.16)",
-    badgeText: "#C53030",
-    glowColor: "rgba(153, 27, 27, 0.32)",
+    secondaryColor: "#7F1D1D",
+    badgeBg: "rgba(153, 27, 27, 0.18)",
+    badgeText: "#DC2626",
+    glowColor: "rgba(153, 27, 27, 0.34)",
   },
   {
     id: "flame-gold",
-    name: "Lagos Flame & Gold",
-    tagline: "Vibrant Afropop Sunset & Cyber Gold",
-    primaryColor: "#F97316",
-    secondaryColor: "#F59E0B",
-    badgeBg: "rgba(249, 115, 22, 0.12)",
-    badgeText: "#F97316",
-    glowColor: "rgba(249, 115, 22, 0.25)",
+    name: "Amber",
+    tagline: "Deep Burnt Amber",
+    primaryColor: "#B45309",
+    secondaryColor: "#92400E",
+    badgeBg: "rgba(180, 83, 9, 0.18)",
+    badgeText: "#D97706",
+    glowColor: "rgba(180, 83, 9, 0.34)",
   },
   {
     id: "neon-emerald",
-    name: "Afro Emerald",
-    tagline: "Lush Afrobeats Neon & Studio Sage",
-    primaryColor: "#10B981",
-    secondaryColor: "#059669",
-    badgeBg: "rgba(16, 185, 129, 0.12)",
+    name: "Emerald",
+    tagline: "Deep Forest Emerald",
+    primaryColor: "#047857",
+    secondaryColor: "#065F46",
+    badgeBg: "rgba(4, 120, 87, 0.18)",
     badgeText: "#10B981",
-    glowColor: "rgba(16, 185, 129, 0.25)",
+    glowColor: "rgba(4, 120, 87, 0.34)",
   },
   {
     id: "royal-amethyst",
-    name: "Royal Amethyst",
-    tagline: "Ultra-Luxury Velvet Purple & Rose Gold",
-    primaryColor: "#A855F7",
-    secondaryColor: "#EC4899",
-    badgeBg: "rgba(168, 85, 247, 0.12)",
-    badgeText: "#C084FC",
-    glowColor: "rgba(168, 85, 247, 0.25)",
+    name: "Amethyst",
+    tagline: "Deep Velvet Amethyst",
+    primaryColor: "#7E22CE",
+    secondaryColor: "#6B21A8",
+    badgeBg: "rgba(126, 34, 206, 0.18)",
+    badgeText: "#A855F7",
+    glowColor: "rgba(126, 34, 206, 0.34)",
   },
 ];
 
@@ -66,7 +66,7 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     } catch {
       // ignore
     }
-    return "keedohub-red"; // Default brand color is Red
+    return "keedohub-red"; // Default brand color is Crimson
   });
 
   const [themeMode, setThemeModeState] = useState<ThemeMode>(() => {
@@ -104,21 +104,35 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setThemeMode(nextMode);
   };
 
-  // Sync with HTML root classes, data attributes, and native color-scheme
+  // Sync with HTML root classes, data attributes, native color-scheme, favicon & theme-color
   useEffect(() => {
     const root = document.documentElement;
-    
-    // Set data-theme attribute for CSS variable switching
+    const activeConfig = THEME_OPTIONS.find((t) => t.id === colorTheme) || THEME_OPTIONS[0];
+
     root.setAttribute("data-theme", colorTheme);
     root.style.colorScheme = themeMode;
-    
-    // Update dark / light class
+
     if (themeMode === "dark") {
       root.classList.add("dark");
       root.classList.remove("light");
     } else {
       root.classList.add("light");
       root.classList.remove("dark");
+    }
+
+    const themeMeta = document.querySelector('meta[name="theme-color"]');
+    if (themeMeta) {
+      themeMeta.setAttribute("content", activeConfig.primaryColor);
+    }
+
+    const favicon = document.querySelector('link[rel="icon"]');
+    if (favicon) {
+      const accentHex = encodeURIComponent(activeConfig.primaryColor);
+      const monoHex = encodeURIComponent(themeMode === "dark" ? "#FFFFFF" : "#09090B");
+      favicon.setAttribute(
+        "href",
+        `data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='110 115 295 220'%3E%3Cpath d='M 120 126 H 226 L 126 226 L 226 326 H 120 Z' fill='${accentHex}'/%3E%3Cpath d='M 180 226 L 286 126 V 202 H 346 V 126 H 396 V 326 H 346 V 250 H 286 V 326 Z' fill='${monoHex}'/%3E%3C/svg%3E`
+      );
     }
   }, [colorTheme, themeMode]);
 

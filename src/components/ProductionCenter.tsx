@@ -1015,7 +1015,7 @@ export function ProductionCenter({
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search service, client, project, producer..."
-            className="w-full rounded-xl bg-zinc-900 border border-zinc-800 pl-9 pr-3 py-2 text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-red-500"
+            className="w-full rounded-xl bg-zinc-900 border border-zinc-800 pl-9 pr-3 py-2 text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-[var(--accent-color)]"
           />
         </div>
 
@@ -1089,7 +1089,7 @@ export function ProductionCenter({
                   onClick={() => setSelectedJobId(job.id)}
                   className={`rounded-2xl border p-4 transition-colors cursor-pointer ${
                     isSelected
-                      ? "border-red-500 bg-zinc-900"
+                      ? "border-[var(--accent-color)] bg-zinc-900"
                       : "border-zinc-800 bg-zinc-950 hover:border-zinc-700 hover:bg-zinc-900/50"
                   }`}
                 >
@@ -1383,7 +1383,7 @@ export function ProductionCenter({
                         onClick={() => void handleTransition(st.id)}
                         className={`rounded-xl px-2.5 py-1 text-[11px] font-bold transition-colors ${
                           isCurrent
-                            ? "bg-red-600 text-white cursor-default"
+                            ? "bg-theme-accent text-[var(--accent-text)] cursor-default"
                             : isAllowed
                             ? "bg-zinc-900 border border-zinc-800 text-zinc-300 hover:text-white hover:bg-zinc-800 cursor-pointer"
                             : "bg-zinc-950 border border-zinc-900 text-zinc-600 opacity-50 cursor-not-allowed"
@@ -1858,7 +1858,7 @@ export function ProductionCenter({
                         type="button"
                         onClick={() => void handleSaveArtDirection()}
                         disabled={savingDirection}
-                        className="inline-flex items-center gap-1.5 rounded-xl bg-red-600 hover:bg-red-500 text-white px-3.5 py-1.5 text-xs font-bold cursor-pointer disabled:opacity-50"
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-theme-accent hover:opacity-90 text-[var(--accent-text)] px-3.5 py-1.5 text-xs font-bold cursor-pointer disabled:opacity-50"
                       >
                         <Check className="w-3.5 h-3.5" />
                         {savingDirection ? "Saving..." : "Save Art Direction"}
@@ -2186,7 +2186,7 @@ export function ProductionCenter({
                     <button
                       type="submit"
                       disabled={creatingDeliverable}
-                      className="rounded-xl bg-red-600 px-3 py-1 text-xs font-bold text-white hover:bg-red-500 cursor-pointer"
+                      className="rounded-xl bg-theme-accent px-3 py-1 text-xs font-bold text-[var(--accent-text)] hover:opacity-90 cursor-pointer"
                     >
                       {creatingDeliverable ? "Adding..." : "Add Deliverable"}
                     </button>
@@ -2216,7 +2216,7 @@ export function ProductionCenter({
                         onClick={() =>
                           setActiveUploadDelId(activeUploadDelId === del.id ? null : del.id)
                         }
-                        className="inline-flex items-center gap-1 rounded-xl bg-red-600 hover:bg-red-500 text-white px-3 py-1 text-xs font-bold transition-colors cursor-pointer"
+                        className="inline-flex items-center gap-1 rounded-xl bg-theme-accent hover:opacity-90 text-[var(--accent-text)] px-3 py-1 text-xs font-bold transition-colors cursor-pointer"
                       >
                         <Upload className="w-3 h-3" />
                         Upload v{(del.versions?.length || 0) + 1}
@@ -2353,7 +2353,7 @@ export function ProductionCenter({
                               type="button"
                               onClick={() => void handleAddVersion(del.id)}
                               disabled={submittingVersion}
-                              className="rounded-xl bg-red-600 px-4 py-1 text-xs font-bold text-white hover:bg-red-500 cursor-pointer disabled:opacity-50"
+                              className="rounded-xl bg-theme-accent px-4 py-1 text-xs font-bold text-[var(--accent-text)] hover:opacity-90 cursor-pointer disabled:opacity-50"
                             >
                               {submittingVersion ? "Uploading..." : "Save Version"}
                             </button>

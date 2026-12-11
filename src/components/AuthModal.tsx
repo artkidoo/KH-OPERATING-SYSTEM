@@ -295,6 +295,15 @@ export function AuthModal({
       ? "Authorized KeedoHub operations access"
       : "Access your Artist, Brand, or Admin HQ session";
 
+  const osPath =
+    mode === "claim_owner"
+      ? "keedohub.os / auth · owner-claim"
+      : mode === "forgot"
+      ? "keedohub.os / auth · recovery"
+      : mode === "signup"
+      ? "keedohub.os / auth · join"
+      : "keedohub.os / auth · session";
+
   const showCustomerDemo = setupStatus ? setupStatus.demoEnabled : false;
   const showAdminDemo = setupStatus ? Boolean(setupStatus.adminDemoEnabled) : false;
   const showDemoCards =
@@ -304,45 +313,71 @@ export function AuthModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-fade-in"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/65 backdrop-blur-xl animate-fade-in"
       onClick={onClose}
     >
       <div
         ref={dialogRef}
-        className="relative w-full max-w-md bg-zinc-950 border border-zinc-800/80 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh]"
+        className="relative w-full max-w-md rounded-3xl border border-[var(--bento-border)] bg-[var(--bento-bg)]/82 backdrop-blur-2xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh] text-left"
         role="dialog"
         aria-modal="true"
         aria-labelledby="auth-modal-title"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Header */}
-        <div className="flex items-center justify-between px-5 py-4 border-b border-zinc-800/60 bg-zinc-900/40 shrink-0">
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-red-500 to-rose-700 flex items-center justify-center text-white font-bold text-sm shadow-md">
-              K
-            </div>
-            <div>
-              <h3 id="auth-modal-title" className="text-base font-bold text-white tracking-tight">
-                {headerTitle}
-              </h3>
-              <p className="text-xs text-zinc-400">{headerSubtitle}</p>
-            </div>
+        <div className="pointer-events-none absolute inset-0 bg-bento-grid opacity-25" />
+
+        {/* OS Window Chrome Bar */}
+        <div className="relative z-10 px-5 pt-3.5 pb-2 border-b border-[var(--bento-border)] flex items-center justify-between gap-2 font-mono text-[10px] text-[var(--bento-muted)] shrink-0">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="h-2 w-2 rounded-full bg-[var(--accent-color)] shrink-0" />
+            <span className="truncate font-bold text-[var(--bento-text)]">{osPath}</span>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close sign-in dialog"
-            className="p-1.5 text-zinc-400 hover:text-white rounded-lg hover:bg-zinc-800 transition-colors cursor-pointer"
+            className="p-1 text-[var(--bento-muted)] hover:text-[var(--bento-text)] rounded-lg hover:bg-[var(--bento-elevated)] transition-colors cursor-pointer shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
+        {/* Header with Transparent Vector Identity Mark */}
+        <div className="relative z-10 px-5 py-4 border-b border-[var(--bento-border)] flex items-center justify-between gap-3 shrink-0">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-xl border border-[var(--accent-border)] bg-[var(--accent-light)] flex items-center justify-center shrink-0">
+              <svg viewBox="0 0 36 36" fill="none" className="w-6 h-6" aria-hidden="true">
+                <g className="kh-vec-orbit">
+                  <circle
+                    cx="18"
+                    cy="18"
+                    r="12"
+                    stroke="var(--bento-border)"
+                    strokeWidth="1.2"
+                    strokeDasharray="10 4"
+                  />
+                  <circle cx="30" cy="18" r="2" fill="var(--accent-color)" />
+                </g>
+                <circle cx="18" cy="18" r="4" fill="var(--accent-color)" />
+              </svg>
+            </div>
+            <div className="min-w-0">
+              <h3
+                id="auth-modal-title"
+                className="font-['Space_Grotesk'] text-base sm:text-lg font-bold text-[var(--bento-text)] tracking-tight truncate"
+              >
+                {headerTitle}
+              </h3>
+              <p className="text-xs text-[var(--bento-muted)] truncate">{headerSubtitle}</p>
+            </div>
+          </div>
+        </div>
+
         {/* Unified Scrollable Body */}
-        <div className="p-5 sm:p-6 overflow-y-auto space-y-5 flex-1">
+        <div className="relative z-10 p-5 sm:p-6 overflow-y-auto space-y-5 flex-1">
           {/* Customer Mode Switcher */}
           {!adminContext && (mode === "login" || mode === "signup") && (
-            <div className="grid grid-cols-2 p-1 rounded-xl bg-zinc-900 border border-zinc-800 text-xs font-semibold">
+            <div className="workspace-os-panel grid grid-cols-2 p-1 text-xs font-semibold">
               <button
                 type="button"
                 onClick={() => {
@@ -350,8 +385,10 @@ export function AuthModal({
                   setError(null);
                   setSuccessNotice(null);
                 }}
-                className={`py-2 rounded-lg transition-colors cursor-pointer ${
-                  mode === "login" ? "bg-zinc-800 text-white shadow-sm" : "text-zinc-400 hover:text-zinc-200"
+                className={`py-2 rounded-xl transition-colors cursor-pointer font-mono uppercase tracking-wider text-[11px] ${
+                  mode === "login"
+                    ? "bg-theme-accent font-bold shadow-xs"
+                    : "text-[var(--bento-muted)] hover:text-[var(--bento-text)] workspace-os-row"
                 }`}
               >
                 Sign In
@@ -363,8 +400,10 @@ export function AuthModal({
                   setError(null);
                   setSuccessNotice(null);
                 }}
-                className={`py-2 rounded-lg transition-colors cursor-pointer ${
-                  mode === "signup" ? "bg-zinc-800 text-white shadow-sm" : "text-zinc-400 hover:text-zinc-200"
+                className={`py-2 rounded-xl transition-colors cursor-pointer font-mono uppercase tracking-wider text-[11px] ${
+                  mode === "signup"
+                    ? "bg-theme-accent font-bold shadow-xs"
+                    : "text-[var(--bento-muted)] hover:text-[var(--bento-text)] workspace-os-row"
                 }`}
               >
                 Create Account
@@ -374,12 +413,12 @@ export function AuthModal({
 
           {/* First-Run Owner Setup Banner when no Super Admin exists yet */}
           {setupStatus?.allowFirstRunClaim && mode !== "claim_owner" && mode !== "forgot" && (
-            <div className="p-3.5 rounded-xl border border-red-500/40 bg-red-950/25 space-y-2">
-              <div className="flex items-center gap-2 text-xs font-bold text-red-200">
-                <ShieldAlert className="w-4 h-4 text-red-400 shrink-0" />
+            <div className="workspace-os-panel p-3.5 border-[var(--accent-border)] bg-[var(--accent-light)] space-y-2">
+              <div className="flex items-center gap-2 text-xs font-bold text-[var(--bento-text)]">
+                <ShieldAlert className="w-4 h-4 text-[var(--accent-pill-text)] shrink-0" />
                 <span>No Owner Super Admin provisioned yet</span>
               </div>
-              <p className="text-[11px] text-zinc-300 leading-relaxed">
+              <p className="text-[11px] text-[var(--bento-muted)] leading-relaxed">
                 Claim the platform&apos;s initial Owner account once to access Admin HQ and Brand Room Studio. This option permanently locks after setup.
               </p>
               <button
@@ -389,7 +428,7 @@ export function AuthModal({
                   setError(null);
                   setSuccessNotice(null);
                 }}
-                className="w-full py-2 px-3 rounded-lg bg-red-600 hover:bg-red-500 text-white text-xs font-bold cursor-pointer transition-colors"
+                className="w-full py-2 px-3 rounded-xl bg-theme-accent text-xs font-bold cursor-pointer transition-opacity hover:opacity-95"
               >
                 Set Up Owner Admin Account
               </button>
@@ -406,7 +445,7 @@ export function AuthModal({
                 setSuccessNotice(null);
                 setResetRequested(false);
               }}
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-400 hover:text-white cursor-pointer"
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--bento-muted)] hover:text-[var(--bento-text)] cursor-pointer"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
               <span>Back to Sign In</span>
@@ -417,7 +456,7 @@ export function AuthModal({
             {error && (
               <div
                 role="alert"
-                className="p-3 bg-red-950/40 border border-red-500/40 rounded-xl text-red-200 text-xs flex items-start gap-2"
+                className="workspace-os-panel p-3 border-red-500/40 bg-red-500/10 text-red-500 dark:text-red-300 text-xs flex items-start gap-2"
               >
                 <span className="font-bold shrink-0">Error:</span>
                 <span>{error}</span>
@@ -427,9 +466,9 @@ export function AuthModal({
             {successNotice && (
               <div
                 role="status"
-                className="p-3 bg-emerald-950/40 border border-emerald-500/40 rounded-xl text-emerald-200 text-xs flex items-start gap-2"
+                className="workspace-os-panel p-3 border-emerald-500/40 bg-emerald-500/10 text-emerald-600 dark:text-emerald-300 text-xs flex items-start gap-2"
               >
-                <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+                <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
                 <span>{successNotice}</span>
               </div>
             )}
@@ -438,7 +477,7 @@ export function AuthModal({
               <div>
                 <label
                   htmlFor="auth-full-name"
-                  className="block text-xs font-semibold text-zinc-300 mb-1.5"
+                  className="block font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--bento-muted)] mb-1.5"
                 >
                   {mode === "claim_owner" ? "Owner Full Name" : "Full Name or Artist Name"}
                 </label>
@@ -450,14 +489,14 @@ export function AuthModal({
                   value={fullName}
                   onChange={(e) => setFullName(e.target.value)}
                   placeholder={mode === "claim_owner" ? "e.g. Platform Owner" : "e.g. Luna Vance or Kinetix Labs"}
-                  className="w-full px-3.5 py-2.5 bg-zinc-900/80 border border-zinc-800 rounded-xl text-white text-sm focus:outline-none focus:border-red-500 transition-colors"
+                  className="w-full px-3.5 py-2.5 bg-[var(--bento-input)] border border-[var(--bento-border)] rounded-xl text-[var(--bento-text)] text-sm focus:outline-none focus:border-[var(--accent-color)] transition-colors"
                 />
               </div>
             )}
 
             {mode === "signup" && (
               <div>
-                <label className="block text-xs font-semibold text-zinc-300 mb-1.5">
+                <label className="block font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--bento-muted)] mb-1.5">
                   Workspace Type
                 </label>
                 <div className="grid grid-cols-2 gap-2.5">
@@ -471,23 +510,27 @@ export function AuthModal({
                         onClick={() => setIdentityType(item.id)}
                         className={`flex items-start gap-2 p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
                           isSelected
-                            ? "bg-red-950/30 border-red-500/60 text-white shadow-sm"
-                            : "bg-zinc-900/40 border-zinc-800/80 text-zinc-400 hover:border-zinc-700 hover:text-zinc-200"
+                            ? "border-[var(--accent-border)] bg-[var(--accent-light)] text-[var(--bento-text)] shadow-xs"
+                            : "workspace-os-panel text-[var(--bento-muted)] hover:border-[var(--accent-border)]"
                         }`}
                       >
                         <div
                           className={`p-1.5 rounded-lg shrink-0 ${
-                            isSelected ? "bg-red-500 text-white" : "bg-zinc-800 text-zinc-400"
+                            isSelected
+                              ? "bg-theme-accent"
+                              : "border border-[var(--bento-border)] text-[var(--bento-muted)]"
                           }`}
                         >
                           <Icon className="w-3.5 h-3.5" />
                         </div>
                         <div className="flex-1 min-w-0">
-                          <div className="text-xs font-bold text-white flex items-center justify-between gap-1">
+                          <div className="text-xs font-bold text-[var(--bento-text)] flex items-center justify-between gap-1">
                             <span className="truncate">{item.label}</span>
-                            {isSelected && <CheckCircle2 className="w-3 h-3 text-red-400 shrink-0" />}
+                            {isSelected && (
+                              <CheckCircle2 className="w-3 h-3 text-[var(--accent-pill-text)] shrink-0" />
+                            )}
                           </div>
-                          <div className="text-[10px] text-zinc-400 leading-tight mt-0.5 line-clamp-2">
+                          <div className="text-[10px] text-[var(--bento-muted)] leading-tight mt-0.5 line-clamp-2">
                             {item.desc}
                           </div>
                         </div>
@@ -501,7 +544,7 @@ export function AuthModal({
             <div>
               <label
                 htmlFor="auth-email"
-                className="block text-xs font-semibold text-zinc-300 mb-1.5"
+                className="block font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--bento-muted)] mb-1.5"
               >
                 Email Address
               </label>
@@ -514,7 +557,7 @@ export function AuthModal({
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="you@domain.com"
-                className="w-full px-3.5 py-2.5 bg-zinc-900/80 border border-zinc-800 rounded-xl text-white text-sm focus:outline-none focus:border-red-500 transition-colors disabled:opacity-70"
+                className="w-full px-3.5 py-2.5 bg-[var(--bento-input)] border border-[var(--bento-border)] rounded-xl text-[var(--bento-text)] text-sm focus:outline-none focus:border-[var(--accent-color)] transition-colors disabled:opacity-70"
               />
             </div>
 
@@ -523,18 +566,18 @@ export function AuthModal({
                 <div className="flex items-center justify-between mb-1.5">
                   <label
                     htmlFor="auth-password"
-                    className="block text-xs font-semibold text-zinc-300"
+                    className="block font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--bento-muted)]"
                   >
                     Password
                   </label>
                   {mode === "signup" && (
                     <span
-                      className={`text-[11px] font-mono ${
+                      className={`text-[11px] font-mono tabular-nums ${
                         password.length === 0
-                          ? "text-zinc-500"
+                          ? "text-[var(--bento-subtle)]"
                           : isSignupPasswordValid
-                          ? "text-emerald-400"
-                          : "text-amber-400"
+                          ? "text-emerald-500"
+                          : "text-amber-500"
                       }`}
                     >
                       8+ characters
@@ -542,12 +585,12 @@ export function AuthModal({
                   )}
                   {mode === "claim_owner" && (
                     <span
-                      className={`text-[11px] font-mono ${
+                      className={`text-[11px] font-mono tabular-nums ${
                         password.length === 0
-                          ? "text-zinc-500"
+                          ? "text-[var(--bento-subtle)]"
                           : isOwnerPasswordValid
-                          ? "text-emerald-400"
-                          : "text-amber-400"
+                          ? "text-emerald-500"
+                          : "text-amber-500"
                       }`}
                     >
                       12+ characters
@@ -562,13 +605,13 @@ export function AuthModal({
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="••••••••••••"
-                    className="w-full pl-3.5 pr-10 py-2.5 bg-zinc-900/80 border border-zinc-800 rounded-xl text-white text-sm focus:outline-none focus:border-red-500 transition-colors"
+                    className="w-full pl-3.5 pr-10 py-2.5 bg-[var(--bento-input)] border border-[var(--bento-border)] rounded-xl text-[var(--bento-text)] text-sm focus:outline-none focus:border-[var(--accent-color)] transition-colors"
                   />
                   <button
                     type="button"
                     onClick={() => setShowPassword((v) => !v)}
                     aria-label={showPassword ? "Hide password" : "Show password"}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-zinc-400 hover:text-zinc-200 cursor-pointer"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[var(--bento-muted)] hover:text-[var(--bento-text)] cursor-pointer"
                   >
                     {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                   </button>
@@ -578,17 +621,17 @@ export function AuthModal({
               resetRequested && (
                 <div className="space-y-3 pt-1">
                   {resetPreviewCode && (
-                    <div className="p-3 rounded-xl border border-amber-500/35 bg-amber-950/30 text-[11px] text-amber-200 space-y-1">
-                      <div className="font-bold uppercase tracking-wider text-[10px] text-amber-400">
+                    <div className="workspace-os-panel p-3 border-amber-500/35 bg-amber-500/10 text-[11px] text-[var(--bento-text)] space-y-1">
+                      <div className="font-mono font-bold uppercase tracking-wider text-[10px] text-amber-500">
                         Development Recovery Code Preview
                       </div>
-                      <div className="font-mono text-xs text-white select-all">{resetPreviewCode}</div>
+                      <div className="font-mono text-xs select-all">{resetPreviewCode}</div>
                     </div>
                   )}
                   <div>
                     <label
                       htmlFor="auth-reset-token"
-                      className="block text-xs font-semibold text-zinc-300 mb-1.5"
+                      className="block font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--bento-muted)] mb-1.5"
                     >
                       Recovery Code
                     </label>
@@ -599,13 +642,13 @@ export function AuthModal({
                       value={resetToken}
                       onChange={(e) => setResetToken(e.target.value)}
                       placeholder="Paste recovery token"
-                      className="w-full px-3.5 py-2.5 bg-zinc-900/80 border border-zinc-800 rounded-xl text-white text-sm font-mono focus:outline-none focus:border-red-500"
+                      className="w-full px-3.5 py-2.5 bg-[var(--bento-input)] border border-[var(--bento-border)] rounded-xl text-[var(--bento-text)] text-sm font-mono focus:outline-none focus:border-[var(--accent-color)]"
                     />
                   </div>
                   <div>
                     <label
                       htmlFor="auth-reset-new-password"
-                      className="block text-xs font-semibold text-zinc-300 mb-1.5"
+                      className="block font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--bento-muted)] mb-1.5"
                     >
                       New Password
                     </label>
@@ -616,7 +659,7 @@ export function AuthModal({
                       value={resetNewPassword}
                       onChange={(e) => setResetNewPassword(e.target.value)}
                       placeholder="Min 8 chars (12+ for staff)"
-                      className="w-full px-3.5 py-2.5 bg-zinc-900/80 border border-zinc-800 rounded-xl text-white text-sm focus:outline-none focus:border-red-500"
+                      className="w-full px-3.5 py-2.5 bg-[var(--bento-input)] border border-[var(--bento-border)] rounded-xl text-[var(--bento-text)] text-sm focus:outline-none focus:border-[var(--accent-color)]"
                     />
                   </div>
                 </div>
@@ -632,7 +675,7 @@ export function AuthModal({
                     setError(null);
                     setSuccessNotice(null);
                   }}
-                  className="text-red-400 hover:text-red-300 flex items-center gap-1 cursor-pointer font-medium"
+                  className="text-[var(--accent-pill-text)] hover:underline flex items-center gap-1 cursor-pointer font-medium"
                 >
                   <KeyRound className="w-3.5 h-3.5" />
                   <span>Forgot password?</span>
@@ -641,7 +684,7 @@ export function AuthModal({
                 <button
                   type="button"
                   onClick={() => setShowHelpNote((v) => !v)}
-                  className="text-zinc-400 hover:text-zinc-200 flex items-center gap-1 cursor-pointer"
+                  className="text-[var(--bento-muted)] hover:text-[var(--bento-text)] flex items-center gap-1 cursor-pointer"
                 >
                   <HelpCircle className="w-3.5 h-3.5" />
                   <span>Sign-in help</span>
@@ -650,16 +693,16 @@ export function AuthModal({
             )}
 
             {mode === "login" && showHelpNote && (
-              <div className="p-3 rounded-xl border border-zinc-800 bg-zinc-900/70 text-[11px] text-zinc-300 leading-relaxed space-y-1.5">
+              <div className="workspace-os-panel p-3 text-[11px] text-[var(--bento-muted)] leading-relaxed space-y-1.5">
                 <p>
-                  All staff (<code>super_admin</code>, <code>admin</code>, <code>support</code>) and regular Artist/Brand accounts authenticate directly through this sign-in form.
+                  All staff (<code>super_admin</code>, <code>admin</code>, <code>support</code>) and regular Artist/Brand accounts authenticate directly through this sign-in window.
                 </p>
                 {setupStatus?.allowFirstRunClaim ? (
-                  <p className="text-red-300">
+                  <p className="text-[var(--accent-pill-text)]">
                     No owner administrator exists yet — click <strong>Set Up Owner Admin Account</strong> above to claim first-run admin control.
                   </p>
                 ) : (
-                  <p className="text-zinc-400">
+                  <p>
                     Owner/admin accounts are already provisioned. Use <strong>Forgot password?</strong> or contact a Super Admin if you need role access.
                   </p>
                 )}
@@ -669,10 +712,10 @@ export function AuthModal({
             <button
               type="submit"
               disabled={isLoading || recoverySubmitting}
-              className="w-full py-3 px-4 text-white font-bold text-sm rounded-xl shadow-lg transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 bg-red-600 hover:bg-red-500 active:scale-[0.99] shadow-red-950/60"
+              className="w-full py-3 px-4 font-['Space_Grotesk'] font-bold text-sm rounded-xl shadow-md transition-opacity flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 bg-theme-accent hover:opacity-95"
             >
               {isLoading || recoverySubmitting ? (
-                <span className="inline-block w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                <span className="inline-block w-4 h-4 border-2 border-current border-t-transparent rounded-full animate-spin" />
               ) : mode === "claim_owner" ? (
                 <>
                   <ShieldAlert className="w-4 h-4" />
@@ -702,10 +745,10 @@ export function AuthModal({
             <div className="space-y-3 pt-1">
               <div className="relative">
                 <div className="absolute inset-0 flex items-center">
-                  <div className="w-full border-t border-zinc-800" />
+                  <div className="w-full border-t border-[var(--bento-border)]" />
                 </div>
-                <div className="relative flex justify-center text-[10px] uppercase tracking-widest">
-                  <span className="bg-zinc-950 px-2.5 text-zinc-500 font-semibold">
+                <div className="relative flex justify-center font-mono text-[10px] uppercase tracking-widest">
+                  <span className="bg-[var(--bento-bg)] px-2.5 text-[var(--bento-subtle)] font-bold">
                     Temporary Dev Demo Access
                   </span>
                 </div>
@@ -715,52 +758,62 @@ export function AuthModal({
                 <button
                   type="button"
                   onClick={() => handleDemoLogin("admin")}
-                  className="w-full group flex items-center justify-between gap-3 p-3 rounded-xl border border-red-500/40 bg-red-950/20 hover:bg-red-950/35 hover:border-red-500/70 transition-all cursor-pointer text-left"
+                  className="workspace-os-panel w-full group flex items-center justify-between gap-3 p-3 border-[var(--accent-border)] bg-[var(--accent-light)] hover:opacity-95 transition-all cursor-pointer text-left"
                 >
                   <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-9 h-9 rounded-lg bg-red-600 flex items-center justify-center shrink-0 shadow-sm">
-                      <ShieldCheck className="w-4 h-4 text-white" />
+                    <div className="w-9 h-9 rounded-lg bg-theme-accent flex items-center justify-center shrink-0 shadow-sm">
+                      <ShieldCheck className="w-4 h-4" />
                     </div>
                     <div className="min-w-0">
-                      <div className="font-bold text-xs text-white">Enter Admin Demo</div>
-                      <p className="text-[10px] text-zinc-400 truncate">
+                      <div className="font-bold text-xs text-[var(--bento-text)]">
+                        Enter Admin Demo
+                      </div>
+                      <p className="text-[10px] text-[var(--bento-muted)] truncate">
                         Admin HQ + Brand Room Studio (sandboxed dev session)
                       </p>
                     </div>
                   </div>
-                  <span className="text-[10px] font-mono uppercase tracking-wider text-red-400 shrink-0">
+                  <span className="text-[10px] font-mono uppercase tracking-wider text-[var(--accent-pill-text)] font-bold shrink-0">
                     HQ Demo
                   </span>
                 </button>
               )}
 
               {showCustomerDemo && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div className="grid grid-cols-2 gap-2.5">
                   <button
                     type="button"
                     onClick={() => handleDemoLogin("artist")}
-                    className="group flex items-center gap-3 p-3 rounded-xl border border-zinc-800 bg-zinc-900/60 hover:bg-zinc-800/60 hover:border-red-500/50 transition-all cursor-pointer text-left"
+                    className="workspace-os-panel group flex items-center gap-2.5 p-2.5 sm:p-3 hover:border-[var(--accent-border)] transition-all cursor-pointer text-left"
                   >
-                    <div className="w-9 h-9 rounded-lg bg-zinc-800 border border-zinc-700 flex items-center justify-center shrink-0 group-hover:border-red-500/50">
-                      <Music className="w-4 h-4 text-red-400" />
+                    <div className="w-8 h-8 rounded-lg border border-[var(--accent-border)] bg-[var(--accent-light)] flex items-center justify-center shrink-0">
+                      <Music className="w-4 h-4 text-[var(--accent-pill-text)]" />
                     </div>
                     <div className="min-w-0">
-                      <div className="font-bold text-xs text-white">Enter Artist Demo</div>
-                      <p className="text-[10px] text-zinc-400 truncate">Release &amp; cover kit</p>
+                      <div className="font-bold text-xs text-[var(--bento-text)] truncate">
+                        Artist Demo
+                      </div>
+                      <p className="text-[10px] text-[var(--bento-muted)] truncate">
+                        Release &amp; cover kit
+                      </p>
                     </div>
                   </button>
 
                   <button
                     type="button"
                     onClick={() => handleDemoLogin("brand")}
-                    className="group flex items-center gap-3 p-3 rounded-xl border border-zinc-800 bg-zinc-900/60 hover:bg-zinc-800/60 hover:border-sky-500/50 transition-all cursor-pointer text-left"
+                    className="workspace-os-panel group flex items-center gap-2.5 p-2.5 sm:p-3 hover:border-sky-500/40 transition-all cursor-pointer text-left"
                   >
-                    <div className="w-9 h-9 rounded-lg bg-zinc-800 border border-zinc-700 flex items-center justify-center shrink-0 group-hover:border-sky-500/50">
-                      <Building2 className="w-4 h-4 text-sky-400" />
+                    <div className="w-8 h-8 rounded-lg border border-sky-500/25 bg-sky-500/10 flex items-center justify-center shrink-0">
+                      <Building2 className="w-4 h-4 text-sky-500" />
                     </div>
                     <div className="min-w-0">
-                      <div className="font-bold text-xs text-white">Enter Brand Demo</div>
-                      <p className="text-[10px] text-zinc-400 truncate">Brand DNA &amp; docs</p>
+                      <div className="font-bold text-xs text-[var(--bento-text)] truncate">
+                        Brand Demo
+                      </div>
+                      <p className="text-[10px] text-[var(--bento-muted)] truncate">
+                        Brand DNA &amp; docs
+                      </p>
                     </div>
                   </button>
                 </div>
@@ -770,8 +823,8 @@ export function AuthModal({
         </div>
 
         {/* Footer */}
-        <div className="px-5 py-3.5 border-t border-zinc-800/60 bg-zinc-900/30 flex items-center justify-between text-xs text-zinc-400 shrink-0">
-          <div className="flex items-center gap-1.5 text-zinc-500">
+        <div className="relative z-10 px-5 py-3.5 border-t border-[var(--bento-border)] flex items-center justify-between text-xs text-[var(--bento-muted)] shrink-0">
+          <div className="flex items-center gap-1.5">
             <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
             <span>Isolated workspace security</span>
           </div>
@@ -783,7 +836,7 @@ export function AuthModal({
                 setError(null);
                 setSuccessNotice(null);
               }}
-              className="text-red-400 hover:text-red-300 font-semibold cursor-pointer underline underline-offset-4"
+              className="text-[var(--accent-pill-text)] hover:underline font-semibold cursor-pointer underline-offset-4 whitespace-nowrap"
             >
               {mode === "login" ? "Create account" : "Sign in instead"}
             </button>

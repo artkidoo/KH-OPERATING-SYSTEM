@@ -1,3 +1,4 @@
+import compression from "compression";
 import crypto from "crypto";
 import express, { Request, Response, NextFunction } from "express";
 import fs from "fs";
@@ -93,6 +94,7 @@ export function createApiApp() {
 
   app.disable("x-powered-by");
   app.set("trust proxy", resolveTrustProxySetting());
+  app.use(compression());
 
   // Request correlation ID + sanitized API telemetry middleware
   app.use((req: Request, res: Response, next: NextFunction) => {

@@ -7,8 +7,6 @@ import { CreativeBrainProvider } from "./context/CreativeBrainContext";
 import { Header } from "./components/Header";
 import { HomepageRouter } from "./components/homepage/HomepageRouter";
 import { Footer } from "./components/Footer";
-import { CommandPalette } from "./components/CommandPalette";
-import { BriefModal } from "./components/BriefModal";
 import { SeoHead } from "./components/seo/SeoHead";
 import {
   AppRouteSkeleton,
@@ -100,12 +98,16 @@ class RouteErrorBoundary extends React.Component<
   }
 }
 
-import { ResourcesPage } from "./components/pages/ResourcesPage";
+const ResourcesPage = lazyWithRetry(() =>
+  import("./components/pages/ResourcesPage").then((m) => ({ default: m.ResourcesPage }))
+);
 
 const RemovedTools = lazyWithRetry(() =>
   import("./components/RemovedTools").then((m) => ({ default: m.RemovedTools }))
 );
-import { OnboardingModal } from "./components/onboarding/OnboardingModal";
+const OnboardingModal = lazyWithRetry(() =>
+  import("./components/onboarding/OnboardingModal").then((m) => ({ default: m.OnboardingModal }))
+);
 import { Toast, ToastMessage } from "./components/Toast";
 const AboutPage = lazyWithRetry(() =>
   import("./components/pages/AboutPage").then((m) => ({ default: m.AboutPage }))
@@ -158,8 +160,18 @@ const ForBusinessesPage = lazyWithRetry(() =>
 const HowItWorksPage = lazyWithRetry(() =>
   import("./components/pages/HowItWorksPage").then((m) => ({ default: m.HowItWorksPage }))
 );
-import { AuthGate } from "./components/auth/AuthGate";
-import { AuthModal } from "./components/AuthModal";
+const CommandPalette = lazyWithRetry(() =>
+  import("./components/CommandPalette").then((m) => ({ default: m.CommandPalette }))
+);
+const BriefModal = lazyWithRetry(() =>
+  import("./components/BriefModal").then((m) => ({ default: m.BriefModal }))
+);
+const AuthModal = lazyWithRetry(() =>
+  import("./components/AuthModal").then((m) => ({ default: m.AuthModal }))
+);
+const AuthGate = lazyWithRetry(() =>
+  import("./components/auth/AuthGate").then((m) => ({ default: m.AuthGate }))
+);
 import type { ShellSection } from "./components/workspace/WorkspaceShell";
 import {
   getTabFromPath,
@@ -221,7 +233,7 @@ function MainAppContent() {
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [studioServiceCategory, setStudioServiceCategory] = useState<StudioServiceCategory | undefined>();
 
-  const { activeWorkspace, user, isLoading: isAuthLoading } = useAuth();
+  const { activeWorkspace, user, isLoading: isAuthLoading, isOnboardingOpen } = useAuth();
 
 
   // URL synchronization helper — guarantees ONE WORKSPACE ONLY
@@ -369,68 +381,84 @@ function MainAppContent() {
     <div className="min-h-screen bg-[var(--bento-bg)] text-[var(--bento-text)] flex flex-col font-['Plus_Jakarta_Sans'] selection:bg-[var(--accent-color)] selection:text-[var(--accent-text)] transition-colors duration-200">
       <SeoHead activeTab={activeTab} />
       {/* Global Command Palette */}
-      <CommandPalette
-        isOpen={isCommandOpen}
-        onClose={() => setIsCommandOpen(false)}
-        setActiveTab={setActiveTab}
-        openBriefModal={() => setIsBriefOpen(true)}
-      />
+      {isCommandOpen && (
+        <Suspense fallback={null}>
+          <CommandPalette
+            isOpen={isCommandOpen}
+            onClose={() => setIsCommandOpen(false)}
+            setActiveTab={setActiveTab}
+            openBriefModal={() => setIsBriefOpen(true)}
+          />
+        </Suspense>
+      )}
 
       {/* Global Quick Brief Modal */}
-      <BriefModal
-        isOpen={isBriefOpen}
-        onClose={() => setIsBriefOpen(false)}
-        onNotify={addNotification}
-        initialProjectType={briefProjectType}
-      />
+      {isBriefOpen && (
+        <Suspense fallback={null}>
+          <BriefModal
+            isOpen={isBriefOpen}
+            onClose={() => setIsBriefOpen(false)}
+            onNotify={addNotification}
+            initialProjectType={briefProjectType}
+          />
+        </Suspense>
+      )}
 
       {/* Progressive Onboarding & Activation Layer */}
-      <OnboardingModal />
+      {isOnboardingOpen && (
+        <Suspense fallback={null}>
+          <OnboardingModal />
+        </Suspense>
+      )}
 
       {/* Global Auth Modal */}
-      <AuthModal
-        isOpen={isAuthModalOpen}
-        onClose={() => {
-          setIsAuthModalOpen(false);
-          setAuthSuccessDestination(null);
-          if (authEntryActive.current) {
-            authEntryActive.current = false;
-            authEntryRedirect.current = null;
-            setActiveTab("overview");
-          }
-        }}
-        initialMode={authModalMode}
-        initialIdentity={authIdentity}
-        adminContext={isAdminRoute}
-        onSuccess={(authedUser) => {
-          const isAdminUser = hasAdminAccess(authedUser?.systemRole);
-          if (authEntryActive.current) {
-            const explicitRedirect = authEntryRedirect.current;
-            const target = explicitRedirect || (isAdminUser ? "/admin" : "/workspace");
-            authEntryActive.current = false;
-            authEntryRedirect.current = null;
-            const targetUrl = new URL(target, window.location.origin);
-            if (targetUrl.origin !== window.location.origin) {
-              setActiveTab(isAdminUser ? "admin" : "command-center");
-              return;
-            }
-            setActiveTab(getTabFromPath(targetUrl.pathname), getSectionFromPath(targetUrl.pathname) as ShellSection);
-            return;
-          }
-          if (authSuccessDestination) {
-            setAuthSuccessDestination(null);
-            setActiveTab(authSuccessDestination);
-            return;
-          }
-          if (isAdminUser && (isPublicRoute || isAdminRoute)) {
-            setActiveTab("admin");
-            return;
-          }
-          if (!isAdminUser && (isPublicRoute || isAdminRoute)) {
-            setActiveTab("command-center");
-          }
-        }}
-      />
+      {isAuthModalOpen && (
+        <Suspense fallback={null}>
+          <AuthModal
+            isOpen={isAuthModalOpen}
+            onClose={() => {
+              setIsAuthModalOpen(false);
+              setAuthSuccessDestination(null);
+              if (authEntryActive.current) {
+                authEntryActive.current = false;
+                authEntryRedirect.current = null;
+                setActiveTab("overview");
+              }
+            }}
+            initialMode={authModalMode}
+            initialIdentity={authIdentity}
+            adminContext={isAdminRoute}
+            onSuccess={(authedUser) => {
+              const isAdminUser = hasAdminAccess(authedUser?.systemRole);
+              if (authEntryActive.current) {
+                const explicitRedirect = authEntryRedirect.current;
+                const target = explicitRedirect || (isAdminUser ? "/admin" : "/workspace");
+                authEntryActive.current = false;
+                authEntryRedirect.current = null;
+                const targetUrl = new URL(target, window.location.origin);
+                if (targetUrl.origin !== window.location.origin) {
+                  setActiveTab(isAdminUser ? "admin" : "command-center");
+                  return;
+                }
+                setActiveTab(getTabFromPath(targetUrl.pathname), getSectionFromPath(targetUrl.pathname) as ShellSection);
+                return;
+              }
+              if (authSuccessDestination) {
+                setAuthSuccessDestination(null);
+                setActiveTab(authSuccessDestination);
+                return;
+              }
+              if (isAdminUser && (isPublicRoute || isAdminRoute)) {
+                setActiveTab("admin");
+                return;
+              }
+              if (!isAdminUser && (isPublicRoute || isAdminRoute)) {
+                setActiveTab("command-center");
+              }
+            }}
+          />
+        </Suspense>
+      )}
 
       {/* Toast Notifications */}
       <Toast toasts={toasts} onDismiss={removeToast} />
@@ -460,15 +488,17 @@ function MainAppContent() {
             {isAuthLoading && !isPublicRoute ? (
               <AuthHydrationSkeleton />
             ) : !user && !isPublicRoute ? (
-              <AuthGate
-                areaName={isAdminRoute ? "Admin / Operations Control Center" : activeTab}
-                adminContext={isAdminRoute}
-                onOpenAuth={(mode) => {
-                  setAuthModalMode(mode || "login");
-                  setIsAuthModalOpen(true);
-                }}
-                onNavigatePublic={setActiveTab}
-              />
+              <Suspense fallback={<AuthHydrationSkeleton />}>
+                <AuthGate
+                  areaName={isAdminRoute ? "Admin / Operations Control Center" : activeTab}
+                  adminContext={isAdminRoute}
+                  onOpenAuth={(mode) => {
+                    setAuthModalMode(mode || "login");
+                    setIsAuthModalOpen(true);
+                  }}
+                  onNavigatePublic={setActiveTab}
+                />
+              </Suspense>
             ) : (
               <RouteErrorBoundary onGoHome={() => setActiveTab("overview")}>
                 <Suspense fallback={LazyFallback}>

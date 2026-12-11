@@ -91,7 +91,7 @@ const STUDIO_SERVICES: StudioServiceDef[] = [
       "Social Promo Thumbnail Cuts (1:1, 4:5, 16:9)",
     ],
     specs: ["3000×3000px RGB & CMYK", "Apple Digital Masters Compliant", "Spotify Canvas (3-8s loop)"],
-    icon: <Disc3 className="w-5 h-5 text-red-400" />,
+    icon: <Disc3 className="w-5 h-5 text-[var(--accent-pill-text)]" />,
   },
   {
     id: "artist_release_asset_kit",
@@ -112,7 +112,7 @@ const STUDIO_SERVICES: StudioServiceDef[] = [
       "EPK Visual Assets",
     ],
     specs: ["All DSP Platform Specs", "Social Media Optimized Cuts", "Print-Ready PDFs"],
-    icon: <Package className="w-5 h-5 text-red-400" />,
+    icon: <Package className="w-5 h-5 text-[var(--accent-pill-text)]" />,
   },
   {
     id: "artist_music_visuals",
@@ -740,7 +740,7 @@ export const Studio: React.FC<StudioProps> = ({
             {/* In-Flight Requests Counter & Status Pill */}
             <div className="flex flex-wrap items-center gap-3">
               <div className="rounded-2xl border border-zinc-800 bg-zinc-900/70 p-3 flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-red-500/10 border border-red-500/20 flex items-center justify-center text-red-400">
+                <div className="w-10 h-10 rounded-xl bg-[var(--accent-light)] border border-[var(--accent-border)] flex items-center justify-center text-[var(--accent-pill-text)]">
                   <Briefcase className="w-5 h-5" />
                 </div>
                 <div>
@@ -808,7 +808,7 @@ export const Studio: React.FC<StudioProps> = ({
                       onNavigateTab?.("command-center");
                     }
                   }}
-                  className="text-xs font-bold text-red-400 hover:text-red-300 flex items-center gap-1 cursor-pointer"
+                  className="text-xs font-bold text-red-400 hover:text-[var(--accent-pill-text)] flex items-center gap-1 cursor-pointer"
                 >
                   <span>Open Full Request Desk</span>
                   <ExternalLink className="w-3.5 h-3.5" />
@@ -860,7 +860,7 @@ export const Studio: React.FC<StudioProps> = ({
               onClick={() => setSelectedDomainFilter("all")}
               className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
                 selectedDomainFilter === "all"
-                  ? "bg-red-600 text-white shadow-xs"
+                  ? "bg-theme-accent text-[var(--accent-text)] shadow-xs"
                   : "text-zinc-400 hover:text-white"
               }`}
             >
@@ -900,7 +900,7 @@ export const Studio: React.FC<StudioProps> = ({
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search services, deliverables..."
-              className="w-full pl-9 pr-8 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-red-500 transition-colors"
+              className="w-full pl-9 pr-8 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-[var(--accent-color)] transition-colors"
             />
             {searchQuery && (
               <button
@@ -923,7 +923,7 @@ export const Studio: React.FC<StudioProps> = ({
           <div className="space-y-4">
             <div className="flex items-center justify-between border-b border-zinc-800 pb-3">
               <div className="flex items-center gap-2">
-                <div className="w-7 h-7 rounded-lg bg-red-500/10 border border-red-500/30 flex items-center justify-center text-red-400">
+                <div className="w-7 h-7 rounded-lg bg-[var(--accent-light)] border border-[var(--accent-border)] flex items-center justify-center text-red-400">
                   <Music className="w-4 h-4" />
                 </div>
                 <div>
@@ -959,7 +959,7 @@ export const Studio: React.FC<StudioProps> = ({
                       </div>
 
                       <div>
-                        <h3 className="text-base font-bold text-white group-hover:text-red-400 transition-colors">
+                        <h3 className="text-base font-bold text-white group-hover:text-[var(--accent-pill-text)] transition-colors">
                           {service.title}
                         </h3>
                         <p className="text-[11px] text-zinc-400 line-clamp-2 mt-1 leading-relaxed">
@@ -999,7 +999,7 @@ export const Studio: React.FC<StudioProps> = ({
                         </button>
                         <button
                           onClick={() => handleOpenRequestBrief(service)}
-                          className="w-full py-2 rounded-xl bg-red-600 hover:bg-red-500 text-white text-xs font-bold transition-all cursor-pointer text-center shadow-sm"
+                          className="w-full py-2 rounded-xl bg-theme-accent hover:opacity-90 text-[var(--accent-text)] text-xs font-bold transition-all cursor-pointer text-center shadow-sm"
                         >
                           Request
                         </button>
@@ -1209,7 +1209,7 @@ export const Studio: React.FC<StudioProps> = ({
               </span>
 
               <div className="grid grid-cols-1 gap-4">
-                <div className="rounded-2xl border border-red-500/40 bg-red-950/20 p-4 space-y-2 flex flex-col justify-between">
+                <div className="rounded-2xl border border-[var(--accent-border)] bg-[var(--accent-light)] p-4 space-y-2 flex flex-col justify-between">
                   <div className="space-y-1">
                     <div className="flex items-center justify-between">
                       <span className="text-red-400 font-bold text-xs">
@@ -1252,7 +1252,7 @@ export const Studio: React.FC<StudioProps> = ({
 
             {/* Modal Header */}
             <div className="space-y-1">
-              <div className="inline-flex items-center gap-2 rounded-full bg-red-500/10 border border-red-500/30 px-3 py-0.5 text-xs font-mono font-bold text-red-400">
+              <div className="inline-flex items-center gap-2 rounded-full bg-[var(--accent-light)] border border-[var(--accent-border)] px-3 py-0.5 text-xs font-mono font-bold text-[var(--accent-pill-text)]">
                 <Send className="w-3 h-3" />
                 <span>ONE WORKSPACE · CREATIVE REQUEST DESK</span>
               </div>
@@ -1329,7 +1329,7 @@ export const Studio: React.FC<StudioProps> = ({
                         type="button"
                         disabled={!newProjectTitle.trim() || isCreatingProjectLoading}
                         onClick={handleInlineCreateProject}
-                        className="px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-500 disabled:opacity-50 text-white text-xs font-bold transition-colors cursor-pointer"
+                        className="px-3 py-1.5 rounded-lg bg-theme-accent hover:opacity-90 disabled:opacity-50 text-[var(--accent-text)] text-xs font-bold transition-colors cursor-pointer"
                       >
                         {isCreatingProjectLoading ? "Creating..." : "Save & Link Project"}
                       </button>
@@ -1378,7 +1378,7 @@ export const Studio: React.FC<StudioProps> = ({
 
               {/* AI Recommendations Panel */}
               {aiAssistResult && (
-                <div className="rounded-xl bg-red-950/20 border border-red-500/30 p-4 space-y-2 text-xs">
+                <div className="rounded-xl bg-[var(--accent-light)] border border-[var(--accent-border)] p-4 space-y-2 text-xs">
                   <div className="flex items-center gap-1.5 text-red-400 font-bold">
                     <Sparkles className="w-4 h-4" />
                     <span>AI Creative Director Recommendations</span>
@@ -1417,7 +1417,7 @@ export const Studio: React.FC<StudioProps> = ({
                         }}
                         className={`p-2 rounded-xl text-left border text-xs flex items-center gap-2 transition-all cursor-pointer ${
                           isChecked
-                            ? "bg-zinc-800/80 border-red-500/50 text-white font-medium"
+                            ? "bg-zinc-800/80 border-[var(--accent-border)] text-white font-medium"
                             : "bg-zinc-950 border-zinc-800 text-zinc-500 hover:text-zinc-300"
                         }`}
                       >

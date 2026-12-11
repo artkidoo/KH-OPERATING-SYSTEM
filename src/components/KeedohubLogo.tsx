@@ -11,9 +11,9 @@ interface KeedohubLogoProps {
 
 /**
  * Official Keedohub Vector Logo
- * Precise geometric KH monogram with left arrow and red angled container.
- * Automatically adapts seamlessly to Light Mode (Black + Red) and Dark Mode (White + Red),
- * or can be forced with the `theme` prop.
+ * Precise geometric KH monogram with left chevron and arrow monogram.
+ * Adapts both primary accent chevron (`var(--accent-color)`) and monochrome lettermark
+ * dynamically across all selected Studio Themes and surface modes.
  */
 export const KeedohubLogo: React.FC<KeedohubLogoProps> = ({
   size = "md",
@@ -23,21 +23,17 @@ export const KeedohubLogo: React.FC<KeedohubLogoProps> = ({
   animateOnHover = true,
   badge,
 }) => {
-  // Dimensions map
   const sizeMap = {
-    xs: { markW: 24, markH: 18, textClass: "text-xs", gap: "gap-1.5", padding: "p-0.5" },
-    sm: { markW: 32, markH: 24, textClass: "text-sm", gap: "gap-2", padding: "p-0.5" },
-    md: { markW: 40, markH: 30, textClass: "text-base", gap: "gap-2.5", padding: "p-1" },
-    lg: { markW: 56, markH: 42, textClass: "text-xl", gap: "gap-3", padding: "p-1.5" },
-    xl: { markW: 72, markH: 54, textClass: "text-2xl", gap: "gap-4", padding: "p-2" },
-    hero: { markW: 120, markH: 90, textClass: "text-4xl", gap: "gap-5", padding: "p-3" },
+    xs: { markW: 24, markH: 18, textClass: "text-xs", gap: "gap-1.5" },
+    sm: { markW: 32, markH: 24, textClass: "text-sm", gap: "gap-2" },
+    md: { markW: 40, markH: 30, textClass: "text-base", gap: "gap-2.5" },
+    lg: { markW: 56, markH: 42, textClass: "text-xl", gap: "gap-3" },
+    xl: { markW: 72, markH: 54, textClass: "text-2xl", gap: "gap-4" },
+    hero: { markW: 120, markH: 90, textClass: "text-4xl", gap: "gap-5" },
   };
 
   const currentSize = sizeMap[size] || sizeMap.md;
 
-  // Determine colors based on theme
-  // Red color: #991B1B / #E11D48
-  // Secondary color: White in dark mode, Black/Charcoal in light mode (using CSS variable or currentColor)
   const secondaryColorClass =
     theme === "dark"
       ? "fill-white text-white"
@@ -61,16 +57,17 @@ export const KeedohubLogo: React.FC<KeedohubLogoProps> = ({
           xmlns="http://www.w3.org/2000/svg"
           className="w-full h-full overflow-visible drop-shadow-sm"
         >
-          {/* 1. Red angled block on left with V-notch */}
+          {/* 1. Theme-adaptive angled chevron block */}
           <path
             d="M 120 126 H 226 L 126 226 L 226 326 H 120 Z"
-            className="fill-[#991B1B] transition-colors"
+            style={{ fill: "var(--accent-color)" }}
+            className="transition-colors duration-200"
           />
 
-          {/* 2. KH Monogram Arrow & H shape (White in Dark mode, Black in Light mode) */}
+          {/* 2. KH Monogram Arrow & H shape */}
           <path
             d="M 180 226 L 286 126 V 202 H 346 V 126 H 396 V 326 H 346 V 250 H 286 V 326 Z"
-            className={`${secondaryColorClass} transition-colors`}
+            className={`${secondaryColorClass} transition-colors duration-200`}
           />
         </svg>
       </div>
@@ -85,12 +82,12 @@ export const KeedohubLogo: React.FC<KeedohubLogoProps> = ({
                 : theme === "light"
                 ? "text-zinc-950"
                 : "text-[var(--bento-text)]"
-            } group-hover:text-[#991B1B] transition-colors`}
+            } group-hover:text-[var(--accent-pill-text)] transition-colors`}
           >
             KEEDOHUB
           </span>
           {badge && (
-            <span className="text-[9px] font-mono px-1.5 py-0.2 rounded-full bg-[var(--accent-light)] text-[var(--accent-pill-text)] border border-[var(--accent-border)] font-bold tracking-wider uppercase">
+            <span className="text-[9px] font-mono px-1.5 py-0.5 bg-[var(--accent-light)] text-[var(--accent-pill-text)] border border-[var(--accent-border)] rounded-md font-bold tracking-wider uppercase">
               {badge}
             </span>
           )}
@@ -101,7 +98,7 @@ export const KeedohubLogo: React.FC<KeedohubLogoProps> = ({
 };
 
 /**
- * Standalone Square Icon Badge with Keedohub Logo (Perfect for Avatars, Headers, App Store icons)
+ * Standalone Square Icon Badge with Keedohub Logo
  */
 export const KeedohubIconBadge: React.FC<{
   size?: number;
@@ -137,7 +134,7 @@ export const KeedohubIconBadge: React.FC<{
       >
         <path
           d="M 120 126 H 226 L 126 226 L 226 326 H 120 Z"
-          className="fill-[#991B1B]"
+          style={{ fill: "var(--accent-color)" }}
         />
         <path
           d="M 180 226 L 286 126 V 202 H 346 V 126 H 396 V 326 H 346 V 250 H 286 V 326 Z"
@@ -175,7 +172,7 @@ export const KeedohubBrandCard: React.FC<{
         >
           <path
             d="M 120 126 H 226 L 126 226 L 226 326 H 120 Z"
-            fill="#991B1B"
+            style={{ fill: "var(--accent-color)" }}
           />
           <path
             d="M 180 226 L 286 126 V 202 H 346 V 126 H 396 V 326 H 346 V 250 H 286 V 326 Z"

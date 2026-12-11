@@ -2,11 +2,19 @@ import React, { useState, useEffect, useRef } from "react";
 import { ActiveTab } from "../types";
 import { useTheme } from "../context/ThemeContext";
 import { useAuth } from "../context/AuthContext";
-import { ThemeSelectorModal } from "./ThemeSelectorModal";
-import { AuthModal } from "./AuthModal";
-import { NotificationCenterModal } from "./NotificationCenterModal";
 import { KeedohubLogo } from "./KeedohubLogo";
 import { api, getStoredToken } from "../services/api";
+import { lazyWithRetry } from "../utils/lazyWithRetry";
+
+const ThemeSelectorModal = lazyWithRetry(() =>
+  import("./ThemeSelectorModal").then((m) => ({ default: m.ThemeSelectorModal }))
+);
+const AuthModal = lazyWithRetry(() =>
+  import("./AuthModal").then((m) => ({ default: m.AuthModal }))
+);
+const NotificationCenterModal = lazyWithRetry(() =>
+  import("./NotificationCenterModal").then((m) => ({ default: m.NotificationCenterModal }))
+);
 import {
   BookOpen,
   Search,
@@ -159,32 +167,44 @@ export const Header: React.FC<HeaderProps> = ({
 
   return (
     <>
-      <ThemeSelectorModal
-        isOpen={isThemeModalOpen}
-        onClose={() => setIsThemeModalOpen(false)}
-      />
+      {isThemeModalOpen && (
+        <React.Suspense fallback={null}>
+          <ThemeSelectorModal
+            isOpen={isThemeModalOpen}
+            onClose={() => setIsThemeModalOpen(false)}
+          />
+        </React.Suspense>
+      )}
 
-      <AuthModal
-        isOpen={isAuthModalOpen}
-        onClose={() => setIsAuthModalOpen(false)}
-        initialMode={authModalMode}
-        onSuccess={(authedUser) => {
-          setIsAuthModalOpen(false);
-          if (hasAdminAccess(authedUser?.systemRole)) {
-            setActiveTab("admin");
-            return;
-          }
-          if (isPublicPage) setActiveTab("command-center");
-        }}
-      />
+      {isAuthModalOpen && (
+        <React.Suspense fallback={null}>
+          <AuthModal
+            isOpen={isAuthModalOpen}
+            onClose={() => setIsAuthModalOpen(false)}
+            initialMode={authModalMode}
+            onSuccess={(authedUser) => {
+              setIsAuthModalOpen(false);
+              if (hasAdminAccess(authedUser?.systemRole)) {
+                setActiveTab("admin");
+                return;
+              }
+              if (isPublicPage) setActiveTab("command-center");
+            }}
+          />
+        </React.Suspense>
+      )}
 
-      <NotificationCenterModal
-        isOpen={isNotificationModalOpen}
-        onClose={() => setIsNotificationModalOpen(false)}
-        workspaceId={user ? activeWorkspace?.id : undefined}
-        onNavigateTab={setActiveTab}
-        onOpenAuth={(mode) => openAuthModal(mode)}
-      />
+      {isNotificationModalOpen && (
+        <React.Suspense fallback={null}>
+          <NotificationCenterModal
+            isOpen={isNotificationModalOpen}
+            onClose={() => setIsNotificationModalOpen(false)}
+            workspaceId={user ? activeWorkspace?.id : undefined}
+            onNavigateTab={setActiveTab}
+            onOpenAuth={(mode) => openAuthModal(mode)}
+          />
+        </React.Suspense>
+      )}
 
       <header
         id="app-global-header"
@@ -371,7 +391,7 @@ export const Header: React.FC<HeaderProps> = ({
                 {user && unreadNotifCount > 0 && (
                   <span
                     aria-hidden="true"
-                    className="absolute top-0.5 right-0.5 min-w-[14px] h-3.5 px-1 rounded-full bg-red-600 text-white text-[9px] font-mono font-bold flex items-center justify-center leading-none"
+                    className="absolute top-0.5 right-0.5 min-w-[14px] h-3.5 px-1 rounded-full bg-theme-accent text-[var(--accent-text)] text-[9px] font-mono font-bold flex items-center justify-center leading-none"
                   >
                     {unreadNotifCount > 9 ? "9+" : unreadNotifCount}
                   </span>
@@ -401,8 +421,8 @@ export const Header: React.FC<HeaderProps> = ({
                 type="button"
                 onClick={() => setIsThemeModalOpen(true)}
                 className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl text-[var(--bento-muted)] hover:text-[var(--accent-pill-text)] hover:bg-[var(--bento-elevated)] transition-colors cursor-pointer flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-pill-text)]"
-                title="Studio theme & accent palette"
-                aria-label="Open studio theme and accent palette"
+                title="Studio theme palette"
+                aria-label="Open studio theme palette"
                 aria-haspopup="dialog"
                 aria-expanded={isThemeModalOpen}
               >
@@ -540,10 +560,8 @@ export const Header: React.FC<HeaderProps> = ({
                     id="header-get-started-btn"
                     type="button"
                     onClick={() => setActiveTab("command-center")}
-                    className={`hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold font-['Space_Grotesk'] transition-all cursor-pointer border shrink-0 ${
-                      isWorkspaceTab(activeTab)
-                        ? "bg-red-600 text-white border-red-500"
-                        : "bg-theme-accent text-white border-[var(--accent-border)]"
+                    className={`hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold font-['Space_Grotesk'] transition-all cursor-pointer border shrink-0 bg-theme-accent text-[var(--accent-text)] border-[var(--accent-border)] ${
+                      isWorkspaceTab(activeTab) ? "ring-1 ring-[var(--accent-border)] shadow-xs" : ""
                     }`}
                   >
                     <HardDrive className="w-3.5 h-3.5" />

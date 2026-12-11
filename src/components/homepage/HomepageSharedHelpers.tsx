@@ -11,7 +11,7 @@ import coverArtSpecimen from "../../assets/images/cover_art_direction_1796392256
 import releaseCampaignSpecimen from "../../assets/images/release_campaign_system_1796392257820.jpg";
 import brandIdentitySpecimen from "../../assets/images/brand_identity_system_1796392258397.jpg";
 import executiveDossierSpecimen from "../../assets/images/executive_dossier_system_1796392258545.jpg";
-import { JOURNAL_ARTICLES } from "../pages/JournalPage";
+import { JOURNAL_ARTICLES } from "../../data/journalArticlesData";
 
 export const SPECIMEN_ASSETS = {
   coverArt: coverArtSpecimen,

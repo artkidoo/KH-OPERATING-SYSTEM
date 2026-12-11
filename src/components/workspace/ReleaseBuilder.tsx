@@ -125,10 +125,10 @@ export function ReleaseBuilder({
   return (
     <div className="mx-auto max-w-4xl px-4 py-6 space-y-6">
       {/* Header with Hero Banner */}
-      <div className="relative overflow-hidden rounded-3xl border border-zinc-800 bg-gradient-to-br from-zinc-950 via-zinc-900 to-red-950/20 p-6 md:p-8">
+      <div className="relative overflow-hidden rounded-3xl border border-zinc-800 bg-gradient-to-br from-zinc-950 via-zinc-900 to-[var(--accent-light)] p-6 md:p-8">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
-            <div className="inline-flex items-center gap-2 rounded-full border border-red-500/20 bg-red-500/10 px-3 py-1 text-[11px] font-bold tracking-widest text-red-400 uppercase">
+            <div className="inline-flex items-center gap-2 rounded-full border border-[var(--accent-border)] bg-[var(--accent-light)] px-3 py-1 text-[11px] font-bold tracking-widest text-[var(--accent-pill-text)] uppercase">
               <Sparkles className="w-3.5 h-3.5" />
               Flagship Studio Experience
             </div>
@@ -173,7 +173,7 @@ export function ReleaseBuilder({
                 onClick={() => setStep(idx)}
                 className={`group flex flex-col items-start rounded-xl p-2.5 text-left transition-all cursor-pointer ${
                   isCurr
-                    ? "bg-red-500/15 border border-red-500/40"
+                    ? "bg-[var(--accent-light)] border border-[var(--accent-border)]"
                     : isDone
                     ? "bg-zinc-900/60 border border-zinc-800 hover:border-zinc-700"
                     : "opacity-40 hover:opacity-75"
@@ -183,7 +183,7 @@ export function ReleaseBuilder({
                   <div
                     className={`flex h-5 w-5 items-center justify-center rounded-full text-[10px] font-bold ${
                       isCurr
-                        ? "bg-red-500 text-white"
+                        ? "bg-theme-accent text-[var(--accent-text)]"
                         : isDone
                         ? "bg-emerald-500 text-white"
                         : "bg-zinc-800 text-zinc-400"
@@ -212,7 +212,7 @@ export function ReleaseBuilder({
       <div className="rounded-3xl border border-zinc-800 bg-zinc-950/80 p-6 md:p-8 backdrop-blur-sm shadow-xl">
         <div className="flex items-center justify-between border-b border-zinc-800/80 pb-4 mb-6">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-red-500/10 text-red-400 border border-red-500/20">
+            <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-[var(--accent-light)] text-[var(--accent-pill-text)] border border-[var(--accent-border)]">
               <currentStep.icon className="w-5 h-5" />
             </div>
             <div>
@@ -238,7 +238,7 @@ export function ReleaseBuilder({
                   value={draft.artistName}
                   onChange={(e) => setDraft({ ...draft, artistName: e.target.value })}
                   placeholder="e.g. KAYDO"
-                  className="w-full rounded-xl bg-zinc-900/90 border border-zinc-700/80 px-4 py-2.5 text-sm text-white focus:border-red-500 focus:outline-none transition-colors"
+                  className="w-full rounded-xl bg-zinc-900/90 border border-zinc-700/80 px-4 py-2.5 text-sm text-white focus:border-[var(--accent-color)] focus:outline-none transition-colors"
                 />
               </div>
 
@@ -704,7 +704,7 @@ export function ReleaseBuilder({
                           }}
                           className={`flex items-center gap-2 rounded-xl p-2.5 border text-left cursor-pointer transition-all ${
                             selected
-                              ? "border-red-500 bg-zinc-900 shadow-md"
+                              ? "border-[var(--accent-color)] bg-zinc-900 shadow-md"
                               : "border-zinc-800 bg-zinc-950/60 hover:border-zinc-700"
                           }`}
                         >
@@ -757,7 +757,7 @@ export function ReleaseBuilder({
                   Initializes your structured release dossier, Milestone 1 cover artwork brief, and sequenced rollout schedule calibrated to Artist DNA.
                 </p>
               </div>
-              <span className="shrink-0 text-[11px] font-mono font-bold text-red-400 bg-red-500/10 border border-red-500/20 px-3 py-1 rounded-md w-fit">
+              <span className="shrink-0 text-[11px] font-mono font-bold text-[var(--accent-pill-text)] bg-[var(--accent-light)] border border-[var(--accent-border)] px-3 py-1 rounded-md w-fit">
                 Release Plan OS
               </span>
             </div>
@@ -781,7 +781,7 @@ export function ReleaseBuilder({
               <button
                 type="button"
                 onClick={() => setStep((s) => Math.min(4, s + 1))}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-red-600 px-5 py-2.5 text-xs font-bold text-white hover:bg-red-500 transition-colors cursor-pointer shadow-md"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-theme-accent px-5 py-2.5 text-xs font-bold text-[var(--accent-text)] hover:opacity-90 transition-colors cursor-pointer shadow-md"
               >
                 Next Step
                 <ChevronRight className="w-4 h-4" />

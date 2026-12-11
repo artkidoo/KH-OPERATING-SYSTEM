@@ -7,9 +7,20 @@ import {
 } from "../../types";
 import { api } from "../../services/api";
 import { HeroStudioOS } from "../HeroStudioOS";
-import { HomepageCinematicInfrastructure } from "./HomepageCinematicInfrastructure";
-import { HomepageExperimentalCulture } from "./HomepageExperimentalCulture";
 import { HomepageSkeleton } from "../skeletons/ModuleSkeletons";
+import { lazyWithRetry } from "../../utils/lazyWithRetry";
+
+const HomepageCinematicInfrastructure = lazyWithRetry(() =>
+  import("./HomepageCinematicInfrastructure").then((m) => ({
+    default: m.HomepageCinematicInfrastructure,
+  }))
+);
+
+const HomepageExperimentalCulture = lazyWithRetry(() =>
+  import("./HomepageExperimentalCulture").then((m) => ({
+    default: m.HomepageExperimentalCulture,
+  }))
+);
 
 export interface HomepageRouterProps {
   setActiveTab: (tab: ActiveTab, section?: string) => void;
@@ -85,25 +96,29 @@ export const HomepageRouter: React.FC<HomepageRouterProps> = ({
 
   if (effectiveVariantId === "cinematic_infrastructure" && effectiveConfig) {
     return (
-      <HomepageCinematicInfrastructure
-        variantConfig={effectiveConfig}
-        sharedContent={sharedContent}
-        setActiveTab={setActiveTab}
-        openBriefModal={openBriefModal}
-        openSignup={openSignup}
-      />
+      <React.Suspense fallback={<HomepageSkeleton />}>
+        <HomepageCinematicInfrastructure
+          variantConfig={effectiveConfig}
+          sharedContent={sharedContent}
+          setActiveTab={setActiveTab}
+          openBriefModal={openBriefModal}
+          openSignup={openSignup}
+        />
+      </React.Suspense>
     );
   }
 
   if (effectiveVariantId === "experimental_culture" && effectiveConfig) {
     return (
-      <HomepageExperimentalCulture
-        variantConfig={effectiveConfig}
-        sharedContent={sharedContent}
-        setActiveTab={setActiveTab}
-        openBriefModal={openBriefModal}
-        openSignup={openSignup}
-      />
+      <React.Suspense fallback={<HomepageSkeleton />}>
+        <HomepageExperimentalCulture
+          variantConfig={effectiveConfig}
+          sharedContent={sharedContent}
+          setActiveTab={setActiveTab}
+          openBriefModal={openBriefModal}
+          openSignup={openSignup}
+        />
+      </React.Suspense>
     );
   }
 

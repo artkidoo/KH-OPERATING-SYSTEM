@@ -974,7 +974,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             {adminUnreadCount > 0 && (
               <span
                 aria-hidden="true"
-                className="absolute -top-1 -right-1 min-w-[14px] h-3.5 px-1 rounded-full bg-red-600 text-white text-[9px] font-mono font-bold flex items-center justify-center leading-none tabular-nums"
+                className="absolute -top-1 -right-1 min-w-[14px] h-3.5 px-1 rounded-full bg-theme-accent text-[var(--accent-text)] text-[9px] font-mono font-bold flex items-center justify-center leading-none tabular-nums"
               >
                 {adminUnreadCount > 9 ? "9+" : adminUnreadCount}
               </span>

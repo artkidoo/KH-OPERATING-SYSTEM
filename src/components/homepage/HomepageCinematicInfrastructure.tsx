@@ -255,10 +255,10 @@ export const HomepageCinematicInfrastructure: React.FC<HomepageVariantProps> = (
                       preserveAspectRatio="none"
                       className="pointer-events-none absolute inset-0 w-full h-full opacity-45"
                     >
-                      <polyline points="2,10 2,2 10,2" fill="none" stroke="#991B1B" strokeWidth="0.6" />
-                      <polyline points="90,2 98,2 98,10" fill="none" stroke="#991B1B" strokeWidth="0.6" />
-                      <polyline points="2,90 2,98 10,98" fill="none" stroke="#991B1B" strokeWidth="0.6" />
-                      <polyline points="90,98 98,98 98,90" fill="none" stroke="#991B1B" strokeWidth="0.6" />
+                      <polyline points="2,10 2,2 10,2" fill="none" stroke="var(--accent-color)" strokeWidth="0.6" />
+                      <polyline points="90,2 98,2 98,10" fill="none" stroke="var(--accent-color)" strokeWidth="0.6" />
+                      <polyline points="2,90 2,98 10,98" fill="none" stroke="var(--accent-color)" strokeWidth="0.6" />
+                      <polyline points="90,98 98,98 98,90" fill="none" stroke="var(--accent-color)" strokeWidth="0.6" />
                     </svg>
 
                     <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/55 to-transparent p-4 flex items-end justify-between gap-3">
