@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from "react";
 import { ActiveTab, CultureRadarItem } from "../../types";
 import { api } from "../../services/api";
-import { ArrowRight, ExternalLink, Flame, Radar, ShieldCheck } from "lucide-react";
+import { ArrowRight, ExternalLink, Radar, ShieldCheck } from "lucide-react";
+import { PageVectorHero } from "./PageVectorHero";
 
 interface PageProps {
   onNavigateTab: (tab: ActiveTab) => void;
@@ -29,40 +30,33 @@ export const TrendingPage: React.FC<PageProps> = ({ onNavigateTab }) => {
   }, []);
 
   return (
-    <div className="space-y-10 sm:space-y-14 py-3 sm:py-8 animate-fade-in text-left">
-      {/* Page Hero */}
-      <section className="relative overflow-hidden rounded-3xl bento-card p-6 sm:p-10 md:p-14 border border-[var(--bento-border)] bg-gradient-to-b from-[var(--bento-card)] to-[var(--bento-bg)]">
-        <div className="max-w-3xl space-y-4">
-          <div className="inline-flex items-center gap-2 font-mono text-xs font-bold uppercase tracking-wider text-[var(--accent-pill-text)]">
-            <Flame className="w-3.5 h-3.5 text-orange-500" />
-            <span>KH Cultural Velocity Radar</span>
-          </div>
-          <h1 className="font-['Space_Grotesk'] text-3xl sm:text-4xl md:text-5xl font-extrabold text-[var(--bento-text)] tracking-tight leading-tight">
-            KH Trending &amp; Creative Radar.
-          </h1>
-          <p className="text-base sm:text-lg text-[var(--bento-muted)] leading-relaxed font-normal">
-            Verified opportunities, emerging diaspora sonic and visual movements, editorial shifts, and actionable studio trends synced directly with KH / CULTURE.
-          </p>
-          <div className="pt-2 flex flex-wrap items-center gap-3">
+    <div className="space-y-8 sm:space-y-12 py-3 sm:py-6 animate-fade-in text-left">
+      <PageVectorHero
+        kind="trending"
+        eyebrow="KH Cultural Velocity Radar"
+        title="Trending & Creative Radar."
+        description="Verified grants, emerging sonic and visual shifts, and live industry signals synced with KH / CULTURE."
+        actions={
+          <>
             <button
               type="button"
               onClick={() => onNavigateTab("journal")}
-              className="px-5 py-2.5 rounded-xl bg-theme-accent text-white font-bold text-xs sm:text-sm font-['Space_Grotesk'] flex items-center gap-2 shadow-md hover:opacity-95 transition-opacity cursor-pointer"
+              className="px-4 py-2 rounded-xl bg-theme-accent text-white font-bold text-xs sm:text-sm font-['Space_Grotesk'] inline-flex items-center gap-2 shadow-sm hover:opacity-95 transition-opacity cursor-pointer whitespace-nowrap"
             >
               <Radar className="w-4 h-4" />
-              <span>Open Full KH / CULTURE Hub</span>
+              <span>Open KH / CULTURE</span>
               <ArrowRight className="w-4 h-4" />
             </button>
             <button
               type="button"
               onClick={() => onNavigateTab("command-center")}
-              className="px-5 py-2.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] text-[var(--bento-text)] font-bold text-xs sm:text-sm font-['Space_Grotesk'] hover:border-[var(--accent-border)] transition-colors cursor-pointer"
+              className="workspace-os-panel px-4 py-2 rounded-xl text-[var(--bento-text)] font-semibold text-xs sm:text-sm hover:border-[var(--accent-border)] transition-colors cursor-pointer whitespace-nowrap"
             >
-              Explore Creative Workspace
+              Creative Workspace
             </button>
-          </div>
-        </div>
-      </section>
+          </>
+        }
+      />
 
       {/* Live Verified Radar Signals */}
       {liveRadar.length > 0 && (
@@ -85,11 +79,11 @@ export const TrendingPage: React.FC<PageProps> = ({ onNavigateTab }) => {
             </button>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          <div className="grid grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-4">
             {liveRadar.map((sig) => (
               <div
                 key={sig.id}
-                className="bento-card p-5 rounded-2xl border border-[var(--bento-border)] flex flex-col justify-between gap-4 hover:border-[var(--accent-border)] transition-colors"
+                className="workspace-os-glass p-3 sm:p-5 flex flex-col justify-between gap-3 sm:gap-4"
               >
                 <div className="space-y-2">
                   <div className="flex items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-wider">
@@ -127,69 +121,69 @@ export const TrendingPage: React.FC<PageProps> = ({ onNavigateTab }) => {
       )}
 
       {/* Cultural Matrices */}
-      <div className="grid grid-cols-2 gap-2.5 sm:gap-4 lg:grid-cols-3">
-        <div className="bento-card p-3 sm:p-5 rounded-2xl border border-[var(--bento-border)] space-y-2 sm:space-y-3 transition-all hover:border-red-500/40 flex flex-col justify-between">
+      <div className="grid grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-4">
+        <div className="workspace-os-glass p-3 sm:p-5 space-y-2.5 sm:space-y-3 flex flex-col justify-between">
           <div>
-            <div className="flex items-center justify-between gap-1 mb-1">
-              <span className="text-[9px] sm:text-[10px] font-mono uppercase text-red-600 dark:text-red-400 font-bold truncate">
+            <div className="flex items-center justify-between gap-1 mb-1.5">
+              <span className="text-[10px] font-mono uppercase text-[var(--accent-pill-text)] font-bold truncate">
                 Sonic Subgenre
               </span>
-              <span className="text-[9px] sm:text-[11px] font-mono text-emerald-700 dark:text-emerald-400 font-semibold truncate">
+              <span className="text-[10px] sm:text-[11px] font-mono text-emerald-600 dark:text-emerald-400 font-semibold truncate">
                 Audio Format
               </span>
             </div>
-            <h3 className="font-['Space_Grotesk'] font-bold text-xs sm:text-base text-[var(--bento-text)] line-clamp-1 sm:line-clamp-none">
+            <h3 className="font-['Space_Grotesk'] font-bold text-sm sm:text-base text-[var(--bento-text)]">
               Amapiano-Gqom Fusion
             </h3>
-            <p className="text-[11px] sm:text-xs text-[var(--bento-muted)] leading-relaxed mt-1 line-clamp-2 sm:line-clamp-none">
+            <p className="text-[11px] sm:text-xs text-[var(--bento-muted)] leading-relaxed mt-1.5">
               Fast syncopated basslines with dark atmospheric pads shaping club and diaspora rotations.
             </p>
           </div>
-          <div className="pt-2 border-t border-[var(--bento-border)] text-[10px] sm:text-xs font-mono text-[var(--bento-muted)] truncate">
+          <div className="pt-2.5 border-t border-[var(--bento-border)] text-[11px] sm:text-xs font-mono text-[var(--bento-muted)] truncate">
             DSP Target: African Heat
           </div>
         </div>
 
-        <div className="bento-card p-3 sm:p-5 rounded-2xl border border-[var(--bento-border)] space-y-2 sm:space-y-3 transition-all hover:border-blue-500/40 flex flex-col justify-between">
+        <div className="workspace-os-glass p-3 sm:p-5 space-y-2.5 sm:space-y-3 flex flex-col justify-between">
           <div>
-            <div className="flex items-center justify-between gap-1 mb-1">
-              <span className="text-[9px] sm:text-[10px] font-mono uppercase text-blue-600 dark:text-blue-400 font-bold truncate">
+            <div className="flex items-center justify-between gap-1 mb-1.5">
+              <span className="text-[10px] font-mono uppercase text-blue-600 dark:text-blue-400 font-bold truncate">
                 Visual Aesthetic
               </span>
-              <span className="text-[9px] sm:text-[11px] font-mono text-blue-700 dark:text-blue-300 font-semibold truncate">
+              <span className="text-[10px] sm:text-[11px] font-mono text-blue-700 dark:text-blue-300 font-semibold truncate">
                 Design System
               </span>
             </div>
-            <h3 className="font-['Space_Grotesk'] font-bold text-xs sm:text-base text-[var(--bento-text)] line-clamp-1 sm:line-clamp-none">
+            <h3 className="font-['Space_Grotesk'] font-bold text-sm sm:text-base text-[var(--bento-text)]">
               Neo-Brutalist Chrome Vector
             </h3>
-            <p className="text-[11px] sm:text-xs text-[var(--bento-muted)] leading-relaxed mt-1 line-clamp-2 sm:line-clamp-none">
+            <p className="text-[11px] sm:text-xs text-[var(--bento-muted)] leading-relaxed mt-1.5">
               High-contrast metallic textures with clean monospace typography for covers and tour posters.
             </p>
           </div>
-          <div className="pt-2 border-t border-[var(--bento-border)] text-[10px] sm:text-xs font-mono text-[var(--bento-muted)] truncate">
+          <div className="pt-2.5 border-t border-[var(--bento-border)] text-[11px] sm:text-xs font-mono text-[var(--bento-muted)] truncate">
             KeedoHub: Cover Artwork
           </div>
         </div>
 
-        <div className="bento-card p-3 sm:p-5 rounded-2xl border border-[var(--bento-border)] space-y-2 sm:space-y-3 transition-all hover:border-purple-500/40 flex flex-col justify-between">
+        <div className="workspace-os-glass p-3 sm:p-5 space-y-2.5 sm:space-y-3 flex flex-col justify-between col-span-2 lg:col-span-1">
           <div>
-            <div className="flex items-center justify-between gap-1 mb-1">
-              <span className="text-[9px] sm:text-[10px] font-mono uppercase text-purple-600 dark:text-purple-400 font-bold truncate">
+            <div className="flex items-center justify-between gap-1 mb-1.5">
+              <span className="text-[10px] font-mono uppercase text-purple-600 dark:text-purple-400 font-bold truncate">
                 Marketing Hook
               </span>
-              <span className="text-[9px] sm:text-[11px] font-mono text-purple-700 dark:text-purple-300 font-semibold truncate">
+              <span className="text-[11px] font-mono text-purple-700 dark:text-purple-300 font-semibold truncate">
                 Short-Form Format
               </span>
             </div>
-            <h3 className="font-['Space_Grotesk'] font-bold text-xs sm:text-base text-[var(--bento-text)] line-clamp-1 sm:line-clamp-none">
+            <h3 className="font-['Space_Grotesk'] font-bold text-base text-[var(--bento-text)]">
               Studio POV Micro-Dockets
             </h3>
-            <p className="text-[11px] sm:text-xs text-[var(--bento-muted)] leading-relaxed mt-1 line-clamp-2 sm:line-clamp-none">
+            <p className="text-xs text-[var(--bento-muted)] leading-relaxed mt-1.5">
               Raw studio recordings with subtitles capturing the vocal booth moment before the drop.
             </p>
           </div>
-          <div className="pt-2 border-t border-[var(--bento-border)] text-[10px] sm:text-xs font-mono text-[var(--bento-muted)] truncate">
+          <div className="pt-2.5 border-t border-[var(--bento-border)] text-xs font-mono text-[var(--bento-muted)] truncate">
             Platform: Reels &amp; TikTok
           </div>
         </div>

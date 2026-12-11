@@ -143,7 +143,7 @@ export function MyWorkView({
   return (
     <div className="space-y-5">
       {/* Unified My Work Sub-Tab Bar */}
-      <div className="bento-card rounded-2xl p-2.5 sm:p-3">
+      <div className="workspace-os-glass rounded-2xl p-2.5 sm:p-3">
         <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 w-full">
           {tabs.map((tab) => {
             const active = subTab === tab.id;
@@ -155,7 +155,7 @@ export function MyWorkView({
                 className={`flex items-center justify-between sm:justify-start gap-1.5 rounded-xl px-3 sm:px-3.5 py-2 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
                   active
                     ? "bg-theme-accent shadow-xs"
-                    : "bg-[var(--bento-bg)] text-[var(--bento-muted)] hover:text-[var(--bento-text)] border border-[var(--bento-border)]"
+                    : "bg-transparent text-[var(--bento-muted)] hover:text-[var(--bento-text)] hover:bg-[var(--bento-elevated)]/45 border border-[var(--bento-border)]"
                 }`}
               >
                 <span className="flex items-center gap-1.5 min-w-0 truncate">
@@ -170,7 +170,7 @@ export function MyWorkView({
                         ? "bg-white/20 text-white"
                         : tab.highlight
                         ? "bg-amber-500/15 text-amber-500 border border-amber-500/30"
-                        : "bg-[var(--bento-elevated)] text-[var(--bento-subtle)]"
+                        : "text-[var(--bento-subtle)]"
                     }`}
                   >
                     {tab.count}
@@ -202,7 +202,7 @@ export function MyWorkView({
             {projects.length > 0 || allJobs.length > 0 ? (
               <>
                 {projects.length > 0 && (
-                  <div className="bento-card rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+                  <div className="workspace-os-glass rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
                     <div>
                       <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--bento-subtle)]">
                         Inspect Deliverables Review Room
@@ -214,7 +214,7 @@ export function MyWorkView({
                     <select
                       value={selectedReviewProject?.id || "__ALL__"}
                       onChange={(e) => setReviewProjectId(e.target.value)}
-                      className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-input)] px-3 py-2 text-xs font-bold text-[var(--bento-text)] cursor-pointer focus:outline-none focus:border-[var(--accent-color)]"
+                      className="rounded-xl border border-[var(--bento-border)] bg-transparent px-3 py-2 text-xs font-bold text-[var(--bento-text)] cursor-pointer focus:outline-none focus:border-[var(--accent-color)]"
                     >
                       <option value="__ALL__">All Workspace Deliverables ({allJobs.length})</option>
                       {projects.map((p) => (

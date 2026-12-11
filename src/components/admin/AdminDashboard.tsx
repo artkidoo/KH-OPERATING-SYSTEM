@@ -74,6 +74,7 @@ import { ProductionCenter } from "../ProductionCenter";
 import { hasAdminAccess, hasFullAdminAccess, getEffectiveAdminRole } from "../../utils/adminAccess";
 import { OpsConsole, OpsSection } from "./OpsConsole";
 import { AuthHydrationSkeleton } from "../skeletons/ModuleSkeletons";
+import { WorkspaceVectorScene } from "../workspace/WorkspaceVectorScene";
 
 export type AdminSubTab =
   | OpsSection
@@ -749,36 +750,37 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   if (!hasAdminAccess(effectiveRole)) {
     return (
-      <main className="min-h-screen bg-theme-main text-theme-main flex items-center justify-center p-4 sm:p-6">
-        <section className="bento-card w-full max-w-xl p-6 sm:p-8 text-center space-y-6 border-amber-500/30 shadow-2xl">
-          <div className="w-16 h-16 rounded-2xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center mx-auto text-amber-400 shadow-inner">
-            <Lock className="size-8" aria-hidden="true" />
+      <main className="relative min-h-screen bg-theme-main text-theme-main flex items-center justify-center p-4 sm:p-6">
+        <div className="pointer-events-none fixed inset-0 bg-bento-dots opacity-25" />
+        <section className="workspace-os-glass relative z-10 w-full max-w-xl p-6 sm:p-8 text-center space-y-6">
+          <div className="max-w-[240px] mx-auto">
+            <WorkspaceVectorScene variant="admin-os" />
           </div>
 
           <div className="space-y-2">
-            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-mono font-bold bg-amber-500/15 text-amber-400 border border-amber-500/30">
+            <div className="inline-flex items-center gap-1.5 font-mono text-[10px] font-bold uppercase tracking-[0.2em] text-[var(--accent-pill-text)]">
               <ShieldAlert className="w-3.5 h-3.5" />
-              <span>OPERATIONS GATEWAY</span>
+              <span>Operations Gateway</span>
             </div>
             <h1 className="text-2xl sm:text-3xl font-bold font-['Space_Grotesk'] tracking-tight">
               Admin Access Required
             </h1>
-            <p className="text-sm text-theme-muted max-w-md mx-auto">
+            <p className="text-sm text-[var(--bento-muted)] max-w-md mx-auto">
               This control center is restricted to authorized KeedoHub operations roles (
-              <span className="font-mono text-zinc-300">super_admin</span>,{" "}
-              <span className="font-mono text-zinc-300">admin</span>,{" "}
-              <span className="font-mono text-zinc-300">support</span>).
+              <span className="font-mono text-[var(--bento-text)]">super_admin</span>,{" "}
+              <span className="font-mono text-[var(--bento-text)]">admin</span>,{" "}
+              <span className="font-mono text-[var(--bento-text)]">support</span>).
             </p>
           </div>
 
-          <div className="p-3.5 rounded-xl bg-zinc-900/70 border border-zinc-800 text-left text-xs space-y-1.5">
+          <div className="p-3.5 rounded-xl border border-[var(--bento-border)] bg-transparent text-left text-xs space-y-1.5">
             <div className="flex items-center justify-between">
-              <span className="text-theme-muted font-medium">Currently signed in:</span>
-              <span className="font-mono font-bold px-2 py-0.5 rounded bg-zinc-800 text-zinc-300 border border-zinc-700">
+              <span className="text-[var(--bento-muted)] font-medium">Currently signed in:</span>
+              <span className="font-mono font-bold text-[11px] text-[var(--bento-text)]">
                 role: {effectiveRole}
               </span>
             </div>
-            <div className="font-mono text-zinc-200 truncate font-semibold">
+            <div className="font-mono text-[var(--bento-text)] truncate font-semibold">
               {user?.email || "anonymous / no active session"}
             </div>
           </div>
@@ -796,7 +798,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               onClick={async () => {
                 await logout();
               }}
-              className="w-full sm:w-auto py-3 px-4 rounded-xl border border-zinc-800 hover:bg-zinc-900 text-xs font-semibold text-zinc-400 hover:text-red-400 flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+              className="w-full sm:w-auto py-3 px-4 rounded-xl border border-[var(--bento-border)] bg-transparent hover:bg-[var(--bento-elevated)]/45 text-xs font-semibold text-[var(--bento-muted)] hover:text-red-500 flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
             >
               <LogOut className="w-3.5 h-3.5" />
               <span>Sign Out</span>
@@ -804,10 +806,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           </div>
 
           {onBackToApp && (
-            <div className="pt-2 border-t border-theme-border/60">
+            <div className="pt-2 border-t border-[var(--bento-border)]">
               <button
                 onClick={onBackToApp}
-                className="text-xs text-theme-muted hover:text-theme-main flex items-center justify-center gap-1.5 mx-auto transition-colors cursor-pointer"
+                className="text-xs text-[var(--bento-muted)] hover:text-[var(--bento-text)] flex items-center justify-center gap-1.5 mx-auto transition-colors cursor-pointer"
               >
                 <ArrowLeft className="w-3.5 h-3.5" />
                 <span>Return to Customer Workspace</span>
@@ -815,31 +817,31 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             </div>
           )}
 
-          <div className="pt-4 border-t border-theme-border/40 text-left">
-            <h2 className="text-xs font-bold uppercase tracking-wider text-theme-muted mb-2 flex items-center gap-1.5">
-              <Info className="w-3.5 h-3.5 text-theme-accent" />
+          <div className="pt-4 border-t border-[var(--bento-border)] text-left">
+            <h2 className="text-xs font-bold uppercase tracking-wider text-[var(--bento-muted)] mb-2 flex items-center gap-1.5">
+              <Info className="w-3.5 h-3.5 text-[var(--accent-pill-text)]" />
               <span>Authorized Staff Access</span>
             </h2>
-            <ul className="text-xs text-theme-muted space-y-2 leading-relaxed">
+            <ul className="text-xs text-[var(--bento-muted)] space-y-2 leading-relaxed">
               <li className="flex items-start gap-2">
-                <span className="w-4 h-4 rounded-full bg-theme-elevated text-center shrink-0 font-mono font-bold text-[10px] text-theme-main flex items-center justify-center mt-0.5">
+                <span className="w-4 h-4 rounded-full border border-[var(--bento-border)] text-center shrink-0 font-mono font-bold text-[10px] text-[var(--bento-text)] flex items-center justify-center mt-0.5">
                   1
                 </span>
                 <span>
                   <strong>Staff Authentication:</strong> Sign in with an authorized{" "}
-                  <code className="text-red-400">super_admin</code>,{" "}
-                  <code className="text-zinc-200">admin</code>, or{" "}
-                  <code className="text-amber-400">support</code> account.
+                  <code className="text-[var(--accent-pill-text)]">super_admin</code>,{" "}
+                  <code className="text-[var(--bento-text)]">admin</code>, or{" "}
+                  <code className="text-amber-500">support</code> account.
                 </span>
               </li>
               <li className="flex items-start gap-2">
-                <span className="w-4 h-4 rounded-full bg-theme-elevated text-center shrink-0 font-mono font-bold text-[10px] text-theme-main flex items-center justify-center mt-0.5">
+                <span className="w-4 h-4 rounded-full border border-[var(--bento-border)] text-center shrink-0 font-mono font-bold text-[10px] text-[var(--bento-text)] flex items-center justify-center mt-0.5">
                   2
                 </span>
                 <span>
                   <strong>Environment Bootstrap:</strong> Configure{" "}
-                  <code className="text-emerald-400">ADMIN_BOOTSTRAP_EMAIL</code> &amp;{" "}
-                  <code className="text-emerald-400">ADMIN_BOOTSTRAP_PASSWORD</code> in runtime secrets.
+                  <code className="text-emerald-500">ADMIN_BOOTSTRAP_EMAIL</code> &amp;{" "}
+                  <code className="text-emerald-500">ADMIN_BOOTSTRAP_PASSWORD</code> in runtime secrets.
                 </span>
               </li>
             </ul>
@@ -885,18 +887,30 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   };
 
   return (
-    <div className="min-h-screen bg-theme-main text-theme-main flex flex-col antialiased">
-      {/* SINGLE COMPACT TOP UTILITY BAR (56px) */}
-      <header className="sticky top-0 z-40 h-14 border-b border-theme-main bg-theme-card/95 backdrop-blur-md px-3 sm:px-5 flex items-center justify-between gap-2 sm:gap-4 shrink-0">
+    <div className="relative min-h-screen bg-theme-main text-theme-main flex flex-col antialiased">
+      {/* Subtle architectural dots backdrop behind transparent Admin OS surfaces */}
+      <div className="pointer-events-none fixed inset-0 bg-bento-dots opacity-25 z-0" />
+
+      {/* SINGLE COMPACT OS TOP COMMAND BAR (56px) */}
+      <header
+        className="sticky top-0 z-40 h-14 border-b border-[var(--bento-border)] backdrop-blur-xl px-3 sm:px-5 flex items-center justify-between gap-2 sm:gap-4 shrink-0"
+        style={{ backgroundColor: "color-mix(in srgb, var(--bento-card) 42%, transparent)" }}
+      >
         <div className="flex items-center gap-2.5 min-w-0">
           <button
             onClick={() => setIsMobileDrawerOpen(true)}
-            className="p-2 rounded-lg border border-theme-main hover:bg-theme-elevated text-theme-muted hover:text-theme-main md:hidden transition-colors cursor-pointer shrink-0"
+            className="p-2 rounded-lg border border-[var(--bento-border)] hover:bg-[var(--bento-elevated)]/50 text-[var(--bento-muted)] hover:text-[var(--bento-text)] md:hidden transition-colors cursor-pointer shrink-0"
             aria-label="Open admin menu"
             title="Browse Admin HQ domains"
           >
-            <Menu className="w-4 h-4 text-theme-accent" />
+            <Menu className="w-4 h-4 text-[var(--accent-pill-text)]" />
           </button>
+
+          <div className="hidden lg:flex items-center gap-1 pr-2 border-r border-[var(--bento-border)] shrink-0">
+            <span className="w-2 h-2 rounded-full bg-[var(--accent-color)]" />
+            <span className="w-2 h-2 rounded-full bg-[var(--bento-border)]" />
+            <span className="w-2 h-2 rounded-full bg-[var(--bento-border)]" />
+          </div>
 
           <button
             type="button"
@@ -905,19 +919,19 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             title="Admin HQ Overview"
           >
             <KeedohubLogo showText={false} size="xs" animateOnHover={false} />
-            <span className="text-xs sm:text-sm font-extrabold tracking-tight text-theme-main uppercase font-['Space_Grotesk'] shrink-0">
-              Admin HQ
+            <span className="text-xs sm:text-sm font-extrabold tracking-tight text-[var(--bento-text)] uppercase font-['Space_Grotesk'] shrink-0">
+              Admin OS
             </span>
           </button>
 
-          <div className="hidden md:flex items-center gap-1.5 text-xs text-theme-muted min-w-0 pl-2 border-l border-theme-main">
+          <div className="hidden md:flex items-center gap-1.5 text-xs text-[var(--bento-muted)] min-w-0 pl-2 border-l border-[var(--bento-border)]">
             <span className="truncate">{activeDomain.label}</span>
             <span>/</span>
-            <span className="font-semibold text-theme-main truncate">{activeItem?.label}</span>
+            <span className="font-semibold text-[var(--bento-text)] truncate">{activeItem?.label}</span>
           </div>
 
           {(isDemo || user?.isDemo) && (
-            <span className="hidden sm:inline-flex items-center px-2 py-0.5 rounded text-[10px] font-mono font-bold uppercase bg-amber-500/15 text-amber-300 border border-amber-500/35 shrink-0">
+            <span className="hidden sm:inline-flex items-center px-2 py-0.5 rounded text-[10px] font-mono font-bold uppercase bg-amber-500/15 text-amber-500 border border-amber-500/35 shrink-0">
               Sandbox Demo
             </span>
           )}
@@ -930,12 +944,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               setNavSearch("");
               setIsQuickJumpOpen(true);
             }}
-            className="p-1.5 sm:px-2.5 sm:py-1.5 rounded-lg border border-theme-main hover:bg-theme-elevated text-xs font-medium text-theme-muted hover:text-theme-main flex items-center gap-1.5 transition-colors cursor-pointer"
+            className="p-1.5 sm:px-2.5 sm:py-1.5 rounded-lg border border-[var(--bento-border)] bg-transparent hover:bg-[var(--bento-elevated)]/45 text-xs font-medium text-[var(--bento-muted)] hover:text-[var(--bento-text)] flex items-center gap-1.5 transition-colors cursor-pointer"
             title={`Quick jump to any Admin capability (${isMac ? "⌘K" : "Ctrl+K"})`}
           >
             <Search className="w-3.5 h-3.5" />
             <span className="hidden xl:inline">Quick Jump</span>
-            <kbd className="hidden xl:inline text-[10px] font-mono opacity-60 px-1 rounded bg-theme-elevated border border-theme-main">
+            <kbd className="hidden xl:inline text-[10px] font-mono opacity-65 px-1 rounded border border-[var(--bento-border)]">
               {isMac ? "⌘K" : "Ctrl+K"}
             </kbd>
           </button>
@@ -944,7 +958,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             id="admin-notification-center-btn"
             type="button"
             onClick={() => setIsAdminNotifOpen(true)}
-            className="relative p-1.5 rounded-lg border border-theme-main hover:bg-theme-elevated text-theme-muted hover:text-theme-main flex items-center justify-center transition-colors cursor-pointer"
+            className="relative p-1.5 rounded-lg border border-[var(--bento-border)] bg-transparent hover:bg-[var(--bento-elevated)]/45 text-[var(--bento-muted)] hover:text-[var(--bento-text)] flex items-center justify-center transition-colors cursor-pointer"
             title={
               adminUnreadCount > 0
                 ? `Admin Alerts (${adminUnreadCount} unread)`
@@ -971,10 +985,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             type="button"
             onClick={() => fetchOverviewStats()}
             disabled={loading}
-            className="p-1.5 sm:px-2.5 sm:py-1.5 rounded-lg border border-theme-main hover:bg-theme-elevated text-xs font-medium text-theme-muted hover:text-theme-main flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+            className="p-1.5 sm:px-2.5 sm:py-1.5 rounded-lg border border-[var(--bento-border)] bg-transparent hover:bg-[var(--bento-elevated)]/45 text-xs font-medium text-[var(--bento-muted)] hover:text-[var(--bento-text)] flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
             title="Refresh platform data"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin text-theme-accent" : ""}`} />
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin text-[var(--accent-pill-text)]" : ""}`} />
             <span className="hidden xl:inline">Refresh</span>
           </button>
 
@@ -982,7 +996,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             <button
               type="button"
               onClick={onBackToApp}
-              className="hidden sm:flex px-2.5 py-1.5 rounded-lg border border-theme-main hover:bg-theme-elevated text-xs font-medium text-theme-muted hover:text-theme-main items-center gap-1.5 transition-colors cursor-pointer"
+              className="hidden sm:flex px-2.5 py-1.5 rounded-lg border border-[var(--bento-border)] bg-transparent hover:bg-[var(--bento-elevated)]/45 text-xs font-medium text-[var(--bento-muted)] hover:text-[var(--bento-text)] items-center gap-1.5 transition-colors cursor-pointer"
               title="Switch to Workspace OS view"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
@@ -994,7 +1008,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             <button
               type="button"
               onClick={onOpenPublicHome}
-              className="hidden md:flex px-2.5 py-1.5 rounded-lg border border-theme-main hover:bg-theme-elevated text-xs font-medium text-theme-muted hover:text-theme-main items-center gap-1.5 transition-colors cursor-pointer"
+              className="hidden md:flex px-2.5 py-1.5 rounded-lg border border-[var(--bento-border)] bg-transparent hover:bg-[var(--bento-elevated)]/45 text-xs font-medium text-[var(--bento-muted)] hover:text-[var(--bento-text)] items-center gap-1.5 transition-colors cursor-pointer"
               title="Open KeedoHub public site"
             >
               <Globe className="w-3.5 h-3.5" />
@@ -1009,7 +1023,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             onClick={() => {
               void logout();
             }}
-            className="p-1.5 sm:px-2.5 sm:py-1.5 rounded-lg border border-theme-main hover:border-red-500/40 hover:bg-red-500/10 text-xs font-medium text-theme-muted hover:text-red-400 flex items-center gap-1.5 transition-colors cursor-pointer"
+            className="p-1.5 sm:px-2.5 sm:py-1.5 rounded-lg border border-[var(--bento-border)] bg-transparent hover:border-red-500/40 hover:bg-red-500/10 text-xs font-medium text-[var(--bento-muted)] hover:text-red-500 flex items-center gap-1.5 transition-colors cursor-pointer"
             title="Sign out of Admin HQ"
           >
             <LogOut className="w-3.5 h-3.5" />
@@ -1018,27 +1032,27 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         </div>
       </header>
 
-      {/* MAIN ADMIN SHELL */}
+      {/* MAIN ADMIN OS SHELL */}
       <div
         id="admin-container"
-        className={`flex-1 w-full overflow-hidden grid transition-all duration-200 ${
+        className={`relative z-10 flex-1 w-full overflow-hidden grid transition-all duration-200 ${
           sidebarCollapsed ? "is-collapsed" : ""
         }`}
       >
-        {/* COMPACT 7-DOMAIN SIDEBAR */}
+        {/* TRANSPARENT FROSTED 7-DOMAIN OS SIDEBAR */}
         <aside
           id="admin-sidebar"
-          className="w-full min-w-0 border-r border-theme-main bg-theme-card flex flex-col h-[calc(100vh-56px)] sticky top-[56px] overflow-hidden z-20"
+          className="w-full min-w-0 flex flex-col h-[calc(100vh-56px)] sticky top-[56px] overflow-hidden z-20"
         >
-          <div className="px-3 py-2.5 border-b border-theme-main flex items-center justify-between gap-2">
+          <div className="px-3 py-2.5 border-b border-[var(--bento-border)] flex items-center justify-between gap-2">
             {!sidebarCollapsed && (
-              <span className="text-[10px] font-mono font-bold uppercase tracking-widest text-theme-muted">
-                7 Domain Hubs
+              <span className="text-[10px] font-mono font-bold uppercase tracking-[0.18em] text-[var(--accent-pill-text)]">
+                OS Domains
               </span>
             )}
             <button
               onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
-              className="p-1.5 rounded-lg text-theme-muted hover:text-theme-main hover:bg-theme-elevated transition-colors ml-auto cursor-pointer"
+              className="p-1.5 rounded-lg text-[var(--bento-muted)] hover:text-[var(--bento-text)] hover:bg-[var(--bento-elevated)]/50 transition-colors ml-auto cursor-pointer"
               title={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
               aria-label={sidebarCollapsed ? "Expand admin navigation" : "Collapse admin navigation"}
             >
@@ -1068,17 +1082,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       className={`flex-1 group flex items-center rounded-xl transition-colors cursor-pointer ${
                         sidebarCollapsed
                           ? "justify-center p-2.5"
-                          : "justify-between px-3 py-2.5"
+                          : "justify-between px-3 py-2"
                       } ${
                         isHubActive
                           ? "bg-theme-accent text-white shadow-sm font-semibold"
-                          : "text-theme-muted hover:text-theme-main hover:bg-theme-elevated"
+                          : "text-[var(--bento-muted)] hover:text-[var(--bento-text)] hover:bg-[var(--bento-elevated)]/50"
                       }`}
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
                         <span
                           className={`shrink-0 ${
-                            isHubActive ? "text-white" : "text-theme-muted group-hover:text-theme-main"
+                            isHubActive ? "text-white" : "text-[var(--bento-muted)] group-hover:text-[var(--bento-text)]"
                           }`}
                         >
                           {hub.icon}
@@ -1093,7 +1107,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           className={`px-1.5 py-0.5 rounded text-[10px] font-mono tabular-nums font-bold shrink-0 ${
                             isHubActive
                               ? "bg-white/20 text-white"
-                              : "bg-theme-elevated text-theme-muted group-hover:text-theme-main"
+                              : "text-[var(--bento-muted)] group-hover:text-[var(--bento-text)]"
                           }`}
                         >
                           {hub.badge}
@@ -1106,7 +1120,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         type="button"
                         onClick={() => setExpandedDomain(isExpanded ? null : hub.id)}
                         aria-label={`Toggle ${hub.label} submodules`}
-                        className="p-1.5 rounded-lg text-theme-muted hover:text-theme-main hover:bg-theme-elevated cursor-pointer shrink-0"
+                        className="p-1.5 rounded-lg text-[var(--bento-muted)] hover:text-[var(--bento-text)] hover:bg-[var(--bento-elevated)]/50 cursor-pointer shrink-0"
                       >
                         {isExpanded ? (
                           <ChevronDown className="w-3.5 h-3.5" />
@@ -1119,7 +1133,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
                   {/* Optional Inline Sub-List When Expanded */}
                   {!sidebarCollapsed && isExpanded && hasMultiple && (
-                    <div className="pl-4 pr-1 py-1 space-y-0.5 border-l border-theme-main ml-4">
+                    <div className="pl-3.5 pr-1 py-1 space-y-0.5 ml-3 border-l border-[var(--bento-border)]">
                       {hub.items.map((sub) => {
                         const subActive = activeSubTab === sub.id;
                         return (
@@ -1129,13 +1143,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             onClick={() => setActiveSubTab(sub.id)}
                             className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition-colors cursor-pointer ${
                               subActive
-                                ? "text-theme-main font-semibold bg-theme-elevated"
-                                : "text-theme-muted hover:text-theme-main hover:bg-theme-elevated/60"
+                                ? "text-[var(--accent-pill-text)] font-semibold bg-[var(--accent-light)]"
+                                : "text-[var(--bento-muted)] hover:text-[var(--bento-text)] hover:bg-[var(--bento-elevated)]/40"
                             }`}
                           >
                             <span className="truncate">{sub.label}</span>
                             {sub.badge && (
-                              <span className="text-[10px] font-mono tabular-nums text-theme-muted">
+                              <span className="text-[10px] font-mono tabular-nums text-[var(--bento-subtle)]">
                                 {sub.badge}
                               </span>
                             )}
@@ -1150,19 +1164,19 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           </nav>
 
           {!sidebarCollapsed && (
-            <div className="p-3 border-t border-theme-main bg-theme-card/80 text-[11px] text-theme-muted space-y-1.5">
-              <div className="flex items-center gap-1.5 font-bold text-theme-main">
-                <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+            <div className="p-3 border-t border-[var(--bento-border)] bg-transparent text-[11px] text-[var(--bento-muted)] space-y-1.5">
+              <div className="flex items-center gap-1.5 font-bold text-[var(--bento-text)]">
+                <ShieldCheck className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
                 <span>{effectiveRole.replace("_", " ").toUpperCase()}</span>
               </div>
               <div
                 title={user?.email || ""}
-                className="text-[10px] font-mono text-theme-muted break-all leading-snug"
+                className="text-[10px] font-mono text-[var(--bento-muted)] break-all leading-snug"
               >
                 {user?.email}
               </div>
-              <p className="text-[10px] text-theme-muted leading-tight">
-                Use top domain tabs or {isMac ? "⌘K" : "Ctrl+K"} to switch between tools cleanly.
+              <p className="text-[10px] text-[var(--bento-subtle)] leading-tight">
+                Use domain tabs or {isMac ? "⌘K" : "Ctrl+K"} for quick jump.
               </p>
             </div>
           )}
@@ -1171,10 +1185,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         {/* WORKSPACE PANE */}
         <main
           id="admin-main-content"
-          className="w-full min-w-0 h-[calc(100vh-56px)] overflow-y-auto bg-theme-main flex flex-col"
+          className="w-full min-w-0 h-[calc(100vh-56px)] overflow-y-auto flex flex-col"
         >
           {/* CONTEXTUAL DOMAIN HEADER & HORIZONTAL SUB-NAVIGATION */}
-          <div className="border-b border-theme-main bg-theme-card/55 px-4 sm:px-6 lg:px-8 pt-3 pb-2.5 space-y-2.5 shrink-0">
+          <div
+            className="border-b border-[var(--bento-border)] backdrop-blur-md px-4 sm:px-6 lg:px-8 pt-3 pb-2.5 space-y-2.5 shrink-0"
+            style={{ backgroundColor: "color-mix(in srgb, var(--bento-card) 26%, transparent)" }}
+          >
             {/* Mobile Compact 7-Domain Strip (Visible < md when sidebar hidden) */}
             <div className="flex md:hidden items-center gap-1.5 overflow-x-auto pb-1 scrollbar-thin">
               {visibleDomains.map((hub) => {
@@ -1187,7 +1204,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
                       isHubActive
                         ? "bg-theme-accent text-white"
-                        : "bg-theme-card border border-theme-main text-theme-muted"
+                        : "bg-transparent border border-[var(--bento-border)] text-[var(--bento-muted)]"
                     }`}
                   >
                     {hub.icon}
@@ -1199,12 +1216,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div>
-                <h1 className="text-base sm:text-lg font-bold tracking-tight text-theme-main font-['Space_Grotesk']">
+                <h1 className="text-base sm:text-lg font-bold tracking-tight text-[var(--bento-text)] font-['Space_Grotesk']">
                   {activeDomain.label === activeItem?.label
                     ? activeDomain.label
                     : `${activeDomain.label} · ${activeItem?.label}`}
                 </h1>
-                <p className="text-xs text-theme-muted">
+                <p className="text-xs text-[var(--bento-muted)]">
                   {activeItem?.description || activeDomain.summary}
                 </p>
               </div>
@@ -1228,16 +1245,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       onClick={() => setActiveSubTab(tab.id)}
                       className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                         isActive
-                          ? "bg-theme-elevated text-theme-main border border-theme-accent/60 shadow-sm"
-                          : "text-theme-muted hover:text-theme-main hover:bg-theme-elevated/60 border border-transparent"
+                          ? "bg-[var(--accent-light)] text-[var(--accent-pill-text)] border border-[var(--accent-border)]"
+                          : "bg-transparent text-[var(--bento-muted)] hover:text-[var(--bento-text)] hover:bg-[var(--bento-elevated)]/40 border border-transparent"
                       }`}
                     >
-                      <span className={isActive ? "text-theme-accent" : "text-theme-muted"}>
+                      <span className={isActive ? "text-[var(--accent-pill-text)]" : "text-[var(--bento-muted)]"}>
                         {tab.icon}
                       </span>
                       <span>{tab.label}</span>
                       {tab.badge && (
-                        <span className="px-1.5 py-0.2 rounded text-[10px] font-mono tabular-nums bg-theme-card border border-theme-main text-theme-muted">
+                        <span className="font-mono tabular-nums text-[10px] opacity-80">
                           {tab.badge}
                         </span>
                       )}
@@ -1369,18 +1386,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       {/* QUICK-JUMP COMMAND MODAL (⌘K / Ctrl+K) */}
       {isQuickJumpOpen && (
         <div
-          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-start justify-center pt-20 p-4"
+          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-md flex items-start justify-center pt-20 p-4"
           onClick={() => setIsQuickJumpOpen(false)}
         >
           <div
             role="dialog"
             aria-modal="true"
             aria-label="Quick jump to Admin capabilities"
-            className="w-full max-w-lg rounded-2xl border border-theme-main bg-theme-card shadow-2xl overflow-hidden"
+            className="workspace-os-glass w-full max-w-lg shadow-2xl overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="p-3 border-b border-theme-main flex items-center gap-2">
-              <Search className="w-4 h-4 text-theme-accent shrink-0" />
+            <div className="p-3 border-b border-[var(--bento-border)] flex items-center gap-2">
+              <Search className="w-4 h-4 text-[var(--accent-pill-text)] shrink-0" />
               <input
                 type="text"
                 autoFocus
@@ -1409,12 +1426,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   }
                 }}
                 placeholder="Jump to any Admin capability (e.g. Audio QA, Brand Room, Billing)..."
-                className="flex-1 bg-transparent text-xs sm:text-sm text-theme-main placeholder:text-theme-muted focus:outline-none"
+                className="flex-1 bg-transparent text-xs sm:text-sm text-[var(--bento-text)] placeholder:text-[var(--bento-muted)] focus:outline-none"
               />
               <button
                 type="button"
                 onClick={() => setIsQuickJumpOpen(false)}
-                className="text-[11px] font-mono text-theme-muted hover:text-theme-main px-2 py-0.5 rounded border border-theme-main cursor-pointer"
+                className="text-[11px] font-mono text-[var(--bento-muted)] hover:text-[var(--bento-text)] px-2 py-0.5 rounded border border-[var(--bento-border)] cursor-pointer"
               >
                 ESC
               </button>
@@ -1422,10 +1439,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             <div
               role="listbox"
               aria-label="Matching Admin HQ modules"
-              className="max-h-80 overflow-y-auto divide-y divide-theme-main/40"
+              className="max-h-80 overflow-y-auto divide-y divide-[var(--bento-border)]"
             >
               {quickSearchMatches.length === 0 ? (
-                <div className="p-6 text-center text-xs text-theme-muted">
+                <div className="p-6 text-center text-xs text-[var(--bento-muted)]">
                   No Admin modules matched "{navSearch}".
                 </div>
               ) : (
@@ -1444,22 +1461,22 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       onMouseEnter={() => setSelectedQuickIndex(idx)}
                       className={`w-full px-4 py-2.5 flex items-center justify-between gap-3 text-left transition-colors cursor-pointer ${
                         isSelected
-                          ? "bg-theme-elevated border-l-2 border-theme-accent"
-                          : "hover:bg-theme-elevated/70"
+                          ? "bg-[var(--accent-light)] text-[var(--bento-text)]"
+                          : "hover:bg-[var(--bento-elevated)]/40"
                       }`}
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
-                        <span className="text-theme-accent shrink-0">{item.icon}</span>
+                        <span className="text-[var(--accent-pill-text)] shrink-0">{item.icon}</span>
                         <div className="min-w-0">
-                          <div className="text-xs font-semibold text-theme-main truncate">
+                          <div className="text-xs font-semibold text-[var(--bento-text)] truncate">
                             {item.label}
                           </div>
-                          <div className="text-[11px] text-theme-muted truncate">
+                          <div className="text-[11px] text-[var(--bento-muted)] truncate">
                             {item.description}
                           </div>
                         </div>
                       </div>
-                      <span className="text-[10px] font-mono uppercase text-theme-muted px-2 py-0.5 rounded bg-theme-main border border-theme-main shrink-0">
+                      <span className="text-[10px] font-mono uppercase text-[var(--bento-subtle)] shrink-0">
                         {item.domainLabel}
                       </span>
                     </button>
@@ -1480,24 +1497,27 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           className="fixed inset-0 z-50 flex md:hidden"
         >
           <div
-            className="fixed inset-0 bg-black/80 backdrop-blur-sm transition-opacity"
+            className="fixed inset-0 bg-black/65 backdrop-blur-sm transition-opacity"
             onClick={() => setIsMobileDrawerOpen(false)}
           />
 
-          <div className="relative w-72 max-w-[85vw] bg-theme-card border-r border-theme-main flex flex-col h-full shadow-2xl z-10">
-            <div className="p-4 border-b border-theme-main flex items-center justify-between">
+          <div
+            className="relative w-72 max-w-[85vw] backdrop-blur-xl border-r border-[var(--bento-border)] flex flex-col h-full shadow-2xl z-10"
+            style={{ backgroundColor: "color-mix(in srgb, var(--bento-bg) 88%, transparent)" }}
+          >
+            <div className="p-4 border-b border-[var(--bento-border)] flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <KeedohubLogo showText={false} size="xs" animateOnHover={false} />
                 <div>
-                  <h3 className="text-xs font-bold font-['Space_Grotesk'] text-theme-main">
-                    ADMIN HQ DOMAINS
+                  <h3 className="text-xs font-bold font-['Space_Grotesk'] text-[var(--bento-text)]">
+                    ADMIN OS DOMAINS
                   </h3>
-                  <p className="text-[10px] text-theme-muted">7 Operational Hubs</p>
+                  <p className="text-[10px] text-[var(--bento-muted)]">7 Operational Hubs</p>
                 </div>
               </div>
               <button
                 onClick={() => setIsMobileDrawerOpen(false)}
-                className="p-1.5 rounded-lg text-theme-muted hover:text-theme-main hover:bg-theme-elevated transition-colors cursor-pointer"
+                className="p-1.5 rounded-lg text-[var(--bento-muted)] hover:text-[var(--bento-text)] hover:bg-[var(--bento-elevated)]/50 transition-colors cursor-pointer"
                 title="Close drawer"
               >
                 <X className="w-4 h-4" />

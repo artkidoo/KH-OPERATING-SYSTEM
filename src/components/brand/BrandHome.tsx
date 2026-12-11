@@ -1,4 +1,4 @@
-// Brand Home — Phase 4 Brand Creative Department Dashboard
+// Brand Home — Phase 4 Brand Creative OS Desktop
 import React from "react";
 import { useWorkspace } from "../../context/WorkspaceContext";
 import { useAuth } from "../../context/AuthContext";
@@ -12,21 +12,26 @@ import {
   Sparkles,
   AlertTriangle,
   Eye,
+  Wand2,
+  ShieldCheck,
+  FileText,
+  LibraryBig,
+  Fingerprint,
 } from "lucide-react";
 import { WorkspaceCulturePulse } from "../culture/WorkspaceCulturePulse";
+import { WorkspaceVectorScene } from "../workspace/WorkspaceVectorScene";
 
-function badgeClassForKitStatus(status: string): string {
+function statusClassForKit(status: string): string {
   switch (status) {
     case "Delivered":
-      return "text-emerald-700 dark:text-emerald-300 bg-emerald-500/15 border-emerald-500/30";
     case "Approved":
-      return "text-emerald-700 dark:text-emerald-400 bg-emerald-500/10 border-emerald-500/20";
+      return "text-emerald-600 dark:text-emerald-400";
     case "In Review":
-      return "text-purple-700 dark:text-purple-300 bg-purple-500/10 border-purple-500/20";
+      return "text-purple-600 dark:text-purple-300";
     case "Requested":
-      return "text-amber-700 dark:text-amber-300 bg-amber-500/10 border-amber-500/20";
+      return "text-amber-600 dark:text-amber-300";
     default:
-      return "text-[var(--bento-muted)] bg-[var(--bento-elevated)] border-[var(--bento-border)]";
+      return "text-[var(--bento-subtle)]";
   }
 }
 
@@ -101,6 +106,7 @@ export function BrandHome({
     plan?.designTokens?.visualDirection ||
     "";
   const brandPrimaryHex = brandPalette[0]?.hex || "";
+  const brandSecondaryHex = brandPalette[1]?.hex || "";
 
   const handleQuickPursue = async (oppKey: string, oppTitle: string) => {
     setPursueKey(oppKey);
@@ -122,105 +128,196 @@ export function BrandHome({
       ? `Add ${readiness.missingItems[0]} to complete Brand DNA`
       : topOpportunities[0]?.title || upcomingMoments[0]?.title || "Explore Brand Creative Department";
 
+  const osDockApps = [
+    {
+      id: "creative-department",
+      label: "Creative Studio",
+      meta: "On-brand artboards",
+      icon: <Wand2 className="w-4 h-4 text-[var(--accent-pill-text)]" />,
+    },
+    {
+      id: "marketing",
+      label: "Strategy & Kits",
+      meta: `${kits.length} turnkey kits`,
+      icon: <Sparkles className="w-4 h-4 text-[var(--accent-pill-text)]" />,
+    },
+    {
+      id: "review",
+      label: "Review Room",
+      meta: `${reviewJobs.length} proofs ready`,
+      icon: <ShieldCheck className="w-4 h-4 text-[var(--accent-pill-text)]" />,
+    },
+    {
+      id: "documents",
+      label: "Documents",
+      meta: "Decks & Profiles",
+      icon: <FileText className="w-4 h-4 text-[var(--accent-pill-text)]" />,
+    },
+    {
+      id: "library",
+      label: "Brand Vault",
+      meta: `${w.assets.length} masters`,
+      icon: <LibraryBig className="w-4 h-4 text-[var(--accent-pill-text)]" />,
+    },
+    {
+      id: "brand-profile",
+      label: "Brand DNA",
+      meta: `${readiness.score}% ready`,
+      icon: <Fingerprint className="w-4 h-4 text-[var(--accent-pill-text)]" />,
+    },
+  ];
+
   return (
-    <div className="workspace-page space-y-5">
-      <div
-        className="bento-card-highlight p-4 sm:p-6"
+    <div className="workspace-page space-y-5 max-w-6xl mx-auto">
+      {/* Transparent Vector-Led Brand Creative OS Stage */}
+      <section
+        className="workspace-os-stage relative overflow-hidden p-5 sm:p-7"
         style={brandPrimaryHex ? { borderColor: `${brandPrimaryHex}55` } : undefined}
       >
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2 font-mono text-[10px] font-bold tracking-[0.18em] text-[var(--accent-pill-text)] uppercase">
-            <span
-              className="h-[2px] w-4 shrink-0"
-              style={{ backgroundColor: brandPrimaryHex || "var(--accent-color)" }}
-            />
-            <span>Brand Creative Department</span>
-          </div>
-          <span className="font-mono text-[11px] font-medium text-[var(--bento-muted)]">
-            {industryLabel}
-          </span>
-        </div>
-        <h1 className="mt-1.5 text-xl sm:text-2xl font-bold text-[var(--bento-text)]">{brandName}</h1>
-        <p className="mt-1 text-xs text-[var(--bento-muted)]">
-          {plan?.brandProfile?.tagline || "Your ongoing Brand Creative OS — grounded in Brand DNA, active offers, and upcoming moments."}
-        </p>
+        <div className="pointer-events-none absolute inset-0 bg-bento-grid opacity-25" />
 
-        {(brandPalette.length > 0 || brandTypography?.heading || brandMood) && (
-          <div className="mt-3 pt-3 border-t border-[var(--bento-border)] flex flex-wrap items-center gap-3 text-[11px]">
-            {brandPalette.length > 0 && (
-              <div className="flex items-center gap-1.5">
-                <span className="text-[10px] font-mono uppercase tracking-wider text-[var(--bento-subtle)] mr-1">
-                  Palette
-                </span>
-                {brandPalette.map((sw, idx) => (
-                  <span
-                    key={`${sw.hex}-${idx}`}
-                    className="h-4 w-4 rounded-sm border border-white/20 shadow-xs"
-                    style={{ backgroundColor: sw.hex }}
-                    title={`${sw.name || sw.role || "Color"}: ${sw.hex}`}
-                  />
-                ))}
+        <div className="relative z-10 grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
+          {/* Left Brand Identity & Command Stage */}
+          <div className="lg:col-span-7 space-y-4">
+            <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] font-bold tracking-[0.2em] text-[var(--accent-pill-text)] uppercase">
+              <span
+                className="h-[2px] w-4 shrink-0"
+                style={{ backgroundColor: brandPrimaryHex || "var(--accent-color)" }}
+              />
+              <span>Brand Creative OS</span>
+              <span className="text-[var(--bento-subtle)]">·</span>
+              <span className="text-[var(--bento-muted)] font-medium">{industryLabel}</span>
+            </div>
+
+            <div className="space-y-1.5">
+              <h1 className="text-2xl sm:text-3xl font-bold text-[var(--bento-text)] tracking-tight">
+                {brandName}
+              </h1>
+              <p className="text-xs sm:text-sm text-[var(--bento-muted)] max-w-xl leading-relaxed">
+                {plan?.brandProfile?.tagline ||
+                  "Your Brand Creative OS — grounded in Brand DNA, campaign moments, and studio production."}
+              </p>
+            </div>
+
+            {(brandPalette.length > 0 || brandTypography?.heading || brandMood) && (
+              <div className="flex flex-wrap items-center gap-3 text-[11px] text-[var(--bento-muted)]">
+                {brandPalette.length > 0 && (
+                  <div className="inline-flex items-center gap-1.5">
+                    <span className="font-mono text-[10px] uppercase tracking-wider text-[var(--bento-subtle)]">
+                      Palette
+                    </span>
+                    {brandPalette.map((sw, idx) => (
+                      <span
+                        key={`${sw.hex}-${idx}`}
+                        className="h-3.5 w-3.5 rounded-sm border border-[var(--bento-border)] shrink-0"
+                        style={{ backgroundColor: sw.hex }}
+                        title={`${sw.name || sw.role || "Color"}: ${sw.hex}`}
+                      />
+                    ))}
+                  </div>
+                )}
+                {brandTypography?.heading && (
+                  <span className="font-mono">
+                    {brandTypography.heading}
+                    {brandTypography.body ? ` / ${brandTypography.body}` : ""}
+                  </span>
+                )}
+                {brandMood && (
+                  <span className="text-[var(--bento-subtle)] truncate max-w-xs">{brandMood}</span>
+                )}
               </div>
             )}
-            {brandTypography?.heading && (
-              <span className="text-[var(--bento-muted)] font-mono">
-                Type:{" "}
-                <strong className="text-[var(--bento-text)]">
-                  {brandTypography.heading}
-                  {brandTypography.body ? ` / ${brandTypography.body}` : ""}
-                </strong>
-              </span>
-            )}
-            {brandMood && (
-              <span className="text-[var(--bento-subtle)] truncate max-w-md">
-                {brandMood}
-              </span>
-            )}
-          </div>
-        )}
 
-        <div className="mt-4">
-          <div className="flex items-center justify-between text-xs">
-            <span className="text-[var(--bento-muted)] tabular-nums">
-              Brand DNA Readiness ({readiness.completedCount}/{readiness.totalCount})
-            </span>
-            <span className="font-bold text-[var(--bento-text)] tabular-nums">{readiness.score}%</span>
+            <div className="space-y-1.5 pt-1">
+              <div className="flex items-center justify-between text-xs tabular-nums">
+                <span className="font-semibold text-[var(--bento-muted)]">
+                  Brand DNA Readiness ({readiness.completedCount}/{readiness.totalCount})
+                </span>
+                <span className="font-bold text-[var(--bento-text)]">{readiness.score}%</span>
+              </div>
+              <div className="h-1.5 w-full rounded-full bg-[var(--bento-border)] overflow-hidden">
+                <div
+                  className={`h-full transition-all duration-500 ${
+                    readiness.score >= 80
+                      ? "bg-emerald-500"
+                      : readiness.score >= 50
+                      ? "bg-amber-500"
+                      : "bg-[var(--accent-color)]"
+                  }`}
+                  style={{ width: `${readiness.score}%` }}
+                />
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--bento-subtle)]">
+                <span>
+                  Next: <span className="text-[var(--bento-text)] font-medium">{nextMoveLabel}</span>
+                </span>
+                {readiness.missingItems.length > 0 && (
+                  <span>Missing: {readiness.missingItems.slice(0, 2).join(" · ")}</span>
+                )}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2.5 pt-1">
+              <button
+                type="button"
+                onClick={() => onNavigateSection("brand-profile")}
+                className="bg-theme-accent rounded-xl px-4 py-2.5 text-xs font-bold cursor-pointer whitespace-nowrap"
+              >
+                Calibrate Brand DNA
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigateSection("requests")}
+                className="flex items-center justify-center gap-1.5 rounded-xl border border-[var(--bento-border)] bg-transparent hover:bg-[var(--bento-elevated)]/50 px-3.5 py-2.5 text-xs font-bold text-[var(--bento-text)] cursor-pointer transition-colors tabular-nums whitespace-nowrap"
+              >
+                <Send className="w-3.5 h-3.5 text-[var(--accent-pill-text)] shrink-0" />
+                <span>Requests ({pendingRequests.length})</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigateSection("marketing")}
+                className="flex items-center justify-center gap-1.5 rounded-xl border border-[var(--bento-border)] bg-transparent hover:bg-[var(--bento-elevated)]/50 px-3.5 py-2.5 text-xs font-semibold text-[var(--bento-text)] cursor-pointer transition-colors whitespace-nowrap"
+              >
+                <Sparkles className="w-3.5 h-3.5 text-[var(--accent-pill-text)] shrink-0" />
+                <span>Strategy &amp; Moments</span>
+              </button>
+            </div>
           </div>
-          <div className="mt-1 h-2 rounded-full bg-[var(--bento-elevated)] overflow-hidden">
-            <div className="h-full bg-red-500 transition-all" style={{ width: `${readiness.score}%` }} />
+
+          {/* Right Floating Transparent Animated Vector Brand Workstation */}
+          <div className="lg:col-span-5 flex items-center justify-center">
+            <WorkspaceVectorScene
+              variant="brand-os"
+              accentHex={brandPrimaryHex || undefined}
+              secondaryHex={brandSecondaryHex || undefined}
+              className="max-w-[400px]"
+            />
           </div>
-          {readiness.missingItems.length > 0 && (
-            <p className="mt-1 text-[11px] text-[var(--bento-subtle)]">
-              Missing: {readiness.missingItems.slice(0, 3).join(" · ")}
-            </p>
-          )}
         </div>
+      </section>
 
-        <div className="mt-4 grid grid-cols-2 sm:flex sm:flex-wrap gap-2">
+      {/* Transparent OS App Launcher Dock — Instant 1-Click Navigation */}
+      <nav aria-label="Brand OS Quick Launch" className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+        {osDockApps.map((app) => (
           <button
-            onClick={() => onNavigateSection("brand-profile")}
-            className="bg-theme-accent rounded-xl px-3 sm:px-4 py-2 text-xs font-bold cursor-pointer whitespace-nowrap text-center"
+            key={app.id}
+            type="button"
+            onClick={() => onNavigateSection(app.id)}
+            className="workspace-os-glass group rounded-2xl p-3 text-left flex flex-col justify-between gap-2 cursor-pointer"
           >
-            Brand DNA
+            <div className="flex items-center justify-between">
+              {app.icon}
+              <ArrowRight className="w-3 h-3 text-[var(--bento-subtle)] opacity-0 group-hover:opacity-100 transition-opacity" />
+            </div>
+            <div>
+              <p className="text-xs font-bold text-[var(--bento-text)] truncate">{app.label}</p>
+              <p className="text-[10px] font-mono text-[var(--bento-subtle)] truncate tabular-nums">
+                {app.meta}
+              </p>
+            </div>
           </button>
-          <button
-            onClick={() => onNavigateSection("requests")}
-            className="flex items-center justify-center gap-1.5 rounded-xl bg-[var(--bento-card)] border border-[var(--bento-border)] hover:bg-[var(--bento-elevated)] px-3 py-2 text-xs font-bold text-[var(--bento-text)] cursor-pointer transition-colors tabular-nums whitespace-nowrap"
-          >
-            <Send className="w-3.5 h-3.5 text-[var(--accent-pill-text)] shrink-0" /> Requests ({pendingRequests.length})
-          </button>
-          <button
-            onClick={() => onNavigateSection("marketing")}
-            className="col-span-2 sm:col-span-1 flex items-center justify-center gap-1.5 rounded-xl bg-[var(--bento-card)] border border-[var(--bento-border)] hover:bg-[var(--bento-elevated)] px-3 py-2 text-xs font-bold text-[var(--bento-text)] cursor-pointer transition-colors whitespace-nowrap"
-          >
-            <Sparkles className="w-3.5 h-3.5 text-[var(--accent-pill-text)] shrink-0" /> Strategy &amp; Moments
-          </button>
-        </div>
-
-        <p className="mt-3 text-[11px] text-[var(--bento-subtle)]">
-          Recommended next: <span className="text-[var(--bento-text)] font-semibold">{nextMoveLabel}</span>
-        </p>
-      </div>
+        ))}
+      </nav>
 
       {((plan?.warnings && plan.warnings.length > 0) || reviewJobs.length > 0) && (
         <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-4 space-y-2">
@@ -231,6 +328,7 @@ export function BrandHome({
                 Client review ready: {job.serviceName} ({job.status})
               </span>
               <button
+                type="button"
                 onClick={() => (job.projectId ? onOpenProject(job.projectId) : onNavigateSection("requests"))}
                 className="rounded-lg bg-amber-500/20 px-2.5 py-1 text-[11px] font-bold text-amber-800 dark:text-amber-200 hover:bg-amber-500/30 cursor-pointer"
               >
@@ -249,10 +347,11 @@ export function BrandHome({
 
       {/* Priority Creative Opportunities + Upcoming Moments */}
       <div className="grid gap-4 lg:grid-cols-2">
-        <div className="bento-card min-w-0 p-4 sm:p-5 space-y-3">
-          <div className="flex items-center justify-between gap-2">
+        <div className="workspace-os-glass min-w-0 p-5 space-y-3">
+          <div className="flex items-center justify-between gap-2 border-b border-[var(--bento-border)] pb-3">
             <h2 className="text-sm font-bold text-[var(--bento-text)]">Industry Creative Opportunities</h2>
             <button
+              type="button"
               onClick={() => onNavigateSection("marketing")}
               className="flex shrink-0 items-center gap-1 text-xs font-bold text-[var(--accent-pill-text)] cursor-pointer"
             >
@@ -262,15 +361,15 @@ export function BrandHome({
           {topOpportunities.length === 0 ? (
             <p className="text-xs text-[var(--bento-subtle)] py-3">All current creative opportunities are covered or delivered.</p>
           ) : (
-            <div className="space-y-2.5">
+            <div className="divide-y divide-[var(--bento-border)]">
               {topOpportunities.map((opp) => (
-                <div key={opp.key} className="min-w-0 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-3 space-y-2">
+                <div key={opp.key} className="workspace-os-row min-w-0 py-3 px-1.5 space-y-1.5 rounded-lg">
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
                       <p className="text-xs font-bold text-[var(--bento-text)]">{opp.title}</p>
                       <p className="text-[11px] text-[var(--bento-muted)]">{opp.format}</p>
                     </div>
-                    <span className="shrink-0 rounded-md border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-2 py-0.5 text-[10px] font-mono font-semibold text-[var(--bento-muted)] capitalize">
+                    <span className="shrink-0 font-mono text-[10px] font-semibold text-[var(--bento-subtle)] capitalize">
                       {opp.status.replace(/_/g, " ")}
                     </span>
                   </div>
@@ -278,6 +377,7 @@ export function BrandHome({
                     <span className="min-w-0 flex-1 text-[11px] text-[var(--bento-subtle)] truncate">{opp.rationale}</span>
                     {opp.status === "suggested_opportunity" || opp.status === "planned" ? (
                       <button
+                        type="button"
                         disabled={pursueKey === opp.key}
                         onClick={() => void handleQuickPursue(opp.key, opp.title)}
                         className="bg-theme-accent shrink-0 rounded-lg px-2.5 py-1 text-[11px] font-bold disabled:opacity-50 cursor-pointer"
@@ -292,10 +392,11 @@ export function BrandHome({
           )}
         </div>
 
-        <div className="bento-card min-w-0 p-4 sm:p-5 space-y-3">
-          <div className="flex items-center justify-between">
+        <div className="workspace-os-glass min-w-0 p-5 space-y-3">
+          <div className="flex items-center justify-between border-b border-[var(--bento-border)] pb-3">
             <h2 className="text-sm font-bold text-[var(--bento-text)]">Upcoming Business Moments</h2>
             <button
+              type="button"
               onClick={() => onNavigateSection("marketing")}
               className="flex items-center gap-1 text-xs font-bold text-[var(--accent-pill-text)] cursor-pointer"
             >
@@ -303,20 +404,21 @@ export function BrandHome({
             </button>
           </div>
           {upcomingMoments.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-[var(--bento-border)] p-4 text-center space-y-2">
+            <div className="rounded-xl border border-dashed border-[var(--bento-border)] p-5 text-center space-y-2">
               <Calendar className="w-5 h-5 text-[var(--bento-subtle)] mx-auto" />
               <p className="text-xs text-[var(--bento-muted)]">No upcoming launches, seasonal promos, or anniversaries scheduled yet.</p>
               <button
+                type="button"
                 onClick={() => onNavigateSection("marketing")}
-                className="rounded-lg bg-[var(--bento-elevated)] px-3 py-1.5 text-[11px] font-bold text-[var(--bento-text)] hover:opacity-80 cursor-pointer"
+                className="rounded-lg border border-[var(--bento-border)] bg-transparent px-3 py-1.5 text-[11px] font-bold text-[var(--bento-text)] hover:bg-[var(--bento-elevated)]/40 cursor-pointer"
               >
                 Schedule Business Moment
               </button>
             </div>
           ) : (
-            <div className="space-y-2.5">
+            <div className="divide-y divide-[var(--bento-border)]">
               {upcomingMoments.map((m) => (
-                <div key={m.id} className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-3 flex items-center justify-between gap-3">
+                <div key={m.id} className="workspace-os-row py-3 px-1.5 flex items-center justify-between gap-3 rounded-lg">
                   <div className="min-w-0">
                     <p className="text-xs font-bold text-[var(--bento-text)] truncate">{m.title}</p>
                     <p className="text-[11px] text-[var(--bento-muted)]">
@@ -324,12 +426,12 @@ export function BrandHome({
                     </p>
                   </div>
                   <span
-                    className={`shrink-0 rounded-md border px-2 py-0.5 text-[10px] font-mono font-bold ${
+                    className={`shrink-0 font-mono text-[10px] font-bold uppercase ${
                       m.creativeCoverageStatus === "covered" || m.creativeCoverageStatus === "completed"
-                        ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                        ? "text-emerald-600 dark:text-emerald-300"
                         : m.creativeCoverageStatus === "in_progress"
-                        ? "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300"
-                        : "border-red-500/30 bg-red-500/10 text-red-700 dark:text-red-300"
+                        ? "text-amber-600 dark:text-amber-300"
+                        : "text-red-600 dark:text-red-300"
                     }`}
                   >
                     {m.creativeCoverageStatus.replace(/_/g, " ")}
@@ -342,32 +444,34 @@ export function BrandHome({
       </div>
 
       {/* Turnkey Brand Kits Readiness */}
-      <div className="bento-card p-4 sm:p-5">
-        <div className="flex items-center justify-between">
+      <div className="workspace-os-glass p-5 space-y-3">
+        <div className="flex items-center justify-between border-b border-[var(--bento-border)] pb-3">
           <h2 className="text-sm font-bold text-[var(--bento-text)]">Brand Kits Readiness</h2>
           <button
+            type="button"
             onClick={() => onNavigateSection("marketing")}
             className="flex items-center gap-1 text-xs font-bold text-[var(--accent-pill-text)] cursor-pointer"
           >
             View All Kits <ArrowRight className="w-3.5 h-3.5" />
           </button>
         </div>
-        <div className="mt-3 grid gap-2 sm:gap-3 grid-cols-2 lg:grid-cols-3">
+        <div className="grid gap-2.5 grid-cols-2 lg:grid-cols-3">
           {kits.map((kit) => (
             <button
               key={kit.id}
+              type="button"
               onClick={() => onNavigateSection("marketing")}
-              className="flex flex-col items-start sm:flex-row sm:items-center justify-between gap-1.5 sm:gap-2 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-2.5 sm:p-3 text-left cursor-pointer hover:border-[var(--accent-border)] transition-colors"
+              className="flex flex-col items-start sm:flex-row sm:items-center justify-between gap-1.5 sm:gap-2 rounded-xl border border-[var(--bento-border)] bg-transparent p-3 text-left cursor-pointer hover:border-[var(--accent-border)] hover:bg-[var(--bento-elevated)]/30 transition-colors"
             >
-              <span className="flex items-center gap-1.5 min-w-0 w-full sm:w-auto sm:flex-1">
+              <span className="flex items-center gap-2 min-w-0 w-full sm:w-auto sm:flex-1">
                 {kit.status === "Delivered" || kit.status === "Approved" ? (
-                  <CheckCircle2 className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-emerald-500 shrink-0" />
+                  <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
                 ) : (
-                  <Circle className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[var(--bento-subtle)] shrink-0" />
+                  <Circle className="w-4 h-4 text-[var(--bento-subtle)] shrink-0" />
                 )}
-                <span className="truncate text-[11px] sm:text-xs font-bold text-[var(--bento-text)]">{kit.name}</span>
+                <span className="truncate text-xs font-bold text-[var(--bento-text)]">{kit.name}</span>
               </span>
-              <span className={`shrink-0 rounded-md border px-1.5 sm:px-2 py-0.5 text-[9px] sm:text-[10px] font-mono font-bold ${badgeClassForKitStatus(kit.status)}`}>
+              <span className={`shrink-0 font-mono text-[10px] font-bold uppercase ${statusClassForKit(kit.status)}`}>
                 {kit.status}
               </span>
             </button>
@@ -375,66 +479,67 @@ export function BrandHome({
         </div>
       </div>
 
-      {/* Projects / Requests / Assets */}
-      <div className="grid gap-3 sm:gap-4 grid-cols-2 md:grid-cols-3">
-        <div className="bento-card min-w-0 p-4">
-          <div className="flex items-center justify-between">
+      {/* Projects / Requests / Brand Vault */}
+      <div className="grid gap-4 grid-cols-1 md:grid-cols-3">
+        <div className="workspace-os-glass min-w-0 p-5">
+          <div className="flex items-center justify-between border-b border-[var(--bento-border)] pb-2.5">
             <p className="text-[11px] font-bold tracking-widest text-[var(--bento-subtle)]">ACTIVE PROJECTS</p>
-            <button onClick={() => onNavigateSection("projects")} className="text-[10px] font-bold text-[var(--accent-pill-text)] hover:underline cursor-pointer">
+            <button type="button" onClick={() => onNavigateSection("projects")} className="text-[11px] font-bold text-[var(--accent-pill-text)] hover:underline cursor-pointer">
               All
             </button>
           </div>
-          <div className="mt-2 space-y-2">
+          <div className="divide-y divide-[var(--bento-border)] mt-1">
             {activeProjects.map((p) => (
               <button
                 key={p.id}
+                type="button"
                 onClick={() => onOpenProject(p.id)}
-                className="w-full text-left rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-3 cursor-pointer hover:border-[var(--accent-border)]"
+                className="workspace-os-row w-full text-left py-2.5 px-1 cursor-pointer rounded-lg"
               >
-                <p className="text-sm font-bold text-[var(--bento-text)] flex items-center gap-1.5">
-                  <FolderKanban className="w-3.5 h-3.5 text-[var(--accent-pill-text)]" />
-                  {p.title}
+                <p className="text-xs font-bold text-[var(--bento-text)] flex items-center gap-1.5 truncate">
+                  <FolderKanban className="w-3.5 h-3.5 text-[var(--accent-pill-text)] shrink-0" />
+                  <span className="truncate">{p.title}</span>
                 </p>
-                <p className="text-[11px] text-[var(--bento-subtle)]">{p.status}</p>
+                <p className="text-[10px] font-mono text-[var(--bento-subtle)] mt-0.5">{p.status}</p>
               </button>
             ))}
-            {activeProjects.length === 0 && <p className="text-xs text-[var(--bento-subtle)] py-3">No active projects yet.</p>}
+            {activeProjects.length === 0 && <p className="text-xs text-[var(--bento-subtle)] py-4">No active projects yet.</p>}
           </div>
         </div>
 
-        <div className="bento-card min-w-0 p-4">
-          <div className="flex items-center justify-between">
+        <div className="workspace-os-glass min-w-0 p-5">
+          <div className="flex items-center justify-between border-b border-[var(--bento-border)] pb-2.5">
             <p className="text-[11px] font-bold tracking-widest text-[var(--bento-subtle)]">STUDIO REQUESTS</p>
-            <button onClick={() => onNavigateSection("requests")} className="text-[10px] font-bold text-[var(--accent-pill-text)] hover:underline cursor-pointer">
+            <button type="button" onClick={() => onNavigateSection("requests")} className="text-[11px] font-bold text-[var(--accent-pill-text)] hover:underline cursor-pointer">
               All
             </button>
           </div>
-          <div className="mt-2 space-y-2">
+          <div className="divide-y divide-[var(--bento-border)] mt-1">
             {pendingRequests.map((r: any) => (
-              <div key={r.id} className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-3">
+              <div key={r.id} className="workspace-os-row py-2.5 px-1 rounded-lg">
                 <p className="text-xs font-bold text-[var(--bento-text)] truncate">{r.title || r.serviceName}</p>
-                <p className="text-[11px] text-amber-600 dark:text-amber-300">{String(r.lifecycleStatus || r.status)}</p>
+                <p className="text-[10px] font-mono text-amber-600 dark:text-amber-300 mt-0.5">{String(r.lifecycleStatus || r.status)}</p>
               </div>
             ))}
-            {pendingRequests.length === 0 && <p className="text-xs text-[var(--bento-subtle)] py-3">Nothing outstanding.</p>}
+            {pendingRequests.length === 0 && <p className="text-xs text-[var(--bento-subtle)] py-4">Nothing outstanding.</p>}
           </div>
         </div>
 
-        <div className="bento-card col-span-2 md:col-span-1 min-w-0 p-4">
-          <div className="flex items-center justify-between">
+        <div className="workspace-os-glass min-w-0 p-5">
+          <div className="flex items-center justify-between border-b border-[var(--bento-border)] pb-2.5">
             <p className="text-[11px] font-bold tracking-widest text-[var(--bento-subtle)]">BRAND ASSET VAULT</p>
-            <button onClick={() => onNavigateSection("library")} className="text-[10px] font-bold text-[var(--accent-pill-text)] hover:underline cursor-pointer">
+            <button type="button" onClick={() => onNavigateSection("library")} className="text-[11px] font-bold text-[var(--accent-pill-text)] hover:underline cursor-pointer">
               My Assets
             </button>
           </div>
-          <div className="mt-2 space-y-2">
+          <div className="divide-y divide-[var(--bento-border)] mt-1">
             {recentAssets.map((a: any) => (
-              <div key={a.id} className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-3">
+              <div key={a.id} className="workspace-os-row py-2.5 px-1 rounded-lg">
                 <p className="text-xs font-bold text-[var(--bento-text)] truncate">{a.name || a.title}</p>
-                <p className="text-[11px] text-[var(--bento-subtle)] capitalize">{a.category}</p>
+                <p className="text-[10px] font-mono text-[var(--bento-subtle)] capitalize mt-0.5">{a.category}</p>
               </div>
             ))}
-            {recentAssets.length === 0 && <p className="text-xs text-[var(--bento-subtle)] py-3">Delivered Brand assets will appear here.</p>}
+            {recentAssets.length === 0 && <p className="text-xs text-[var(--bento-subtle)] py-4">Delivered Brand assets will appear here.</p>}
           </div>
         </div>
       </div>

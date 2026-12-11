@@ -36,6 +36,7 @@ import {
   printAuthorizedDocumentById,
 } from "../../utils/documentExport";
 import { DocumentsGallerySkeleton } from "../skeletons/ModuleSkeletons";
+import { WorkspaceVectorScene } from "./WorkspaceVectorScene";
 
 type HubTab = "gallery" | "requests" | "vault";
 
@@ -268,43 +269,46 @@ export function DocumentsHub({
   return (
     <div className="mx-auto max-w-7xl px-3 sm:px-4 py-4 sm:py-6 space-y-5 sm:space-y-6 animate-fadeIn">
       {/* Studio Masthead */}
-      <header className="bento-card p-4 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div className="min-w-0">
-          <div className="font-mono text-[11px] uppercase tracking-[0.16em] text-red-600 dark:text-red-400 font-semibold">
+      <header className="workspace-os-stage p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div className="min-w-0 space-y-2">
+          <div className="font-mono text-[11px] uppercase tracking-[0.16em] text-[var(--accent-pill-text)] font-semibold">
             {isArtist ? "Artist Press, Release & Rights Suite" : "Brand & Executive Document Ecosystem"}
           </div>
-          <h1 className="mt-1 text-2xl sm:text-3xl font-bold text-[var(--bento-text)] tracking-tight">
+          <h1 className="text-2xl sm:text-3xl font-bold text-[var(--bento-text)] tracking-tight">
             Central Document Gallery &amp; Vault
           </h1>
-          <p className="mt-1 text-xs text-[var(--bento-muted)] max-w-2xl">
+          <p className="text-xs text-[var(--bento-muted)] max-w-2xl">
             Inspect centrally governed templates personalized with your verified{" "}
             {isArtist ? "Artist DNA & Release identity" : "Brand OS identity"}. Submit a request for verification to unlock clean print-ready PDF and HTML deliverables.
           </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          {identityContext?.missingProfileFields &&
-            identityContext.missingProfileFields.length > 0 &&
-            onNavigateSection && (
+          <div className="flex flex-wrap items-center gap-2 pt-1">
+            {identityContext?.missingProfileFields &&
+              identityContext.missingProfileFields.length > 0 &&
+              onNavigateSection && (
+                <button
+                  type="button"
+                  onClick={() => onNavigateSection(isArtist ? "profile" : "brand-profile")}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3.5 py-2 text-xs font-semibold text-amber-600 dark:text-amber-300 hover:bg-amber-500/20 cursor-pointer whitespace-nowrap"
+                >
+                  <AlertCircle className="w-3.5 h-3.5" />
+                  Complete {identityContext.missingProfileFields.length} Profile{" "}
+                  {identityContext.missingProfileFields.length === 1 ? "Gap" : "Gaps"}
+                </button>
+              )}
+            {onNavigateSection && (
               <button
                 type="button"
-                onClick={() => onNavigateSection(isArtist ? "profile" : "brand-profile")}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3.5 py-2 text-xs font-semibold text-amber-600 dark:text-amber-300 hover:bg-amber-500/20 cursor-pointer whitespace-nowrap"
+                onClick={() => onNavigateSection("creative-department")}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-theme-accent px-3.5 py-2 text-xs font-bold text-white hover:brightness-110 cursor-pointer whitespace-nowrap"
               >
-                <AlertCircle className="w-3.5 h-3.5" />
-                Complete {identityContext.missingProfileFields.length} Profile{" "}
-                {identityContext.missingProfileFields.length === 1 ? "Gap" : "Gaps"}
+                <Sparkles className="w-3.5 h-3.5" /> Custom Request
               </button>
             )}
-          {onNavigateSection && (
-            <button
-              type="button"
-              onClick={() => onNavigateSection("creative-department")}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-theme-accent px-3.5 py-2 text-xs font-bold text-white hover:brightness-110 cursor-pointer whitespace-nowrap"
-            >
-              <Sparkles className="w-3.5 h-3.5" /> Custom Request
-            </button>
-          )}
+          </div>
+        </div>
+
+        <div className="w-full max-w-[180px] shrink-0 hidden md:block">
+          <WorkspaceVectorScene variant="documents" />
         </div>
       </header>
 

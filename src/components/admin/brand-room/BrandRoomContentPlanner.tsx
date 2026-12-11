@@ -264,9 +264,9 @@ export const BrandRoomContentPlanner: React.FC<BrandRoomContentPlannerProps> = (
   return (
     <div className="space-y-6">
       {/* Top Planner Control Strip */}
-      <div className="border-b border-theme-main pb-4 flex flex-col xl:flex-row xl:items-end justify-between gap-4">
+      <div className="border-b border-[var(--bento-border)] pb-4 flex flex-col xl:flex-row xl:items-end justify-between gap-4">
         <div className="space-y-1">
-          <div className="flex items-center gap-2 text-[11px] font-mono uppercase tracking-[0.18em] text-[#FF1E1E]">
+          <div className="flex items-center gap-2 text-[11px] font-mono uppercase tracking-[0.18em] text-[var(--accent-color)] font-bold">
             <Calendar className="w-3.5 h-3.5" />
             <span>Editorial Content Planner &amp; Weekly Guidance</span>
           </div>
@@ -280,12 +280,12 @@ export const BrandRoomContentPlanner: React.FC<BrandRoomContentPlannerProps> = (
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
           {/* Calendar View Switcher */}
-          <div className="inline-flex border border-theme-main bg-theme-card p-0.5">
+          <div className="inline-flex rounded-xl border border-[var(--bento-border)] bg-theme-card/30 p-0.5 backdrop-blur-md">
             <button
               type="button"
               onClick={() => setCalendarMode("weekly")}
-              className={`px-3 py-1.5 text-xs font-semibold cursor-pointer whitespace-nowrap ${
-                calendarMode === "weekly" ? "bg-[#FF1E1E] text-white" : "text-theme-muted hover:text-theme-main"
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer whitespace-nowrap transition-colors ${
+                calendarMode === "weekly" ? "bg-[var(--accent-color)] text-white" : "text-theme-muted hover:text-theme-main"
               }`}
             >
               Weekly Mon–Sun
@@ -293,8 +293,8 @@ export const BrandRoomContentPlanner: React.FC<BrandRoomContentPlannerProps> = (
             <button
               type="button"
               onClick={() => setCalendarMode("monthly")}
-              className={`px-3 py-1.5 text-xs font-semibold cursor-pointer whitespace-nowrap ${
-                calendarMode === "monthly" ? "bg-[#FF1E1E] text-white" : "text-theme-muted hover:text-theme-main"
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer whitespace-nowrap transition-colors ${
+                calendarMode === "monthly" ? "bg-[var(--accent-color)] text-white" : "text-theme-muted hover:text-theme-main"
               }`}
             >
               Monthly Calendar
@@ -305,7 +305,7 @@ export const BrandRoomContentPlanner: React.FC<BrandRoomContentPlannerProps> = (
             <button
               type="button"
               onClick={() => setShowCreateForm((v) => !v)}
-              className="px-3.5 py-2 bg-[#FF1E1E] hover:bg-[#e11616] text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+              className="px-3.5 py-2 rounded-xl bg-[var(--accent-color)] hover:opacity-90 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-opacity"
             >
               <Plus className="w-3.5 h-3.5" />
               <span>{showCreateForm ? "Close Form" : "Schedule Post"}</span>
@@ -315,7 +315,7 @@ export const BrandRoomContentPlanner: React.FC<BrandRoomContentPlannerProps> = (
       </div>
 
       {/* Industry, Platform & Date Range Toolbar */}
-      <div className="border border-theme-main bg-theme-card p-3.5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 items-end">
+      <div className="workspace-os-glass p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 items-end">
         <div className="lg:col-span-4">
           <label className="block text-[10px] font-mono uppercase tracking-wider text-theme-muted mb-1">
             Business Type / Industry Lens
@@ -323,7 +323,7 @@ export const BrandRoomContentPlanner: React.FC<BrandRoomContentPlannerProps> = (
           <select
             value={selectedIndustry}
             onChange={(e) => setSelectedIndustry(e.target.value as BrandRoomIndustryType)}
-            className="w-full px-3 py-2 bg-theme-input border border-theme-main text-xs text-theme-main font-semibold"
+            className="w-full px-3 py-2 rounded-xl bg-theme-input border border-[var(--bento-border)] text-xs text-theme-main font-semibold"
           >
             {industries.map((ind) => (
               <option key={ind.id} value={ind.id}>
@@ -340,7 +340,7 @@ export const BrandRoomContentPlanner: React.FC<BrandRoomContentPlannerProps> = (
           <select
             value={platformFilter}
             onChange={(e) => setPlatformFilter(e.target.value)}
-            className="w-full px-3 py-2 bg-theme-input border border-theme-main text-xs text-theme-main"
+            className="w-full px-3 py-2 rounded-xl bg-theme-input border border-[var(--bento-border)] text-xs text-theme-main"
           >
             <option value="all">All Platforms</option>
             {platforms.map((pl) => (
@@ -358,7 +358,7 @@ export const BrandRoomContentPlanner: React.FC<BrandRoomContentPlannerProps> = (
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
-            className="w-full px-3 py-2 bg-theme-input border border-theme-main text-xs text-theme-main"
+            className="w-full px-3 py-2 rounded-xl bg-theme-input border border-[var(--bento-border)] text-xs text-theme-main"
           >
             <option value="all">All States ({planItems.length})</option>
             <option value="planned">Planned</option>
@@ -375,7 +375,7 @@ export const BrandRoomContentPlanner: React.FC<BrandRoomContentPlannerProps> = (
               <button
                 type="button"
                 onClick={() => setWeekStartDate((w) => addDaysIso(w, -7))}
-                className="p-2 border border-theme-main bg-theme-main/50 hover:bg-theme-elevated text-theme-main cursor-pointer"
+                className="p-2 rounded-xl border border-[var(--bento-border)] bg-theme-card/30 hover:border-[var(--accent-color)]/60 text-theme-main cursor-pointer transition-colors"
                 title="Previous Week"
               >
                 <ChevronLeft className="w-4 h-4" />
@@ -383,14 +383,14 @@ export const BrandRoomContentPlanner: React.FC<BrandRoomContentPlannerProps> = (
               <button
                 type="button"
                 onClick={() => setWeekStartDate(getMondayIso())}
-                className="px-3 py-2 border border-theme-main bg-theme-main/50 hover:bg-theme-elevated text-xs font-mono tabular-nums text-theme-main cursor-pointer whitespace-nowrap"
+                className="px-3 py-2 rounded-xl border border-[var(--bento-border)] bg-theme-card/30 hover:border-[var(--accent-color)]/60 text-xs font-mono tabular-nums text-theme-main cursor-pointer whitespace-nowrap transition-colors"
               >
                 Week of {formatShortDay(weekStartDate)}
               </button>
               <button
                 type="button"
                 onClick={() => setWeekStartDate((w) => addDaysIso(w, 7))}
-                className="p-2 border border-theme-main bg-theme-main/50 hover:bg-theme-elevated text-theme-main cursor-pointer"
+                className="p-2 rounded-xl border border-[var(--bento-border)] bg-theme-card/30 hover:border-[var(--accent-color)]/60 text-theme-main cursor-pointer transition-colors"
                 title="Next Week"
               >
                 <ChevronRight className="w-4 h-4" />
@@ -402,7 +402,7 @@ export const BrandRoomContentPlanner: React.FC<BrandRoomContentPlannerProps> = (
                 type="month"
                 value={monthCursor}
                 onChange={(e) => setMonthCursor(e.target.value || monthCursor)}
-                className="px-3 py-2 bg-theme-input border border-theme-main text-xs font-mono text-theme-main"
+                className="px-3 py-2 rounded-xl bg-theme-input border border-[var(--bento-border)] text-xs font-mono text-theme-main"
               />
             </div>
           )}
@@ -413,9 +413,9 @@ export const BrandRoomContentPlanner: React.FC<BrandRoomContentPlannerProps> = (
       {showCreateForm && canMutate && (
         <form
           onSubmit={handleCreateCustom}
-          className="border border-[#FF1E1E]/40 bg-theme-card p-5 space-y-4"
+          className="workspace-os-glass p-5 space-y-4 !border-[var(--accent-color)]/45"
         >
-          <div className="flex items-center justify-between border-b border-theme-main pb-2.5">
+          <div className="flex items-center justify-between border-b border-[var(--bento-border)] pb-2.5">
             <h5 className="text-sm font-bold text-theme-main">Schedule Content Plan Entry</h5>
             <span className="text-[11px] font-mono text-theme-muted">
               Industry: {selectedIndustryMeta?.label}
@@ -433,7 +433,7 @@ export const BrandRoomContentPlanner: React.FC<BrandRoomContentPlannerProps> = (
                 value={newTitle}
                 onChange={(e) => setNewTitle(e.target.value)}
                 placeholder="e.g. Wednesday Release Drop Reel"
-                className="w-full px-3 py-2 bg-theme-input border border-theme-main text-xs text-theme-main"
+                className="w-full px-3 py-2 rounded-xl bg-theme-input border border-[var(--bento-border)] text-xs text-theme-main"
               />
             </div>
             <div>
@@ -445,7 +445,7 @@ export const BrandRoomContentPlanner: React.FC<BrandRoomContentPlannerProps> = (
                 required
                 value={newDate}
                 onChange={(e) => setNewDate(e.target.value)}
-                className="w-full px-3 py-2 bg-theme-input border border-theme-main text-xs text-theme-main"
+                className="w-full px-3 py-2 rounded-xl bg-theme-input border border-[var(--bento-border)] text-xs text-theme-main"
               />
             </div>
             <div>
@@ -455,7 +455,7 @@ export const BrandRoomContentPlanner: React.FC<BrandRoomContentPlannerProps> = (
               <select
                 value={newPlatform}
                 onChange={(e) => setNewPlatform(e.target.value as BrandRoomPlatformChannel)}
-                className="w-full px-3 py-2 bg-theme-input border border-theme-main text-xs text-theme-main"
+                className="w-full px-3 py-2 rounded-xl bg-theme-input border border-[var(--bento-border)] text-xs text-theme-main"
               >
                 {platforms.map((pl) => (
                   <option key={pl} value={pl}>
@@ -471,7 +471,7 @@ export const BrandRoomContentPlanner: React.FC<BrandRoomContentPlannerProps> = (
               <select
                 value={newFormatId}
                 onChange={(e) => setNewFormatId(e.target.value as BrandRoomFormatId)}
-                className="w-full px-3 py-2 bg-theme-input border border-theme-main text-xs text-theme-main"
+                className="w-full px-3 py-2 rounded-xl bg-theme-input border border-[var(--bento-border)] text-xs text-theme-main"
               >
                 {formats.map((f) => (
                   <option key={f.id} value={f.id}>
@@ -492,7 +492,7 @@ export const BrandRoomContentPlanner: React.FC<BrandRoomContentPlannerProps> = (
                 value={newHeadline}
                 onChange={(e) => setNewHeadline(e.target.value)}
                 placeholder="Primary editorial line..."
-                className="w-full px-3 py-2 bg-theme-input border border-theme-main text-xs text-theme-main"
+                className="w-full px-3 py-2 rounded-xl bg-theme-input border border-[var(--bento-border)] text-xs text-theme-main"
               />
             </div>
             <div>
@@ -502,7 +502,7 @@ export const BrandRoomContentPlanner: React.FC<BrandRoomContentPlannerProps> = (
               <select
                 value={newCategory}
                 onChange={(e) => setNewCategory(e.target.value as BrandRoomCategoryId)}
-                className="w-full px-3 py-2 bg-theme-input border border-theme-main text-xs text-theme-main"
+                className="w-full px-3 py-2 rounded-xl bg-theme-input border border-[var(--bento-border)] text-xs text-theme-main"
               >
                 {categories.map((c) => (
                   <option key={c.id} value={c.id}>
@@ -520,7 +520,7 @@ export const BrandRoomContentPlanner: React.FC<BrandRoomContentPlannerProps> = (
                 value={newObjective}
                 onChange={(e) => setNewObjective(e.target.value)}
                 placeholder="e.g. Drive waitlist visits"
-                className="w-full px-3 py-2 bg-theme-input border border-theme-main text-xs text-theme-main"
+                className="w-full px-3 py-2 rounded-xl bg-theme-input border border-[var(--bento-border)] text-xs text-theme-main"
               />
             </div>
           </div>
@@ -533,7 +533,7 @@ export const BrandRoomContentPlanner: React.FC<BrandRoomContentPlannerProps> = (
               <select
                 value={newLinkedAssetId}
                 onChange={(e) => setNewLinkedAssetId(e.target.value)}
-                className="w-full px-3 py-2 bg-theme-input border border-theme-main text-xs text-theme-main"
+                className="w-full px-3 py-2 rounded-xl bg-theme-input border border-[var(--bento-border)] text-xs text-theme-main"
               >
                 <option value="">None</option>
                 {assets.map((a) => (
@@ -550,7 +550,7 @@ export const BrandRoomContentPlanner: React.FC<BrandRoomContentPlannerProps> = (
               <select
                 value={newLinkedMotionId}
                 onChange={(e) => setNewLinkedMotionId(e.target.value)}
-                className="w-full px-3 py-2 bg-theme-input border border-theme-main text-xs text-theme-main"
+                className="w-full px-3 py-2 rounded-xl bg-theme-input border border-[var(--bento-border)] text-xs text-theme-main"
               >
                 <option value="">None</option>
                 {motionCompositions.map((m) => (
@@ -571,7 +571,7 @@ export const BrandRoomContentPlanner: React.FC<BrandRoomContentPlannerProps> = (
               value={newDirection}
               onChange={(e) => setNewDirection(e.target.value)}
               placeholder="Visual art direction, audio reference, or caption cue..."
-              className="w-full px-3 py-2 bg-theme-input border border-theme-main text-xs text-theme-main"
+              className="w-full px-3 py-2 rounded-xl bg-theme-input border border-[var(--bento-border)] text-xs text-theme-main"
             />
           </div>
 
@@ -579,14 +579,14 @@ export const BrandRoomContentPlanner: React.FC<BrandRoomContentPlannerProps> = (
             <button
               type="button"
               onClick={() => setShowCreateForm(false)}
-              className="px-3.5 py-2 border border-theme-main text-xs text-theme-muted hover:text-theme-main cursor-pointer"
+              className="px-3.5 py-2 rounded-xl border border-[var(--bento-border)] text-xs text-theme-muted hover:text-theme-main cursor-pointer"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={submittingNew}
-              className="px-4 py-2 bg-[#FF1E1E] hover:bg-[#e11616] text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+              className="px-4 py-2 rounded-xl bg-[var(--accent-color)] hover:opacity-90 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
             >
               {submittingNew ? "Saving…" : "Save to Content Plan"}
             </button>
@@ -606,17 +606,19 @@ export const BrandRoomContentPlanner: React.FC<BrandRoomContentPlannerProps> = (
             return (
               <div
                 key={dateIso}
-                className={`border flex flex-col justify-between min-h-[260px] ${
-                  isToday
-                    ? "border-[#FF1E1E] bg-[#FF1E1E]/[0.04]"
-                    : "border-theme-main bg-theme-card"
+                className={`workspace-os-glass flex flex-col justify-between min-h-[260px] overflow-hidden ${
+                  isToday ? "!border-[var(--accent-color)]/70 !bg-[var(--accent-color)]/[0.04]" : ""
                 }`}
               >
                 <div className="p-3 space-y-2.5">
                   {/* Day Header */}
-                  <div className="flex items-baseline justify-between border-b border-theme-main pb-2">
+                  <div className="flex items-baseline justify-between border-b border-[var(--bento-border)] pb-2">
                     <span className="text-xs font-bold text-theme-main">{dayName.slice(0, 3)}</span>
-                    <span className={`text-[11px] font-mono tabular-nums ${isToday ? "text-[#FF1E1E] font-bold" : "text-theme-muted"}`}>
+                    <span
+                      className={`text-[11px] font-mono tabular-nums ${
+                        isToday ? "text-[var(--accent-color)] font-bold" : "text-theme-muted"
+                      }`}
+                    >
                       {formatShortDay(dateIso)}
                     </span>
                   </div>
@@ -627,10 +629,10 @@ export const BrandRoomContentPlanner: React.FC<BrandRoomContentPlannerProps> = (
                     return (
                       <div
                         key={plan.id}
-                        className="p-2.5 border border-theme-main bg-theme-main/50 space-y-1.5"
+                        className="p-2.5 rounded-xl border border-[var(--bento-border)] bg-theme-card/30 space-y-1.5"
                       >
                         <div className="flex items-center justify-between gap-1 text-[10px] font-mono">
-                          <span className="text-[#FF1E1E] font-bold uppercase truncate">
+                          <span className="text-[var(--accent-color)] font-bold uppercase truncate">
                             {plan.platform}
                           </span>
                           <span className={`uppercase font-semibold ${st.colorClass}`}>
@@ -650,7 +652,7 @@ export const BrandRoomContentPlanner: React.FC<BrandRoomContentPlannerProps> = (
                                   status: e.target.value as BrandRoomContentPlanStatus,
                                 })
                               }
-                              className="px-1.5 py-0.5 bg-theme-input border border-theme-main text-[10px] font-mono text-theme-main max-w-[115px]"
+                              className="px-1.5 py-0.5 rounded-lg bg-theme-input border border-[var(--bento-border)] text-[10px] font-mono text-theme-main max-w-[115px]"
                             >
                               <option value="planned">Planned</option>
                               <option value="draft">Draft</option>
@@ -662,7 +664,7 @@ export const BrandRoomContentPlanner: React.FC<BrandRoomContentPlannerProps> = (
                               type="button"
                               onClick={() => void onDeletePlan(plan.id)}
                               title="Remove plan entry"
-                              className="p-1 text-zinc-500 hover:text-rose-400 cursor-pointer"
+                              className="p-1 text-theme-muted hover:text-rose-500 cursor-pointer"
                             >
                               <Trash2 className="w-3 h-3" />
                             </button>
@@ -678,9 +680,9 @@ export const BrandRoomContentPlanner: React.FC<BrandRoomContentPlannerProps> = (
                       key={asset.id}
                       type="button"
                       onClick={() => onOpenAssetInStudio(asset)}
-                      className="w-full p-2 border border-sky-500/30 bg-sky-950/20 text-left space-y-0.5 hover:border-sky-400 cursor-pointer"
+                      className="w-full p-2 rounded-xl border border-sky-500/30 bg-sky-500/10 text-left space-y-0.5 hover:border-sky-400 cursor-pointer transition-colors"
                     >
-                      <div className="text-[10px] font-mono text-sky-400 uppercase">
+                      <div className="text-[10px] font-mono text-sky-500 uppercase">
                         Studio Asset · {asset.status}
                       </div>
                       <div className="text-xs font-semibold text-theme-main line-clamp-1">
@@ -707,11 +709,11 @@ export const BrandRoomContentPlanner: React.FC<BrandRoomContentPlannerProps> = (
 
                 {/* Day Quick Footer */}
                 {dayRec && (
-                  <div className="px-3 py-2 border-t border-theme-main/70 flex items-center justify-between gap-1 bg-theme-main/20">
+                  <div className="px-3 py-2 border-t border-[var(--bento-border)] flex items-center justify-between gap-1 bg-theme-card/20">
                     <button
                       type="button"
                       onClick={() => setActiveRec(dayRec)}
-                      className="text-[11px] font-semibold text-theme-muted hover:text-theme-main cursor-pointer"
+                      className="text-[11px] font-semibold text-theme-muted hover:text-theme-main cursor-pointer transition-colors"
                     >
                       Inspect Idea
                     </button>
@@ -720,7 +722,7 @@ export const BrandRoomContentPlanner: React.FC<BrandRoomContentPlannerProps> = (
                         type="button"
                         disabled={adoptingId === dayRec.id}
                         onClick={() => void handleAdoptRecommendation(dayRec)}
-                        className="text-[11px] font-bold text-[#FF1E1E] hover:underline cursor-pointer disabled:opacity-50"
+                        className="text-[11px] font-bold text-[var(--accent-color)] hover:underline cursor-pointer disabled:opacity-50"
                       >
                         {adoptingId === dayRec.id ? "Adding…" : "+ Plan"}
                       </button>
@@ -733,12 +735,12 @@ export const BrandRoomContentPlanner: React.FC<BrandRoomContentPlannerProps> = (
         </div>
       ) : (
         /* MONTHLY CALENDAR VIEW */
-        <div className="border border-theme-main bg-theme-card overflow-hidden">
-          <div className="grid grid-cols-7 border-b border-theme-main bg-theme-main/40">
+        <div className="workspace-os-glass overflow-hidden">
+          <div className="grid grid-cols-7 border-b border-[var(--bento-border)] bg-theme-card/25">
             {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((d) => (
               <div
                 key={d}
-                className="px-2.5 py-2 text-[11px] font-mono uppercase tracking-wider text-theme-muted border-r last:border-r-0 border-theme-main"
+                className="px-2.5 py-2 text-[11px] font-mono uppercase tracking-wider text-theme-muted border-r last:border-r-0 border-[var(--bento-border)]"
               >
                 {d}
               </div>
@@ -750,7 +752,7 @@ export const BrandRoomContentPlanner: React.FC<BrandRoomContentPlannerProps> = (
                 return (
                   <div
                     key={`empty-${idx}`}
-                    className="min-h-[104px] border-r border-b border-theme-main bg-theme-main/20"
+                    className="min-h-[104px] border-r border-b border-[var(--bento-border)] bg-theme-card/10"
                   />
                 );
               }
@@ -760,14 +762,14 @@ export const BrandRoomContentPlanner: React.FC<BrandRoomContentPlannerProps> = (
               return (
                 <div
                   key={cell.dateIso}
-                  className={`min-h-[104px] p-2 border-r border-b border-theme-main space-y-1.5 ${
-                    isToday ? "bg-[#FF1E1E]/[0.06]" : ""
+                  className={`min-h-[104px] p-2 border-r border-b border-[var(--bento-border)] space-y-1.5 ${
+                    isToday ? "bg-[var(--accent-color)]/[0.06]" : ""
                   }`}
                 >
                   <div className="flex items-center justify-between">
                     <span
                       className={`text-xs font-mono tabular-nums ${
-                        isToday ? "text-[#FF1E1E] font-bold" : "text-theme-muted"
+                        isToday ? "text-[var(--accent-color)] font-bold" : "text-theme-muted"
                       }`}
                     >
                       {cell.dayNum}
@@ -780,7 +782,7 @@ export const BrandRoomContentPlanner: React.FC<BrandRoomContentPlannerProps> = (
                           setShowCreateForm(true);
                         }}
                         title={`Schedule on ${cell.dateIso}`}
-                        className="text-[11px] text-theme-muted hover:text-[#FF1E1E] cursor-pointer"
+                        className="text-[11px] text-theme-muted hover:text-[var(--accent-color)] cursor-pointer"
                       >
                         +
                       </button>
@@ -789,10 +791,10 @@ export const BrandRoomContentPlanner: React.FC<BrandRoomContentPlannerProps> = (
                   {cPlans.slice(0, 2).map((p) => (
                     <div
                       key={p.id}
-                      className="px-1.5 py-1 border border-theme-main bg-theme-main/60 text-[10px] truncate"
+                      className="px-1.5 py-1 rounded-md border border-[var(--bento-border)] bg-theme-card/30 text-[10px] truncate text-theme-main"
                       title={`${p.platform}: ${p.title} (${p.status})`}
                     >
-                      <span className="text-[#FF1E1E] font-bold">{p.platform}</span> · {p.title}
+                      <span className="text-[var(--accent-color)] font-bold">{p.platform}</span> · {p.title}
                     </div>
                   ))}
                   {cAssets.slice(0, 1).map((a) => (
@@ -800,13 +802,13 @@ export const BrandRoomContentPlanner: React.FC<BrandRoomContentPlannerProps> = (
                       key={a.id}
                       type="button"
                       onClick={() => onOpenAssetInStudio(a)}
-                      className="w-full text-left px-1.5 py-1 border border-sky-500/30 bg-sky-950/30 text-[10px] truncate text-sky-300 cursor-pointer"
+                      className="w-full text-left px-1.5 py-1 rounded-md border border-sky-500/30 bg-sky-500/10 text-[10px] truncate text-sky-500 cursor-pointer"
                     >
                       {a.title}
                     </button>
                   ))}
                   {cPlans.length + cAssets.length > 3 && (
-                    <div className="text-[10px] font-mono text-theme-muted">
+                    <div className="text-[10px] font-mono text-theme-muted tabular-nums">
                       +{cPlans.length + cAssets.length - 3} more
                     </div>
                   )}
@@ -817,29 +819,29 @@ export const BrandRoomContentPlanner: React.FC<BrandRoomContentPlannerProps> = (
         </div>
       )}
 
-      {/* CURATED DAILY RECOMMENDATIONS ENGINE ("WHAT SHOULD I POST MON / TUE / WED?") */}
-      <div className="border border-theme-main bg-[#080808] text-white p-5 sm:p-6 space-y-5">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 border-b border-white/10 pb-4">
+      {/* TRANSPARENT OS DAILY DIRECTION ENGINE ("WHAT SHOULD I POST MON / TUE / WED?") */}
+      <div className="workspace-os-stage p-5 sm:p-6 space-y-5">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 border-b border-[var(--bento-border)] pb-4">
           <div className="space-y-1">
-            <div className="flex items-center gap-2 text-[11px] font-mono uppercase tracking-[0.18em] text-[#FF1E1E]">
+            <div className="flex items-center gap-2 text-[11px] font-mono uppercase tracking-[0.18em] text-[var(--accent-color)] font-bold">
               <Sparkles className="w-3.5 h-3.5" />
               <span>Daily Direction Engine · {selectedIndustryMeta?.label}</span>
             </div>
-            <h5 className="text-base sm:text-lg font-bold">
+            <h5 className="text-base sm:text-lg font-bold text-theme-main">
               What Should You Publish Monday Through Sunday?
             </h5>
-            <p className="text-xs text-zinc-400">
+            <p className="text-xs text-theme-muted">
               {selectedIndustryMeta?.audienceSummary} — Tone: {selectedIndustryMeta?.editorialTone}
             </p>
           </div>
           {loadingRecs && (
-            <span className="text-xs font-mono text-zinc-400">Refreshing cadence…</span>
+            <span className="text-xs font-mono text-theme-muted">Refreshing cadence…</span>
           )}
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
           {/* Day Selector List (Mon-Sun) */}
-          <div className="lg:col-span-5 divide-y divide-white/10 border border-white/10">
+          <div className="lg:col-span-5 divide-y divide-[var(--bento-border)] rounded-2xl border border-[var(--bento-border)] overflow-hidden bg-theme-card/20">
             {recommendations.map((rec) => {
               const selected = activeRec?.id === rec.id;
               return (
@@ -848,67 +850,67 @@ export const BrandRoomContentPlanner: React.FC<BrandRoomContentPlannerProps> = (
                   type="button"
                   onClick={() => setActiveRec(rec)}
                   className={`w-full px-3.5 py-3 text-left flex items-center justify-between gap-3 cursor-pointer transition-colors ${
-                    selected ? "bg-[#FF1E1E]/15" : "hover:bg-white/[0.03]"
+                    selected ? "bg-[var(--accent-color)]/12" : "workspace-os-row"
                   }`}
                 >
                   <div className="min-w-0 space-y-0.5">
                     <div className="flex items-center gap-2 text-[10px] font-mono">
-                      <span className={selected ? "text-[#FF1E1E] font-bold uppercase" : "text-zinc-400 uppercase"}>
+                      <span className={selected ? "text-[var(--accent-color)] font-bold uppercase" : "text-theme-muted uppercase"}>
                         {rec.dayOfWeek}
                       </span>
-                      <span className="text-zinc-600">·</span>
-                      <span className="text-zinc-300">{rec.platform}</span>
-                      <span className="text-zinc-600">·</span>
-                      <span className="text-zinc-400 tabular-nums">{rec.dateIso}</span>
+                      <span className="text-theme-subtle">·</span>
+                      <span className="text-theme-muted">{rec.platform}</span>
+                      <span className="text-theme-subtle">·</span>
+                      <span className="text-theme-subtle tabular-nums">{rec.dateIso}</span>
                     </div>
-                    <div className="text-xs font-bold text-white truncate">{rec.title}</div>
+                    <div className="text-xs font-bold text-theme-main truncate">{rec.title}</div>
                   </div>
-                  <ChevronRight className={`w-4 h-4 shrink-0 ${selected ? "text-[#FF1E1E]" : "text-zinc-500"}`} />
+                  <ChevronRight className={`w-4 h-4 shrink-0 ${selected ? "text-[var(--accent-color)]" : "text-theme-subtle"}`} />
                 </button>
               );
             })}
           </div>
 
           {/* Active Daily Recommendation Brief & One-Click Workflows */}
-          <div className="lg:col-span-7 border border-white/15 bg-[#0e0e11] p-5 space-y-4">
+          <div className="lg:col-span-7 workspace-os-glass p-5 space-y-4">
             {activeRec ? (
               <>
                 <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono">
-                  <span className="text-[#FF1E1E] font-bold uppercase">
+                  <span className="text-[var(--accent-color)] font-bold uppercase">
                     {activeRec.dayOfWeek} · {activeRec.pillarLabel}
                   </span>
-                  <span className="text-zinc-400 tabular-nums">{activeRec.recommendedTiming}</span>
+                  <span className="text-theme-muted tabular-nums">{activeRec.recommendedTiming}</span>
                 </div>
 
                 <div className="space-y-2">
-                  <h6 className="text-lg sm:text-xl font-extrabold tracking-tight leading-snug text-white">
+                  <h6 className="text-lg sm:text-xl font-extrabold tracking-tight leading-snug text-theme-main">
                     {activeRec.hookHeadline}
                   </h6>
-                  <p className="text-xs sm:text-sm text-zinc-300 leading-relaxed">
+                  <p className="text-xs sm:text-sm text-theme-muted leading-relaxed">
                     {activeRec.subheadline}
                   </p>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-white/10 text-xs">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-3 border-t border-[var(--bento-border)] text-xs">
                   <div className="space-y-1">
-                    <div className="text-[10px] font-mono uppercase tracking-wider text-zinc-400">
+                    <div className="text-[10px] font-mono uppercase tracking-wider text-theme-muted">
                       Strategic Angle
                     </div>
-                    <p className="text-zinc-200 leading-relaxed">{activeRec.creativeAngle}</p>
+                    <p className="text-theme-main leading-relaxed">{activeRec.creativeAngle}</p>
                   </div>
                   <div className="space-y-1">
-                    <div className="text-[10px] font-mono uppercase tracking-wider text-zinc-400">
+                    <div className="text-[10px] font-mono uppercase tracking-wider text-theme-muted">
                       Visual &amp; Motion Direction
                     </div>
-                    <p className="text-zinc-200 leading-relaxed">{activeRec.visualDirection}</p>
+                    <p className="text-theme-main leading-relaxed">{activeRec.visualDirection}</p>
                   </div>
                 </div>
 
-                <div className="p-3 border border-white/10 bg-black/50 space-y-1">
-                  <div className="text-[10px] font-mono uppercase tracking-wider text-zinc-400">
+                <div className="p-3 rounded-xl border border-[var(--bento-border)] bg-theme-card/30 space-y-1">
+                  <div className="text-[10px] font-mono uppercase tracking-wider text-theme-muted">
                     Caption Starter ({activeRec.platform})
                   </div>
-                  <p className="text-xs text-zinc-200 leading-relaxed">{activeRec.captionStarter}</p>
+                  <p className="text-xs text-theme-main leading-relaxed">{activeRec.captionStarter}</p>
                 </div>
 
                 <div className="pt-2 flex flex-wrap items-center gap-2">
@@ -917,7 +919,7 @@ export const BrandRoomContentPlanner: React.FC<BrandRoomContentPlannerProps> = (
                       type="button"
                       disabled={adoptingId === activeRec.id}
                       onClick={() => void handleAdoptRecommendation(activeRec)}
-                      className="px-4 py-2 bg-[#FF1E1E] hover:bg-[#e11616] text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                      className="px-4 py-2 rounded-xl bg-[var(--accent-color)] hover:opacity-90 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50 transition-opacity"
                     >
                       <Check className="w-3.5 h-3.5" />
                       <span>
@@ -930,23 +932,23 @@ export const BrandRoomContentPlanner: React.FC<BrandRoomContentPlannerProps> = (
                   <button
                     type="button"
                     onClick={() => onDevelopRecommendationInStudio(activeRec)}
-                    className="px-3.5 py-2 border border-white/20 bg-white/5 hover:bg-white/10 text-xs font-semibold text-white flex items-center gap-1.5 cursor-pointer"
+                    className="px-3.5 py-2 rounded-xl border border-[var(--bento-border)] bg-theme-card/30 hover:border-[var(--accent-color)]/60 text-xs font-semibold text-theme-main flex items-center gap-1.5 cursor-pointer transition-colors"
                   >
-                    <Wand2 className="w-3.5 h-3.5 text-[#FF1E1E]" />
+                    <Wand2 className="w-3.5 h-3.5 text-[var(--accent-color)]" />
                     <span>Develop Static Visual</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => onAnimateRecommendationInMotion(activeRec)}
-                    className="px-3.5 py-2 border border-white/20 bg-white/5 hover:bg-white/10 text-xs font-semibold text-white flex items-center gap-1.5 cursor-pointer"
+                    className="px-3.5 py-2 rounded-xl border border-[var(--bento-border)] bg-theme-card/30 hover:border-emerald-500/60 text-xs font-semibold text-theme-main flex items-center gap-1.5 cursor-pointer transition-colors"
                   >
-                    <Film className="w-3.5 h-3.5 text-emerald-400" />
+                    <Film className="w-3.5 h-3.5 text-emerald-500" />
                     <span>Animate in Motion Studio</span>
                   </button>
                 </div>
               </>
             ) : (
-              <p className="text-xs text-zinc-400 py-8 text-center">
+              <p className="text-xs text-theme-muted py-8 text-center">
                 Select any day on the left to inspect its curated briefing.
               </p>
             )}
@@ -955,14 +957,14 @@ export const BrandRoomContentPlanner: React.FC<BrandRoomContentPlannerProps> = (
       </div>
 
       {/* MANUAL DISTRIBUTION LOG COLLAPSIBLE SECTION */}
-      <div className="border border-theme-main bg-theme-card">
+      <div className="workspace-os-glass overflow-hidden">
         <button
           type="button"
           onClick={() => setShowDistributionLog((v) => !v)}
-          className="w-full px-5 py-3.5 flex items-center justify-between gap-3 text-left cursor-pointer hover:bg-theme-main/30"
+          className="workspace-os-row w-full px-5 py-3.5 flex items-center justify-between gap-3 text-left cursor-pointer"
         >
           <div className="flex items-center gap-2 text-xs font-bold text-theme-main">
-            <Globe className="w-4 h-4 text-[#FF1E1E]" />
+            <Globe className="w-4 h-4 text-[var(--accent-color)]" />
             <span>Manual Publication &amp; URL Archive Log</span>
           </div>
           <span className="text-[11px] font-mono text-theme-muted">
@@ -971,7 +973,7 @@ export const BrandRoomContentPlanner: React.FC<BrandRoomContentPlannerProps> = (
         </button>
 
         {showDistributionLog && (
-          <div className="p-5 border-t border-theme-main grid grid-cols-1 lg:grid-cols-12 gap-5">
+          <div className="p-5 border-t border-[var(--bento-border)] grid grid-cols-1 lg:grid-cols-12 gap-5">
             <form
               onSubmit={async (e) => {
                 e.preventDefault();
@@ -994,7 +996,7 @@ export const BrandRoomContentPlanner: React.FC<BrandRoomContentPlannerProps> = (
                 value={pubAssetId}
                 disabled={!canMutate || assets.length === 0}
                 onChange={(e) => setPubAssetId(e.target.value)}
-                className="w-full px-3 py-2 bg-theme-input border border-theme-main text-xs text-theme-main"
+                className="w-full px-3 py-2 rounded-xl bg-theme-input border border-[var(--bento-border)] text-xs text-theme-main"
               >
                 {assets.length === 0 ? (
                   <option value="">Save at least one visual asset first</option>
@@ -1011,7 +1013,7 @@ export const BrandRoomContentPlanner: React.FC<BrandRoomContentPlannerProps> = (
                   value={pubPlatform}
                   disabled={!canMutate}
                   onChange={(e) => setPubPlatform(e.target.value)}
-                  className="w-full px-3 py-2 bg-theme-input border border-theme-main text-xs text-theme-main"
+                  className="w-full px-3 py-2 rounded-xl bg-theme-input border border-[var(--bento-border)] text-xs text-theme-main"
                 >
                   {platforms.map((pl) => (
                     <option key={pl} value={pl}>
@@ -1023,7 +1025,7 @@ export const BrandRoomContentPlanner: React.FC<BrandRoomContentPlannerProps> = (
                   value={pubStatus}
                   disabled={!canMutate}
                   onChange={(e) => setPubStatus(e.target.value as "scheduled_manual" | "published_manual")}
-                  className="w-full px-3 py-2 bg-theme-input border border-theme-main text-xs text-theme-main"
+                  className="w-full px-3 py-2 rounded-xl bg-theme-input border border-[var(--bento-border)] text-xs text-theme-main"
                 >
                   <option value="published_manual">Published Manually</option>
                   <option value="scheduled_manual">Queued Externally</option>
@@ -1035,7 +1037,7 @@ export const BrandRoomContentPlanner: React.FC<BrandRoomContentPlannerProps> = (
                 disabled={!canMutate}
                 onChange={(e) => setPubUrl(e.target.value)}
                 placeholder="https://instagram.com/p/..."
-                className="w-full px-3 py-2 bg-theme-input border border-theme-main text-xs text-theme-main"
+                className="w-full px-3 py-2 rounded-xl bg-theme-input border border-[var(--bento-border)] text-xs text-theme-main"
               />
               <input
                 type="text"
@@ -1043,12 +1045,12 @@ export const BrandRoomContentPlanner: React.FC<BrandRoomContentPlannerProps> = (
                 disabled={!canMutate}
                 onChange={(e) => setPubNotes(e.target.value)}
                 placeholder="Campaign context or UTM note..."
-                className="w-full px-3 py-2 bg-theme-input border border-theme-main text-xs text-theme-main"
+                className="w-full px-3 py-2 rounded-xl bg-theme-input border border-[var(--bento-border)] text-xs text-theme-main"
               />
               {canMutate && assets.length > 0 && (
                 <button
                   type="submit"
-                  className="w-full py-2 bg-[#FF1E1E] text-white text-xs font-bold cursor-pointer"
+                  className="w-full py-2 rounded-xl bg-[var(--accent-color)] hover:opacity-90 text-white text-xs font-bold cursor-pointer transition-opacity"
                 >
                   Log Distribution Record
                 </button>
@@ -1059,7 +1061,7 @@ export const BrandRoomContentPlanner: React.FC<BrandRoomContentPlannerProps> = (
               <div className="text-[11px] font-mono uppercase tracking-wider text-theme-muted">
                 Published &amp; Exported Asset Records
               </div>
-              <div className="divide-y divide-theme-main max-h-[260px] overflow-y-auto border border-theme-main">
+              <div className="divide-y divide-[var(--bento-border)] max-h-[260px] overflow-y-auto rounded-xl border border-[var(--bento-border)] bg-theme-card/20">
                 {assets.filter((a) => (a.publicationLog?.length || 0) > 0).length === 0 ? (
                   <p className="text-xs text-theme-muted py-6 text-center">
                     No manual social publications logged yet.
@@ -1073,7 +1075,7 @@ export const BrandRoomContentPlanner: React.FC<BrandRoomContentPlannerProps> = (
                         {(a.publicationLog || []).map((entry) => (
                           <div key={entry.id} className="flex items-center justify-between text-[11px] text-theme-muted">
                             <span>
-                              <strong className="text-[#FF1E1E] font-mono">{entry.platform}</strong> ·{" "}
+                              <strong className="text-[var(--accent-color)] font-mono">{entry.platform}</strong> ·{" "}
                               {entry.status === "published_manual" ? "Published" : "Queued"}
                               {entry.notes ? ` — ${entry.notes}` : ""}
                             </span>
@@ -1082,7 +1084,7 @@ export const BrandRoomContentPlanner: React.FC<BrandRoomContentPlannerProps> = (
                                 href={entry.publishedUrl}
                                 target="_blank"
                                 rel="noreferrer"
-                                className="text-[#FF1E1E] hover:underline flex items-center gap-1"
+                                className="text-[var(--accent-color)] hover:underline flex items-center gap-1"
                               >
                                 <span>Open</span>
                                 <ExternalLink className="w-3 h-3" />

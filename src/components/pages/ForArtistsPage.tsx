@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useState } from "react";
 import { ActiveTab } from "../../types";
 import { useAuth } from "../../context/AuthContext";
 import {
@@ -13,6 +13,7 @@ import {
   Sparkles,
   Video,
 } from "lucide-react";
+import { PageVectorHero } from "./PageVectorHero";
 
 interface ForArtistsPageProps {
   onNavigateTab: (tab: ActiveTab, section?: string) => void;
@@ -61,24 +62,32 @@ const ARTIST_PILLARS = [
 
 const RELEASE_FORMATS = [
   {
+    id: "cover",
     tag: "DSP Primary · 1:1",
     title: "Master Cover Art",
     spec: "3000×3000px sRGB · Clean typography & safe-zone variants",
+    checklist: ["Uncompressed RGB master export", "Streaming thumbnail legibility QA", "Streaming-safe parental & title lockup"],
   },
   {
+    id: "canvas",
     tag: "Streaming Motion · 9:16",
     title: "Spotify Canvas & Loops",
     spec: "8-second seamless vertical motion loops for DSP playback",
+    checklist: ["9:16 vertical loop timing", "Visual continuity with sleeve palette", "Apple Motion & Reels crop variants"],
   },
   {
+    id: "epk",
     tag: "Press & Booking · PDF",
     title: "EPK & Release Dossier",
     spec: "Artist biography, streaming highlights, and press-ready photography",
+    checklist: ["Print-ready A4 press layout", "Curated editorial & quote framing", "Verified contact & booking routing"],
   },
   {
+    id: "rollout",
     tag: "Social Rollout · 4:5 / 9:16",
     title: "Countdown & Teaser Kits",
     spec: "Pre-save cards, tracklist announcements, and listening party visuals",
+    checklist: ["Pre-save announcement frames", "Lyric & tracklist sequence cards", "Launch-week countdown story pack"],
   },
 ] as const;
 
@@ -111,6 +120,10 @@ export const ForArtistsPage: React.FC<ForArtistsPageProps> = ({
   openSignup,
 }) => {
   const { user, workspaces, activeWorkspace, switchWorkspace } = useAuth();
+  const [selectedFormatId, setSelectedFormatId] = useState<(typeof RELEASE_FORMATS)[number]["id"]>("cover");
+
+  const activeFormat =
+    RELEASE_FORMATS.find((item) => item.id === selectedFormatId) || RELEASE_FORMATS[0];
 
   const handleArtistWorkspace = (section?: string) => {
     if (!user) {
@@ -129,113 +142,46 @@ export const ForArtistsPage: React.FC<ForArtistsPageProps> = ({
   };
 
   return (
-    <div className="space-y-8 sm:space-y-12 py-3 sm:py-8 animate-fade-in text-left">
-      {/* Editorial Light-Friendly Hero Split */}
-      <section className="rounded-3xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-5 sm:p-9 lg:p-11">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-10 items-stretch">
-          <div className="lg:col-span-7 flex flex-col justify-between space-y-6">
-            <div className="space-y-4">
-              <div className="flex items-center gap-2 font-mono text-[10px] sm:text-[11px] font-bold uppercase tracking-[0.18em] text-[var(--accent-pill-text)]">
-                <span className="h-[2px] w-4 bg-theme-accent shrink-0" />
-                <span>For Artists</span>
-                <span aria-hidden="true" className="text-[var(--bento-subtle)]">·</span>
-                <span className="text-[var(--bento-muted)]">Artist Release OS</span>
-              </div>
+    <div className="space-y-8 sm:space-y-12 py-3 sm:py-6 animate-fade-in text-left">
+      <PageVectorHero
+        kind="artists"
+        eyebrow="For Artists · Artist Release OS"
+        title="Release architecture for independent musicians."
+        description="Unify your artist identity, 3000×3000 cover art, and studio rollout deliverables inside one calm operating workspace."
+        actions={
+          <>
+            <button
+              id="for-artists-primary-cta"
+              type="button"
+              onClick={() => handleArtistWorkspace("releases")}
+              className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-theme-accent px-4 py-2 font-['Space_Grotesk'] text-xs sm:text-sm font-bold text-white shadow-sm hover:opacity-95 transition-opacity cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <span>{user ? "Open Artist Workspace" : "Launch Artist OS"}</span>
+              <ArrowRight className="w-4 h-4 shrink-0" />
+            </button>
 
-              <h1
-                className="font-['Space_Grotesk'] text-3xl sm:text-5xl font-bold tracking-tight text-[var(--bento-text)] leading-[1.06]"
-                style={{ textWrap: "balance" }}
-              >
-                Release architecture built for independent musicians.
-              </h1>
+            <button
+              id="for-artists-brief-cta"
+              type="button"
+              onClick={() => openBriefModal("artist")}
+              className="workspace-os-panel inline-flex min-h-10 items-center gap-2 rounded-xl px-4 py-2 text-xs sm:text-sm font-semibold text-[var(--bento-text)] hover:border-[var(--accent-border)] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <Send className="w-3.5 h-3.5 text-[var(--accent-pill-text)] shrink-0" />
+              <span>Start Release Brief</span>
+            </button>
 
-              <p className="text-sm sm:text-base text-[var(--bento-muted)] leading-relaxed max-w-2xl">
-                Stop scattering cover drafts, press bios, and rollout visuals across chat threads.
-                KeedoHub unifies your artist identity, release milestones, and managed studio
-                production inside one calm operating workspace.
-              </p>
-            </div>
+            <button
+              type="button"
+              onClick={() => onNavigateTab("for-businesses")}
+              className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-[var(--bento-border)] bg-transparent px-3.5 py-2 text-xs font-semibold text-[var(--bento-muted)] hover:text-[var(--bento-text)] hover:border-[var(--accent-border)] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <span>For Businesses</span>
+            </button>
+          </>
+        }
+      />
 
-            <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
-              <button
-                id="for-artists-primary-cta"
-                type="button"
-                onClick={() => handleArtistWorkspace("releases")}
-                className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-theme-accent px-5 py-2.5 font-['Space_Grotesk'] text-xs sm:text-sm font-bold text-white shadow-sm hover:opacity-95 transition-opacity cursor-pointer whitespace-nowrap"
-              >
-                <span>{user ? "Open Artist Workspace" : "Launch Artist OS"}</span>
-                <ArrowRight className="w-4 h-4 shrink-0" />
-              </button>
-
-              <button
-                id="for-artists-brief-cta"
-                type="button"
-                onClick={() => openBriefModal("artist")}
-                className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-5 py-2.5 text-xs sm:text-sm font-semibold text-[var(--bento-text)] hover:bg-[var(--bento-card-hover)] transition-colors cursor-pointer whitespace-nowrap"
-              >
-                <Send className="w-3.5 h-3.5 text-[var(--accent-pill-text)] shrink-0" />
-                <span>Start Release Brief</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => onNavigateTab("for-businesses")}
-                className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-[var(--bento-border)] px-4 py-2.5 text-xs font-semibold text-[var(--bento-muted)] hover:text-[var(--bento-text)] hover:border-[var(--accent-border)] transition-colors cursor-pointer whitespace-nowrap"
-              >
-                <span>Explore For Businesses</span>
-              </button>
-            </div>
-          </div>
-
-          {/* Transparent Animated Vector Artist Micro-Studio Showcase */}
-          <div className="lg:col-span-5 rounded-2xl border border-[var(--bento-border)] bg-transparent text-[var(--bento-text)] p-5 sm:p-6 flex flex-col justify-between items-center relative overflow-hidden min-h-[300px]">
-            <div className="absolute top-3 left-3 flex items-center gap-1.5 font-mono text-[10px] text-[var(--bento-muted)] uppercase tracking-wider">
-              <span className="h-2 w-2 rounded-full bg-red-500 kh-green-blink" />
-              <span>Artist Release OS · Live Stage</span>
-            </div>
-
-            <div className="w-full max-w-[260px] aspect-square flex items-center justify-center relative my-auto">
-              <svg viewBox="0 0 240 240" fill="none" className="w-full h-full drop-shadow-xl" aria-label="Animated Artist Microphone Vector">
-                {/* Orbital Sound Waves */}
-                <circle cx="120" cy="120" r="85" stroke="rgba(255,255,255,0.08)" strokeWidth="1" strokeDasharray="6 6" className="kh-vec-orbit" />
-                <circle cx="120" cy="120" r="62" stroke="rgba(255,30,30,0.25)" strokeWidth="1.2" className="kh-vec-orbit" style={{ animationDuration: "16s" }} />
-
-                {/* Studio Acoustic Equalizer Bars */}
-                <rect x="55" y="90" width="6" height="60" rx="3" fill="#FF1E1E" fillOpacity="0.85" className="kh-vec-layer-pulse" />
-                <rect x="68" y="70" width="6" height="80" rx="3" fill="rgba(255,255,255,0.25)" />
-                <rect x="81" y="80" width="6" height="70" rx="3" fill="rgba(255,255,255,0.4)" className="kh-vec-layer-pulse" style={{ animationDelay: "0.4s" }} />
-                
-                <rect x="153" y="75" width="6" height="75" rx="3" fill="rgba(255,255,255,0.3)" />
-                <rect x="166" y="85" width="6" height="65" rx="3" fill="#FF1E1E" fillOpacity="0.7" className="kh-vec-layer-pulse" style={{ animationDelay: "0.8s" }} />
-                <rect x="179" y="95" width="6" height="55" rx="3" fill="rgba(255,255,255,0.2)" />
-
-                {/* Microphone Stand & Vintage Capsule */}
-                <path d="M120 145 V195" stroke="rgba(255,255,255,0.4)" strokeWidth="3.5" strokeLinecap="round" />
-                <path d="M95 195 H145" stroke="rgba(255,255,255,0.4)" strokeWidth="3.5" strokeLinecap="round" />
-                
-                {/* U-Yoke */}
-                <path d="M96 95 V115 C96 132 104 140 120 140 C136 140 144 132 144 115 V95" stroke="#FF1E1E" strokeWidth="2.5" fill="none" />
-
-                {/* Studio Mic Capsule */}
-                <rect x="105" y="65" width="30" height="48" rx="15" fill="rgba(24,24,27,0.9)" stroke="rgba(255,255,255,0.8)" strokeWidth="2" />
-                <line x1="105" y1="77" x2="135" y2="77" stroke="rgba(255,255,255,0.3)" strokeWidth="1" />
-                <line x1="105" y1="89" x2="135" y2="89" stroke="rgba(255,255,255,0.3)" strokeWidth="1" />
-                <line x1="105" y1="101" x2="135" y2="101" stroke="rgba(255,255,255,0.3)" strokeWidth="1" />
-
-                {/* Animated Vocal Wave / Signal Path */}
-                <path d="M30 120 Q 60 80, 90 120 T 150 120 T 210 120" stroke="#FF1E1E" strokeWidth="2.5" fill="none" className="kh-vec-draw" />
-              </svg>
-            </div>
-
-            <div className="w-full pt-3 border-t border-[var(--bento-border)] flex items-center justify-between text-[11px] font-mono text-[var(--bento-muted)]">
-              <span>Dynamic Artist Stage</span>
-              <span className="text-[var(--bento-text)] font-bold">Transparent Vector</span>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* Grid-Normalized Core Pillars (2-col mobile -> 4-col desktop) */}
+      {/* Core Pillars: Transparent Frosted OS Modules */}
       <section className="space-y-4 sm:space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
           <div className="space-y-1">
@@ -255,24 +201,24 @@ export const ForArtistsPage: React.FC<ForArtistsPageProps> = ({
             return (
               <article
                 key={item.number}
-                className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-3.5 sm:p-5 flex flex-col justify-between gap-4 hover:border-[var(--accent-border)] transition-colors"
+                className="workspace-os-glass p-3 sm:p-5 flex flex-col justify-between gap-3 sm:gap-4"
               >
                 <div className="space-y-2.5">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="flex h-8 w-8 items-center justify-center rounded-xl border border-red-500/20 bg-red-500/10 text-[var(--accent-pill-text)] shrink-0">
+                    <span className="flex h-9 w-9 items-center justify-center rounded-xl border border-[var(--accent-border)] bg-[var(--accent-light)] text-[var(--accent-pill-text)] shrink-0">
                       <Icon className="w-4 h-4" />
                     </span>
                     <span className="font-mono text-[10px] font-bold text-[var(--bento-subtle)] tabular-nums">
                       {item.number}
                     </span>
                   </div>
-                  <div className="text-[10.5px] font-mono text-[var(--bento-muted)]">
+                  <div className="text-[11px] font-mono text-[var(--bento-muted)]">
                     {item.meta}
                   </div>
-                  <h3 className="font-['Space_Grotesk'] text-xs sm:text-base font-bold text-[var(--bento-text)] leading-snug">
+                  <h3 className="font-['Space_Grotesk'] text-sm sm:text-base font-bold text-[var(--bento-text)] leading-snug">
                     {item.title}
                   </h3>
-                  <p className="text-[11px] sm:text-xs text-[var(--bento-muted)] leading-relaxed">
+                  <p className="text-xs text-[var(--bento-muted)] leading-relaxed">
                     {item.desc}
                   </p>
                 </div>
@@ -280,7 +226,7 @@ export const ForArtistsPage: React.FC<ForArtistsPageProps> = ({
                 <button
                   type="button"
                   onClick={() => handleArtistWorkspace(item.section)}
-                  className="w-full min-h-9 py-1.5 px-3 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] hover:bg-[var(--bento-elevated)] text-[11px] sm:text-xs font-semibold text-[var(--bento-text)] inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
+                  className="w-full min-h-9 py-1.5 px-3 rounded-xl border border-[var(--bento-border)] bg-transparent hover:border-[var(--accent-border)] hover:text-[var(--accent-pill-text)] text-xs font-semibold text-[var(--bento-text)] inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
                 >
                   <span className="truncate">{item.actionLabel}</span>
                   <ArrowRight className="w-3 h-3 shrink-0" />
@@ -291,9 +237,10 @@ export const ForArtistsPage: React.FC<ForArtistsPageProps> = ({
         </div>
       </section>
 
-      {/* Grid-Normalized Release Formats & Press Materials (2-col mobile -> 4-col desktop) */}
-      <section className="rounded-3xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-4 sm:p-7 space-y-4 sm:space-y-5">
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+      {/* Interactive Deliverable Specifications Stage */}
+      <section className="workspace-os-stage relative overflow-hidden p-4 sm:p-7 space-y-5">
+        <div className="pointer-events-none absolute inset-0 bg-bento-grid opacity-20" />
+        <div className="relative z-10 flex flex-col sm:flex-row sm:items-end justify-between gap-3">
           <div className="space-y-1 max-w-2xl">
             <div className="flex items-center gap-2 font-mono text-[10px] font-bold uppercase tracking-[0.18em] text-[var(--accent-pill-text)]">
               <span className="h-[2px] w-4 bg-theme-accent shrink-0" />
@@ -306,36 +253,86 @@ export const ForArtistsPage: React.FC<ForArtistsPageProps> = ({
           <button
             type="button"
             onClick={() => onNavigateTab("resources")}
-            className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] px-3.5 py-2 text-xs font-bold text-[var(--bento-text)] hover:border-[var(--accent-border)] transition-colors cursor-pointer self-start sm:self-auto whitespace-nowrap"
+            className="workspace-os-panel inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold text-[var(--bento-text)] hover:border-[var(--accent-border)] transition-colors cursor-pointer self-start sm:self-auto whitespace-nowrap"
           >
             <Layers className="w-3.5 h-3.5 text-[var(--accent-pill-text)] shrink-0" />
             <span>View Resources</span>
           </button>
         </div>
 
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4">
-          {RELEASE_FORMATS.map((fmt) => (
-            <div
-              key={fmt.title}
-              className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-3.5 sm:p-4 flex flex-col justify-between gap-2.5"
-            >
-              <div className="space-y-1.5">
-                <div className="text-[10px] font-mono text-[var(--accent-pill-text)] font-bold">
-                  {fmt.tag}
-                </div>
-                <h3 className="font-['Space_Grotesk'] text-xs sm:text-sm font-bold text-[var(--bento-text)]">
-                  {fmt.title}
-                </h3>
+        <div className="relative z-10 grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+          <div className="lg:col-span-7 workspace-os-glass divide-y divide-[var(--bento-border)] overflow-hidden">
+            {RELEASE_FORMATS.map((fmt) => {
+              const selected = fmt.id === activeFormat.id;
+              return (
+                <button
+                  key={fmt.id}
+                  type="button"
+                  onClick={() => setSelectedFormatId(fmt.id)}
+                  className={`workspace-os-row w-full p-4 text-left flex items-center justify-between gap-4 cursor-pointer transition-colors ${
+                    selected ? "bg-[var(--accent-light)]" : ""
+                  }`}
+                >
+                  <div className="space-y-1 min-w-0">
+                    <div className="font-mono text-[10px] font-bold text-[var(--accent-pill-text)]">
+                      {fmt.tag}
+                    </div>
+                    <div className="font-['Space_Grotesk'] text-sm sm:text-base font-bold text-[var(--bento-text)]">
+                      {fmt.title}
+                    </div>
+                    <p className="text-xs text-[var(--bento-muted)]">{fmt.spec}</p>
+                  </div>
+                  <ArrowRight
+                    className={`w-4 h-4 shrink-0 transition-transform ${
+                      selected
+                        ? "text-[var(--accent-pill-text)] translate-x-0.5"
+                        : "text-[var(--bento-subtle)]"
+                    }`}
+                  />
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="lg:col-span-5 workspace-os-glass p-5 flex flex-col justify-between gap-4">
+            <div className="space-y-3">
+              <div className="flex items-center justify-between border-b border-[var(--bento-border)] pb-2.5">
+                <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--accent-pill-text)]">
+                  Format Inspector
+                </span>
+                <span className="font-mono text-[10px] text-[var(--bento-subtle)] tabular-nums">
+                  {activeFormat.tag}
+                </span>
               </div>
-              <p className="text-[11px] sm:text-xs text-[var(--bento-muted)] leading-snug">
-                {fmt.spec}
+              <h3 className="font-['Space_Grotesk'] text-lg font-bold text-[var(--bento-text)]">
+                {activeFormat.title}
+              </h3>
+              <p className="text-xs text-[var(--bento-muted)] leading-relaxed">
+                {activeFormat.spec}
               </p>
+              <ul className="space-y-2 pt-2 border-t border-[var(--bento-border)]">
+                {activeFormat.checklist.map((point) => (
+                  <li key={point} className="flex items-start gap-2 text-xs text-[var(--bento-text)]">
+                    <Check className="w-3.5 h-3.5 text-emerald-500 shrink-0 mt-0.5" />
+                    <span>{point}</span>
+                  </li>
+                ))}
+              </ul>
             </div>
-          ))}
+
+            <button
+              type="button"
+              onClick={() => openBriefModal("artist")}
+              className="w-full min-h-10 rounded-xl bg-theme-accent px-4 py-2 text-xs font-bold text-white inline-flex items-center justify-center gap-2 hover:opacity-95 transition-opacity cursor-pointer"
+            >
+              <span>Brief {activeFormat.title}</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
         </div>
       </section>
 
-      {/* Grid-Normalized Workflow (2-col mobile -> 4-col desktop) */}
+      {/* 4-Step Workflow Matrix */}
       <section className="space-y-4 sm:space-y-5">
         <div className="space-y-1">
           <div className="flex items-center gap-2 font-mono text-[10px] font-bold uppercase tracking-[0.18em] text-[var(--accent-pill-text)]">
@@ -351,16 +348,16 @@ export const ForArtistsPage: React.FC<ForArtistsPageProps> = ({
           {WORKFLOW_STEPS.map((item) => (
             <li
               key={item.step}
-              className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-3.5 sm:p-5 flex flex-col justify-between gap-2"
+              className="workspace-os-glass p-3 sm:p-5 flex flex-col justify-between gap-2"
             >
               <div>
                 <span className="font-mono text-xs font-bold text-[var(--accent-pill-text)] tabular-nums">
                   {item.step}.
                 </span>
-                <h3 className="mt-1.5 font-['Space_Grotesk'] text-xs sm:text-sm font-bold text-[var(--bento-text)]">
+                <h3 className="mt-1.5 font-['Space_Grotesk'] text-sm font-bold text-[var(--bento-text)]">
                   {item.title}
                 </h3>
-                <p className="mt-1 text-[11px] sm:text-xs leading-relaxed text-[var(--bento-muted)]">
+                <p className="mt-1.5 text-xs leading-relaxed text-[var(--bento-muted)]">
                   {item.desc}
                 </p>
               </div>
@@ -370,23 +367,23 @@ export const ForArtistsPage: React.FC<ForArtistsPageProps> = ({
       </section>
 
       {/* Bottom Two-Column Conversion Strip */}
-      <section className="grid grid-cols-1 md:grid-cols-2 gap-3 sm:gap-5">
-        <div className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-5 sm:p-6 flex flex-col justify-between gap-4">
-          <div className="space-y-2">
-            <div className="flex items-center gap-2 text-xs font-mono font-bold text-[var(--bento-muted)] uppercase">
-              <FileText className="w-4 h-4 text-[var(--accent-pill-text)]" />
-              <span>Press &amp; Release Docs</span>
+      <section className="grid grid-cols-2 gap-2.5 sm:gap-5">
+        <div className="workspace-os-glass p-3.5 sm:p-6 flex flex-col justify-between gap-3 sm:gap-4">
+          <div className="space-y-2 sm:space-y-2.5">
+            <div className="flex items-center gap-2 text-[10px] sm:text-xs font-mono font-bold text-[var(--bento-muted)] uppercase">
+              <FileText className="w-4 h-4 text-[var(--accent-pill-text)] shrink-0" />
+              <span className="truncate">Press &amp; Release Docs</span>
             </div>
-            <h3 className="font-['Space_Grotesk'] text-lg font-bold text-[var(--bento-text)]">
+            <h3 className="font-['Space_Grotesk'] text-sm sm:text-lg font-bold text-[var(--bento-text)]">
               Clean EPKs, release schedules, and liner credits.
             </h3>
-            <ul className="space-y-1.5 text-xs text-[var(--bento-muted)]">
-              <li className="flex items-center gap-2">
-                <Check className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+            <ul className="space-y-1.5 text-[11px] sm:text-xs text-[var(--bento-muted)]">
+              <li className="flex items-start gap-1.5 sm:gap-2">
+                <Check className="w-3.5 h-3.5 text-emerald-500 shrink-0 mt-0.5" />
                 <span>Artist-only document templates separated from corporate packs</span>
               </li>
-              <li className="flex items-center gap-2">
-                <Check className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+              <li className="flex items-start gap-1.5 sm:gap-2">
+                <Check className="w-3.5 h-3.5 text-emerald-500 shrink-0 mt-0.5" />
                 <span>Export clean printable PDFs for managers, press, and labels</span>
               </li>
             </ul>
@@ -394,15 +391,15 @@ export const ForArtistsPage: React.FC<ForArtistsPageProps> = ({
           <button
             type="button"
             onClick={() => handleArtistWorkspace("documents")}
-            className="w-fit min-h-10 inline-flex items-center gap-2 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-4 py-2 text-xs font-bold text-[var(--bento-text)] hover:border-[var(--accent-border)] transition-colors cursor-pointer whitespace-nowrap"
+            className="w-full sm:w-fit min-h-9 sm:min-h-10 inline-flex items-center justify-center gap-1.5 sm:gap-2 rounded-xl border border-[var(--bento-border)] bg-transparent px-3 sm:px-4 py-2 text-[11px] sm:text-xs font-bold text-[var(--bento-text)] hover:border-[var(--accent-border)] transition-colors cursor-pointer"
           >
-            <span>Open Press Documents</span>
-            <ArrowRight className="w-3.5 h-3.5" />
+            <span className="truncate">Open Press Docs</span>
+            <ArrowRight className="w-3.5 h-3.5 shrink-0" />
           </button>
         </div>
 
-        <div className="rounded-2xl border border-[var(--accent-border)] bg-[var(--accent-light)] p-5 sm:p-6 flex flex-col justify-between gap-4">
-          <div className="space-y-2">
+        <div className="workspace-os-glass border-[var(--accent-border)] bg-[var(--accent-light)] p-3.5 sm:p-6 flex flex-col justify-between gap-3 sm:gap-4">
+          <div className="space-y-2.5">
             <div className="flex items-center gap-2 text-xs font-mono font-bold text-[var(--accent-pill-text)] uppercase">
               <Sparkles className="w-4 h-4" />
               <span>Managed Studio Production</span>
@@ -427,7 +424,7 @@ export const ForArtistsPage: React.FC<ForArtistsPageProps> = ({
             <button
               type="button"
               onClick={() => onNavigateTab("portfolio")}
-              className="min-h-10 inline-flex items-center gap-2 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-card)] px-4 py-2 text-xs font-semibold text-[var(--bento-text)] hover:bg-[var(--bento-elevated)] transition-colors cursor-pointer whitespace-nowrap"
+              className="workspace-os-panel min-h-10 inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold text-[var(--bento-text)] hover:border-[var(--accent-border)] transition-colors cursor-pointer whitespace-nowrap"
             >
               <span>View Portfolio</span>
             </button>

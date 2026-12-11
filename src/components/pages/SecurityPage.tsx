@@ -1,127 +1,140 @@
 import React from "react";
 import { ActiveTab } from "../../types";
 import { usePublicBrandContact } from "../../hooks/usePublicBrandContact";
-import { Shield, Lock, Server, Key, EyeOff, CheckCircle2, ArrowRight } from "lucide-react";
+import { Lock, Key, EyeOff, CheckCircle2, ArrowRight } from "lucide-react";
+import { PageVectorHero } from "./PageVectorHero";
 
 interface PageProps {
   onNavigateTab: (tab: ActiveTab) => void;
   openBriefModal: () => void;
 }
 
+const SECURITY_PILLARS = [
+  {
+    index: "01",
+    icon: Lock,
+    tone: "text-emerald-500 border-emerald-500/25 bg-emerald-500/10",
+    title: "Encryption In Transit & At Rest",
+    copy: "All traffic between your browser and studio services uses modern TLS encryption protocols, with workspace tokens and records isolated at rest.",
+  },
+  {
+    index: "02",
+    icon: Key,
+    tone: "text-blue-500 border-blue-500/25 bg-blue-500/10",
+    title: "Workspace Tenant Isolation",
+    copy: "Workspaces are architecturally segregated so accounts cannot read or query data across workspace boundaries between competing artists, labels, and brands.",
+  },
+  {
+    index: "03",
+    icon: EyeOff,
+    tone: "text-purple-500 border-purple-500/25 bg-purple-500/10",
+    title: "Zero Unauthorized Model Training",
+    copy: "Your unreleased stems, lyrics, demos, and brand positioning remain strictly protected and are never used to train public generative foundation models.",
+  },
+] as const;
+
 export const SecurityPage: React.FC<PageProps> = ({ onNavigateTab }) => {
   const publicContact = usePublicBrandContact();
+
   return (
-    <div className="space-y-10 sm:space-y-14 py-3 sm:py-8 animate-fade-in text-left">
-      {/* Page Hero */}
-      <section className="relative overflow-hidden rounded-3xl bento-card p-6 sm:p-10 md:p-14 border border-[var(--bento-border)] bg-gradient-to-b from-[var(--bento-card)] to-[var(--bento-bg)]">
-        <div className="max-w-3xl space-y-4">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[var(--accent-light)] border border-[var(--accent-border)] text-[var(--accent-pill-text)] text-xs font-mono font-bold uppercase tracking-wider">
-            <Shield className="w-3.5 h-3.5 text-emerald-500" />
-            <span>Security Architecture & Safeguards</span>
-          </div>
-          <h1 className="font-['Space_Grotesk'] text-3xl sm:text-4xl md:text-5xl font-extrabold text-[var(--bento-text)] tracking-tight leading-tight">
-            Protecting Your Creative Assets & Enterprise Workspaces.
-          </h1>
-          <p className="text-base sm:text-lg text-[var(--bento-muted)] leading-relaxed font-normal">
-            How Keedohub secures unreleased music masters, confidential pitch decks, split sheet contracts, and workspace collaborations.
-          </p>
-          <div className="pt-2 flex flex-wrap items-center gap-3">
-            <button
-              onClick={() => onNavigateTab("contact")}
-              className="px-5 py-2.5 rounded-xl bg-theme-accent text-white font-bold text-xs sm:text-sm font-['Space_Grotesk'] flex items-center gap-2 shadow-md hover:scale-[1.02] active:scale-[0.98] transition-all cursor-pointer"
-            >
-              <span>Contact Security Desk</span>
-              <ArrowRight className="w-4 h-4" />
-            </button>
-          </div>
-        </div>
-      </section>
+    <div className="space-y-8 sm:space-y-12 py-3 sm:py-6 animate-fade-in text-left">
+      <PageVectorHero
+        kind="security"
+        eyebrow="Security Architecture & Safeguards"
+        title="Protecting Your Creative Assets."
+        description="How KeedoHub secures unreleased masters, pitch decks, split sheets, and private workspace data."
+        actions={
+          <button
+            onClick={() => onNavigateTab("contact")}
+            className="px-4 py-2 rounded-xl bg-theme-accent font-bold text-xs sm:text-sm font-['Space_Grotesk'] inline-flex items-center gap-2 shadow-sm hover:opacity-95 transition-opacity cursor-pointer whitespace-nowrap"
+          >
+            <span>Contact Security Desk</span>
+            <ArrowRight className="w-4 h-4" />
+          </button>
+        }
+      />
 
       {/* Security Pillars */}
       <div className="grid grid-cols-2 gap-2.5 sm:gap-4 lg:grid-cols-3">
-        <div className="bento-card p-3.5 sm:p-5 rounded-2xl border border-[var(--bento-border)] space-y-2.5 sm:space-y-3 transition-all hover:border-emerald-500/40">
-          <div className="w-9 h-9 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-500">
-            <Lock className="w-5 h-5" />
+        {SECURITY_PILLARS.map(({ index, icon: Icon, tone, title, copy }) => (
+          <div
+            key={index}
+            className="workspace-os-glass p-3.5 sm:p-5 flex flex-col justify-between gap-3 sm:gap-4"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className={`w-9 h-9 rounded-xl border flex items-center justify-center ${tone}`}>
+                <Icon className="w-4 h-4" />
+              </div>
+              <span className="font-mono text-[10px] text-[var(--bento-subtle)] tabular-nums">
+                {index}
+              </span>
+            </div>
+            <div>
+              <h3 className="font-['Space_Grotesk'] font-bold text-sm sm:text-base text-[var(--bento-text)]">
+                {title}
+              </h3>
+              <p className="text-xs sm:text-sm text-[var(--bento-muted)] leading-relaxed mt-1.5">
+                {copy}
+              </p>
+            </div>
           </div>
-          <h3 className="font-['Space_Grotesk'] font-bold text-sm sm:text-base text-[var(--bento-text)]">
-            Encryption In Transit & At Rest
-          </h3>
-          <p className="text-xs sm:text-sm text-[var(--bento-muted)] leading-relaxed">
-            All data traveling between your browser and our servers is secured using modern TLS encryption protocols. Sensitive workspace tokens and database records are isolated and protected at rest.
-          </p>
-        </div>
-
-        <div className="bento-card p-3.5 sm:p-5 rounded-2xl border border-[var(--bento-border)] space-y-2.5 sm:space-y-3 transition-all hover:border-blue-500/40">
-          <div className="w-9 h-9 rounded-xl bg-blue-500/10 border border-blue-500/20 flex items-center justify-center text-blue-500">
-            <Key className="w-5 h-5" />
-          </div>
-          <h3 className="font-['Space_Grotesk'] font-bold text-sm sm:text-base text-[var(--bento-text)]">
-            Workspace Tenant Isolation
-          </h3>
-          <p className="text-xs sm:text-sm text-[var(--bento-muted)] leading-relaxed">
-            Workspaces are architecturally segregated. Users cannot inspect or query data across workspace boundaries, ensuring complete privacy between competing artists, labels, and agencies.
-          </p>
-        </div>
-
-        <div className="bento-card p-3.5 sm:p-5 rounded-2xl border border-[var(--bento-border)] space-y-2.5 sm:space-y-3 transition-all hover:border-purple-500/40">
-          <div className="w-9 h-9 rounded-xl bg-purple-500/10 border border-purple-500/20 flex items-center justify-center text-purple-500">
-            <EyeOff className="w-5 h-5" />
-          </div>
-          <h3 className="font-['Space_Grotesk'] font-bold text-sm sm:text-base text-[var(--bento-text)]">
-            Zero Unauthorized Model Training
-          </h3>
-          <p className="text-xs sm:text-sm text-[var(--bento-muted)] leading-relaxed">
-            Your proprietary stems, lyrics, concept audio, and creative strategy are strictly guarded. Keedohub guarantees that your private creative IP is never used to train public generative foundation models.
-          </p>
-        </div>
+        ))}
       </div>
 
       {/* Security Operational Practices */}
-      <section className="bento-card p-6 sm:p-10 rounded-2xl border border-[var(--bento-border)] space-y-6">
-        <h2 className="font-['Space_Grotesk'] text-2xl font-bold text-[var(--bento-text)]">
-          Operational Security Practices
-        </h2>
+      <section className="workspace-os-stage bg-bento-grid p-5 sm:p-8 space-y-5">
+        <div>
+          <div className="text-[10px] font-mono font-bold uppercase tracking-widest text-emerald-500">
+            Safeguard Controls
+          </div>
+          <h2 className="font-['Space_Grotesk'] text-xl sm:text-2xl font-bold text-[var(--bento-text)] mt-1">
+            Operational Security Practices
+          </h2>
+        </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs sm:text-sm">
-          <div className="flex items-start gap-3 p-4 rounded-xl bg-[var(--bento-bg)] border border-[var(--bento-border)]">
-            <CheckCircle2 className="w-5 h-5 text-emerald-500 shrink-0 mt-0.5" />
+        <div className="grid grid-cols-2 gap-2.5 sm:gap-3 text-xs sm:text-sm">
+          <div className="workspace-os-panel flex flex-col sm:flex-row items-start gap-2 sm:gap-3 p-3 sm:p-4">
+            <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
             <div>
               <h4 className="font-bold text-[var(--bento-text)]">Role-Based Access Control (RBAC)</h4>
-              <p className="text-xs text-[var(--bento-muted)] mt-1">
-                Granular permission tiers (Owner, Admin, Creator, Reviewer) prevent unauthorized modifications to master tracks and legal split sheets.
+              <p className="text-xs text-[var(--bento-muted)] mt-1 leading-relaxed">
+                Granular permission tiers (Owner, Admin, Creator, Reviewer) prevent unauthorized edits to master audio tracks and split agreements.
               </p>
             </div>
           </div>
 
-          <div className="flex items-start gap-3 p-4 rounded-xl bg-[var(--bento-bg)] border border-[var(--bento-border)]">
-            <CheckCircle2 className="w-5 h-5 text-emerald-500 shrink-0 mt-0.5" />
+          <div className="workspace-os-panel flex flex-col sm:flex-row items-start gap-2 sm:gap-3 p-3 sm:p-4">
+            <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
             <div>
-              <h4 className="font-bold text-[var(--bento-text)]">Comprehensive Audit Logs</h4>
-              <p className="text-xs text-[var(--bento-muted)] mt-1">
-                Every release update, split sheet modification, task completion, and asset download is logged in your workspace activity feed.
+              <h4 className="font-bold text-[var(--bento-text)]">Comprehensive Activity Logs</h4>
+              <p className="text-xs text-[var(--bento-muted)] mt-1 leading-relaxed">
+                Every release milestone update, split change, task review, and asset approval is recorded chronologically inside your workspace.
               </p>
             </div>
           </div>
 
-          <div className="flex items-start gap-3 p-4 rounded-xl bg-[var(--bento-bg)] border border-[var(--bento-border)]">
-            <CheckCircle2 className="w-5 h-5 text-emerald-500 shrink-0 mt-0.5" />
+          <div className="workspace-os-panel flex flex-col sm:flex-row items-start gap-2 sm:gap-3 p-3 sm:p-4">
+            <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
             <div>
-              <h4 className="font-bold text-[var(--bento-text)]">Vulnerability Management</h4>
-              <p className="text-xs text-[var(--bento-muted)] mt-1">
-                Our application dependencies and build artifacts undergo regular automated security scanning to eliminate known software vulnerabilities.
+              <h4 className="font-bold text-[var(--bento-text)]">Vulnerability Hygiene</h4>
+              <p className="text-xs text-[var(--bento-muted)] mt-1 leading-relaxed">
+                Application dependencies and build artifacts undergo routine inspection to minimize exposure to known security regressions.
               </p>
             </div>
           </div>
 
-          <div className="flex items-start gap-3 p-4 rounded-xl bg-[var(--bento-bg)] border border-[var(--bento-border)]">
-            <CheckCircle2 className="w-5 h-5 text-emerald-500 shrink-0 mt-0.5" />
+          <div className="workspace-os-panel flex flex-col sm:flex-row items-start gap-2 sm:gap-3 p-3 sm:p-4">
+            <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
             <div>
               <h4 className="font-bold text-[var(--bento-text)]">Responsible Disclosure</h4>
-              <p className="text-xs text-[var(--bento-muted)] mt-1">
+              <p className="text-xs text-[var(--bento-muted)] mt-1 leading-relaxed">
                 {publicContact.officialEmail ? (
                   <>
                     Security researchers can report findings directly to{" "}
-                    <a href={`mailto:${publicContact.officialEmail}`} className="text-emerald-400 underline">
+                    <a
+                      href={`mailto:${publicContact.officialEmail}`}
+                      className="text-emerald-500 underline font-semibold"
+                    >
                       {publicContact.officialEmail}
                     </a>{" "}
                     for rapid verification and remediation.
@@ -132,7 +145,7 @@ export const SecurityPage: React.FC<PageProps> = ({ onNavigateTab }) => {
                     <button
                       type="button"
                       onClick={() => onNavigateTab("contact")}
-                      className="text-emerald-400 underline cursor-pointer font-semibold"
+                      className="text-emerald-500 underline cursor-pointer font-semibold"
                     >
                       Studio Contact Desk
                     </button>{" "}

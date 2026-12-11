@@ -1,4 +1,4 @@
-import React, { useState, useRef, Suspense, lazy } from "react";
+import React, { useState, useRef, Suspense } from "react";
 import { ActiveTab, StudioServiceCategory } from "./types";
 import { ThemeProvider } from "./context/ThemeContext";
 import { AuthProvider, useAuth } from "./context/AuthContext";
@@ -14,29 +14,10 @@ import {
   AppRouteSkeleton,
   AuthHydrationSkeleton,
 } from "./components/skeletons/ModuleSkeletons";
-// Resilient lazy-loader helper with exponential backoff retry for transient chunk fetch failures.
-function lazyWithRetry<T extends React.ComponentType<any>>(
-  factory: () => Promise<{ default: T }>,
-  retries = 3,
-  interval = 500
-): React.LazyExoticComponent<T> {
-  return lazy(() => {
-    const attempt = (remaining: number, delay: number): Promise<{ default: T }> =>
-      factory().catch((error) => {
-        if (remaining <= 0) {
-          throw error;
-        }
-        return new Promise<{ default: T }>((resolve, reject) => {
-          setTimeout(() => {
-            attempt(remaining - 1, delay * 2)
-              .then(resolve)
-              .catch(reject);
-          }, delay);
-        });
-      });
-    return attempt(retries, interval);
-  });
-}
+import {
+  lazyWithRetry,
+  isDynamicImportError,
+} from "./utils/lazyWithRetry";
 
 class RouteErrorBoundary extends React.Component<
   { children: React.ReactNode; onGoHome?: () => void },
@@ -60,6 +41,7 @@ class RouteErrorBoundary extends React.Component<
 
   render() {
     if (this.state.hasError) {
+      const isChunkErr = isDynamicImportError(this.state.errorMessage);
       return (
         <div className="bento-card mx-auto my-10 max-w-lg rounded-3xl p-8 text-center space-y-4">
           <p className="text-[11px] font-bold tracking-[0.2em] uppercase text-[var(--accent-pill-text)]">
@@ -76,13 +58,17 @@ class RouteErrorBoundary extends React.Component<
           <div className="flex flex-wrap items-center justify-center gap-2.5 pt-2">
             <button
               type="button"
-              onClick={() =>
+              onClick={() => {
+                if (isChunkErr) {
+                  window.location.reload();
+                  return;
+                }
                 this.setState((prev) => ({
                   hasError: false,
                   errorMessage: "",
                   retryKey: prev.retryKey + 1,
-                }))
-              }
+                }));
+              }}
               className="px-4 py-2 rounded-xl bg-theme-accent text-white text-xs font-bold cursor-pointer"
             >
               Retry View

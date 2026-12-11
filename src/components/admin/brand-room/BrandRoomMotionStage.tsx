@@ -722,9 +722,9 @@ export const BrandRoomMotionStage: React.FC<BrandRoomMotionStageProps> = ({
   return (
     <div className="space-y-6">
       {/* Top Studio Mode Bar + Saved Compositions Strip */}
-      <div className="border-b border-theme-main pb-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+      <div className="border-b border-[var(--bento-border)] pb-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div className="space-y-1">
-          <div className="flex items-center gap-2 text-[11px] font-mono uppercase tracking-[0.18em] text-[#FF1E1E]">
+          <div className="flex items-center gap-2 text-[11px] font-mono uppercase tracking-[0.18em] text-[var(--accent-color)] font-bold">
             <Film className="w-3.5 h-3.5" />
             <span>Motion Creative Studio</span>
           </div>
@@ -741,9 +741,9 @@ export const BrandRoomMotionStage: React.FC<BrandRoomMotionStageProps> = ({
             <button
               type="button"
               onClick={handleNewComposition}
-              className="px-3.5 py-2 border border-theme-main bg-theme-card hover:border-[#FF1E1E]/60 text-xs font-semibold text-theme-main flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+              className="px-3.5 py-2 rounded-xl border border-[var(--bento-border)] bg-theme-card/30 hover:border-[var(--accent-color)]/60 text-xs font-semibold text-theme-main flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors"
             >
-              <Plus className="w-3.5 h-3.5 text-[#FF1E1E]" />
+              <Plus className="w-3.5 h-3.5 text-[var(--accent-color)]" />
               <span>New Motion Piece</span>
             </button>
           )}
@@ -751,10 +751,10 @@ export const BrandRoomMotionStage: React.FC<BrandRoomMotionStageProps> = ({
             type="button"
             onClick={() => setReducedMotion((v) => !v)}
             aria-pressed={reducedMotion}
-            className={`px-3 py-2 border text-xs font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
+            className={`px-3 py-2 rounded-xl border text-xs font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors ${
               reducedMotion
-                ? "border-[#FF1E1E] bg-[#FF1E1E]/10 text-[#FF1E1E]"
-                : "border-theme-main bg-theme-card text-theme-muted hover:text-theme-main"
+                ? "border-[var(--accent-color)] bg-[var(--accent-color)]/12 text-[var(--accent-color)]"
+                : "border-[var(--bento-border)] bg-theme-card/30 text-theme-muted hover:text-theme-main"
             }`}
           >
             <Accessibility className="w-3.5 h-3.5" />
@@ -764,7 +764,7 @@ export const BrandRoomMotionStage: React.FC<BrandRoomMotionStageProps> = ({
       </div>
 
       {/* Saved Motion Compositions Horizontal Selector */}
-      <div className="space-y-2">
+      <div className="space-y-2.5">
         <div className="flex items-center justify-between text-[11px] font-mono uppercase tracking-wider text-theme-muted">
           <span>Saved Motion Library ({compositions.length})</span>
           <span className="tabular-nums">Select piece to preview or customize</span>
@@ -778,14 +778,14 @@ export const BrandRoomMotionStage: React.FC<BrandRoomMotionStageProps> = ({
                 key={comp.id}
                 type="button"
                 onClick={() => loadIntoEditor(comp)}
-                className={`p-3.5 border text-left transition-colors cursor-pointer flex flex-col justify-between gap-2 ${
+                className={`workspace-os-glass p-3.5 text-left cursor-pointer flex flex-col justify-between gap-2 ${
                   active
-                    ? "border-[#FF1E1E] bg-[#FF1E1E]/[0.06]"
-                    : "border-theme-main bg-theme-card hover:border-theme-accent/50"
+                    ? "!border-[var(--accent-color)]/70 !bg-[var(--accent-color)]/[0.06]"
+                    : ""
                 }`}
               >
                 <div className="flex items-center justify-between gap-2 text-[10px] font-mono">
-                  <span className={active ? "text-[#FF1E1E] font-bold uppercase" : "text-theme-muted uppercase"}>
+                  <span className={active ? "text-[var(--accent-color)] font-bold uppercase" : "text-theme-muted uppercase"}>
                     {dir?.label || comp.directionId}
                   </span>
                   <span className="tabular-nums text-theme-muted">{comp.aspectRatio} · {comp.durationSec}s</span>
@@ -802,29 +802,29 @@ export const BrandRoomMotionStage: React.FC<BrandRoomMotionStageProps> = ({
 
       {/* Main Split Stage + Director Controls */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
-        {/* LEFT: LIVE MOTION STAGE & TIMELINE TRANSPORT (7 cols) */}
-        <div className="xl:col-span-7 border border-theme-main bg-[#080808] text-white p-4 sm:p-6 space-y-5">
+        {/* LEFT: TRANSPARENT OS LIVE MOTION STAGE & TIMELINE TRANSPORT (7 cols) */}
+        <div className="xl:col-span-7 workspace-os-stage p-4 sm:p-6 space-y-5">
           {/* Stage Top Bar: Aspect Ratios + Status */}
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-3">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--bento-border)] pb-3">
             <div className="space-y-0.5">
-              <div className="text-[11px] font-mono uppercase tracking-[0.16em] text-[#FF1E1E]">
+              <div className="text-[11px] font-mono uppercase tracking-[0.16em] text-[var(--accent-color)] font-bold">
                 {currentDirectionMeta?.label || "Motion Composition"} · {currentPresetMeta?.label}
               </div>
-              <div className="text-xs font-mono tabular-nums text-zinc-400">
+              <div className="text-xs font-mono tabular-nums text-theme-muted">
                 {stageDims.w}×{stageDims.h}px · {aspectRatio} · {durationSec}s Loop
               </div>
             </div>
 
-            <div className="flex items-center gap-1 border border-white/15 bg-black/60 p-0.5">
+            <div className="flex items-center gap-1 rounded-xl border border-[var(--bento-border)] bg-theme-card/30 p-0.5 backdrop-blur-md">
               {(["1:1", "4:5", "9:16", "16:9"] as BrandRoomMotionAspectRatio[]).map((ratio) => (
                 <button
                   key={ratio}
                   type="button"
                   onClick={() => setAspectRatio(ratio)}
-                  className={`px-2.5 py-1 text-[11px] font-mono tabular-nums cursor-pointer whitespace-nowrap transition-colors ${
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-mono tabular-nums cursor-pointer whitespace-nowrap transition-colors ${
                     aspectRatio === ratio
-                      ? "bg-[#FF1E1E] text-white font-bold"
-                      : "text-zinc-400 hover:text-white"
+                      ? "bg-[var(--accent-color)] text-white font-bold"
+                      : "text-theme-muted hover:text-theme-main"
                   }`}
                 >
                   {ratio}
@@ -834,9 +834,9 @@ export const BrandRoomMotionStage: React.FC<BrandRoomMotionStageProps> = ({
           </div>
 
           {/* Live Viewport Canvas */}
-          <div className="min-h-[380px] flex items-center justify-center py-3 px-2 bg-[#040405] border border-white/10 overflow-hidden">
+          <div className="min-h-[380px] flex items-center justify-center py-4 px-3 rounded-2xl bg-bento-grid border border-[var(--bento-border)] overflow-hidden">
             <div
-              className="w-full relative overflow-hidden border border-white/15 shadow-2xl transition-all duration-300"
+              className="w-full relative overflow-hidden rounded-lg border border-[var(--bento-border)] shadow-2xl transition-all duration-300"
               style={{
                 maxWidth: stageDims.maxStageWidth,
                 aspectRatio: `${stageDims.w} / ${stageDims.h}`,
@@ -1117,7 +1117,7 @@ export const BrandRoomMotionStage: React.FC<BrandRoomMotionStageProps> = ({
                     if (progress >= 0.99 && !loop) setProgress(0);
                     setIsPlaying((p) => !p);
                   }}
-                  className="px-3.5 py-2 bg-[#FF1E1E] hover:bg-[#e11616] text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                  className="px-3.5 py-2 rounded-xl bg-[var(--accent-color)] hover:opacity-90 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-opacity"
                 >
                   {isPlaying && !reducedMotion ? (
                     <>
@@ -1138,7 +1138,7 @@ export const BrandRoomMotionStage: React.FC<BrandRoomMotionStageProps> = ({
                     if (!reducedMotion) setIsPlaying(true);
                   }}
                   title="Restart composition"
-                  className="px-3 py-2 border border-white/15 bg-white/5 hover:bg-white/10 text-xs text-white flex items-center gap-1.5 cursor-pointer"
+                  className="px-3 py-2 rounded-xl border border-[var(--bento-border)] bg-theme-card/30 hover:border-[var(--accent-color)]/60 text-xs text-theme-main flex items-center gap-1.5 cursor-pointer transition-colors"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
                   <span>Restart</span>
@@ -1147,10 +1147,10 @@ export const BrandRoomMotionStage: React.FC<BrandRoomMotionStageProps> = ({
                   type="button"
                   onClick={() => setLoop((v) => !v)}
                   aria-pressed={loop}
-                  className={`px-3 py-2 border text-xs flex items-center gap-1.5 cursor-pointer ${
+                  className={`px-3 py-2 rounded-xl border text-xs flex items-center gap-1.5 cursor-pointer transition-colors ${
                     loop
-                      ? "border-[#FF1E1E]/60 bg-[#FF1E1E]/15 text-white"
-                      : "border-white/15 bg-white/5 text-zinc-400"
+                      ? "border-[var(--accent-color)]/60 bg-[var(--accent-color)]/12 text-theme-main font-semibold"
+                      : "border-[var(--bento-border)] bg-theme-card/25 text-theme-muted"
                   }`}
                 >
                   <Repeat className="w-3.5 h-3.5" />
@@ -1159,21 +1159,23 @@ export const BrandRoomMotionStage: React.FC<BrandRoomMotionStageProps> = ({
               </div>
 
               <div className="flex items-center gap-2">
-                <div className="flex items-center border border-white/15 bg-black">
+                <div className="flex items-center rounded-xl border border-[var(--bento-border)] bg-theme-card/30 p-0.5">
                   {([0.5, 1, 1.5] as const).map((sp) => (
                     <button
                       key={sp}
                       type="button"
                       onClick={() => setSpeed(sp)}
-                      className={`px-2.5 py-1.5 text-[11px] font-mono tabular-nums cursor-pointer ${
-                        speed === sp ? "bg-white text-black font-bold" : "text-zinc-400 hover:text-white"
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-mono tabular-nums cursor-pointer transition-colors ${
+                        speed === sp
+                          ? "bg-[var(--accent-color)] text-white font-bold"
+                          : "text-theme-muted hover:text-theme-main"
                       }`}
                     >
                       {sp}x
                     </button>
                   ))}
                 </div>
-                <span className="text-xs font-mono tabular-nums text-zinc-300 min-w-[82px] text-right">
+                <span className="text-xs font-mono tabular-nums text-theme-muted min-w-[82px] text-right">
                   {currentSec}s / {durationSec.toFixed(1)}s
                 </span>
               </div>
@@ -1181,7 +1183,7 @@ export const BrandRoomMotionStage: React.FC<BrandRoomMotionStageProps> = ({
 
             {/* Interactive Timeline Scrubber */}
             <div className="flex items-center gap-3">
-              <span className="text-[10px] font-mono uppercase tracking-wider text-zinc-400 shrink-0">
+              <span className="text-[10px] font-mono uppercase tracking-wider text-theme-muted shrink-0">
                 Timeline
               </span>
               <input
@@ -1194,41 +1196,41 @@ export const BrandRoomMotionStage: React.FC<BrandRoomMotionStageProps> = ({
                   setIsPlaying(false);
                   setProgress(Number(e.target.value) / 1000);
                 }}
-                className="w-full accent-[#FF1E1E] cursor-pointer"
+                className="w-full accent-[var(--accent-color)] cursor-pointer"
               />
             </div>
 
             {/* Export & Handoff Strip */}
-            <div className="pt-3 border-t border-white/10 flex flex-wrap items-center justify-between gap-2">
+            <div className="pt-3 border-t border-[var(--bento-border)] flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   disabled={exporting === "html"}
                   onClick={() => void handleExportHtmlMotion()}
-                  className="px-3 py-2 border border-white/20 bg-white/5 hover:bg-white/10 text-xs font-semibold text-white flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  className="workspace-os-row px-3 py-2 rounded-xl border border-[var(--bento-border)] text-xs font-semibold text-theme-main flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                 >
-                  <Code2 className="w-3.5 h-3.5 text-[#FF1E1E]" />
+                  <Code2 className="w-3.5 h-3.5 text-[var(--accent-color)]" />
                   <span>{exporting === "html" ? "Exporting…" : "Export Playable HTML Motion"}</span>
                 </button>
                 <button
                   type="button"
                   disabled={exporting === "png"}
                   onClick={() => void handleExportPosterPng()}
-                  className="px-3 py-2 border border-white/20 bg-white/5 hover:bg-white/10 text-xs font-semibold text-white flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  className="workspace-os-row px-3 py-2 rounded-xl border border-[var(--bento-border)] text-xs font-semibold text-theme-main flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                 >
-                  <FileImage className="w-3.5 h-3.5 text-emerald-400" />
+                  <FileImage className="w-3.5 h-3.5 text-emerald-500" />
                   <span>{exporting === "png" ? "Rendering…" : "Export Poster Frame (PNG)"}</span>
                 </button>
               </div>
-              <span className="text-[11px] font-mono text-zinc-400">
-                Cloud MP4 rendering not connected — playable HTML + high-res frame PNG exports are active.
+              <span className="text-[11px] font-mono text-theme-muted">
+                Playable HTML + high-res keyframe PNG exports active.
               </span>
             </div>
           </div>
         </div>
 
-        {/* RIGHT: DIRECTION, PRESETS & COPY INSPECTOR (5 cols) */}
-        <div className="xl:col-span-5 border border-theme-main bg-theme-card p-5 space-y-5">
+        {/* RIGHT: FROSTED OS DIRECTOR INSPECTOR (5 cols) */}
+        <div className="xl:col-span-5 workspace-os-glass p-5 space-y-5">
           {/* Motion Direction Selector */}
           <div className="space-y-2">
             <label className="block text-[11px] font-mono uppercase tracking-wider text-theme-muted">
@@ -1247,13 +1249,13 @@ export const BrandRoomMotionStage: React.FC<BrandRoomMotionStageProps> = ({
                       setPresetId(dir.defaultPresetId);
                       setAspectRatio(dir.defaultAspectRatio);
                     }}
-                    className={`p-2.5 border text-left transition-colors cursor-pointer ${
+                    className={`p-2.5 rounded-xl border text-left transition-colors cursor-pointer ${
                       selected
-                        ? "border-[#FF1E1E] bg-[#FF1E1E]/[0.08] text-theme-main"
-                        : "border-theme-main bg-theme-main/40 text-theme-muted hover:text-theme-main"
+                        ? "border-[var(--accent-color)] bg-[var(--accent-color)]/10 text-theme-main"
+                        : "border-[var(--bento-border)] bg-theme-card/25 text-theme-muted hover:text-theme-main"
                     }`}
                   >
-                    <div className="text-[10px] font-mono uppercase text-[#FF1E1E]">{dir.categoryLabel}</div>
+                    <div className="text-[10px] font-mono uppercase text-[var(--accent-color)] font-bold">{dir.categoryLabel}</div>
                     <div className="text-xs font-bold text-theme-main mt-0.5">{dir.label}</div>
                   </button>
                 );
@@ -1276,7 +1278,7 @@ export const BrandRoomMotionStage: React.FC<BrandRoomMotionStageProps> = ({
                 if (meta) setDurationSec(meta.durationSec);
                 setProgress(0);
               }}
-              className="w-full px-3 py-2 bg-theme-input border border-theme-main text-xs text-theme-main font-semibold"
+              className="w-full px-3 py-2 rounded-xl bg-theme-input border border-[var(--bento-border)] text-xs text-theme-main font-semibold"
             >
               {presets.map((p) => (
                 <option key={p.id} value={p.id}>
@@ -1290,7 +1292,7 @@ export const BrandRoomMotionStage: React.FC<BrandRoomMotionStageProps> = ({
           </div>
 
           {/* Composition Copy & Visual Token Controls */}
-          <div className="space-y-3 pt-2 border-t border-theme-main">
+          <div className="space-y-3 pt-2 border-t border-[var(--bento-border)]">
             <div>
               <label className="block text-[11px] font-mono uppercase tracking-wider text-theme-muted mb-1">
                 Composition Title
@@ -1300,7 +1302,7 @@ export const BrandRoomMotionStage: React.FC<BrandRoomMotionStageProps> = ({
                 value={title}
                 disabled={!canMutate}
                 onChange={(e) => setTitle(e.target.value)}
-                className="w-full px-3 py-2 bg-theme-input border border-theme-main text-xs text-theme-main"
+                className="w-full px-3 py-2 rounded-xl bg-theme-input border border-[var(--bento-border)] text-xs text-theme-main"
               />
             </div>
 
@@ -1314,7 +1316,7 @@ export const BrandRoomMotionStage: React.FC<BrandRoomMotionStageProps> = ({
                   value={eyebrow}
                   disabled={!canMutate}
                   onChange={(e) => setEyebrow(e.target.value)}
-                  className="w-full px-3 py-2 bg-theme-input border border-theme-main text-xs font-mono text-theme-main"
+                  className="w-full px-3 py-2 rounded-xl bg-theme-input border border-[var(--bento-border)] text-xs font-mono text-theme-main"
                 />
               </div>
               <div>
@@ -1326,7 +1328,7 @@ export const BrandRoomMotionStage: React.FC<BrandRoomMotionStageProps> = ({
                   value={ctaLabel}
                   disabled={!canMutate}
                   onChange={(e) => setCtaLabel(e.target.value)}
-                  className="w-full px-3 py-2 bg-theme-input border border-theme-main text-xs text-theme-main"
+                  className="w-full px-3 py-2 rounded-xl bg-theme-input border border-[var(--bento-border)] text-xs text-theme-main"
                 />
               </div>
             </div>
@@ -1341,7 +1343,7 @@ export const BrandRoomMotionStage: React.FC<BrandRoomMotionStageProps> = ({
                 disabled={!canMutate}
                 onChange={(e) => setKineticWordsText(e.target.value)}
                 placeholder="DIRECTION, PRECISION, CADENCE"
-                className="w-full px-3 py-2 bg-theme-input border border-theme-main text-xs font-mono text-theme-main"
+                className="w-full px-3 py-2 rounded-xl bg-theme-input border border-[var(--bento-border)] text-xs font-mono text-theme-main"
               />
             </div>
 
@@ -1354,7 +1356,7 @@ export const BrandRoomMotionStage: React.FC<BrandRoomMotionStageProps> = ({
                 value={headline}
                 disabled={!canMutate}
                 onChange={(e) => setHeadline(e.target.value)}
-                className="w-full px-3 py-2 bg-theme-input border border-theme-main text-xs font-bold text-theme-main"
+                className="w-full px-3 py-2 rounded-xl bg-theme-input border border-[var(--bento-border)] text-xs font-bold text-theme-main"
               />
             </div>
 
@@ -1367,7 +1369,7 @@ export const BrandRoomMotionStage: React.FC<BrandRoomMotionStageProps> = ({
                 value={subheadline}
                 disabled={!canMutate}
                 onChange={(e) => setSubheadline(e.target.value)}
-                className="w-full px-3 py-2 bg-theme-input border border-theme-main text-xs text-theme-main"
+                className="w-full px-3 py-2 rounded-xl bg-theme-input border border-[var(--bento-border)] text-xs text-theme-main"
               />
             </div>
 
@@ -1380,7 +1382,7 @@ export const BrandRoomMotionStage: React.FC<BrandRoomMotionStageProps> = ({
                   value={illustrationId}
                   disabled={!canMutate}
                   onChange={(e) => setIllustrationId(e.target.value as BrandRoomIllustrationId)}
-                  className="w-full px-3 py-2 bg-theme-input border border-theme-main text-xs text-theme-main"
+                  className="w-full px-3 py-2 rounded-xl bg-theme-input border border-[var(--bento-border)] text-xs text-theme-main"
                 >
                   {illustrations.map((il) => (
                     <option key={il.id} value={il.id}>
@@ -1397,7 +1399,7 @@ export const BrandRoomMotionStage: React.FC<BrandRoomMotionStageProps> = ({
                   value={paletteId}
                   disabled={!canMutate}
                   onChange={(e) => setPaletteId(e.target.value)}
-                  className="w-full px-3 py-2 bg-theme-input border border-theme-main text-xs text-theme-main"
+                  className="w-full px-3 py-2 rounded-xl bg-theme-input border border-[var(--bento-border)] text-xs text-theme-main"
                 >
                   {palettes.map((pal) => (
                     <option key={pal.id} value={pal.id}>
@@ -1421,7 +1423,7 @@ export const BrandRoomMotionStage: React.FC<BrandRoomMotionStageProps> = ({
                   value={durationSec}
                   disabled={!canMutate}
                   onChange={(e) => setDurationSec(Number(e.target.value))}
-                  className="w-full accent-[#FF1E1E]"
+                  className="w-full accent-[var(--accent-color)]"
                 />
               </div>
               <label className="flex items-center gap-2 text-xs text-theme-main cursor-pointer pt-4">
@@ -1430,7 +1432,7 @@ export const BrandRoomMotionStage: React.FC<BrandRoomMotionStageProps> = ({
                   checked={showBrandKitFooter}
                   disabled={!canMutate}
                   onChange={(e) => setShowBrandKitFooter(e.target.checked)}
-                  className="accent-[#FF1E1E]"
+                  className="accent-[var(--accent-color)]"
                 />
                 <span>Include Brand Kit Footer</span>
               </label>
@@ -1438,14 +1440,14 @@ export const BrandRoomMotionStage: React.FC<BrandRoomMotionStageProps> = ({
           </div>
 
           {/* Actions: Save + Schedule + Approve + Delete */}
-          <div className="pt-3 border-t border-theme-main flex flex-wrap items-center justify-between gap-2">
+          <div className="pt-3 border-t border-[var(--bento-border)] flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">
               {canMutate && (
                 <button
                   type="button"
                   disabled={saving}
                   onClick={() => void handleSave()}
-                  className="px-4 py-2 bg-[#FF1E1E] hover:bg-[#e11616] text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                  className="px-4 py-2 rounded-xl bg-[var(--accent-color)] hover:opacity-90 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50 whitespace-nowrap transition-opacity"
                 >
                   <Save className="w-3.5 h-3.5" />
                   <span>{saving ? "Saving…" : selectedId ? "Save Changes" : "Save Composition"}</span>
@@ -1456,9 +1458,9 @@ export const BrandRoomMotionStage: React.FC<BrandRoomMotionStageProps> = ({
                 <button
                   type="button"
                   onClick={() => onScheduleInPlanner(selectedComp)}
-                  className="px-3 py-2 border border-theme-main bg-theme-elevated hover:border-[#FF1E1E]/50 text-xs font-semibold text-theme-main flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                  className="px-3 py-2 rounded-xl border border-[var(--bento-border)] bg-theme-card/30 hover:border-[var(--accent-color)]/60 text-xs font-semibold text-theme-main flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors"
                 >
-                  <Calendar className="w-3.5 h-3.5 text-[#FF1E1E]" />
+                  <Calendar className="w-3.5 h-3.5 text-[var(--accent-color)]" />
                   <span>Schedule in Planner</span>
                 </button>
               )}
@@ -1473,7 +1475,7 @@ export const BrandRoomMotionStage: React.FC<BrandRoomMotionStageProps> = ({
                       setStatus("approved");
                       await onSaveComposition({ ...selectedComp, title, status: "approved" }, selectedComp.id);
                     }}
-                    className="px-2.5 py-2 border border-emerald-500/40 text-emerald-400 hover:bg-emerald-500/10 text-xs font-semibold flex items-center gap-1 cursor-pointer"
+                    className="px-2.5 py-2 rounded-xl border border-emerald-500/40 text-emerald-500 hover:bg-emerald-500/10 text-xs font-semibold flex items-center gap-1 cursor-pointer"
                   >
                     <CheckCircle2 className="w-3.5 h-3.5" />
                     <span>Approve</span>
@@ -1483,7 +1485,7 @@ export const BrandRoomMotionStage: React.FC<BrandRoomMotionStageProps> = ({
                   type="button"
                   onClick={() => void onDeleteComposition(selectedComp.id)}
                   title="Delete composition"
-                  className="p-2 border border-rose-500/35 text-rose-400 hover:bg-rose-500/10 cursor-pointer"
+                  className="p-2 rounded-xl border border-rose-500/35 text-rose-500 hover:bg-rose-500/10 cursor-pointer"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
                 </button>

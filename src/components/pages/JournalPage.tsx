@@ -38,6 +38,7 @@ import { getCultureVisitorKey, NativePromotionSlot } from "../culture/NativeProm
 import { InteractiveToolsLab } from "../culture/InteractiveToolsLab";
 import { CultureArticleView } from "../culture/CultureArticleView";
 import { CultureParticipationHub } from "../culture/CultureParticipationHub";
+import { PageVectorHero } from "./PageVectorHero";
 
 export type JournalPillar = "all" | "artist" | "brand" | "creative_intelligence";
 
@@ -553,85 +554,41 @@ export const JournalPage: React.FC<JournalPageProps> = ({ onOpenAuth, onNavigate
   });
 
   return (
-    <div className="w-full min-h-screen text-[var(--bento-text)] pb-20 space-y-8 text-left">
-      {/* Editorial Publication Header */}
-      <header className="rounded-3xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-5 sm:p-9 lg:p-11 space-y-6">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-10 items-stretch">
-          <div className="lg:col-span-7 flex flex-col justify-between space-y-6">
-            <div className="space-y-4">
-              <div className="flex items-center gap-2 font-mono text-[10px] sm:text-[11px] font-bold uppercase tracking-[0.18em] text-[var(--accent-pill-text)]">
-                <span className="h-[2px] w-4 bg-theme-accent shrink-0" />
-                <span>KH / CULTURE</span>
-                <span aria-hidden="true" className="text-[var(--bento-subtle)]">·</span>
-                <span className="text-[var(--bento-muted)]">Editorial Intelligence &amp; Creative Radar</span>
-              </div>
-
-              <h1
-                className="font-['Space_Grotesk'] text-3xl sm:text-5xl font-bold tracking-tight text-[var(--bento-text)] leading-[1.06]"
-                style={{ textWrap: "balance" }}
+    <div className="w-full min-h-screen text-[var(--bento-text)] pb-20 space-y-6 text-left">
+      <PageVectorHero
+        kind="journal"
+        eyebrow="KH / CULTURE · Editorial & Radar"
+        title="Culture, Craft & Opportunities."
+        description="Independent reporting, brand and release teardowns, live radar, and working tools for artists and brands."
+        rightSlot={
+          <div className="relative w-full sm:w-72">
+            <Search className="w-3.5 h-3.5 text-[var(--bento-subtle)] absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              aria-label="Search essays, radar, topics"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search essays, radar, topics..."
+              className="workspace-os-panel w-full pl-9 pr-9 py-2.5 rounded-xl text-xs text-[var(--bento-text)] placeholder-[var(--bento-subtle)] focus:outline-none focus:border-red-500 transition-colors"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                aria-label="Clear search"
+                onClick={() => setSearchQuery("")}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[var(--bento-subtle)] hover:text-[var(--bento-text)] cursor-pointer"
               >
-                Culture, Craft, Verified Opportunities &amp; Tools.
-              </h1>
-
-              <p className="text-sm sm:text-base text-[var(--bento-muted)] leading-relaxed max-w-2xl">
-                Independent reporting, brand and release teardowns, live funding &amp; curator radar, and working tools built for artists and creative enterprises.
-              </p>
-            </div>
-
-            {/* Search Input */}
-            <div className="relative w-full max-w-md">
-              <Search className="w-3.5 h-3.5 text-[var(--bento-subtle)] absolute left-3.5 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                aria-label="Search essays, radar, topics"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search essays, radar, topics..."
-                className="w-full pl-9 pr-9 py-2.5 bg-[var(--bento-input)] border border-[var(--bento-border)] rounded-xl text-xs text-[var(--bento-text)] placeholder-[var(--bento-subtle)] focus:outline-none focus:border-red-500 transition-colors"
-              />
-              {searchQuery && (
-                <button
-                  type="button"
-                  aria-label="Clear search"
-                  onClick={() => setSearchQuery("")}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[var(--bento-subtle)] hover:text-[var(--bento-text)] cursor-pointer"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              )}
-            </div>
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
           </div>
-
-          {/* Transparent Animated Vector Journal Showcase */}
-          <div className="lg:col-span-5 rounded-2xl border border-[var(--bento-border)] bg-transparent text-[var(--bento-text)] p-5 sm:p-6 flex flex-col justify-between items-center relative overflow-hidden min-h-[300px]">
-            <div className="absolute top-3 left-3 flex items-center gap-1.5 font-mono text-[10px] text-[var(--bento-muted)] uppercase tracking-wider">
-              <span className="h-2 w-2 rounded-full bg-red-500 kh-green-blink" />
-              <span>KH / CULTURE · Editorial Press</span>
-            </div>
-
-            <div className="w-full max-w-[260px] aspect-square flex items-center justify-center relative my-auto">
-              <svg viewBox="0 0 240 240" fill="none" className="w-full h-full drop-shadow-xl" aria-label="Animated Journal Press Vector">
-                <circle cx="120" cy="120" r="85" stroke="rgba(255,255,255,0.08)" strokeWidth="1" strokeDasharray="6 6" className="kh-vec-orbit" />
-                <rect x="75" y="70" width="90" height="100" rx="10" stroke="rgba(255,30,30,0.25)" strokeWidth="1.2" className="kh-vec-orbit" style={{ animationDuration: "22s" }} />
-                <rect x="90" y="85" width="60" height="12" rx="3" fill="#FF1E1E" fillOpacity="0.85" className="kh-vec-layer-pulse" />
-                <rect x="90" y="105" width="40" height="8" rx="2" fill="rgba(255,255,255,0.3)" />
-                <rect x="90" y="125" width="60" height="8" rx="2" fill="rgba(255,255,255,0.2)" />
-                <rect x="90" y="145" width="50" height="8" rx="2" fill="rgba(255,255,255,0.15)" className="kh-vec-layer-pulse" style={{ animationDelay: "0.6s" }} />
-              </svg>
-            </div>
-
-            <div className="w-full pt-3 border-t border-[var(--bento-border)] flex items-center justify-between text-[11px] font-mono text-[var(--bento-muted)]">
-              <span>Editorial Intelligence</span>
-              <span className="text-[var(--bento-text)] font-bold">Transparent Vector</span>
-            </div>
-          </div>
-        </div>
-      </header>
+        }
+      />
 
         {/* Navigation Sub-Bar */}
         <nav
           aria-label="KH Culture Sections"
-          className="flex flex-wrap items-center justify-between gap-3 pt-2"
+          className="workspace-os-glass p-3 sm:p-4 flex flex-wrap items-center justify-between gap-3"
         >
           <div className="flex flex-wrap items-center gap-2">
             {(
@@ -650,10 +607,10 @@ export const JournalPage: React.FC<JournalPageProps> = ({ onOpenAuth, onNavigate
                   key={tab.id}
                   type="button"
                   onClick={() => setViewMode(tab.id)}
-                  className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border text-xs font-['Space_Grotesk'] font-bold transition-colors cursor-pointer ${
+                  className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border text-xs font-['Space_Grotesk'] font-bold transition-colors cursor-pointer whitespace-nowrap ${
                     active
                       ? "bg-theme-accent text-white border-transparent shadow-sm"
-                      : "bg-[var(--bento-card)] border-[var(--bento-border)] text-[var(--bento-muted)] hover:text-[var(--bento-text)]"
+                      : "workspace-os-panel text-[var(--bento-muted)] hover:text-[var(--bento-text)]"
                   }`}
                 >
                   <Icon className="w-3.5 h-3.5" />
@@ -670,18 +627,18 @@ export const JournalPage: React.FC<JournalPageProps> = ({ onOpenAuth, onNavigate
 
 
       {siteNotice?.enabled && siteNotice.text && (
-        <div className="rounded-xl border border-[var(--accent-border)] bg-[var(--accent-light)] px-4 py-3 text-xs font-medium text-[var(--bento-text)]">
+        <div className="workspace-os-panel rounded-xl border-[var(--accent-border)] bg-[var(--accent-light)] px-4 py-3 text-xs font-medium text-[var(--bento-text)]">
           {siteNotice.text}
         </div>
       )}
 
       {feedError && (
-        <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs text-[var(--bento-text)]">
+        <div className="workspace-os-panel rounded-xl border-amber-500/30 bg-amber-500/10 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs text-[var(--bento-text)]">
           <span>{feedError}</span>
           <button
             type="button"
             onClick={() => void loadFeed()}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-card)] text-xs font-bold hover:border-[var(--accent-border)] cursor-pointer"
+            className="workspace-os-panel inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold hover:border-[var(--accent-border)] cursor-pointer"
           >
             <RefreshCw className="w-3 h-3" />
             <span>Retry Live Feed</span>
@@ -707,10 +664,10 @@ export const JournalPage: React.FC<JournalPageProps> = ({ onOpenAuth, onNavigate
                   key={p.id}
                   type="button"
                   onClick={() => setSelectedPillar(p.id)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer transition-colors ${
+                  className={`px-3 py-1.5 rounded-xl text-xs font-semibold border cursor-pointer transition-colors whitespace-nowrap ${
                     selectedPillar === p.id
                       ? "border-[var(--accent-border)] bg-[var(--accent-light)] text-[var(--accent-pill-text)]"
-                      : "border-[var(--bento-border)] bg-[var(--bento-card)] text-[var(--bento-muted)] hover:text-[var(--bento-text)]"
+                      : "workspace-os-panel text-[var(--bento-muted)] hover:text-[var(--bento-text)]"
                   }`}
                 >
                   {p.label}
@@ -721,10 +678,10 @@ export const JournalPage: React.FC<JournalPageProps> = ({ onOpenAuth, onNavigate
                 <button
                   type="button"
                   onClick={() => setOnlySaved((v) => !v)}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer transition-colors tabular-nums ${
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border cursor-pointer transition-colors tabular-nums whitespace-nowrap ${
                     onlySaved
                       ? "border-[var(--accent-border)] bg-[var(--accent-light)] text-[var(--accent-pill-text)]"
-                      : "border-[var(--bento-border)] bg-[var(--bento-card)] text-[var(--bento-muted)] hover:text-[var(--bento-text)]"
+                      : "workspace-os-panel text-[var(--bento-muted)] hover:text-[var(--bento-text)]"
                   }`}
                 >
                   <Bookmark className="w-3 h-3" />
@@ -739,7 +696,7 @@ export const JournalPage: React.FC<JournalPageProps> = ({ onOpenAuth, onNavigate
                   aria-label="Filter by Franchise"
                   value={selectedFranchise}
                   onChange={(e) => setSelectedFranchise(e.target.value as CultureFranchiseId | "all")}
-                  className="px-3 py-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-input)] text-xs text-[var(--bento-text)]"
+                  className="workspace-os-panel px-3 py-1.5 rounded-xl text-xs text-[var(--bento-text)]"
                 >
                   <option value="all">All Franchises</option>
                   {franchises.map((f) => (
@@ -754,7 +711,7 @@ export const JournalPage: React.FC<JournalPageProps> = ({ onOpenAuth, onNavigate
                 aria-label="Sort essays"
                 value={sortBy}
                 onChange={(e) => setSortBy(e.target.value as EditorialSortMode)}
-                className="px-3 py-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-input)] text-xs text-[var(--bento-text)]"
+                className="workspace-os-panel px-3 py-1.5 rounded-xl text-xs text-[var(--bento-text)]"
               >
                 <option value="latest">Latest Editions</option>
                 <option value="most_read">Most Read</option>
@@ -765,7 +722,7 @@ export const JournalPage: React.FC<JournalPageProps> = ({ onOpenAuth, onNavigate
           {loading ? (
             <JournalPageSkeleton />
           ) : filteredArticles.length === 0 ? (
-            <div className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-10 text-center space-y-4">
+            <div className="workspace-os-glass p-10 text-center space-y-4">
               <div className="font-mono text-[11px] uppercase tracking-[0.18em] text-[var(--accent-pill-text)] font-bold">
                 KH / CULTURE Archive
               </div>
@@ -788,12 +745,12 @@ export const JournalPage: React.FC<JournalPageProps> = ({ onOpenAuth, onNavigate
               {/* Magazine Spread Tier: Lead Feature + Popular / Desk Dispatch Column */}
               {leadArticle && (
                 <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-                  <div className="lg:col-span-8 rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] overflow-hidden grid grid-cols-1 md:grid-cols-12">
+                  <div className="lg:col-span-8 workspace-os-glass overflow-hidden grid grid-cols-1 md:grid-cols-12">
                     <button
                       type="button"
                       onClick={() => openArticle(leadArticle)}
                       aria-label={`Read lead dossier ${leadArticle.title}`}
-                      className="md:col-span-7 text-left cursor-pointer bg-zinc-950 overflow-hidden group focus:outline-none focus-visible:ring-2 focus-visible:ring-red-500"
+                      className="md:col-span-7 text-left cursor-pointer bg-bento-grid overflow-hidden group focus:outline-none focus-visible:ring-2 focus-visible:ring-red-500"
                     >
                       <EditorialThumbnail
                         article={leadArticle}
@@ -875,7 +832,7 @@ export const JournalPage: React.FC<JournalPageProps> = ({ onOpenAuth, onNavigate
                   </div>
 
                   {/* Right Magazine Index Column */}
-                  <aside className="lg:col-span-4 rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-5 flex flex-col justify-between gap-4">
+                  <aside className="lg:col-span-4 workspace-os-glass p-5 flex flex-col justify-between gap-4">
                     <div className="space-y-4">
                       <div className="flex items-center justify-between border-b border-[var(--bento-border)] pb-2.5">
                         <span className="font-mono text-[10px] font-bold uppercase tracking-[0.16em] text-[var(--accent-pill-text)]">
@@ -893,7 +850,7 @@ export const JournalPage: React.FC<JournalPageProps> = ({ onOpenAuth, onNavigate
                               key={item.id}
                               type="button"
                               onClick={() => openArticle(item)}
-                              className="w-full py-3 first:pt-1 last:pb-1 text-left flex items-start gap-3 group cursor-pointer focus:outline-none focus-visible:underline"
+                              className="workspace-os-row w-full py-3 first:pt-1 last:pb-1 px-1.5 rounded-lg text-left flex items-start gap-3 group cursor-pointer focus:outline-none focus-visible:underline"
                             >
                               <div className="w-20 shrink-0 rounded-lg overflow-hidden border border-[var(--bento-border)]">
                                 <EditorialThumbnail article={item} aspectClassName="aspect-[4/3]" />
@@ -973,7 +930,7 @@ export const JournalPage: React.FC<JournalPageProps> = ({ onOpenAuth, onNavigate
                       <button
                         type="button"
                         onClick={() => setVisibleCount((prev) => prev + PAGE_INCREMENT)}
-                        className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-card)] text-xs font-['Space_Grotesk'] font-bold text-[var(--bento-text)] hover:border-[var(--accent-border)] cursor-pointer transition-colors tabular-nums"
+                        className="workspace-os-panel inline-flex items-center gap-2 px-6 py-2.5 rounded-xl text-xs font-['Space_Grotesk'] font-bold text-[var(--bento-text)] hover:border-[var(--accent-border)] cursor-pointer transition-colors tabular-nums"
                       >
                         <span>
                           Load More Essays ({archiveArticles.length - visibleArchive.length} remaining)
@@ -998,11 +955,11 @@ export const JournalPage: React.FC<JournalPageProps> = ({ onOpenAuth, onNavigate
                       </h2>
                     </div>
                   </div>
-                  <div className="grid grid-cols-2 md:grid-cols-3 gap-3 sm:gap-4">
+                  <div className="grid grid-cols-2 md:grid-cols-3 gap-2.5 sm:gap-4">
                     {recommended.slice(0, 3).map((rec) => (
                       <div
                         key={rec.id}
-                        className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-4 flex flex-col justify-between gap-3"
+                        className="workspace-os-glass p-3 sm:p-4 flex flex-col justify-between gap-2.5 sm:gap-3"
                       >
                         <div className="space-y-1.5">
                           <div className="font-mono text-[10px] uppercase tracking-wider text-[var(--accent-pill-text)] font-bold">
@@ -1042,7 +999,7 @@ export const JournalPage: React.FC<JournalPageProps> = ({ onOpenAuth, onNavigate
               {isUnfilteredView && (radarItems.length > 0 || drops.length > 0) && (
                 <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 pt-4 border-t border-[var(--bento-border)]">
                   {radarItems.length > 0 && (
-                    <div className="lg:col-span-7 rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-5 sm:p-6 space-y-4">
+                    <div className="lg:col-span-7 workspace-os-glass p-5 sm:p-6 space-y-4">
                       <div className="flex items-center justify-between gap-3">
                         <div>
                           <div className="font-mono text-[10px] font-bold uppercase tracking-[0.16em] text-[var(--accent-pill-text)]">
@@ -1065,7 +1022,7 @@ export const JournalPage: React.FC<JournalPageProps> = ({ onOpenAuth, onNavigate
                         {radarItems.slice(0, 3).map((item) => (
                           <div
                             key={item.id}
-                            className="py-3 first:pt-0 last:pb-0 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                            className="workspace-os-row py-3 first:pt-0 last:pb-0 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
                           >
                             <div className="min-w-0">
                               <div className="font-mono text-[10px] uppercase tracking-wider text-[var(--bento-subtle)]">
@@ -1090,7 +1047,7 @@ export const JournalPage: React.FC<JournalPageProps> = ({ onOpenAuth, onNavigate
                     </div>
                   )}
 
-                  <div className="lg:col-span-5 rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-5 sm:p-6 flex flex-col justify-between gap-4">
+                  <div className="lg:col-span-5 workspace-os-glass p-5 sm:p-6 flex flex-col justify-between gap-4">
                     <div className="space-y-2">
                       <div className="font-mono text-[10px] font-bold uppercase tracking-[0.16em] text-[var(--accent-pill-text)]">
                         Working Studio Utilities
@@ -1114,7 +1071,7 @@ export const JournalPage: React.FC<JournalPageProps> = ({ onOpenAuth, onNavigate
                       <button
                         type="button"
                         onClick={() => setViewMode("participation")}
-                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] text-xs font-bold text-[var(--bento-text)] hover:border-[var(--accent-border)] cursor-pointer"
+                        className="workspace-os-panel inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold text-[var(--bento-text)] hover:border-[var(--accent-border)] cursor-pointer"
                       >
                         <Download className="w-3.5 h-3.5" />
                         <span>Creative Drops ({drops.length})</span>
@@ -1155,19 +1112,19 @@ export const JournalPage: React.FC<JournalPageProps> = ({ onOpenAuth, onNavigate
               Follow specific series to shape your reading recommendations and digest briefings.
             </p>
           </div>
-          <div className="grid grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">
+          <div className="grid grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-4">
             {franchises.map((fr) => {
               const isFollowed = followedFranchises.includes(fr.id);
               const count = articles.filter((a) => a.franchise === fr.id).length;
               return (
                 <div
                   key={fr.id}
-                  className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-5 flex flex-col justify-between gap-4"
+                  className="workspace-os-glass p-3 sm:p-5 flex flex-col justify-between gap-3 sm:gap-4"
                 >
                   <div className="space-y-2">
                     <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-wider">
                       <span className="text-[var(--accent-pill-text)] font-bold">{fr.cadence}</span>
-                      <span className="text-[var(--bento-subtle)]">{count} published</span>
+                      <span className="text-[var(--bento-subtle)] tabular-nums">{count} published</span>
                     </div>
                     <h3 className="font-['Space_Grotesk'] text-lg font-bold text-[var(--bento-text)]">
                       {fr.name}
@@ -1183,7 +1140,7 @@ export const JournalPage: React.FC<JournalPageProps> = ({ onOpenAuth, onNavigate
                       className={`px-3 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer ${
                         isFollowed
                           ? "border-[var(--accent-border)] bg-[var(--accent-light)] text-[var(--accent-pill-text)]"
-                          : "border-[var(--bento-border)] bg-[var(--bento-bg)] text-[var(--bento-muted)] hover:text-[var(--bento-text)]"
+                          : "workspace-os-panel text-[var(--bento-muted)] hover:text-[var(--bento-text)]"
                       }`}
                     >
                       {isFollowed ? "Following" : "Follow Franchise"}
@@ -1235,10 +1192,10 @@ export const JournalPage: React.FC<JournalPageProps> = ({ onOpenAuth, onNavigate
                   key={cat.id}
                   type="button"
                   onClick={() => setRadarCategoryFilter(cat.id)}
-                  className={`px-3 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer ${
+                  className={`px-3 py-1.5 rounded-xl border text-xs font-semibold cursor-pointer ${
                     radarCategoryFilter === cat.id
                       ? "border-[var(--accent-border)] bg-[var(--accent-light)] text-[var(--accent-pill-text)]"
-                      : "border-[var(--bento-border)] bg-[var(--bento-card)] text-[var(--bento-muted)]"
+                      : "workspace-os-panel text-[var(--bento-muted)]"
                   }`}
                 >
                   {cat.label}
@@ -1247,11 +1204,11 @@ export const JournalPage: React.FC<JournalPageProps> = ({ onOpenAuth, onNavigate
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-3 sm:gap-4">
+          <div className="grid grid-cols-2 gap-2.5 sm:gap-4">
             {filteredRadar.map((item) => (
               <div
                 key={item.id}
-                className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-5 flex flex-col justify-between gap-4"
+                className="workspace-os-glass p-3 sm:p-5 flex flex-col justify-between gap-3 sm:gap-4"
               >
                 <div className="space-y-2.5">
                   <div className="flex items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-wider">
@@ -1318,7 +1275,7 @@ export const JournalPage: React.FC<JournalPageProps> = ({ onOpenAuth, onNavigate
       )}
 
       {/* Culture Briefing Newsletter & Unsubscribe Bar */}
-      <section className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-6 sm:p-8 space-y-4">
+      <section className="workspace-os-glass p-6 sm:p-8 space-y-4">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
           <div className="space-y-1.5 max-w-xl">
             <div className="flex items-center gap-2 font-mono text-[10px] font-bold uppercase tracking-[0.18em] text-[var(--accent-pill-text)]">
@@ -1343,13 +1300,13 @@ export const JournalPage: React.FC<JournalPageProps> = ({ onOpenAuth, onNavigate
               value={digestEmail}
               onChange={(e) => setDigestEmail(e.target.value)}
               placeholder="you@studio.com"
-              className="flex-1 sm:w-56 px-3.5 py-2.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-input)] text-xs text-[var(--bento-text)]"
+              className="workspace-os-panel flex-1 sm:w-56 px-3.5 py-2.5 rounded-xl text-xs text-[var(--bento-text)]"
             />
             <select
               aria-label="Briefing track"
               value={digestTrack}
               onChange={(e) => setDigestTrack(e.target.value as "artist" | "brand" | "all")}
-              className="px-3 py-2.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-input)] text-xs text-[var(--bento-text)]"
+              className="workspace-os-panel px-3 py-2.5 rounded-xl text-xs text-[var(--bento-text)]"
             >
               <option value="all">All Tracks</option>
               <option value="artist">Artist Track</option>
@@ -1359,7 +1316,7 @@ export const JournalPage: React.FC<JournalPageProps> = ({ onOpenAuth, onNavigate
               aria-label="Digest frequency"
               value={digestFrequency}
               onChange={(e) => setDigestFrequency(e.target.value as "weekly" | "biweekly")}
-              className="px-3 py-2.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-input)] text-xs text-[var(--bento-text)]"
+              className="workspace-os-panel px-3 py-2.5 rounded-xl text-xs text-[var(--bento-text)]"
             >
               <option value="weekly">Weekly</option>
               <option value="biweekly">Bi-weekly</option>

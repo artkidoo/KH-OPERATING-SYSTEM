@@ -1,5 +1,6 @@
 import React from "react";
 import { ActiveTab } from "../../types";
+import { usePublicBrandContact } from "../../hooks/usePublicBrandContact";
 import {
   ArrowRight,
   Disc3,
@@ -9,50 +10,76 @@ import {
   Mail,
   CheckCircle2,
 } from "lucide-react";
+import { PageVectorHero } from "./PageVectorHero";
 
 interface PageProps {
   onNavigateTab: (tab: ActiveTab) => void;
   openBriefModal: () => void;
 }
 
-export const HelpCenterPage: React.FC<PageProps> = ({ onNavigateTab, openBriefModal }) => {
+const HELP_CATEGORIES = [
+  {
+    index: "01",
+    icon: Disc3,
+    tone: "text-theme-accent border-[var(--accent-border)] bg-[var(--accent-light)]",
+    title: "Release Readiness & Audio",
+    desc: "Mastering LUFS targets, 3000px DSP cover specs, split sheets, and editorial pitch timing.",
+    links: ["Loudness & Ceiling (-14 LUFS)", "14-Day DSP Pitch Window"],
+    spanFullOnMobile: false,
+  },
+  {
+    index: "02",
+    icon: Briefcase,
+    tone: "text-blue-500 border-blue-500/25 bg-blue-500/10",
+    title: "Brand Workspace & Kits",
+    desc: "Brand DNA architecture, visual tokens, product catalogs, and multi-channel rollout kits.",
+    links: ["Brand Positioning System", "30-Day Launch Sprint Setup"],
+    spanFullOnMobile: false,
+  },
+  {
+    index: "03",
+    icon: Users,
+    tone: "text-purple-500 border-purple-500/25 bg-purple-500/10",
+    title: "Collaboration & Roles",
+    desc: "Inviting team members, client approvals, revision tracking, and split sign-offs.",
+    links: ["Role & Member Permissions", "Digital Asset Sign-Offs"],
+    spanFullOnMobile: true,
+  },
+] as const;
+
+export const HelpCenterPage: React.FC<PageProps> = ({ onNavigateTab }) => {
+  const publicContact = usePublicBrandContact();
+
   return (
-    <div className="space-y-10 sm:space-y-14 py-3 sm:py-8 animate-fade-in text-left">
-      {/* Page Hero */}
-      <section className="relative overflow-hidden rounded-3xl bento-card p-6 sm:p-10 md:p-14 border border-[var(--bento-border)] bg-gradient-to-b from-[var(--bento-card)] to-[var(--bento-bg)]">
-        <div className="max-w-3xl space-y-4">
-          <div className="flex items-center gap-2 text-xs font-mono font-bold uppercase tracking-wider text-[var(--accent-pill-text)]">
-            <span className="h-[2px] w-4 bg-theme-accent shrink-0" />
-            <span>Keedohub Help Center</span>
-          </div>
-          <h1 className="font-['Space_Grotesk'] text-3xl sm:text-4xl md:text-5xl font-extrabold text-[var(--bento-text)] tracking-tight leading-tight">
-            How Can We Assist Your Workflow?
-          </h1>
-          <p className="text-base sm:text-lg text-[var(--bento-muted)] leading-relaxed font-normal">
-            Find guides, release checklists, mastering specifications, and troubleshooting steps to optimize your Keedohub workspace.
-          </p>
-          <div className="pt-2 flex flex-wrap items-center gap-3">
+    <div className="space-y-8 sm:space-y-12 py-3 sm:py-6 animate-fade-in text-left">
+      <PageVectorHero
+        kind="help"
+        eyebrow="KeedoHub Help Center"
+        title="How can we assist your workflow?"
+        description="Guides, release checklists, mastering specs, and troubleshooting paths for your Creative OS workspace."
+        actions={
+          <>
             <button
               onClick={() => onNavigateTab("docs")}
-              className="px-5 py-2.5 rounded-xl bg-theme-accent text-white font-bold text-xs sm:text-sm font-['Space_Grotesk'] flex items-center gap-2 shadow-md hover:scale-[1.02] active:scale-[0.98] transition-all cursor-pointer"
+              className="px-4 py-2 rounded-xl bg-theme-accent font-bold text-xs sm:text-sm font-['Space_Grotesk'] inline-flex items-center gap-2 shadow-sm hover:opacity-95 transition-opacity cursor-pointer whitespace-nowrap"
             >
-              <span>Browse Documentation</span>
+              <span>Browse Docs</span>
               <ArrowRight className="w-4 h-4" />
             </button>
             <button
               onClick={() => onNavigateTab("faq")}
-              className="px-5 py-2.5 rounded-xl bg-[var(--bento-card)] hover:bg-[var(--bento-elevated)] border border-[var(--bento-border)] text-[var(--bento-text)] font-semibold text-xs sm:text-sm transition-all cursor-pointer"
+              className="workspace-os-panel px-4 py-2 text-[var(--bento-text)] font-semibold text-xs sm:text-sm hover:border-[var(--accent-border)] transition-colors cursor-pointer whitespace-nowrap"
             >
               View FAQs
             </button>
-          </div>
-        </div>
-      </section>
+          </>
+        }
+      />
 
-      {/* Help Topics Grid */}
-      <section className="space-y-6">
-        <div className="space-y-2">
-          <div className="text-xs font-mono font-bold uppercase tracking-wider text-[var(--bento-muted)]">
+      {/* Support Categories */}
+      <section className="space-y-5">
+        <div className="space-y-1">
+          <div className="text-[10px] font-mono font-bold uppercase tracking-widest text-[var(--bento-muted)]">
             Browse By Topic
           </div>
           <h2 className="font-['Space_Grotesk'] text-2xl sm:text-3xl font-bold text-[var(--bento-text)]">
@@ -60,98 +87,67 @@ export const HelpCenterPage: React.FC<PageProps> = ({ onNavigateTab, openBriefMo
           </h2>
         </div>
 
-        <div className="grid grid-cols-2 gap-2.5 sm:gap-4 lg:grid-cols-3">
-          {/* Card 1 */}
-          <div className="bento-card p-3 sm:p-5 rounded-2xl border border-[var(--bento-border)] space-y-2 sm:space-y-3 transition-all hover:border-red-500/40">
-            <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-red-500/10 border border-red-500/20 flex items-center justify-center text-red-500">
-              <Disc3 className="w-4 h-4 sm:w-5 sm:h-5" />
-            </div>
-            <h3 className="font-['Space_Grotesk'] font-bold text-xs sm:text-base text-[var(--bento-text)]">
-              Release Readiness &amp; Audio
-            </h3>
-            <p className="text-[11px] sm:text-xs text-[var(--bento-muted)] leading-snug sm:leading-relaxed line-clamp-3">
-              Mastering LUFS, 3000px artwork, split sheets, and Spotify pitch deadlines.
-            </p>
-            <ul className="space-y-1.5 text-[10.5px] sm:text-xs text-[var(--bento-text)] pt-2 border-t border-[var(--bento-border)]">
-              <li className="hover:text-red-400 cursor-pointer flex items-center gap-1.5" onClick={() => onNavigateTab("docs")}>
-                <CheckCircle2 className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-red-500 shrink-0" />
-                <span className="truncate">Loudness &amp; Ceiling</span>
-              </li>
-              <li className="hover:text-red-400 cursor-pointer flex items-center gap-1.5" onClick={() => onNavigateTab("docs")}>
-                <CheckCircle2 className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-red-500 shrink-0" />
-                <span className="truncate">14-Day DSP Window</span>
-              </li>
-            </ul>
-          </div>
+        <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-3">
+          {HELP_CATEGORIES.map(({ index, icon: Icon, tone, title, desc, links, spanFullOnMobile }) => (
+            <div
+              key={title}
+              className={`workspace-os-glass p-4 sm:p-5 flex flex-col justify-between gap-4 ${
+                spanFullOnMobile ? "col-span-2 lg:col-span-1" : ""
+              }`}
+            >
+              <div className="space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className={`w-9 h-9 rounded-xl border flex items-center justify-center ${tone}`}>
+                    <Icon className="w-4 h-4" />
+                  </div>
+                  <span className="font-mono text-[10px] text-[var(--bento-subtle)] tabular-nums">
+                    {index}
+                  </span>
+                </div>
+                <h3 className="font-['Space_Grotesk'] font-bold text-sm sm:text-base text-[var(--bento-text)]">
+                  {title}
+                </h3>
+                <p className="text-xs text-[var(--bento-muted)] leading-relaxed">{desc}</p>
+              </div>
 
-          {/* Card 2 */}
-          <div className="bento-card p-3 sm:p-5 rounded-2xl border border-[var(--bento-border)] space-y-2 sm:space-y-3 transition-all hover:border-blue-500/40">
-            <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-blue-500/10 border border-blue-500/20 flex items-center justify-center text-blue-500">
-              <Briefcase className="w-4 h-4 sm:w-5 sm:h-5" />
+              <div className="divide-y divide-[var(--bento-border)] border-t border-[var(--bento-border)] pt-2">
+                {links.map((label) => (
+                  <button
+                    key={label}
+                    type="button"
+                    onClick={() => onNavigateTab("docs")}
+                    className="workspace-os-row w-full py-2 px-1 text-left text-[11px] sm:text-xs font-medium text-[var(--bento-text)] hover:text-theme-accent flex items-center gap-2 cursor-pointer transition-colors"
+                  >
+                    <CheckCircle2 className="w-3.5 h-3.5 text-theme-accent shrink-0" />
+                    <span className="truncate">{label}</span>
+                  </button>
+                ))}
+              </div>
             </div>
-            <h3 className="font-['Space_Grotesk'] font-bold text-xs sm:text-base text-[var(--bento-text)]">
-              Brand Workspace &amp; Kits
-            </h3>
-            <p className="text-[11px] sm:text-xs text-[var(--bento-muted)] leading-snug sm:leading-relaxed line-clamp-3">
-              Brand architecture, typography standards, brand kits and marketing systems.
-            </p>
-            <ul className="space-y-1.5 text-[10.5px] sm:text-xs text-[var(--bento-text)] pt-2 border-t border-[var(--bento-border)]">
-              <li className="hover:text-blue-400 cursor-pointer flex items-center gap-1.5" onClick={() => onNavigateTab("docs")}>
-                <CheckCircle2 className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-blue-500 shrink-0" />
-                <span className="truncate">Brand Positioning</span>
-              </li>
-              <li className="hover:text-blue-400 cursor-pointer flex items-center gap-1.5" onClick={() => onNavigateTab("docs")}>
-                <CheckCircle2 className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-blue-500 shrink-0" />
-                <span className="truncate">30-Day Sprint Setup</span>
-              </li>
-            </ul>
-          </div>
-
-          {/* Card 3 */}
-          <div className="bento-card p-3 sm:p-5 rounded-2xl border border-[var(--bento-border)] space-y-2 sm:space-y-3 transition-all hover:border-purple-500/40 col-span-2 lg:col-span-1">
-            <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-purple-500/10 border border-purple-500/20 flex items-center justify-center text-purple-500">
-              <Users className="w-4 h-4 sm:w-5 sm:h-5" />
-            </div>
-            <h3 className="font-['Space_Grotesk'] font-bold text-xs sm:text-base text-[var(--bento-text)]">
-              Collaboration &amp; Roles
-            </h3>
-            <p className="text-[11px] sm:text-xs text-[var(--bento-muted)] leading-snug sm:leading-relaxed line-clamp-3">
-              Inviting collaborators, client approvals, revision notes, and signed split sheets.
-            </p>
-            <ul className="space-y-1.5 text-[10.5px] sm:text-xs text-[var(--bento-text)] pt-2 border-t border-[var(--bento-border)]">
-              <li className="hover:text-purple-400 cursor-pointer flex items-center gap-1.5" onClick={() => onNavigateTab("docs")}>
-                <CheckCircle2 className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-purple-500 shrink-0" />
-                <span className="truncate">Member Permissions</span>
-              </li>
-              <li className="hover:text-purple-400 cursor-pointer flex items-center gap-1.5" onClick={() => onNavigateTab("docs")}>
-                <CheckCircle2 className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-purple-500 shrink-0" />
-                <span className="truncate">Digital Sign-Offs</span>
-              </li>
-            </ul>
-          </div>
+          ))}
         </div>
       </section>
 
-      {/* Direct Escalation Section */}
-      <section className="bento-card p-6 sm:p-10 rounded-2xl border border-[var(--bento-border)] grid grid-cols-1 md:grid-cols-2 gap-6 items-center">
-        <div className="space-y-3">
-          <div className="text-xs font-mono font-bold uppercase tracking-wider text-emerald-500">
+      {/* Live Human Support Bar */}
+      <section className="workspace-os-stage bg-bento-grid p-6 sm:p-8 grid grid-cols-1 md:grid-cols-[1.2fr_.8fr] gap-6 items-center">
+        <div className="space-y-2">
+          <div className="text-[10px] font-mono font-bold uppercase tracking-widest text-emerald-500">
             Live Human Support
           </div>
-          <h3 className="font-['Space_Grotesk'] text-2xl font-bold text-[var(--bento-text)]">
-            Need Direct Executive Assistance?
+          <h3 className="font-['Space_Grotesk'] text-xl sm:text-2xl font-bold text-[var(--bento-text)] [text-wrap:balance]">
+            Need Direct Studio Assistance?
           </h3>
-          <p className="text-sm text-[var(--bento-muted)] leading-relaxed">
-            Our technical and release operations producers are available on WhatsApp and email for priority troubleshooting or workspace setups.
+          <p className="text-xs sm:text-sm text-[var(--bento-muted)] leading-relaxed">
+            Our technical and release operations producers are available on WhatsApp and dispatch for priority workspace setup or troubleshooting.
           </p>
         </div>
 
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 justify-end">
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 md:justify-end">
           <a
-            href="https://wa.me/2348104465924"
+            href={publicContact.whatsappHref}
             target="_blank"
             rel="noopener noreferrer"
-            className="px-5 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs sm:text-sm font-['Space_Grotesk'] flex items-center justify-center gap-2 shadow-lg shadow-emerald-950/40 transition-transform hover:scale-105"
+            className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs sm:text-sm font-['Space_Grotesk'] inline-flex items-center justify-center gap-2 shadow-sm transition-colors whitespace-nowrap"
           >
             <PhoneCall className="w-4 h-4" />
             <span>Chat on WhatsApp</span>
@@ -159,7 +155,7 @@ export const HelpCenterPage: React.FC<PageProps> = ({ onNavigateTab, openBriefMo
 
           <button
             onClick={() => onNavigateTab("contact")}
-            className="px-5 py-3 rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] hover:bg-[var(--bento-card-hover)] text-xs sm:text-sm font-semibold text-[var(--bento-text)] flex items-center justify-center gap-2 transition-colors cursor-pointer"
+            className="workspace-os-panel px-4 py-2.5 text-xs sm:text-sm font-semibold text-[var(--bento-text)] hover:border-[var(--accent-border)] inline-flex items-center justify-center gap-2 transition-colors cursor-pointer whitespace-nowrap"
           >
             <Mail className="w-4 h-4" />
             <span>Submit Dispatch Ticket</span>

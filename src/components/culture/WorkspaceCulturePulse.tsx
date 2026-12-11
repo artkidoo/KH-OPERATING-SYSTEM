@@ -53,8 +53,8 @@ export const WorkspaceCulturePulse: React.FC<WorkspaceCulturePulseProps> = ({
       />
 
       {recommendations.length > 0 && (
-        <div className="bento-card p-4 sm:p-5 space-y-3 text-left">
-          <div className="flex items-center justify-between gap-2">
+        <div className="workspace-os-glass p-4 sm:p-5 space-y-3 text-left">
+          <div className="flex items-center justify-between gap-2 border-b border-[var(--bento-border)] pb-2.5">
             <div className="flex items-center gap-2 font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--accent-pill-text)]">
               <BookOpen className="w-3.5 h-3.5" />
               <span>From KH / CULTURE · Recommended Intelligence</span>
@@ -64,7 +64,7 @@ export const WorkspaceCulturePulse: React.FC<WorkspaceCulturePulseProps> = ({
             {recommendations.map((rec) => (
               <div
                 key={rec.id}
-                className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-3.5 flex items-start gap-3 justify-between"
+                className="workspace-os-row rounded-xl border border-[var(--bento-border)] p-3.5 flex items-start gap-3 justify-between"
               >
                 {rec.kind === "article" && (
                   <div className="w-20 shrink-0 rounded-lg overflow-hidden border border-[var(--bento-border)]">

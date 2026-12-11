@@ -103,57 +103,57 @@ function LayoutMiniGlyph({ layoutId }: { layoutId: BrandRoomLayoutId }) {
   switch (layoutId) {
     case "illustrated_story":
       return (
-        <svg viewBox="0 0 36 26" className="w-8 h-6 shrink-0 border border-theme-main bg-black/50">
+        <svg viewBox="0 0 36 26" className="w-8 h-6 shrink-0 rounded border border-[var(--bento-border)] bg-transparent">
           <rect x="3" y="3" width="30" height="10" fill="currentColor" opacity="0.28" />
           <circle cx="18" cy="8" r="3" fill="currentColor" opacity="0.85" />
-          <rect x="3" y="16" width="22" height="2.5" fill="#ffffff" opacity="0.9" />
-          <rect x="3" y="20" width="14" height="2" fill="#9ca3af" opacity="0.7" />
+          <rect x="3" y="16" width="22" height="2.5" fill="var(--bento-text)" opacity="0.85" />
+          <rect x="3" y="20" width="14" height="2" fill="var(--bento-muted)" opacity="0.65" />
         </svg>
       );
     case "split_showcase":
       return (
-        <svg viewBox="0 0 36 26" className="w-8 h-6 shrink-0 border border-theme-main bg-black/50">
+        <svg viewBox="0 0 36 26" className="w-8 h-6 shrink-0 rounded border border-[var(--bento-border)] bg-transparent">
           <rect x="20" y="0" width="16" height="26" fill="currentColor" opacity="0.22" />
           <line x1="20" y1="0" x2="20" y2="26" stroke="currentColor" strokeWidth="1.5" />
-          <rect x="3" y="7" width="13" height="3" fill="#ffffff" opacity="0.9" />
+          <rect x="3" y="7" width="13" height="3" fill="var(--bento-text)" opacity="0.85" />
           <circle cx="28" cy="13" r="5" fill="currentColor" opacity="0.6" />
         </svg>
       );
     case "brutalist_typo":
       return (
-        <svg viewBox="0 0 36 26" className="w-8 h-6 shrink-0 border border-theme-main bg-black/50">
-          <rect x="3" y="4" width="30" height="2" fill="#ffffff" />
-          <rect x="3" y="9" width="20" height="4" fill="#ffffff" opacity="0.95" />
+        <svg viewBox="0 0 36 26" className="w-8 h-6 shrink-0 rounded border border-[var(--bento-border)] bg-transparent">
+          <rect x="3" y="4" width="30" height="2" fill="var(--bento-text)" opacity="0.9" />
+          <rect x="3" y="9" width="20" height="4" fill="var(--bento-text)" opacity="0.85" />
           <rect x="3" y="15" width="16" height="4" fill="currentColor" opacity="0.85" />
           <rect x="23" y="8" width="10" height="10" fill="currentColor" opacity="0.3" />
         </svg>
       );
     case "diagram_explainer":
       return (
-        <svg viewBox="0 0 36 26" className="w-8 h-6 shrink-0 border border-theme-main bg-black/50">
+        <svg viewBox="0 0 36 26" className="w-8 h-6 shrink-0 rounded border border-[var(--bento-border)] bg-transparent">
           <rect x="4" y="4" width="9" height="7" fill="currentColor" opacity="0.45" />
           <rect x="23" y="4" width="9" height="7" fill="currentColor" opacity="0.7" />
-          <line x1="13" y1="7.5" x2="23" y2="7.5" stroke="#ffffff" strokeWidth="1" />
-          <rect x="4" y="16" width="24" height="3" fill="#ffffff" opacity="0.9" />
-          <rect x="4" y="21" width="16" height="2" fill="#9ca3af" opacity="0.6" />
+          <line x1="13" y1="7.5" x2="23" y2="7.5" stroke="var(--bento-text)" strokeWidth="1" />
+          <rect x="4" y="16" width="24" height="3" fill="var(--bento-text)" opacity="0.85" />
+          <rect x="4" y="21" width="16" height="2" fill="var(--bento-muted)" opacity="0.6" />
         </svg>
       );
     case "kinetic_poster":
       return (
-        <svg viewBox="0 0 36 26" className="w-8 h-6 shrink-0 border border-theme-main bg-black/50">
+        <svg viewBox="0 0 36 26" className="w-8 h-6 shrink-0 rounded border border-[var(--bento-border)] bg-transparent">
           <polygon points="16,0 36,0 36,20 8,26" fill="currentColor" opacity="0.22" />
           <line x1="0" y1="22" x2="36" y2="8" stroke="currentColor" strokeWidth="1.5" />
-          <rect x="4" y="6" width="14" height="3" fill="#ffffff" opacity="0.9" />
-          <rect x="4" y="11" width="10" height="2" fill="#9ca3af" opacity="0.7" />
+          <rect x="4" y="6" width="14" height="3" fill="var(--bento-text)" opacity="0.85" />
+          <rect x="4" y="11" width="10" height="2" fill="var(--bento-muted)" opacity="0.65" />
         </svg>
       );
     default:
       return (
-        <svg viewBox="0 0 36 26" className="w-8 h-6 shrink-0 border border-theme-main bg-black/50">
-          <line x1="4" y1="5" x2="32" y2="5" stroke="#9ca3af" strokeWidth="0.7" opacity="0.5" />
+        <svg viewBox="0 0 36 26" className="w-8 h-6 shrink-0 rounded border border-[var(--bento-border)] bg-transparent">
+          <line x1="4" y1="5" x2="32" y2="5" stroke="var(--bento-muted)" strokeWidth="0.7" opacity="0.5" />
           <rect x="22" y="7" width="10" height="9" fill="currentColor" opacity="0.3" />
-          <rect x="4" y="8" width="15" height="3" fill="#ffffff" opacity="0.9" />
-          <rect x="4" y="13" width="14" height="2" fill="#9ca3af" opacity="0.7" />
+          <rect x="4" y="8" width="15" height="3" fill="var(--bento-text)" opacity="0.85" />
+          <rect x="4" y="13" width="14" height="2" fill="var(--bento-muted)" opacity="0.65" />
           <rect x="4" y="19" width="11" height="3.5" fill="currentColor" />
         </svg>
       );
@@ -881,12 +881,12 @@ export const BrandRoomTab: React.FC<BrandRoomTabProps> = ({
 
   return (
     <div className="space-y-6 animate-fadeIn">
-      {/* CLEAN ARCHITECTURAL STUDIO HEADER & NAVIGATION */}
-      <div className="border-b border-theme-main space-y-4">
+      {/* FROSTED OS STUDIO COMMAND HEADER & APPLICATION DOCK */}
+      <div className="workspace-os-glass p-4 sm:p-5 space-y-4">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div className="space-y-1">
             <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono text-theme-muted">
-              <span className="text-[#FF1E1E] font-bold uppercase tracking-[0.18em]">
+              <span className="text-[var(--accent-color)] font-bold uppercase tracking-[0.18em]">
                 KeedoHub Creative Studio
               </span>
               <span>·</span>
@@ -898,7 +898,7 @@ export const BrandRoomTab: React.FC<BrandRoomTabProps> = ({
               Brand Room — Editorial Studio, Planner &amp; Motion Lab
             </h3>
             {!canMutate && (
-              <p className="text-xs text-amber-400 flex items-center gap-1.5 pt-0.5">
+              <p className="text-xs text-amber-500 flex items-center gap-1.5 pt-0.5">
                 <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
                 <span>Support access active: read-only browsing and export pack downloads enabled.</span>
               </p>
@@ -910,7 +910,7 @@ export const BrandRoomTab: React.FC<BrandRoomTabProps> = ({
               <button
                 type="button"
                 onClick={() => resetStudioNew()}
-                className="px-3.5 py-2 bg-[#FF1E1E] hover:bg-[#e11616] text-xs font-bold text-white flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                className="px-4 py-2 rounded-xl bg-[var(--accent-color)] hover:opacity-90 text-xs font-bold text-white flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-opacity"
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span>New Artwork</span>
@@ -919,7 +919,7 @@ export const BrandRoomTab: React.FC<BrandRoomTabProps> = ({
             <button
               type="button"
               onClick={() => void loadAll()}
-              className="px-3 py-2 border border-theme-main bg-theme-card hover:bg-theme-elevated text-xs font-semibold text-theme-muted hover:text-theme-main flex items-center gap-1.5 cursor-pointer"
+              className="p-2.5 rounded-xl border border-[var(--bento-border)] bg-theme-card/30 hover:border-[var(--accent-color)]/60 text-xs font-semibold text-theme-muted hover:text-theme-main flex items-center gap-1.5 cursor-pointer transition-colors"
               title="Reload Brand Room Studio"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
@@ -927,16 +927,19 @@ export const BrandRoomTab: React.FC<BrandRoomTabProps> = ({
           </div>
         </div>
 
-        {/* Hairline Architectural Destination Bar */}
-        <nav aria-label="Brand Room studio sections" className="flex items-center gap-5 overflow-x-auto no-scrollbar">
+        {/* Frosted OS Destination Bar */}
+        <nav
+          aria-label="Brand Room studio sections"
+          className="pt-3 border-t border-[var(--bento-border)] flex items-center gap-1.5 overflow-x-auto no-scrollbar"
+        >
           {(
             [
-              { id: "overview", label: "Studio Overview", icon: Compass },
-              { id: "planner", label: `Content Planner (${planItems.length})`, icon: Calendar },
-              { id: "motion", label: `Motion Creative (${motionCompositions.length})`, icon: Film },
-              { id: "library", label: `Library & Resources (${assets.length})`, icon: Layers },
-              { id: "studio", label: "Studio Composer", icon: Wand2 },
-              { id: "brand-kit", label: "Brand Kit", icon: Palette },
+              { id: "overview", label: "Studio Overview", count: null, icon: Compass },
+              { id: "planner", label: "Content Planner", count: planItems.length, icon: Calendar },
+              { id: "motion", label: "Motion Creative", count: motionCompositions.length, icon: Film },
+              { id: "library", label: "Library & Resources", count: assets.length, icon: Layers },
+              { id: "studio", label: "Studio Composer", count: null, icon: Wand2 },
+              { id: "brand-kit", label: "Brand Kit", count: null, icon: Palette },
             ] as const
           ).map((tab) => {
             const Icon = tab.icon;
@@ -946,14 +949,19 @@ export const BrandRoomTab: React.FC<BrandRoomTabProps> = ({
                 key={tab.id}
                 type="button"
                 onClick={() => setDestination(tab.id)}
-                className={`pb-3 border-b-2 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+                className={`px-3.5 py-2 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
                   active
-                    ? "border-[#FF1E1E] text-theme-main"
-                    : "border-transparent text-theme-muted hover:text-theme-main"
+                    ? "border-[var(--accent-color)]/60 bg-[var(--accent-color)]/12 text-theme-main shadow-sm"
+                    : "border-transparent hover:border-[var(--bento-border)] hover:bg-theme-card/40 text-theme-muted hover:text-theme-main"
                 }`}
               >
-                <Icon className={`w-3.5 h-3.5 ${active ? "text-[#FF1E1E]" : ""}`} />
+                <Icon className={`w-3.5 h-3.5 ${active ? "text-[var(--accent-color)]" : ""}`} />
                 <span>{tab.label}</span>
+                {tab.count !== null && (
+                  <span className="font-mono text-[10px] tabular-nums opacity-75">
+                    ({tab.count})
+                  </span>
+                )}
               </button>
             );
           })}
@@ -962,19 +970,19 @@ export const BrandRoomTab: React.FC<BrandRoomTabProps> = ({
 
       {notice && (
         <div
-          className={`px-4 py-2.5 border text-xs flex items-center justify-between gap-2 ${
+          className={`px-4 py-3 rounded-2xl border backdrop-blur-md text-xs flex items-center justify-between gap-2 ${
             notice.type === "error"
-              ? "bg-rose-950/30 border-rose-500/40 text-rose-200"
+              ? "bg-rose-500/10 border-rose-500/35 text-rose-500"
               : notice.type === "success"
-              ? "bg-emerald-950/30 border-emerald-500/40 text-emerald-200"
-              : "bg-sky-950/30 border-sky-500/40 text-sky-200"
+              ? "bg-emerald-500/10 border-emerald-500/35 text-emerald-500"
+              : "bg-sky-500/10 border-sky-500/35 text-sky-500"
           }`}
         >
-          <span>{notice.text}</span>
+          <span className="font-medium">{notice.text}</span>
           <button
             type="button"
             onClick={() => setNotice(null)}
-            className="text-[11px] opacity-75 hover:opacity-100 cursor-pointer"
+            className="text-[11px] font-semibold opacity-75 hover:opacity-100 cursor-pointer"
           >
             Dismiss
           </button>
@@ -1188,10 +1196,10 @@ export const BrandRoomTab: React.FC<BrandRoomTabProps> = ({
       {/* DESTINATION 5: STATIC & PRINT STUDIO COMPOSER */}
       {destination === "studio" && (
         <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
-          {/* LEFT: CLEAN WORKBENCH INSPECTOR (6 cols) */}
-          <div className="xl:col-span-6 border border-theme-main bg-theme-card overflow-hidden">
-            <div className="px-4 py-3 border-b border-theme-main flex flex-wrap items-center justify-between gap-2 bg-theme-main/30">
-              <div className="flex items-center gap-1">
+          {/* LEFT: CLEAN OS WORKBENCH INSPECTOR (6 cols) */}
+          <div className="xl:col-span-6 workspace-os-glass overflow-hidden">
+            <div className="px-4 py-3 border-b border-[var(--bento-border)] flex flex-wrap items-center justify-between gap-2 bg-theme-card/25">
+              <div className="flex items-center gap-1.5">
                 {(
                   [
                     { id: "brief", label: "Brief & Illustration" },
@@ -1203,10 +1211,10 @@ export const BrandRoomTab: React.FC<BrandRoomTabProps> = ({
                     key={tab.id}
                     type="button"
                     onClick={() => setInspectorSection(tab.id)}
-                    className={`px-3 py-1.5 text-xs font-semibold cursor-pointer transition-colors ${
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
                       inspectorSection === tab.id
-                        ? "bg-[#FF1E1E] text-white"
-                        : "text-theme-muted hover:text-theme-main"
+                        ? "bg-[var(--accent-color)] text-white"
+                        : "text-theme-muted hover:text-theme-main hover:bg-theme-card/40"
                     }`}
                   >
                     {tab.label}
@@ -1214,7 +1222,7 @@ export const BrandRoomTab: React.FC<BrandRoomTabProps> = ({
                 ))}
               </div>
               {editingAsset && (
-                <span className="text-[11px] font-mono uppercase text-emerald-400">
+                <span className="text-[11px] font-mono uppercase text-emerald-500 font-semibold">
                   {editingAsset.status.replace("_", " ")}
                 </span>
               )}
@@ -1233,7 +1241,7 @@ export const BrandRoomTab: React.FC<BrandRoomTabProps> = ({
                         value={title}
                         disabled={!canMutate}
                         onChange={(e) => setTitle(e.target.value)}
-                        className="w-full px-3 py-2 bg-theme-input border border-theme-main text-xs text-theme-main"
+                        className="w-full px-3 py-2 rounded-xl bg-theme-input border border-[var(--bento-border)] text-xs text-theme-main"
                       />
                     </div>
                     <div>
@@ -1252,7 +1260,7 @@ export const BrandRoomTab: React.FC<BrandRoomTabProps> = ({
                             setTargetAudience(meta.defaultAudience);
                           }
                         }}
-                        className="w-full px-3 py-2 bg-theme-input border border-theme-main text-xs text-theme-main"
+                        className="w-full px-3 py-2 rounded-xl bg-theme-input border border-[var(--bento-border)] text-xs text-theme-main"
                       >
                         {categories.map((c) => (
                           <option key={c.id} value={c.id}>
@@ -1269,7 +1277,7 @@ export const BrandRoomTab: React.FC<BrandRoomTabProps> = ({
                         value={collectionId}
                         disabled={!canMutate}
                         onChange={(e) => setCollectionId(e.target.value)}
-                        className="w-full px-3 py-2 bg-theme-input border border-theme-main text-xs text-theme-main"
+                        className="w-full px-3 py-2 rounded-xl bg-theme-input border border-[var(--bento-border)] text-xs text-theme-main"
                       >
                         <option value="">Standalone Studio Visual</option>
                         {collections.map((col) => (
@@ -1288,7 +1296,7 @@ export const BrandRoomTab: React.FC<BrandRoomTabProps> = ({
                         value={scheduledDate}
                         disabled={!canMutate}
                         onChange={(e) => setScheduledDate(e.target.value)}
-                        className="w-full px-3 py-2 bg-theme-input border border-theme-main text-xs text-theme-main"
+                        className="w-full px-3 py-2 rounded-xl bg-theme-input border border-[var(--bento-border)] text-xs text-theme-main"
                       />
                     </div>
                   </div>
@@ -1301,7 +1309,7 @@ export const BrandRoomTab: React.FC<BrandRoomTabProps> = ({
                       value={illustrationId}
                       disabled={!canMutate}
                       onChange={(e) => setIllustrationId(e.target.value as BrandRoomIllustrationId)}
-                      className="w-full px-3 py-2 bg-theme-input border border-theme-main text-xs text-theme-main font-medium"
+                      className="w-full px-3 py-2 rounded-xl bg-theme-input border border-[var(--bento-border)] text-xs text-theme-main font-medium"
                     >
                       {illustrations.map((il) => (
                         <option key={il.id} value={il.id}>
@@ -1321,7 +1329,7 @@ export const BrandRoomTab: React.FC<BrandRoomTabProps> = ({
                         value={topic}
                         disabled={!canMutate}
                         onChange={(e) => setTopic(e.target.value)}
-                        className="w-full px-3 py-2 bg-theme-input border border-theme-main text-xs text-theme-main"
+                        className="w-full px-3 py-2 rounded-xl bg-theme-input border border-[var(--bento-border)] text-xs text-theme-main"
                       />
                     </div>
                     <div>
@@ -1333,7 +1341,7 @@ export const BrandRoomTab: React.FC<BrandRoomTabProps> = ({
                         value={targetAudience}
                         disabled={!canMutate}
                         onChange={(e) => setTargetAudience(e.target.value)}
-                        className="w-full px-3 py-2 bg-theme-input border border-theme-main text-xs text-theme-main"
+                        className="w-full px-3 py-2 rounded-xl bg-theme-input border border-[var(--bento-border)] text-xs text-theme-main"
                       />
                     </div>
                   </div>
@@ -1345,7 +1353,7 @@ export const BrandRoomTab: React.FC<BrandRoomTabProps> = ({
                           type="button"
                           onClick={() => void handleAiCompose()}
                           disabled={composing}
-                          className="px-4 py-2 bg-[#FF1E1E] hover:bg-[#e11616] text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                          className="px-4 py-2 rounded-xl bg-[var(--accent-color)] hover:opacity-90 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50 transition-opacity"
                         >
                           <Sparkles className={`w-3.5 h-3.5 ${composing ? "animate-spin" : ""}`} />
                           <span>{composing ? "Composing…" : "Generate Art Direction + Variants"}</span>
@@ -1355,7 +1363,7 @@ export const BrandRoomTab: React.FC<BrandRoomTabProps> = ({
                         </span>
                       </div>
                       {similarityWarnings.length > 0 && (
-                        <div className="border border-amber-500/40 bg-amber-500/10 p-2.5 text-xs text-amber-200">
+                        <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-2.5 text-xs text-amber-500">
                           Matches &ldquo;{similarityWarnings[0].targetHeadline}&rdquo; (
                           {Math.round(similarityWarnings[0].similarityScore * 100)}% overlap). Consider tightening your hook.
                         </div>
@@ -1377,7 +1385,7 @@ export const BrandRoomTab: React.FC<BrandRoomTabProps> = ({
                         value={eyebrow}
                         disabled={!canMutate}
                         onChange={(e) => setEyebrow(e.target.value)}
-                        className="w-full px-3 py-2 bg-theme-input border border-theme-main text-xs font-mono text-theme-main"
+                        className="w-full px-3 py-2 rounded-xl bg-theme-input border border-[var(--bento-border)] text-xs font-mono text-theme-main"
                       />
                     </div>
                     <div>
@@ -1389,7 +1397,7 @@ export const BrandRoomTab: React.FC<BrandRoomTabProps> = ({
                         value={ctaLabel}
                         disabled={!canMutate}
                         onChange={(e) => setCtaLabel(e.target.value)}
-                        className="w-full px-3 py-2 bg-theme-input border border-theme-main text-xs text-theme-main"
+                        className="w-full px-3 py-2 rounded-xl bg-theme-input border border-[var(--bento-border)] text-xs text-theme-main"
                       />
                     </div>
                   </div>
@@ -1402,7 +1410,7 @@ export const BrandRoomTab: React.FC<BrandRoomTabProps> = ({
                       value={headline}
                       disabled={!canMutate}
                       onChange={(e) => setHeadline(e.target.value)}
-                      className="w-full px-3 py-2 bg-theme-input border border-theme-main text-xs font-semibold text-theme-main"
+                      className="w-full px-3 py-2 rounded-xl bg-theme-input border border-[var(--bento-border)] text-xs font-semibold text-theme-main"
                     />
                   </div>
                   <div>
@@ -1414,7 +1422,7 @@ export const BrandRoomTab: React.FC<BrandRoomTabProps> = ({
                       value={subheadline}
                       disabled={!canMutate}
                       onChange={(e) => setSubheadline(e.target.value)}
-                      className="w-full px-3 py-2 bg-theme-input border border-theme-main text-xs text-theme-main"
+                      className="w-full px-3 py-2 rounded-xl bg-theme-input border border-[var(--bento-border)] text-xs text-theme-main"
                     />
                   </div>
                   <div>
@@ -1425,7 +1433,7 @@ export const BrandRoomTab: React.FC<BrandRoomTabProps> = ({
                       value={contactTreatment}
                       disabled={!canMutate}
                       onChange={(e) => setContactTreatment(e.target.value as BrandRoomContactTreatmentId)}
-                      className="w-full px-3 py-2 bg-theme-input border border-theme-main text-xs text-theme-main"
+                      className="w-full px-3 py-2 rounded-xl bg-theme-input border border-[var(--bento-border)] text-xs text-theme-main"
                     >
                       {contactTreatments.map((ct) => (
                         <option key={ct.id} value={ct.id}>
@@ -1442,7 +1450,7 @@ export const BrandRoomTab: React.FC<BrandRoomTabProps> = ({
                       <button
                         type="button"
                         onClick={() => void copyCaptionPack("caption-box", headline, caption, hashtagsText)}
-                        className="text-[11px] font-semibold text-[#FF1E1E] hover:underline flex items-center gap-1 cursor-pointer"
+                        className="text-[11px] font-semibold text-[var(--accent-color)] hover:underline flex items-center gap-1 cursor-pointer"
                       >
                         {copiedId === "caption-box" ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
                         <span>Copy Pack</span>
@@ -1453,7 +1461,7 @@ export const BrandRoomTab: React.FC<BrandRoomTabProps> = ({
                       value={caption}
                       disabled={!canMutate}
                       onChange={(e) => setCaption(e.target.value)}
-                      className="w-full px-3 py-2 bg-theme-input border border-theme-main text-xs text-theme-main"
+                      className="w-full px-3 py-2 rounded-xl bg-theme-input border border-[var(--bento-border)] text-xs text-theme-main"
                     />
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 mt-2">
                       <input
@@ -1461,14 +1469,14 @@ export const BrandRoomTab: React.FC<BrandRoomTabProps> = ({
                         value={hashtagsText}
                         disabled={!canMutate}
                         onChange={(e) => setHashtagsText(e.target.value)}
-                        className="w-full px-3 py-1.5 bg-theme-input border border-theme-main text-xs font-mono text-theme-main"
+                        className="w-full px-3 py-1.5 rounded-xl bg-theme-input border border-[var(--bento-border)] text-xs font-mono text-theme-main"
                       />
                       <input
                         type="text"
                         value={altText}
                         disabled={!canMutate}
                         onChange={(e) => setAltText(e.target.value)}
-                        className="w-full px-3 py-1.5 bg-theme-input border border-theme-main text-xs text-theme-main"
+                        className="w-full px-3 py-1.5 rounded-xl bg-theme-input border border-[var(--bento-border)] text-xs text-theme-main"
                       />
                     </div>
                   </div>
@@ -1487,25 +1495,25 @@ export const BrandRoomTab: React.FC<BrandRoomTabProps> = ({
                           type="button"
                           disabled={repurposing}
                           onClick={() => void handleRepurposeAsset("ig_story", false)}
-                          className="px-2.5 py-1 border border-theme-main bg-theme-elevated text-[11px] font-semibold text-theme-main flex items-center gap-1 cursor-pointer"
+                          className="px-2.5 py-1 rounded-lg border border-[var(--bento-border)] bg-theme-card/30 text-[11px] font-semibold text-theme-main flex items-center gap-1 cursor-pointer"
                         >
-                          <Repeat className="w-3 h-3 text-[#FF1E1E]" />
+                          <Repeat className="w-3 h-3 text-[var(--accent-color)]" />
                           <span>Add Story Variant</span>
                         </button>
                         <button
                           type="button"
                           disabled={repurposing}
                           onClick={() => void handleRepurposeAsset("linkedin_post", true)}
-                          className="px-2.5 py-1 border border-theme-main bg-theme-elevated text-[11px] font-semibold text-theme-main flex items-center gap-1 cursor-pointer"
+                          className="px-2.5 py-1 rounded-lg border border-[var(--bento-border)] bg-theme-card/30 text-[11px] font-semibold text-theme-main flex items-center gap-1 cursor-pointer"
                         >
-                          <Repeat className="w-3 h-3 text-emerald-400" />
+                          <Repeat className="w-3 h-3 text-emerald-500" />
                           <span>Clone LinkedIn Draft</span>
                         </button>
                       </div>
                     )}
                   </div>
                   {variants.length === 0 ? (
-                    <div className="p-6 border border-theme-main bg-theme-main/30 text-center space-y-2">
+                    <div className="p-6 rounded-2xl border border-[var(--bento-border)] bg-theme-card/20 text-center space-y-2">
                       <p className="text-xs text-theme-muted">
                         Use &ldquo;Generate Art Direction + Variants&rdquo; in Brief &amp; Illustration to create multi-channel variants.
                       </p>
@@ -1525,10 +1533,10 @@ export const BrandRoomTab: React.FC<BrandRoomTabProps> = ({
                               setSubheadline(v.subheadline);
                               setCtaLabel(v.ctaLabel);
                             }}
-                            className={`p-3 border text-left cursor-pointer space-y-1 ${
+                            className={`p-3 rounded-xl border text-left cursor-pointer space-y-1 transition-colors ${
                               formatId === v.formatId
-                                ? "border-[#FF1E1E] bg-[#FF1E1E]/10"
-                                : "border-theme-main bg-theme-main/30"
+                                ? "border-[var(--accent-color)] bg-[var(--accent-color)]/10"
+                                : "border-[var(--bento-border)] bg-theme-card/25 hover:border-[var(--accent-color)]/50"
                             }`}
                           >
                             <div className="flex items-center justify-between text-[11px] font-mono">
@@ -1545,7 +1553,7 @@ export const BrandRoomTab: React.FC<BrandRoomTabProps> = ({
               )}
 
               {/* Layouts + Palettes */}
-              <div className="pt-4 border-t border-theme-main space-y-3">
+              <div className="pt-4 border-t border-[var(--bento-border)] space-y-3">
                 <span className="block text-[10px] font-mono uppercase tracking-wider text-theme-muted">
                   Composition Layouts ({layouts.length})
                 </span>
@@ -1556,13 +1564,13 @@ export const BrandRoomTab: React.FC<BrandRoomTabProps> = ({
                       type="button"
                       disabled={!canMutate}
                       onClick={() => setLayoutId(l.id)}
-                      className={`p-2 border text-left cursor-pointer flex flex-col gap-1.5 ${
+                      className={`p-2 rounded-xl border text-left cursor-pointer flex flex-col gap-1.5 transition-colors ${
                         layoutId === l.id
-                          ? "border-[#FF1E1E] bg-[#FF1E1E]/10 text-theme-main"
-                          : "border-theme-main bg-theme-main/30 text-theme-muted hover:text-theme-main"
+                          ? "border-[var(--accent-color)] bg-[var(--accent-color)]/10 text-theme-main"
+                          : "border-[var(--bento-border)] bg-theme-card/20 text-theme-muted hover:text-theme-main"
                       }`}
                     >
-                      <div className="text-[#FF1E1E]">
+                      <div className="text-[var(--accent-color)]">
                         <LayoutMiniGlyph layoutId={l.id} />
                       </div>
                       <div className="text-[11px] font-semibold leading-tight text-theme-main line-clamp-1">
@@ -1583,14 +1591,14 @@ export const BrandRoomTab: React.FC<BrandRoomTabProps> = ({
                         type="button"
                         disabled={!canMutate}
                         onClick={() => setPaletteId(pal.id)}
-                        className={`p-2 border flex items-center gap-2 text-left cursor-pointer ${
+                        className={`p-2 rounded-xl border flex items-center gap-2 text-left cursor-pointer transition-colors ${
                           paletteId === pal.id
-                            ? "border-[#FF1E1E] bg-theme-elevated"
-                            : "border-theme-main bg-theme-main/40"
+                            ? "border-[var(--accent-color)] bg-[var(--accent-color)]/10"
+                            : "border-[var(--bento-border)] bg-theme-card/25 hover:border-[var(--accent-color)]/40"
                         }`}
                       >
-                        <span className="w-4 h-4 shrink-0 border border-white/15" style={{ backgroundColor: pal.background }} />
-                        <span className="w-2 h-4 shrink-0" style={{ backgroundColor: pal.accent }} />
+                        <span className="w-4 h-4 rounded-sm shrink-0 border border-[var(--bento-border)]" style={{ backgroundColor: pal.background }} />
+                        <span className="w-2 h-4 rounded-sm shrink-0" style={{ backgroundColor: pal.accent }} />
                         <span className="text-[11px] truncate text-theme-main font-medium">{pal.name}</span>
                       </button>
                     ))}
@@ -1599,12 +1607,12 @@ export const BrandRoomTab: React.FC<BrandRoomTabProps> = ({
               </div>
 
               {canMutate && (
-                <div className="pt-4 border-t border-theme-main flex flex-wrap items-center gap-2">
+                <div className="pt-4 border-t border-[var(--bento-border)] flex flex-wrap items-center gap-2">
                   <button
                     type="button"
                     onClick={() => void handleSaveDraft()}
                     disabled={saving}
-                    className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+                    className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold cursor-pointer disabled:opacity-50 transition-colors"
                   >
                     {saving ? "Saving…" : editingAssetId ? "Save Updates" : "Save Asset Draft"}
                   </button>
@@ -1612,7 +1620,7 @@ export const BrandRoomTab: React.FC<BrandRoomTabProps> = ({
                     <button
                       type="button"
                       onClick={() => void handleStatusChange(editingAsset.id, "approved")}
-                      className="px-3 py-2 border border-emerald-500/40 bg-emerald-500/10 text-emerald-300 text-xs font-semibold cursor-pointer"
+                      className="px-3 py-2 rounded-xl border border-emerald-500/40 bg-emerald-500/10 text-emerald-500 text-xs font-semibold cursor-pointer"
                     >
                       Approve Asset
                     </button>
@@ -1632,9 +1640,9 @@ export const BrandRoomTab: React.FC<BrandRoomTabProps> = ({
                       });
                       setDestination("motion");
                     }}
-                    className="px-3 py-2 border border-theme-main bg-theme-elevated hover:border-[#FF1E1E]/60 text-theme-main text-xs font-semibold cursor-pointer flex items-center gap-1.5"
+                    className="px-3 py-2 rounded-xl border border-[var(--bento-border)] bg-theme-card/30 hover:border-[var(--accent-color)]/60 text-theme-main text-xs font-semibold cursor-pointer flex items-center gap-1.5 transition-colors"
                   >
-                    <Film className="w-3.5 h-3.5 text-[#FF1E1E]" />
+                    <Film className="w-3.5 h-3.5 text-[var(--accent-color)]" />
                     <span>Animate in Motion</span>
                   </button>
                 </div>
@@ -1642,23 +1650,25 @@ export const BrandRoomTab: React.FC<BrandRoomTabProps> = ({
             </div>
           </div>
 
-          {/* RIGHT: LIVE ARTBOARD STAGE (6 cols) */}
-          <div className="xl:col-span-6 border border-theme-main bg-[#080808] text-white p-4 sm:p-5 space-y-4 xl:sticky xl:top-20">
+          {/* RIGHT: TRANSPARENT OS LIVE ARTBOARD STAGE (6 cols) */}
+          <div className="xl:col-span-6 workspace-os-stage p-4 sm:p-5 space-y-4 xl:sticky xl:top-20">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <h4 className="text-sm font-bold flex items-center gap-1.5">
-                  <Eye className="w-4 h-4 text-[#FF1E1E]" />
+                <h4 className="text-sm font-bold text-theme-main flex items-center gap-1.5">
+                  <Eye className="w-4 h-4 text-[var(--accent-color)]" />
                   <span>Live Artboard Stage</span>
                 </h4>
-                <p className="text-[11px] font-mono tabular-nums text-zinc-400">
+                <p className="text-[11px] font-mono tabular-nums text-theme-muted">
                   {currentFormat.label} · {currentFormat.width}×{currentFormat.height}px
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setShowGuides((v) => !v)}
-                className={`px-2.5 py-1 border text-[11px] font-medium flex items-center gap-1 cursor-pointer ${
-                  showGuides ? "border-[#FF1E1E] bg-[#FF1E1E]/15 text-white" : "border-white/15 text-zinc-400"
+                className={`px-2.5 py-1 rounded-lg border text-[11px] font-medium flex items-center gap-1 cursor-pointer transition-colors ${
+                  showGuides
+                    ? "border-[var(--accent-color)] bg-[var(--accent-color)]/15 text-theme-main"
+                    : "border-[var(--bento-border)] text-theme-muted hover:text-theme-main"
                 }`}
               >
                 <Grid className="w-3 h-3" />
@@ -1672,10 +1682,10 @@ export const BrandRoomTab: React.FC<BrandRoomTabProps> = ({
                   key={f.id}
                   type="button"
                   onClick={() => setFormatId(f.id)}
-                  className={`px-2.5 py-1 border text-[11px] font-mono cursor-pointer ${
+                  className={`px-2.5 py-1 rounded-lg border text-[11px] font-mono cursor-pointer transition-colors ${
                     formatId === f.id
-                      ? "border-[#FF1E1E] bg-[#FF1E1E] text-white font-semibold"
-                      : "border-white/15 bg-black/50 text-zinc-400 hover:text-white"
+                      ? "border-[var(--accent-color)] bg-[var(--accent-color)] text-white font-semibold"
+                      : "border-[var(--bento-border)] bg-theme-card/30 text-theme-muted hover:text-theme-main"
                   }`}
                 >
                   {f.label.replace(/\s*\(.*?\)/g, "")} ({f.aspectRatio})
@@ -1683,9 +1693,9 @@ export const BrandRoomTab: React.FC<BrandRoomTabProps> = ({
               ))}
             </div>
 
-            <div className="border border-white/10 bg-[#040405] p-4 sm:p-6 flex items-center justify-center overflow-hidden min-h-[340px]">
+            <div className="rounded-2xl border border-[var(--bento-border)] bg-bento-grid p-4 sm:p-6 flex items-center justify-center overflow-hidden min-h-[340px]">
               <div
-                className="w-full shadow-2xl border border-white/10"
+                className="w-full shadow-2xl rounded-lg overflow-hidden border border-[var(--bento-border)]"
                 style={{
                   maxWidth:
                     currentFormat.aspectRatio === "9:16"
@@ -1717,7 +1727,7 @@ export const BrandRoomTab: React.FC<BrandRoomTabProps> = ({
 
             <div className="space-y-2.5 pt-1">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-[11px] font-mono uppercase tracking-wider text-zinc-400">
+                <span className="text-[11px] font-mono uppercase tracking-wider text-theme-muted">
                   Export Production Asset
                 </span>
                 <button
@@ -1726,7 +1736,7 @@ export const BrandRoomTab: React.FC<BrandRoomTabProps> = ({
                     setShareTargetAsset(editingAsset);
                     setShareModalOpen(true);
                   }}
-                  className="px-3 py-1.5 bg-[#FF1E1E] hover:bg-[#e11616] text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                  className="px-3.5 py-1.5 rounded-xl bg-[var(--accent-color)] hover:opacity-90 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-opacity"
                 >
                   <Share2 className="w-3.5 h-3.5" />
                   <span>Open Share Kit</span>
@@ -1749,7 +1759,7 @@ export const BrandRoomTab: React.FC<BrandRoomTabProps> = ({
                       type="button"
                       disabled={!!exportingFormat}
                       onClick={() => void handleExport(item.k)}
-                      className="px-2.5 py-2 border border-white/15 bg-white/5 hover:bg-white/10 text-xs font-semibold text-white flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                      className="workspace-os-row px-2.5 py-2 rounded-xl border border-[var(--bento-border)] text-xs font-semibold text-theme-main flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
                     >
                       <Icon className="w-3.5 h-3.5" />
                       <span>{item.label}</span>
@@ -1765,7 +1775,7 @@ export const BrandRoomTab: React.FC<BrandRoomTabProps> = ({
       {/* DESTINATION 6: OFFICIAL BRAND KIT & VERIFIED CONTACTS */}
       {destination === "brand-kit" && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-          <div className="lg:col-span-5 border border-theme-main bg-theme-card p-5 space-y-4">
+          <div className="lg:col-span-5 workspace-os-glass p-5 space-y-4">
             <div>
               <h4 className="text-sm font-bold text-theme-main">Official KeedoHub Identity</h4>
               <p className="text-xs text-theme-muted mt-0.5">
@@ -1776,27 +1786,27 @@ export const BrandRoomTab: React.FC<BrandRoomTabProps> = ({
               <KeedohubBrandCard mode="dark" />
               <KeedohubBrandCard mode="light" />
             </div>
-            <div className="border border-theme-main bg-theme-main/40 p-3.5 space-y-2 text-xs">
+            <div className="rounded-xl border border-[var(--bento-border)] bg-theme-card/25 p-3.5 space-y-2 text-xs">
               <div className="font-bold text-theme-main">Verified Studio Contacts:</div>
               <div className="flex items-center gap-2 text-theme-muted">
-                <Globe className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                <Globe className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
                 <span className="font-mono text-theme-main">{brandKit.websiteUrl || "https://keedohub.com.ng"}</span>
               </div>
               <div className="flex items-center gap-2 text-theme-muted">
-                <PhoneCall className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                <span className="font-mono text-theme-main">{brandKit.whatsappNumber}</span>
+                <PhoneCall className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                <span className="font-mono text-theme-main tabular-nums">{brandKit.whatsappNumber}</span>
               </div>
               <div className="flex items-center gap-2 text-theme-muted">
-                <MapPin className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                <MapPin className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
                 <span className="text-theme-main">{brandKit.location}</span>
               </div>
               <div className="flex items-center gap-2 text-theme-muted">
-                <Mail className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                <Mail className="w-3.5 h-3.5 text-amber-500 shrink-0" />
                 <span className="font-mono text-theme-main">
                   {brandKit.officialEmail} ({brandKit.emailConfirmedByOwner ? "verified" : "gated"})
                 </span>
               </div>
-              <div className="pt-1 flex items-start gap-2 text-amber-300/90 text-[11px]">
+              <div className="pt-1 flex items-start gap-2 text-amber-500 text-[11px]">
                 <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
                 <span>
                   Official email stays withheld from public artwork exports until confirmed below.
@@ -1807,9 +1817,9 @@ export const BrandRoomTab: React.FC<BrandRoomTabProps> = ({
 
           <form
             onSubmit={handleSaveBrandKit}
-            className="lg:col-span-7 border border-theme-main bg-theme-card p-5 space-y-4"
+            className="lg:col-span-7 workspace-os-glass p-5 space-y-4"
           >
-            <div className="border-b border-theme-main pb-3">
+            <div className="border-b border-[var(--bento-border)] pb-3">
               <h4 className="text-sm font-bold text-theme-main">Brand Kit &amp; Contact Settings</h4>
               <p className="text-xs text-theme-muted">
                 Synchronizes across Studio Composer, Motion Creative footers, and PNG/SVG/PDF exports.
@@ -1825,7 +1835,7 @@ export const BrandRoomTab: React.FC<BrandRoomTabProps> = ({
                   value={kitForm.brandName}
                   disabled={!canMutate}
                   onChange={(e) => setKitForm({ ...kitForm, brandName: e.target.value })}
-                  className="w-full px-3 py-2 bg-theme-input border border-theme-main text-xs text-theme-main"
+                  className="w-full px-3 py-2 rounded-xl bg-theme-input border border-[var(--bento-border)] text-xs text-theme-main"
                 />
               </div>
               <div>
@@ -1837,7 +1847,7 @@ export const BrandRoomTab: React.FC<BrandRoomTabProps> = ({
                   value={kitForm.location}
                   disabled={!canMutate}
                   onChange={(e) => setKitForm({ ...kitForm, location: e.target.value })}
-                  className="w-full px-3 py-2 bg-theme-input border border-theme-main text-xs text-theme-main"
+                  className="w-full px-3 py-2 rounded-xl bg-theme-input border border-[var(--bento-border)] text-xs text-theme-main"
                 />
               </div>
             </div>
@@ -1850,7 +1860,7 @@ export const BrandRoomTab: React.FC<BrandRoomTabProps> = ({
                 value={kitForm.tagline}
                 disabled={!canMutate}
                 onChange={(e) => setKitForm({ ...kitForm, tagline: e.target.value })}
-                className="w-full px-3 py-2 bg-theme-input border border-theme-main text-xs text-theme-main"
+                className="w-full px-3 py-2 rounded-xl bg-theme-input border border-[var(--bento-border)] text-xs text-theme-main"
               />
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1863,7 +1873,7 @@ export const BrandRoomTab: React.FC<BrandRoomTabProps> = ({
                   value={kitForm.officialEmail}
                   disabled={!canMutate}
                   onChange={(e) => setKitForm({ ...kitForm, officialEmail: e.target.value })}
-                  className="w-full px-3 py-2 bg-theme-input border border-theme-main text-xs font-mono text-theme-main"
+                  className="w-full px-3 py-2 rounded-xl bg-theme-input border border-[var(--bento-border)] text-xs font-mono text-theme-main"
                 />
                 <label className="flex items-start gap-2 mt-2 text-[11px] text-theme-muted cursor-pointer">
                   <input
@@ -1873,7 +1883,7 @@ export const BrandRoomTab: React.FC<BrandRoomTabProps> = ({
                     onChange={(e) =>
                       setKitForm({ ...kitForm, emailConfirmedByOwner: e.target.checked })
                     }
-                    className="mt-0.5 accent-[#FF1E1E]"
+                    className="mt-0.5 accent-[var(--accent-color)]"
                   />
                   <span>Display official email on exported creative assets</span>
                 </label>
@@ -1889,7 +1899,7 @@ export const BrandRoomTab: React.FC<BrandRoomTabProps> = ({
                   onChange={(e) =>
                     setKitForm({ ...kitForm, whatsappNumber: e.target.value, phoneNumber: e.target.value })
                   }
-                  className="w-full px-3 py-2 bg-theme-input border border-theme-main text-xs font-mono text-theme-main"
+                  className="w-full px-3 py-2 rounded-xl bg-theme-input border border-[var(--bento-border)] text-xs font-mono text-theme-main"
                 />
               </div>
               <div>
@@ -1901,7 +1911,7 @@ export const BrandRoomTab: React.FC<BrandRoomTabProps> = ({
                   value={kitForm.websiteUrl || ""}
                   disabled={!canMutate}
                   onChange={(e) => setKitForm({ ...kitForm, websiteUrl: e.target.value })}
-                  className="w-full px-3 py-2 bg-theme-input border border-theme-main text-xs font-mono text-theme-main"
+                  className="w-full px-3 py-2 rounded-xl bg-theme-input border border-[var(--bento-border)] text-xs font-mono text-theme-main"
                 />
               </div>
               <div>
@@ -1914,7 +1924,7 @@ export const BrandRoomTab: React.FC<BrandRoomTabProps> = ({
                   disabled={!canMutate}
                   onChange={(e) => setKitForm({ ...kitForm, instagramHandle: e.target.value })}
                   placeholder="@keedohub (optional)"
-                  className="w-full px-3 py-2 bg-theme-input border border-theme-main text-xs font-mono text-theme-main"
+                  className="w-full px-3 py-2 rounded-xl bg-theme-input border border-[var(--bento-border)] text-xs font-mono text-theme-main"
                 />
               </div>
             </div>
@@ -1923,7 +1933,7 @@ export const BrandRoomTab: React.FC<BrandRoomTabProps> = ({
                 <button
                   type="submit"
                   disabled={savingKit}
-                  className="px-4 py-2 bg-[#FF1E1E] hover:bg-[#e11616] text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+                  className="px-4 py-2 rounded-xl bg-[var(--accent-color)] hover:opacity-90 text-white text-xs font-bold cursor-pointer disabled:opacity-50 transition-opacity"
                 >
                   {savingKit ? "Saving…" : "Save Brand Kit"}
                 </button>

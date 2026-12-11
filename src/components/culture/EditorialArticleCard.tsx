@@ -26,7 +26,7 @@ export const EditorialArticleCard: React.FC<EditorialArticleCardProps> = ({
 
   if (variant === "wide") {
     return (
-      <article className="group rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] overflow-hidden hover:border-[var(--accent-border)] transition-colors grid grid-cols-1 md:grid-cols-12">
+      <article className="workspace-os-glass group overflow-hidden grid grid-cols-1 md:grid-cols-12">
         <button
           type="button"
           onClick={() => onSelect(article)}
@@ -107,7 +107,7 @@ export const EditorialArticleCard: React.FC<EditorialArticleCardProps> = ({
   }
 
   return (
-    <article className="group rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] overflow-hidden flex flex-col justify-between hover:border-[var(--accent-border)] transition-colors">
+    <article className="workspace-os-glass group overflow-hidden flex flex-col justify-between">
       <div>
         <button
           type="button"

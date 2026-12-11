@@ -4,6 +4,7 @@ import { useWorkspace } from "../../context/WorkspaceContext";
 import { ActiveTab } from "../../types";
 import { WorkspaceModuleSkeleton } from "../skeletons/ModuleSkeletons";
 import { NativePromotionSlot } from "../culture/NativePromotionSlot";
+import { WorkspaceVectorScene } from "./WorkspaceVectorScene";
 
 const ReleasesView = lazy(() =>
   import("./ReleasesView").then((m) => ({ default: m.ReleasesView }))
@@ -101,7 +102,7 @@ export function CreativeDepartmentView({
     return (
       <div className="space-y-5">
         {/* Unified Brand Creative Department Header Tabs */}
-        <div className="bento-card rounded-2xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3">
+        <div className="workspace-os-glass rounded-2xl p-2.5 sm:p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3">
           <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-1.5 sm:gap-2 w-full sm:w-auto">
             <button
               type="button"
@@ -109,7 +110,7 @@ export function CreativeDepartmentView({
               className={`flex items-center justify-center sm:justify-start gap-1.5 rounded-xl px-2.5 sm:px-3.5 py-2 text-[11px] sm:text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
                 brandTab === "studio"
                   ? "bg-theme-accent shadow-xs"
-                  : "bg-[var(--bento-bg)] text-[var(--bento-muted)] hover:text-[var(--bento-text)] border border-[var(--bento-border)]"
+                  : "bg-transparent text-[var(--bento-muted)] hover:text-[var(--bento-text)] hover:bg-[var(--bento-elevated)]/45 border border-[var(--bento-border)]"
               }`}
             >
               <Wand2 className="w-3.5 h-3.5 shrink-0" />
@@ -121,7 +122,7 @@ export function CreativeDepartmentView({
               className={`flex items-center justify-center sm:justify-start gap-1.5 rounded-xl px-2.5 sm:px-3.5 py-2 text-[11px] sm:text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
                 brandTab === "strategy"
                   ? "bg-theme-accent shadow-xs"
-                  : "bg-[var(--bento-bg)] text-[var(--bento-muted)] hover:text-[var(--bento-text)] border border-[var(--bento-border)]"
+                  : "bg-transparent text-[var(--bento-muted)] hover:text-[var(--bento-text)] hover:bg-[var(--bento-elevated)]/45 border border-[var(--bento-border)]"
               }`}
             >
               <Sparkles className="w-3.5 h-3.5 shrink-0" />
@@ -134,7 +135,7 @@ export function CreativeDepartmentView({
               className={`col-span-2 sm:col-span-1 flex items-center justify-center sm:justify-start gap-1.5 rounded-xl px-2.5 sm:px-3.5 py-2 text-[11px] sm:text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
                 brandTab === "foundations"
                   ? "bg-theme-accent shadow-xs"
-                  : "bg-[var(--bento-bg)] text-[var(--bento-muted)] hover:text-[var(--bento-text)] border border-[var(--bento-border)]"
+                  : "bg-transparent text-[var(--bento-muted)] hover:text-[var(--bento-text)] hover:bg-[var(--bento-elevated)]/45 border border-[var(--bento-border)]"
               }`}
             >
               <CheckSquare className="w-3.5 h-3.5 shrink-0" />
@@ -145,7 +146,7 @@ export function CreativeDepartmentView({
           <button
             type="button"
             onClick={() => onNavigateSection("brand-profile")}
-            className="flex items-center justify-center sm:justify-start gap-1.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] px-3 py-2 text-xs font-semibold text-[var(--bento-text)] hover:border-[var(--accent-border)] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            className="flex items-center justify-center sm:justify-start gap-1.5 rounded-xl border border-[var(--bento-border)] bg-transparent hover:bg-[var(--bento-elevated)]/45 px-3 py-2 text-xs font-semibold text-[var(--bento-text)] hover:border-[var(--accent-border)] transition-colors cursor-pointer whitespace-nowrap shrink-0"
           >
             <Fingerprint className="w-3.5 h-3.5 text-[var(--accent-pill-text)]" />
             <span>Brand DNA</span>
@@ -231,7 +232,7 @@ export function CreativeDepartmentView({
   return (
     <div className="space-y-5">
       {/* Unified Artist Creative Department Header Tabs */}
-      <div className="bento-card rounded-2xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3">
+      <div className="workspace-os-glass rounded-2xl p-2.5 sm:p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3">
         <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-1.5 sm:gap-2 w-full sm:w-auto">
           <button
             type="button"
@@ -239,7 +240,7 @@ export function CreativeDepartmentView({
             className={`flex items-center justify-center sm:justify-start gap-1.5 rounded-xl px-2.5 sm:px-3.5 py-2 text-[11px] sm:text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
               artistTab === "releases"
                 ? "bg-theme-accent shadow-xs"
-                : "bg-[var(--bento-bg)] text-[var(--bento-muted)] hover:text-[var(--bento-text)] border border-[var(--bento-border)]"
+                : "bg-transparent text-[var(--bento-muted)] hover:text-[var(--bento-text)] hover:bg-[var(--bento-elevated)]/45 border border-[var(--bento-border)]"
             }`}
           >
             <Disc3 className="w-3.5 h-3.5 shrink-0" />
@@ -252,7 +253,7 @@ export function CreativeDepartmentView({
             className={`flex items-center justify-center sm:justify-start gap-1.5 rounded-xl px-2.5 sm:px-3.5 py-2 text-[11px] sm:text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
               artistTab === "asset-kits"
                 ? "bg-theme-accent shadow-xs"
-                : "bg-[var(--bento-bg)] text-[var(--bento-muted)] hover:text-[var(--bento-text)] border border-[var(--bento-border)]"
+                : "bg-transparent text-[var(--bento-muted)] hover:text-[var(--bento-text)] hover:bg-[var(--bento-elevated)]/45 border border-[var(--bento-border)]"
             }`}
           >
             <Package className="w-3.5 h-3.5 shrink-0" />
@@ -264,7 +265,7 @@ export function CreativeDepartmentView({
             className={`col-span-2 sm:col-span-1 flex items-center justify-center sm:justify-start gap-1.5 rounded-xl px-2.5 sm:px-3.5 py-2 text-[11px] sm:text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
               artistTab === "resources"
                 ? "bg-theme-accent shadow-xs"
-                : "bg-[var(--bento-bg)] text-[var(--bento-muted)] hover:text-[var(--bento-text)] border border-[var(--bento-border)]"
+                : "bg-transparent text-[var(--bento-muted)] hover:text-[var(--bento-text)] hover:bg-[var(--bento-elevated)]/45 border border-[var(--bento-border)]"
             }`}
           >
             <BookOpen className="w-3.5 h-3.5 shrink-0" />
@@ -275,7 +276,7 @@ export function CreativeDepartmentView({
         <button
           type="button"
           onClick={() => onNavigateSection("profile")}
-          className="flex items-center justify-center sm:justify-start gap-1.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] px-3 py-2 text-xs font-semibold text-[var(--bento-text)] hover:border-[var(--accent-border)] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+          className="flex items-center justify-center sm:justify-start gap-1.5 rounded-xl border border-[var(--bento-border)] bg-transparent hover:bg-[var(--bento-elevated)]/45 px-3 py-2 text-xs font-semibold text-[var(--bento-text)] hover:border-[var(--accent-border)] transition-colors cursor-pointer whitespace-nowrap shrink-0"
         >
           <Fingerprint className="w-3.5 h-3.5 text-[var(--accent-pill-text)]" />
           <span>Artist DNA</span>
@@ -301,10 +302,10 @@ export function CreativeDepartmentView({
 
       {artistTab === "resources" && (
         <div className="space-y-5 max-w-6xl mx-auto">
-          <div className="bento-card rounded-3xl p-4 sm:p-6 md:p-8 flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div className="workspace-os-stage rounded-3xl p-5 sm:p-7 flex flex-col md:flex-row md:items-center justify-between gap-5">
             <div className="space-y-1.5">
               <div className="inline-flex items-center gap-2 font-mono text-[10px] font-bold uppercase tracking-[0.18em] text-[var(--accent-pill-text)]">
-                <span className="h-[1px] w-4 bg-[var(--accent-color)]" />
+                <span className="h-[2px] w-4 bg-[var(--accent-color)]" />
                 <span>Curated Release Resources</span>
               </div>
               <h2 className="font-['Space_Grotesk'] text-xl md:text-2xl font-bold text-[var(--bento-text)]">
@@ -315,32 +316,37 @@ export function CreativeDepartmentView({
                   ? `Curated workflow entry points calibrated for "${activeRelease.title}" and your Artist DNA.`
                   : "Guided release preparation standards connected directly to KeedoHub Studio requests."}
               </p>
+              <div className="pt-2">
+                <button
+                  type="button"
+                  onClick={() => onNavigateSection("requests")}
+                  className="inline-flex items-center justify-center gap-2 rounded-xl bg-theme-accent px-4 py-2.5 text-xs font-bold shrink-0 cursor-pointer shadow-sm whitespace-nowrap"
+                >
+                  <Send className="w-3.5 h-3.5" />
+                  <span>Open Studio Requests</span>
+                </button>
+              </div>
             </div>
 
-            <button
-              type="button"
-              onClick={() => onNavigateSection("requests")}
-              className="inline-flex items-center justify-center gap-2 rounded-xl bg-theme-accent px-4 py-2.5 text-xs font-bold shrink-0 cursor-pointer shadow-sm whitespace-nowrap"
-            >
-              <Send className="w-3.5 h-3.5" />
-              <span>Open Studio Requests</span>
-            </button>
+            <div className="w-full max-w-[180px] shrink-0 hidden sm:block">
+              <WorkspaceVectorScene variant="creative-dept" />
+            </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-2.5 sm:gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
             {artistResourcePlaybooks.map((item) => (
               <div
                 key={item.id}
-                className="bento-card rounded-2xl p-3.5 sm:p-5 flex flex-col justify-between gap-3 sm:gap-4"
+                className="workspace-os-glass rounded-2xl p-4 sm:p-5 flex flex-col justify-between gap-3 sm:gap-4"
               >
                 <div className="space-y-1.5 sm:space-y-2">
                   <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-[var(--accent-pill-text)]">
                     {item.category}
                   </span>
-                  <h3 className="font-['Space_Grotesk'] text-xs sm:text-base font-bold text-[var(--bento-text)] leading-snug">
+                  <h3 className="font-['Space_Grotesk'] text-sm sm:text-base font-bold text-[var(--bento-text)] leading-snug">
                     {item.title}
                   </h3>
-                  <p className="text-[11px] sm:text-xs leading-relaxed text-[var(--bento-muted)] line-clamp-3 sm:line-clamp-none">
+                  <p className="text-[11px] sm:text-xs leading-relaxed text-[var(--bento-muted)]">
                     {item.description}
                   </p>
                 </div>

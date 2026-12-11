@@ -96,9 +96,9 @@ const DNA_KEYS_BRAND = ["identity", "brandName", "businessIdentity", "visualIden
 
 function Card({ title, children, right }: { title: string; children: React.ReactNode; right?: React.ReactNode }) {
   return (
-    <div className="rounded-xl border border-theme-main bg-theme-card p-4">
-      <div className="flex items-center justify-between gap-2">
-        <h3 className="text-sm font-bold text-theme-main">{title}</h3>
+    <div className="workspace-os-glass p-4 sm:p-5">
+      <div className="flex items-center justify-between gap-2 border-b border-[var(--bento-border)] pb-3">
+        <h3 className="text-sm font-bold text-[var(--bento-text)]">{title}</h3>
         {right}
       </div>
       <div className="mt-3">{children}</div>
@@ -108,27 +108,29 @@ function Card({ title, children, right }: { title: string; children: React.React
 
 export function DnaGrid({ dna, keys }: { dna: Record<string, unknown> | null; keys: string[] }) {
   const [showAll, setShowAll] = React.useState(false);
-  if (!dna) return <p className="text-[11px] text-zinc-500">No DNA profile yet for this workspace.</p>;
+  if (!dna) return <p className="text-[11px] text-[var(--bento-subtle)]">No DNA profile yet for this workspace.</p>;
   const entries = keys
     .filter((k) => k in dna && dna[k] !== undefined && dna[k] !== null && dna[k] !== "")
     .map((k) => [k, dna[k]] as const);
   const shown = showAll ? entries : entries.slice(0, 8);
   return (
-    <div className="space-y-2">
+    <div className="divide-y divide-[var(--bento-border)]">
       {entries.length === 0 ? (
-        <p className="text-[11px] text-zinc-500">DNA profile exists but has no populated fields yet.</p>
+        <p className="text-[11px] text-[var(--bento-subtle)] py-2">DNA profile exists but has no populated fields yet.</p>
       ) : (
         shown.map(([k, v]) => (
-          <div key={k} className="grid grid-cols-[140px_1fr] gap-2 rounded-lg bg-zinc-900/60 px-2.5 py-1.5">
-            <span className="text-[10px] font-bold uppercase text-zinc-500">{String(k).replace(/([A-Z])/g, " $1").trim()}</span>
-            <span className="text-[11px] text-zinc-200 break-words">{typeof v === "object" ? JSON.stringify(v) : String(v)}</span>
+          <div key={k} className="grid grid-cols-[140px_1fr] gap-2 py-2 px-1">
+            <span className="text-[10px] font-bold uppercase text-[var(--bento-subtle)]">{String(k).replace(/([A-Z])/g, " $1").trim()}</span>
+            <span className="text-[11px] text-[var(--bento-text)] break-words">{typeof v === "object" ? JSON.stringify(v) : String(v)}</span>
           </div>
         ))
       )}
       {entries.length > 8 && (
-        <button onClick={() => setShowAll((s) => !s)} className="rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1 text-[11px] font-bold text-zinc-300">
-          {showAll ? "Show less" : `Show all ${entries.length} fields`}
-        </button>
+        <div className="pt-2">
+          <button onClick={() => setShowAll((s) => !s)} className="rounded-lg border border-[var(--bento-border)] bg-transparent hover:bg-[var(--bento-elevated)]/40 px-2.5 py-1 text-[11px] font-bold text-[var(--bento-text)] cursor-pointer">
+            {showAll ? "Show less" : `Show all ${entries.length} fields`}
+          </button>
+        </div>
       )}
     </div>
   );
@@ -955,25 +957,25 @@ function AttentionSection({ ctx }: { ctx: OpsCtx }) {
 function CustomersSection({ ctx }: { ctx: OpsCtx }) {
   const rows = ctx.customers.map((c) => ({ c, ws: ctx.workspaces.find((w) => w.ownerEmail === c.email) }));
   return (
-    <div className="rounded-xl border border-theme-main bg-theme-card p-4 overflow-auto">
-      <h3 className="text-sm font-bold text-theme-main">Tenant Directory</h3>
-      <table className="mt-2 w-full min-w-[720px] text-left text-[11px]">
-        <thead><tr className="text-theme-muted border-b border-theme-main">
-          <th className="py-1.5 px-2">Customer</th><th className="px-2">Workspace</th><th className="px-2">Type</th><th className="px-2">Status</th>
+    <div className="workspace-os-glass p-4 sm:p-5 overflow-auto">
+      <h3 className="text-sm font-bold text-[var(--bento-text)]">Tenant Directory</h3>
+      <table className="mt-3 w-full min-w-[720px] text-left text-[11px]">
+        <thead><tr className="text-[var(--bento-muted)] border-b border-[var(--bento-border)]">
+          <th className="py-2 px-2">Customer</th><th className="px-2">Workspace</th><th className="px-2">Type</th><th className="px-2">Status</th>
           <th className="px-2 text-right">Proj</th><th className="px-2 text-right">Req</th><th className="px-2 text-right">Assets</th><th className="px-2 text-right">Latest</th><th className="px-2"></th>
         </tr></thead>
         <tbody>
-          {rows.length === 0 ? <tr><td colSpan={9} className="py-6 text-center text-theme-muted">No customers yet. Sign-ups appear here.</td></tr> : rows.map(({ c, ws: w }) => (
-            <tr key={c.id} className="border-b border-theme-main/60 hover:bg-theme-elevated/40">
-              <td className="py-2 px-2"><strong className="text-theme-main">{c.fullName || c.email}</strong><br /><span className="text-theme-muted font-mono">{c.email}</span></td>
-              <td className="py-2 px-2 text-theme-main">{w?.name || "—"}</td>
-              <td className="py-2 px-2 text-theme-muted">{w?.identityType || "—"}</td>
-              <td className="py-2 px-2"><OpsPill v={w?.status || c.status || "active"} /></td>
-              <td className="py-2 px-2 text-right font-mono tabular-nums text-theme-main">{w?.projectCount || 0}</td>
-              <td className="py-2 px-2 text-right font-mono tabular-nums text-theme-main">{w?.requestCount || 0}</td>
-              <td className="py-2 px-2 text-right font-mono tabular-nums text-theme-main">{w?.assetCount || 0}</td>
-              <td className="py-2 px-2 text-right font-mono tabular-nums text-theme-muted">{w?.updatedAt ? new Date(w.updatedAt).toLocaleDateString() : "—"}</td>
-              <td className="py-2 px-2">{w ? <button onClick={() => ctx.openWorkspace(w.id)} className="rounded bg-theme-accent px-2 py-1 text-[10px] font-bold text-white cursor-pointer">Inspect</button> : <span className="text-theme-muted">no ws</span>}</td>
+          {rows.length === 0 ? <tr><td colSpan={9} className="py-6 text-center text-[var(--bento-muted)]">No customers yet. Sign-ups appear here.</td></tr> : rows.map(({ c, ws: w }) => (
+            <tr key={c.id} className="workspace-os-row border-b border-[var(--bento-border)]">
+              <td className="py-2.5 px-2"><strong className="text-[var(--bento-text)]">{c.fullName || c.email}</strong><br /><span className="text-[var(--bento-muted)] font-mono">{c.email}</span></td>
+              <td className="py-2.5 px-2 text-[var(--bento-text)]">{w?.name || "—"}</td>
+              <td className="py-2.5 px-2 text-[var(--bento-muted)]">{w?.identityType || "—"}</td>
+              <td className="py-2.5 px-2"><OpsPill v={w?.status || c.status || "active"} /></td>
+              <td className="py-2.5 px-2 text-right font-mono tabular-nums text-[var(--bento-text)]">{w?.projectCount || 0}</td>
+              <td className="py-2.5 px-2 text-right font-mono tabular-nums text-[var(--bento-text)]">{w?.requestCount || 0}</td>
+              <td className="py-2.5 px-2 text-right font-mono tabular-nums text-[var(--bento-text)]">{w?.assetCount || 0}</td>
+              <td className="py-2.5 px-2 text-right font-mono tabular-nums text-[var(--bento-muted)]">{w?.updatedAt ? new Date(w.updatedAt).toLocaleDateString() : "—"}</td>
+              <td className="py-2.5 px-2">{w ? <button onClick={() => ctx.openWorkspace(w.id)} className="rounded bg-theme-accent px-2 py-1 text-[10px] font-bold text-white cursor-pointer">Inspect</button> : <span className="text-[var(--bento-muted)]">no ws</span>}</td>
             </tr>
           ))}
         </tbody>
@@ -985,8 +987,8 @@ function CustomersSection({ ctx }: { ctx: OpsCtx }) {
 // Workspace register — list + Inspect (opens WorkspaceInspect overlay).
 function WorkspacesSection({ ctx }: { ctx: OpsCtx }) {
   return (
-    <div className="rounded-xl border border-theme-main bg-theme-card p-4 overflow-auto">
-      <h3 className="text-sm font-bold text-theme-main">Workspaces <span className="text-theme-muted font-normal">(isolated by workspaceId)</span></h3>
+    <div className="workspace-os-glass p-4 sm:p-5 overflow-auto">
+      <h3 className="text-sm font-bold text-[var(--bento-text)]">Workspaces <span className="text-[var(--bento-muted)] font-normal">(isolated by workspaceId)</span></h3>
       <table className="mt-2 w-full min-w-[640px] text-left text-[11px]">
         <thead><tr className="text-theme-muted border-b border-theme-main">
           <th className="py-1.5 px-2">Workspace</th><th className="px-2">Type</th><th className="px-2">Owner</th><th className="px-2">Status</th><th className="px-2 text-right">Counts</th><th className="px-2"></th>
@@ -1022,22 +1024,22 @@ function SearchSection({ ctx }: { ctx: OpsCtx }) {
   };
   const gCount = (k: string) => ((results && results[k as keyof typeof results]) || []).length;
   return (
-    <div className="rounded-xl border border-theme-main bg-theme-card p-4">
-      <h3 className="text-sm font-bold text-theme-main">Global Operations Search</h3>
-      <div className="mt-2 flex gap-2">
-        <input value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") void submit(q); }} placeholder="Search customers, workspaces, requests, projects, assets…" className="flex-1 rounded-lg border border-theme-main bg-theme-input px-3 py-2 text-xs text-theme-main outline-none focus:border-theme-accent" />
-        <button onClick={() => void submit(q)} className="rounded-lg bg-theme-accent px-4 py-2 text-xs font-bold text-white cursor-pointer">Search</button>
+    <div className="workspace-os-glass p-4 sm:p-5">
+      <h3 className="text-sm font-bold text-[var(--bento-text)]">Global Operations Search</h3>
+      <div className="mt-2.5 flex gap-2">
+        <input value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") void submit(q); }} placeholder="Search customers, workspaces, requests, projects, assets…" className="flex-1 rounded-xl border border-[var(--bento-border)] bg-transparent px-3 py-2 text-xs text-[var(--bento-text)] outline-none focus:border-[var(--accent-color)]" />
+        <button onClick={() => void submit(q)} className="rounded-xl bg-theme-accent px-4 py-2 text-xs font-bold text-white cursor-pointer">Search</button>
       </div>
-      {error && <div className="mt-2 rounded-lg border border-red-500/40 bg-red-500/10 p-3 text-xs text-red-300">{error}</div>}
+      {error && <div className="mt-2 rounded-lg border border-red-500/40 bg-red-500/10 p-3 text-xs text-red-400">{error}</div>}
       {results && (
         <div className="mt-3 grid gap-4 lg:grid-cols-2">
-          <Card title={`Requests (${gCount("requests")})`}>{results.requests.length === 0 ? <p className="text-[11px] text-theme-muted">None.</p> : results.requests.map((r) => <button key={r.id} onClick={() => ctx.openRequest(ctx.requests.find((x) => x.id === r.id) || r)} className="flex w-full items-center justify-between gap-2 rounded-lg bg-theme-elevated/50 px-2.5 py-1.5 text-left"><span className="truncate text-[11px] text-theme-main">{r.title}</span><OpsPill v={r.status} /></button>)}</Card>
-          <Card title={`Workspaces (${gCount("workspaces")})`}>{results.workspaces.length === 0 ? <p className="text-[11px] text-theme-muted">None.</p> : results.workspaces.map((w) => <button key={w.id} onClick={() => ctx.openWorkspace(w.id)} className="flex w-full items-center justify-between gap-2 rounded-lg bg-theme-elevated/50 px-2.5 py-1.5 text-left"><span className="truncate text-[11px] text-theme-main">{w.name}</span><span className="text-theme-muted">{w.identity}</span></button>)}</Card>
-          <Card title={`Projects (${gCount("projects")})`}>{results.projects.length === 0 ? <p className="text-[11px] text-theme-muted">None.</p> : results.projects.map((p) => <div key={p.id} className="rounded-lg bg-theme-elevated/50 px-2.5 py-1.5 text-[11px] text-theme-main">{p.title} <span className="text-theme-muted">· {p.workspaceName}</span></div>)}</Card>
-          <Card title={`Assets (${gCount("assets")})`}>{results.assets.length === 0 ? <p className="text-[11px] text-theme-muted">None.</p> : results.assets.map((a) => <div key={a.id} className="rounded-lg bg-theme-elevated/50 px-2.5 py-1.5 text-[11px] text-theme-main">{a.name} <span className="text-theme-muted">· {a.workspaceName}</span></div>)}</Card>
+          <Card title={`Requests (${gCount("requests")})`}>{results.requests.length === 0 ? <p className="text-[11px] text-[var(--bento-muted)]">None.</p> : results.requests.map((r) => <button key={r.id} onClick={() => ctx.openRequest(ctx.requests.find((x) => x.id === r.id) || r)} className="workspace-os-row flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left cursor-pointer"><span className="truncate text-[11px] text-[var(--bento-text)]">{r.title}</span><OpsPill v={r.status} /></button>)}</Card>
+          <Card title={`Workspaces (${gCount("workspaces")})`}>{results.workspaces.length === 0 ? <p className="text-[11px] text-[var(--bento-muted)]">None.</p> : results.workspaces.map((w) => <button key={w.id} onClick={() => ctx.openWorkspace(w.id)} className="workspace-os-row flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left cursor-pointer"><span className="truncate text-[11px] text-[var(--bento-text)]">{w.name}</span><span className="text-[var(--bento-muted)]">{w.identity}</span></button>)}</Card>
+          <Card title={`Projects (${gCount("projects")})`}>{results.projects.length === 0 ? <p className="text-[11px] text-[var(--bento-muted)]">None.</p> : results.projects.map((p) => <div key={p.id} className="workspace-os-row rounded-lg px-2.5 py-2 text-[11px] text-[var(--bento-text)]">{p.title} <span className="text-[var(--bento-muted)]">· {p.workspaceName}</span></div>)}</Card>
+          <Card title={`Assets (${gCount("assets")})`}>{results.assets.length === 0 ? <p className="text-[11px] text-[var(--bento-muted)]">None.</p> : results.assets.map((a) => <div key={a.id} className="workspace-os-row rounded-lg px-2.5 py-2 text-[11px] text-[var(--bento-text)]">{a.name} <span className="text-[var(--bento-muted)]">· {a.workspaceName}</span></div>)}</Card>
         </div>
       )}
-      {!results && <p className="mt-3 text-[11px] text-theme-muted">Search is scoped and authorization-aware across all operational records.</p>}
+      {!results && <p className="mt-3 text-[11px] text-[var(--bento-muted)]">Search is scoped and authorization-aware across all operational records.</p>}
     </div>
   );
 }

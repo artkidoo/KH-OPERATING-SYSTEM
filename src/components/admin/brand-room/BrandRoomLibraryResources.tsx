@@ -207,10 +207,10 @@ export const BrandRoomLibraryResources: React.FC<BrandRoomLibraryResourcesProps>
 
   return (
     <div className="space-y-6">
-      {/* Header & Clean Segmented Switcher */}
-      <div className="border-b border-theme-main pb-4 flex flex-col lg:flex-row lg:items-end justify-between gap-4">
+      {/* Header & Clean Frosted OS Segmented Switcher */}
+      <div className="border-b border-[var(--bento-border)] pb-4 flex flex-col lg:flex-row lg:items-end justify-between gap-4">
         <div className="space-y-1">
-          <div className="flex items-center gap-2 text-[11px] font-mono uppercase tracking-[0.18em] text-[#FF1E1E]">
+          <div className="flex items-center gap-2 text-[11px] font-mono uppercase tracking-[0.18em] text-[var(--accent-color)] font-bold">
             <Layers className="w-3.5 h-3.5" />
             <span>Creative Library &amp; Curated Resources</span>
           </div>
@@ -222,7 +222,7 @@ export const BrandRoomLibraryResources: React.FC<BrandRoomLibraryResourcesProps>
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1 border border-theme-main bg-theme-card p-0.5 shrink-0">
+        <div className="flex flex-wrap items-center gap-1 rounded-xl border border-[var(--bento-border)] bg-theme-card/30 p-0.5 backdrop-blur-md shrink-0">
           {(
             [
               { id: "assets", label: `Visuals (${assets.length})` },
@@ -240,9 +240,9 @@ export const BrandRoomLibraryResources: React.FC<BrandRoomLibraryResourcesProps>
                   handleIdeaBatch(false);
                 }
               }}
-              className={`px-3 py-1.5 text-xs font-semibold cursor-pointer whitespace-nowrap transition-colors ${
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer whitespace-nowrap transition-colors ${
                 segment === tab.id
-                  ? "bg-[#FF1E1E] text-white"
+                  ? "bg-[var(--accent-color)] text-white"
                   : "text-theme-muted hover:text-theme-main"
               }`}
             >
@@ -256,7 +256,7 @@ export const BrandRoomLibraryResources: React.FC<BrandRoomLibraryResourcesProps>
       {segment === "assets" && (
         <div className="space-y-4">
           {activeCollection && (
-            <div className="border border-theme-main bg-theme-card px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
+            <div className="workspace-os-glass px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-xs">
                 <button
                   type="button"
@@ -275,7 +275,7 @@ export const BrandRoomLibraryResources: React.FC<BrandRoomLibraryResourcesProps>
               <button
                 type="button"
                 onClick={() => setFilterCollectionId("all")}
-                className="text-xs text-[#FF1E1E] hover:underline cursor-pointer"
+                className="text-xs text-[var(--accent-color)] font-semibold hover:underline cursor-pointer"
               >
                 Show All Visuals
               </button>
@@ -291,13 +291,13 @@ export const BrandRoomLibraryResources: React.FC<BrandRoomLibraryResourcesProps>
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Search title, headline, series..."
-                className="w-full pl-8 pr-3 py-2 bg-theme-input border border-theme-main text-xs text-theme-main"
+                className="w-full pl-8 pr-3 py-2 rounded-xl bg-theme-input border border-[var(--bento-border)] text-xs text-theme-main"
               />
             </div>
             <select
               value={filterPillarId}
               onChange={(e) => setFilterPillarId(e.target.value as BrandRoomCuratedPillarId | "all")}
-              className="lg:col-span-3 px-2.5 py-2 bg-theme-input border border-theme-main text-xs text-theme-main"
+              className="lg:col-span-3 px-2.5 py-2 rounded-xl bg-theme-input border border-[var(--bento-border)] text-xs text-theme-main"
             >
               <option value="all">All Curated Pillars ({curatedPillars.length})</option>
               {curatedPillars.map((pil) => (
@@ -309,7 +309,7 @@ export const BrandRoomLibraryResources: React.FC<BrandRoomLibraryResourcesProps>
             <select
               value={filterCollectionId}
               onChange={(e) => setFilterCollectionId(e.target.value)}
-              className="lg:col-span-2 px-2.5 py-2 bg-theme-input border border-theme-main text-xs text-theme-main"
+              className="lg:col-span-2 px-2.5 py-2 rounded-xl bg-theme-input border border-[var(--bento-border)] text-xs text-theme-main"
             >
               <option value="all">All Collections</option>
               {collections.map((c) => (
@@ -321,7 +321,7 @@ export const BrandRoomLibraryResources: React.FC<BrandRoomLibraryResourcesProps>
             <select
               value={filterFormatId}
               onChange={(e) => setFilterFormatId(e.target.value)}
-              className="lg:col-span-2 px-2.5 py-2 bg-theme-input border border-theme-main text-xs text-theme-main"
+              className="lg:col-span-2 px-2.5 py-2 rounded-xl bg-theme-input border border-[var(--bento-border)] text-xs text-theme-main"
             >
               <option value="all">All Formats</option>
               {formats.map((f) => (
@@ -333,7 +333,7 @@ export const BrandRoomLibraryResources: React.FC<BrandRoomLibraryResourcesProps>
             <select
               value={filterStatus}
               onChange={(e) => setFilterStatus(e.target.value)}
-              className="lg:col-span-1 px-2 py-2 bg-theme-input border border-theme-main text-xs text-theme-main"
+              className="lg:col-span-1 px-2 py-2 rounded-xl bg-theme-input border border-[var(--bento-border)] text-xs text-theme-main"
             >
               <option value="all">Status</option>
               <option value="draft">Draft</option>
@@ -344,7 +344,7 @@ export const BrandRoomLibraryResources: React.FC<BrandRoomLibraryResourcesProps>
           </div>
 
           {filteredAssets.length === 0 ? (
-            <div className="border border-theme-main bg-theme-card p-10 text-center space-y-3">
+            <div className="workspace-os-stage p-10 text-center space-y-3">
               <LayoutGrid className="w-7 h-7 mx-auto text-theme-muted" />
               <div className="text-sm font-semibold text-theme-main">
                 {assets.length === 0
@@ -355,7 +355,7 @@ export const BrandRoomLibraryResources: React.FC<BrandRoomLibraryResourcesProps>
                 <button
                   type="button"
                   onClick={() => onNewVisualInStudio()}
-                  className="px-4 py-2 bg-[#FF1E1E] text-white text-xs font-bold cursor-pointer inline-flex items-center gap-1.5"
+                  className="px-4 py-2 rounded-xl bg-[var(--accent-color)] hover:opacity-90 text-white text-xs font-bold cursor-pointer inline-flex items-center gap-1.5 transition-opacity"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   <span>Create Visual in Studio</span>
@@ -372,14 +372,14 @@ export const BrandRoomLibraryResources: React.FC<BrandRoomLibraryResourcesProps>
                 return (
                   <div
                     key={asset.id}
-                    className="border border-theme-main bg-theme-card flex flex-col justify-between overflow-hidden"
+                    className="workspace-os-glass flex flex-col justify-between overflow-hidden"
                   >
                     <button
                       type="button"
                       onClick={() => onOpenAssetInStudio(asset)}
-                      className="p-4 bg-[#070709] border-b border-theme-main aspect-[16/10] flex items-center justify-center overflow-hidden cursor-pointer group w-full"
+                      className="p-4 bg-bento-grid border-b border-[var(--bento-border)] aspect-[16/10] flex items-center justify-center overflow-hidden cursor-pointer group w-full"
                     >
-                      <div className="w-40 shadow-xl border border-white/10 group-hover:scale-[1.02] transition-transform">
+                      <div className="w-40 shadow-xl rounded overflow-hidden border border-[var(--bento-border)] group-hover:scale-[1.02] transition-transform">
                         <BrandRoomArtboard
                           spec={{
                             eyebrow: asset.eyebrow,
@@ -408,10 +408,10 @@ export const BrandRoomLibraryResources: React.FC<BrandRoomLibraryResourcesProps>
                           <span
                             className={`uppercase font-bold ${
                               asset.status === "approved"
-                                ? "text-emerald-400"
+                                ? "text-emerald-500"
                                 : asset.status === "in_review"
-                                ? "text-amber-400"
-                                : "text-zinc-400"
+                                ? "text-amber-500"
+                                : "text-theme-muted"
                             }`}
                           >
                             {asset.status.replace("_", " ")}
@@ -423,28 +423,28 @@ export const BrandRoomLibraryResources: React.FC<BrandRoomLibraryResourcesProps>
                         <p className="text-xs text-theme-muted line-clamp-2">{asset.headline}</p>
                       </div>
 
-                      <div className="pt-3 border-t border-theme-main flex flex-wrap items-center justify-between gap-2">
+                      <div className="pt-3 border-t border-[var(--bento-border)] flex flex-wrap items-center justify-between gap-2">
                         <div className="flex items-center gap-1.5">
                           <button
                             type="button"
                             onClick={() => onOpenAssetInStudio(asset)}
-                            className="px-2.5 py-1.5 bg-[#FF1E1E] text-white text-xs font-semibold cursor-pointer"
+                            className="px-2.5 py-1.5 rounded-lg bg-[var(--accent-color)] hover:opacity-90 text-white text-xs font-semibold cursor-pointer transition-opacity"
                           >
                             Edit
                           </button>
                           <button
                             type="button"
                             onClick={() => onOpenShareModal(asset)}
-                            className="px-2.5 py-1.5 border border-theme-main bg-theme-elevated text-xs font-medium text-theme-main cursor-pointer flex items-center gap-1"
+                            className="px-2.5 py-1.5 rounded-lg border border-[var(--bento-border)] bg-theme-card/30 hover:border-[var(--accent-color)]/60 text-xs font-medium text-theme-main cursor-pointer flex items-center gap-1 transition-colors"
                           >
-                            <Share2 className="w-3 h-3 text-[#FF1E1E]" />
+                            <Share2 className="w-3 h-3 text-[var(--accent-color)]" />
                             <span>Share</span>
                           </button>
                           <button
                             type="button"
                             disabled={exportingFormat === `${asset.id}-png`}
                             onClick={() => void onQuickExportPng(asset)}
-                            className="px-2 py-1.5 border border-theme-main bg-theme-elevated text-xs text-theme-main cursor-pointer flex items-center gap-1"
+                            className="px-2 py-1.5 rounded-lg border border-[var(--bento-border)] bg-theme-card/30 hover:border-[var(--accent-color)]/60 text-xs text-theme-main cursor-pointer flex items-center gap-1 transition-colors"
                           >
                             <Download className="w-3 h-3" />
                             <span>PNG</span>
@@ -454,7 +454,7 @@ export const BrandRoomLibraryResources: React.FC<BrandRoomLibraryResourcesProps>
                               type="button"
                               onClick={() => onScheduleAssetInPlanner(asset)}
                               title="Add to Content Planner"
-                              className="p-1.5 border border-theme-main text-theme-muted hover:text-theme-main cursor-pointer"
+                              className="p-1.5 rounded-lg border border-[var(--bento-border)] text-theme-muted hover:text-theme-main cursor-pointer transition-colors"
                             >
                               <Calendar className="w-3.5 h-3.5" />
                             </button>
@@ -468,7 +468,7 @@ export const BrandRoomLibraryResources: React.FC<BrandRoomLibraryResourcesProps>
                                 type="button"
                                 onClick={() => void onUpdateAssetStatus(asset.id, "approved")}
                                 title="Approve asset"
-                                className="p-1.5 border border-emerald-500/35 text-emerald-400 hover:bg-emerald-500/10 cursor-pointer"
+                                className="p-1.5 rounded-lg border border-emerald-500/35 text-emerald-500 hover:bg-emerald-500/10 cursor-pointer"
                               >
                                 <CheckCircle2 className="w-3.5 h-3.5" />
                               </button>
@@ -477,7 +477,7 @@ export const BrandRoomLibraryResources: React.FC<BrandRoomLibraryResourcesProps>
                               type="button"
                               onClick={() => void onDeleteAsset(asset)}
                               title="Delete asset"
-                              className="p-1.5 border border-rose-500/35 text-rose-400 hover:bg-rose-500/10 cursor-pointer"
+                              className="p-1.5 rounded-lg border border-rose-500/35 text-rose-500 hover:bg-rose-500/10 cursor-pointer"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
                             </button>
@@ -504,7 +504,7 @@ export const BrandRoomLibraryResources: React.FC<BrandRoomLibraryResourcesProps>
               <button
                 type="button"
                 onClick={() => setShowNewColForm((v) => !v)}
-                className="px-3.5 py-2 bg-[#FF1E1E] text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                className="px-3.5 py-2 rounded-xl bg-[var(--accent-color)] hover:opacity-90 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-opacity"
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span>{showNewColForm ? "Close" : "New Collection"}</span>
@@ -529,7 +529,7 @@ export const BrandRoomLibraryResources: React.FC<BrandRoomLibraryResourcesProps>
                   setShowNewColForm(false);
                 }
               }}
-              className="border border-theme-main bg-theme-card p-4 grid grid-cols-1 md:grid-cols-12 gap-3 items-end"
+              className="workspace-os-glass p-4 grid grid-cols-1 md:grid-cols-12 gap-3 items-end"
             >
               <div className="md:col-span-3">
                 <label className="block text-[10px] font-mono uppercase text-theme-muted mb-1">
@@ -541,7 +541,7 @@ export const BrandRoomLibraryResources: React.FC<BrandRoomLibraryResourcesProps>
                   value={newColName}
                   onChange={(e) => setNewColName(e.target.value)}
                   placeholder="e.g. Q2 Product Launch"
-                  className="w-full px-3 py-2 bg-theme-input border border-theme-main text-xs text-theme-main"
+                  className="w-full px-3 py-2 rounded-xl bg-theme-input border border-[var(--bento-border)] text-xs text-theme-main"
                 />
               </div>
               <div className="md:col-span-3">
@@ -551,7 +551,7 @@ export const BrandRoomLibraryResources: React.FC<BrandRoomLibraryResourcesProps>
                 <select
                   value={newColCategory}
                   onChange={(e) => setNewColCategory(e.target.value as BrandRoomCategoryId)}
-                  className="w-full px-3 py-2 bg-theme-input border border-theme-main text-xs text-theme-main"
+                  className="w-full px-3 py-2 rounded-xl bg-theme-input border border-[var(--bento-border)] text-xs text-theme-main"
                 >
                   {categories.map((c) => (
                     <option key={c.id} value={c.id}>
@@ -568,7 +568,7 @@ export const BrandRoomLibraryResources: React.FC<BrandRoomLibraryResourcesProps>
                   type="text"
                   value={newColChannel}
                   onChange={(e) => setNewColChannel(e.target.value)}
-                  className="w-full px-3 py-2 bg-theme-input border border-theme-main text-xs text-theme-main"
+                  className="w-full px-3 py-2 rounded-xl bg-theme-input border border-[var(--bento-border)] text-xs text-theme-main"
                 />
               </div>
               <div className="md:col-span-2">
@@ -580,13 +580,13 @@ export const BrandRoomLibraryResources: React.FC<BrandRoomLibraryResourcesProps>
                   value={newColDesc}
                   onChange={(e) => setNewColDesc(e.target.value)}
                   placeholder="Campaign scope..."
-                  className="w-full px-3 py-2 bg-theme-input border border-theme-main text-xs text-theme-main"
+                  className="w-full px-3 py-2 rounded-xl bg-theme-input border border-[var(--bento-border)] text-xs text-theme-main"
                 />
               </div>
               <div className="md:col-span-2">
                 <button
                   type="submit"
-                  className="w-full py-2 bg-[#FF1E1E] text-white text-xs font-bold cursor-pointer"
+                  className="w-full py-2 rounded-xl bg-[var(--accent-color)] hover:opacity-90 text-white text-xs font-bold cursor-pointer transition-opacity"
                 >
                   Create Series
                 </button>
@@ -595,7 +595,7 @@ export const BrandRoomLibraryResources: React.FC<BrandRoomLibraryResourcesProps>
           )}
 
           {collections.length === 0 ? (
-            <div className="border border-theme-main bg-theme-card p-10 text-center space-y-2">
+            <div className="workspace-os-stage p-10 text-center space-y-2">
               <FolderKanban className="w-7 h-7 mx-auto text-theme-muted" />
               <div className="text-sm font-semibold text-theme-main">No campaign collections created yet</div>
             </div>
@@ -607,11 +607,11 @@ export const BrandRoomLibraryResources: React.FC<BrandRoomLibraryResourcesProps>
                 return (
                   <div
                     key={col.id}
-                    className="border border-theme-main bg-theme-card p-5 flex flex-col justify-between gap-4"
+                    className="workspace-os-glass p-5 flex flex-col justify-between gap-4"
                   >
                     <div className="space-y-1.5">
                       <div className="flex items-center justify-between text-[10px] font-mono text-theme-muted">
-                        <span className="text-[#FF1E1E] font-bold uppercase">
+                        <span className="text-[var(--accent-color)] font-bold uppercase">
                           {colCat?.label || col.category}
                         </span>
                         <span className="tabular-nums">{colAssets.length} visuals</span>
@@ -622,14 +622,14 @@ export const BrandRoomLibraryResources: React.FC<BrandRoomLibraryResourcesProps>
                       </p>
                     </div>
 
-                    <div className="pt-3 border-t border-theme-main flex items-center justify-between gap-2">
+                    <div className="pt-3 border-t border-[var(--bento-border)] flex items-center justify-between gap-2">
                       <button
                         type="button"
                         onClick={() => {
                           setFilterCollectionId(col.id);
                           setSegment("assets");
                         }}
-                        className="px-3 py-1.5 border border-theme-main bg-theme-elevated text-xs font-semibold text-theme-main flex items-center gap-1 cursor-pointer"
+                        className="px-3 py-1.5 rounded-xl border border-[var(--bento-border)] bg-theme-card/30 hover:border-[var(--accent-color)]/60 text-xs font-semibold text-theme-main flex items-center gap-1 cursor-pointer transition-colors"
                       >
                         <span>Open Archive</span>
                         <ChevronRight className="w-3.5 h-3.5" />
@@ -639,7 +639,7 @@ export const BrandRoomLibraryResources: React.FC<BrandRoomLibraryResourcesProps>
                           <button
                             type="button"
                             onClick={() => onNewVisualInStudio(col.id, col.category)}
-                            className="px-2.5 py-1.5 bg-[#FF1E1E] text-white text-xs font-semibold cursor-pointer flex items-center gap-1"
+                            className="px-2.5 py-1.5 rounded-xl bg-[var(--accent-color)] hover:opacity-90 text-white text-xs font-semibold cursor-pointer flex items-center gap-1 transition-opacity"
                           >
                             <Plus className="w-3 h-3" />
                             <span>Add Visual</span>
@@ -650,7 +650,7 @@ export const BrandRoomLibraryResources: React.FC<BrandRoomLibraryResourcesProps>
                             type="button"
                             onClick={() => void onDeleteCollection(col.id)}
                             title="Delete collection"
-                            className="p-1.5 border border-rose-500/30 text-rose-400 hover:bg-rose-500/10 cursor-pointer"
+                            className="p-1.5 rounded-xl border border-rose-500/30 text-rose-500 hover:bg-rose-500/10 cursor-pointer"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -681,14 +681,14 @@ export const BrandRoomLibraryResources: React.FC<BrandRoomLibraryResourcesProps>
                     setIdeaPillarFilter(next);
                     handleIdeaBatch(false, next);
                   }}
-                  className={`p-4 border text-left transition-colors cursor-pointer space-y-1.5 ${
+                  className={`workspace-os-glass p-4 text-left cursor-pointer space-y-1.5 ${
                     selected
-                      ? "border-[#FF1E1E] bg-[#FF1E1E]/[0.07]"
-                      : "border-theme-main bg-theme-card hover:border-theme-accent/50"
+                      ? "!border-[var(--accent-color)]/70 !bg-[var(--accent-color)]/[0.07]"
+                      : ""
                   }`}
                 >
                   <div className="flex items-center justify-between text-[10px] font-mono">
-                    <span className={selected ? "text-[#FF1E1E] font-bold uppercase" : "text-theme-muted uppercase"}>
+                    <span className={selected ? "text-[var(--accent-color)] font-bold uppercase" : "text-theme-muted uppercase"}>
                       Curated Pillar
                     </span>
                     <span className="tabular-nums text-theme-muted">
@@ -703,23 +703,23 @@ export const BrandRoomLibraryResources: React.FC<BrandRoomLibraryResourcesProps>
           </div>
 
           {/* Idea Generator Bar */}
-          <div className="border border-theme-main bg-theme-card p-4 space-y-3">
+          <div className="workspace-os-glass p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="space-y-0.5">
                 <h5 className="text-sm font-bold text-theme-main flex items-center gap-2">
-                  <Lightbulb className="w-4 h-4 text-[#FF1E1E]" />
+                  <Lightbulb className="w-4 h-4 text-[var(--accent-color)]" />
                   <span>Idea &amp; Campaign Direction Engine</span>
                 </h5>
                 {memoryDiagnostics && (
-                  <p className="text-[11px] font-mono text-theme-muted">
+                  <p className="text-[11px] font-mono text-theme-muted tabular-nums">
                     Saved Idea Bank: {memoryDiagnostics.totalSavedIdeas} · Headline Freshness Index{" "}
-                    <strong className="text-emerald-400">{memoryDiagnostics.freshnessPercent}%</strong>
+                    <strong className="text-emerald-500">{memoryDiagnostics.freshnessPercent}%</strong>
                   </p>
                 )}
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
-                <div className="inline-flex border border-theme-main bg-theme-main/40 p-0.5">
+                <div className="inline-flex rounded-xl border border-[var(--bento-border)] bg-theme-card/30 p-0.5">
                   <button
                     type="button"
                     onClick={() => {
@@ -734,8 +734,8 @@ export const BrandRoomLibraryResources: React.FC<BrandRoomLibraryResourcesProps>
                         bumpSeed: false,
                       });
                     }}
-                    className={`px-2.5 py-1 text-xs font-semibold cursor-pointer ${
-                      ideaMode === "combinatorial" ? "bg-[#FF1E1E] text-white" : "text-theme-muted"
+                    className={`px-2.5 py-1 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
+                      ideaMode === "combinatorial" ? "bg-[var(--accent-color)] text-white" : "text-theme-muted hover:text-theme-main"
                     }`}
                   >
                     Matrix Engine
@@ -754,8 +754,8 @@ export const BrandRoomLibraryResources: React.FC<BrandRoomLibraryResourcesProps>
                         bumpSeed: false,
                       });
                     }}
-                    className={`px-2.5 py-1 text-xs font-semibold cursor-pointer ${
-                      ideaMode === "curated_library" ? "bg-[#FF1E1E] text-white" : "text-theme-muted"
+                    className={`px-2.5 py-1 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
+                      ideaMode === "curated_library" ? "bg-[var(--accent-color)] text-white" : "text-theme-muted hover:text-theme-main"
                     }`}
                   >
                     Curated Library
@@ -766,7 +766,7 @@ export const BrandRoomLibraryResources: React.FC<BrandRoomLibraryResourcesProps>
                   type="button"
                   disabled={generatingIdeas}
                   onClick={() => handleIdeaBatch(true)}
-                  className="px-4 py-2 bg-[#FF1E1E] hover:bg-[#e11616] text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  className="px-4 py-2 rounded-xl bg-[var(--accent-color)] hover:opacity-90 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50 transition-opacity"
                 >
                   <Sparkles className={`w-3.5 h-3.5 ${generatingIdeas ? "animate-spin" : ""}`} />
                   <span>{generatingIdeas ? "Generating…" : "Generate Batch"}</span>
@@ -778,7 +778,7 @@ export const BrandRoomLibraryResources: React.FC<BrandRoomLibraryResourcesProps>
               <select
                 value={ideaSeriesId}
                 onChange={(e) => setIdeaSeriesId(e.target.value)}
-                className="px-3 py-2 bg-theme-input border border-theme-main text-xs text-theme-main"
+                className="px-3 py-2 rounded-xl bg-theme-input border border-[var(--bento-border)] text-xs text-theme-main"
               >
                 <option value="">All Editorial Series ({seriesList.length})</option>
                 {seriesList.map((s) => (
@@ -790,7 +790,7 @@ export const BrandRoomLibraryResources: React.FC<BrandRoomLibraryResourcesProps>
               <select
                 value={ideaAudience}
                 onChange={(e) => setIdeaAudience(e.target.value)}
-                className="px-3 py-2 bg-theme-input border border-theme-main text-xs text-theme-main"
+                className="px-3 py-2 rounded-xl bg-theme-input border border-[var(--bento-border)] text-xs text-theme-main"
               >
                 <option value="All Audiences">Audience: All</option>
                 <option value="Artists">Audience: Artists</option>
@@ -799,7 +799,7 @@ export const BrandRoomLibraryResources: React.FC<BrandRoomLibraryResourcesProps>
               <select
                 value={ideaFormatId}
                 onChange={(e) => setIdeaFormatId(e.target.value as BrandRoomFormatId | "")}
-                className="px-3 py-2 bg-theme-input border border-theme-main text-xs text-theme-main"
+                className="px-3 py-2 rounded-xl bg-theme-input border border-[var(--bento-border)] text-xs text-theme-main"
               >
                 <option value="">All Formats</option>
                 {formats.map((f) => (
@@ -820,10 +820,10 @@ export const BrandRoomLibraryResources: React.FC<BrandRoomLibraryResourcesProps>
               return (
                 <div
                   key={idea.id}
-                  className="border border-theme-main bg-theme-card p-4 flex flex-col justify-between gap-3"
+                  className="workspace-os-glass p-4 flex flex-col justify-between gap-3"
                 >
                   <div className="flex items-start gap-3.5">
-                    <div className="w-24 shrink-0 border border-white/10 overflow-hidden">
+                    <div className="w-24 shrink-0 rounded-lg border border-[var(--bento-border)] overflow-hidden">
                       <BrandRoomArtboard
                         spec={{
                           eyebrow: idea.seriesTitle.toUpperCase(),
@@ -843,26 +843,26 @@ export const BrandRoomLibraryResources: React.FC<BrandRoomLibraryResourcesProps>
                     </div>
                     <div className="space-y-1.5 min-w-0 flex-1">
                       <div className="text-[10px] font-mono text-theme-muted flex flex-wrap items-center gap-1.5">
-                        <span className="text-[#FF1E1E] font-bold">{idea.seriesTitle}</span>
+                        <span className="text-[var(--accent-color)] font-bold">{idea.seriesTitle}</span>
                         <span>·</span>
                         <span>{fmtMeta?.aspectRatio}</span>
                       </div>
                       <h6 className="text-sm font-bold text-theme-main leading-snug">{idea.title}</h6>
                       <p className="text-xs text-theme-muted line-clamp-2">{idea.headline}</p>
                       {(idea.similarityWarnings?.length || 0) > 0 && (
-                        <div className="text-[10px] font-mono text-amber-400">
+                        <div className="text-[10px] font-mono text-amber-500 tabular-nums">
                           {Math.round((idea.similarityScore || 0) * 100)}% overlap with existing headline
                         </div>
                       )}
                     </div>
                   </div>
 
-                  <div className="pt-3 border-t border-theme-main flex flex-wrap items-center justify-between gap-2">
+                  <div className="pt-3 border-t border-[var(--bento-border)] flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-1.5">
                       <button
                         type="button"
                         onClick={() => onOpenIdeaInStudio(idea)}
-                        className="px-3 py-1.5 bg-[#FF1E1E] text-white text-xs font-semibold cursor-pointer flex items-center gap-1"
+                        className="px-3 py-1.5 rounded-lg bg-[var(--accent-color)] hover:opacity-90 text-white text-xs font-semibold cursor-pointer flex items-center gap-1 transition-opacity"
                       >
                         <Wand2 className="w-3 h-3" />
                         <span>Open in Studio</span>
@@ -873,15 +873,15 @@ export const BrandRoomLibraryResources: React.FC<BrandRoomLibraryResourcesProps>
                             type="button"
                             disabled={savingIdeaId === idea.id}
                             onClick={() => void onSaveIdeaToBank(idea)}
-                            className="px-2.5 py-1.5 border border-theme-main bg-theme-elevated text-xs font-medium text-theme-main cursor-pointer flex items-center gap-1"
+                            className="px-2.5 py-1.5 rounded-lg border border-[var(--bento-border)] bg-theme-card/30 text-xs font-medium text-theme-main cursor-pointer flex items-center gap-1"
                           >
-                            <Bookmark className="w-3 h-3 text-amber-400" />
+                            <Bookmark className="w-3 h-3 text-amber-500" />
                             <span>Save Idea</span>
                           </button>
                           <button
                             type="button"
                             onClick={() => void onQuickSaveIdeaDraft(idea)}
-                            className="px-2.5 py-1.5 border border-theme-main text-xs text-theme-muted hover:text-theme-main cursor-pointer"
+                            className="px-2.5 py-1.5 rounded-lg border border-[var(--bento-border)] text-xs text-theme-muted hover:text-theme-main cursor-pointer"
                           >
                             Save Draft
                           </button>
@@ -898,10 +898,10 @@ export const BrandRoomLibraryResources: React.FC<BrandRoomLibraryResourcesProps>
                           idea.hashtags.join(" ")
                         )
                       }
-                      className="px-2.5 py-1.5 border border-theme-main text-xs text-theme-muted hover:text-theme-main cursor-pointer flex items-center gap-1"
+                      className="px-2.5 py-1.5 rounded-lg border border-[var(--bento-border)] text-xs text-theme-muted hover:text-theme-main cursor-pointer flex items-center gap-1"
                     >
                       {copiedId === idea.id ? (
-                        <Check className="w-3 h-3 text-emerald-400" />
+                        <Check className="w-3 h-3 text-emerald-500" />
                       ) : (
                         <Copy className="w-3 h-3" />
                       )}
@@ -914,20 +914,20 @@ export const BrandRoomLibraryResources: React.FC<BrandRoomLibraryResourcesProps>
           </div>
 
           {/* Saved Idea Bank */}
-          <div className="border border-theme-main bg-theme-card p-5 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-theme-main pb-3">
+          <div className="workspace-os-glass p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--bento-border)] pb-3">
               <h5 className="text-sm font-bold text-theme-main flex items-center gap-2">
-                <Bookmark className="w-4 h-4 text-amber-400" />
+                <Bookmark className="w-4 h-4 text-amber-500" />
                 <span>Saved Idea Bank ({savedIdeas.length})</span>
               </h5>
               <div className="flex items-center gap-2">
                 <button
                   type="button"
                   onClick={() => setSavedIdeaFavoritesOnly((v) => !v)}
-                  className={`px-2.5 py-1 border text-xs font-semibold cursor-pointer flex items-center gap-1 ${
+                  className={`px-2.5 py-1 rounded-lg border text-xs font-semibold cursor-pointer flex items-center gap-1 transition-colors ${
                     savedIdeaFavoritesOnly
-                      ? "border-amber-500/60 bg-amber-500/15 text-amber-300"
-                      : "border-theme-main text-theme-muted"
+                      ? "border-amber-500/60 bg-amber-500/15 text-amber-500"
+                      : "border-[var(--bento-border)] text-theme-muted hover:text-theme-main"
                   }`}
                 >
                   <Star className="w-3 h-3" />
@@ -936,7 +936,7 @@ export const BrandRoomLibraryResources: React.FC<BrandRoomLibraryResourcesProps>
                 <select
                   value={savedIdeaStatusFilter}
                   onChange={(e) => setSavedIdeaStatusFilter(e.target.value)}
-                  className="px-2.5 py-1 bg-theme-input border border-theme-main text-xs text-theme-main"
+                  className="px-2.5 py-1 rounded-lg bg-theme-input border border-[var(--bento-border)] text-xs text-theme-main"
                 >
                   <option value="all">All Stages</option>
                   <option value="idea">Idea</option>
@@ -956,7 +956,7 @@ export const BrandRoomLibraryResources: React.FC<BrandRoomLibraryResourcesProps>
                 Save generated ideas above to track them from rough concept to finished production.
               </p>
             ) : (
-              <div className="divide-y divide-theme-main">
+              <div className="divide-y divide-[var(--bento-border)]">
                 {savedIdeas
                   .filter((it) => {
                     if (savedIdeaFavoritesOnly && !it.isFavorite) return false;
@@ -966,11 +966,11 @@ export const BrandRoomLibraryResources: React.FC<BrandRoomLibraryResourcesProps>
                   .map((saved) => (
                     <div
                       key={saved.id}
-                      className="py-3 flex flex-col lg:flex-row lg:items-center justify-between gap-3"
+                      className="workspace-os-row py-3 px-2 -mx-2 rounded-xl flex flex-col lg:flex-row lg:items-center justify-between gap-3"
                     >
                       <div className="min-w-0 space-y-0.5">
                         <div className="text-[10px] font-mono text-theme-muted flex items-center gap-2">
-                          <span className="text-[#FF1E1E] font-bold uppercase">{saved.status}</span>
+                          <span className="text-[var(--accent-color)] font-bold uppercase">{saved.status}</span>
                           <span>·</span>
                           <span>{saved.pillar || saved.seriesTitle}</span>
                         </div>
@@ -983,10 +983,10 @@ export const BrandRoomLibraryResources: React.FC<BrandRoomLibraryResourcesProps>
                             <button
                               type="button"
                               onClick={() => void onUpdateSavedIdea(saved.id, { isFavorite: !saved.isFavorite })}
-                              className={`p-1.5 border cursor-pointer ${
+                              className={`p-1.5 rounded-lg border cursor-pointer ${
                                 saved.isFavorite
-                                  ? "border-amber-500/50 text-amber-400"
-                                  : "border-theme-main text-theme-muted"
+                                  ? "border-amber-500/50 text-amber-500"
+                                  : "border-[var(--bento-border)] text-theme-muted"
                               }`}
                             >
                               <Star className="w-3.5 h-3.5" />
@@ -998,7 +998,7 @@ export const BrandRoomLibraryResources: React.FC<BrandRoomLibraryResourcesProps>
                                   status: e.target.value as BrandRoomIdeaStatus,
                                 })
                               }
-                              className="px-2 py-1 bg-theme-input border border-theme-main text-xs text-theme-main"
+                              className="px-2 py-1 rounded-lg bg-theme-input border border-[var(--bento-border)] text-xs text-theme-main"
                             >
                               <option value="idea">Idea</option>
                               <option value="brief">Brief</option>
@@ -1014,7 +1014,7 @@ export const BrandRoomLibraryResources: React.FC<BrandRoomLibraryResourcesProps>
                         <button
                           type="button"
                           onClick={() => onOpenIdeaInStudio(saved)}
-                          className="px-2.5 py-1 bg-[#FF1E1E] text-white text-xs font-semibold cursor-pointer"
+                          className="px-2.5 py-1 rounded-lg bg-[var(--accent-color)] hover:opacity-90 text-white text-xs font-semibold cursor-pointer"
                         >
                           Open in Studio
                         </button>
@@ -1022,7 +1022,7 @@ export const BrandRoomLibraryResources: React.FC<BrandRoomLibraryResourcesProps>
                           <button
                             type="button"
                             onClick={() => void onDeleteSavedIdea(saved.id)}
-                            className="p-1.5 border border-rose-500/35 text-rose-400 hover:bg-rose-500/10 cursor-pointer"
+                            className="p-1.5 rounded-lg border border-rose-500/35 text-rose-500 hover:bg-rose-500/10 cursor-pointer"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -1042,32 +1042,32 @@ export const BrandRoomLibraryResources: React.FC<BrandRoomLibraryResourcesProps>
           {illustrations.map((il) => (
             <div
               key={il.id}
-              className="border border-theme-main bg-theme-card flex flex-col justify-between overflow-hidden"
+              className="workspace-os-glass flex flex-col justify-between overflow-hidden"
             >
-              <div className="aspect-[16/10] bg-[#080808] border-b border-theme-main p-4 flex items-center justify-center">
+              <div className="aspect-[16/10] bg-bento-grid border-b border-[var(--bento-border)] p-4 flex items-center justify-center">
                 <svg viewBox="0 0 600 460" className="w-full h-full">
                   {renderVectorIllustrationJsx(il.id, {
-                    accent: "#FF1E1E",
-                    ink: "#FAFAFA",
-                    muted: "#A1A1AA",
-                    surface: "#151518",
-                    background: "#080808",
+                    accent: "var(--accent-color)",
+                    ink: "var(--bento-text)",
+                    muted: "var(--bento-muted)",
+                    surface: "var(--bento-card)",
+                    background: "transparent",
                   })}
                 </svg>
               </div>
               <div className="p-4 space-y-2.5 flex-1 flex flex-col justify-between">
                 <div className="space-y-1">
-                  <div className="text-[10px] font-mono uppercase tracking-wider text-[#FF1E1E]">
+                  <div className="text-[10px] font-mono uppercase tracking-wider text-[var(--accent-color)] font-bold">
                     {il.subject}
                   </div>
                   <h6 className="text-sm font-bold text-theme-main">{il.label}</h6>
                   <p className="text-xs text-theme-muted line-clamp-2">{il.description}</p>
                 </div>
-                <div className="pt-2 border-t border-theme-main flex items-center gap-2">
+                <div className="pt-2 border-t border-[var(--bento-border)] flex items-center gap-2">
                   <button
                     type="button"
                     onClick={() => onNewVisualInStudio(undefined, undefined, il.id)}
-                    className="px-3 py-1.5 bg-[#FF1E1E] text-white text-xs font-semibold flex items-center gap-1 cursor-pointer"
+                    className="px-3 py-1.5 rounded-lg bg-[var(--accent-color)] hover:opacity-90 text-white text-xs font-semibold flex items-center gap-1 cursor-pointer transition-opacity"
                   >
                     <Wand2 className="w-3 h-3" />
                     <span>Use in Studio</span>
@@ -1075,9 +1075,9 @@ export const BrandRoomLibraryResources: React.FC<BrandRoomLibraryResourcesProps>
                   <button
                     type="button"
                     onClick={() => onOpenIllustrationInMotion(il.id)}
-                    className="px-3 py-1.5 border border-theme-main bg-theme-elevated text-xs font-semibold text-theme-main flex items-center gap-1 cursor-pointer"
+                    className="px-3 py-1.5 rounded-lg border border-[var(--bento-border)] bg-theme-card/30 hover:border-[var(--accent-color)]/60 text-xs font-semibold text-theme-main flex items-center gap-1 cursor-pointer transition-colors"
                   >
-                    <Film className="w-3 h-3 text-[#FF1E1E]" />
+                    <Film className="w-3 h-3 text-[var(--accent-color)]" />
                     <span>Animate</span>
                   </button>
                 </div>

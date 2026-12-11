@@ -1205,7 +1205,7 @@ export const BrandRoomSkeleton: React.FC = () => (
     role="status"
     aria-label="Loading Brand Room studio"
   >
-    <div className="bento-card p-5 flex flex-wrap items-center justify-between gap-4">
+    <div className="workspace-os-glass p-5 flex flex-wrap items-center justify-between gap-4">
       <div className="space-y-2">
         <SkeletonLine width="w-36" height="h-3" />
         <SkeletonLine width="w-64" height="h-6" />
@@ -1216,12 +1216,12 @@ export const BrandRoomSkeleton: React.FC = () => (
       </div>
     </div>
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-      <div className="lg:col-span-4 bento-card p-5 space-y-3">
+      <div className="lg:col-span-4 workspace-os-glass p-5 space-y-3">
         {[1, 2, 3, 4].map((i) => (
           <SkeletonRect key={i} className="w-full h-11 rounded-xl" />
         ))}
       </div>
-      <div className="lg:col-span-8 bento-card p-5 space-y-4">
+      <div className="lg:col-span-8 workspace-os-stage p-5 space-y-4">
         <SkeletonRect className="w-full aspect-video rounded-xl" />
         <div className="grid grid-cols-3 gap-3">
           {[1, 2, 3].map((i) => (
