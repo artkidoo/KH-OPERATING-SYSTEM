@@ -186,54 +186,38 @@ export const ForBusinessesPage: React.FC<ForBusinessesPageProps> = ({
             </div>
           </div>
 
-          {/* Native Theme Brand Governance Spec Card */}
-          <div className="lg:col-span-5 rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-bg)] text-[var(--bento-text)] p-5 sm:p-6 flex flex-col justify-between gap-5">
-            <div className="flex items-center justify-between gap-3 border-b border-[var(--bento-border)] pb-3.5">
-              <div>
-                <div className="font-mono text-[10px] font-bold uppercase tracking-[0.18em] text-[var(--accent-pill-text)]">
-                  Brand Creative OS
-                </div>
-                <div className="font-['Space_Grotesk'] text-sm sm:text-base font-bold text-[var(--bento-text)] mt-0.5">
-                  Identity · Campaigns · Executive Docs
-                </div>
-              </div>
-              <span className="inline-flex items-center gap-1.5 font-mono text-[10px] font-semibold text-emerald-500">
-                <span className="kh-green-blink h-2 w-2 rounded-full bg-emerald-500" />
-                <span>Active</span>
-              </span>
+          {/* Transparent Animated Vector Brand Architecture Showcase */}
+          <div className="lg:col-span-5 rounded-2xl border border-[var(--bento-border)] bg-transparent text-[var(--bento-text)] p-5 sm:p-6 flex flex-col justify-between items-center relative overflow-hidden min-h-[300px]">
+            <div className="absolute top-3 left-3 flex items-center gap-1.5 font-mono text-[10px] text-[var(--bento-muted)] uppercase tracking-wider">
+              <span className="h-2 w-2 rounded-full bg-red-500 kh-green-blink" />
+              <span>Brand Creative OS · Live Architecture</span>
             </div>
 
-            <div className="grid grid-cols-2 gap-2.5">
-              {[
-                { label: "Identity Lock", value: "DNA Tokens" },
-                { label: "Creative Dept", value: "Multi-Format" },
-                { label: "Doc Templates", value: "PDF & Print" },
-                { label: "Tenant Scope", value: "Isolated" },
-              ].map((spec) => (
-                <div
-                  key={spec.label}
-                  className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-3 space-y-1"
-                >
-                  <div className="font-mono text-[10px] text-[var(--bento-subtle)] uppercase tracking-wider">
-                    {spec.label}
-                  </div>
-                  <div className="font-['Space_Grotesk'] text-xs sm:text-sm font-bold text-[var(--bento-text)]">
-                    {spec.value}
-                  </div>
-                </div>
-              ))}
+            <div className="w-full max-w-[260px] aspect-square flex items-center justify-center relative my-auto">
+              <svg viewBox="0 0 240 240" fill="none" className="w-full h-full drop-shadow-xl" aria-label="Animated Brand Architecture Vector">
+                {/* Orbital Design Grids */}
+                <circle cx="120" cy="120" r="85" stroke="rgba(255,255,255,0.08)" strokeWidth="1" strokeDasharray="6 6" className="kh-vec-orbit" />
+                <rect x="75" y="75" width="90" height="90" rx="12" stroke="rgba(255,30,30,0.25)" strokeWidth="1.2" className="kh-vec-orbit" style={{ animationDirection: "reverse", animationDuration: "20s" }} />
+
+                {/* Brand Monolith & Artboard Pillars */}
+                <rect x="95" y="100" width="20" height="65" rx="4" fill="#FF1E1E" fillOpacity="0.8" className="kh-vec-layer-pulse" />
+                <rect x="125" y="80" width="20" height="85" rx="4" fill="rgba(255,255,255,0.25)" className="kh-vec-layer-pulse" style={{ animationDelay: "0.5s" }} />
+                <rect x="65" y="125" width="22" height="40" rx="4" fill="rgba(255,255,255,0.15)" />
+                <rect x="153" y="110" width="22" height="55" rx="4" fill="rgba(255,255,255,0.2)" />
+
+                {/* Top Geometric Crest / Brand Mark */}
+                <polygon points="120,55 142,85 98,85" fill="#FF1E1E" className="kh-vec-orbit" style={{ animationDuration: "10s" }} />
+                <circle cx="120" cy="73" r="4" fill="#fff" />
+
+                {/* Connecting Design Grids & Baseline */}
+                <line x1="40" y1="175" x2="200" y2="175" stroke="rgba(255,255,255,0.3)" strokeWidth="2" strokeLinecap="round" />
+                <path d="M60 145 L120 115 L180 145" stroke="#FF1E1E" strokeWidth="2" strokeDasharray="4 4" className="kh-vec-draw" />
+              </svg>
             </div>
 
-            <div className="pt-3 border-t border-[var(--bento-border)] flex items-center justify-between gap-2 text-xs text-[var(--bento-muted)]">
-              <span className="truncate">Dedicated business infrastructure separated from artist tools</span>
-              <button
-                type="button"
-                onClick={() => onNavigateTab("portfolio")}
-                className="font-semibold text-[var(--bento-text)] hover:text-[var(--accent-pill-text)] inline-flex items-center gap-1 shrink-0 cursor-pointer whitespace-nowrap"
-              >
-                <span>Work</span>
-                <ArrowRight className="w-3.5 h-3.5" />
-              </button>
+            <div className="w-full pt-3 border-t border-[var(--bento-border)] flex items-center justify-between text-[11px] font-mono text-[var(--bento-muted)]">
+              <span>Brand Architecture Stage</span>
+              <span className="text-[var(--bento-text)] font-bold">Transparent Vector</span>
             </div>
           </div>
         </div>

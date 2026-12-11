@@ -213,39 +213,56 @@ export const PortfolioPage: React.FC<PortfolioPageProps> = ({
   return (
     <div className="space-y-8 sm:space-y-10 py-4 sm:py-8 text-left animate-fade-in">
       {/* Editorial Hero */}
-      <section className="rounded-3xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-5 sm:p-10 space-y-5">
-        <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
-          <div className="max-w-2xl space-y-3">
-            <p className="font-mono text-[11px] font-bold uppercase tracking-wider text-[var(--accent-pill-text)]">
-              KeedoHub Studio Portfolio
-            </p>
-            <h1 className="font-['Space_Grotesk'] text-3xl sm:text-4xl lg:text-5xl font-bold tracking-tight text-[var(--bento-text)] leading-[1.1]">
-              Approved Studio Work.
-            </h1>
-            <p className="text-sm sm:text-base text-[var(--bento-muted)] leading-relaxed">
-              Client work publishes here only after explicit client approval and confidentiality clearance.
-            </p>
+      <section className="rounded-3xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-5 sm:p-9 lg:p-11">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-10 items-stretch">
+          <div className="lg:col-span-7 flex flex-col justify-between space-y-6">
+            <div className="space-y-4">
+              <div className="flex items-center gap-2 font-mono text-[10px] sm:text-[11px] font-bold uppercase tracking-[0.18em] text-[var(--accent-pill-text)]">
+                <span className="h-[2px] w-4 bg-theme-accent shrink-0" />
+                <span>KeedoHub Studio Portfolio</span>
+                <span aria-hidden="true" className="text-[var(--bento-subtle)]">·</span>
+                <span className="text-[var(--bento-muted)]">Approved Case Studies</span>
+              </div>
+
+              <h1
+                className="font-['Space_Grotesk'] text-3xl sm:text-5xl font-bold tracking-tight text-[var(--bento-text)] leading-[1.06]"
+                style={{ textWrap: "balance" }}
+              >
+                Approved Studio Work &amp; Case Studies.
+              </h1>
+
+              <p className="text-sm sm:text-base text-[var(--bento-muted)] leading-relaxed max-w-2xl">
+                Client work publishes here only after explicit client approval and confidentiality clearance.
+                Inspect deliverables, brand architectures, and release campaigns across artist and business tracks.
+              </p>
+            </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => openBriefModal("artist")}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-theme-accent px-4 py-2.5 text-xs font-bold text-white shadow-sm hover:opacity-95 cursor-pointer transition-opacity"
-            >
-              <Send className="w-3.5 h-3.5" />
-              <span>Start brief</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => onNavigateTab("resources")}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-4 py-2.5 text-xs font-semibold text-[var(--bento-text)] hover:bg-[var(--bento-card-hover)] cursor-pointer transition-colors"
-            >
-              <span>Resources</span>
-              <ArrowRight className="w-3.5 h-3.5" />
-            </button>
+          {/* Transparent Animated Vector Portfolio Showcase */}
+          <div className="lg:col-span-5 rounded-2xl border border-[var(--bento-border)] bg-transparent text-[var(--bento-text)] p-5 sm:p-6 flex flex-col justify-between items-center relative overflow-hidden min-h-[300px]">
+            <div className="absolute top-3 left-3 flex items-center gap-1.5 font-mono text-[10px] text-[var(--bento-muted)] uppercase tracking-wider">
+              <span className="h-2 w-2 rounded-full bg-red-500 kh-green-blink" />
+              <span>Studio Portfolio · Approved Archive</span>
+            </div>
+
+            <div className="w-full max-w-[260px] aspect-square flex items-center justify-center relative my-auto">
+              <svg viewBox="0 0 240 240" fill="none" className="w-full h-full drop-shadow-xl" aria-label="Animated Portfolio Showcase Vector">
+                <circle cx="120" cy="120" r="85" stroke="rgba(255,255,255,0.08)" strokeWidth="1" strokeDasharray="6 6" className="kh-vec-orbit" />
+                <rect x="70" y="70" width="100" height="100" rx="14" stroke="rgba(255,30,30,0.25)" strokeWidth="1.2" className="kh-vec-orbit" style={{ animationDuration: "20s" }} />
+                <rect x="85" y="85" width="35" height="35" rx="6" fill="#FF1E1E" fillOpacity="0.85" className="kh-vec-layer-pulse" />
+                <rect x="130" y="85" width="25" height="35" rx="6" fill="rgba(255,255,255,0.25)" />
+                <rect x="85" y="130" width="70" height="25" rx="6" fill="rgba(255,255,255,0.15)" className="kh-vec-layer-pulse" style={{ animationDelay: "0.5s" }} />
+                <circle cx="120" cy="120" r="14" fill="#fff" stroke="#FF1E1E" strokeWidth="3" />
+              </svg>
+            </div>
+
+            <div className="w-full pt-3 border-t border-[var(--bento-border)] flex items-center justify-between text-[11px] font-mono text-[var(--bento-muted)]">
+              <span>Curated Case Studies</span>
+              <span className="text-[var(--bento-text)] font-bold">Transparent Vector</span>
+            </div>
           </div>
         </div>
+      </section>
 
         {/* Disclosure & Track Controls */}
         {hasPublishedClientWork && (
@@ -284,7 +301,7 @@ export const PortfolioPage: React.FC<PortfolioPageProps> = ({
             </div>
           </div>
         )}
-      </section>
+
 
       {error && (
         <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs text-[var(--bento-text)]">

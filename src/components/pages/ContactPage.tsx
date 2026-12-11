@@ -41,19 +41,53 @@ export const ContactPage: React.FC<PageProps> = ({ onNavigateTab, openBriefModal
 
   return (
     <div className="space-y-8 sm:space-y-10 py-3 sm:py-6 animate-fade-in text-left max-w-5xl mx-auto">
-      {/* Concise Page Hero */}
-      <section className="relative overflow-hidden rounded-3xl bento-card border border-[var(--bento-border)] p-6 sm:p-8 bg-gradient-to-b from-[var(--bento-card)] to-[var(--bento-bg)]">
-        <div className="max-w-2xl space-y-3">
-          <div className="flex items-center gap-2 font-mono text-xs font-bold uppercase tracking-wider text-[var(--accent-pill-text)]">
-            <span className="h-[2px] w-4 bg-theme-accent shrink-0" />
-            <span>Studio Contact</span>
+      {/* Editorial Hero */}
+      <section className="rounded-3xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-5 sm:p-9 lg:p-11">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-10 items-stretch">
+          <div className="lg:col-span-7 flex flex-col justify-between space-y-6">
+            <div className="space-y-4">
+              <div className="flex items-center gap-2 font-mono text-[10px] sm:text-[11px] font-bold uppercase tracking-[0.18em] text-[var(--accent-pill-text)]">
+                <span className="h-[2px] w-4 bg-theme-accent shrink-0" />
+                <span>Studio Contact</span>
+                <span aria-hidden="true" className="text-[var(--bento-subtle)]">·</span>
+                <span className="text-[var(--bento-muted)]">Direct Dispatch</span>
+              </div>
+
+              <h1
+                className="font-['Space_Grotesk'] text-3xl sm:text-5xl font-bold tracking-tight text-[var(--bento-text)] leading-[1.06]"
+                style={{ textWrap: "balance" }}
+              >
+                Let&apos;s make your next move <span className="text-theme-accent">intentional.</span>
+              </h1>
+
+              <p className="text-sm sm:text-base text-[var(--bento-muted)] leading-relaxed max-w-2xl">
+                Send a direct dispatch or start a project brief. Our studio producers respond within 24 hours.
+              </p>
+            </div>
           </div>
-          <h1 className="font-['Space_Grotesk'] text-3xl sm:text-4xl font-extrabold tracking-tight text-[var(--bento-text)]">
-            Let’s make your next move <span className="text-theme-accent">intentional.</span>
-          </h1>
-          <p className="text-sm sm:text-base text-[var(--bento-muted)] leading-relaxed">
-            Send a direct dispatch or start a project brief. We reply within 24 hours.
-          </p>
+
+          {/* Transparent Animated Vector Contact Showcase */}
+          <div className="lg:col-span-5 rounded-2xl border border-[var(--bento-border)] bg-transparent text-[var(--bento-text)] p-5 sm:p-6 flex flex-col justify-between items-center relative overflow-hidden min-h-[300px]">
+            <div className="absolute top-3 left-3 flex items-center gap-1.5 font-mono text-[10px] text-[var(--bento-muted)] uppercase tracking-wider">
+              <span className="h-2 w-2 rounded-full bg-red-500 kh-green-blink" />
+              <span>Studio Communications · Secure Dispatch</span>
+            </div>
+
+            <div className="w-full max-w-[260px] aspect-square flex items-center justify-center relative my-auto">
+              <svg viewBox="0 0 240 240" fill="none" className="w-full h-full drop-shadow-xl" aria-label="Animated Contact Radar Vector">
+                <circle cx="120" cy="120" r="85" stroke="rgba(255,255,255,0.08)" strokeWidth="1" strokeDasharray="6 6" className="kh-vec-orbit" />
+                <circle cx="120" cy="120" r="60" stroke="rgba(255,30,30,0.25)" strokeWidth="1.2" className="kh-vec-orbit" style={{ animationDuration: "14s" }} />
+                <rect x="80" y="90" width="80" height="60" rx="10" fill="rgba(24,24,27,0.9)" stroke="#FF1E1E" strokeWidth="2" className="kh-vec-layer-pulse" />
+                <path d="M80 100 L120 125 L160 100" stroke="rgba(255,255,255,0.7)" strokeWidth="2" strokeLinecap="round" />
+                <circle cx="120" cy="120" r="8" fill="#FF1E1E" className="kh-vec-orbit" style={{ animationDuration: "6s" }} />
+              </svg>
+            </div>
+
+            <div className="w-full pt-3 border-t border-[var(--bento-border)] flex items-center justify-between text-[11px] font-mono text-[var(--bento-muted)]">
+              <span>Secure Dispatch Node</span>
+              <span className="text-[var(--bento-text)] font-bold">Transparent Vector</span>
+            </div>
+          </div>
         </div>
       </section>
 

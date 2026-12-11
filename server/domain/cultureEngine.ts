@@ -1692,17 +1692,17 @@ export function buildDeterministicEditorialSvg(post: Pick<
   const seed = hashSlugSeed(post.slug || post.title || "keedohub");
   const franchiseMeta = CULTURE_FRANCHISES.find((f) => f.id === post.franchise);
   const kicker = (franchiseMeta?.name || post.pillarLabel || "KH / CULTURE").toUpperCase();
-  const lines = wrapEditorialSvgLines(post.title, 28, 3);
+  const lines = wrapEditorialSvgLines(post.title, 22, 3);
   const authorName = sanitizePlainText(post.author?.name || "KeedoHub Editorial", 50);
   const readTime = sanitizePlainText(post.readTime || "5 min read", 24);
 
-  // Standard default studio gray palette across all generated thumbnails (never white)
-  const bg = "#23232A";
-  const surface = "#2E2E38";
+  // Dark oxblood / burgundy red palette matching Pro Creative OS card aesthetic
+  const bg = "#260E11";
+  const surface = "#361519";
   const ink = "#FAFAFA";
-  const muted = "#A1A1AA";
-  const rule = "#3F3F4C";
-  const accent = "#991B1B";
+  const muted = "#D4B6B9";
+  const rule = "#682228";
+  const accent = "#E03E3E";
 
   // Variant geometric motif based on franchise / seed
   const motifKind =
@@ -1767,11 +1767,11 @@ export function buildDeterministicEditorialSvg(post: Pick<
     `;
   }
 
-  const titleStartY = lines.length === 1 ? 265 : lines.length === 2 ? 232 : 205;
+  const titleStartY = lines.length === 1 ? 265 : lines.length === 2 ? 232 : 204;
   const titleSvg = lines
     .map(
       (line, idx) =>
-        `<text x="64" y="${titleStartY + idx * 66}" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="52" font-weight="800" letter-spacing="-1.2" fill="${ink}">${escapeXmlText(
+        `<text x="64" y="${titleStartY + idx * 62}" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="48" font-weight="800" letter-spacing="-1.1" fill="${ink}">${escapeXmlText(
           line
         )}</text>`
     )
@@ -1781,7 +1781,14 @@ export function buildDeterministicEditorialSvg(post: Pick<
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" width="1200" height="630" role="img" aria-label="${escapeXmlText(
     post.title
   )}">
-  <rect width="1200" height="630" fill="${bg}"/>
+  <defs>
+    <linearGradient id="kh-og-bg-${seed}" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#2E1115"/>
+      <stop offset="100%" stop-color="#1D0A0C"/>
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="630" fill="url(#kh-og-bg-${seed})"/>
+  <rect x="20" y="20" width="1160" height="590" rx="18" fill="none" stroke="${rule}" stroke-width="2"/>
   <line x1="64" y1="92" x2="1136" y2="92" stroke="${rule}" stroke-width="1.5"/>
   <line x1="64" y1="538" x2="1136" y2="538" stroke="${rule}" stroke-width="1.5"/>
   ${motifSvg}

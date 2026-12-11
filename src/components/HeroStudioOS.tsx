@@ -60,7 +60,7 @@ export const HeroStudioOS: React.FC<HeroStudioOSProps> = ({
   const { user, workspaces, activeWorkspace, switchWorkspace } = useAuth();
   const [activeRole, setActiveRole] = useState<"artist" | "brand">("artist");
   const [blogPage, setBlogPage] = useState(0);
-  const itemsPerPage = 3;
+  const itemsPerPage = 2;
   const blogPosts = useMemo(
     () => resolveHomepageJournalCards(sharedContent?.journalPosts, 12),
     [sharedContent?.journalPosts]
@@ -428,7 +428,7 @@ export const HeroStudioOS: React.FC<HeroStudioOSProps> = ({
               <button
                 type="button"
                 onClick={() => setActiveTab("resources")}
-                className="inline-flex items-center gap-1 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] px-2.5 py-1.5 font-mono text-[10px] font-semibold text-[var(--bento-text)] hover:border-[var(--accent-border)] transition-colors cursor-pointer shrink-0 whitespace-nowrap"
+                className="inline-flex items-center gap-1 rounded-lg border border-[var(--bento-border)] bg-transparent px-2.5 py-1.5 font-mono text-[10px] font-semibold text-[var(--bento-text)] hover:border-[var(--accent-border)] transition-colors cursor-pointer shrink-0 whitespace-nowrap"
               >
                 <span>Pathways</span>
                 <ArrowUpRight className="w-3 h-3" />
@@ -444,10 +444,10 @@ export const HeroStudioOS: React.FC<HeroStudioOSProps> = ({
                     key={tile.code}
                     type="button"
                     onClick={() => setSelectedStageTile(idx)}
-                    className={`rounded-xl border p-3 sm:p-3.5 flex flex-col justify-between gap-2 text-left transition-colors duration-150 cursor-pointer relative overflow-hidden ${
+                    className={`rounded-xl border p-3 sm:p-3.5 flex flex-col justify-between gap-2 text-left transition-colors duration-150 cursor-pointer relative overflow-hidden bg-transparent ${
                       isFocused
-                        ? "border-emerald-500/50 bg-[var(--bento-bg)] shadow-xs"
-                        : "border-[var(--bento-border)] bg-[var(--bento-bg)]/70 hover:border-[var(--accent-border)] hover:bg-[var(--bento-bg)]"
+                        ? "border-emerald-500/50 shadow-xs"
+                        : "border-[var(--bento-border)] hover:border-[var(--accent-border)]"
                     }`}
                   >
                     <div className="flex items-center justify-between font-mono text-[10px] text-[var(--bento-subtle)]">
@@ -705,7 +705,7 @@ export const HeroStudioOS: React.FC<HeroStudioOSProps> = ({
                 {isLoading ? (
                   <ResourceCardGridSkeleton />
                 ) : (
-                  <div className="grid grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-6">
+                  <div className="grid grid-cols-2 gap-2.5 sm:gap-6">
                     {currentBlogPosts.map((post) => (
                       <article
                         key={post.id}
@@ -749,64 +749,7 @@ export const HeroStudioOS: React.FC<HeroStudioOSProps> = ({
               </section>
             )}
 
-            {/* How Managed Production Works (2x2 Mobile -> 4-Col Desktop) */}
-            {showSection("workflow") && (
-              <section
-                id="how-it-works"
-                className="scroll-mt-28 rounded-3xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-4 sm:p-7 text-left space-y-4 sm:space-y-5"
-              >
-                <div className="max-w-2xl space-y-1.5">
-                  <div className="flex items-center gap-2 font-mono text-[10px] font-bold uppercase tracking-[0.18em] text-[var(--accent-pill-text)]">
-                    <span className="h-[2px] w-4 bg-theme-accent shrink-0" />
-                    <span>WORKFLOW</span>
-                  </div>
-                  <h2 className="font-['Space_Grotesk'] text-xl font-bold text-[var(--bento-text)] sm:text-3xl">
-                    From Brief to Approved Library
-                  </h2>
-                </div>
-                <ol className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4">
-                  {[
-                    [
-                      "01",
-                      "Set up workspace",
-                      "Pick your Artist or Business track so identity, releases, and brand files stay separated.",
-                    ],
-                    [
-                      "02",
-                      "Use tools or brief",
-                      "Customize self-serve resources or send a production brief to KeedoHub Studio.",
-                    ],
-                    [
-                      "03",
-                      "Production & QA",
-                      "Studio directors craft your deliverables anchored to your verified Brand or Artist DNA.",
-                    ],
-                    [
-                      "04",
-                      "Approve & export",
-                      "Review proofs in the Review Room, sign off, and keep clean masters in your Library.",
-                    ],
-                  ].map(([number, title, description]) => (
-                    <li
-                      key={number}
-                      className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-3 sm:p-4 text-left flex flex-col justify-between"
-                    >
-                      <div>
-                        <span className="font-mono text-xs font-bold text-[var(--accent-pill-text)]">
-                          {number}
-                        </span>
-                        <h3 className="mt-1.5 font-['Space_Grotesk'] text-xs sm:text-sm font-bold text-[var(--bento-text)]">
-                          {title}
-                        </h3>
-                        <p className="mt-1 text-[11px] sm:text-xs leading-snug text-[var(--bento-muted)]">
-                          {description}
-                        </p>
-                      </div>
-                    </li>
-                  ))}
-                </ol>
-              </section>
-            )}
+
 
             {/* Membership Grid */}
             {showSection("membership") && (

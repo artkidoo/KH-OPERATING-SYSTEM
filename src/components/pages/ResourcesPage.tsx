@@ -119,34 +119,69 @@ export const ResourcesPage: React.FC<PageProps> = ({ onNavigateTab, openBriefMod
 
   return (
     <div className="space-y-8 sm:space-y-12 py-3 sm:py-8 animate-fade-in text-left">
-      <section className="rounded-3xl bento-card p-5 sm:p-10 md:p-12 border border-[var(--bento-border)] bg-[var(--bento-card)]">
-        <div className="max-w-3xl space-y-4">
-          <div className="flex items-center gap-2 font-mono text-[10px] sm:text-xs font-bold uppercase tracking-[0.18em] text-[var(--accent-pill-text)]">
-            <span className="h-[2px] w-4 bg-theme-accent shrink-0" />
-            <span>Curated Creative Resources &amp; Drops</span>
+      <section className="rounded-3xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-5 sm:p-9 lg:p-11">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-10 items-stretch">
+          <div className="lg:col-span-7 flex flex-col justify-between space-y-6">
+            <div className="space-y-4">
+              <div className="flex items-center gap-2 font-mono text-[10px] sm:text-[11px] font-bold uppercase tracking-[0.18em] text-[var(--accent-pill-text)]">
+                <span className="h-[2px] w-4 bg-theme-accent shrink-0" />
+                <span>Curated Creative Resources &amp; Drops</span>
+                <span aria-hidden="true" className="text-[var(--bento-subtle)]">·</span>
+                <span className="text-[var(--bento-muted)]">Resource Vault</span>
+              </div>
+
+              <h1
+                className="font-['Space_Grotesk'] text-3xl sm:text-5xl font-bold tracking-tight text-[var(--bento-text)] leading-[1.06]"
+                style={{ textWrap: "balance" }}
+              >
+                Creative Resources for Releases and Brand Growth.
+              </h1>
+
+              <p className="text-sm sm:text-base text-[var(--bento-muted)] leading-relaxed max-w-2xl">
+                Explore release, identity, marketing, and executive document pathways alongside downloadable playbooks synced from KH / CULTURE.
+              </p>
+            </div>
+
+            <div className="pt-1 flex flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => onNavigateTab("journal")}
+                className="px-4 sm:px-5 py-2.5 rounded-xl bg-theme-accent text-white font-bold text-xs sm:text-sm font-['Space_Grotesk'] inline-flex items-center gap-2 shadow-sm hover:opacity-95 transition-opacity cursor-pointer"
+              >
+                <span>Open Tools Lab &amp; KH Culture</span>
+                <ArrowRight className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={openBriefModal}
+                className="px-4 sm:px-5 py-2.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] text-[var(--bento-text)] font-semibold text-xs sm:text-sm hover:bg-[var(--bento-card-hover)] transition-colors cursor-pointer"
+              >
+                Start Studio Brief
+              </button>
+            </div>
           </div>
-          <h1 className="font-['Space_Grotesk'] text-2xl sm:text-4xl md:text-5xl font-bold text-[var(--bento-text)] tracking-tight leading-tight">
-            Creative Resources for Releases and Brand Growth.
-          </h1>
-          <p className="text-sm sm:text-base text-[var(--bento-muted)] leading-relaxed">
-            Explore release, identity, marketing, and executive document pathways alongside downloadable playbooks synced from KH / CULTURE.
-          </p>
-          <div className="pt-1 flex flex-wrap items-center gap-2.5">
-            <button
-              type="button"
-              onClick={() => onNavigateTab("journal")}
-              className="px-4 sm:px-5 py-2.5 rounded-xl bg-theme-accent text-white font-bold text-xs sm:text-sm font-['Space_Grotesk'] inline-flex items-center gap-2 shadow-sm hover:opacity-95 transition-opacity cursor-pointer"
-            >
-              <span>Open Tools Lab &amp; KH Culture</span>
-              <ArrowRight className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              onClick={openBriefModal}
-              className="px-4 sm:px-5 py-2.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] text-[var(--bento-text)] font-semibold text-xs sm:text-sm hover:bg-[var(--bento-card-hover)] transition-colors cursor-pointer"
-            >
-              Start Brief
-            </button>
+
+          {/* Transparent Animated Vector Resources Showcase */}
+          <div className="lg:col-span-5 rounded-2xl border border-[var(--bento-border)] bg-transparent text-[var(--bento-text)] p-5 sm:p-6 flex flex-col justify-between items-center relative overflow-hidden min-h-[300px]">
+            <div className="absolute top-3 left-3 flex items-center gap-1.5 font-mono text-[10px] text-[var(--bento-muted)] uppercase tracking-wider">
+              <span className="h-2 w-2 rounded-full bg-red-500 kh-green-blink" />
+              <span>Resource Vault · Download Streams</span>
+            </div>
+
+            <div className="w-full max-w-[260px] aspect-square flex items-center justify-center relative my-auto">
+              <svg viewBox="0 0 240 240" fill="none" className="w-full h-full drop-shadow-xl" aria-label="Animated Resource Vault Vector">
+                <circle cx="120" cy="120" r="85" stroke="rgba(255,255,255,0.08)" strokeWidth="1" strokeDasharray="6 6" className="kh-vec-orbit" />
+                <rect x="75" y="75" width="90" height="90" rx="12" stroke="rgba(255,30,30,0.25)" strokeWidth="1.2" className="kh-vec-orbit" style={{ animationDuration: "20s" }} />
+                <rect x="90" y="85" width="60" height="20" rx="5" fill="#FF1E1E" fillOpacity="0.85" className="kh-vec-layer-pulse" />
+                <rect x="90" y="115" width="60" height="20" rx="5" fill="rgba(255,255,255,0.25)" />
+                <rect x="90" y="145" width="60" height="20" rx="5" fill="rgba(255,255,255,0.15)" className="kh-vec-layer-pulse" style={{ animationDelay: "0.5s" }} />
+              </svg>
+            </div>
+
+            <div className="w-full pt-3 border-t border-[var(--bento-border)] flex items-center justify-between text-[11px] font-mono text-[var(--bento-muted)]">
+              <span>Curated Playbooks &amp; Kits</span>
+              <span className="text-[var(--bento-text)] font-bold">Transparent Vector</span>
+            </div>
           </div>
         </div>
       </section>

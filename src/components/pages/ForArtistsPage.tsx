@@ -187,54 +187,49 @@ export const ForArtistsPage: React.FC<ForArtistsPageProps> = ({
             </div>
           </div>
 
-          {/* Native Theme Studio Readiness Spec Card */}
-          <div className="lg:col-span-5 rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-bg)] text-[var(--bento-text)] p-5 sm:p-6 flex flex-col justify-between gap-5">
-            <div className="flex items-center justify-between gap-3 border-b border-[var(--bento-border)] pb-3.5">
-              <div>
-                <div className="font-mono text-[10px] font-bold uppercase tracking-[0.18em] text-[var(--accent-pill-text)]">
-                  Release Readiness
-                </div>
-                <div className="font-['Space_Grotesk'] text-sm sm:text-base font-bold text-[var(--bento-text)] mt-0.5">
-                  Single · EP · Album Pipeline
-                </div>
-              </div>
-              <span className="inline-flex items-center gap-1.5 font-mono text-[10px] font-semibold text-emerald-500">
-                <span className="kh-green-blink h-2 w-2 rounded-full bg-emerald-500" />
-                <span>Ready</span>
-              </span>
+          {/* Transparent Animated Vector Artist Micro-Studio Showcase */}
+          <div className="lg:col-span-5 rounded-2xl border border-[var(--bento-border)] bg-transparent text-[var(--bento-text)] p-5 sm:p-6 flex flex-col justify-between items-center relative overflow-hidden min-h-[300px]">
+            <div className="absolute top-3 left-3 flex items-center gap-1.5 font-mono text-[10px] text-[var(--bento-muted)] uppercase tracking-wider">
+              <span className="h-2 w-2 rounded-full bg-red-500 kh-green-blink" />
+              <span>Artist Release OS · Live Stage</span>
             </div>
 
-            <div className="grid grid-cols-2 gap-2.5">
-              {[
-                { label: "Master Art", value: "3000×3000px" },
-                { label: "DSP Motion", value: "Canvas 9:16" },
-                { label: "Press Kit", value: "EPK & Bio" },
-                { label: "Asset Rights", value: "100% Owned" },
-              ].map((spec) => (
-                <div
-                  key={spec.label}
-                  className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-3 space-y-1"
-                >
-                  <div className="font-mono text-[10px] text-[var(--bento-subtle)] uppercase tracking-wider">
-                    {spec.label}
-                  </div>
-                  <div className="font-['Space_Grotesk'] text-xs sm:text-sm font-bold text-[var(--bento-text)] tabular-nums">
-                    {spec.value}
-                  </div>
-                </div>
-              ))}
+            <div className="w-full max-w-[260px] aspect-square flex items-center justify-center relative my-auto">
+              <svg viewBox="0 0 240 240" fill="none" className="w-full h-full drop-shadow-xl" aria-label="Animated Artist Microphone Vector">
+                {/* Orbital Sound Waves */}
+                <circle cx="120" cy="120" r="85" stroke="rgba(255,255,255,0.08)" strokeWidth="1" strokeDasharray="6 6" className="kh-vec-orbit" />
+                <circle cx="120" cy="120" r="62" stroke="rgba(255,30,30,0.25)" strokeWidth="1.2" className="kh-vec-orbit" style={{ animationDuration: "16s" }} />
+
+                {/* Studio Acoustic Equalizer Bars */}
+                <rect x="55" y="90" width="6" height="60" rx="3" fill="#FF1E1E" fillOpacity="0.85" className="kh-vec-layer-pulse" />
+                <rect x="68" y="70" width="6" height="80" rx="3" fill="rgba(255,255,255,0.25)" />
+                <rect x="81" y="80" width="6" height="70" rx="3" fill="rgba(255,255,255,0.4)" className="kh-vec-layer-pulse" style={{ animationDelay: "0.4s" }} />
+                
+                <rect x="153" y="75" width="6" height="75" rx="3" fill="rgba(255,255,255,0.3)" />
+                <rect x="166" y="85" width="6" height="65" rx="3" fill="#FF1E1E" fillOpacity="0.7" className="kh-vec-layer-pulse" style={{ animationDelay: "0.8s" }} />
+                <rect x="179" y="95" width="6" height="55" rx="3" fill="rgba(255,255,255,0.2)" />
+
+                {/* Microphone Stand & Vintage Capsule */}
+                <path d="M120 145 V195" stroke="rgba(255,255,255,0.4)" strokeWidth="3.5" strokeLinecap="round" />
+                <path d="M95 195 H145" stroke="rgba(255,255,255,0.4)" strokeWidth="3.5" strokeLinecap="round" />
+                
+                {/* U-Yoke */}
+                <path d="M96 95 V115 C96 132 104 140 120 140 C136 140 144 132 144 115 V95" stroke="#FF1E1E" strokeWidth="2.5" fill="none" />
+
+                {/* Studio Mic Capsule */}
+                <rect x="105" y="65" width="30" height="48" rx="15" fill="rgba(24,24,27,0.9)" stroke="rgba(255,255,255,0.8)" strokeWidth="2" />
+                <line x1="105" y1="77" x2="135" y2="77" stroke="rgba(255,255,255,0.3)" strokeWidth="1" />
+                <line x1="105" y1="89" x2="135" y2="89" stroke="rgba(255,255,255,0.3)" strokeWidth="1" />
+                <line x1="105" y1="101" x2="135" y2="101" stroke="rgba(255,255,255,0.3)" strokeWidth="1" />
+
+                {/* Animated Vocal Wave / Signal Path */}
+                <path d="M30 120 Q 60 80, 90 120 T 150 120 T 210 120" stroke="#FF1E1E" strokeWidth="2.5" fill="none" className="kh-vec-draw" />
+              </svg>
             </div>
 
-            <div className="pt-3 border-t border-[var(--bento-border)] flex items-center justify-between gap-2 text-xs text-[var(--bento-muted)]">
-              <span className="truncate">Every milestone separated cleanly from brand workspaces</span>
-              <button
-                type="button"
-                onClick={() => onNavigateTab("portfolio")}
-                className="font-semibold text-[var(--bento-text)] hover:text-[var(--accent-pill-text)] inline-flex items-center gap-1 shrink-0 cursor-pointer whitespace-nowrap"
-              >
-                <span>Work</span>
-                <ArrowRight className="w-3.5 h-3.5" />
-              </button>
+            <div className="w-full pt-3 border-t border-[var(--bento-border)] flex items-center justify-between text-[11px] font-mono text-[var(--bento-muted)]">
+              <span>Dynamic Artist Stage</span>
+              <span className="text-[var(--bento-text)] font-bold">Transparent Vector</span>
             </div>
           </div>
         </div>

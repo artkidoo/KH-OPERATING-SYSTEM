@@ -277,8 +277,13 @@ export const Header: React.FC<HeaderProps> = ({
               <button
                 id="header-nav-how-it-works"
                 type="button"
-                onClick={() => navigateToSection("how-it-works")}
-                className="px-3.5 xl:px-4 py-2 rounded-full text-xs xl:text-[13px] text-[var(--bento-muted)] transition-colors duration-150 cursor-pointer whitespace-nowrap hover:text-[var(--accent-pill-text)] hover:bg-[var(--accent-light)]"
+                onClick={() => setActiveTab("how-it-works")}
+                aria-current={activeTab === "how-it-works" ? "page" : undefined}
+                className={`px-3.5 xl:px-4 py-2 rounded-full text-xs xl:text-[13px] transition-colors duration-150 cursor-pointer whitespace-nowrap ${
+                  activeTab === "how-it-works"
+                    ? "bg-theme-accent text-white font-bold shadow-xs"
+                    : "text-[var(--bento-muted)] hover:text-[var(--accent-pill-text)] hover:bg-[var(--accent-light)]"
+                }`}
               >
                 How it works
               </button>
@@ -610,8 +615,16 @@ export const Header: React.FC<HeaderProps> = ({
           </button>
           <button
             type="button"
-            onClick={() => navigateToSection("how-it-works")}
-            className="px-3.5 py-1.5 rounded-full text-xs sm:text-[13px] font-medium text-[var(--bento-muted)] hover:text-[var(--accent-pill-text)] hover:bg-[var(--accent-light)] bg-[var(--bento-card)] border border-[var(--bento-border)] transition-colors duration-150 cursor-pointer min-h-[34px] flex items-center justify-center"
+            onClick={() => {
+              setActiveTab("how-it-works");
+              setMobileMenuOpen(false);
+            }}
+            aria-current={activeTab === "how-it-works" ? "page" : undefined}
+            className={`px-3.5 py-1.5 rounded-full text-xs sm:text-[13px] font-medium transition-colors duration-150 cursor-pointer min-h-[34px] flex items-center justify-center ${
+              activeTab === "how-it-works"
+                ? "bg-theme-accent text-white font-bold shadow-xs"
+                : "text-[var(--bento-muted)] hover:text-[var(--accent-pill-text)] hover:bg-[var(--accent-light)] bg-[var(--bento-card)] border border-[var(--bento-border)]"
+            }`}
           >
             How it works
           </button>

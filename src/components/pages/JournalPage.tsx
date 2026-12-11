@@ -555,44 +555,78 @@ export const JournalPage: React.FC<JournalPageProps> = ({ onOpenAuth, onNavigate
   return (
     <div className="w-full min-h-screen text-[var(--bento-text)] pb-20 space-y-8 text-left">
       {/* Editorial Publication Header */}
-      <header className="border-b border-[var(--bento-border)] pb-6 pt-2 space-y-6">
-        <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
-          <div className="space-y-3 max-w-3xl">
-            <div className="flex items-center gap-3 font-mono text-[11px] font-bold uppercase tracking-[0.2em] text-[var(--accent-pill-text)]">
-              <span className="h-[2px] w-5 bg-theme-accent shrink-0" />
-              <span>KH / CULTURE · Editorial Intelligence &amp; Creative Radar</span>
+      <header className="rounded-3xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-5 sm:p-9 lg:p-11 space-y-6">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-10 items-stretch">
+          <div className="lg:col-span-7 flex flex-col justify-between space-y-6">
+            <div className="space-y-4">
+              <div className="flex items-center gap-2 font-mono text-[10px] sm:text-[11px] font-bold uppercase tracking-[0.18em] text-[var(--accent-pill-text)]">
+                <span className="h-[2px] w-4 bg-theme-accent shrink-0" />
+                <span>KH / CULTURE</span>
+                <span aria-hidden="true" className="text-[var(--bento-subtle)]">·</span>
+                <span className="text-[var(--bento-muted)]">Editorial Intelligence &amp; Creative Radar</span>
+              </div>
+
+              <h1
+                className="font-['Space_Grotesk'] text-3xl sm:text-5xl font-bold tracking-tight text-[var(--bento-text)] leading-[1.06]"
+                style={{ textWrap: "balance" }}
+              >
+                Culture, Craft, Verified Opportunities &amp; Tools.
+              </h1>
+
+              <p className="text-sm sm:text-base text-[var(--bento-muted)] leading-relaxed max-w-2xl">
+                Independent reporting, brand and release teardowns, live funding &amp; curator radar, and working tools built for artists and creative enterprises.
+              </p>
             </div>
-            <h1 className="font-['Space_Grotesk'] text-3xl sm:text-5xl font-bold tracking-tight text-[var(--bento-text)] leading-[1.06]">
-              Culture, Craft, Verified Opportunities &amp; Tools.
-            </h1>
-            <p className="text-sm sm:text-base text-[var(--bento-muted)] leading-relaxed max-w-2xl">
-              Independent reporting, brand and release teardowns, live funding &amp; curator radar, and working tools built for artists and creative enterprises.
-            </p>
+
+            {/* Search Input */}
+            <div className="relative w-full max-w-md">
+              <Search className="w-3.5 h-3.5 text-[var(--bento-subtle)] absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                aria-label="Search essays, radar, topics"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search essays, radar, topics..."
+                className="w-full pl-9 pr-9 py-2.5 bg-[var(--bento-input)] border border-[var(--bento-border)] rounded-xl text-xs text-[var(--bento-text)] placeholder-[var(--bento-subtle)] focus:outline-none focus:border-red-500 transition-colors"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  aria-label="Clear search"
+                  onClick={() => setSearchQuery("")}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[var(--bento-subtle)] hover:text-[var(--bento-text)] cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
           </div>
 
-          {/* Search Input */}
-          <div className="relative w-full lg:w-80 shrink-0">
-            <Search className="w-3.5 h-3.5 text-[var(--bento-subtle)] absolute left-3.5 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              aria-label="Search essays, radar, topics"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search essays, radar, topics..."
-              className="w-full pl-9 pr-9 py-2.5 bg-[var(--bento-input)] border border-[var(--bento-border)] rounded-xl text-xs text-[var(--bento-text)] placeholder-[var(--bento-subtle)] focus:outline-none focus:border-red-500 transition-colors"
-            />
-            {searchQuery && (
-              <button
-                type="button"
-                aria-label="Clear search"
-                onClick={() => setSearchQuery("")}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[var(--bento-subtle)] hover:text-[var(--bento-text)] cursor-pointer"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            )}
+          {/* Transparent Animated Vector Journal Showcase */}
+          <div className="lg:col-span-5 rounded-2xl border border-[var(--bento-border)] bg-transparent text-[var(--bento-text)] p-5 sm:p-6 flex flex-col justify-between items-center relative overflow-hidden min-h-[300px]">
+            <div className="absolute top-3 left-3 flex items-center gap-1.5 font-mono text-[10px] text-[var(--bento-muted)] uppercase tracking-wider">
+              <span className="h-2 w-2 rounded-full bg-red-500 kh-green-blink" />
+              <span>KH / CULTURE · Editorial Press</span>
+            </div>
+
+            <div className="w-full max-w-[260px] aspect-square flex items-center justify-center relative my-auto">
+              <svg viewBox="0 0 240 240" fill="none" className="w-full h-full drop-shadow-xl" aria-label="Animated Journal Press Vector">
+                <circle cx="120" cy="120" r="85" stroke="rgba(255,255,255,0.08)" strokeWidth="1" strokeDasharray="6 6" className="kh-vec-orbit" />
+                <rect x="75" y="70" width="90" height="100" rx="10" stroke="rgba(255,30,30,0.25)" strokeWidth="1.2" className="kh-vec-orbit" style={{ animationDuration: "22s" }} />
+                <rect x="90" y="85" width="60" height="12" rx="3" fill="#FF1E1E" fillOpacity="0.85" className="kh-vec-layer-pulse" />
+                <rect x="90" y="105" width="40" height="8" rx="2" fill="rgba(255,255,255,0.3)" />
+                <rect x="90" y="125" width="60" height="8" rx="2" fill="rgba(255,255,255,0.2)" />
+                <rect x="90" y="145" width="50" height="8" rx="2" fill="rgba(255,255,255,0.15)" className="kh-vec-layer-pulse" style={{ animationDelay: "0.6s" }} />
+              </svg>
+            </div>
+
+            <div className="w-full pt-3 border-t border-[var(--bento-border)] flex items-center justify-between text-[11px] font-mono text-[var(--bento-muted)]">
+              <span>Editorial Intelligence</span>
+              <span className="text-[var(--bento-text)] font-bold">Transparent Vector</span>
+            </div>
           </div>
         </div>
+      </header>
 
         {/* Navigation Sub-Bar */}
         <nav
@@ -633,7 +667,7 @@ export const JournalPage: React.FC<JournalPageProps> = ({ onOpenAuth, onNavigate
             {articles.length} Essays · {radarItems.length} Live Radar Signals · 6 Free Tools
           </div>
         </nav>
-      </header>
+
 
       {siteNotice?.enabled && siteNotice.text && (
         <div className="rounded-xl border border-[var(--accent-border)] bg-[var(--accent-light)] px-4 py-3 text-xs font-medium text-[var(--bento-text)]">

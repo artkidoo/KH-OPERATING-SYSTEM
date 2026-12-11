@@ -29,6 +29,7 @@ export type ActiveTab =
   | 'portfolio'
   | 'for-artists'
   | 'for-businesses'
+  | 'how-it-works'
   | 'integrations'
   | 'removed';
 

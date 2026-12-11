@@ -121,15 +121,15 @@ export const EditorialThumbnail: React.FC<EditorialThumbnailProps> = ({
     const franchiseLabel =
       (article.franchise && FRANCHISE_LABELS[article.franchise]) ||
       String(article.pillarLabel || "KH / CULTURE").toUpperCase();
-    const lines = wrapTitleLines(article.title, 26, 3);
+    const lines = wrapTitleLines(article.title, 22, 3);
 
-    // Standard default studio gray palette across all thumbnails (never white)
-    const bg = "#23232A";
-    const surface = "#2E2E38";
+    // Dark oxblood / burgundy red palette matching Pro Creative OS card aesthetic
+    const bg = "#260E11";
+    const surface = "#361519";
     const ink = "#FAFAFA";
-    const muted = "#A1A1AA";
-    const rule = "#3F3F4C";
-    const accent = "#991B1B";
+    const muted = "#D4B6B9";
+    const rule = "#682228";
+    const accent = "#E03E3E";
 
     const titleLower = (article.title || "").toLowerCase();
     const motif =
@@ -210,7 +210,14 @@ export const EditorialThumbnail: React.FC<EditorialThumbnailProps> = ({
         aria-label={article.title}
         className={`w-full h-full block ${imgClassName}`}
       >
-        <rect width="1200" height="630" fill={bg} />
+        <defs>
+          <linearGradient id={`kh-thumb-bg-${seed}`} x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stopColor="#2E1115" />
+            <stop offset="100%" stopColor="#1D0A0C" />
+          </linearGradient>
+        </defs>
+        <rect width="1200" height="630" fill={`url(#kh-thumb-bg-${seed})`} />
+        <rect x="20" y="20" width="1160" height="590" rx="18" fill="none" stroke={rule} strokeWidth="2" />
         <line x1="64" y1="94" x2="1136" y2="94" stroke={rule} strokeWidth="1.5" />
         <line x1="64" y1="536" x2="1136" y2="536" stroke={rule} strokeWidth="1.5" />
 
@@ -328,11 +335,11 @@ export const EditorialThumbnail: React.FC<EditorialThumbnailProps> = ({
           <text
             key={idx}
             x="64"
-            y={titleStartY + idx * 66}
+            y={titleStartY + idx * 62}
             fontFamily="Space Grotesk, system-ui, -apple-system, sans-serif"
-            fontSize="50"
+            fontSize="48"
             fontWeight="800"
-            letterSpacing="-1.2"
+            letterSpacing="-1.1"
             fill={ink}
           >
             {line}

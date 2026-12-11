@@ -169,6 +169,9 @@ const ForArtistsPage = lazyWithRetry(() =>
 const ForBusinessesPage = lazyWithRetry(() =>
   import("./components/pages/ForBusinessesPage").then((m) => ({ default: m.ForBusinessesPage }))
 );
+const HowItWorksPage = lazyWithRetry(() =>
+  import("./components/pages/HowItWorksPage").then((m) => ({ default: m.HowItWorksPage }))
+);
 import { AuthGate } from "./components/auth/AuthGate";
 import { AuthModal } from "./components/AuthModal";
 import type { ShellSection } from "./components/workspace/WorkspaceShell";
@@ -605,6 +608,10 @@ function MainAppContent() {
 
             {activeTab === "integrations" && (
               <IntegrationsHub onNotify={addNotification} onNavigateTab={setActiveTab} />
+            )}
+
+            {activeTab === "how-it-works" && (
+              <HowItWorksPage onNavigateTab={setActiveTab} openBriefModal={(id) => setIsBriefOpen(true)} />
             )}
 
             {activeTab === "about" && (

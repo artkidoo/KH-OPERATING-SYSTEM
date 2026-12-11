@@ -11,6 +11,7 @@ export const PUBLIC_TABS: ActiveTab[] = [
   "overview",
   "for-artists",
   "for-businesses",
+  "how-it-works",
   "portfolio",
   "journal",
   "about",
@@ -166,6 +167,9 @@ export function getTabFromPath(path: string): ActiveTab {
     case "/for-businesses":
     case "/businesses":
       return "for-businesses";
+    case "/how-it-works":
+    case "/howitworks":
+      return "how-it-works";
     case "/about":
       return "about";
     case "/vision":
@@ -335,6 +339,8 @@ export function getPathFromTab(tab: ActiveTab | string, section?: string): strin
       return "/for-artists";
     case "for-businesses":
       return "/for-businesses";
+    case "how-it-works":
+      return "/how-it-works";
     case "about":
       return "/about";
     case "vision":
