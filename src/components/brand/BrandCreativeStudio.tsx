@@ -385,6 +385,35 @@ export const BrandCreativeStudio: React.FC<BrandCreativeStudioProps> = ({
     }
   };
 
+  const handleUpdateProjectStatus = async (
+    nextStatus: NonNullable<BrandCreativeProject["status"]>
+  ) => {
+    if (!wsId || !activeProject || !design) return;
+    setSavingProject(true);
+    try {
+      const res = await api.brandCreative.updateProject(wsId, activeProject.id, {
+        title: projectTitle.trim() || activeProject.title,
+        activeFormatId,
+        status: nextStatus,
+        linkedProductId: linkedProductId || undefined,
+        linkedMomentId: linkedMomentId || undefined,
+        design,
+      });
+      setActiveProject(res.project);
+      setProjects((prev) => prev.map((p) => (p.id === res.project.id ? res.project : p)));
+      onNotify(
+        nextStatus === "published"
+          ? "Published creative to your Public Brand Showcase gallery."
+          : `Project status updated to ${nextStatus.replace("_", " ")}.`,
+        "success"
+      );
+    } catch (err: any) {
+      onNotify(err?.message || "Failed to update project status", "error");
+    } finally {
+      setSavingProject(false);
+    }
+  };
+
   const handleAiAdaptCopy = async () => {
     if (!wsId || !design) return;
     setAiLoading(true);
@@ -1043,6 +1072,26 @@ export const BrandCreativeStudio: React.FC<BrandCreativeStudioProps> = ({
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
+              {activeProject && (
+                <select
+                  aria-label="Project lifecycle status"
+                  value={activeProject.status || "draft"}
+                  disabled={savingProject}
+                  onChange={(e) =>
+                    handleUpdateProjectStatus(
+                      e.target.value as NonNullable<BrandCreativeProject["status"]>
+                    )
+                  }
+                  className="rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] px-2.5 py-1.5 text-xs font-semibold text-[var(--bento-text)] cursor-pointer disabled:opacity-50"
+                >
+                  <option value="draft">Private Draft</option>
+                  <option value="in_progress">In Progress</option>
+                  <option value="ready">Ready in Vault</option>
+                  <option value="published">Published to Showcase</option>
+                  <option value="archived">Archived</option>
+                </select>
+              )}
+
               <button
                 type="button"
                 onClick={handleSaveProject}

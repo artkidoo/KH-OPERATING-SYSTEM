@@ -373,11 +373,11 @@ export function ReleasesView({
     return [];
   }, [selectedRelease]);
 
-  const ALLOWED_AUDIO_EXTS = [".mp3", ".wav", ".flac", ".m4a", ".aac", ".ogg"];
+  const ALLOWED_AUDIO_EXTS = [".mp3", ".wav", ".flac", ".m4a", ".aac"];
   const validateClientAudioFile = (file: File): string | null => {
     const lower = file.name.toLowerCase();
     if (!ALLOWED_AUDIO_EXTS.some((ext) => lower.endsWith(ext))) {
-      return "Unsupported format. Please upload .mp3, .wav, .flac, .m4a, .aac, or .ogg audio.";
+      return "Unsupported format. Please upload .mp3, .wav, .flac, .m4a, or .aac audio.";
     }
     if (file.size === 0) return "Selected audio file is empty.";
     if (file.size > 50 * 1024 * 1024) return "Audio file exceeds the 50 MB single-file upload limit.";
@@ -1035,7 +1035,7 @@ export function ReleasesView({
         ref={audioFileInputRef}
         type="file"
         multiple
-        accept=".mp3,.wav,.flac,.m4a,.aac,.ogg,audio/mpeg,audio/wav,audio/flac,audio/mp4,audio/aac,audio/ogg"
+        accept=".mp3,.wav,.flac,.m4a,.aac,audio/mpeg,audio/wav,audio/flac,audio/mp4,audio/aac"
         className="hidden"
         onChange={(e) => {
           if (e.target.files) void handleTrackFilesUpload(e.target.files);
@@ -1044,7 +1044,7 @@ export function ReleasesView({
       <input
         ref={replaceTrackInputRef}
         type="file"
-        accept=".mp3,.wav,.flac,.m4a,.aac,.ogg,audio/mpeg,audio/wav,audio/flac,audio/mp4,audio/aac,audio/ogg"
+        accept=".mp3,.wav,.flac,.m4a,.aac,audio/mpeg,audio/wav,audio/flac,audio/mp4,audio/aac"
         className="hidden"
         onChange={(e) => {
           if (e.target.files && replacingTrackId) {
@@ -1666,7 +1666,7 @@ export function ReleasesView({
                 {releaseTracks.length === 0 ? (
                   <div className="rounded-2xl border border-dashed border-[var(--bento-border)] bg-[var(--bento-bg)] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <p className="text-xs text-[var(--bento-muted)]">
-                      No audio tracks attached yet. Upload a single or multi-track EP/album folder (.mp3, .wav, .flac, .m4a, .aac) for private team listening and direct studio brief attachment. Master audio is never shared publicly.
+                      No audio tracks attached yet. Upload a single or multi-track EP/album selection (.mp3, .wav, .flac, .m4a, .aac) for private team listening and direct studio brief attachment. Master audio is never shared publicly.
                     </p>
                   </div>
                 ) : (
@@ -2516,7 +2516,7 @@ export function ReleasesView({
                     <input
                       type="file"
                       multiple
-                      accept=".mp3,.wav,.flac,.m4a,.aac,.ogg,audio/mpeg,audio/wav,audio/flac,audio/mp4,audio/aac,audio/ogg"
+                      accept=".mp3,.wav,.flac,.m4a,.aac,audio/mpeg,audio/wav,audio/flac,audio/mp4,audio/aac"
                       className="hidden"
                       onChange={(e) => {
                         const list = Array.from(e.target.files || []);

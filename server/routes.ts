@@ -148,6 +148,7 @@ import {
 import {
   BRAND_INDUSTRIES,
   MOMENT_CATEGORIES,
+  RESERVED_BRAND_PUBLIC_SLUGS,
   buildBrandCreativePlan,
   buildGroundedBrandRequestBrief,
   buildGroundedBrandStrategyFallback,
@@ -155,6 +156,7 @@ import {
   getIndustryDefinition,
   isValidBrandMomentTransition,
   normalizeBrandIndustry,
+  normalizeBrandPublicSlug,
   sanitizeJobForClient,
   validateBrandMomentDate,
   type BrandMomentCategory,
@@ -3443,10 +3445,20 @@ const handleUpdateBrandDna = (req: AuthenticatedRequest, res: Response) => {
     if (!check.ok) return res.status(400).json({ error: check.error });
   }
 
+  if (typeof body.publicSlug === "string" && body.publicSlug.trim()) {
+    const cleanSlug = normalizeBrandPublicSlug(body.publicSlug);
+    if (!cleanSlug || RESERVED_BRAND_PUBLIC_SLUGS.has(cleanSlug)) {
+      return res.status(400).json({ error: "Please choose a valid, non-reserved public brand URL slug." });
+    }
+  }
+
   try {
     const updated = db.updateBrandDNA(req.params.workspaceId, body);
     res.json({ brandDNA: updated });
   } catch (err: any) {
+    if (err?.code === "SLUG_CONFLICT") {
+      return res.status(409).json({ error: err.message || "Public brand slug is already taken." });
+    }
     res.status(400).json({ error: err.message || "Failed to update Brand DNA" });
   }
 };
@@ -15598,7 +15610,18 @@ apiRouter.put(
       return res.status(404).json({ error: "Brand creative project not found" });
     }
 
-    const { title, activeFormatId, linkedProductId, linkedMomentId, design } = req.body || {};
+    const { title, activeFormatId, linkedProductId, linkedMomentId, design, status } = req.body || {};
+    const VALID_PROJECT_STATUSES = new Set([
+      "draft",
+      "in_progress",
+      "ready",
+      "downloaded",
+      "published",
+      "archived",
+    ]);
+    if (status !== undefined && (typeof status !== "string" || !VALID_PROJECT_STATUSES.has(status))) {
+      return res.status(400).json({ error: "Invalid Brand Studio project status" });
+    }
     const nextTitle = title
       ? validateBoundedString(title, "title", { required: true, maxLength: 140 })
       : { ok: true as const, value: existing.title };
@@ -15641,6 +15664,7 @@ apiRouter.put(
     const updated = db.updateBrandCreativeProject(existing.id, workspaceId, {
       title: nextTitle.value,
       activeFormatId: safeFormatId,
+      ...(status !== undefined ? { status: status as any } : {}),
       linkedProductId:
         linkedProductId !== undefined
           ? (typeof linkedProductId === "string" ? linkedProductId.trim() : "") || undefined

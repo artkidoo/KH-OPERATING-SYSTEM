@@ -69,6 +69,7 @@ export function BrandProfileView({
     tax: "",
     bank: "",
     publicEnabled: false,
+    publishContactInfo: false,
     publicSlug: "",
   });
 
@@ -123,6 +124,7 @@ export function BrandProfileView({
             tax: d.tax || "",
             bank: d.bank || "",
             publicEnabled: Boolean(d.publicEnabled),
+            publishContactInfo: Boolean(d.publishContactInfo),
             publicSlug: d.publicSlug || "",
           }));
         }
@@ -203,7 +205,8 @@ export function BrandProfileView({
         tax: f.tax,
         bank: f.bank,
         publicEnabled: f.publicEnabled,
-        publicSlug: f.publicSlug.trim() || undefined,
+        publishContactInfo: f.publishContactInfo,
+        publicSlug: f.publicSlug.replace(/^-+|-+$/g, "").trim() || undefined,
       });
       onNotify("Brand DNA saved — Studio briefs and opportunities now reflect your updates.", "success");
     } catch (e: any) {
@@ -368,44 +371,65 @@ export function BrandProfileView({
               </div>
 
               {f.publicEnabled && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-3 border-t border-[var(--bento-border)]">
-                  <div>
-                    <label className={label}>Public Brand Slug</label>
+                <div className="space-y-3 pt-3 border-t border-[var(--bento-border)]">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className={label}>Public Brand Slug</label>
+                      <input
+                        value={f.publicSlug}
+                        onChange={(e) =>
+                          set(
+                            "publicSlug",
+                            e.target.value.toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/-+/g, "-")
+                          )
+                        }
+                        className={input}
+                        placeholder="e.g. ember-oak-hospitality"
+                      />
+                      <p className="text-[10px] text-[var(--bento-subtle)] mt-1">
+                        URL: /brand/{f.publicSlug.replace(/^-+|-+$/g, "") || "your-slug"}
+                      </p>
+                    </div>
+                    <div className="flex items-end gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const cleanSlug = f.publicSlug.replace(/^-+|-+$/g, "");
+                          if (!cleanSlug) {
+                            onNotify("Enter a public brand slug first.", "info");
+                            return;
+                          }
+                          const url = `${window.location.origin}/brand/${cleanSlug}`;
+                          navigator.clipboard.writeText(url);
+                          setCopiedLink(true);
+                          setTimeout(() => setCopiedLink(false), 2000);
+                          onNotify("Public brand link copied to clipboard", "success");
+                        }}
+                        className="flex-1 flex items-center justify-center gap-1.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-3 py-2 text-xs font-bold text-[var(--bento-text)] hover:border-[var(--accent-border)] cursor-pointer transition-colors h-9"
+                      >
+                        {copiedLink ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
+                        <span>{copiedLink ? "Copied" : "Copy Link"}</span>
+                      </button>
+                      <a
+                        href={`/brand/${f.publicSlug.replace(/^-+|-+$/g, "") || "showcase"}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="flex-1 flex items-center justify-center gap-1.5 rounded-xl bg-theme-accent px-3 py-2 text-xs font-bold text-white hover:opacity-90 cursor-pointer transition-opacity h-9"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" />
+                        <span>Open Page</span>
+                      </a>
+                    </div>
+                  </div>
+                  <label className="inline-flex items-center gap-2 text-xs text-[var(--bento-muted)] cursor-pointer">
                     <input
-                      value={f.publicSlug}
-                      onChange={(e) => set("publicSlug", e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, "-"))}
-                      className={input}
-                      placeholder="e.g. ember-oak-hospitality"
+                      type="checkbox"
+                      checked={f.publishContactInfo}
+                      onChange={(e) => set("publishContactInfo", e.target.checked)}
+                      className="rounded border-[var(--bento-border)] cursor-pointer"
                     />
-                    <p className="text-[10px] text-[var(--bento-subtle)] mt-1">
-                      URL: /brand/{f.publicSlug || "your-slug"}
-                    </p>
-                  </div>
-                  <div className="flex items-end gap-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const url = `${window.location.origin}/brand/${f.publicSlug || ""}`;
-                        navigator.clipboard.writeText(url);
-                        setCopiedLink(true);
-                        setTimeout(() => setCopiedLink(false), 2000);
-                        onNotify("Public brand link copied to clipboard", "success");
-                      }}
-                      className="flex-1 flex items-center justify-center gap-1.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-3 py-2 text-xs font-bold text-[var(--bento-text)] hover:border-[var(--accent-border)] cursor-pointer transition-colors h-9"
-                    >
-                      {copiedLink ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
-                      <span>{copiedLink ? "Copied" : "Copy Link"}</span>
-                    </button>
-                    <a
-                      href={`/brand/${f.publicSlug || ""}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="flex-1 flex items-center justify-center gap-1.5 rounded-xl bg-theme-accent px-3 py-2 text-xs font-bold text-white hover:opacity-90 cursor-pointer transition-opacity h-9"
-                    >
-                      <ExternalLink className="w-3.5 h-3.5" />
-                      <span>Open Page</span>
-                    </a>
-                  </div>
+                    <span>Show business email and phone on my public showcase page (off by default for privacy)</span>
+                  </label>
                 </div>
               )}
             </div>

@@ -55,21 +55,41 @@ export const BrandNeedsOverview: React.FC<BrandNeedsOverviewProps> = ({ onNotify
     }
   };
 
-  const navigate = (tab?: ActiveTab) => {
-    if (tab && onNavigateTab) onNavigateTab(tab);
-  };
-  const navigateNeed = (need: { actionTab?: ActiveTab; studioServiceCategory?: string }) => {
-    if (need.actionTab === "studio" && need.studioServiceCategory) {
-      // Studio DIY tools removed from public navigation — route brand needs
-      // to the Documents hub or Request Centre instead.
-      onNavigateTab?.(
-        need.studioServiceCategory === "business_documents"
-          ? "business-studio" // falls through to documents in nav mapping
-          : "requests"
-      );
+  const navigateNeed = (need: { id?: string; actionTab?: ActiveTab; studioServiceCategory?: string }) => {
+    if (!onNavigateTab) return;
+    if (need.actionTab === "studio") {
+      if (need.studioServiceCategory === "business_documents") {
+        onNavigateTab("documents");
+        return;
+      }
+      onNavigateTab("creative-department");
       return;
     }
-    navigate(need.actionTab);
+    if (need.actionTab === "brand-os") {
+      if (
+        need.id &&
+        [
+          "logo",
+          "colors",
+          "typography",
+          "guidelines",
+          "website",
+          "social-profiles",
+          "google-business",
+          "whatsapp-business",
+        ].includes(need.id)
+      ) {
+        onNavigateTab("brand-profile");
+        return;
+      }
+      onNavigateTab("marketing");
+      return;
+    }
+    if (need.actionTab === "command-center") {
+      onNavigateTab("home");
+      return;
+    }
+    onNavigateTab("creative-department");
   };
 
   return (

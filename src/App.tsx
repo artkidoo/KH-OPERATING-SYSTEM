@@ -166,6 +166,9 @@ const PublicArtistPage = lazyWithRetry(() =>
 const PublicReleasePage = lazyWithRetry(() =>
   import("./components/pages/PublicReleasePage").then((m) => ({ default: m.PublicReleasePage }))
 );
+const PublicBrandPage = lazyWithRetry(() =>
+  import("./components/pages/PublicBrandPage").then((m) => ({ default: m.PublicBrandPage }))
+);
 const CommandPalette = lazyWithRetry(() =>
   import("./components/CommandPalette").then((m) => ({ default: m.CommandPalette }))
 );
@@ -705,6 +708,10 @@ function MainAppContent() {
 
             {activeTab === "public-release" && (
               <PublicReleasePage onNavigatePath={navigatePath} onNavigateTab={setActiveTab} />
+            )}
+
+            {activeTab === "public-brand" && (
+              <PublicBrandPage onNavigatePath={navigatePath} onNavigateTab={setActiveTab} />
             )}
                 </>
                 </Suspense>

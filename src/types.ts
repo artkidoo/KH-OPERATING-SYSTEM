@@ -33,6 +33,7 @@ export type ActiveTab =
   | 'integrations'
   | 'public-artist'
   | 'public-release'
+  | 'public-brand'
   | 'removed';
 
 export type IdentityType = 'artist' | 'brand';

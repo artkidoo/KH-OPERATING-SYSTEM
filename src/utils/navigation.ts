@@ -29,6 +29,7 @@ export const PUBLIC_TABS: ActiveTab[] = [
   "forum",
   "public-artist",
   "public-release",
+  "public-brand",
 ];
 
 export function isPublicTab(tab: string | ActiveTab): boolean {
@@ -167,6 +168,9 @@ export function getTabFromPath(path: string): ActiveTab {
   }
   if (/^\/r\/[^/]+$/.test(normalized)) {
     return "public-release";
+  }
+  if (/^\/brand\/[^/]+$/.test(normalized)) {
+    return "public-brand";
   }
   switch (normalized) {
     case "/for-artists":
@@ -381,6 +385,11 @@ export function getPathFromTab(tab: ActiveTab | string, section?: string): strin
         return window.location.pathname;
       }
       return "/r/showcase";
+    case "public-brand":
+      if (typeof window !== "undefined" && /^\/brand\/[^/]+/i.test(window.location.pathname)) {
+        return window.location.pathname;
+      }
+      return "/brand/showcase";
     default:
       return "/home";
   }

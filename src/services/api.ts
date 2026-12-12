@@ -4381,6 +4381,7 @@ export const api = {
       payload: {
         title?: string;
         activeFormatId?: string;
+        status?: "draft" | "in_progress" | "ready" | "downloaded" | "published" | "archived";
         linkedProductId?: string;
         linkedMomentId?: string;
         design?: MemberBrandCreativeDesignState;

@@ -834,6 +834,43 @@ export function extractBrandTokenSnapshot(
   };
 }
 
+export const RESERVED_BRAND_PUBLIC_SLUGS = new Set([
+  "admin",
+  "api",
+  "login",
+  "signup",
+  "showcase",
+  "profile",
+  "workspace",
+  "workspaces",
+  "home",
+  "brand",
+  "brands",
+  "brand-profile",
+  "brand-os",
+  "artist",
+  "artists",
+  "artist-os",
+  "r",
+  "studio",
+  "removed",
+  "sitemap",
+  "robots",
+  "public",
+  "auth",
+  "undefined",
+  "null",
+]);
+
+export function normalizeBrandPublicSlug(raw: string): string {
+  return String(raw || "")
+    .toLowerCase()
+    .replace(/[^a-z0-9-]+/g, "-")
+    .replace(/-+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 60);
+}
+
 export function normalizeBrandDnaRecord(
   dna: BrandDNARecord & Record<string, any>,
   brandCore?: BrandCoreRecord | null,
@@ -913,7 +950,10 @@ export function normalizeBrandDnaRecord(
     recurringMoments,
     platforms: Array.isArray(dna.platforms) ? dna.platforms : [],
     publicEnabled: Boolean(dna.publicEnabled ?? prefs.publicEnabled),
-    publicSlug: dna.publicSlug || prefs.publicSlug || workspace?.slug || (dna.identity || "").toLowerCase().replace(/[^a-z0-9]+/g, "-"),
+    publishContactInfo: Boolean(dna.publishContactInfo ?? prefs.publishContactInfo),
+    publicSlug: normalizeBrandPublicSlug(
+      dna.publicSlug || prefs.publicSlug || workspace?.slug || dna.identity || ""
+    ),
     preferences: {
       ...prefs,
       canonicalIndustry,
@@ -962,9 +1002,10 @@ export function applyBrandDnaPatch(
   }
   if (typeof safe.audience === "string") target.audience = safe.audience.trim();
   if (typeof safe.voice === "string") target.voice = safe.voice.trim();
+  else if (typeof safe.tone === "string") target.voice = safe.tone.trim();
   if (typeof safe.visualIdentity === "string") target.visualIdentity = safe.visualIdentity.trim();
   if (typeof safe.competitivePositioning === "string") target.competitivePositioning = safe.competitivePositioning.trim();
-  if (safe.businessModel === "string") {
+  if (typeof safe.businessModel === "string") {
     target.businessModel = safe.businessModel.trim();
     nextPrefs.businessModel = safe.businessModel.trim();
   }
@@ -972,8 +1013,12 @@ export function applyBrandDnaPatch(
     target.publicEnabled = Boolean(safe.publicEnabled);
     nextPrefs.publicEnabled = Boolean(safe.publicEnabled);
   }
+  if (safe.publishContactInfo !== undefined) {
+    target.publishContactInfo = Boolean(safe.publishContactInfo);
+    nextPrefs.publishContactInfo = Boolean(safe.publishContactInfo);
+  }
   if (typeof safe.publicSlug === "string") {
-    const slug = safe.publicSlug.toLowerCase().replace(/[^a-z0-9-]/g, "-").replace(/^-|-$/g, "").trim();
+    const slug = normalizeBrandPublicSlug(safe.publicSlug);
     if (slug) {
       target.publicSlug = slug;
       nextPrefs.publicSlug = slug;

@@ -122,6 +122,7 @@ export const SeoHead: React.FC<SeoHeadProps> = ({ activeTab }) => {
   const [articleSeoMeta, setArticleSeoMeta] = useState<CmsBlogPost | null>(null);
   const [publicArtistMeta, setPublicArtistMeta] = useState<any | null>(null);
   const [publicReleaseMeta, setPublicReleaseMeta] = useState<any | null>(null);
+  const [publicBrandMeta, setPublicBrandMeta] = useState<any | null>(null);
   const lastTrackedPageRef = useRef<string>("");
 
   const loadSeo = async () => {
@@ -207,14 +208,17 @@ export const SeoHead: React.FC<SeoHeadProps> = ({ activeTab }) => {
   useEffect(() => {
     const artistMatch = mappedPath.match(/^\/artist\/([^/]+)$/i);
     const releaseMatch = mappedPath.match(/^\/r\/([^/]+)$/i);
-    if (isPrivate || (!artistMatch && !releaseMatch)) {
+    const brandMatch = mappedPath.match(/^\/brand\/([^/]+)$/i);
+    if (isPrivate || (!artistMatch && !releaseMatch && !brandMatch)) {
       setPublicArtistMeta(null);
       setPublicReleaseMeta(null);
+      setPublicBrandMeta(null);
       return;
     }
     let active = true;
     if (artistMatch) {
       setPublicReleaseMeta(null);
+      setPublicBrandMeta(null);
       api.publicContent
         .getPublicArtistBySlug(decodeURIComponent(artistMatch[1]))
         .then((res) => {
@@ -225,6 +229,7 @@ export const SeoHead: React.FC<SeoHeadProps> = ({ activeTab }) => {
         });
     } else if (releaseMatch) {
       setPublicArtistMeta(null);
+      setPublicBrandMeta(null);
       api.publicContent
         .getPublicReleaseBySlug(decodeURIComponent(releaseMatch[1]))
         .then((res) => {
@@ -232,6 +237,17 @@ export const SeoHead: React.FC<SeoHeadProps> = ({ activeTab }) => {
         })
         .catch(() => {
           if (active) setPublicReleaseMeta(null);
+        });
+    } else if (brandMatch) {
+      setPublicArtistMeta(null);
+      setPublicReleaseMeta(null);
+      api.publicContent
+        .getPublicBrandBySlug(decodeURIComponent(brandMatch[1]))
+        .then((res) => {
+          if (active) setPublicBrandMeta(res?.brand || null);
+        })
+        .catch(() => {
+          if (active) setPublicBrandMeta(null);
         });
     }
     return () => {
@@ -284,19 +300,23 @@ export const SeoHead: React.FC<SeoHeadProps> = ({ activeTab }) => {
           ? "/for-artists"
           : mappedPath.startsWith("/r/")
             ? "/for-artists"
-            : mappedPath;
+            : mappedPath.startsWith("/brand/")
+              ? "/for-businesses"
+              : mappedPath;
 
     const routeDefault = routeDefaults.find((r) => r.path === baseRoutePath);
     const override = seoConfig?.routeOverrides?.[baseRoutePath];
     const isArticleRoute = mappedPath.startsWith("/journal/") && articleSeoMeta;
     const isPublicArtistRoute = mappedPath.startsWith("/artist/") && publicArtistMeta;
     const isPublicReleaseRoute = mappedPath.startsWith("/r/") && publicReleaseMeta;
+    const isPublicBrandRoute = mappedPath.startsWith("/brand/") && publicBrandMeta;
 
     const title =
       (isPublicReleaseRoute &&
         `${publicReleaseMeta.title} by ${publicReleaseMeta.artistName} — ${orgName}`) ||
       (isPublicArtistRoute &&
         `${publicArtistMeta.stageName || publicArtistMeta.name} — ${orgName}`) ||
+      (isPublicBrandRoute && `${publicBrandMeta.name} — ${orgName}`) ||
       (isArticleRoute && (articleSeoMeta.seoTitle || `${articleSeoMeta.title} — ${orgName}`)) ||
       (override?.title && override.title.trim()) ||
       routeDefault?.defaultTitle ||
@@ -310,6 +330,11 @@ export const SeoHead: React.FC<SeoHeadProps> = ({ activeTab }) => {
       (isPublicArtistRoute &&
         (publicArtistMeta.bio ||
           `${publicArtistMeta.stageName || publicArtistMeta.name} — ${publicArtistMeta.genre || "Independent Artist"} on ${orgName}.`)) ||
+      (isPublicBrandRoute &&
+        (publicBrandMeta.tagline ||
+          publicBrandMeta.description ||
+          publicBrandMeta.mission ||
+          `${publicBrandMeta.name} — ${publicBrandMeta.industryLabel || "Verified Business"} on ${orgName}.`)) ||
       (isArticleRoute &&
         (articleSeoMeta.seoDescription || articleSeoMeta.excerpt || articleSeoMeta.subtitle)) ||
       (override?.description && override.description.trim()) ||
@@ -342,9 +367,20 @@ export const SeoHead: React.FC<SeoHeadProps> = ({ activeTab }) => {
           ? rawReleaseCover
           : `${baseSiteUrl}${rawReleaseCover}`
         : "";
+    const rawBrandLogo = isPublicBrandRoute ? (publicBrandMeta.logoUrl || "").trim() : "";
+    const resolvedBrandOg =
+      rawBrandLogo &&
+      (rawBrandLogo.startsWith("https://") ||
+        rawBrandLogo.startsWith("http://") ||
+        (rawBrandLogo.startsWith("/") && !rawBrandLogo.startsWith("//") && !rawBrandLogo.startsWith("/api/")))
+        ? rawBrandLogo.startsWith("http")
+          ? rawBrandLogo
+          : `${baseSiteUrl}${rawBrandLogo}`
+        : "";
     const rawOgImg = seoConfig?.ogImageUrl || "/keedohub-card.png";
     const ogImage =
       resolvedReleaseOg ||
+      resolvedBrandOg ||
       resolvedArticleOg ||
       (rawOgImg.startsWith("http")
         ? rawOgImg
@@ -493,6 +529,21 @@ export const SeoHead: React.FC<SeoHeadProps> = ({ activeTab }) => {
                 name: t.title,
               })),
             }
+          : {}),
+      });
+    } else if (isPublicBrandRoute) {
+      const brandWebsite =
+        typeof publicBrandMeta.website === "string" && /^https?:\/\//i.test(publicBrandMeta.website.trim())
+          ? publicBrandMeta.website.trim()
+          : canonicalUrl;
+      graph.push({
+        "@type": "Organization",
+        name: publicBrandMeta.name,
+        description,
+        url: brandWebsite,
+        ...(resolvedBrandOg ? { logo: resolvedBrandOg } : {}),
+        ...(publicBrandMeta.geographicMarket || publicBrandMeta.location
+          ? { areaServed: publicBrandMeta.geographicMarket || publicBrandMeta.location }
           : {}),
       });
     }

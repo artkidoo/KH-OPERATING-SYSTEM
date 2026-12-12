@@ -20,8 +20,10 @@ import {
   validateReleaseDateInput,
 } from "./domain/artistReleaseOS";
 import {
+  RESERVED_BRAND_PUBLIC_SLUGS,
   applyBrandDnaPatch,
   normalizeBrandDnaRecord,
+  normalizeBrandPublicSlug,
 } from "./domain/brandCreativeOS";
 import {
   CanonicalPlanCode,
@@ -2087,6 +2089,9 @@ export interface BrandDNARecord {
   platforms: string[];
   preferences: Record<string, any>;
   thingsToAvoid: string[];
+  publicEnabled?: boolean;
+  publishContactInfo?: boolean;
+  publicSlug?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -4772,37 +4777,66 @@ export class Database {
       bodyFont?: string;
       logoUrl?: string;
       tone?: string;
-      products?: Array<{ id: string; name: string; description?: string; category?: string; priceRange?: string; status?: string }>;
+      products?: Array<{ id: string; name: string; description?: string; category?: string; priceLabel?: string; priceRange?: string; status?: string }>;
       showcaseAssets?: Array<{ id: string; title: string; format?: string; previewUrl?: string }>;
     };
   } | null {
-    const cleanSlug = String(slug || "").toLowerCase().trim();
-    if (!cleanSlug) return null;
+    const rawLower = String(slug || "").toLowerCase().trim();
+    const cleanSlug = normalizeBrandPublicSlug(rawLower);
+    if (!cleanSlug || rawLower !== cleanSlug || RESERVED_BRAND_PUBLIC_SLUGS.has(cleanSlug)) {
+      return null;
+    }
+    const isSafePublicHttpUrl = (val: unknown): val is string =>
+      typeof val === "string" && /^https?:\/\//i.test(val.trim());
+
     for (const row of this.data.brand_dna || []) {
       const ws = this.getWorkspaceById(row.workspaceId);
-      if (!ws || ws.identityType !== "brand" || ws.status === "suspended") continue;
+      if (!ws || ws.identityType !== "brand" || ws.status === "suspended" || ws.status === "archived") continue;
       const core = this.getBrandCore(row.workspaceId);
       const norm = normalizeBrandDnaRecord(row, core, ws);
-      if (norm.publicEnabled === true && String(norm.publicSlug || "").toLowerCase() === cleanSlug) {
+      if (norm.publicEnabled === true && normalizeBrandPublicSlug(String(norm.publicSlug || "")) === cleanSlug) {
         const products = (this.data.products || [])
-          .filter((p: any) => p.workspaceId === row.workspaceId && p.status !== "archived")
-          .map((p: any) => ({
-            id: p.id,
-            name: p.name || p.title,
-            description: p.description,
-            category: p.category,
-            priceRange: p.priceRange || p.price,
-            status: p.status,
-          }));
+          .filter((p: any) => p.workspaceId === row.workspaceId && (p.status === "active" || p.status === "launching"))
+          .map((p: any) => {
+            let priceLabel: string | undefined = undefined;
+            if (
+              p.pricing &&
+              typeof p.pricing === "object" &&
+              p.pricing.amount !== undefined &&
+              p.pricing.amount !== null &&
+              p.pricing.amount !== ""
+            ) {
+              const cur = String(p.pricing.currency || "USD").toUpperCase();
+              const interval =
+                p.pricing.billingInterval && p.pricing.billingInterval !== "one_time"
+                  ? ` / ${String(p.pricing.billingInterval).replace(/_/g, " ")}`
+                  : "";
+              priceLabel = `${cur} ${Number(p.pricing.amount).toLocaleString("en-US")}${interval}`;
+            } else if (typeof (p.priceRange || p.price) === "string" && (p.priceRange || p.price).trim()) {
+              priceLabel = String(p.priceRange || p.price).trim();
+            }
+            return {
+              id: p.id,
+              name: p.name || p.title,
+              description: p.description || undefined,
+              category: p.category || undefined,
+              ...(priceLabel ? { priceLabel, priceRange: priceLabel } : {}),
+              status: p.status,
+            };
+          });
         const showcaseAssets = (this.data.brand_creative_projects || [])
-          .filter((p: any) => p.workspaceId === row.workspaceId && (p.status === "ready" || p.status === "published" || p.status === "downloaded"))
+          .filter((p: any) => p.workspaceId === row.workspaceId && p.status === "published")
           .slice(0, 12)
-          .map((p: any) => ({
-            id: p.id,
-            title: p.title,
-            format: p.activeFormatId,
-            previewUrl: p.design?.backgroundMediaUrl || undefined,
-          }));
+          .map((p: any) => {
+            const candidateMedia = p.design?.imageUrl || p.design?.backgroundMediaUrl;
+            const safePreview = isSafePublicHttpUrl(candidateMedia) ? candidateMedia.trim() : undefined;
+            return {
+              id: p.id,
+              title: p.title,
+              format: p.activeFormatId,
+              ...(safePreview ? { previewUrl: safePreview } : {}),
+            };
+          });
 
         return {
           brand: {
@@ -4815,16 +4849,16 @@ export class Database {
             tagline: norm.tagline || undefined,
             description: norm.description || undefined,
             mission: norm.mission || undefined,
-            website: norm.website || undefined,
-            email: norm.email || undefined,
-            phone: norm.phone || undefined,
+            website: isSafePublicHttpUrl(norm.website) ? norm.website.trim() : undefined,
+            email: norm.publishContactInfo === true && norm.email ? norm.email : undefined,
+            phone: norm.publishContactInfo === true && norm.phone ? norm.phone : undefined,
             socials: norm.socials || undefined,
             primaryColor: norm.primaryColor || undefined,
             secondaryColor: norm.secondaryColor || undefined,
             accentColor: norm.accentColor || undefined,
             headingFont: norm.headingFont || undefined,
             bodyFont: norm.bodyFont || undefined,
-            logoUrl: norm.logoUrl || undefined,
+            logoUrl: isSafePublicHttpUrl(norm.logoUrl) ? norm.logoUrl.trim() : undefined,
             tone: norm.voice || undefined,
             products,
             showcaseAssets,
@@ -4873,12 +4907,13 @@ export class Database {
     }
     for (const row of this.data.brand_dna || []) {
       const ws = this.getWorkspaceById(row.workspaceId);
-      if (!ws || ws.identityType !== "brand" || ws.status === "suspended") continue;
+      if (!ws || ws.identityType !== "brand" || ws.status === "suspended" || ws.status === "archived") continue;
       const core = this.getBrandCore(row.workspaceId);
       const norm = normalizeBrandDnaRecord(row, core, ws);
-      if (norm.publicEnabled === true && norm.publicSlug) {
+      const brandSlug = normalizeBrandPublicSlug(String(norm.publicSlug || ""));
+      if (norm.publicEnabled === true && brandSlug && !RESERVED_BRAND_PUBLIC_SLUGS.has(brandSlug)) {
         brands.push({
-          slug: String(norm.publicSlug),
+          slug: brandSlug,
           updatedAt: (row.updatedAt || row.createdAt || "").slice(0, 10),
         });
       }
@@ -5207,10 +5242,78 @@ export class Database {
     return existing ? normalizeBrandDnaRecord(existing, this.getBrandCore(workspaceId), ws) : null;
   }
 
+  private findBrandSlugConflict(workspaceId: string, candidateSlug: string): boolean {
+    const cleanSlug = normalizeBrandPublicSlug(candidateSlug);
+    if (!cleanSlug) return true;
+    for (const row of this.data.brand_dna || []) {
+      if (row.workspaceId === workspaceId) continue;
+      const ws = this.getWorkspaceById(row.workspaceId);
+      if (!ws || ws.identityType !== "brand" || ws.status === "archived") continue;
+      const rawExplicit = row.publicSlug || row.preferences?.publicSlug;
+      const otherSlug = rawExplicit
+        ? normalizeBrandPublicSlug(String(rawExplicit))
+        : Boolean(row.publicEnabled ?? row.preferences?.publicEnabled)
+          ? normalizeBrandPublicSlug(ws.slug || row.identity || "")
+          : "";
+      if (otherSlug && otherSlug === cleanSlug) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private resolveValidatedBrandSlugPatch(
+    workspaceId: string,
+    payload: Record<string, any>,
+    existing?: BrandDNARecord & Record<string, any>,
+    ws?: WorkspaceRecord | null
+  ): string | undefined {
+    if (typeof payload.publicSlug === "string" && payload.publicSlug.trim()) {
+      const clean = normalizeBrandPublicSlug(payload.publicSlug);
+      if (!clean || RESERVED_BRAND_PUBLIC_SLUGS.has(clean)) {
+        const err: any = new Error("Please choose a valid, non-reserved public brand URL slug.");
+        err.code = "INVALID_PUBLIC_SLUG";
+        throw err;
+      }
+      if (this.findBrandSlugConflict(workspaceId, clean)) {
+        const err: any = new Error("This public brand slug is already taken by another business. Please choose another.");
+        err.code = "SLUG_CONFLICT";
+        throw err;
+      }
+      return clean;
+    }
+
+    if (payload.publicEnabled === true) {
+      const currentRaw =
+        existing?.publicSlug ||
+        existing?.preferences?.publicSlug ||
+        ws?.slug ||
+        payload.identity ||
+        existing?.identity ||
+        ws?.name ||
+        "";
+      let candidate = normalizeBrandPublicSlug(String(currentRaw));
+      if (!candidate || RESERVED_BRAND_PUBLIC_SLUGS.has(candidate)) {
+        candidate = normalizeBrandPublicSlug(`brand-${workspaceId.slice(-6)}`);
+      }
+      if (this.findBrandSlugConflict(workspaceId, candidate)) {
+        candidate = normalizeBrandPublicSlug(`${candidate}-${workspaceId.slice(-4)}`);
+      }
+      return candidate;
+    }
+
+    return undefined;
+  }
+
   public createBrandDNA(workspaceId: string, data: Partial<BrandDNARecord> & Record<string, any>): BrandDNARecord & Record<string, any> {
     const ws = this.getWorkspaceById(workspaceId);
     if (ws && ws.identityType === "artist") {
       throw new Error("Brand DNA is restricted to Brand workspaces");
+    }
+    const cleanData = stripImmutableFields(data);
+    const resolvedSlug = this.resolveValidatedBrandSlugPatch(workspaceId, cleanData, undefined, ws);
+    if (resolvedSlug) {
+      cleanData.publicSlug = resolvedSlug;
     }
     const now = new Date().toISOString();
     const base: BrandDNARecord = {
@@ -5235,7 +5338,7 @@ export class Database {
       createdAt: now,
       updatedAt: now,
     };
-    const merged = applyBrandDnaPatch(base as any, stripImmutableFields(data));
+    const merged = applyBrandDnaPatch(base as any, cleanData);
     this.data.brand_dna.push(merged);
     this.syncBrandDNAToCore(workspaceId, merged);
     this.save();
@@ -5251,7 +5354,12 @@ export class Database {
     if (!existing) {
       return this.createBrandDNA(workspaceId, updates);
     }
-    applyBrandDnaPatch(existing as any, stripImmutableFields(updates));
+    const cleanUpdates = stripImmutableFields(updates);
+    const resolvedSlug = this.resolveValidatedBrandSlugPatch(workspaceId, cleanUpdates, existing, ws);
+    if (resolvedSlug) {
+      cleanUpdates.publicSlug = resolvedSlug;
+    }
+    applyBrandDnaPatch(existing as any, cleanUpdates);
     existing.updatedAt = new Date().toISOString();
     this.syncBrandDNAToCore(workspaceId, existing);
     this.save();
