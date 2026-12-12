@@ -36,6 +36,7 @@ import {
   NeutralArtboard,
 } from "../../utils/creativeArtboardEngine";
 import { AdminTableSkeleton } from "../skeletons/ModuleSkeletons";
+import { ArtistArtworkAdminPanel } from "./ArtistArtworkAdminPanel";
 
 const ILLUSTRATION_OPTIONS: Array<{ id: BrandRoomIllustrationId; label: string }> = [
   { id: "brand_identity_architecture", label: "Brand Architecture Specimen" },
@@ -114,6 +115,7 @@ export const CreativeCatalogTab: React.FC<CreativeCatalogTabProps> = ({
 }) => {
   const canMutate = hasFullAdminAccess(currentUserRole);
 
+  const [catalogScope, setCatalogScope] = useState<"brand" | "artist">("brand");
   const [loading, setLoading] = useState(true);
   const [subTab, setSubTab] = useState<"templates" | "collections" | "audit">("templates");
   const [collections, setCollections] = useState<BrandCreativeCollection[]>([]);
@@ -441,12 +443,39 @@ export const CreativeCatalogTab: React.FC<CreativeCatalogTabProps> = ({
     });
   }, [templates, registryStatusFilter, registryQuery]);
 
-  if (loading) {
-    return <AdminTableSkeleton rows={6} />;
-  }
-
   return (
     <div className="space-y-5">
+      <div className="flex flex-wrap items-center gap-2 border-b border-theme-main pb-3">
+        <button
+          type="button"
+          onClick={() => setCatalogScope("brand")}
+          className={`rounded-lg border px-3.5 py-2 text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
+            catalogScope === "brand"
+              ? "bg-theme-accent text-white border-transparent"
+              : "border-theme-main bg-theme-card text-theme-muted hover:text-theme-main"
+          }`}
+        >
+          Brand Creative Catalog
+        </button>
+        <button
+          type="button"
+          onClick={() => setCatalogScope("artist")}
+          className={`rounded-lg border px-3.5 py-2 text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
+            catalogScope === "artist"
+              ? "bg-theme-accent text-white border-transparent"
+              : "border-theme-main bg-theme-card text-theme-muted hover:text-theme-main"
+          }`}
+        >
+          Artist Artwork Engine
+        </button>
+      </div>
+
+      {catalogScope === "artist" ? (
+        <ArtistArtworkAdminPanel currentUserRole={currentUserRole} onRefreshStats={onRefreshStats} />
+      ) : loading ? (
+        <AdminTableSkeleton rows={6} />
+      ) : (
+        <div className="space-y-5">
       {/* Header & Governance Scope Isolation Notice */}
       <div className="rounded-2xl border border-theme-main bg-theme-card p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div className="space-y-1">
@@ -1281,6 +1310,8 @@ export const CreativeCatalogTab: React.FC<CreativeCatalogTabProps> = ({
               </div>
             ))
           )}
+        </div>
+      )}
         </div>
       )}
     </div>

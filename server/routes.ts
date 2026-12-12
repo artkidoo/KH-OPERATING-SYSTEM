@@ -51,6 +51,7 @@ import { serverIntegrationService } from "./integrations/serverIntegrationServic
 import { registerBillingRoutes } from "./billing/billingRoutes";
 import { registerCultureRoutes } from "./routes/cultureRoutes";
 import { registerLifecycleRoutes } from "./routes/lifecycleRoutes";
+import { registerArtistArtworkRoutes } from "./ai/artistArtworkRoutes";
 import {
   CULTURE_CONTENT_TYPES,
   CULTURE_FRANCHISES,
@@ -16395,6 +16396,17 @@ registerLifecycleRoutes(apiRouter, {
   requireAuth,
   requireWorkspaceAccess,
   requireAdmin,
+});
+
+registerArtistArtworkRoutes(apiRouter, {
+  requireAuth,
+  requireWorkspaceAccess,
+  requireWorkspaceIdentity,
+  requireAdmin,
+  aiRateLimit,
+  canEditWorkspaceContent,
+  canDeleteWorkspaceContent,
+  validateBoundedString,
 });
 
 

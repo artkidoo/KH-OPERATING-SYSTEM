@@ -27,6 +27,7 @@ import {
   BrandCreativePlan,
   BrandMomentCategory,
   BrandOpportunityDecisionAction,
+  ArtworkPurpose,
 } from "../types";
 import { api } from "../services/api";
 import { useAuth } from "./AuthContext";
@@ -104,7 +105,7 @@ export function computeReleaseReadiness(
     {
       id: 'req_artwork',
       label: '3000px Cover Artwork',
-      description: 'High-resolution DSP-compliant artwork generated or uploaded',
+      description: 'High-resolution DSP-compliant artwork created or uploaded',
       weight: 15,
       completed: hasArtwork,
       category: 'artwork',
@@ -394,6 +395,7 @@ interface WorkspaceContextType {
   cancelRelease: (releaseId: string, reasonOrFlag?: string | boolean) => Promise<void>;
   
   // Artist DNA & Brand DNA (Core Context Layers)
+  artistDNA: any;
   loadArtistDNA: () => Promise<any>;
   saveArtistDNA: (data: any) => Promise<any>;
   loadBrandDNA: () => Promise<any>;
@@ -436,6 +438,10 @@ interface WorkspaceContextType {
   // Creative Studio Requests
   submitStudioRequest: (data: Partial<CreativeRequest>) => Promise<CreativeRequest>;
 
+  // Unified Artwork Studio Launch Context
+  artworkLaunchIntent: { releaseId?: string; purpose?: ArtworkPurpose; ts: number } | null;
+  setArtworkLaunchIntent: (intent: { releaseId?: string; purpose?: ArtworkPurpose } | null) => void;
+
   // Data sync
   refreshWorkspace: () => Promise<void>;
 }
@@ -457,6 +463,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   });
 
   const [brandCore, setBrandCore] = useState<BrandCore | null>(null);
+  const [artistDNA, setArtistDNA] = useState<any>(null);
   const [products, setProducts] = useState<ProductService[]>([]);
   const [brandPlan, setBrandPlan] = useState<BrandCreativePlan | null>(null);
 
@@ -477,6 +484,18 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const [searchResults, setSearchResults] = useState<GlobalSearchResult[]>([]);
   const [isSearching, setIsSearching] = useState<boolean>(false);
   const [isLoading, setIsLoading] = useState<boolean>(false);
+  const [artworkLaunchIntent, setArtworkLaunchIntentState] = useState<{
+    releaseId?: string;
+    purpose?: ArtworkPurpose;
+    ts: number;
+  } | null>(null);
+
+  const setArtworkLaunchIntent = useCallback(
+    (intent: { releaseId?: string; purpose?: ArtworkPurpose } | null) => {
+      setArtworkLaunchIntentState(intent ? { ...intent, ts: Date.now() } : null);
+    },
+    []
+  );
 
   const setActiveReleaseId = useCallback((id: string | null) => {
     setActiveReleaseIdState(id);
@@ -509,6 +528,18 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const releaseReadiness = useMemo(() => {
     return calculateReleaseReadiness(activeRelease);
   }, [calculateReleaseReadiness, activeRelease]);
+
+  // Artist DNA & Brand DNA (strictly identity-scoped)
+  const loadArtistDNA = useCallback(async () => {
+    if (!activeWorkspace || activeWorkspace.identityType !== "artist") return null;
+    try {
+      const res = await api.artistDNA.get(activeWorkspace.id);
+      setArtistDNA(res.artistDNA);
+      return res.artistDNA;
+    } catch {
+      return null;
+    }
+  }, [activeWorkspace?.id, activeWorkspace?.identityType]);
 
   const inFlightFetchRef = useRef<Promise<void> | null>(null);
   const inFlightWorkspaceIdRef = useRef<string | null>(null);
@@ -627,8 +658,15 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (activeWorkspace?.id) {
       fetchWorkspaceData();
+      if (activeWorkspace.identityType === "artist") {
+        loadArtistDNA();
+      } else {
+        setArtistDNA(null);
+      }
+    } else {
+      setArtistDNA(null);
     }
-  }, [activeWorkspace?.id, activeWorkspace?.identityType, fetchWorkspaceData]);
+  }, [activeWorkspace?.id, activeWorkspace?.identityType, fetchWorkspaceData, loadArtistDNA]);
 
   // Global Search
   const performSearch = async (query: string) => {
@@ -870,16 +908,6 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     await fetchWorkspaceData();
   };
 
-  // Artist DNA & Brand DNA (strictly identity-scoped)
-  const loadArtistDNA = async () => {
-    if (!activeWorkspace || activeWorkspace.identityType !== "artist") return null;
-    try {
-      const res = await api.artistDNA.get(activeWorkspace.id);
-      return res.artistDNA;
-    } catch {
-      return null;
-    }
-  };
 
   const saveArtistDNA = async (data: any) => {
     if (!activeWorkspace) throw new Error("No active workspace");
@@ -887,6 +915,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       throw new Error("Artist DNA is only available in Artist workspaces.");
     }
     const res = await api.artistDNA.update(activeWorkspace.id, data);
+    setArtistDNA(res.artistDNA);
     await fetchWorkspaceData();
     return res.artistDNA;
   };
@@ -1253,6 +1282,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         deleteRelease,
         archiveRelease,
         cancelRelease,
+        artistDNA,
         loadArtistDNA,
         saveArtistDNA,
         loadBrandDNA,
@@ -1272,6 +1302,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         updateCreativeMemory,
         markNotificationAsRead,
         submitStudioRequest,
+        artworkLaunchIntent,
+        setArtworkLaunchIntent,
         refreshWorkspace: fetchWorkspaceData,
       }}
     >

@@ -2221,8 +2221,12 @@ export function ProductionCenter({
                       <button
                         type="button"
                         onClick={() => void handleGenerateArtDraft()}
-                        disabled={generatingArt || isTerminalJobStatus(selectedJob.status)}
-                        className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#991B1B] hover:bg-[#7F1D1D] px-4 py-2.5 text-xs font-bold text-white cursor-pointer disabled:opacity-50"
+                        disabled={
+                          generatingArt ||
+                          !artConsole.geminiConfigured ||
+                          isTerminalJobStatus(selectedJob.status)
+                        }
+                        className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#991B1B] hover:bg-[#7F1D1D] px-4 py-2.5 text-xs font-bold text-white cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                       >
                         <Sparkles className="w-3.5 h-3.5" />
                         {generatingArt ? "Generating Proof..." : "Generate Cover Proof (Gemini)"}
@@ -2231,7 +2235,7 @@ export function ProductionCenter({
 
                     {!artConsole.geminiConfigured && (
                       <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5 text-[11px] text-amber-200">
-                        Gemini image generation is currently offline because <code className="font-mono">GEMINI_API_KEY</code> is not configured in this environment. You can still compose prompts here or upload studio artwork proofs in Deliverables below.
+                        Automated image generation is currently offline in this environment. You can still compose prompts here or upload studio artwork proofs in Deliverables below.
                       </div>
                     )}
 

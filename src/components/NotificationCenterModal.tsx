@@ -19,6 +19,7 @@ import {
   CreditCard,
   LifeBuoy,
   ArrowLeft,
+  AlertCircle,
 } from "lucide-react";
 import {
   NotificationItem,
@@ -171,32 +172,57 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
   const [preferences, setPreferences] = useState<WorkspaceNotificationPreferences | null>(null);
   const [savingPrefs, setSavingPrefs] = useState(false);
   const [prefsError, setPrefsError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
-  const loadNotifications = useCallback(async () => {
-    if (isAdminMode) {
+  const loadNotifications = useCallback(
+    async (signal?: AbortSignal) => {
+      if (typeof navigator !== "undefined" && navigator.onLine === false) {
+        setLoadError("You appear to be offline. Check your connection and retry.");
+        return;
+      }
+
+      if (isAdminMode) {
+        try {
+          setIsLoading(true);
+          setLoadError(null);
+          const res = await api.admin.notifications.list();
+          if (!signal?.aborted) {
+            setAdminNotifs(res.notifications || []);
+          }
+        } catch (err) {
+          if (signal?.aborted) return;
+          const isAbort = err instanceof DOMException && err.name === "AbortError";
+          if (!isAbort) {
+            console.warn("[Notifications] Unable to load admin notifications:", err);
+            setLoadError("Unable to reach notifications right now.");
+          }
+        } finally {
+          if (!signal?.aborted) setIsLoading(false);
+        }
+        return;
+      }
+
+      if (!workspaceId) return;
       try {
         setIsLoading(true);
-        const res = await api.admin.notifications.list();
-        setAdminNotifs(res.notifications || []);
+        setLoadError(null);
+        const res = await api.workflow.getNotifications(workspaceId, undefined, { signal });
+        if (!signal?.aborted) {
+          setWorkspaceNotifs(res.notifications || []);
+        }
       } catch (err) {
-        console.error("Failed to load admin notifications", err);
+        if (signal?.aborted) return;
+        const isAbort = err instanceof DOMException && err.name === "AbortError";
+        if (!isAbort) {
+          console.warn("[Notifications] Unable to load workspace notifications:", err);
+          setLoadError("Unable to reach notifications right now.");
+        }
       } finally {
-        setIsLoading(false);
+        if (!signal?.aborted) setIsLoading(false);
       }
-      return;
-    }
-
-    if (!workspaceId) return;
-    try {
-      setIsLoading(true);
-      const res = await api.workflow.getNotifications(workspaceId);
-      setWorkspaceNotifs(res.notifications || []);
-    } catch (err) {
-      console.error("Failed to load notifications", err);
-    } finally {
-      setIsLoading(false);
-    }
-  }, [isAdminMode, workspaceId]);
+    },
+    [isAdminMode, workspaceId]
+  );
 
   const loadPreferences = useCallback(async () => {
     if (isAdminMode || !workspaceId) return;
@@ -214,12 +240,14 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
       setShowPreferences(false);
       return;
     }
+    const controller = new AbortController();
     if (isAdminMode) {
-      void loadNotifications();
+      void loadNotifications(controller.signal);
     } else if (workspaceId) {
-      void loadNotifications();
+      void loadNotifications(controller.signal);
       void loadPreferences();
     }
+    return () => controller.abort();
   }, [isOpen, isAdminMode, workspaceId, loadNotifications, loadPreferences]);
 
   useEffect(() => {
@@ -653,6 +681,18 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
                 <div className="py-10 text-center text-[var(--bento-muted)]">
                   <div className="w-5 h-5 rounded-full border-2 border-[var(--accent-color)] border-t-transparent animate-spin mx-auto mb-2" />
                   <p className="text-xs">Loading...</p>
+                </div>
+              ) : loadError ? (
+                <div className="py-10 px-4 text-center space-y-2.5 text-[var(--bento-muted)]">
+                  <AlertCircle className="w-5 h-5 text-amber-400 mx-auto" />
+                  <p className="text-xs font-semibold text-[var(--bento-text)]">{loadError}</p>
+                  <button
+                    type="button"
+                    onClick={() => void loadNotifications()}
+                    className="px-3 py-1.5 rounded-lg bg-theme-accent text-white text-xs font-semibold cursor-pointer"
+                  >
+                    Retry
+                  </button>
                 </div>
               ) : isAdminMode ? (
                 visibleAdminNotifs.length === 0 ? (

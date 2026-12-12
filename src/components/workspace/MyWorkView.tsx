@@ -1,23 +1,24 @@
-import React, { useEffect, useMemo, useState, Suspense, lazy } from "react";
+import React, { useEffect, useMemo, useState, Suspense } from "react";
 import { useWorkspace } from "../../context/WorkspaceContext";
 import { useAuth } from "../../context/AuthContext";
 import { api } from "../../services/api";
+import { lazyWithRetry } from "../../utils/lazyWithRetry";
 import {
   RequestListSkeleton,
   ReviewRoomSkeleton,
   WorkspaceModuleSkeleton,
 } from "../skeletons/ModuleSkeletons";
 
-const RequestsView = lazy(() =>
+const RequestsView = lazyWithRetry(() =>
   import("../RequestsView").then((m) => ({ default: m.RequestsView }))
 );
-const ProjectsView = lazy(() =>
+const ProjectsView = lazyWithRetry(() =>
   import("./ProjectsView").then((m) => ({ default: m.ProjectsView }))
 );
-const LibraryView = lazy(() =>
+const LibraryView = lazyWithRetry(() =>
   import("./LibraryView").then((m) => ({ default: m.LibraryView }))
 );
-const ClientReviewRoom = lazy(() =>
+const ClientReviewRoom = lazyWithRetry(() =>
   import("./ClientReviewRoom").then((m) => ({ default: m.ClientReviewRoom }))
 );
 import {

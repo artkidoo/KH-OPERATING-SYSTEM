@@ -1,6 +1,7 @@
 import { db, type ProductionJobRecord, type ReleaseRecord } from "../db";
 import { buildAdminJobIntelligence } from "./creativeIntelligenceService";
 import { getGeminiImageModel, isGeminiConfigured } from "./geminiClient";
+import { resolveArtworkDirections } from "./illustratedArtworkEngine";
 
 export interface ArtDirectionRecipe {
   id: string;
@@ -69,6 +70,24 @@ export const ART_DIRECTION_RECIPES: ArtDirectionRecipe[] = [
   },
 ];
 
+export function getAllArtConsoleRecipes(): ArtDirectionRecipe[] {
+  const settings = db.getPlatformSettings() as any;
+  const illustrated = resolveArtworkDirections(settings?.artistArtworkDirections)
+    .filter((d) => d.enabled)
+    .map(
+      (d): ArtDirectionRecipe => ({
+        id: d.id,
+        name: `${d.name} (Illustrated)`,
+        familyLabel: d.familyLabel,
+        visualLanguage: `${d.visualLanguage}. Palette: ${d.colorStrategy}`,
+        lightingAndTexture: `${d.lineworkAndShading}. ${d.textureNotes}`,
+        typographyNote: `${d.typographyPairing} — ${d.tagline}`,
+        avoidNotes: d.avoidNotes,
+      })
+    );
+  return [...ART_DIRECTION_RECIPES, ...illustrated];
+}
+
 export function buildArtDirectionPromptDraft(params: {
   job: ProductionJobRecord;
   release?: ReleaseRecord | null;
@@ -97,9 +116,10 @@ export function buildArtDirectionPromptDraft(params: {
     ? prefs.creativeDirection
     : {}) as Record<string, any>;
 
+  const allRecipes = getAllArtConsoleRecipes();
   const recipe =
-    ART_DIRECTION_RECIPES.find((r) => r.id === recipeId) ||
-    ART_DIRECTION_RECIPES[0];
+    allRecipes.find((r) => r.id === recipeId) ||
+    allRecipes[0];
 
   const artistName =
     release?.artistName ||
@@ -231,7 +251,7 @@ export function buildAdminArtConsoleState(jobId: string, recipeId?: string) {
       "",
     geminiConfigured: isGeminiConfigured(),
     activeImageModel: getGeminiImageModel(),
-    recipes: ART_DIRECTION_RECIPES,
+    recipes: getAllArtConsoleRecipes(),
     selectedRecipeId: promptDraft.recipe.id,
     promptDraft: promptDraft.prompt,
     contextSummary: promptDraft.contextSummary,

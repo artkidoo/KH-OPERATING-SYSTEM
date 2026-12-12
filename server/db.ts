@@ -180,7 +180,7 @@ export type IdentityType = 'artist' | 'brand';
 export type MemberRole = 'owner' | 'admin' | 'editor' | 'member' | 'collaborator' | 'client' | 'viewer';
 export type ProjectStatus = 'planning' | 'in-progress' | 'review' | 'completed';
 export type ProjectPriority = 'low' | 'medium' | 'high' | 'urgent';
-export type AssetCategory = 'cover' | 'audio' | 'image' | 'video' | 'document' | 'epk' | 'brand';
+export type AssetCategory = 'cover' | 'audio' | 'image' | 'video' | 'document' | 'epk' | 'brand' | 'artwork';
 export type ReleaseStatus = 
   | 'draft' 
   | 'planning' 
@@ -245,7 +245,7 @@ export interface AdminAuditLogRecord {
   adminName: string;
   adminRole: SystemAdminRole;
   action: string;
-  targetType: 'user' | 'workspace' | 'feature_flag' | 'system' | 'support' | 'security' | 'brand_room' | 'brand_creative_catalog' | 'cms' | 'homepage' | 'creative_request' | 'production_job' | 'asset' | 'billing' | 'document_template' | 'document_request' | 'generated_document' | 'culture_radar' | 'culture_submission' | 'culture_drop' | 'culture_challenge' | 'native_promotion' | 'newsletter';
+  targetType: 'user' | 'workspace' | 'feature_flag' | 'system' | 'support' | 'security' | 'brand_room' | 'brand_creative_catalog' | 'cms' | 'homepage' | 'creative_request' | 'production_job' | 'asset' | 'billing' | 'document_template' | 'document_request' | 'generated_document' | 'culture_radar' | 'culture_submission' | 'culture_drop' | 'culture_challenge' | 'native_promotion' | 'newsletter' | 'artist_artwork_studio' | 'artist_artwork_direction' | 'artist_artwork_revision';
   targetId: string;
   targetName?: string;
   details: string | Record<string, any>;
@@ -314,6 +314,22 @@ export interface PlatformSettingsRecord {
   homepageExperience?: HomepageExperienceState | null;
   brandCreativeCatalogInitialized?: boolean;
   adminAlertReads?: Record<string, string[]>;
+  artistArtworkDirections?: any[];
+  artistArtworkConfig?: AdminArtworkStudioConfigRecord;
+}
+
+export interface AdminArtworkStudioConfigRecord {
+  enabled: boolean;
+  activeProviderId: string;
+  preferredModel: string;
+  allowReferenceUpload: boolean;
+  allowFreeTierGeneration: boolean;
+  maxRefUploadsPerProject: number;
+  dailyThrottlePerWorkspace: number;
+  blockedTerms: string[];
+  requireModerationBeforePublic: boolean;
+  updatedAt?: string;
+  updatedBy?: string;
 }
 
 export interface MemberPermissions {
@@ -2261,6 +2277,167 @@ export interface PasswordResetRecord {
   createdAt: string;
 }
 
+export interface ArtistArtworkProjectRecord {
+  id: string;
+  workspaceId: string;
+  releaseId?: string;
+  title: string;
+  visualDirectionId: string;
+  aspectRatio: "1:1" | "4:5" | "16:9" | "9:16";
+  status:
+    | "brief"
+    | "direction"
+    | "generating"
+    | "concept_review"
+    | "refinement"
+    | "approved"
+    | "exported"
+    | "archived";
+  brief: {
+    artworkPurpose?: "cover_artwork" | "artist_visual" | "promotional_artwork";
+    projectTitle: string;
+    artistName: string;
+    genre: string;
+    mood: string;
+    concept: string;
+    characterSubject?: string;
+    environmentMood?: string;
+    colorFocus?: string;
+    colorPaletteId?: string;
+    symbolism?: string;
+    customStyleNotes?: string;
+    avoidList: string[];
+    allowLikenessReference: boolean;
+  };
+  typography: {
+    enabled: boolean;
+    cleanTextFree: boolean;
+    artistName: string;
+    releaseTitle: string;
+    subtitle?: string;
+    explicitAdvisory: boolean;
+    position: "top" | "center" | "bottom" | "split_top_bottom";
+    alignment: "left" | "center" | "right";
+    fontStyle: "editorial_bold" | "comic_display" | "classic_serif" | "mono_street";
+    titleSizeScale: number;
+    artistSizeScale: number;
+    textColor: string;
+    accentColor: string;
+    contrastMode: "scrim_dark" | "scrim_light" | "solid_strip" | "shadow_only";
+    uppercase: boolean;
+  };
+  references: Array<{
+    id: string;
+    fileName: string;
+    mimeType: string;
+    width: number;
+    height: number;
+    sizeBytes: number;
+    sha256: string;
+    storageKey: string;
+    purpose: "style" | "likeness" | "composition" | "palette";
+    likenessConsentGranted: boolean;
+    consentTimestamp?: string;
+    uploadedAt: string;
+  }>;
+  revisions: Array<{
+    id: string;
+    versionNumber: number;
+    parentRevisionId?: string;
+    directionId: string;
+    directionName: string;
+    structuredSpecSummary: {
+      artistContextSummary: string;
+      releaseContextSummary: string;
+      briefSummary: string;
+      styleSummary: string;
+      compositionSummary: string;
+      negativeConstraints: string;
+      revisionDeltaSummary?: string;
+    };
+    rawProviderPrompt?: string;
+    providerId: string;
+    model: string;
+    generationMode: "initial" | "reference_guided" | "full_regeneration" | "edit";
+    referenceIdsUsed: string[];
+    storageKey: string;
+    mimeType: string;
+    format: string;
+    width: number;
+    height: number;
+    sizeBytes: number;
+    sha256: string;
+    revisionNotes?: string;
+    adjustments?: {
+      paletteShift?: string;
+      sceneChange?: string;
+      characterChange?: string;
+      compositionChange?: string;
+      lightingChange?: string;
+      addRemoveElements?: string;
+    };
+    moderationStatus: "clear" | "flagged" | "approved";
+    moderationNote?: string;
+    createdAt: string;
+    createdBy: string;
+  }>;
+  activeRevisionId?: string;
+  approvedRevisionId?: string;
+  generationJob: {
+    status: "idle" | "queued" | "generating" | "succeeded" | "failed" | "cancelled";
+    requestId?: string;
+    startedAt?: string;
+    finishedAt?: string;
+    errorMessage?: string;
+    errorCode?: string;
+    providerId?: string;
+    model?: string;
+    cancelRequested?: boolean;
+  };
+  savedAssetIds: string[];
+  releaseCoverAppliedAt?: string;
+  exportHistory: Array<{
+    id: string;
+    revisionId: string;
+    format: "png" | "jpeg";
+    targetResolution: "native" | "3000x3000";
+    textFree: boolean;
+    typographyIncluded: boolean;
+    width: number;
+    height: number;
+    nativeWidth: number;
+    nativeHeight: number;
+    upscaled: boolean;
+    sizeBytes: number;
+    sha256: string;
+    createdAt: string;
+    createdBy: string;
+  }>;
+  createdBy: string;
+  updatedBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type ArtistArtworkReferenceRecord = ArtistArtworkProjectRecord["references"][number];
+export type ArtistArtworkRevisionRecord = ArtistArtworkProjectRecord["revisions"][number];
+
+export interface ArtistArtworkUsageLogRecord {
+  id: string;
+  workspaceId: string;
+  userId: string;
+  projectId?: string;
+  revisionId?: string;
+  kind: "generation" | "export" | "library_save" | "failure";
+  providerId?: string;
+  model?: string;
+  count: number;
+  estimatedCostUsd?: number;
+  errorCode?: string;
+  errorMessage?: string;
+  createdAt: string;
+}
+
 export interface DatabaseSchema {
   users: UserRecord[];
   sessions: SessionRecord[];
@@ -2338,6 +2515,8 @@ export interface DatabaseSchema {
   lifecycle_states: LifecycleStateRecord[];
   lifecycle_events: LifecycleEventRecord[];
   guidance_dismissals: GuidanceDismissalRecord[];
+  artist_artwork_projects: ArtistArtworkProjectRecord[];
+  artist_artwork_usage_logs: ArtistArtworkUsageLogRecord[];
   platform_settings: PlatformSettingsRecord;
 }
 
@@ -10918,6 +11097,133 @@ export class Database {
     return { generationsUsedThisCycle, exportsUsedThisCycle };
   }
 
+  // ---- Phase 28: Artist Illustrated Artwork Engine Persistence & Usage ----
+
+  public getArtistArtworkProjects(workspaceId: string): ArtistArtworkProjectRecord[] {
+    return (this.data.artist_artwork_projects || [])
+      .filter((p) => p.workspaceId === workspaceId)
+      .sort((a, b) => (b.updatedAt || b.createdAt).localeCompare(a.updatedAt || a.createdAt));
+  }
+
+  public getAllArtistArtworkProjects(): ArtistArtworkProjectRecord[] {
+    return [...(this.data.artist_artwork_projects || [])].sort((a, b) =>
+      (b.updatedAt || b.createdAt).localeCompare(a.updatedAt || a.createdAt)
+    );
+  }
+
+  public getArtistArtworkProjectById(
+    projectId: string,
+    workspaceId?: string
+  ): ArtistArtworkProjectRecord | undefined {
+    return (this.data.artist_artwork_projects || []).find(
+      (p) => p.id === projectId && (!workspaceId || p.workspaceId === workspaceId)
+    );
+  }
+
+  public createArtistArtworkProject(
+    input: Omit<ArtistArtworkProjectRecord, "id" | "createdAt" | "updatedAt">
+  ): ArtistArtworkProjectRecord {
+    if (!Array.isArray(this.data.artist_artwork_projects)) {
+      this.data.artist_artwork_projects = [];
+    }
+    const now = new Date().toISOString();
+    const record: ArtistArtworkProjectRecord = {
+      ...input,
+      id: "aap_" + crypto.randomUUID().substring(0, 10),
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.data.artist_artwork_projects.unshift(record);
+    this.persist();
+    return record;
+  }
+
+  public updateArtistArtworkProject(
+    projectId: string,
+    workspaceId: string,
+    updater:
+      | Partial<Omit<ArtistArtworkProjectRecord, "id" | "workspaceId" | "createdAt" | "createdBy">>
+      | ((existing: ArtistArtworkProjectRecord) => Partial<ArtistArtworkProjectRecord>)
+  ): ArtistArtworkProjectRecord | undefined {
+    const existing = this.getArtistArtworkProjectById(projectId, workspaceId);
+    if (!existing) return undefined;
+    const patch = typeof updater === "function" ? updater(existing) : updater;
+    Object.assign(existing, patch, {
+      updatedAt: new Date().toISOString(),
+    });
+    this.persist();
+    return existing;
+  }
+
+  public deleteArtistArtworkProject(projectId: string, workspaceId: string): boolean {
+    const before = (this.data.artist_artwork_projects || []).length;
+    this.data.artist_artwork_projects = (this.data.artist_artwork_projects || []).filter(
+      (p) => !(p.id === projectId && p.workspaceId === workspaceId)
+    );
+    if (this.data.artist_artwork_projects.length === before) return false;
+    this.persist();
+    return true;
+  }
+
+  public recordArtistArtworkUsage(
+    input: Omit<ArtistArtworkUsageLogRecord, "id" | "createdAt">
+  ): ArtistArtworkUsageLogRecord {
+    if (!Array.isArray(this.data.artist_artwork_usage_logs)) {
+      this.data.artist_artwork_usage_logs = [];
+    }
+    const log: ArtistArtworkUsageLogRecord = {
+      id: "aaul_" + crypto.randomUUID().substring(0, 10),
+      ...input,
+      count: Math.max(1, Number(input.count || 1)),
+      createdAt: new Date().toISOString(),
+    };
+    this.data.artist_artwork_usage_logs.unshift(log);
+    if (this.data.artist_artwork_usage_logs.length > 8000) {
+      this.data.artist_artwork_usage_logs = this.data.artist_artwork_usage_logs.slice(0, 8000);
+    }
+    this.persist();
+    return log;
+  }
+
+  public getArtistArtworkUsageLogs(filter?: {
+    workspaceId?: string;
+    limit?: number;
+  }): ArtistArtworkUsageLogRecord[] {
+    let logs = this.data.artist_artwork_usage_logs || [];
+    if (filter?.workspaceId) {
+      logs = logs.filter((l) => l.workspaceId === filter.workspaceId);
+    }
+    return logs.slice(0, filter?.limit || 150);
+  }
+
+  public getArtistArtworkUsageMetrics(workspaceId: string): {
+    generationsUsedThisCycle: number;
+    exportsUsedThisCycle: number;
+    generationsToday: number;
+  } {
+    const now = Date.now();
+    const thirtyDaysAgo = now - 30 * 24 * 60 * 60 * 1000;
+    const oneDayAgo = now - 24 * 60 * 60 * 1000;
+    const logs = (this.data.artist_artwork_usage_logs || []).filter(
+      (l) => l.workspaceId === workspaceId && new Date(l.createdAt).getTime() >= thirtyDaysAgo
+    );
+    let generationsUsedThisCycle = 0;
+    let exportsUsedThisCycle = 0;
+    let generationsToday = 0;
+    for (const l of logs) {
+      const cnt = Math.max(1, Number(l.count || 1));
+      const ts = new Date(l.createdAt).getTime();
+      if (l.kind === "generation") {
+        // Failed attempts are logged as kind: "failure" and NEVER consume generation quota.
+        generationsUsedThisCycle += cnt;
+        if (ts >= oneDayAgo) generationsToday += cnt;
+      } else if (l.kind === "export") {
+        exportsUsedThisCycle += cnt;
+      }
+    }
+    return { generationsUsedThisCycle, exportsUsedThisCycle, generationsToday };
+  }
+
   public getPlatformActivityLogs(filter?: { workspaceId?: string; limit?: number }) {
     let logs = this.data.activity_logs || [];
 
@@ -14229,7 +14535,10 @@ export class Database {
     const entitlements = this.getWorkspaceEntitlements(workspaceId, true);
     if (!entitlements) return null;
     const usage = this.getWorkspaceUsageMetrics(workspaceId);
-    const creativeUsage = ws.identityType === "brand" ? this.getBrandCreativeUsageMetrics(workspaceId) : null;
+    const creativeUsage =
+      ws.identityType === "brand"
+        ? this.getBrandCreativeUsageMetrics(workspaceId)
+        : this.getArtistArtworkUsageMetrics(workspaceId);
     return buildMembershipDiscoverySummary({
       workspaceId,
       identityType: ws.identityType,

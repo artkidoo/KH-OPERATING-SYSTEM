@@ -537,11 +537,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           },
           {
             id: "brand-catalog",
-            label: "Brand Creative Catalog",
+            label: "Catalog & Artwork Engine",
             shortLabel: "Catalog",
             icon: <Wand2 className="w-3.5 h-3.5" />,
             description:
-              "Curated member creative collections, directions, staging preview & quota tiers",
+              "Brand Creative Catalog collections plus Artist Illustrated Artwork directions, safety & moderation",
           },
         ],
       },

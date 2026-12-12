@@ -96,6 +96,8 @@ const ARRAY_COLLECTIONS = [
   "lifecycle_states",
   "lifecycle_events",
   "guidance_dismissals",
+  "artist_artwork_projects",
+  "artist_artwork_usage_logs",
 ] as const;
 
 export type ArrayCollectionKey = (typeof ARRAY_COLLECTIONS)[number];
@@ -182,6 +184,8 @@ export function createEmptyDatabase(): DatabaseSchema {
     lifecycle_states: [],
     lifecycle_events: [],
     guidance_dismissals: [],
+    artist_artwork_projects: [],
+    artist_artwork_usage_logs: [],
     platform_settings: {
       id: "global",
       maintenanceMode: false,

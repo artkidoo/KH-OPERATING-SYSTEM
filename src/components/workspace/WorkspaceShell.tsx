@@ -48,6 +48,7 @@ import {
   LibraryBig,
   Wand2,
   Calendar,
+  Palette,
 } from "lucide-react";
 
 export type ShellSection =
@@ -58,6 +59,7 @@ export type ShellSection =
   | "projects"
   | "music"
   | "releases"
+  | "artwork"
   | "marketing"
   | "content"
   | "creative"
@@ -86,6 +88,7 @@ const CREATIVE_SECTIONS = new Set<ShellSection>([
   "creative-department",
   "releases",
   "music",
+  "artwork",
   "asset-kits",
   "content",
   "creative",
@@ -157,6 +160,7 @@ export function WorkspaceShell({
         ]
       : [
           { section: "releases", label: "Releases", icon: <Disc3 className="w-3.5 h-3.5" /> },
+          { section: "artwork", label: "Artwork Studio", icon: <Palette className="w-3.5 h-3.5" /> },
           { section: "asset-kits", label: "Career Kits", icon: <Package className="w-3.5 h-3.5" /> },
           { section: "review", label: "Review Room", icon: <ShieldCheck className="w-3.5 h-3.5" /> },
           { section: "library", label: "Asset Library", icon: <LibraryBig className="w-3.5 h-3.5" /> },
@@ -353,6 +357,7 @@ export function WorkspaceShell({
     identity === "brand" &&
     (section === "releases" ||
       section === "music" ||
+      section === "artwork" ||
       section === "asset-kits" ||
       section === "content");
 
@@ -663,7 +668,13 @@ export function WorkspaceShell({
 
           {isBrandArtistViolation && (
             <BrandGuardNotice
-              label={section === "asset-kits" || section === "content" ? "Artist Asset Kits" : "Releases"}
+              label={
+                section === "artwork"
+                  ? "Illustrated Artwork Studio"
+                  : section === "asset-kits" || section === "content"
+                  ? "Artist Asset Kits"
+                  : "Releases"
+              }
               onBack={() => navTo("home")}
             />
           )}

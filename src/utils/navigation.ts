@@ -60,6 +60,7 @@ export const BRAND_WORKSPACE_NAV: { key: string; label: string; tab: ActiveTab }
 export const ARTIST_ONLY_KEYS = [
   "releases",
   "music",
+  "artwork",
   "asset-kits",
   "artist-os",
   "brand_dna_artist",
@@ -229,6 +230,7 @@ export function getTabFromPath(path: string): ActiveTab {
         normalized.startsWith("/review") ||
         normalized.startsWith("/music") ||
         normalized.startsWith("/releases") ||
+        normalized.startsWith("/artwork") ||
         normalized.startsWith("/asset-kits") ||
         normalized.startsWith("/brand") ||
         normalized.startsWith("/marketing") ||
@@ -304,6 +306,7 @@ export function getPathFromTab(tab: ActiveTab | string, section?: string): strin
       if (section === "projects") return "/projects";
       if (section === "library") return "/library";
       if (section === "music" || section === "releases") return "/releases";
+      if (section === "artwork") return "/artwork";
       if (section === "asset-kits" || section === "content" || section === "creative") return "/asset-kits";
       if (section === "marketing" || section === "brand-kits" || section === "presentations") return "/marketing";
       if (section === "brand") return "/brand";
@@ -415,6 +418,8 @@ export function getSectionFromPath(path: string): string {
     case "/music":
     case "/artist-os":
       return "releases";
+    case "/artwork":
+      return "artwork";
     case "/asset-kits":
       return "asset-kits";
     case "/brand":

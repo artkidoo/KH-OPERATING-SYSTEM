@@ -21,8 +21,8 @@ import {
   LibraryBig,
   Fingerprint,
 } from "lucide-react";
+
 import { ArtistReleasePlan } from "../../types";
-import { RequestCoverArtworkModal } from "./RequestCoverArtworkModal";
 import { WorkspaceCulturePulse } from "../culture/WorkspaceCulturePulse";
 import { WorkspaceVectorScene } from "./WorkspaceVectorScene";
 import { LifecycleIntelligenceStrip } from "./LifecycleIntelligenceStrip";
@@ -40,12 +40,12 @@ export function ArtistHome({
     creativeRequests,
     assets,
     loadArtistDNA,
+    setArtworkLaunchIntent,
   } = useWorkspace();
   const { activeWorkspace } = useAuth();
 
   const [artistDNA, setArtistDNA] = useState<any>(null);
   const [activePlan, setActivePlan] = useState<ArtistReleasePlan | null>(null);
-  const [isCoverArtworkModalOpen, setIsCoverArtworkModalOpen] = useState(false);
 
   const activeReleases = releases.filter((r) => r.status !== "cancelled" && r.status !== "archived");
   const currentRelease = activeReleases[0] || null;
@@ -288,6 +288,15 @@ export function ArtistHome({
                 <span>{currentRelease ? "Open Releases" : "New Release"}</span>
               </button>
 
+              <button
+                type="button"
+                onClick={() => onNavigateSection("artwork")}
+                className="flex items-center justify-center gap-1.5 rounded-xl border border-[var(--bento-border)] bg-transparent hover:bg-[var(--bento-elevated)]/50 px-4 py-2.5 text-xs font-bold text-[var(--bento-text)] transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <Palette className="w-4 h-4 text-[var(--accent-pill-text)] shrink-0" />
+                <span>Artwork Studio</span>
+              </button>
+
               {currentRelease && currentRelease.status !== "cancelled" && (
                 activePlan?.coverMilestone?.status === "awaiting_review" ? (
                   <button
@@ -301,10 +310,15 @@ export function ArtistHome({
                 ) : (!activePlan || activePlan.coverMilestone.status === "not_requested") ? (
                   <button
                     type="button"
-                    onClick={() => setIsCoverArtworkModalOpen(true)}
+                    onClick={() => {
+                      if (setArtworkLaunchIntent && currentRelease) {
+                        setArtworkLaunchIntent({ releaseId: currentRelease.id, purpose: "cover_artwork" });
+                      }
+                      onNavigateSection("artwork");
+                    }}
                     className="flex items-center justify-center gap-1.5 rounded-xl border border-[var(--bento-border)] bg-transparent hover:bg-[var(--bento-elevated)]/50 px-4 py-2.5 text-xs font-bold text-[var(--bento-text)] transition-colors cursor-pointer whitespace-nowrap"
                   >
-                    <Palette className="w-4 h-4 text-[var(--accent-pill-text)] shrink-0" />
+                    <Sparkles className="w-4 h-4 text-[var(--accent-pill-text)] shrink-0" />
                     <span>Commission Cover Art</span>
                   </button>
                 ) : null
@@ -636,10 +650,15 @@ export function ArtistHome({
                 (!activePlan || activePlan.coverMilestone.status === "not_requested") && (
                   <button
                     type="button"
-                    onClick={() => setIsCoverArtworkModalOpen(true)}
+                    onClick={() => {
+                      if (currentRelease) {
+                        setArtworkLaunchIntent({ releaseId: currentRelease.id, purpose: "cover_artwork" });
+                      }
+                      onNavigateSection("artwork");
+                    }}
                     className="text-xs font-bold text-[var(--accent-pill-text)] hover:opacity-80 cursor-pointer"
                   >
-                    + Request Cover Artwork
+                    + Develop Cover Artwork
                   </button>
                 )}
             </div>
@@ -731,14 +750,6 @@ export function ArtistHome({
         onNavigateSection={onNavigateSection}
       />
 
-      {/* Cover Artwork Request Modal */}
-      <RequestCoverArtworkModal
-        isOpen={isCoverArtworkModalOpen}
-        onClose={() => setIsCoverArtworkModalOpen(false)}
-        releaseTitle={currentRelease?.title}
-        releaseId={currentRelease?.id}
-        onNotify={onNotify}
-      />
     </div>
   );
 }

@@ -5803,3 +5803,277 @@ export interface AdminLifecycleOverview {
   automationFailures: LifecycleEventRecord[];
 }
 
+export type ArtworkProjectLifecycleStatus =
+  | "brief"
+  | "direction"
+  | "generating"
+  | "concept_review"
+  | "refinement"
+  | "approved"
+  | "exported"
+  | "archived";
+
+export type ArtworkAspectRatio = "1:1" | "4:5" | "16:9" | "9:16";
+
+export interface IllustratedVisualDirection {
+  id: string;
+  name: string;
+  familyLabel: string;
+  tagline: string;
+  visualLanguage: string;
+  lineworkAndShading: string;
+  colorStrategy: string;
+  textureNotes: string;
+  typographyPairing: string;
+  avoidNotes: string;
+  swatchHexes: string[];
+  tierAccess: "free" | "pro";
+  enabled: boolean;
+  featured: boolean;
+  sortOrder: number;
+}
+
+export interface ArtistArtworkTypographyConfig {
+  enabled: boolean;
+  cleanTextFree: boolean;
+  artistName: string;
+  releaseTitle: string;
+  subtitle?: string;
+  explicitAdvisory: boolean;
+  position: "top" | "center" | "bottom" | "split_top_bottom";
+  alignment: "left" | "center" | "right";
+  fontStyle: "editorial_bold" | "comic_display" | "classic_serif" | "mono_street";
+  titleSizeScale: number;
+  artistSizeScale: number;
+  textColor: string;
+  accentColor: string;
+  contrastMode: "scrim_dark" | "scrim_light" | "solid_strip" | "shadow_only";
+  uppercase: boolean;
+}
+
+export type ArtworkPurpose = "cover_artwork" | "artist_visual" | "promotional_artwork";
+
+export interface ArtistArtworkBrief {
+  artworkPurpose?: ArtworkPurpose;
+  projectTitle: string;
+  artistName: string;
+  genre: string;
+  mood: string;
+  concept: string;
+  characterSubject?: string;
+  environmentMood?: string;
+  colorFocus?: string;
+  colorPaletteId?: string;
+  symbolism?: string;
+  customStyleNotes?: string;
+  avoidList: string[];
+  allowLikenessReference: boolean;
+}
+
+export interface ArtistArtworkReference {
+  id: string;
+  fileName: string;
+  mimeType: string;
+  width: number;
+  height: number;
+  sizeBytes: number;
+  sha256: string;
+  purpose: "style" | "likeness" | "composition" | "palette";
+  likenessConsentGranted: boolean;
+  consentTimestamp?: string;
+  uploadedAt: string;
+  fileUrl: string;
+}
+
+export interface ArtistArtworkRevision {
+  id: string;
+  versionNumber: number;
+  parentRevisionId?: string;
+  directionId: string;
+  directionName: string;
+  structuredSpecSummary: {
+    artistContextSummary: string;
+    releaseContextSummary: string;
+    briefSummary: string;
+    styleSummary: string;
+    compositionSummary: string;
+    negativeConstraints: string;
+    revisionDeltaSummary?: string;
+  };
+  providerId: string;
+  model: string;
+  generationMode: "initial" | "reference_guided" | "full_regeneration" | "edit";
+  referenceIdsUsed: string[];
+  mimeType: string;
+  format: string;
+  width: number;
+  height: number;
+  sizeBytes: number;
+  sha256: string;
+  fileUrl: string;
+  revisionNotes?: string;
+  adjustments?: {
+    paletteShift?: string;
+    sceneChange?: string;
+    characterChange?: string;
+    compositionChange?: string;
+    lightingChange?: string;
+    addRemoveElements?: string;
+  };
+  moderationStatus: "clear" | "flagged" | "approved";
+  moderationNote?: string;
+  createdAt: string;
+  createdBy: string;
+}
+
+export interface ArtistArtworkGenerationJob {
+  status: "idle" | "queued" | "generating" | "succeeded" | "failed" | "cancelled";
+  requestId?: string;
+  startedAt?: string;
+  finishedAt?: string;
+  errorMessage?: string;
+  errorCode?: string;
+  providerId?: string;
+  model?: string;
+}
+
+export interface ArtistArtworkExportRecord {
+  id: string;
+  revisionId: string;
+  format: "png" | "jpeg";
+  targetResolution: "native" | "3000x3000";
+  textFree: boolean;
+  typographyIncluded: boolean;
+  width: number;
+  height: number;
+  nativeWidth: number;
+  nativeHeight: number;
+  upscaled: boolean;
+  sizeBytes: number;
+  sha256: string;
+  createdAt: string;
+  createdBy: string;
+}
+
+export interface ArtistArtworkProject {
+  id: string;
+  workspaceId: string;
+  releaseId?: string;
+  title: string;
+  visualDirectionId: string;
+  aspectRatio: ArtworkAspectRatio;
+  status: ArtworkProjectLifecycleStatus;
+  brief: ArtistArtworkBrief;
+  typography: ArtistArtworkTypographyConfig;
+  references: ArtistArtworkReference[];
+  revisions: ArtistArtworkRevision[];
+  activeRevisionId?: string;
+  approvedRevisionId?: string;
+  generationJob: ArtistArtworkGenerationJob;
+  savedAssetIds: string[];
+  releaseCoverAppliedAt?: string;
+  exportHistory: ArtistArtworkExportRecord[];
+  createdBy: string;
+  updatedBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ArtistArtworkQuotaSummary {
+  planCode: string;
+  tier: "free" | "pro";
+  generationsUsed: number;
+  generationsLimit: number;
+  exportsUsed: number;
+  exportsLimit: number;
+  storageBytesUsed: number;
+  storageBytesLimit: number;
+  canUseProDirections: boolean;
+  canExport3000: boolean;
+  dailyRequestsUsed: number;
+  dailyThrottleLimit: number;
+}
+
+export interface ArtworkProviderCapabilities {
+  providerId: string;
+  providerLabel: string;
+  configured: boolean;
+  model: string;
+  supportsTextToImage: boolean;
+  supportsReferenceImages: boolean;
+  supportsTrueImageToImageEdit: boolean;
+  supportsInpainting: boolean;
+  supportsMaskEditing: boolean;
+  regenerationBehavior: "regeneration_with_reference" | "text_only_regeneration" | "native_edit";
+  maxReferenceImages: number;
+  supportedAspectRatios: ArtworkAspectRatio[];
+  nativeOutputResolutionLabel: string;
+  masterExportResolutionLabel: string;
+  timeoutMs: number;
+  honestNotice: string;
+}
+
+export interface AdminArtworkStudioConfig {
+  enabled: boolean;
+  activeProviderId: string;
+  preferredModel: string;
+  allowReferenceUpload: boolean;
+  allowFreeTierGeneration: boolean;
+  maxRefUploadsPerProject: number;
+  dailyThrottlePerWorkspace: number;
+  blockedTerms: string[];
+  requireModerationBeforePublic: boolean;
+  updatedAt?: string;
+  updatedBy?: string;
+}
+
+export interface AdminArtworkStudioOverview {
+  capabilities: ArtworkProviderCapabilities;
+  config: AdminArtworkStudioConfig;
+  directions: IllustratedVisualDirection[];
+  stats: {
+    totalProjects: number;
+    approvedProjects: number;
+    exportedProjects: number;
+    totalRevisions: number;
+    totalGenerations: number;
+    totalExports: number;
+    totalFailures: number;
+    estimatedCostUsd: number;
+    flaggedRevisions: number;
+  };
+  recentUsageLogs: Array<{
+    id: string;
+    workspaceId: string;
+    userId: string;
+    projectId?: string;
+    kind: "generation" | "export" | "library_save" | "failure";
+    providerId?: string;
+    model?: string;
+    count: number;
+    estimatedCostUsd?: number;
+    errorCode?: string;
+    errorMessage?: string;
+    createdAt: string;
+  }>;
+  moderationQueue: Array<{
+    projectId: string;
+    workspaceId: string;
+    projectTitle: string;
+    artistName: string;
+    directionName: string;
+    status: ArtworkProjectLifecycleStatus;
+    revisionCount: number;
+    latestRevision?: {
+      id: string;
+      versionNumber: number;
+      moderationStatus: "clear" | "flagged" | "approved";
+      moderationNote?: string;
+      fileUrl: string;
+      createdAt: string;
+    };
+    updatedAt: string;
+  }>;
+}
+
+

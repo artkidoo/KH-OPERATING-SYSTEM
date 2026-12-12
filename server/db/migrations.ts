@@ -1833,8 +1833,38 @@ export function runDomainMigrations(data: DatabaseSchema): MigrationReport {
     if (v23Touched) stats.syncedBrandRecords += 1;
   }
 
+  // ---- Migration v24: Phase 28 Artist Illustrated Artwork Studio (idempotent) ----
+  let v24Touched = false;
+  if (!Array.isArray((data as any).artist_artwork_projects)) {
+    (data as any).artist_artwork_projects = [];
+    v24Touched = true;
+  }
+  if (!Array.isArray((data as any).artist_artwork_usage_logs)) {
+    (data as any).artist_artwork_usage_logs = [];
+    v24Touched = true;
+  }
+  if (!(data.platform_settings as any).artistArtworkConfig) {
+    (data.platform_settings as any).artistArtworkConfig = {
+      enabled: true,
+      activeProviderId: "gemini_image",
+      preferredModel: "",
+      allowReferenceUpload: true,
+      allowFreeTierGeneration: true,
+      maxRefUploadsPerProject: 4,
+      dailyThrottlePerWorkspace: 40,
+      blockedTerms: [],
+      requireModerationBeforePublic: false,
+      updatedAt: new Date().toISOString(),
+    };
+    v24Touched = true;
+  }
+  if (v24Touched) {
+    changed = true;
+    appliedSteps.push("migrate_v24_artist_artwork_studio");
+  }
+
   return {
-    version: 23,
+    version: 24,
     appliedSteps,
     changed,
     stats,

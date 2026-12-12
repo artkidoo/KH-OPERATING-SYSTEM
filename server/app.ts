@@ -85,6 +85,8 @@ const LARGE_MEDIA_ROUTES: RegExp[] = [
   /^\/api\/workspaces\/[^/]+\/assets\/?$/,
   /^\/api\/workspaces\/[^/]+\/releases(?:\/[^/]+)?\/?$/,
   /^\/api\/workspaces\/[^/]+\/releases\/[^/]+\/cover\/?$/,
+  /^\/api\/workspaces\/[^/]+\/artist-artwork\/projects\/[^/]+\/references\/?$/,
+  /^\/api\/workspaces\/[^/]+\/artist-artwork\/projects\/[^/]+\/(?:export|save-to-library)\/?$/,
   /^\/api\/workspaces\/[^/]+\/studio\/deliverables(?:\/[^/]+)?\/?$/,
   /^\/api\/workspaces\/[^/]+\/revisions\/?$/,
   /^\/api\/admin\/production\/jobs\/[^/]+\/deliverables\/[^/]+\/versions\/?$/,

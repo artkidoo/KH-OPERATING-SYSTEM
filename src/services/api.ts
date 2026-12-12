@@ -177,6 +177,18 @@ import {
   GuidanceDismissalRecord,
   MembershipDiscoverySummary,
   AdminLifecycleOverview,
+  ArtworkAspectRatio,
+  ArtworkPurpose,
+  ArtworkProviderCapabilities,
+  IllustratedVisualDirection,
+  ArtistArtworkProject,
+  ArtistArtworkQuotaSummary,
+  ArtistArtworkBrief,
+  ArtistArtworkTypographyConfig,
+  ArtistArtworkRevision,
+  ArtistArtworkExportRecord,
+  AdminArtworkStudioConfig,
+  AdminArtworkStudioOverview,
 } from "../types";
 import type {
   BusinessDocumentTemplate,
@@ -4657,6 +4669,308 @@ export const api = {
         method: "POST",
         body: JSON.stringify(payload),
       });
+    },
+  },
+
+  artistArtwork: {
+    getOverview: async (workspaceId: string) => {
+      return request<{
+        enabled: boolean;
+        allowReferenceUpload: boolean;
+        allowFreeTierGeneration: boolean;
+        maxRefUploadsPerProject: number;
+        capabilities: ArtworkProviderCapabilities;
+        directions: IllustratedVisualDirection[];
+        quota: ArtistArtworkQuotaSummary;
+        projects: ArtistArtworkProject[];
+        artistContextDefaults: {
+          artistName: string;
+          genre?: string;
+          subgenre?: string;
+          visualMood?: string;
+          preferredImagery?: string;
+          typographyCharacter?: string;
+          thingsToAvoid: string[];
+        };
+        releases: Array<{
+          id: string;
+          title: string;
+          type: string;
+          genre: string;
+          releaseDate: string;
+          coverUrl?: string;
+          coverStatus?: string;
+          songStory?: string;
+          status: string;
+        }>;
+      }>(`/api/workspaces/${encodeURIComponent(workspaceId)}/artist-artwork/overview`);
+    },
+
+    createProject: async (
+      workspaceId: string,
+      payload: {
+        title?: string;
+        releaseId?: string;
+        visualDirectionId?: string;
+        aspectRatio?: ArtworkAspectRatio;
+        brief?: Partial<ArtistArtworkBrief>;
+        typography?: Partial<ArtistArtworkTypographyConfig>;
+      }
+    ) => {
+      return request<{ project: ArtistArtworkProject; quota: ArtistArtworkQuotaSummary }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/artist-artwork/projects`,
+        { method: "POST", body: JSON.stringify(payload) }
+      );
+    },
+
+    getProject: async (workspaceId: string, projectId: string) => {
+      return request<{ project: ArtistArtworkProject; quota: ArtistArtworkQuotaSummary }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/artist-artwork/projects/${encodeURIComponent(projectId)}`
+      );
+    },
+
+    updateProject: async (
+      workspaceId: string,
+      projectId: string,
+      payload: {
+        title?: string;
+        releaseId?: string | null;
+        visualDirectionId?: string;
+        aspectRatio?: ArtworkAspectRatio;
+        brief?: Partial<ArtistArtworkBrief>;
+        typography?: Partial<ArtistArtworkTypographyConfig>;
+        activeRevisionId?: string;
+        status?: ArtistArtworkProject["status"];
+      }
+    ) => {
+      return request<{ project: ArtistArtworkProject; quota: ArtistArtworkQuotaSummary }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/artist-artwork/projects/${encodeURIComponent(projectId)}`,
+        { method: "PUT", body: JSON.stringify(payload) }
+      );
+    },
+
+    deleteProject: async (
+      workspaceId: string,
+      projectId: string,
+      options?: { archiveOnly?: boolean; forceDelete?: boolean }
+    ) => {
+      const qs = new URLSearchParams();
+      if (options?.archiveOnly) qs.set("archiveOnly", "true");
+      if (options?.forceDelete) qs.set("forceDelete", "true");
+      const suffix = qs.toString() ? `?${qs.toString()}` : "";
+      return request<{ success: boolean; archived?: boolean; project?: ArtistArtworkProject | null }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/artist-artwork/projects/${encodeURIComponent(projectId)}${suffix}`,
+        { method: "DELETE" }
+      );
+    },
+
+    uploadReference: async (
+      workspaceId: string,
+      projectId: string,
+      payload: {
+        dataUrl: string;
+        fileName: string;
+        purpose: "style" | "likeness" | "composition" | "palette";
+        likenessConsentGranted: boolean;
+      }
+    ) => {
+      return request<{ project: ArtistArtworkProject; reference: ArtistArtworkProject["references"][number] }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/artist-artwork/projects/${encodeURIComponent(projectId)}/references`,
+        { method: "POST", body: JSON.stringify(payload) }
+      );
+    },
+
+    deleteReference: async (workspaceId: string, projectId: string, refId: string) => {
+      return request<{ success: boolean; project: ArtistArtworkProject }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/artist-artwork/projects/${encodeURIComponent(projectId)}/references/${encodeURIComponent(refId)}`,
+        { method: "DELETE" }
+      );
+    },
+
+    generateConcept: async (
+      workspaceId: string,
+      projectId: string,
+      payload: {
+        visualDirectionId?: string;
+        aspectRatio?: ArtworkAspectRatio;
+        artworkPurpose?: ArtworkPurpose;
+        mood?: string;
+        colorFocus?: string;
+        colorPaletteId?: string;
+        concept?: string;
+        parentRevisionId?: string;
+        revisionNotes?: string;
+        adjustments?: {
+          paletteShift?: string;
+          sceneChange?: string;
+          characterChange?: string;
+          compositionChange?: string;
+          lightingChange?: string;
+          addRemoveElements?: string;
+        };
+      }
+    ): Promise<{
+      project: ArtistArtworkProject;
+      revision?: ArtistArtworkRevision;
+      quota: ArtistArtworkQuotaSummary;
+    }> => {
+      const token = getStoredToken();
+      const headers: Record<string, string> = {
+        "Content-Type": "application/json",
+      };
+      if (token) headers["Authorization"] = `Bearer ${token}`;
+
+      const response = await fetch(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/artist-artwork/projects/${encodeURIComponent(projectId)}/generate`,
+        {
+          method: "POST",
+          headers,
+          body: JSON.stringify(payload),
+        }
+      );
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        const err: any = new Error(data?.error || `HTTP Error ${response.status}`);
+        err.code = data?.code;
+        err.configured = data?.configured;
+        err.status = response.status;
+        err.project = data?.project;
+        err.quota = data?.quota;
+        throw err;
+      }
+      return data;
+    },
+
+    cancelGeneration: async (workspaceId: string, projectId: string) => {
+      return request<{ success: boolean; project: ArtistArtworkProject }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/artist-artwork/projects/${encodeURIComponent(projectId)}/cancel`,
+        { method: "POST" }
+      );
+    },
+
+    approveRevision: async (workspaceId: string, projectId: string, revisionId: string) => {
+      return request<{ project: ArtistArtworkProject; quota: ArtistArtworkQuotaSummary }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/artist-artwork/projects/${encodeURIComponent(projectId)}/approve`,
+        { method: "POST", body: JSON.stringify({ revisionId }) }
+      );
+    },
+
+    exportMaster: async (
+      workspaceId: string,
+      projectId: string,
+      payload: {
+        revisionId?: string;
+        format: "png" | "jpeg";
+        targetResolution: "native" | "3000x3000";
+        cleanTextFree: boolean;
+        typography?: Partial<ArtistArtworkTypographyConfig>;
+      }
+    ) => {
+      return request<{
+        exportRecord: ArtistArtworkExportRecord;
+        fileName: string;
+        mimeType: string;
+        imageDataUrl: string;
+        project: ArtistArtworkProject;
+        quota: ArtistArtworkQuotaSummary;
+      }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/artist-artwork/projects/${encodeURIComponent(projectId)}/export`,
+        { method: "POST", body: JSON.stringify(payload) }
+      );
+    },
+
+    saveToLibrary: async (
+      workspaceId: string,
+      projectId: string,
+      payload: {
+        revisionId?: string;
+        name?: string;
+        format?: "png" | "jpeg";
+        targetResolution?: "native" | "3000x3000";
+        cleanTextFree?: boolean;
+        typography?: Partial<ArtistArtworkTypographyConfig>;
+        applyToRelease?: boolean;
+        releaseId?: string;
+      }
+    ) => {
+      return request<{
+        success: boolean;
+        asset: Asset;
+        release: Release | null;
+        upscaled: boolean;
+        nativeDimensions: string;
+        exportedDimensions: string;
+        project: ArtistArtworkProject;
+        quota: ArtistArtworkQuotaSummary;
+      }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/artist-artwork/projects/${encodeURIComponent(projectId)}/save-to-library`,
+        { method: "POST", body: JSON.stringify(payload) }
+      );
+    },
+
+    fetchAuthorizedImageBlobUrl: async (fileUrl: string): Promise<string> => {
+      const token = getStoredToken();
+      const headers: Record<string, string> = {};
+      if (token) headers["Authorization"] = `Bearer ${token}`;
+      const res = await fetch(fileUrl, { headers });
+      if (!res.ok) {
+        throw new Error(`Unable to load private artwork image (${res.status})`);
+      }
+      const blob = await res.blob();
+      return URL.createObjectURL(blob);
+    },
+  },
+
+  adminArtworkStudio: {
+    getOverview: async () => {
+      return request<AdminArtworkStudioOverview>("/api/admin/artwork-studio/overview");
+    },
+
+    updateConfig: async (payload: Partial<AdminArtworkStudioConfig>) => {
+      return request<{
+        success: boolean;
+        config: AdminArtworkStudioConfig;
+        capabilities: ArtworkProviderCapabilities;
+      }>("/api/admin/artwork-studio/config", {
+        method: "PUT",
+        body: JSON.stringify(payload),
+      });
+    },
+
+    createDirection: async (payload: Partial<IllustratedVisualDirection>) => {
+      return request<{
+        success: boolean;
+        direction: IllustratedVisualDirection;
+        directions: IllustratedVisualDirection[];
+      }>("/api/admin/artwork-studio/directions", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+    },
+
+    updateDirection: async (
+      directionId: string,
+      payload: Partial<IllustratedVisualDirection>
+    ) => {
+      return request<{
+        success: boolean;
+        direction: IllustratedVisualDirection;
+        directions: IllustratedVisualDirection[];
+      }>(`/api/admin/artwork-studio/directions/${encodeURIComponent(directionId)}`, {
+        method: "PUT",
+        body: JSON.stringify(payload),
+      });
+    },
+
+    moderateRevision: async (
+      projectId: string,
+      revisionId: string,
+      payload: { moderationStatus: "clear" | "flagged" | "approved"; moderationNote?: string }
+    ) => {
+      return request<{ success: boolean; project: ArtistArtworkProject | null }>(
+        `/api/admin/artwork-studio/projects/${encodeURIComponent(projectId)}/revisions/${encodeURIComponent(revisionId)}/moderate`,
+        { method: "POST", body: JSON.stringify(payload) }
+      );
     },
   },
 };

@@ -36,6 +36,7 @@ import {
   ChevronUp,
   Image as ImageIcon,
   Edit3,
+  Palette,
 } from "lucide-react";
 import {
   ArtistReleasePlan,
@@ -45,7 +46,6 @@ import {
   ReleaseDeliverableStatus,
   ReleaseTrack,
 } from "../../types";
-import { RequestCoverArtworkModal } from "./RequestCoverArtworkModal";
 import {
   DeliverablesGridSkeleton,
   ReleasesListGridSkeleton,
@@ -128,6 +128,7 @@ export function ReleasesView({
     cancelRelease,
     submitStudioRequest,
     refreshWorkspace,
+    setArtworkLaunchIntent,
   } = useWorkspace();
   const { activeWorkspace } = useAuth();
 
@@ -138,7 +139,6 @@ export function ReleasesView({
   const activeFetchSeqRef = useRef(0);
 
   const [isNewReleaseModalOpen, setIsNewReleaseModalOpen] = useState(false);
-  const [isCoverArtworkModalOpen, setIsCoverArtworkModalOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [requestingKey, setRequestingKey] = useState<string | null>(null);
 
@@ -625,7 +625,10 @@ export function ReleasesView({
   const handleRequestDeliverable = async (item: ArtistReleasePlan["deliverables"][number]) => {
     if (!selectedRelease) return;
     if (item.isCoverMilestone) {
-      setIsCoverArtworkModalOpen(true);
+      if (setArtworkLaunchIntent && selectedRelease) {
+        setArtworkLaunchIntent({ releaseId: selectedRelease.id, purpose: "cover_artwork" });
+      }
+      onNavigateSection?.("artwork");
       return;
     }
     if (!item.unlocked) {
@@ -1231,6 +1234,15 @@ export function ReleasesView({
                           </span>
                         </button>
 
+                        <button
+                          type="button"
+                          onClick={() => onNavigateSection("artwork")}
+                          className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] hover:bg-[var(--bento-elevated)] px-3 py-2 text-xs font-bold text-[var(--bento-text)] cursor-pointer"
+                        >
+                          <Palette className="w-3.5 h-3.5 text-[var(--accent-pill-text)]" />
+                          <span>Illustrated Artwork Studio</span>
+                        </button>
+
                         {coverInActiveCommission ? (
                           <span className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs font-bold text-amber-700 dark:text-amber-300">
                             <Sparkles className="w-3.5 h-3.5" />
@@ -1241,11 +1253,16 @@ export function ReleasesView({
                         ) : (
                           <button
                             type="button"
-                            onClick={() => setIsCoverArtworkModalOpen(true)}
+                            onClick={() => {
+                              if (setArtworkLaunchIntent && selectedRelease) {
+                                setArtworkLaunchIntent({ releaseId: selectedRelease.id, purpose: "cover_artwork" });
+                              }
+                              onNavigateSection?.("artwork");
+                            }}
                             className="inline-flex items-center gap-1.5 rounded-xl bg-theme-accent px-3 py-2 text-xs font-bold cursor-pointer"
                           >
                             <Sparkles className="w-3.5 h-3.5" />
-                            <span>Request Cover Artwork from KeedoHub</span>
+                            <span>Develop Cover Artwork in Studio</span>
                           </button>
                         )}
                       </div>
@@ -2566,15 +2583,6 @@ export function ReleasesView({
         </div>
       )}
 
-      {/* Cover Artwork Commission Modal */}
-      <RequestCoverArtworkModal
-        isOpen={isCoverArtworkModalOpen}
-        onClose={() => setIsCoverArtworkModalOpen(false)}
-        releaseId={selectedRelease?.id}
-        releaseTitle={selectedRelease?.title}
-        onNotify={onNotify}
-        onSuccess={loadReleasePlanAndStrategy}
-      />
     </div>
   );
 }

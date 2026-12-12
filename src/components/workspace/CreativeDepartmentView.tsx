@@ -1,24 +1,28 @@
-import React, { useEffect, useState, Suspense, lazy } from "react";
+import React, { useEffect, useState, Suspense } from "react";
 import { useMembership } from "../../hooks/useMembership";
 import { useWorkspace } from "../../context/WorkspaceContext";
 import { ActiveTab } from "../../types";
 import { WorkspaceModuleSkeleton } from "../skeletons/ModuleSkeletons";
 import { NativePromotionSlot } from "../culture/NativePromotionSlot";
 import { WorkspaceVectorScene } from "./WorkspaceVectorScene";
+import { lazyWithRetry } from "../../utils/lazyWithRetry";
 
-const ReleasesView = lazy(() =>
+const ReleasesView = lazyWithRetry(() =>
   import("./ReleasesView").then((m) => ({ default: m.ReleasesView }))
 );
-const AssetKitsView = lazy(() =>
+const AssetKitsView = lazyWithRetry(() =>
   import("./AssetKitsView").then((m) => ({ default: m.AssetKitsView }))
 );
-const BrandMarketingView = lazy(() =>
+const ArtistArtworkStudio = lazyWithRetry(() =>
+  import("./ArtistArtworkStudio").then((m) => ({ default: m.ArtistArtworkStudio }))
+);
+const BrandMarketingView = lazyWithRetry(() =>
   import("../brand/BrandMarketingView").then((m) => ({ default: m.BrandMarketingView }))
 );
-const BrandNeedsOverview = lazy(() =>
+const BrandNeedsOverview = lazyWithRetry(() =>
   import("../brand/BrandNeedsOverview").then((m) => ({ default: m.BrandNeedsOverview }))
 );
-const BrandCreativeStudio = lazy(() =>
+const BrandCreativeStudio = lazyWithRetry(() =>
   import("../brand/BrandCreativeStudio").then((m) => ({ default: m.BrandCreativeStudio }))
 );
 
@@ -26,6 +30,7 @@ const CreativeSubViewFallback = <WorkspaceModuleSkeleton cards={4} />;
 import {
   Disc3,
   Package,
+  Palette,
   BookOpen,
   Sparkles,
   CheckSquare,
@@ -35,7 +40,7 @@ import {
   Wand2,
 } from "lucide-react";
 
-type ArtistSubTab = "releases" | "asset-kits" | "resources";
+type ArtistSubTab = "releases" | "artwork" | "asset-kits" | "resources";
 type BrandSubTab = "studio" | "strategy" | "foundations";
 
 export function CreativeDepartmentView({
@@ -55,7 +60,9 @@ export function CreativeDepartmentView({
   const { activeRelease } = useWorkspace();
 
   const [artistTab, setArtistTab] = useState<ArtistSubTab>(() =>
-    initialSection === "asset-kits" || initialSection === "content" || initialSection === "creative"
+    initialSection === "artwork"
+      ? "artwork"
+      : initialSection === "asset-kits" || initialSection === "content" || initialSection === "creative"
       ? "asset-kits"
       : "releases"
   );
@@ -69,7 +76,9 @@ export function CreativeDepartmentView({
 
   useEffect(() => {
     if (identity === "artist") {
-      if (
+      if (initialSection === "artwork") {
+        setArtistTab("artwork");
+      } else if (
         initialSection === "asset-kits" ||
         initialSection === "content" ||
         initialSection === "creative"
@@ -249,6 +258,18 @@ export function CreativeDepartmentView({
           </button>
           <button
             type="button"
+            onClick={() => setArtistTab("artwork")}
+            className={`flex items-center justify-center sm:justify-start gap-1.5 rounded-xl px-2.5 sm:px-3.5 py-2 text-[11px] sm:text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+              artistTab === "artwork"
+                ? "bg-theme-accent shadow-xs"
+                : "bg-transparent text-[var(--bento-muted)] hover:text-[var(--bento-text)] hover:bg-[var(--bento-elevated)]/45 border border-[var(--bento-border)]"
+            }`}
+          >
+            <Palette className="w-3.5 h-3.5 shrink-0" />
+            <span>Artwork Studio</span>
+          </button>
+          <button
+            type="button"
             onClick={() => setArtistTab("asset-kits")}
             className={`flex items-center justify-center sm:justify-start gap-1.5 rounded-xl px-2.5 sm:px-3.5 py-2 text-[11px] sm:text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
               artistTab === "asset-kits"
@@ -262,7 +283,7 @@ export function CreativeDepartmentView({
           <button
             type="button"
             onClick={() => setArtistTab("resources")}
-            className={`col-span-2 sm:col-span-1 flex items-center justify-center sm:justify-start gap-1.5 rounded-xl px-2.5 sm:px-3.5 py-2 text-[11px] sm:text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+            className={`flex items-center justify-center sm:justify-start gap-1.5 rounded-xl px-2.5 sm:px-3.5 py-2 text-[11px] sm:text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
               artistTab === "resources"
                 ? "bg-theme-accent shadow-xs"
                 : "bg-transparent text-[var(--bento-muted)] hover:text-[var(--bento-text)] hover:bg-[var(--bento-elevated)]/45 border border-[var(--bento-border)]"
@@ -289,6 +310,14 @@ export function CreativeDepartmentView({
             onNotify={onNotify}
             onNavigateSection={onNavigateSection}
             onNavigateTab={onNavigateTab}
+          />
+        )}
+
+        {artistTab === "artwork" && (
+          <ArtistArtworkStudio
+            onNotify={onNotify}
+            onNavigateSection={onNavigateSection}
+            initialReleaseId={activeRelease?.id}
           />
         )}
 
