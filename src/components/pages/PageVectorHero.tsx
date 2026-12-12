@@ -446,8 +446,8 @@ export const PageVectorHero: React.FC<PageVectorHeroProps> = ({
 }) => {
   return (
     <section className="workspace-os-stage relative overflow-hidden">
-      {/* Transparent Architectural Blueprint Grid */}
-      <div className="pointer-events-none absolute inset-0 bg-bento-grid opacity-30" />
+      {/* Subtle Architectural Blueprint Grid */}
+      <div className="pointer-events-none absolute inset-0 bg-bento-grid opacity-10" />
 
       {/* Compact OS Window Titlebar */}
       <div className="relative z-10 flex items-center justify-between gap-3 border-b border-[var(--bento-border)] px-4 sm:px-6 py-2.5">

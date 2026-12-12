@@ -291,7 +291,7 @@ export function ArtistHome({
               <button
                 type="button"
                 onClick={() => onNavigateSection("artwork")}
-                className="flex items-center justify-center gap-1.5 rounded-xl border border-[var(--bento-border)] bg-transparent hover:bg-[var(--bento-elevated)]/50 px-4 py-2.5 text-xs font-bold text-[var(--bento-text)] transition-colors cursor-pointer whitespace-nowrap"
+                className="flex items-center justify-center gap-1.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] hover:bg-[var(--bento-card-hover)] hover:border-[var(--accent-border)] px-4 py-2.5 text-xs font-bold text-[var(--bento-text)] transition-colors cursor-pointer whitespace-nowrap"
               >
                 <Palette className="w-4 h-4 text-[var(--accent-pill-text)] shrink-0" />
                 <span>Artwork Studio</span>
@@ -316,7 +316,7 @@ export function ArtistHome({
                       }
                       onNavigateSection("artwork");
                     }}
-                    className="flex items-center justify-center gap-1.5 rounded-xl border border-[var(--bento-border)] bg-transparent hover:bg-[var(--bento-elevated)]/50 px-4 py-2.5 text-xs font-bold text-[var(--bento-text)] transition-colors cursor-pointer whitespace-nowrap"
+                    className="flex items-center justify-center gap-1.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] hover:bg-[var(--bento-card-hover)] hover:border-[var(--accent-border)] px-4 py-2.5 text-xs font-bold text-[var(--bento-text)] transition-colors cursor-pointer whitespace-nowrap"
                   >
                     <Sparkles className="w-4 h-4 text-[var(--accent-pill-text)] shrink-0" />
                     <span>Commission Cover Art</span>
@@ -327,7 +327,7 @@ export function ArtistHome({
               <button
                 type="button"
                 onClick={() => onNavigateSection("requests")}
-                className="flex items-center justify-center gap-1.5 rounded-xl border border-[var(--bento-border)] bg-transparent hover:bg-[var(--bento-elevated)]/50 px-3.5 py-2.5 text-xs font-semibold text-[var(--bento-text)] transition-colors cursor-pointer whitespace-nowrap"
+                className="flex items-center justify-center gap-1.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] hover:bg-[var(--bento-card-hover)] hover:border-[var(--accent-border)] px-3.5 py-2.5 text-xs font-semibold text-[var(--bento-text)] transition-colors cursor-pointer whitespace-nowrap"
               >
                 <span>Studio Brief</span>
                 <ArrowRight className="w-3.5 h-3.5 text-[var(--accent-pill-text)]" />
@@ -715,7 +715,7 @@ export function ArtistHome({
             {recentDeliveries.map((asset) => (
               <div
                 key={asset.id}
-                className="group rounded-xl border border-[var(--bento-border)] bg-transparent p-2.5 space-y-2 hover:border-[var(--accent-border)] transition-colors"
+                className="group rounded-xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-2.5 space-y-2 hover:border-[var(--accent-border)] hover:bg-[var(--bento-card-hover)] transition-colors shadow-xs"
               >
                 <div className="w-full aspect-square rounded-lg border border-[var(--bento-border)] overflow-hidden relative">
                   {asset.url ? (

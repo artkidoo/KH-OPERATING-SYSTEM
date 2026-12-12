@@ -414,8 +414,8 @@ export function WorkspaceShell({
 
   return (
     <div className="workspace-container relative">
-      {/* Subtle ambient grid backdrop behind transparent OS layer */}
-      <div className="pointer-events-none fixed inset-0 bg-bento-dots opacity-25 -z-10" />
+      {/* Subtle ambient backdrop */}
+      <div className="pointer-events-none fixed inset-0 bg-bento-dots opacity-10 -z-10" />
 
       <div className="workspace-shell-grid">
         {/* Left OS Navigation Rail — Core System Destinations + Direct App Dock */}
@@ -511,7 +511,7 @@ export function WorkspaceShell({
               className={`w-full flex items-center gap-2.5 rounded-xl px-3 py-2 text-left transition-colors cursor-pointer ${
                 isIdentitySection
                   ? "bg-[var(--accent-light)] border border-[var(--accent-border)] text-[var(--accent-pill-text)]"
-                  : "border border-[var(--bento-border)] bg-transparent text-[var(--bento-text)] hover:border-[var(--accent-border)] hover:bg-[var(--bento-elevated)]/35"
+                  : "border border-[var(--bento-border)] bg-[var(--bento-elevated)] text-[var(--bento-text)] hover:border-[var(--accent-border)] hover:bg-[var(--bento-card-hover)]"
               }`}
             >
               <Fingerprint className="w-4 h-4 shrink-0 text-[var(--accent-pill-text)]" />
@@ -546,7 +546,7 @@ export function WorkspaceShell({
                     setOpenProject(null);
                     navTo("home");
                   }}
-                  className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-transparent hover:bg-[var(--bento-elevated)]/60 text-[var(--bento-text)] text-[11px] font-bold transition-all cursor-pointer border border-[var(--bento-border)] shrink-0"
+                  className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--bento-elevated)] hover:bg-[var(--bento-card-hover)] text-[var(--bento-text)] text-[11px] font-bold transition-all cursor-pointer border border-[var(--bento-border)] shrink-0"
                   title="Return to Workspace Home"
                 >
                   <Home className="w-3 h-3 text-[var(--accent-pill-text)]" />
@@ -602,7 +602,7 @@ export function WorkspaceShell({
                 className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] font-bold border transition-colors cursor-pointer ${
                   isIdentitySection
                     ? "bg-theme-accent border-transparent"
-                    : "bg-transparent border-[var(--bento-border)] text-[var(--bento-text)] hover:border-[var(--accent-border)] hover:bg-[var(--bento-elevated)]/45"
+                    : "bg-[var(--bento-elevated)] border-[var(--bento-border)] text-[var(--bento-text)] hover:border-[var(--accent-border)] hover:bg-[var(--bento-card-hover)]"
                 }`}
               >
                 <Fingerprint className="w-3 h-3 text-[var(--accent-pill-text)]" />
@@ -615,7 +615,7 @@ export function WorkspaceShell({
                 <select
                   value={activeWorkspace?.id || ""}
                   onChange={(e) => switchWorkspace(e.target.value)}
-                  className="bg-transparent border border-[var(--bento-border)] rounded-lg px-2.5 py-1 text-xs text-[var(--bento-text)] font-bold cursor-pointer focus:outline-none focus:border-[var(--accent-color)]"
+                  className="bg-[var(--bento-elevated)] border border-[var(--bento-border)] rounded-lg px-2.5 py-1 text-xs text-[var(--bento-text)] font-bold cursor-pointer focus:outline-none focus:border-[var(--accent-color)]"
                 >
                   {workspaces.map((w) => (
                     <option key={w.id} value={w.id}>
@@ -624,7 +624,7 @@ export function WorkspaceShell({
                   ))}
                 </select>
               ) : (
-                <div className="hidden sm:flex items-center gap-1.5 rounded-lg border border-[var(--bento-border)] bg-transparent px-2.5 py-1 text-[11px] font-bold text-[var(--bento-text)]">
+                <div className="hidden sm:flex items-center gap-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-2.5 py-1 text-[11px] font-bold text-[var(--bento-text)]">
                   <Sparkles className="w-3 h-3 text-[var(--accent-pill-text)]" />
                   <span className="truncate max-w-[150px]">
                     {activeWorkspace?.name ||
@@ -647,7 +647,7 @@ export function WorkspaceShell({
                   className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                     isAppActive
                       ? "bg-[var(--accent-light)] border-[var(--accent-border)] text-[var(--accent-pill-text)]"
-                      : "bg-transparent border-[var(--bento-border)] text-[var(--bento-muted)] hover:text-[var(--bento-text)]"
+                      : "bg-[var(--bento-elevated)] border-[var(--bento-border)] text-[var(--bento-muted)] hover:text-[var(--bento-text)] hover:bg-[var(--bento-card-hover)]"
                   }`}
                 >
                   {app.icon}
@@ -790,7 +790,7 @@ export function WorkspaceShell({
               <button
                 type="button"
                 onClick={() => navTo("review")}
-                className="w-full px-3.5 py-2 rounded-xl border border-[var(--bento-border)] bg-transparent text-xs font-semibold text-[var(--bento-text)] hover:bg-[var(--bento-elevated)]/45 transition-colors cursor-pointer"
+                className="w-full px-3.5 py-2 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] text-xs font-semibold text-[var(--bento-text)] hover:bg-[var(--bento-card-hover)] hover:border-[var(--accent-border)] transition-colors cursor-pointer"
               >
                 Open Review Room
               </button>

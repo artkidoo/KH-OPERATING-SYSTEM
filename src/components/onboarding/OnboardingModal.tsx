@@ -433,13 +433,12 @@ export const OnboardingModal: React.FC = () => {
   return (
     <div
       id="onboarding-modal-overlay"
-      className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-4 md:p-6 bg-black/80 backdrop-blur-xl overflow-y-auto"
+      className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-4 md:p-6 bg-black/85 overflow-y-auto"
     >
       <div
         id="onboarding-modal-container"
-        className="relative w-full max-w-3xl rounded-3xl border border-white/[0.1] bg-[#0B0B0B]/95 backdrop-blur-2xl shadow-2xl overflow-hidden flex flex-col my-auto max-h-[92vh] text-left"
+        className="relative w-full max-w-3xl rounded-3xl border border-[var(--bento-border)] bg-[var(--bento-card)] shadow-2xl overflow-hidden flex flex-col my-auto max-h-[92vh] text-left"
       >
-        <div className="pointer-events-none absolute inset-0 bg-bento-grid opacity-20" />
 
         {/* OS Window Chrome Bar */}
         <div className="relative z-10 px-5 sm:px-6 pt-3.5 pb-2 border-b border-white/[0.08] flex items-center justify-between gap-2 font-mono text-[10px] text-[var(--bento-muted)] shrink-0">

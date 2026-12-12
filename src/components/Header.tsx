@@ -210,8 +210,8 @@ export const Header: React.FC<HeaderProps> = ({
         id="app-global-header"
         className={`sticky top-0 z-40 transition-all duration-300 border-b ${
           isScrolled
-            ? "bg-[var(--bento-bg)]/95 backdrop-blur-xl border-[var(--bento-border)] shadow-lg"
-            : "bg-[var(--bento-bg)]/90 backdrop-blur-md border-[var(--bento-border)]/70"
+            ? "bg-[var(--bento-bg)] border-[var(--bento-border)] shadow-md"
+            : "bg-[var(--bento-bg)] border-[var(--bento-border)]"
         }`}
       >
         <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8">
@@ -594,7 +594,7 @@ export const Header: React.FC<HeaderProps> = ({
         </div>
 
         {/* Mobile / Tablet Scrollable Header Menu Bar (< lg) */}
-        <div className="lg:hidden border-t border-[var(--bento-border)] bg-[var(--bento-bg)]/95 backdrop-blur-md px-3.5 py-2.5 overflow-x-auto scrollbar-none flex items-center gap-2 whitespace-nowrap">
+        <div className="lg:hidden border-t border-[var(--bento-border)] bg-[var(--bento-bg)] px-3.5 py-2.5 overflow-x-auto scrollbar-none flex items-center gap-2 whitespace-nowrap">
           <button
             type="button"
             onClick={() => setActiveTab("overview")}

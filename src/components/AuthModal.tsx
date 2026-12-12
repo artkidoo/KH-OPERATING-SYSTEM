@@ -313,18 +313,17 @@ export function AuthModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/65 backdrop-blur-xl animate-fade-in"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 animate-fade-in"
       onClick={onClose}
     >
       <div
         ref={dialogRef}
-        className="relative w-full max-w-md rounded-3xl border border-[var(--bento-border)] bg-[var(--bento-bg)]/82 backdrop-blur-2xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh] text-left"
+        className="relative w-full max-w-md rounded-3xl border border-[var(--bento-border)] bg-[var(--bento-card)] shadow-2xl overflow-hidden flex flex-col max-h-[92vh] text-left"
         role="dialog"
         aria-modal="true"
         aria-labelledby="auth-modal-title"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="pointer-events-none absolute inset-0 bg-bento-grid opacity-25" />
 
         {/* OS Window Chrome Bar */}
         <div className="relative z-10 px-5 pt-3.5 pb-2 border-b border-[var(--bento-border)] flex items-center justify-between gap-2 font-mono text-[10px] text-[var(--bento-muted)] shrink-0">

@@ -15,7 +15,7 @@ export const ThemeSelectorModal: React.FC<ThemeSelectorModalProps> = ({ isOpen, 
   return (
     <div
       id="theme-selector-backdrop"
-      className="fixed inset-0 z-50 bg-black/65 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 animate-in fade-in duration-200"
+      className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-3 sm:p-4 animate-in fade-in duration-200"
       onClick={onClose}
     >
       <div
@@ -23,10 +23,10 @@ export const ThemeSelectorModal: React.FC<ThemeSelectorModalProps> = ({ isOpen, 
         role="dialog"
         aria-modal="true"
         aria-labelledby="studio-theme-title"
-        className="w-full max-w-sm bg-[var(--bento-bg)]/84 backdrop-blur-2xl bg-bento-grid border border-[var(--bento-border)] rounded-2xl shadow-2xl overflow-hidden animate-in zoom-in-95 duration-200 text-left"
+        className="w-full max-w-sm bg-[var(--bento-card)] border border-[var(--bento-border)] rounded-2xl shadow-2xl overflow-hidden animate-in zoom-in-95 duration-200 text-left"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="px-4 py-3 border-b border-[var(--bento-border)] flex items-center justify-between bg-[var(--bento-card)]/40">
+        <div className="px-4 py-3 border-b border-[var(--bento-border)] flex items-center justify-between bg-[var(--bento-elevated)]">
           <div className="flex items-center gap-2.5 min-w-0">
             <div
               className="w-8 h-8 rounded-xl border border-[var(--accent-border)] bg-[var(--accent-light)] flex items-center justify-center shrink-0"
@@ -50,7 +50,7 @@ export const ThemeSelectorModal: React.FC<ThemeSelectorModalProps> = ({ isOpen, 
             id="close-theme-modal-btn"
             type="button"
             onClick={onClose}
-            className="w-8 h-8 rounded-lg bg-[var(--bento-input)]/75 hover:bg-[var(--bento-elevated)] text-[var(--bento-muted)] hover:text-[var(--bento-text)] border border-[var(--bento-border)] flex items-center justify-center cursor-pointer transition-colors shrink-0"
+            className="w-8 h-8 rounded-lg bg-[var(--bento-card)] hover:bg-[var(--bento-card-hover)] text-[var(--bento-muted)] hover:text-[var(--bento-text)] border border-[var(--bento-border)] flex items-center justify-center cursor-pointer transition-colors shrink-0"
             aria-label="Close theme selector"
           >
             <X className="w-3.5 h-3.5" />
@@ -69,8 +69,8 @@ export const ThemeSelectorModal: React.FC<ThemeSelectorModalProps> = ({ isOpen, 
                   onClick={() => setColorTheme(t.id)}
                   className={`rounded-xl border p-3 text-left cursor-pointer transition-all flex items-center justify-between gap-2.5 ${
                     isSelected
-                      ? "bg-[var(--bento-card)]/65 border-[var(--accent-color)] ring-1 ring-[var(--accent-color)]"
-                      : "workspace-os-panel hover:bg-[var(--bento-card)]/50"
+                      ? "bg-[var(--bento-elevated)] border-[var(--accent-color)] ring-1 ring-[var(--accent-color)] shadow-sm"
+                      : "bg-[var(--bento-card)] border-[var(--bento-border)] hover:bg-[var(--bento-card-hover)] hover:border-[var(--accent-border)]"
                   }`}
                   aria-pressed={isSelected}
                   aria-label={`Use ${t.name} palette`}
@@ -102,7 +102,7 @@ export const ThemeSelectorModal: React.FC<ThemeSelectorModalProps> = ({ isOpen, 
           </div>
         </div>
 
-        <div className="px-4 py-3 bg-[var(--bento-card)]/40 border-t border-[var(--bento-border)] flex items-center justify-between gap-3 text-xs">
+        <div className="px-4 py-3 bg-[var(--bento-elevated)] border-t border-[var(--bento-border)] flex items-center justify-between gap-3 text-xs">
           <span className="text-[11px] font-mono text-[var(--bento-muted)]">
             Applies across site &amp; logo
           </span>

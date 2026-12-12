@@ -215,7 +215,7 @@ export function ReleaseBuilder({
       </div>
 
       {/* Main Step Container */}
-      <div className="rounded-3xl border border-zinc-800 bg-zinc-950/80 p-6 md:p-8 backdrop-blur-sm shadow-xl">
+      <div className="rounded-3xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-6 md:p-8 shadow-xl">
         <div className="flex items-center justify-between border-b border-zinc-800/80 pb-4 mb-6">
           <div className="flex items-center gap-3">
             <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-[var(--accent-light)] text-[var(--accent-pill-text)] border border-[var(--accent-border)]">

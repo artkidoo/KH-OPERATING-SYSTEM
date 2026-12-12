@@ -109,18 +109,17 @@ ${details || "Standard high-priority production request."}
   return (
     <div
       id="brief-modal-backdrop"
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/65 backdrop-blur-xl animate-in fade-in duration-150"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 animate-in fade-in duration-150"
       onClick={onClose}
     >
       <div
         id="brief-modal-container"
-        className="relative w-full max-w-xl rounded-3xl border border-[var(--bento-border)] bg-[var(--bento-bg)]/84 backdrop-blur-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh] animate-in zoom-in-95 duration-150 text-left"
+        className="relative w-full max-w-xl rounded-3xl border border-[var(--bento-border)] bg-[var(--bento-card)] shadow-2xl overflow-hidden flex flex-col max-h-[90vh] animate-in zoom-in-95 duration-150 text-left"
         role="dialog"
         aria-modal="true"
         aria-labelledby="brief-modal-title"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="pointer-events-none absolute inset-0 bg-bento-grid opacity-25" />
 
         {/* OS Window Chrome */}
         <div className="relative z-10 px-5 sm:px-6 pt-3.5 pb-2 border-b border-[var(--bento-border)] flex items-center justify-between gap-2 font-mono text-[10px] text-[var(--bento-muted)] shrink-0">

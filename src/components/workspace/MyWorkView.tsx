@@ -156,7 +156,7 @@ export function MyWorkView({
                 className={`flex items-center justify-between sm:justify-start gap-1.5 rounded-xl px-3 sm:px-3.5 py-2 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
                   active
                     ? "bg-theme-accent shadow-xs"
-                    : "bg-transparent text-[var(--bento-muted)] hover:text-[var(--bento-text)] hover:bg-[var(--bento-elevated)]/45 border border-[var(--bento-border)]"
+                    : "bg-[var(--bento-elevated)] text-[var(--bento-muted)] hover:text-[var(--bento-text)] hover:bg-[var(--bento-card-hover)] border border-[var(--bento-border)]"
                 }`}
               >
                 <span className="flex items-center gap-1.5 min-w-0 truncate">

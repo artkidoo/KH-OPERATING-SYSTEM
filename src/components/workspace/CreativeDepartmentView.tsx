@@ -119,7 +119,7 @@ export function CreativeDepartmentView({
               className={`flex items-center justify-center sm:justify-start gap-1.5 rounded-xl px-2.5 sm:px-3.5 py-2 text-[11px] sm:text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
                 brandTab === "studio"
                   ? "bg-theme-accent shadow-xs"
-                  : "bg-transparent text-[var(--bento-muted)] hover:text-[var(--bento-text)] hover:bg-[var(--bento-elevated)]/45 border border-[var(--bento-border)]"
+                  : "bg-[var(--bento-elevated)] text-[var(--bento-muted)] hover:text-[var(--bento-text)] hover:bg-[var(--bento-card-hover)] border border-[var(--bento-border)]"
               }`}
             >
               <Wand2 className="w-3.5 h-3.5 shrink-0" />
@@ -131,7 +131,7 @@ export function CreativeDepartmentView({
               className={`flex items-center justify-center sm:justify-start gap-1.5 rounded-xl px-2.5 sm:px-3.5 py-2 text-[11px] sm:text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
                 brandTab === "strategy"
                   ? "bg-theme-accent shadow-xs"
-                  : "bg-transparent text-[var(--bento-muted)] hover:text-[var(--bento-text)] hover:bg-[var(--bento-elevated)]/45 border border-[var(--bento-border)]"
+                  : "bg-[var(--bento-elevated)] text-[var(--bento-muted)] hover:text-[var(--bento-text)] hover:bg-[var(--bento-card-hover)] border border-[var(--bento-border)]"
               }`}
             >
               <Sparkles className="w-3.5 h-3.5 shrink-0" />
@@ -144,7 +144,7 @@ export function CreativeDepartmentView({
               className={`col-span-2 sm:col-span-1 flex items-center justify-center sm:justify-start gap-1.5 rounded-xl px-2.5 sm:px-3.5 py-2 text-[11px] sm:text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
                 brandTab === "foundations"
                   ? "bg-theme-accent shadow-xs"
-                  : "bg-transparent text-[var(--bento-muted)] hover:text-[var(--bento-text)] hover:bg-[var(--bento-elevated)]/45 border border-[var(--bento-border)]"
+                  : "bg-[var(--bento-elevated)] text-[var(--bento-muted)] hover:text-[var(--bento-text)] hover:bg-[var(--bento-card-hover)] border border-[var(--bento-border)]"
               }`}
             >
               <CheckSquare className="w-3.5 h-3.5 shrink-0" />
@@ -155,7 +155,7 @@ export function CreativeDepartmentView({
           <button
             type="button"
             onClick={() => onNavigateSection("brand-profile")}
-            className="flex items-center justify-center sm:justify-start gap-1.5 rounded-xl border border-[var(--bento-border)] bg-transparent hover:bg-[var(--bento-elevated)]/45 px-3 py-2 text-xs font-semibold text-[var(--bento-text)] hover:border-[var(--accent-border)] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            className="flex items-center justify-center sm:justify-start gap-1.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] hover:bg-[var(--bento-card-hover)] px-3 py-2 text-xs font-semibold text-[var(--bento-text)] hover:border-[var(--accent-border)] transition-colors cursor-pointer whitespace-nowrap shrink-0"
           >
             <Fingerprint className="w-3.5 h-3.5 text-[var(--accent-pill-text)]" />
             <span>Brand DNA</span>
@@ -249,7 +249,7 @@ export function CreativeDepartmentView({
             className={`flex items-center justify-center sm:justify-start gap-1.5 rounded-xl px-2.5 sm:px-3.5 py-2 text-[11px] sm:text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
               artistTab === "releases"
                 ? "bg-theme-accent shadow-xs"
-                : "bg-transparent text-[var(--bento-muted)] hover:text-[var(--bento-text)] hover:bg-[var(--bento-elevated)]/45 border border-[var(--bento-border)]"
+                : "bg-[var(--bento-elevated)] text-[var(--bento-muted)] hover:text-[var(--bento-text)] hover:bg-[var(--bento-card-hover)] border border-[var(--bento-border)]"
             }`}
           >
             <Disc3 className="w-3.5 h-3.5 shrink-0" />
@@ -262,7 +262,7 @@ export function CreativeDepartmentView({
             className={`flex items-center justify-center sm:justify-start gap-1.5 rounded-xl px-2.5 sm:px-3.5 py-2 text-[11px] sm:text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
               artistTab === "artwork"
                 ? "bg-theme-accent shadow-xs"
-                : "bg-transparent text-[var(--bento-muted)] hover:text-[var(--bento-text)] hover:bg-[var(--bento-elevated)]/45 border border-[var(--bento-border)]"
+                : "bg-[var(--bento-elevated)] text-[var(--bento-muted)] hover:text-[var(--bento-text)] hover:bg-[var(--bento-card-hover)] border border-[var(--bento-border)]"
             }`}
           >
             <Palette className="w-3.5 h-3.5 shrink-0" />
@@ -274,7 +274,7 @@ export function CreativeDepartmentView({
             className={`flex items-center justify-center sm:justify-start gap-1.5 rounded-xl px-2.5 sm:px-3.5 py-2 text-[11px] sm:text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
               artistTab === "asset-kits"
                 ? "bg-theme-accent shadow-xs"
-                : "bg-transparent text-[var(--bento-muted)] hover:text-[var(--bento-text)] hover:bg-[var(--bento-elevated)]/45 border border-[var(--bento-border)]"
+                : "bg-[var(--bento-elevated)] text-[var(--bento-muted)] hover:text-[var(--bento-text)] hover:bg-[var(--bento-card-hover)] border border-[var(--bento-border)]"
             }`}
           >
             <Package className="w-3.5 h-3.5 shrink-0" />
@@ -286,7 +286,7 @@ export function CreativeDepartmentView({
             className={`flex items-center justify-center sm:justify-start gap-1.5 rounded-xl px-2.5 sm:px-3.5 py-2 text-[11px] sm:text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
               artistTab === "resources"
                 ? "bg-theme-accent shadow-xs"
-                : "bg-transparent text-[var(--bento-muted)] hover:text-[var(--bento-text)] hover:bg-[var(--bento-elevated)]/45 border border-[var(--bento-border)]"
+                : "bg-[var(--bento-elevated)] text-[var(--bento-muted)] hover:text-[var(--bento-text)] hover:bg-[var(--bento-card-hover)] border border-[var(--bento-border)]"
             }`}
           >
             <BookOpen className="w-3.5 h-3.5 shrink-0" />
@@ -297,7 +297,7 @@ export function CreativeDepartmentView({
         <button
           type="button"
           onClick={() => onNavigateSection("profile")}
-          className="flex items-center justify-center sm:justify-start gap-1.5 rounded-xl border border-[var(--bento-border)] bg-transparent hover:bg-[var(--bento-elevated)]/45 px-3 py-2 text-xs font-semibold text-[var(--bento-text)] hover:border-[var(--accent-border)] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+          className="flex items-center justify-center sm:justify-start gap-1.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] hover:bg-[var(--bento-card-hover)] px-3 py-2 text-xs font-semibold text-[var(--bento-text)] hover:border-[var(--accent-border)] transition-colors cursor-pointer whitespace-nowrap shrink-0"
         >
           <Fingerprint className="w-3.5 h-3.5 text-[var(--accent-pill-text)]" />
           <span>Artist DNA</span>
