@@ -912,6 +912,8 @@ export function normalizeBrandDnaRecord(
     promotionalPriorities: marketingPriorities,
     recurringMoments,
     platforms: Array.isArray(dna.platforms) ? dna.platforms : [],
+    publicEnabled: Boolean(dna.publicEnabled ?? prefs.publicEnabled),
+    publicSlug: dna.publicSlug || prefs.publicSlug || workspace?.slug || (dna.identity || "").toLowerCase().replace(/[^a-z0-9]+/g, "-"),
     preferences: {
       ...prefs,
       canonicalIndustry,
@@ -962,9 +964,20 @@ export function applyBrandDnaPatch(
   if (typeof safe.voice === "string") target.voice = safe.voice.trim();
   if (typeof safe.visualIdentity === "string") target.visualIdentity = safe.visualIdentity.trim();
   if (typeof safe.competitivePositioning === "string") target.competitivePositioning = safe.competitivePositioning.trim();
-  if (typeof safe.businessModel === "string") {
+  if (safe.businessModel === "string") {
     target.businessModel = safe.businessModel.trim();
     nextPrefs.businessModel = safe.businessModel.trim();
+  }
+  if (safe.publicEnabled !== undefined) {
+    target.publicEnabled = Boolean(safe.publicEnabled);
+    nextPrefs.publicEnabled = Boolean(safe.publicEnabled);
+  }
+  if (typeof safe.publicSlug === "string") {
+    const slug = safe.publicSlug.toLowerCase().replace(/[^a-z0-9-]/g, "-").replace(/^-|-$/g, "").trim();
+    if (slug) {
+      target.publicSlug = slug;
+      nextPrefs.publicSlug = slug;
+    }
   }
 
   const extendedStringKeys = [

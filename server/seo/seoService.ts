@@ -352,6 +352,14 @@ export function buildSitemapXml(requestOrigin?: string): string {
       priority: "0.75",
     });
   }
+  for (const brand of (publicArtistDiscovery.brands || [])) {
+    urls.push({
+      loc: `${baseUrl}/brand/${encodeURIComponent(brand.slug)}`,
+      lastmod: brand.updatedAt,
+      changefreq: "weekly",
+      priority: "0.75",
+    });
+  }
 
   const entries = urls
     .map((u) => {

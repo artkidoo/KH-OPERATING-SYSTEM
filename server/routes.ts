@@ -13842,6 +13842,15 @@ apiRouter.get("/public/releases/:slug", (req: Request, res: Response) => {
   res.json({ success: true, ...releasePayload });
 });
 
+// Phase 27: Opt-In Public Brand Showcase (Strictly public business metadata & showcase assets)
+apiRouter.get("/public/brands/:slug", (req: Request, res: Response) => {
+  const brandPayload = db.getPublicBrandBySlug(req.params.slug);
+  if (!brandPayload) {
+    return res.status(404).json({ error: "Public brand profile not found or not enabled" });
+  }
+  res.json({ success: true, ...brandPayload });
+});
+
 apiRouter.get(
   "/admin/cms/portfolio",
   requireAuth,
@@ -15745,6 +15754,7 @@ apiRouter.post(
 
     const updatedProject = db.updateBrandCreativeProject(project.id, workspaceId, {
       savedAssetIds: [...(project.savedAssetIds || []), asset.id],
+      status: "ready",
       updatedBy: req.user!.id,
     });
 
@@ -15815,6 +15825,7 @@ apiRouter.post(
     if (project) {
       project = db.updateBrandCreativeProject(project.id, workspaceId, {
         exportCount: (project.exportCount || 0) + safeCount,
+        status: "downloaded",
         lastExportedAt: new Date().toISOString(),
         updatedBy: req.user!.id,
       });

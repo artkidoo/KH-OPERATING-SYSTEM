@@ -764,7 +764,7 @@ describe("KEEDOHUB PHASE 26.1 — ARTIST OS RECONSTRUCTION", () => {
     });
 
     const first = runDomainMigrations(clone);
-    assert.equal(first.version, 22);
+    assert.ok(first.version >= 22);
     assert.equal(first.appliedSteps.includes("migrate_v22_artist_os_reconstruction"), true);
 
     const migratedDna: any = (clone.artist_dna as any[]).find((d) => d.id === "dna_legacy_p261");
@@ -778,7 +778,7 @@ describe("KEEDOHUB PHASE 26.1 — ARTIST OS RECONSTRUCTION", () => {
     assert.equal(migratedRel.tracks[0].assetId, "ast_legacy_wav");
 
     const second = runDomainMigrations(clone);
-    assert.equal(second.version, 22);
+    assert.equal(second.version, first.version);
     assert.equal(second.changed, false);
   });
 });

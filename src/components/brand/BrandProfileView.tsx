@@ -3,7 +3,7 @@ import React from "react";
 import { useWorkspace } from "../../context/WorkspaceContext";
 import { useAuth } from "../../context/AuthContext";
 import { CanonicalBrandIndustry } from "../../types";
-import { Save, Building2, Palette, MessageSquare, FileText, Sparkles } from "lucide-react";
+import { Save, Building2, Palette, MessageSquare, FileText, Sparkles, Globe, Copy, ExternalLink, Check } from "lucide-react";
 
 type Tab = "business" | "visual" | "voice" | "info";
 
@@ -68,9 +68,12 @@ export function BrandProfileView({
     rc: "",
     tax: "",
     bank: "",
+    publicEnabled: false,
+    publicSlug: "",
   });
 
-  const set = (k: string, v: string) => setF((p) => ({ ...p, [k]: v }));
+  const [copiedLink, setCopiedLink] = React.useState(false);
+  const set = (k: string, v: any) => setF((p) => ({ ...p, [k]: v }));
 
   React.useEffect(() => {
     let live = true;
@@ -119,6 +122,8 @@ export function BrandProfileView({
             rc: d.rc || "",
             tax: d.tax || "",
             bank: d.bank || "",
+            publicEnabled: Boolean(d.publicEnabled),
+            publicSlug: d.publicSlug || "",
           }));
         }
       } catch {
@@ -197,6 +202,8 @@ export function BrandProfileView({
         rc: f.rc,
         tax: f.tax,
         bank: f.bank,
+        publicEnabled: f.publicEnabled,
+        publicSlug: f.publicSlug.trim() || undefined,
       });
       onNotify("Brand DNA saved — Studio briefs and opportunities now reflect your updates.", "success");
     } catch (e: any) {
@@ -336,6 +343,72 @@ export function BrandProfileView({
             <F k="phone" lab="Business Phone" />
             <F k="socials" lab="Social Accounts" ph="@yourbrand across Instagram, LinkedIn, TikTok" ta />
             <F k="founder" lab="Founder / Leadership Story" ta />
+            <div className="sm:col-span-2 rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-4 space-y-3 mt-1">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2">
+                  <div className="w-8 h-8 rounded-xl bg-theme-accent flex items-center justify-center shrink-0">
+                    <Globe className="w-4 h-4 text-white" />
+                  </div>
+                  <div>
+                    <h3 className="text-xs font-bold text-[var(--bento-text)]">Public Brand Showcase Page</h3>
+                    <p className="text-[11px] text-[var(--bento-muted)]">
+                      Publish a shareable web showcase featuring your brand identity, offerings, and studio portfolio.
+                    </p>
+                  </div>
+                </div>
+                <label className="inline-flex items-center gap-2 text-xs font-bold text-[var(--bento-text)] cursor-pointer shrink-0">
+                  <input
+                    type="checkbox"
+                    checked={f.publicEnabled}
+                    onChange={(e) => set("publicEnabled", e.target.checked)}
+                    className="rounded border-[var(--bento-border)] cursor-pointer"
+                  />
+                  <span>{f.publicEnabled ? "Showcase Enabled" : "Private Only"}</span>
+                </label>
+              </div>
+
+              {f.publicEnabled && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-3 border-t border-[var(--bento-border)]">
+                  <div>
+                    <label className={label}>Public Brand Slug</label>
+                    <input
+                      value={f.publicSlug}
+                      onChange={(e) => set("publicSlug", e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, "-"))}
+                      className={input}
+                      placeholder="e.g. ember-oak-hospitality"
+                    />
+                    <p className="text-[10px] text-[var(--bento-subtle)] mt-1">
+                      URL: /brand/{f.publicSlug || "your-slug"}
+                    </p>
+                  </div>
+                  <div className="flex items-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const url = `${window.location.origin}/brand/${f.publicSlug || ""}`;
+                        navigator.clipboard.writeText(url);
+                        setCopiedLink(true);
+                        setTimeout(() => setCopiedLink(false), 2000);
+                        onNotify("Public brand link copied to clipboard", "success");
+                      }}
+                      className="flex-1 flex items-center justify-center gap-1.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-3 py-2 text-xs font-bold text-[var(--bento-text)] hover:border-[var(--accent-border)] cursor-pointer transition-colors h-9"
+                    >
+                      {copiedLink ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
+                      <span>{copiedLink ? "Copied" : "Copy Link"}</span>
+                    </button>
+                    <a
+                      href={`/brand/${f.publicSlug || ""}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex-1 flex items-center justify-center gap-1.5 rounded-xl bg-theme-accent px-3 py-2 text-xs font-bold text-white hover:opacity-90 cursor-pointer transition-opacity h-9"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" />
+                      <span>Open Page</span>
+                    </a>
+                  </div>
+                </div>
+              )}
+            </div>
           </>
         )}
         {tab === "visual" && (

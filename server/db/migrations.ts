@@ -1774,8 +1774,67 @@ export function runDomainMigrations(data: DatabaseSchema): MigrationReport {
     if (v22Touched) stats.reconciledReleases += 1;
   }
 
+  if (!(data.platform_settings as any).brandOsReconstructionInitialized_v23) {
+    let v23Touched = false;
+    const usedSlugs = new Set<string>();
+    for (const ws of data.workspaces || []) {
+      if (ws.slug) usedSlugs.add(ws.slug.toLowerCase());
+    }
+    for (const dna of data.brand_dna || []) {
+      if ((dna as any).publicSlug) {
+        usedSlugs.add(String((dna as any).publicSlug).toLowerCase());
+      }
+    }
+    for (const ws of data.workspaces || []) {
+      if (ws.identityType !== "brand") continue;
+      let existingDna = (data.brand_dna || []).find((d: any) => d.workspaceId === ws.id);
+      if (!existingDna) {
+        const core = (data.brand_cores || []).find((c: any) => c.workspaceId === ws.id);
+        const newDna: any = {
+          id: `bdna_${crypto.randomUUID().slice(0, 8)}`,
+          workspaceId: ws.id,
+          identityType: "brand",
+          identity: ws.name,
+          businessCategory: ws.genreOrNiche || core?.industry || "creative_agency",
+          publicEnabled: false,
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+        };
+        if (!Array.isArray(data.brand_dna)) data.brand_dna = [];
+        data.brand_dna.push(newDna);
+        existingDna = newDna;
+        v23Touched = true;
+      }
+      const dnaAny = existingDna as any;
+      if (!dnaAny.publicSlug) {
+        const base =
+          (dnaAny.identity || ws.name || "brand")
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, "-")
+            .replace(/^-|-$/g, "")
+            .slice(0, 44) || "brand";
+        const suffix = ws.id.replace(/[^a-z0-9]/gi, "").slice(-5).toLowerCase() || "01";
+        let candidate = `${base}-${suffix}`;
+        while (usedSlugs.has(candidate)) {
+          candidate = `${base}-${crypto.randomUUID().slice(0, 4)}`;
+        }
+        usedSlugs.add(candidate);
+        dnaAny.publicSlug = candidate;
+        if (typeof dnaAny.publicEnabled !== "boolean") {
+          dnaAny.publicEnabled = false;
+        }
+        v23Touched = true;
+      }
+    }
+
+    (data.platform_settings as any).brandOsReconstructionInitialized_v23 = true;
+    changed = true;
+    appliedSteps.push("migrate_v23_brand_os_reconstruction");
+    if (v23Touched) stats.syncedBrandRecords += 1;
+  }
+
   return {
-    version: 22,
+    version: 23,
     appliedSteps,
     changed,
     stats,

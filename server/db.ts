@@ -4750,12 +4750,99 @@ export class Database {
     return null;
   }
 
+  public getPublicBrandBySlug(slug: string): {
+    brand: {
+      slug: string;
+      name: string;
+      businessCategory?: string;
+      industryLabel?: string;
+      geographicMarket?: string;
+      location?: string;
+      tagline?: string;
+      description?: string;
+      mission?: string;
+      website?: string;
+      email?: string;
+      phone?: string;
+      socials?: string;
+      primaryColor?: string;
+      secondaryColor?: string;
+      accentColor?: string;
+      headingFont?: string;
+      bodyFont?: string;
+      logoUrl?: string;
+      tone?: string;
+      products?: Array<{ id: string; name: string; description?: string; category?: string; priceRange?: string; status?: string }>;
+      showcaseAssets?: Array<{ id: string; title: string; format?: string; previewUrl?: string }>;
+    };
+  } | null {
+    const cleanSlug = String(slug || "").toLowerCase().trim();
+    if (!cleanSlug) return null;
+    for (const row of this.data.brand_dna || []) {
+      const ws = this.getWorkspaceById(row.workspaceId);
+      if (!ws || ws.identityType !== "brand" || ws.status === "suspended") continue;
+      const core = this.getBrandCore(row.workspaceId);
+      const norm = normalizeBrandDnaRecord(row, core, ws);
+      if (norm.publicEnabled === true && String(norm.publicSlug || "").toLowerCase() === cleanSlug) {
+        const products = (this.data.products || [])
+          .filter((p: any) => p.workspaceId === row.workspaceId && p.status !== "archived")
+          .map((p: any) => ({
+            id: p.id,
+            name: p.name || p.title,
+            description: p.description,
+            category: p.category,
+            priceRange: p.priceRange || p.price,
+            status: p.status,
+          }));
+        const showcaseAssets = (this.data.brand_creative_projects || [])
+          .filter((p: any) => p.workspaceId === row.workspaceId && (p.status === "ready" || p.status === "published" || p.status === "downloaded"))
+          .slice(0, 12)
+          .map((p: any) => ({
+            id: p.id,
+            title: p.title,
+            format: p.activeFormatId,
+            previewUrl: p.design?.backgroundMediaUrl || undefined,
+          }));
+
+        return {
+          brand: {
+            slug: String(norm.publicSlug),
+            name: norm.identity || ws.name,
+            businessCategory: norm.businessCategory || undefined,
+            industryLabel: norm.industryLabel || undefined,
+            geographicMarket: norm.geographicMarket || norm.location || undefined,
+            location: norm.location || norm.geographicMarket || undefined,
+            tagline: norm.tagline || undefined,
+            description: norm.description || undefined,
+            mission: norm.mission || undefined,
+            website: norm.website || undefined,
+            email: norm.email || undefined,
+            phone: norm.phone || undefined,
+            socials: norm.socials || undefined,
+            primaryColor: norm.primaryColor || undefined,
+            secondaryColor: norm.secondaryColor || undefined,
+            accentColor: norm.accentColor || undefined,
+            headingFont: norm.headingFont || undefined,
+            bodyFont: norm.bodyFont || undefined,
+            logoUrl: norm.logoUrl || undefined,
+            tone: norm.voice || undefined,
+            products,
+            showcaseAssets,
+          },
+        };
+      }
+    }
+    return null;
+  }
+
   public getPublicDiscoverySitemapEntries(): {
     artists: Array<{ slug: string; updatedAt: string }>;
     releases: Array<{ slug: string; updatedAt: string }>;
+    brands: Array<{ slug: string; updatedAt: string }>;
   } {
     const artists: Array<{ slug: string; updatedAt: string }> = [];
     const releases: Array<{ slug: string; updatedAt: string }> = [];
+    const brands: Array<{ slug: string; updatedAt: string }> = [];
     for (const row of this.data.artist_dna || []) {
       const ws = this.getWorkspaceById(row.workspaceId);
       if (!ws || ws.identityType !== "artist" || ws.status === "suspended") continue;
@@ -4784,7 +4871,19 @@ export class Database {
         });
       }
     }
-    return { artists, releases };
+    for (const row of this.data.brand_dna || []) {
+      const ws = this.getWorkspaceById(row.workspaceId);
+      if (!ws || ws.identityType !== "brand" || ws.status === "suspended") continue;
+      const core = this.getBrandCore(row.workspaceId);
+      const norm = normalizeBrandDnaRecord(row, core, ws);
+      if (norm.publicEnabled === true && norm.publicSlug) {
+        brands.push({
+          slug: String(norm.publicSlug),
+          updatedAt: (row.updatedAt || row.createdAt || "").slice(0, 10),
+        });
+      }
+    }
+    return { artists, releases, brands };
   }
 
   // --- Brand Core (Strictly Brand Workspaces) ---
@@ -10632,6 +10731,7 @@ export class Database {
     const now = new Date().toISOString();
     const record: BrandCreativeProject = {
       ...input,
+      status: input.status || "draft",
       id: "bcp_" + crypto.randomUUID().substring(0, 8),
       savedAssetIds: input.savedAssetIds || [],
       exportCount: input.exportCount || 0,

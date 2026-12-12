@@ -3650,6 +3650,11 @@ export const api = {
         `/api/public/releases/${encodeURIComponent(slug)}`
       );
     },
+    getPublicBrandBySlug: async (slug: string) => {
+      return request<{ success: boolean; brand: any }>(
+        `/api/public/brands/${encodeURIComponent(slug)}`
+      );
+    },
     getSeo: async () => {
       return request<{
         success: boolean;

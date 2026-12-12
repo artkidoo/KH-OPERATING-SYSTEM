@@ -5180,6 +5180,7 @@ export interface BrandCreativeProject {
   linkedProductId?: string;
   linkedMomentId?: string;
   design: MemberBrandCreativeDesignState;
+  status?: "draft" | "in_progress" | "ready" | "downloaded" | "published" | "archived";
   savedAssetIds: string[];
   exportCount: number;
   lastExportedAt?: string;
