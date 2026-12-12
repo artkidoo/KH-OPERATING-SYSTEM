@@ -334,6 +334,25 @@ export function buildSitemapXml(requestOrigin?: string): string {
     });
   }
 
+  // Opted-in public artist & release pages only (archived, draft, cancelled, private audio never included)
+  const publicArtistDiscovery = db.getPublicDiscoverySitemapEntries();
+  for (const artist of publicArtistDiscovery.artists) {
+    urls.push({
+      loc: `${baseUrl}/artist/${encodeURIComponent(artist.slug)}`,
+      lastmod: artist.updatedAt,
+      changefreq: "weekly",
+      priority: "0.7",
+    });
+  }
+  for (const rel of publicArtistDiscovery.releases) {
+    urls.push({
+      loc: `${baseUrl}/r/${encodeURIComponent(rel.slug)}`,
+      lastmod: rel.updatedAt,
+      changefreq: "weekly",
+      priority: "0.75",
+    });
+  }
+
   const entries = urls
     .map((u) => {
       const lastmodTag = u.lastmod ? `\n    <lastmod>${escapeXml(u.lastmod)}</lastmod>` : "";

@@ -1,0 +1,474 @@
+import React, { useEffect, useMemo, useState } from "react";
+import {
+  ArrowLeft,
+  ArrowUpRight,
+  Calendar,
+  Check,
+  Copy,
+  Disc3,
+  Download,
+  Headphones,
+  ListMusic,
+  MapPin,
+  QrCode,
+  Share2,
+  User as UserIcon,
+} from "lucide-react";
+import { api } from "../../services/api";
+import { buildQrSvgString } from "../../utils/qrSvg";
+
+interface PublicReleaseTrack {
+  trackNumber: number;
+  title: string;
+  durationSeconds?: number;
+}
+
+interface PublicReleasePayload {
+  id: string;
+  slug: string;
+  title: string;
+  artistName: string;
+  featuredArtists: string[];
+  releaseType: string;
+  genre: string;
+  releaseDate: string;
+  coverUrl?: string;
+  songStory?: string;
+  tracks: PublicReleaseTrack[];
+  streamingLink?: string;
+  preSaveLink?: string;
+  smartLinks: Record<string, string>;
+  artistPublicSlug?: string;
+  artistBio?: string;
+  location?: string;
+}
+
+function sanitizeSafeExternalUrl(raw?: string): string | null {
+  if (!raw || typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  return null;
+}
+
+function formatDuration(seconds?: number): string {
+  if (!seconds || !Number.isFinite(seconds) || seconds <= 0) return "";
+  const mins = Math.floor(seconds / 60);
+  const secs = Math.floor(seconds % 60);
+  return `${mins}:${secs.toString().padStart(2, "0")}`;
+}
+
+function extractReleaseSlug(): string {
+  if (typeof window === "undefined") return "";
+  const match = window.location.pathname.match(/^\/r\/([^/]+)\/?$/i);
+  return match ? decodeURIComponent(match[1]) : "";
+}
+
+export const PublicReleasePage: React.FC<{
+  onNavigatePath: (path: string) => void;
+  onNavigateTab: (tab: string) => void;
+}> = ({ onNavigatePath, onNavigateTab }) => {
+  const [slug, setSlug] = useState<string>(() => extractReleaseSlug());
+  const [release, setRelease] = useState<PublicReleasePayload | null>(null);
+  const [loading, setLoading] = useState<boolean>(true);
+  const [notFound, setNotFound] = useState<boolean>(false);
+  const [copiedUrl, setCopiedUrl] = useState<boolean>(false);
+  const [copiedPress, setCopiedPress] = useState<boolean>(false);
+
+  useEffect(() => {
+    const syncSlug = () => setSlug(extractReleaseSlug());
+    window.addEventListener("popstate", syncSlug);
+    return () => window.removeEventListener("popstate", syncSlug);
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!slug) {
+      setRelease(null);
+      setNotFound(true);
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    setNotFound(false);
+    api.publicContent
+      .getPublicReleaseBySlug(slug)
+      .then((res) => {
+        if (cancelled) return;
+        if (res?.release) {
+          setRelease(res.release);
+          setNotFound(false);
+        } else {
+          setRelease(null);
+          setNotFound(true);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setRelease(null);
+          setNotFound(true);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [slug]);
+
+  const canonicalHref =
+    typeof window !== "undefined" ? window.location.href : `https://keedohub.com/r/${slug}`;
+
+  const qrSvg = useMemo(
+    () => buildQrSvgString(canonicalHref, { size: 176, fg: "#0B0B0F", bg: "#FFFFFF" }),
+    [canonicalHref]
+  );
+
+  const qrDataUri = useMemo(
+    () => `data:image/svg+xml;utf8,${encodeURIComponent(qrSvg)}`,
+    [qrSvg]
+  );
+
+  const handleCopyShareUrl = async () => {
+    try {
+      await navigator.clipboard.writeText(canonicalHref);
+      setCopiedUrl(true);
+      setTimeout(() => setCopiedUrl(false), 2000);
+    } catch {
+      // Clipboard denied cleanly
+    }
+  };
+
+  const handleCopyPressSnippet = async () => {
+    if (!release) return;
+    const pressLines = [
+      `${release.artistName} — "${release.title}" (${release.releaseType})`,
+      release.releaseDate ? `Release Date: ${release.releaseDate}` : "",
+      release.genre ? `Genre: ${release.genre}` : "",
+      release.songStory || "",
+      `Listen / Smart Page: ${canonicalHref}`,
+    ]
+      .filter(Boolean)
+      .join("\n");
+    try {
+      await navigator.clipboard.writeText(pressLines);
+      setCopiedPress(true);
+      setTimeout(() => setCopiedPress(false), 2000);
+    } catch {
+      // Ignore cleanly
+    }
+  };
+
+  const handleDownloadQrSvg = () => {
+    if (!release) return;
+    const blob = new Blob([qrSvg], { type: "image/svg+xml;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${release.slug || "release"}-qr.svg`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  };
+
+  if (loading) {
+    return (
+      <div className="max-w-5xl mx-auto py-14 animate-pulse grid md:grid-cols-[340px_1fr] gap-8">
+        <div className="aspect-square rounded-3xl bg-[#23232A]" />
+        <div className="space-y-4 py-4">
+          <div className="h-5 w-36 rounded bg-[#23232A]" />
+          <div className="h-10 w-72 rounded bg-[#23232A]" />
+          <div className="h-24 w-full rounded-xl bg-[#23232A]" />
+        </div>
+      </div>
+    );
+  }
+
+  if (notFound || !release) {
+    return (
+      <div className="max-w-2xl mx-auto py-20 text-center space-y-5">
+        <div className="w-16 h-16 mx-auto rounded-2xl bg-[#23232A] border border-zinc-800 flex items-center justify-center">
+          <Disc3 className="w-7 h-7 text-zinc-400" />
+        </div>
+        <div className="space-y-2">
+          <p className="text-[11px] font-bold uppercase tracking-[0.22em] text-red-400">
+            Release Showcase Unavailable
+          </p>
+          <h1 className="text-2xl font-extrabold text-[var(--bento-text)]">
+            This release link is private or unavailable
+          </h1>
+          <p className="text-sm text-[var(--bento-muted)] max-w-md mx-auto">
+            Draft, archived, or private releases are not publicly exposed on KeedoHub.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => onNavigateTab("overview")}
+          className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#991B1B] hover:bg-[#7F1D1D] text-white text-xs font-bold transition-colors cursor-pointer"
+        >
+          <ArrowLeft className="w-4 h-4" /> Return to KeedoHub
+        </button>
+      </div>
+    );
+  }
+
+  const primaryListenUrl = sanitizeSafeExternalUrl(release.streamingLink);
+  const preSaveUrl = sanitizeSafeExternalUrl(release.preSaveLink);
+  const smartLinkEntries = Object.entries(release.smartLinks || {})
+    .map(([label, raw]) => [label, sanitizeSafeExternalUrl(raw)] as const)
+    .filter((item): item is readonly [string, string] => Boolean(item[1]));
+
+  return (
+    <div className="max-w-5xl mx-auto py-8 sm:py-12 space-y-8">
+      {/* Top Action Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        {release.artistPublicSlug ? (
+          <button
+            type="button"
+            onClick={() => onNavigatePath(`/artist/${encodeURIComponent(release.artistPublicSlug!)}`)}
+            className="inline-flex items-center gap-1.5 text-xs font-bold text-[var(--bento-muted)] hover:text-[var(--bento-text)] cursor-pointer"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" /> {release.artistName} Artist Profile
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={() => onNavigateTab("overview")}
+            className="inline-flex items-center gap-1.5 text-xs font-bold text-[var(--bento-muted)] hover:text-[var(--bento-text)] cursor-pointer"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" /> KeedoHub
+          </button>
+        )}
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => void handleCopyPressSnippet()}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-card)] text-xs font-semibold text-[var(--bento-text)] hover:border-zinc-600 cursor-pointer"
+          >
+            {copiedPress ? (
+              <>
+                <Check className="w-3.5 h-3.5 text-emerald-400" /> Press Bio Copied
+              </>
+            ) : (
+              <>
+                <Copy className="w-3.5 h-3.5 text-[var(--bento-muted)]" /> Copy Press Snippet
+              </>
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleCopyShareUrl()}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#991B1B] hover:bg-[#7F1D1D] text-white text-xs font-bold cursor-pointer"
+          >
+            {copiedUrl ? (
+              <>
+                <Check className="w-3.5 h-3.5" /> Link Copied
+              </>
+            ) : (
+              <>
+                <Share2 className="w-3.5 h-3.5" /> Share Release
+              </>
+            )}
+          </button>
+        </div>
+      </div>
+
+      {/* Main Showcase Split */}
+      <div className="grid grid-cols-1 md:grid-cols-[340px_1fr] gap-8 items-start">
+        {/* Artwork + QR Share Card */}
+        <div className="space-y-5">
+          <div className="aspect-square rounded-3xl overflow-hidden border border-[var(--bento-border)] bg-[#23232A] shadow-xl">
+            {release.coverUrl ? (
+              <img
+                src={release.coverUrl}
+                alt={`${release.title} cover artwork`}
+                className="w-full h-full object-cover"
+              />
+            ) : (
+              <div className="w-full h-full flex flex-col items-center justify-center p-8 text-center bg-[#23232A]">
+                <Disc3 className="w-14 h-14 text-zinc-400 mb-3" />
+                <p className="text-base font-bold text-zinc-100">{release.title}</p>
+                <p className="text-xs text-zinc-400 mt-1">{release.artistName}</p>
+              </div>
+            )}
+          </div>
+
+          {/* QR Share & Download */}
+          <div className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-4 flex items-center gap-4">
+            <div className="w-20 h-20 rounded-xl bg-white p-1.5 shrink-0 flex items-center justify-center">
+              <img
+                src={qrDataUri}
+                alt={`QR code for ${release.title}`}
+                className="w-full h-full object-contain"
+              />
+            </div>
+            <div className="min-w-0 space-y-2 flex-1">
+              <div className="flex items-center gap-1.5 text-xs font-bold text-[var(--bento-text)]">
+                <QrCode className="w-3.5 h-3.5 text-red-400" />
+                <span>Release QR Pass</span>
+              </div>
+              <p className="text-[11px] text-[var(--bento-muted)] leading-snug">
+                Print on posters, merch tags, or show flyers to direct fans here.
+              </p>
+              <button
+                type="button"
+                onClick={handleDownloadQrSvg}
+                className="inline-flex items-center gap-1.5 text-[11px] font-bold text-red-400 hover:text-red-300 cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5" /> Download QR SVG
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* Details, Smart Links & Tracklist */}
+        <div className="rounded-3xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-6 sm:p-8 space-y-6">
+          <div className="space-y-3 border-b border-[var(--bento-border)] pb-6">
+            <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold uppercase tracking-[0.2em] text-red-400">
+              <span>{release.releaseType}</span>
+              {release.genre && (
+                <>
+                  <span className="text-zinc-600">·</span>
+                  <span className="text-[var(--bento-muted)]">{release.genre}</span>
+                </>
+              )}
+            </div>
+
+            <h1 className="text-3xl sm:text-4xl font-black tracking-tight text-[var(--bento-text)]">
+              {release.title}
+            </h1>
+
+            <div className="flex flex-wrap items-center gap-4 text-xs text-[var(--bento-muted)]">
+              {release.artistPublicSlug ? (
+                <button
+                  type="button"
+                  onClick={() => onNavigatePath(`/artist/${encodeURIComponent(release.artistPublicSlug!)}`)}
+                  className="inline-flex items-center gap-1.5 font-bold text-[var(--bento-text)] hover:text-red-400 cursor-pointer"
+                >
+                  <UserIcon className="w-3.5 h-3.5 text-red-400" />
+                  {release.artistName}
+                </button>
+              ) : (
+                <span className="inline-flex items-center gap-1.5 font-bold text-[var(--bento-text)]">
+                  <UserIcon className="w-3.5 h-3.5 text-red-400" />
+                  {release.artistName}
+                </span>
+              )}
+              {release.featuredArtists && release.featuredArtists.length > 0 && (
+                <span>feat. {release.featuredArtists.join(", ")}</span>
+              )}
+              {release.releaseDate && (
+                <span className="inline-flex items-center gap-1.5">
+                  <Calendar className="w-3.5 h-3.5" />
+                  {release.releaseDate}
+                </span>
+              )}
+              {release.location && (
+                <span className="inline-flex items-center gap-1.5">
+                  <MapPin className="w-3.5 h-3.5" />
+                  {release.location}
+                </span>
+              )}
+            </div>
+          </div>
+
+          {/* Primary Listen / Pre-save & Smart Links */}
+          {(primaryListenUrl || preSaveUrl || smartLinkEntries.length > 0) && (
+            <div className="space-y-3">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--bento-muted)]">
+                Listen & Smart Links
+              </p>
+              <div className="flex flex-wrap gap-2.5">
+                {primaryListenUrl && (
+                  <a
+                    href={primaryListenUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#991B1B] hover:bg-[#7F1D1D] text-white text-xs font-bold transition-colors"
+                  >
+                    <Headphones className="w-4 h-4" /> Stream Now
+                    <ArrowUpRight className="w-3.5 h-3.5" />
+                  </a>
+                )}
+                {preSaveUrl && (
+                  <a
+                    href={preSaveUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-red-800/50 bg-red-950/25 hover:bg-red-950/40 text-xs font-bold text-red-200 transition-colors"
+                  >
+                    Pre-Save Release
+                    <ArrowUpRight className="w-3.5 h-3.5" />
+                  </a>
+                )}
+                {smartLinkEntries.map(([dsp, href]) => (
+                  <a
+                    key={dsp}
+                    href={href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] hover:border-zinc-500 text-xs font-semibold text-[var(--bento-text)] capitalize transition-colors"
+                  >
+                    {dsp}
+                    <ArrowUpRight className="w-3 h-3 text-[var(--bento-muted)]" />
+                  </a>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Tracklist Metadata Only — Private audio masters are strictly never exposed publicly */}
+          {release.tracks && release.tracks.length > 0 && (
+            <div className="space-y-3">
+              <div className="flex items-center justify-between">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--bento-muted)] inline-flex items-center gap-1.5">
+                  <ListMusic className="w-3.5 h-3.5 text-red-400" />
+                  Tracklist
+                </p>
+                <span className="text-[11px] font-mono text-[var(--bento-muted)] tabular-nums">
+                  {release.tracks.length} {release.tracks.length === 1 ? "Track" : "Tracks"}
+                </span>
+              </div>
+              <ol className="divide-y divide-[var(--bento-border)] rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-elevated)]">
+                {release.tracks.map((track) => (
+                  <li
+                    key={`${track.trackNumber}-${track.title}`}
+                    className="flex items-center justify-between gap-3 px-4 py-3 text-xs"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <span className="w-5 font-mono text-[var(--bento-muted)] tabular-nums">
+                        {String(track.trackNumber).padStart(2, "0")}
+                      </span>
+                      <span className="font-semibold text-[var(--bento-text)] truncate">
+                        {track.title}
+                      </span>
+                    </div>
+                    {track.durationSeconds ? (
+                      <span className="font-mono text-[11px] text-[var(--bento-muted)] tabular-nums shrink-0">
+                        {formatDuration(track.durationSeconds)}
+                      </span>
+                    ) : null}
+                  </li>
+                ))}
+              </ol>
+            </div>
+          )}
+
+          {/* Story / Editorial Notes */}
+          {release.songStory && (
+            <div className="space-y-2 pt-2 border-t border-[var(--bento-border)]">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--bento-muted)]">
+                About This Release
+              </p>
+              <p className="text-sm text-[var(--bento-muted)] leading-relaxed whitespace-pre-line">
+                {release.songStory}
+              </p>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};

@@ -1673,8 +1673,109 @@ export function runDomainMigrations(data: DatabaseSchema): MigrationReport {
     appliedSteps.push("migrate_v21_lifecycle_intelligence");
   }
 
+  // ---- Migration v22: Phase 26.1 Artist OS Release Tracks, Public Slugs & Creative Direction ----
+  if (!(data.platform_settings as any).artistOsReconstructionInitialized_v22) {
+    let v22Touched = false;
+
+    for (const dna of data.artist_dna || []) {
+      const prefs = ((dna as any).preferences =
+        (dna as any).preferences && typeof (dna as any).preferences === "object"
+          ? (dna as any).preferences
+          : {});
+      if (!prefs.creativeDirection || typeof prefs.creativeDirection !== "object") {
+        prefs.creativeDirection = {
+          visualMood: prefs.visualPersonality || dna.visualDirection || "",
+          preferredImagery:
+            (Array.isArray(prefs.photography) ? prefs.photography.join(", ") : prefs.photography || "") ||
+            prefs.recurringCreativePreferences ||
+            "",
+          typographyCharacter: prefs.typographyPreferences?.heading || "",
+          references: Array.isArray(prefs.visualReferences)
+            ? prefs.visualReferences
+            : typeof prefs.visualReferences === "string" && prefs.visualReferences.trim()
+            ? prefs.visualReferences.split("\n").map((s: string) => s.trim()).filter(Boolean)
+            : [],
+          directionNotes: prefs.preferredVisualDirection || dna.visualDirection || prefs.designDirection || "",
+        };
+        v22Touched = true;
+      }
+      if (prefs.allowPerReleaseVisualOverride === undefined) {
+        prefs.allowPerReleaseVisualOverride = true;
+        v22Touched = true;
+      }
+      if (!prefs.rolloutPace) {
+        prefs.rolloutPace = "Balanced 4-week rollout";
+        v22Touched = true;
+      }
+    }
+
+    const usedSlugs = new Set<string>();
+    for (const rel of data.releases || []) {
+      const rAny = rel as any;
+      if (rAny.publicSlug) {
+        usedSlugs.add(String(rAny.publicSlug).toLowerCase());
+      }
+    }
+
+    for (const rel of data.releases || []) {
+      const rAny = rel as any;
+      if (!Array.isArray(rAny.tracks)) {
+        rAny.tracks = [];
+        v22Touched = true;
+      }
+      const linkedMasterId = rAny.masterAudioAssetId || rAny.audioAssetId;
+      if (linkedMasterId && rAny.tracks.length === 0 && rel.status !== "cancelled" && rel.status !== "archived") {
+        const linkedAsset = (data.assets || []).find(
+          (a) => a.id === linkedMasterId && a.workspaceId === rel.workspaceId && !(a as any).archived
+        ) as any;
+        if (linkedAsset || rAny.masterAudioName) {
+          rAny.tracks.push({
+            id: `trk_${crypto.createHash("sha1").update(`${rel.id}:${linkedMasterId}`).digest("hex").slice(0, 10)}`,
+            trackNumber: 1,
+            title: rel.title || "Track 1",
+            assetId: linkedMasterId,
+            fileName: rAny.masterAudioName || linkedAsset?.name || `${rel.title || "track-1"}.wav`,
+            mimeType: rAny.masterAudioMimeType || linkedAsset?.mimeType || "audio/wav",
+            format:
+              rAny.masterAudioFormat ||
+              linkedAsset?.fileExtension?.replace(/^\./, "").toUpperCase() ||
+              "WAV",
+            sizeBytes: rAny.masterAudioSizeBytes ?? linkedAsset?.size ?? 0,
+            sha256: rAny.masterAudioSha256 || linkedAsset?.sha256,
+            uploadedAt: rAny.masterAudioUploadedAt || linkedAsset?.createdAt || rel.updatedAt || new Date().toISOString(),
+          });
+          v22Touched = true;
+        }
+      }
+      if (!rAny.publicSlug) {
+        const base =
+          (rel.title || "release")
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, "-")
+            .replace(/^-|-$/g, "")
+            .slice(0, 44) || "release";
+        const suffix = rel.id.replace(/[^a-z0-9]/gi, "").slice(-5).toLowerCase() || "01";
+        let candidate = `${base}-${suffix}`;
+        while (usedSlugs.has(candidate)) {
+          candidate = `${base}-${crypto.randomUUID().slice(0, 4)}`;
+        }
+        usedSlugs.add(candidate);
+        rAny.publicSlug = candidate;
+        if (typeof rAny.publicEnabled !== "boolean") {
+          rAny.publicEnabled = false;
+        }
+        v22Touched = true;
+      }
+    }
+
+    (data.platform_settings as any).artistOsReconstructionInitialized_v22 = true;
+    changed = true;
+    appliedSteps.push("migrate_v22_artist_os_reconstruction");
+    if (v22Touched) stats.reconciledReleases += 1;
+  }
+
   return {
-    version: 21,
+    version: 22,
     appliedSteps,
     changed,
     stats,

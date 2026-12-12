@@ -47,8 +47,8 @@ export function ArtistHome({
   const [activePlan, setActivePlan] = useState<ArtistReleasePlan | null>(null);
   const [isCoverArtworkModalOpen, setIsCoverArtworkModalOpen] = useState(false);
 
-  const activeReleases = releases.filter((r) => r.status !== "cancelled");
-  const currentRelease = activeReleases[0] || releases[0] || null;
+  const activeReleases = releases.filter((r) => r.status !== "cancelled" && r.status !== "archived");
+  const currentRelease = activeReleases[0] || null;
   const upcomingRelease = activeReleases[1] || currentRelease;
 
   useEffect(() => {
@@ -90,32 +90,27 @@ export function ArtistHome({
   const subgenre = artistDNA?.subgenre || artistDNA?.soundDescription || "";
   const location = artistDNA?.location || "";
   const bio = artistDNA?.bio || artistDNA?.story || "";
-  const dnaPrimaryColor =
-    artistDNA?.preferredColours?.primary ||
-    artistDNA?.preferences?.preferredColours?.primary ||
-    "";
-  const dnaAccentColor =
-    artistDNA?.preferredColours?.accent ||
-    artistDNA?.preferredColours?.secondary ||
-    artistDNA?.preferences?.preferredColours?.accent ||
-    "";
   const visualDirectionSummary =
+    artistDNA?.creativeDirection?.visualMood ||
     artistDNA?.visualPersonality ||
     artistDNA?.visualDirection ||
     artistDNA?.preferences?.visualPersonality ||
     "";
   const activeCoverUrl = activePlan?.coverMilestone?.coverUrl || currentRelease?.coverUrl || "";
+  const activeTrackCount = Array.isArray(currentRelease?.tracks)
+    ? currentRelease.tracks.length
+    : currentRelease?.masterAudioAssetId || currentRelease?.audioAssetId
+    ? 1
+    : 0;
 
-  // Calculate Profile Completion from genuine Artist DNA fields
+  // Calculate Profile Completion from artist-centered DNA fields (no color penalty)
   const profileFields = [
-    { name: "Artist Name", filled: !!artistDNA?.artistName },
-    { name: "Stage Name", filled: !!stageName },
-    { name: "Bio / Story", filled: !!bio },
-    { name: "Genre", filled: !!artistDNA?.genre },
-    { name: "Streaming Links", filled: !!(artistDNA?.streamingLinks?.spotify || artistDNA?.streamingLinks?.appleMusic) },
-    { name: "Social Handles", filled: !!(artistDNA?.socialLinks?.instagram || artistDNA?.socialLinks?.tiktok) },
-    { name: "Visual Personality", filled: !!visualDirectionSummary },
-    { name: "Color Palette", filled: !!dnaPrimaryColor },
+    { name: "Artist Name", filled: Boolean(artistDNA?.artistName || artistDNA?.stageName) },
+    { name: "Bio / Story", filled: Boolean(bio) },
+    { name: "Genre", filled: Boolean(artistDNA?.genre) },
+    { name: "Streaming or Social Links", filled: Boolean(artistDNA?.streamingLinks?.spotify || artistDNA?.streamingLinks?.appleMusic || artistDNA?.socialLinks?.instagram || artistDNA?.socialLinks?.tiktok) },
+    { name: "Visual Mood & Direction", filled: Boolean(visualDirectionSummary || artistDNA?.creativeDirection?.preferredImagery || artistDNA?.creativeDirection?.directionNotes) },
+    { name: "Release Preferences", filled: Boolean(artistDNA?.preferredReleaseStyle) },
   ];
   const filledCount = profileFields.filter((f) => f.filled).length;
   const completionPct = Math.round((filledCount / profileFields.length) * 100);
@@ -167,8 +162,8 @@ export function ArtistHome({
     },
     {
       id: "asset-kits",
-      label: "Asset Kits",
-      meta: "Motion & Press",
+      label: "Career Kits",
+      meta: "EPK & Booking",
       icon: <Package className="w-4 h-4 text-[var(--accent-pill-text)]" />,
     },
     {
@@ -200,14 +195,7 @@ export function ArtistHome({
   return (
     <div className="workspace-page space-y-5 max-w-6xl mx-auto">
       {/* Transparent Vector-Led Artist Release OS Desktop Stage */}
-      <section
-        className="workspace-os-stage relative overflow-hidden p-5 sm:p-7"
-        style={
-          dnaPrimaryColor
-            ? { borderColor: `${dnaPrimaryColor}55` }
-            : undefined
-        }
-      >
+      <section className="workspace-os-stage relative overflow-hidden p-5 sm:p-7">
         <div className="pointer-events-none absolute inset-0 bg-bento-grid opacity-25" />
         {activeCoverUrl && (
           <div className="pointer-events-none absolute inset-y-0 right-0 w-1/2 overflow-hidden opacity-15">
@@ -224,10 +212,7 @@ export function ArtistHome({
           {/* Left Identity & Command Console */}
           <div className="lg:col-span-7 space-y-4">
             <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] font-bold tracking-[0.2em] text-[var(--accent-pill-text)] uppercase">
-              <span
-                className="h-[2px] w-4 shrink-0"
-                style={{ backgroundColor: dnaPrimaryColor || "var(--accent-color)" }}
-              />
+              <span className="h-[2px] w-4 shrink-0 bg-[var(--accent-color)]" />
               <span>Artist Release OS</span>
               <span className="text-[var(--bento-subtle)]">·</span>
               <span className="text-[var(--bento-muted)] font-medium">
@@ -247,30 +232,9 @@ export function ArtistHome({
               </p>
             </div>
 
-            {/* Inline Transparent DNA Swatch & Location Strip */}
-            {(dnaPrimaryColor || dnaAccentColor || visualDirectionSummary || location) && (
+            {/* Inline Visual Mood & Location Strip */}
+            {(visualDirectionSummary || location) && (
               <div className="flex flex-wrap items-center gap-3 text-[11px] text-[var(--bento-muted)]">
-                {(dnaPrimaryColor || dnaAccentColor) && (
-                  <div className="inline-flex items-center gap-1.5">
-                    <span className="font-mono text-[10px] uppercase tracking-wider text-[var(--bento-subtle)]">
-                      DNA
-                    </span>
-                    {dnaPrimaryColor && (
-                      <span
-                        className="h-3.5 w-3.5 rounded-sm border border-[var(--bento-border)] shrink-0"
-                        style={{ backgroundColor: dnaPrimaryColor }}
-                        title={`Primary DNA: ${dnaPrimaryColor}`}
-                      />
-                    )}
-                    {dnaAccentColor && (
-                      <span
-                        className="h-3.5 w-3.5 rounded-sm border border-[var(--bento-border)] shrink-0"
-                        style={{ backgroundColor: dnaAccentColor }}
-                        title={`Accent DNA: ${dnaAccentColor}`}
-                      />
-                    )}
-                  </div>
-                )}
                 {visualDirectionSummary && (
                   <span className="truncate max-w-xs">{visualDirectionSummary}</span>
                 )}
@@ -361,8 +325,6 @@ export function ArtistHome({
           <div className="lg:col-span-5 flex items-center justify-center">
             <WorkspaceVectorScene
               variant="artist-os"
-              accentHex={dnaPrimaryColor || undefined}
-              secondaryHex={dnaAccentColor || undefined}
               className="max-w-[400px]"
             />
           </div>
@@ -416,17 +378,18 @@ export function ArtistHome({
 
           {currentRelease ? (
             <div className="flex gap-4 items-start">
-              <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-2xl border border-[var(--bento-border)] bg-transparent overflow-hidden shrink-0 relative">
-                {activePlan?.coverMilestone?.coverUrl || currentRelease.coverUrl ? (
+              <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-2xl border border-[var(--bento-border)] bg-[#23232A] overflow-hidden shrink-0 relative">
+                {activeCoverUrl ? (
                   <img
-                    src={activePlan?.coverMilestone?.coverUrl || currentRelease.coverUrl}
+                    src={activeCoverUrl}
                     alt={currentRelease.title}
                     className="w-full h-full object-cover"
                     referrerPolicy="no-referrer"
                   />
                 ) : (
-                  <div className="w-full h-full flex items-center justify-center text-[var(--bento-subtle)]">
-                    <Disc3 className="w-8 h-8" />
+                  <div className="w-full h-full bg-[#23232A] flex flex-col items-center justify-center text-zinc-400">
+                    <Disc3 className="w-7 h-7" />
+                    <span className="text-[9px] font-mono uppercase tracking-wider mt-1">Cover Pending</span>
                   </div>
                 )}
               </div>
@@ -434,6 +397,7 @@ export function ArtistHome({
               <div className="min-w-0 flex-1 space-y-1.5">
                 <p className="font-mono text-[10px] font-semibold text-[var(--bento-subtle)] uppercase tracking-wider">
                   {currentRelease.releaseType || "Single"} · {currentRelease.releaseDate || "Date TBA"}
+                  {activeTrackCount > 0 ? ` · ${activeTrackCount} track${activeTrackCount > 1 ? "s" : ""}` : ""}
                 </p>
                 <h4 className="text-base font-bold text-[var(--bento-text)] truncate">
                   {currentRelease.title}

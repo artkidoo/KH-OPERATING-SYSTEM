@@ -813,11 +813,11 @@ describe("KEEDOHUB — PHASE 25: MEMBER ACTIVATION & LIFECYCLE INTELLIGENCE", ()
       const clone = structuredClone(snap);
       const countBefore = clone.lifecycle_states.length;
       const passOne = runDomainMigrations(clone);
-      assert.equal(passOne.version, 21);
+      assert.ok(passOne.version >= 21);
       assert.equal(passOne.appliedSteps.includes("migrate_v21_lifecycle_intelligence"), false);
 
       const passTwo = runDomainMigrations(clone);
-      assert.equal(passTwo.version, 21);
+      assert.equal(passTwo.version, passOne.version);
       assert.equal(passTwo.changed, false);
       assert.equal(clone.lifecycle_states.length, countBefore);
     });

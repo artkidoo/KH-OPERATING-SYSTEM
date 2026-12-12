@@ -120,6 +120,8 @@ export const SeoHead: React.FC<SeoHeadProps> = ({ activeTab }) => {
     typeof window !== "undefined" ? window.location.pathname : "/"
   );
   const [articleSeoMeta, setArticleSeoMeta] = useState<CmsBlogPost | null>(null);
+  const [publicArtistMeta, setPublicArtistMeta] = useState<any | null>(null);
+  const [publicReleaseMeta, setPublicReleaseMeta] = useState<any | null>(null);
   const lastTrackedPageRef = useRef<string>("");
 
   const loadSeo = async () => {
@@ -203,6 +205,41 @@ export const SeoHead: React.FC<SeoHeadProps> = ({ activeTab }) => {
   }, [mappedPath, isPrivate]);
 
   useEffect(() => {
+    const artistMatch = mappedPath.match(/^\/artist\/([^/]+)$/i);
+    const releaseMatch = mappedPath.match(/^\/r\/([^/]+)$/i);
+    if (isPrivate || (!artistMatch && !releaseMatch)) {
+      setPublicArtistMeta(null);
+      setPublicReleaseMeta(null);
+      return;
+    }
+    let active = true;
+    if (artistMatch) {
+      setPublicReleaseMeta(null);
+      api.publicContent
+        .getPublicArtistBySlug(decodeURIComponent(artistMatch[1]))
+        .then((res) => {
+          if (active) setPublicArtistMeta(res?.artist || null);
+        })
+        .catch(() => {
+          if (active) setPublicArtistMeta(null);
+        });
+    } else if (releaseMatch) {
+      setPublicArtistMeta(null);
+      api.publicContent
+        .getPublicReleaseBySlug(decodeURIComponent(releaseMatch[1]))
+        .then((res) => {
+          if (active) setPublicReleaseMeta(res?.release || null);
+        })
+        .catch(() => {
+          if (active) setPublicReleaseMeta(null);
+        });
+    }
+    return () => {
+      active = false;
+    };
+  }, [mappedPath, isPrivate]);
+
+  useEffect(() => {
     if (typeof document === "undefined") return;
 
     const baseSiteUrl = (seoConfig?.siteUrl || window.location.origin || "https://keedohub.com.ng").replace(
@@ -243,13 +280,23 @@ export const SeoHead: React.FC<SeoHeadProps> = ({ activeTab }) => {
       ? "/portfolio"
       : mappedPath.startsWith("/journal/") || mappedPath.startsWith("/blog/")
         ? "/journal"
-        : mappedPath;
+        : mappedPath.startsWith("/artist/")
+          ? "/for-artists"
+          : mappedPath.startsWith("/r/")
+            ? "/for-artists"
+            : mappedPath;
 
     const routeDefault = routeDefaults.find((r) => r.path === baseRoutePath);
     const override = seoConfig?.routeOverrides?.[baseRoutePath];
     const isArticleRoute = mappedPath.startsWith("/journal/") && articleSeoMeta;
+    const isPublicArtistRoute = mappedPath.startsWith("/artist/") && publicArtistMeta;
+    const isPublicReleaseRoute = mappedPath.startsWith("/r/") && publicReleaseMeta;
 
     const title =
+      (isPublicReleaseRoute &&
+        `${publicReleaseMeta.title} by ${publicReleaseMeta.artistName} — ${orgName}`) ||
+      (isPublicArtistRoute &&
+        `${publicArtistMeta.stageName || publicArtistMeta.name} — ${orgName}`) ||
       (isArticleRoute && (articleSeoMeta.seoTitle || `${articleSeoMeta.title} — ${orgName}`)) ||
       (override?.title && override.title.trim()) ||
       routeDefault?.defaultTitle ||
@@ -257,6 +304,12 @@ export const SeoHead: React.FC<SeoHeadProps> = ({ activeTab }) => {
       "KeedoHub — Creative Infrastructure for Artists & Businesses";
 
     const description =
+      (isPublicReleaseRoute &&
+        (publicReleaseMeta.songStory ||
+          `Listen and explore ${publicReleaseMeta.title} (${publicReleaseMeta.releaseType || "Release"}) by ${publicReleaseMeta.artistName}.`)) ||
+      (isPublicArtistRoute &&
+        (publicArtistMeta.bio ||
+          `${publicArtistMeta.stageName || publicArtistMeta.name} — ${publicArtistMeta.genre || "Independent Artist"} on ${orgName}.`)) ||
       (isArticleRoute &&
         (articleSeoMeta.seoDescription || articleSeoMeta.excerpt || articleSeoMeta.subtitle)) ||
       (override?.description && override.description.trim()) ||
@@ -279,8 +332,19 @@ export const SeoHead: React.FC<SeoHeadProps> = ({ activeTab }) => {
         : isArticleRoute
           ? `${baseSiteUrl}/api/public/culture/thumbnail/${encodeURIComponent(articleSeoMeta.slug)}.svg`
           : "";
+    const rawReleaseCover = isPublicReleaseRoute ? (publicReleaseMeta.coverUrl || "").trim() : "";
+    const resolvedReleaseOg =
+      rawReleaseCover &&
+      (rawReleaseCover.startsWith("https://") ||
+        rawReleaseCover.startsWith("http://") ||
+        (rawReleaseCover.startsWith("/") && !rawReleaseCover.startsWith("//")))
+        ? rawReleaseCover.startsWith("http")
+          ? rawReleaseCover
+          : `${baseSiteUrl}${rawReleaseCover}`
+        : "";
     const rawOgImg = seoConfig?.ogImageUrl || "/keedohub-card.png";
     const ogImage =
+      resolvedReleaseOg ||
       resolvedArticleOg ||
       (rawOgImg.startsWith("http")
         ? rawOgImg
@@ -396,6 +460,41 @@ export const SeoHead: React.FC<SeoHeadProps> = ({ activeTab }) => {
         publisher: { "@id": `${baseSiteUrl}/#organization` },
         mainEntityOfPage: canonicalUrl,
       });
+    } else if (isPublicArtistRoute) {
+      graph.push({
+        "@type": "MusicGroup",
+        name: publicArtistMeta.stageName || publicArtistMeta.name,
+        genre: publicArtistMeta.genre || undefined,
+        description,
+        url: canonicalUrl,
+      });
+    } else if (isPublicReleaseRoute) {
+      const releaseSchemaType =
+        String(publicReleaseMeta.releaseType || "").toLowerCase() === "single"
+          ? "MusicRecording"
+          : "MusicAlbum";
+      graph.push({
+        "@type": releaseSchemaType,
+        name: publicReleaseMeta.title,
+        byArtist: {
+          "@type": "MusicGroup",
+          name: publicReleaseMeta.artistName,
+        },
+        datePublished: publicReleaseMeta.releaseDate || undefined,
+        genre: publicReleaseMeta.genre || undefined,
+        image: ogImage,
+        url: canonicalUrl,
+        ...(Array.isArray(publicReleaseMeta.tracks) && publicReleaseMeta.tracks.length > 0
+          ? {
+              numTracks: publicReleaseMeta.tracks.length,
+              track: publicReleaseMeta.tracks.map((t: any) => ({
+                "@type": "MusicRecording",
+                position: t.trackNumber,
+                name: t.title,
+              })),
+            }
+          : {}),
+      });
     }
 
     upsertJsonLd({
@@ -449,7 +548,18 @@ export const SeoHead: React.FC<SeoHeadProps> = ({ activeTab }) => {
         page_path: mappedPath,
       });
     }
-  }, [activeTab, mappedPath, isPrivate, validGa4Id, consent, seoConfig, routeDefaults, articleSeoMeta]);
+  }, [
+    activeTab,
+    mappedPath,
+    isPrivate,
+    validGa4Id,
+    consent,
+    seoConfig,
+    routeDefaults,
+    articleSeoMeta,
+    publicArtistMeta,
+    publicReleaseMeta,
+  ]);
 
   const handleConsentDecision = (decision: "granted" | "denied") => {
     try {

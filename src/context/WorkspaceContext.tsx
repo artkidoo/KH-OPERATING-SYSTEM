@@ -58,10 +58,12 @@ export function computeReleaseReadiness(
     assetList.some((a) => (a.releaseId === release.id || (release.projectId && a.projectId === release.projectId)) && (a.category === 'cover' || a.category === 'image'))
   );
 
-  // 2. Master Audio check: Master audio uploaded or validated
+  // 2. Master Audio check: Master audio or tracks uploaded or validated
   const hasAudio = Boolean(
+    (Array.isArray(release.tracks) && release.tracks.length > 0) ||
     (release.audioUrl && release.audioUrl.length > 5) ||
     (release.audioAssetId) ||
+    (release.masterAudioAssetId) ||
     release.masterAudioDetails?.validated ||
     release.masterAudioDetails?.integratedLufs !== undefined ||
     assetList.some((a) => (a.releaseId === release.id || (release.projectId && a.projectId === release.projectId)) && a.category === 'audio')
@@ -388,6 +390,8 @@ interface WorkspaceContextType {
   rescheduleRelease: (releaseId: string, releaseDate: string) => Promise<Release>;
   saveActiveRelease: (updates: Partial<Release>) => Promise<Release>;
   deleteRelease: (releaseId: string) => Promise<void>;
+  archiveRelease: (releaseId: string) => Promise<void>;
+  cancelRelease: (releaseId: string, reasonOrFlag?: string | boolean) => Promise<void>;
   
   // Artist DNA & Brand DNA (Core Context Layers)
   loadArtistDNA: () => Promise<any>;
@@ -845,6 +849,27 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     await fetchWorkspaceData();
   };
 
+  const archiveRelease = async (releaseId: string) => {
+    if (!activeWorkspace) return;
+    if (activeWorkspace.identityType !== "artist") return;
+    await api.releases.archive(activeWorkspace.id, releaseId);
+    setReleases((prev) => prev.filter((r) => r.id !== releaseId));
+    if (activeReleaseId === releaseId) {
+      const remaining = releases.filter((r) => r.id !== releaseId);
+      setActiveReleaseId(remaining.length > 0 ? remaining[0].id : null);
+    }
+    await fetchWorkspaceData();
+  };
+
+  const cancelRelease = async (releaseId: string, reasonOrFlag?: string | boolean) => {
+    if (!activeWorkspace) return;
+    if (activeWorkspace.identityType !== "artist") return;
+    const reason = typeof reasonOrFlag === "string" ? reasonOrFlag : undefined;
+    const res = await api.releases.cancel(activeWorkspace.id, releaseId, reason);
+    setReleases((prev) => prev.map((r) => (r.id === releaseId ? res.release : r)));
+    await fetchWorkspaceData();
+  };
+
   // Artist DNA & Brand DNA (strictly identity-scoped)
   const loadArtistDNA = async () => {
     if (!activeWorkspace || activeWorkspace.identityType !== "artist") return null;
@@ -1226,6 +1251,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         rescheduleRelease,
         saveActiveRelease,
         deleteRelease,
+        archiveRelease,
+        cancelRelease,
         loadArtistDNA,
         saveArtistDNA,
         loadBrandDNA,

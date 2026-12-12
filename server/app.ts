@@ -6,6 +6,7 @@ import path from "path";
 import { apiRouter } from "./routes";
 import { db } from "./db";
 import { getAudioStorageReadiness } from "./audio/audioStorage";
+import { resolveStoredCoverPath } from "./audio/imageInspector";
 import { notificationService } from "./notifications/notificationService";
 import { getGeminiProviderSummary } from "./ai/geminiClient";
 import { getPaymentProviderStatuses } from "./billing/paymentProviders";
@@ -83,6 +84,7 @@ const INDEX_INLINE_SCRIPT_HASH = computeIndexInlineScriptHash();
 const LARGE_MEDIA_ROUTES: RegExp[] = [
   /^\/api\/workspaces\/[^/]+\/assets\/?$/,
   /^\/api\/workspaces\/[^/]+\/releases(?:\/[^/]+)?\/?$/,
+  /^\/api\/workspaces\/[^/]+\/releases\/[^/]+\/cover\/?$/,
   /^\/api\/workspaces\/[^/]+\/studio\/deliverables(?:\/[^/]+)?\/?$/,
   /^\/api\/workspaces\/[^/]+\/revisions\/?$/,
   /^\/api\/admin\/production\/jobs\/[^/]+\/deliverables\/[^/]+\/versions\/?$/,
@@ -177,8 +179,9 @@ export function createApiApp() {
     (req as Request & { rawBody?: Buffer }).rawBody = buf;
   };
 
-  // Scoped binary body parser solely for private Artist release master audio upload
-  const PRIVATE_AUDIO_UPLOAD_ROUTE = /^\/api\/workspaces\/[^/]+\/releases\/[^/]+\/audio\/?$/;
+  // Scoped binary body parser solely for private Artist release master audio & multi-track uploads
+  const PRIVATE_AUDIO_UPLOAD_ROUTE =
+    /^\/api\/workspaces\/[^/]+\/releases\/[^/]+\/(?:audio|tracks)(?:\/[^/]+\/audio)?\/?$/;
   const rawAudioParser = express.raw({
     type: (req) => {
       const ct = String(req.headers["content-type"] || "").toLowerCase();
@@ -189,6 +192,28 @@ export function createApiApp() {
   app.use(PRIVATE_AUDIO_UPLOAD_ROUTE, (req: Request, res: Response, next: NextFunction) => {
     if (req.method === "POST") {
       return rawAudioParser(req, res, next);
+    }
+    return next();
+  });
+
+  // Scoped binary body parser for direct image uploads on release cover route
+  const COVER_UPLOAD_BINARY_ROUTE = /^\/api\/workspaces\/[^/]+\/releases\/[^/]+\/cover\/?$/;
+  const rawCoverParser = express.raw({
+    type: (req) => {
+      const ct = String(req.headers["content-type"] || "").toLowerCase();
+      return (
+        ct.startsWith("image/png") ||
+        ct.startsWith("image/jpeg") ||
+        ct.startsWith("image/jpg") ||
+        ct.startsWith("image/webp") ||
+        ct.startsWith("application/octet-stream")
+      );
+    },
+    limit: "35mb",
+  });
+  app.use(COVER_UPLOAD_BINARY_ROUTE, (req: Request, res: Response, next: NextFunction) => {
+    if (req.method === "POST") {
+      return rawCoverParser(req, res, next);
     }
     return next();
   });
@@ -208,6 +233,25 @@ export function createApiApp() {
 
   // Mount Keedohub Persistent Creative OS REST API
   app.use("/api", apiRouter);
+
+  // Serve stored release cover artwork safely (strict PNG/JPEG/WEBP, nosniff, no SVG)
+  app.get("/uploads/covers/:fileName", (req: Request, res: Response) => {
+    const fileName = String(req.params.fileName || "");
+    const resolved = resolveStoredCoverPath(fileName);
+    if (!resolved || !fs.existsSync(resolved)) {
+      return res.status(404).end();
+    }
+    const lower = fileName.toLowerCase();
+    const mime = lower.endsWith(".png")
+      ? "image/png"
+      : lower.endsWith(".webp")
+      ? "image/webp"
+      : "image/jpeg";
+    res.setHeader("Content-Type", mime);
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Cache-Control", "private, max-age=3600");
+    return res.sendFile(resolved);
+  });
 
   // SEO & Discoverability dynamic endpoints
   app.get("/robots.txt", (req: Request, res: Response) => {

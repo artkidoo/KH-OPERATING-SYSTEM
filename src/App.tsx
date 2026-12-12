@@ -160,6 +160,12 @@ const ForBusinessesPage = lazyWithRetry(() =>
 const HowItWorksPage = lazyWithRetry(() =>
   import("./components/pages/HowItWorksPage").then((m) => ({ default: m.HowItWorksPage }))
 );
+const PublicArtistPage = lazyWithRetry(() =>
+  import("./components/pages/PublicArtistPage").then((m) => ({ default: m.PublicArtistPage }))
+);
+const PublicReleasePage = lazyWithRetry(() =>
+  import("./components/pages/PublicReleasePage").then((m) => ({ default: m.PublicReleasePage }))
+);
 const CommandPalette = lazyWithRetry(() =>
   import("./components/CommandPalette").then((m) => ({ default: m.CommandPalette }))
 );
@@ -309,6 +315,17 @@ function MainAppContent() {
         window.history.pushState({ tab: resolvedTab, section: targetSection }, "", targetPath);
       }
     }
+    window.requestAnimationFrame(() => {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    });
+  };
+
+  const navigatePath = (targetPath: string) => {
+    const resolvedTab = getTabFromPath(targetPath);
+    if (typeof window !== "undefined" && window.location.pathname !== targetPath) {
+      window.history.pushState({ tab: resolvedTab }, "", targetPath);
+    }
+    setActiveTabState(resolvedTab);
     window.requestAnimationFrame(() => {
       window.scrollTo({ top: 0, behavior: "smooth" });
     });
@@ -680,6 +697,14 @@ function MainAppContent() {
 
             {activeTab === "trending" && (
               <TrendingPage onNavigateTab={setActiveTab} openBriefModal={() => setIsBriefOpen(true)} />
+            )}
+
+            {activeTab === "public-artist" && (
+              <PublicArtistPage onNavigatePath={navigatePath} onNavigateTab={setActiveTab} />
+            )}
+
+            {activeTab === "public-release" && (
+              <PublicReleasePage onNavigatePath={navigatePath} onNavigateTab={setActiveTab} />
             )}
                 </>
                 </Suspense>

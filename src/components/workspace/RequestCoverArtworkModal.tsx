@@ -31,7 +31,7 @@ export function RequestCoverArtworkModal({
   onNotify,
   onSuccess,
 }: RequestCoverArtworkModalProps) {
-  const { submitStudioRequest, projects, releases } = useWorkspace();
+  const { submitStudioRequest, projects, releases, loadArtistDNA } = useWorkspace();
   const { tier } = useMembership();
 
   const [title, setTitle] = useState(
@@ -49,10 +49,67 @@ export function RequestCoverArtworkModal({
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   React.useEffect(() => {
-    if (isOpen) {
-      setTitle(releaseTitle ? `Cover Artwork: ${releaseTitle}` : "Single / EP Cover Artwork");
-    }
-  }, [isOpen, releaseTitle]);
+    if (!isOpen) return;
+    let mounted = true;
+    const rel = releaseId ? releases.find((r) => r.id === releaseId) : releases[0];
+    setTitle(
+      releaseTitle
+        ? `Cover Artwork: ${releaseTitle}`
+        : rel?.title
+        ? `Cover Artwork: ${rel.title}`
+        : "Single / EP Cover Artwork"
+    );
+
+    const hydrateBrief = async () => {
+      try {
+        const dna = await loadArtistDNA();
+        if (!mounted) return;
+        const cd = (dna as any)?.creativeDirection || {};
+        if (!mood) {
+          setMood(
+            rel?.visualDirectionOverride?.visualMood ||
+              cd.visualMood ||
+              (dna as any)?.visualPersonality ||
+              ""
+          );
+        }
+        if (!references) {
+          const refList = [
+            ...(Array.isArray(rel?.referenceImages) ? rel.referenceImages : []),
+            ...(Array.isArray(cd.references) ? cd.references : []),
+          ].filter(Boolean);
+          if (refList.length > 0) setReferences(Array.from(new Set(refList)).join("\n"));
+        }
+        if (!lyricsStory && (rel?.songStory || rel?.narrative)) {
+          setLyricsStory(rel.songStory || rel.narrative || "");
+        }
+        if (
+          !notes &&
+          (rel?.visualDirectionOverride?.directionNotes ||
+            rel?.creativeNotes ||
+            cd.directionNotes ||
+            cd.typographyCharacter)
+        ) {
+          setNotes(
+            [
+              rel?.visualDirectionOverride?.directionNotes,
+              rel?.creativeNotes,
+              cd.typographyCharacter ? `Typography character: ${cd.typographyCharacter}` : "",
+              cd.directionNotes,
+            ]
+              .filter(Boolean)
+              .join("\n")
+          );
+        }
+      } catch {
+        // non-blocking
+      }
+    };
+    void hydrateBrief();
+    return () => {
+      mounted = false;
+    };
+  }, [isOpen, releaseId, releaseTitle]);
 
   React.useEffect(() => {
     if (!isOpen) return;
@@ -131,7 +188,7 @@ export function RequestCoverArtworkModal({
         {/* Header */}
         <div className="flex items-start justify-between">
           <div className="space-y-1">
-            <div className="inline-flex items-center gap-2 rounded-full border border-red-500/30 bg-red-500/10 px-3 py-1 text-[11px] font-bold text-red-600 dark:text-red-400">
+            <div className="inline-flex items-center gap-2 rounded-lg border border-[var(--accent-border)] bg-[var(--accent-light)] px-2.5 py-1 font-mono text-[10px] font-bold tracking-wider text-[var(--accent-pill-text)]">
               <Sparkles className="w-3 h-3" />
               <span>KEEDOHUB STUDIO PRODUCTION</span>
             </div>
@@ -147,7 +204,7 @@ export function RequestCoverArtworkModal({
             type="button"
             onClick={onClose}
             aria-label="Close modal"
-            className="rounded-full p-2 text-[var(--bento-muted)] hover:bg-[var(--bento-elevated)] hover:text-[var(--bento-text)] transition-colors cursor-pointer"
+            className="rounded-lg p-2 text-[var(--bento-muted)] hover:bg-[var(--bento-elevated)] hover:text-[var(--bento-text)] transition-colors cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
@@ -159,7 +216,7 @@ export function RequestCoverArtworkModal({
             Studio Production Pipeline
           </p>
           <div className="flex items-center justify-between text-xs text-[var(--bento-muted)] overflow-x-auto gap-2 py-1">
-            <span className="font-semibold px-2.5 py-1 rounded-lg bg-red-500/15 text-red-700 dark:text-red-300 border border-red-500/30 shrink-0">
+            <span className="font-semibold px-2.5 py-1 rounded-lg bg-[var(--accent-light)] text-[var(--accent-pill-text)] border border-[var(--accent-border)] shrink-0">
               1. Creative Request
             </span>
             <ArrowRight className="w-3.5 h-3.5 text-[var(--bento-subtle)] shrink-0" />

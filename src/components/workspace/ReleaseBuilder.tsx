@@ -5,7 +5,6 @@ import {
   ReleaseBuilderDraft,
 } from "../../domain/releaseBuilder";
 import { useWorkspace } from "../../context/WorkspaceContext";
-import { STUDIO_PALETTES } from "../../domain/studioPalettes";
 import {
   Sparkles,
   ChevronRight,
@@ -40,12 +39,12 @@ export function ReleaseBuilder({
   const [step, setStep] = useState(0);
   const [draft, setDraft] = useState<ReleaseBuilderDraft>(emptyReleaseDraft());
   const [busy, setBusy] = useState(false);
-  const [previewPalette, setPreviewPalette] = useState("cinematic-dark");
+  const [previewPalette, setPreviewPalette] = useState("Minimalist Noir");
 
   const loadSample = () => {
     const demo = demoReleaseDraft();
     setDraft(demo);
-    setPreviewPalette(demo.palette);
+    setPreviewPalette("Minimalist Noir");
     onNotify("Populated with demo data: KAYDO — 'LIGHT'", "info");
   };
 
@@ -79,18 +78,25 @@ export function ReleaseBuilder({
 
       const projectId = (project as { id: string }).id;
 
-      // 2. Create Release record
+      // 2. Create Release record (clean creative direction, no color lock)
       const createdRelease = await createRelease({
         title: draft.releaseTitle.trim(),
         artistName: draft.artistName.trim(),
         releaseType: draft.releaseType,
         releaseDate: draft.releaseDate || new Date().toISOString().slice(0, 10),
+        genre: draft.genre?.trim() || draft.trackGenre?.trim() || "Alternative",
         status: "planning",
         coverUrl: draft.artwork || undefined,
         projectId: projectId,
         upc: draft.upc || undefined,
         isrc: draft.isrc || undefined,
         songStory: draft.story?.trim() || undefined,
+        creativeNotes: draft.artistNotes?.trim() || undefined,
+        visualDirectionOverride: {
+          visualMood: previewPalette,
+          typographyCharacter: draft.typography?.trim() || undefined,
+          directionNotes: draft.styleReferences?.trim() || undefined,
+        },
       } as never) as { id?: string } | undefined;
 
       // 3. Attach artwork if provided
@@ -653,68 +659,71 @@ export function ReleaseBuilder({
           </div>
         )}
 
-        {/* STEP 5: VISUAL IDENTITY */}
+        {/* STEP 5: CREATIVE DIRECTION & COVER ROUTE */}
         {step === 4 && (
           <div className="space-y-6">
             <div className="grid gap-6 md:grid-cols-2">
               <div>
                 <label className="block text-xs font-semibold text-zinc-300 mb-1.5">
-                  Master Cover Artwork URL
+                  Optional Cover Artwork Link (or upload/commission after creation)
                 </label>
                 <input
                   type="text"
                   value={draft.artwork}
                   onChange={(e) => setDraft({ ...draft, artwork: e.target.value })}
-                  placeholder="https://... (3000x3000px recommended)"
-                  className="w-full rounded-xl bg-zinc-900/90 border border-zinc-700/80 px-4 py-2.5 text-sm text-white focus:border-red-500 focus:outline-none transition-colors"
+                  placeholder="https://... (leave blank to upload a file or commission KeedoHub)"
+                  className="w-full rounded-xl bg-zinc-900/90 border border-zinc-700/80 px-4 py-2.5 text-sm text-white focus:border-[var(--accent-color)] focus:outline-none transition-colors"
                 />
                 <p className="mt-1 text-[11px] text-zinc-500">
-                  Artwork will be synced directly to all social, streaming, and print templates.
+                  Release drafts work immediately without finished art. Inside Releases Hub you can upload audio tracks, upload your own cover image, or request KeedoHub Studio cover design.
                 </p>
 
-                {draft.artwork && (
-                  <div className="mt-3 relative aspect-square w-48 overflow-hidden rounded-2xl border border-zinc-700 shadow-lg">
+                <div className="mt-3 relative aspect-square w-48 overflow-hidden rounded-2xl border border-zinc-700 bg-[#23232A] shadow-lg flex items-center justify-center">
+                  {draft.artwork ? (
                     <img
                       src={draft.artwork}
                       alt="Cover Preview"
                       className="h-full w-full object-cover"
                     />
-                    <div className="absolute bottom-2 left-2 rounded-lg bg-black/60 backdrop-blur-md px-2 py-0.5 text-[10px] font-bold text-white">
-                      3000 × 3000px
+                  ) : (
+                    <div className="text-center p-4 text-zinc-400 space-y-1">
+                      <Disc className="w-7 h-7 mx-auto opacity-75" />
+                      <p className="text-[10px] font-mono uppercase tracking-wider">Cover Pending</p>
                     </div>
-                  </div>
-                )}
+                  )}
+                </div>
               </div>
 
               <div className="space-y-4">
                 <div>
                   <label className="block text-xs font-semibold text-zinc-300 mb-1.5">
-                    Studio Visual Direction Preset
+                    Release Visual Mood
                   </label>
                   <div className="grid grid-cols-2 gap-2">
-                    {STUDIO_PALETTES.map((p) => {
-                      const selected = previewPalette === p.id;
+                    {[
+                      "Minimalist Noir",
+                      "Warm 35mm Analog",
+                      "High-Contrast Editorial",
+                      "Vintage Soul & Vinyl",
+                      "Afrofuturistic Neon",
+                      "Soft Ethereal Film",
+                    ].map((mood) => {
+                      const selected = previewPalette === mood;
                       return (
                         <button
-                          key={p.id}
+                          key={mood}
                           type="button"
                           onClick={() => {
-                            setPreviewPalette(p.id);
-                            setDraft({ ...draft, palette: p.id });
+                            setPreviewPalette(mood);
+                            setDraft({ ...draft, palette: mood });
                           }}
-                          className={`flex items-center gap-2 rounded-xl p-2.5 border text-left cursor-pointer transition-all ${
+                          className={`rounded-xl p-2.5 border text-left cursor-pointer transition-all ${
                             selected
-                              ? "border-[var(--accent-color)] bg-zinc-900 shadow-md"
-                              : "border-zinc-800 bg-zinc-950/60 hover:border-zinc-700"
+                              ? "border-[var(--accent-color)] bg-zinc-900 shadow-md text-white font-semibold"
+                              : "border-zinc-800 bg-zinc-950/60 hover:border-zinc-700 text-zinc-300"
                           }`}
                         >
-                          <div
-                            className="h-4 w-4 rounded-full border border-white/20"
-                            style={{ backgroundColor: p.accent }}
-                          />
-                          <span className="text-xs font-semibold text-white truncate">
-                            {p.name}
-                          </span>
+                          <span className="text-xs truncate block">{mood}</span>
                         </button>
                       );
                     })}
@@ -723,27 +732,27 @@ export function ReleaseBuilder({
 
                 <div>
                   <label className="block text-xs font-semibold text-zinc-300 mb-1.5">
-                    Typography Pairing
+                    Typography Character
                   </label>
                   <input
                     type="text"
                     value={draft.typography}
                     onChange={(e) => setDraft({ ...draft, typography: e.target.value })}
-                    placeholder="e.g. Space Grotesk + Plus Jakarta Sans"
-                    className="w-full rounded-xl bg-zinc-900/90 border border-zinc-700/80 px-4 py-2.5 text-sm text-white focus:border-red-500 focus:outline-none transition-colors"
+                    placeholder="e.g. Bold Grotesk Display, Editorial Serif"
+                    className="w-full rounded-xl bg-zinc-900/90 border border-zinc-700/80 px-4 py-2.5 text-sm text-white focus:border-[var(--accent-color)] focus:outline-none transition-colors"
                   />
                 </div>
 
                 <div>
                   <label className="block text-xs font-semibold text-zinc-300 mb-1.5">
-                    Visual Mood & Style References
+                    Visual Mood &amp; Imagery Notes
                   </label>
                   <textarea
                     value={draft.styleReferences}
                     onChange={(e) => setDraft({ ...draft, styleReferences: e.target.value })}
-                    placeholder="e.g. 35mm film grain, sunset amber tones, editorial typography..."
+                    placeholder="e.g. 35mm film grain, portrait framing, editorial negative space..."
                     rows={3}
-                    className="w-full rounded-xl bg-zinc-900/90 border border-zinc-700/80 px-4 py-2.5 text-sm text-white focus:border-red-500 focus:outline-none transition-colors"
+                    className="w-full rounded-xl bg-zinc-900/90 border border-zinc-700/80 px-4 py-2.5 text-sm text-white focus:border-[var(--accent-color)] focus:outline-none transition-colors"
                   />
                 </div>
               </div>
@@ -752,9 +761,9 @@ export function ReleaseBuilder({
             {/* Live Synthesis Card */}
             <div className="rounded-2xl border border-zinc-800 bg-zinc-900/50 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
-                <p className="text-xs font-bold text-white">Cover-First Release Rollout Ready</p>
+                <p className="text-xs font-bold text-white">Release Command Center Ready</p>
                 <p className="text-[11px] text-zinc-400">
-                  Initializes your structured release dossier, Milestone 1 cover artwork brief, and sequenced rollout schedule calibrated to Artist DNA.
+                  Initializes your release dossier, staged rollout roadmap, editable blueprint, and private multi-track audio vault.
                 </p>
               </div>
               <span className="shrink-0 text-[11px] font-mono font-bold text-[var(--accent-pill-text)] bg-[var(--accent-light)] border border-[var(--accent-border)] px-3 py-1 rounded-md w-fit">

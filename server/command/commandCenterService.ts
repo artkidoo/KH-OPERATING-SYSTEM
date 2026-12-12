@@ -119,10 +119,10 @@ export class CommandCenterService {
 
     const now = Date.now();
 
-    // 1. Resolve Active Primary Release & Campaign (never surface cancelled releases as active)
+    // 1. Resolve Active Primary Release & Campaign (never surface cancelled or archived releases as active)
     const activeRelease =
-      releases.find((r) => r.status !== "released" && r.status !== "cancelled") ||
-      releases.find((r) => r.status !== "cancelled") ||
+      releases.find((r) => r.status !== "released" && r.status !== "cancelled" && r.status !== "archived" && !r.archived) ||
+      releases.find((r) => r.status !== "cancelled" && r.status !== "archived" && !r.archived) ||
       undefined;
     const activeCampaign = campaigns.find((c) => c.status !== "completed") || campaigns[0] || undefined;
 
@@ -145,6 +145,8 @@ export class CommandCenterService {
         )
       );
       const hasAudio = Boolean(
+        (Array.isArray(activeRelease.tracks) && activeRelease.tracks.length > 0) ||
+        activeRelease.masterAudioAssetId ||
         activeRelease.audioUrl ||
         activeRelease.audioAssetId ||
         assets.some((a) => a.releaseId === activeRelease.id && a.category === "audio")

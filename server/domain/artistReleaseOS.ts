@@ -49,11 +49,23 @@ export interface CoverMilestoneState {
   coverUrl?: string;
 }
 
+export type CanonicalRolloutStage = "foundation" | "pre_release" | "release_day" | "post_release";
+
+export interface RolloutStageSummary {
+  stage: CanonicalRolloutStage;
+  label: string;
+  description: string;
+  unlocked: boolean;
+  items: ReleasePlanDeliverableItem[];
+}
+
 export interface ReleasePlanDeliverableItem {
   key: string;
   title: string;
   stage: ReleaseDeliverableStage;
   stageLabel: string;
+  rolloutStage: CanonicalRolloutStage;
+  rolloutStageLabel: string;
   dayOffset: number;
   offsetLabel: string;
   targetDate: string | null;
@@ -67,8 +79,14 @@ export interface ReleasePlanDeliverableItem {
   assignedStudio: string;
   format: string;
   recommendedPlatforms: string[];
+  description: string;
+  whyItMatters: string;
   rationale: string;
   briefHint: string;
+  includedByTier: boolean;
+  commissionable: boolean;
+  recommendedForRelease: boolean;
+  priorityScore: number;
   entitlementNote: string;
   proRecommended?: boolean;
   requestId?: string;
@@ -93,6 +111,23 @@ export interface SanitizedReleaseJob extends Omit<ProductionJobRecord, "internal
   internalNotes?: never;
 }
 
+export interface ReleaseBlueprintDocument {
+  summary: string;
+  positioning: string;
+  targetAudience: string;
+  hooks: string[];
+  stageFocus: {
+    foundation: string;
+    pre_release: string;
+    release_day: string;
+    post_release: string;
+  };
+  recommendedNextAction: string;
+  honestDisclosure: string;
+  updatedAt: string;
+  source: "artist_edited" | "release_grounded";
+}
+
 export interface ArtistReleasePlan {
   releaseId: string;
   releaseTitle: string;
@@ -104,9 +139,11 @@ export interface ArtistReleasePlan {
   daysUntilRelease: number | null;
   coverMilestone: CoverMilestoneState;
   timelinePhases: ReleaseTimelinePhaseSummary[];
+  stageGroups: RolloutStageSummary[];
   deliverables: ReleasePlanDeliverableItem[];
   releaseAssets: AssetRecord[];
   activeJobs: SanitizedReleaseJob[];
+  releaseBlueprint: ReleaseBlueprintDocument;
   stats: {
     suggested: number;
     requested: number;
@@ -122,7 +159,11 @@ export interface ArtistReleasePlan {
     genre: string;
     subgenre?: string;
     visualDirection?: string;
+    visualMood?: string;
+    preferredImagery?: string;
+    typographyCharacter?: string;
     preferredReleaseStyle?: string;
+    trackCount: number;
     platforms: string[];
     memorySignalsUsed: string[];
   };
@@ -231,6 +272,8 @@ export function extractReleaseAssetKeyFromInput(input: {
   if (combined.includes("tiktok")) return "tiktok-assets";
   if (combined.includes("youtube")) return "youtube-assets";
   if (combined.includes("banner") || combined.includes("streaming")) return "streaming-banners";
+  if (combined.includes("performance") || combined.includes("live clip")) return "performance-snippets";
+  if (combined.includes("storytelling") || combined.includes("behind the") || combined.includes("bts")) return "storytelling-content";
   if (combined.includes("press") || combined.includes("one-sheet")) return "press-onesheet";
   if (combined.includes("epk")) return "epk";
 
@@ -286,6 +329,10 @@ export function sanitizeJobForArtistClient(job: ProductionJobRecord): SanitizedR
   delete copy.intelligenceSnapshot;
   delete copy.qcReviews;
   delete copy.blockedBy;
+  delete copy.artDirectionPrompt;
+  delete copy.artDirectionRecipeId;
+  delete copy.artDirectionRecipes;
+  delete copy.internalGenerationMeta;
   if (copy.adminApproval && typeof copy.adminApproval === "object") {
     copy.adminApproval = {
       approvedAt: copy.adminApproval.approvedAt,
@@ -295,6 +342,8 @@ export function sanitizeJobForArtistClient(job: ProductionJobRecord): SanitizedR
   if (copy.creativeDirection && typeof copy.creativeDirection === "object") {
     const dirCopy = { ...copy.creativeDirection };
     delete dirCopy.selectedBy;
+    delete dirCopy.prompt;
+    delete dirCopy.recipeId;
     copy.creativeDirection = dirCopy;
   }
   if (Array.isArray(copy.assignmentHistory)) {
@@ -312,13 +361,24 @@ export function sanitizeJobForArtistClient(job: ProductionJobRecord): SanitizedR
       ...d,
       versions: Array.isArray(d.versions)
         ? d.versions
-            .filter((v: any) => v.status !== "internal" && v.status !== "internal_review")
-            .map((v: any) => ({
-              ...v,
-              comments: Array.isArray(v.comments)
-                ? v.comments.filter((c: any) => c.authorRole !== "internal")
-                : [],
-            }))
+            .filter(
+              (v: any) =>
+                v.status !== "internal" &&
+                v.status !== "internal_review" &&
+                v.artifactOrigin !== "ai_generated_draft"
+            )
+            .map((v: any) => {
+              const vCopy = { ...v };
+              delete vCopy.internalPrompt;
+              delete vCopy.recipeId;
+              delete vCopy.generationModel;
+              return {
+                ...vCopy,
+                comments: Array.isArray(v.comments)
+                  ? v.comments.filter((c: any) => c.authorRole !== "internal")
+                  : [],
+              };
+            })
         : [],
     }));
   }
@@ -576,38 +636,66 @@ interface BlueprintItemDef {
   key: string;
   title: string;
   stage: ReleaseDeliverableStage;
+  rolloutStage: CanonicalRolloutStage;
   dayOffset: number;
   serviceId: string;
   serviceName: string;
   assignedStudio: string;
   format: string;
   proRecommended?: boolean;
+  description: string;
+  whyItMatters: string;
   rationale: string;
   briefHint: string;
 }
+
+const ROLLOUT_STAGE_META: Record<CanonicalRolloutStage, { label: string; description: string }> = {
+  foundation: {
+    label: "1. Foundation",
+    description: "Lock your release identity, cover artwork, audio tracks, and messaging before promotion starts.",
+  },
+  pre_release: {
+    label: "2. Pre-release",
+    description: "Build momentum before drop day with announcement visuals, pre-save creatives, teasers, and countdown frames.",
+  },
+  release_day: {
+    label: "3. Release Day",
+    description: "Turn streams into fans on launch day with 'Out Now' banners, vertical clips, and press materials.",
+  },
+  post_release: {
+    label: "4. Post-release",
+    description: "Keep discovery going in weeks 2–4 with lyric moments, performance clips, and behind-the-scenes stories.",
+  },
+};
 
 const RELEASE_BLUEPRINT: BlueprintItemDef[] = [
   {
     key: "cover-artwork",
     title: "Master Cover Artwork",
     stage: "cover_milestone",
+    rolloutStage: "foundation",
     dayOffset: -28,
     serviceId: "cover_design",
     serviceName: "Cover Artwork Design",
     assignedStudio: "artwork",
     format: "3000×3000px 300DPI Master + Alternate Crops",
+    description: "Your primary release square cover image used across Spotify, Apple Music, Boomplay, Audiomack, and promo assets.",
+    whyItMatters: "Anchors your release's visual world so every teaser, pre-save link, and banner looks cohesive.",
     rationale: "Visual anchor for DSP ingestion, pre-save pages, and every downstream campaign asset.",
-    briefHint: "Include mood references, color palette, typography direction, and song story.",
+    briefHint: "Include mood references, visual texture/imagery direction, typography vibe, and song story.",
   },
   {
     key: "release-announcement",
     title: "Release Announcement & Pre-Save Kit",
     stage: "announcement",
+    rolloutStage: "pre_release",
     dayOffset: -21,
     serviceId: "social_media",
     serviceName: "Pre-Save & Announcement Graphics",
     assignedStudio: "content",
     format: "1:1, 4:5 Feed + 9:16 Story Suite",
+    description: "Coordinated announcement graphics introducing the release title, cover art, and pre-save call-to-action.",
+    whyItMatters: "Signals an upcoming drop to early listeners and gives fans a clear action before release night.",
     rationale: "Announces release date with unified cover typography and pre-save call-to-action.",
     briefHint: "Highlight pre-save link and release date reveal date.",
   },
@@ -615,12 +703,15 @@ const RELEASE_BLUEPRINT: BlueprintItemDef[] = [
     key: "spotify-canvas",
     title: "Spotify Canvas & Animated Cover",
     stage: "pre_release",
+    rolloutStage: "pre_release",
     dayOffset: -14,
     serviceId: "motion_animation",
     serviceName: "Spotify Canvas & Motion Cover",
     assignedStudio: "motion",
     format: "9:16 8s Loop + 1:1 Apple Motion",
     proRecommended: true,
+    description: "Looping 9:16 visual backdrop extending your cover art directly inside Spotify and Apple Music playback.",
+    whyItMatters: "Increases repeat listening and share-to-story visual recognition when listeners stream your track.",
     rationale: "Loops seamlessly on DSP playback pages using elements extended from your approved cover.",
     briefHint: "Specify focal loop element and atmosphere from your approved cover artwork.",
   },
@@ -628,11 +719,14 @@ const RELEASE_BLUEPRINT: BlueprintItemDef[] = [
     key: "streaming-banners",
     title: "Streaming Profile & Editorial Banners",
     stage: "pre_release",
+    rolloutStage: "release_day",
     dayOffset: -14,
     serviceId: "social_media",
     serviceName: "DSP Profile Headers & Banners",
     assignedStudio: "artwork",
     format: "Spotify Header, YouTube Banner, Apple Profile",
+    description: "Widescreen profile headers updating Spotify, YouTube, and Apple Music artist pages for the new era.",
+    whyItMatters: "Makes your artist profile feel current the moment editors, curators, or new fans click through.",
     rationale: "Refreshes artist storefront profiles ahead of editorial pitch review.",
     briefHint: "Align headers across primary streaming and video storefronts.",
   },
@@ -640,11 +734,14 @@ const RELEASE_BLUEPRINT: BlueprintItemDef[] = [
     key: "release-motion-package",
     title: "Short-Form Teaser Reels & Sound Hooks",
     stage: "teasers",
+    rolloutStage: "pre_release",
     dayOffset: -10,
     serviceId: "motion_animation",
     serviceName: "Short-Form Video Teaser Package",
     assignedStudio: "motion",
     format: "3× 9:16 Vertical Teasers (TikTok / Reels / Shorts)",
+    description: "Ready-to-post vertical sound hook clips framing your audio snippet with cohesive release typography.",
+    whyItMatters: "Lets listeners test and save your hook on TikTok, Reels, and YouTube Shorts before release day.",
     rationale: "Drives pre-release sound discovery and pre-saves using studio-cut visualizers.",
     briefHint: "Share timestamped 15s chorus/hook clip and lyrical focus.",
   },
@@ -652,38 +749,77 @@ const RELEASE_BLUEPRINT: BlueprintItemDef[] = [
     key: "countdown-graphics",
     title: "Countdown & Launch Week Stills",
     stage: "countdown",
+    rolloutStage: "pre_release",
     dayOffset: -3,
     serviceId: "social_media",
     serviceName: "Release Countdown Story Pack",
     assignedStudio: "content",
     format: "T-3 Days, T-24 Hours, Tonight Drop Frames",
+    description: "Launch-week countdown story tiles timed for 3 days out, 24 hours out, and midnight drop alerts.",
+    whyItMatters: "Builds urgency right before release night so followers remember to stream at drop.",
     rationale: "Creates urgency across Instagram Stories and community channels heading into release night.",
     briefHint: "Include release timezone and featured collaborators.",
   },
   {
     key: "epk",
-    title: "Press One-Sheet & Release EPK",
+    title: "Release Launch & Press One-Sheet",
     stage: "release_day",
+    rolloutStage: "release_day",
     dayOffset: 0,
     serviceId: "document",
     serviceName: "Release EPK & Press One-Sheet",
     assignedStudio: "epk",
-    format: "Interactive Press Dossier + Print PDF",
+    format: "Out-Now Press Dossier + Print PDF",
+    description: "Curator and media pitch packet pairing launch visuals, credits, release story, and listening links.",
+    whyItMatters: "Equips playlist curators, DJs, and press editors to cover or book you quickly on release day.",
     rationale: "Equips blogs, playlists, and curators with credits, story, high-res cover, and streaming links.",
     briefHint: "Include producer/songwriter credits, press quotes, and booking contact.",
   },
   {
     key: "lyric-visual",
-    title: "Post-Drop Lyric Visual & Quote Cards",
+    title: "Lyric Visual & Quote Cards",
     stage: "post_release",
+    rolloutStage: "post_release",
     dayOffset: 7,
     serviceId: "motion_animation",
     serviceName: "Lyric Visualizer & Quote Suite",
     assignedStudio: "lyrics",
     format: "16:9 Lyric Video + 1:1 Quote Carousels",
     proRecommended: true,
+    description: "Highlight lyric motion clips and shareable quote cards pulled from standout bars in your release.",
+    whyItMatters: "Extends discovery in Week 2+ by giving fans emotional lines to quote and share organically.",
     rationale: "Extends stream velocity in Week 2–3 without repeating launch announcement creative.",
     briefHint: "Select standout 2–4 bar lyrics and preferred typography motion.",
+  },
+  {
+    key: "performance-snippets",
+    title: "Performance Snippet & Live Cut Frames",
+    stage: "post_release",
+    rolloutStage: "post_release",
+    dayOffset: 10,
+    serviceId: "motion_animation",
+    serviceName: "Performance Cut Packaging",
+    assignedStudio: "motion",
+    format: "9:16 Live/Studio Session Visual Cut",
+    description: "Title-treated performance snippet templates for acoustic, studio, or stage clips recorded after launch.",
+    whyItMatters: "Re-engages listeners with raw human vocal presence without making every post feel like an ad.",
+    rationale: "Keeps release momentum alive through live vocal or studio session moments.",
+    briefHint: "Pair with studio rehearsal or acoustic snippet timing.",
+  },
+  {
+    key: "storytelling-content",
+    title: "Storytelling & Track Breakdown Carousel",
+    stage: "post_release",
+    rolloutStage: "post_release",
+    dayOffset: 14,
+    serviceId: "social_media",
+    serviceName: "Behind-the-Track Storytelling Pack",
+    assignedStudio: "content",
+    format: "4:5 Editorial Carousel + Story Notes",
+    description: "Multi-slide editorial carousel sharing songwriting inspiration, collaborators, and recording notes.",
+    whyItMatters: "Turns casual listeners into loyal fans by explaining the meaning behind the music.",
+    rationale: "Deepens artist connection in Week 2–3 through authentic narrative storytelling.",
+    briefHint: "Share how the song came together or key collaborators involved.",
   },
 ];
 
@@ -692,8 +828,8 @@ const STAGE_META: Record<
   { label: string; description: string; windowLabel: string }
 > = {
   cover_milestone: {
-    label: "1. Cover Artwork Anchor",
-    description: "First mandatory creative milestone — locks visual language before rollout assets begin.",
+    label: "1. Foundation & Cover Anchor",
+    description: "Locks visual language before rollout assets begin.",
     windowLabel: "T-28 Days",
   },
   announcement: {
@@ -722,8 +858,8 @@ const STAGE_META: Record<
     windowLabel: "Release Day",
   },
   post_release: {
-    label: "7. Post-Drop Sustain",
-    description: "Week 2+ lyric visualizers, quote cards, and milestone recaps.",
+    label: "7. Post-Release Sustain",
+    description: "Week 2+ lyric moments, performance clips, and storytelling creative.",
     windowLabel: "T+7 Days",
   },
 };
@@ -793,6 +929,10 @@ export function buildArtistReleasePlan(params: {
   );
 
   const dnaPrefs = artistDNA?.preferences || {};
+  const cd = (dnaPrefs.creativeDirection && typeof dnaPrefs.creativeDirection === "object"
+    ? dnaPrefs.creativeDirection
+    : {}) as Record<string, any>;
+
   const artistName =
     release.artistName ||
     dnaPrefs.stageName ||
@@ -801,9 +941,34 @@ export function buildArtistReleasePlan(params: {
     "Artist";
   const genre = release.genre || artistDNA?.genre || "Contemporary";
   const subgenre = dnaPrefs.subgenre || artistDNA?.soundDescription || undefined;
+  const visualMood =
+    (release as any).visualDirectionOverride?.visualMood ||
+    cd.visualMood ||
+    dnaPrefs.visualPersonality ||
+    artistDNA?.visualDirection ||
+    undefined;
+  const preferredImagery =
+    (release as any).visualDirectionOverride?.preferredImagery ||
+    cd.preferredImagery ||
+    undefined;
+  const typographyCharacter =
+    (release as any).visualDirectionOverride?.typographyCharacter ||
+    cd.typographyCharacter ||
+    dnaPrefs.typographyPreferences?.heading ||
+    undefined;
   const visualDirection =
-    dnaPrefs.preferredVisualDirection || dnaPrefs.visualPersonality || artistDNA?.visualDirection || undefined;
+    (release as any).visualDirectionOverride?.directionNotes ||
+    cd.directionNotes ||
+    visualMood ||
+    dnaPrefs.preferredVisualDirection ||
+    artistDNA?.visualDirection ||
+    undefined;
   const preferredReleaseStyle = dnaPrefs.preferredReleaseStyle || undefined;
+  const trackCount = Array.isArray((release as any).tracks)
+    ? (release as any).tracks.length
+    : (release as any).masterAudioAssetId
+    ? 1
+    : 0;
   const platforms =
     (release as any).targetPlatforms && (release as any).targetPlatforms.length > 0
       ? (release as any).targetPlatforms
@@ -876,7 +1041,12 @@ export function buildArtistReleasePlan(params: {
       ? (matchingJob.deliverables || []).reduce(
           (acc, d) =>
             acc +
-            (d.versions || []).filter((v) => v.status !== "internal" && v.status !== "internal_review").length,
+            (d.versions || []).filter(
+              (v: any) =>
+                v.status !== "internal" &&
+                v.status !== "internal_review" &&
+                v.artifactOrigin !== "ai_generated_draft"
+            ).length,
           0
         )
       : 0;
@@ -885,7 +1055,7 @@ export function buildArtistReleasePlan(params: {
     const lockReason = isCancelled
       ? "Release is cancelled."
       : !unlocked
-      ? "Requires approved Cover Artwork (Milestone 1) before commissioning."
+      ? "Requires approved Cover Artwork (Foundation) before commissioning."
       : undefined;
 
     const targetDate = addDaysToIsoDate(release.releaseDate, def.dayOffset);
@@ -896,11 +1066,34 @@ export function buildArtistReleasePlan(params: {
         ? `T${def.dayOffset}d`
         : `T+${def.dayOffset}d`;
 
+    // Contextual recommendation priority based on release type, timing, and audio readiness
+    let priorityScore = 60;
+    if (isCover) priorityScore = 100;
+    else if (daysUntilRelease !== null && daysUntilRelease <= 5 && (def.rolloutStage === "release_day" || def.key === "countdown-graphics")) {
+      priorityScore = 92;
+    } else if (daysUntilRelease !== null && daysUntilRelease > 10 && def.rolloutStage === "pre_release") {
+      priorityScore = 85;
+    } else if ((canonicalType === "EP" || canonicalType === "Album" || canonicalType === "Mixtape") && (def.key === "epk" || def.key === "storytelling-content")) {
+      priorityScore = 88;
+    } else if (daysUntilRelease !== null && daysUntilRelease < 0 && def.rolloutStage === "post_release") {
+      priorityScore = 90;
+    }
+
+    const recommendedForRelease =
+      isCover ||
+      priorityScore >= 80 ||
+      def.key === "release-announcement" ||
+      def.key === "release-motion-package";
+
+    const includedByTier = !def.proRecommended || isPro;
+
     return {
       key: def.key,
       title: def.title,
       stage: def.stage,
       stageLabel: STAGE_META[def.stage].label,
+      rolloutStage: def.rolloutStage,
+      rolloutStageLabel: ROLLOUT_STAGE_META[def.rolloutStage].label,
       dayOffset: def.dayOffset,
       offsetLabel,
       targetDate,
@@ -916,12 +1109,18 @@ export function buildArtistReleasePlan(params: {
       assignedStudio: def.assignedStudio,
       format: def.format,
       recommendedPlatforms: platforms.slice(0, 4),
+      description: def.description,
+      whyItMatters: def.whyItMatters,
       rationale: def.rationale,
       briefHint: def.briefHint,
+      includedByTier,
+      commissionable: unlocked && !isCancelled,
+      recommendedForRelease,
+      priorityScore,
       entitlementNote:
         def.proRecommended && !isPro
-          ? `Available on your plan (${revisionLimit} revisions/request; Studio Pro gives 5 priority revisions)`
-          : `${revisionLimit} included revision cycles`,
+          ? `Commissionable on demand (${revisionLimit} revisions/request; Studio Pro includes priority turnaround)`
+          : `Included workflow (${revisionLimit} revision cycles)`,
       proRecommended: def.proRecommended,
       requestId: matchingReq?.id,
       jobId: matchingJob?.id,
@@ -975,6 +1174,20 @@ export function buildArtistReleasePlan(params: {
     };
   });
 
+  const rolloutOrder: CanonicalRolloutStage[] = ["foundation", "pre_release", "release_day", "post_release"];
+  const stageGroups: RolloutStageSummary[] = rolloutOrder.map((rStage) => {
+    const items = deliverables
+      .filter((d) => d.rolloutStage === rStage)
+      .sort((a, b) => b.priorityScore - a.priorityScore);
+    return {
+      stage: rStage,
+      label: ROLLOUT_STAGE_META[rStage].label,
+      description: ROLLOUT_STAGE_META[rStage].description,
+      unlocked: isCancelled ? false : rStage === "foundation" ? true : coverMilestone.coverUnlocked,
+      items,
+    };
+  });
+
   const stats = {
     suggested: deliverables.filter((d) => d.status === "suggested_opportunity").length,
     requested: deliverables.filter((d) => d.status === "requested").length,
@@ -995,6 +1208,19 @@ export function buildArtistReleasePlan(params: {
     warnings.push(`Drop date is in ${Math.max(0, daysUntilRelease)} days and Cover Artwork is not yet approved. Prioritize cover approval immediately.`);
   }
 
+  const releaseBlueprint = buildEditableReleaseBlueprint({
+    release,
+    artistDNA,
+    artistName,
+    genre,
+    visualDirection,
+    trackCount,
+    platforms,
+    coverMilestone,
+    daysUntilRelease,
+    canonicalType,
+  });
+
   return {
     releaseId: release.id,
     releaseTitle: release.title,
@@ -1006,16 +1232,22 @@ export function buildArtistReleasePlan(params: {
     daysUntilRelease,
     coverMilestone,
     timelinePhases,
+    stageGroups,
     deliverables,
     releaseAssets,
     activeJobs: releaseJobsRaw.map(sanitizeJobForArtistClient),
+    releaseBlueprint,
     stats,
     personalizationContext: {
       artistName,
       genre,
       subgenre,
       visualDirection,
+      visualMood,
+      preferredImagery,
+      typographyCharacter,
       preferredReleaseStyle,
+      trackCount,
       platforms,
       memorySignalsUsed,
     },
@@ -1026,6 +1258,102 @@ export function buildArtistReleasePlan(params: {
       capabilities,
     },
     warnings,
+  };
+}
+
+export function buildEditableReleaseBlueprint(input: {
+  release: ReleaseRecord;
+  artistDNA?: ArtistDNARecord | null;
+  artistName?: string;
+  genre?: string;
+  visualDirection?: string;
+  trackCount?: number;
+  platforms?: string[];
+  coverMilestone?: CoverMilestoneState;
+  daysUntilRelease?: number | null;
+  canonicalType?: string;
+  forceRefresh?: boolean;
+}): ReleaseBlueprintDocument {
+  const { release, artistDNA, forceRefresh } = input;
+  const existing = (release as any).releaseBlueprint as Partial<ReleaseBlueprintDocument> | undefined;
+  const trackCount =
+    input.trackCount ??
+    (Array.isArray((release as any).tracks)
+      ? (release as any).tracks.length
+      : (release as any).masterAudioAssetId
+      ? 1
+      : 0);
+
+  const trackLabel =
+    trackCount > 1
+      ? `${trackCount} uploaded tracks`
+      : trackCount === 1
+      ? "1 uploaded master track"
+      : "audio pending upload";
+
+  const artistName = input.artistName || release.artistName || artistDNA?.artistIdentity || "Artist";
+  const genre = input.genre || release.genre || artistDNA?.genre || "Contemporary";
+  const canonicalType = input.canonicalType || normalizeReleaseType(release.releaseType);
+  const visualDir = input.visualDirection || artistDNA?.visualDirection || "Focused editorial release atmosphere";
+  const platforms = input.platforms?.length ? input.platforms : ["Spotify", "Apple Music", "Instagram", "TikTok"];
+
+  const nextAction = !trackCount
+    ? "Upload your master audio track(s) so you can preview your release cleanly alongside visuals."
+    : !input.coverMilestone?.coverUnlocked
+    ? "Upload your own cover artwork or request Cover Artwork from KeedoHub Studio to unlock promo rollout kits."
+    : input.daysUntilRelease !== null && input.daysUntilRelease !== undefined && input.daysUntilRelease <= 3
+    ? "Prepare Release Day 'Out Now' banners, streaming link sheet, and Press One-Sheet."
+    : `Schedule pre-release teaser clips and announcement graphics targeting ${platforms.slice(0, 3).join(", ")}.`;
+
+  const honestDisclosure =
+    trackCount > 0
+      ? `Grounded in your release metadata, narrative notes, Artist DNA direction, and ${trackLabel} file specs. KeedoHub generates creative direction from your song story and metadata rather than automated acoustic DSP audio analysis.`
+      : "Grounded in your release title, narrative notes, and Artist DNA direction. Upload your track(s) to organize audio alongside your creative rollout.";
+
+  if (!forceRefresh && existing && existing.summary && existing.positioning) {
+    return {
+      summary: existing.summary,
+      positioning: existing.positioning,
+      targetAudience: existing.targetAudience || `${genre} listeners across ${platforms.slice(0, 2).join(" & ")}`,
+      hooks: Array.isArray(existing.hooks) && existing.hooks.length > 0 ? existing.hooks : [
+        release.narrative?.slice(0, 110) || `Introducing "${release.title}" by ${artistName}`,
+      ],
+      stageFocus: {
+        foundation: existing.stageFocus?.foundation || `Lock ${trackLabel}, cover direction, and story notes.`,
+        pre_release: existing.stageFocus?.pre_release || `Announce "${release.title}" with pre-save and short-form vertical teasers.`,
+        release_day: existing.stageFocus?.release_day || `Deploy Release Day launch graphics, smart links, and press kit.`,
+        post_release: existing.stageFocus?.post_release || `Sustain discovery with lyric quotes and live snippet clips.`,
+      },
+      recommendedNextAction: existing.recommendedNextAction || nextAction,
+      honestDisclosure,
+      updatedAt: existing.updatedAt || release.updatedAt || new Date().toISOString(),
+      source: existing.source === "artist_edited" ? "artist_edited" : "release_grounded",
+    };
+  }
+
+  return {
+    summary:
+      release.narrative?.trim() ||
+      `"${release.title}" is a ${canonicalType} by ${artistName} (${genre}, ${trackLabel}) guided by ${visualDir}.`,
+    positioning: `Position "${release.title}" as an intimate, visually consistent ${genre} release anchored around its approved cover artwork and direct fan storytelling.`,
+    targetAudience:
+      artistDNA?.audienceDemographics ||
+      `${genre} listeners discovering new music via ${platforms.slice(0, 3).join(", ")}.`,
+    hooks: [
+      `The story behind "${release.title}": share the moment or lyric line that sparked this ${canonicalType.toLowerCase()}.`,
+      `15-second chorus preview paired with clean typography pulled from the release direction.`,
+      `Direct listening link callout designed for stories, captions, and curator pitches.`,
+    ],
+    stageFocus: {
+      foundation: `Pair ${trackLabel} with cohesive Cover Artwork (${visualDir}) before launching promotion.`,
+      pre_release: `Reveal the release date, open pre-saves, and share 2–3 short vertical hook teasers.`,
+      release_day: `Publish 'Out Now' visuals, pin your streaming smart link, and send your press snippet to curators.`,
+      post_release: `Follow up in Week 2 with lyric quote cards, performance clips, and behind-the-scenes stories.`,
+    },
+    recommendedNextAction: nextAction,
+    honestDisclosure,
+    updatedAt: new Date().toISOString(),
+    source: "release_grounded",
   };
 }
 

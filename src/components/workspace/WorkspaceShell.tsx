@@ -157,7 +157,7 @@ export function WorkspaceShell({
         ]
       : [
           { section: "releases", label: "Releases", icon: <Disc3 className="w-3.5 h-3.5" /> },
-          { section: "asset-kits", label: "Asset Kits", icon: <Package className="w-3.5 h-3.5" /> },
+          { section: "asset-kits", label: "Career Kits", icon: <Package className="w-3.5 h-3.5" /> },
           { section: "review", label: "Review Room", icon: <ShieldCheck className="w-3.5 h-3.5" /> },
           { section: "library", label: "Asset Library", icon: <LibraryBig className="w-3.5 h-3.5" /> },
           { section: "profile", label: "Artist DNA", icon: <Fingerprint className="w-3.5 h-3.5" /> },

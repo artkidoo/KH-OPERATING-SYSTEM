@@ -1,127 +1,158 @@
-import React, { useState, useEffect } from "react";
+import React, { useState } from "react";
 import { useWorkspace } from "../../context/WorkspaceContext";
-import { useAuth } from "../../context/AuthContext";
-import { api } from "../../services/api";
-import { ArtistReleasePlan } from "../../types";
 import {
   Sparkles,
   CheckCircle2,
   ArrowRight,
   Layers,
-  Lock,
+  Disc3,
 } from "lucide-react";
 
-interface AssetKitItem {
+interface CareerKitItem {
   id: string;
   name: string;
   description: string;
   category: string;
   deliverables: string[];
   status: "Delivered" | "In Production" | "Review" | "Ready to Request";
-  lastUpdated?: string;
   assetCount: number;
 }
 
-const REUSABLE_KITS: AssetKitItem[] = [
-  {
-    id: "release-kit",
-    name: "Release Asset Kit",
-    description:
-      "Core release rollout package: 3000x3000px master artwork, animated cover, Spotify canvas, streaming banners, and press one-sheet.",
-    category: "Release Rollout",
-    deliverables: [
-      "Master Cover Artwork (3000x3000px)",
-      "Animated Cover Video (ProRes / MP4)",
-      "Spotify 9:16 Canvas (8s loop)",
-      "Streaming Platform Banners (Apple, Spotify, YouTube)",
-      "Press One-Sheet PDF Summary",
-      "Release Announcement Graphic",
-    ],
-    status: "Delivered",
-    lastUpdated: "Recently updated",
-    assetCount: 6,
-  },
-  {
-    id: "social-kit",
-    name: "Social Asset Kit",
-    description:
-      "Turnkey social media promotional templates and finished assets designed for Instagram, TikTok, Twitter/X, and YouTube.",
-    category: "Social Media",
-    deliverables: [
-      "4:5 High-Engagement Carousel Frames",
-      "9:16 Full-Screen Story Teasers",
-      "1:1 Square Feed Tiles with Typography",
-      "YouTube Header & Thumbnail Stills",
-      "Twitter/X Release Banner & Promo Cards",
-    ],
-    status: "In Production",
-    lastUpdated: "Studio working now",
-    assetCount: 5,
-  },
-  {
-    id: "brand-kit",
-    name: "Artist Brand Kit",
-    description:
-      "Master visual identity assets: artist monogram, vector logotype, typography specimen, and signature color tokens.",
-    category: "Visual Identity",
-    deliverables: [
-      "Primary Monogram / Logotype (SVG & PNG)",
-      "Vector Watermark & Stage Stamp",
-      "Color Palette Guidelines & Hex Tokens",
-      "Typography Pairing & Headline Specimen",
-      "Social Avatar & Favicon Icons",
-    ],
-    status: "Delivered",
-    lastUpdated: "Master version",
-    assetCount: 5,
-  },
+const CAREER_IDENTITY_KITS: CareerKitItem[] = [
   {
     id: "epk-kit",
     name: "Electronic Press Kit (EPK)",
     description:
-      "Comprehensive media kit containing high-res press photos, official artist biography, streaming achievements, and press quotes.",
-    category: "Press & Media",
+      "Press-ready interactive dossier containing official artist biography, press photography curation, streaming achievements, and booking details.",
+    category: "Press & Booking",
     deliverables: [
-      "Master EPK Interactive PDF Dossier",
-      "Curated High-Res Press Photography",
-      "Official 200-Word & 500-Word Biographies",
-      "Streaming Milestones & Media Quotes",
-      "Booking & Management Contact Card",
-    ],
-    status: "Review",
-    lastUpdated: "Draft awaiting review",
-    assetCount: 4,
-  },
-  {
-    id: "motion-kit",
-    name: "Motion Kit",
-    description:
-      "Kinetic video teasers, audio waveform visualizers, and looping animated backdrops for stage screens and short-form video.",
-    category: "Video & Motion",
-    deliverables: [
-      "9:16 Looping Audio Visualizer for Reels & TikTok",
-      "15-Second Release Countdown Video",
-      "Looping Stage Backdrop Visuals (1080p)",
-      "Animated Social Stickers & Overlays",
-    ],
-    status: "In Production",
-    lastUpdated: "In render queue",
-    assetCount: 4,
-  },
-  {
-    id: "lyric-kit",
-    name: "Lyric Visual Kit",
-    description:
-      "Lyric cards for social carousels, kinetic typography snippets for chorus hooks, and full-length vertical lyric video visualizers.",
-    category: "Music & Lyrics",
-    deliverables: [
-      "Hook Lyric Cards (1:1 & 4:5 Carousel Stills)",
-      "Kinetic Typography Snippet for TikTok",
-      "16:9 & 9:16 Full Track Lyric Visualizer",
-      "High-Contrast Quote Cards for Stories",
+      "Master EPK Dossier Layout",
+      "Curated Press Photo Sheet Specs",
+      "200-Word & 500-Word Biographies",
+      "Streaming Milestones & Press Highlights",
+      "Management & Booking Contact Card",
     ],
     status: "Ready to Request",
-    lastUpdated: "Available on demand",
+    assetCount: 5,
+  },
+  {
+    id: "artist-bio-kit",
+    name: "Artist Biography Pack",
+    description:
+      "Cohesive narrative packaging across DSP profiles, editorial pitches, festival programs, and journalist one-pagers.",
+    category: "Editorial & Story",
+    deliverables: [
+      "Spotify & Apple Music Bio Copy",
+      "Long-Form Press Narrative (500 words)",
+      "Short Bio & Elevator Pitch (75 words)",
+      "Interview Talking Points & Quote Bank",
+    ],
+    status: "Ready to Request",
+    assetCount: 4,
+  },
+  {
+    id: "booking-onesheet-kit",
+    name: "Booking One-Sheet",
+    description:
+      "Single-page promoter & talent buyer presentation with audience stats, draw metrics, stage requirements, and routing contacts.",
+    category: "Live & Touring",
+    deliverables: [
+      "Print & PDF Booking One-Sheet",
+      "Live Performance Highlights Summary",
+      "Technical Rider & Stage Plot Outline",
+      "Festival & Venue Contact Footer",
+    ],
+    status: "Ready to Request",
+    assetCount: 4,
+  },
+  {
+    id: "press-media-kit",
+    name: "Press & Media Kit",
+    description:
+      "Publicity toolkit designed for music blogs, radio producers, playlist curators, and podcast appearances.",
+    category: "Press & Media",
+    deliverables: [
+      "Curated Hi-Res Photo Contact Sheet",
+      "Fact Sheet & Discography Snapshot",
+      "Editorial Q&A Prompt Sheet",
+      "Pronunciation & Credit Guide",
+    ],
+    status: "Ready to Request",
+    assetCount: 4,
+  },
+  {
+    id: "brand-kit",
+    name: "Artist Profile Identity Kit",
+    description:
+      "Reusable artist identity primitives: vector monogram/wordmark, profile headers, avatars, and typography direction.",
+    category: "Artist Identity",
+    deliverables: [
+      "Primary Wordmark & Monogram (SVG & PNG)",
+      "DSP & Social Banner Headers",
+      "Typography Pairing & Treatment Guide",
+      "Clean Avatar & Watermark Lockups",
+    ],
+    status: "Ready to Request",
+    assetCount: 4,
+  },
+  {
+    id: "website-landing-kit",
+    name: "Artist Website / Landing Spec",
+    description:
+      "Structured single-page hub architecture combining artist bio, featured catalog, tour dates, and direct mailing/booking capture.",
+    category: "Digital Hub",
+    deliverables: [
+      "Single-Page Hub Wireframe & Copy",
+      "Hero Visual & Embed Layout Spec",
+      "Mailing List & Booking Routing Sections",
+      "Mobile Smart-Bio Header Kit",
+    ],
+    status: "Ready to Request",
+    assetCount: 4,
+  },
+  {
+    id: "merch-graphics-kit",
+    name: "Merch Graphics Suite",
+    description:
+      "Print-ready typographic lockups, graphic marks, and apparel mockups built for drops, pop-ups, and tour tables.",
+    category: "Merch & Physical",
+    deliverables: [
+      "Front & Back Apparel Print Artwork",
+      "Woven Neck Tag & Sticker Marks",
+      "Tote Bag & Poster Lockups",
+      "Colorway Print Separation Notes",
+    ],
+    status: "Ready to Request",
+    assetCount: 4,
+  },
+  {
+    id: "performance-promo-kit",
+    name: "Performance Promotion Kit",
+    description:
+      "Reusable show flyers, gig announcement stories, stage backdrop stills, and live recap frames independent of a single release.",
+    category: "Live & Touring",
+    deliverables: [
+      "Modular Tour / Show Poster Template",
+      "9:16 Ticket Announcement Frames",
+      "Live Clip Lower-Third Titles",
+      "Venue LED Stage Screen Backdrop",
+    ],
+    status: "Ready to Request",
+    assetCount: 4,
+  },
+  {
+    id: "career-presentation-kit",
+    name: "Career & Sponsor Presentation Deck",
+    description:
+      "Multi-slide pitch deck for brand partnerships, sync licensing agencies, festival showcases, and strategic collaborators.",
+    category: "Partnerships",
+    deliverables: [
+      "10-Slide Artist Partnership Deck",
+      "Audience & Cultural Reach Overview",
+      "Brand Collaboration & Sync Case Frames",
+      "Executive Contact & Closing Slide",
+    ],
+    status: "Ready to Request",
     assetCount: 4,
   },
 ];
@@ -133,57 +164,28 @@ export function AssetKitsView({
   onNotify: (m: string, t?: "success" | "info" | "error") => void;
   onNavigateSection?: (section: string) => void;
 }) {
-  const { submitStudioRequest, assets, creativeRequests, activeRelease } = useWorkspace();
-  const { activeWorkspace } = useAuth();
-  const [selectedKitId, setSelectedKitId] = useState<string>("release-kit");
+  const { submitStudioRequest, assets, creativeRequests } = useWorkspace();
+  const [selectedKitId, setSelectedKitId] = useState<string>("epk-kit");
   const [isRequesting, setIsRequesting] = useState(false);
-  const [activePlan, setActivePlan] = useState<ArtistReleasePlan | null>(null);
 
-  useEffect(() => {
-    let cancelled = false;
-    if (!activeWorkspace?.id || !activeRelease?.id) {
-      setActivePlan(null);
-      return;
-    }
-    api.releases
-      .getPlan(activeWorkspace.id, activeRelease.id)
-      .then((res) => {
-        if (!cancelled) setActivePlan(res.plan);
-      })
-      .catch(() => {
-        if (!cancelled) setActivePlan(null);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [activeWorkspace?.id, activeRelease?.id, activeRelease?.updatedAt, creativeRequests.length]);
-
-  const RELEASE_SCOPED_KIT_IDS = new Set(["release-kit", "social-kit", "motion-kit", "lyric-kit"]);
-
-  const kitsWithLiveStatus = REUSABLE_KITS.map((kit) => {
-    const isReleaseScoped = RELEASE_SCOPED_KIT_IDS.has(kit.id);
+  const kitsWithLiveStatus = CAREER_IDENTITY_KITS.map((kit) => {
     const matchingReq = creativeRequests.find((r) => {
       if (r.status === "cancelled") return false;
-      if (isReleaseScoped && activeRelease?.id && r.releaseId !== activeRelease.id) {
-        return false;
-      }
       return (
         r.serviceId === `srv_${kit.id}` ||
         (r as any).metadata?.kitId === kit.id ||
         r.releaseAssetKey === kit.id
       );
     });
-    const matchingAssets = assets.filter((a) => {
-      if (isReleaseScoped && activeRelease?.id && a.releaseId !== activeRelease.id) {
-        return false;
-      }
-      return (
-        a.metadata?.kitId === kit.id ||
-        a.metadata?.releaseAssetKey === kit.id
-      );
-    });
-    let liveStatus: AssetKitItem["status"] = "Ready to Request";
-    if (matchingAssets.length > 0 || matchingReq?.lifecycleStatus === "DELIVERED" || matchingReq?.status === "completed") {
+    const matchingAssets = assets.filter(
+      (a) => a.metadata?.kitId === kit.id || a.metadata?.releaseAssetKey === kit.id
+    );
+    let liveStatus: CareerKitItem["status"] = "Ready to Request";
+    if (
+      matchingAssets.length > 0 ||
+      matchingReq?.lifecycleStatus === "DELIVERED" ||
+      matchingReq?.status === "completed"
+    ) {
       liveStatus = "Delivered";
     } else if (matchingReq?.lifecycleStatus === "CLIENT_REVIEW" || matchingReq?.status === "review") {
       liveStatus = "Review";
@@ -191,59 +193,41 @@ export function AssetKitsView({
       liveStatus = "In Production";
     }
 
-    const coverLocked =
-      isReleaseScoped &&
-      Boolean(activeRelease) &&
-      activeRelease?.status !== "cancelled" &&
-      Boolean(activePlan) &&
-      !activePlan!.coverMilestone.coverUnlocked;
-
-    const cancelledReleaseLocked = isReleaseScoped && activeRelease?.status === "cancelled";
-
     return {
       ...kit,
       status: liveStatus,
       assetCount: matchingAssets.length > 0 ? matchingAssets.length : kit.deliverables.length,
-      coverLocked,
-      cancelledReleaseLocked,
     };
   });
 
   const selectedKit =
     kitsWithLiveStatus.find((k) => k.id === selectedKitId) || kitsWithLiveStatus[0];
 
-  const handleRequestKit = async (kit: AssetKitItem) => {
+  const handleRequestKit = async (kit: CareerKitItem) => {
     setIsRequesting(true);
     try {
-      const targetReleaseId =
-        kit.id === "release-kit" || kit.id === "motion-kit" || kit.id === "social-kit" || kit.id === "lyric-kit"
-          ? activeRelease?.id
-          : undefined;
       await submitStudioRequest({
-        title: activeRelease && targetReleaseId ? `${kit.name}: ${activeRelease.title}` : `Request Asset Kit: ${kit.name}`,
+        title: `Career Kit: ${kit.name}`,
         serviceId: `srv_${kit.id}`,
         serviceName: `${kit.name} Production`,
-        releaseId: targetReleaseId,
-        releaseAssetKey: targetReleaseId ? kit.id : undefined,
-        briefDetails: `Artist requested complete production of ${kit.name}.\nIncludes:\n${kit.deliverables.join(
+        briefDetails: `Artist requested reusable career & identity package: ${kit.name}.\nIncludes:\n- ${kit.deliverables.join(
           "\n- "
-        )}\n\nDeliver to artist Library upon completion.`,
-        priority: "high",
+        )}\n\nCalibrate using Artist DNA and deliver finished files to workspace Library.`,
+        priority: "medium",
         metadata: {
           kitId: kit.id,
           kitName: kit.name,
-          releaseId: targetReleaseId,
-          releaseAssetKey: targetReleaseId ? kit.id : undefined,
+          kitScope: "career_identity",
           deliverablesCount: kit.deliverables.length,
         },
       } as any);
 
       onNotify(
-        `Production requested for ${kit.name}. KeedoHub Studio designers will deliver your completed assets.`,
+        `Commissioned ${kit.name}. Track status in Studio Requests and download finished masters from Library.`,
         "success"
       );
     } catch (err: any) {
-      onNotify(err.message || "Failed to request kit", "error");
+      onNotify(err.message || "Failed to request career kit", "error");
     } finally {
       setIsRequesting(false);
     }
@@ -265,25 +249,32 @@ export function AssetKitsView({
   return (
     <div className="workspace-page space-y-6 max-w-6xl mx-auto">
       {/* Header Banner */}
-      <div className="bento-card-highlight p-4 sm:p-6 md:p-8">
+      <div className="bento-card-highlight p-4 sm:p-6 md:p-8 space-y-4">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div className="space-y-1">
             <div className="inline-flex items-center gap-2 font-mono text-[10px] font-bold tracking-[0.18em] text-[var(--accent-pill-text)] uppercase">
               <span className="h-[1px] w-4 bg-[var(--accent-color)]" />
-              <span>Delivered Production Assets</span>
+              <span>Evergreen Career Infrastructure</span>
             </div>
             <h1 className="text-2xl md:text-3xl font-bold text-[var(--bento-text)]">
-              Artist Asset Kits
+              Career &amp; Identity Kits
             </h1>
             <p className="text-xs md:text-sm text-[var(--bento-muted)] max-w-2xl">
-              Turnkey, studio-produced creative kits delivered directly to your
-              workspace. KeedoHub Studio designers create every deliverable—no
-              DIY design required.
+              Reusable artist career kits—EPK, bios, booking one-sheets, merch, and presentation decks—built around your long-term identity rather than a single drop.
             </p>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
             <button
+              type="button"
+              onClick={() => onNavigateSection?.("releases")}
+              className="flex items-center gap-2 rounded-xl border border-[var(--accent-border)] bg-[var(--accent-light)] px-4 py-2.5 text-xs font-bold text-[var(--accent-pill-text)] hover:opacity-90 cursor-pointer"
+            >
+              <Disc3 className="w-4 h-4" />
+              <span>Release Rollout Assets</span>
+            </button>
+            <button
+              type="button"
               onClick={() => onNavigateSection?.("library")}
               className="flex items-center gap-2 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-card)] hover:bg-[var(--bento-elevated)] px-4 py-2.5 text-xs font-bold text-[var(--bento-text)] transition-colors cursor-pointer"
             >
@@ -296,10 +287,10 @@ export function AssetKitsView({
 
       {/* Kit Grid and Details */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Left column: List of Reusable Kits */}
+        {/* Left column: List of Career & Identity Kits */}
         <div className="lg:col-span-1 space-y-3">
           <h3 className="text-xs font-bold tracking-wider text-[var(--bento-muted)] uppercase px-1">
-            Production Kits
+            Career &amp; Press Packages
           </h3>
           <div className="grid grid-cols-2 lg:grid-cols-1 gap-2.5">
             {kitsWithLiveStatus.map((kit) => {
@@ -332,7 +323,7 @@ export function AssetKitsView({
                     </p>
                   </div>
                   <div className="flex items-center justify-between text-[10px] text-[var(--bento-subtle)] mt-2.5 sm:mt-3 pt-2 border-t border-[var(--bento-border)]">
-                    <span className="tabular-nums">{kit.deliverables.length} Items</span>
+                    <span className="tabular-nums">{kit.deliverables.length} Deliverables</span>
                     <span className="hidden sm:inline">{kit.category}</span>
                   </div>
                 </div>
@@ -367,73 +358,40 @@ export function AssetKitsView({
               </div>
 
               <button
-                onClick={() => handleRequestKit(selectedKit)}
-                disabled={isRequesting || selectedKit.coverLocked || selectedKit.cancelledReleaseLocked}
-                title={
-                  selectedKit.cancelledReleaseLocked
-                    ? "Cannot request kits for a cancelled release"
-                    : selectedKit.coverLocked
-                    ? "Approve Cover Artwork Milestone 1 first to unlock this kit"
-                    : undefined
-                }
-                className={`flex items-center gap-2 rounded-xl px-5 py-2.5 text-xs font-bold transition-all shrink-0 ${
-                  selectedKit.coverLocked || selectedKit.cancelledReleaseLocked
-                    ? "border border-[var(--bento-border)] bg-[var(--bento-elevated)] text-[var(--bento-muted)] cursor-not-allowed"
-                    : "bg-theme-accent shadow-sm cursor-pointer disabled:opacity-50"
-                }`}
+                type="button"
+                onClick={() => void handleRequestKit(selectedKit)}
+                disabled={isRequesting}
+                className="flex items-center gap-2 rounded-xl px-5 py-2.5 text-xs font-bold transition-all shrink-0 bg-theme-accent shadow-sm cursor-pointer disabled:opacity-50"
               >
-                {selectedKit.coverLocked || selectedKit.cancelledReleaseLocked ? (
-                  <Lock className="w-4 h-4 text-amber-500" />
-                ) : (
-                  <Sparkles className="w-4 h-4" />
-                )}
+                <Sparkles className="w-4 h-4" />
                 <span>
                   {isRequesting
                     ? "Submitting..."
-                    : selectedKit.cancelledReleaseLocked
-                    ? "Release Cancelled"
-                    : selectedKit.coverLocked
-                    ? "Approve Cover Artwork First"
                     : selectedKit.status === "Delivered"
                     ? "Request Updated Kit"
-                    : "Request This Kit from Studio"}
+                    : "Request Career Kit"}
                 </span>
               </button>
             </div>
-            {(selectedKit.coverLocked || selectedKit.cancelledReleaseLocked) && (
-              <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-                <p className="text-xs text-amber-800 dark:text-amber-200">
-                  {selectedKit.cancelledReleaseLocked
-                    ? `Active release "${activeRelease?.title}" is cancelled. Select or create an active release before requesting release-scoped kits.`
-                    : `Milestone 1 Cover Artwork must be approved for "${activeRelease?.title}" before downstream rollout kits can be commissioned.`}
-                </p>
-                <button
-                  onClick={() => onNavigateSection?.("releases")}
-                  className="text-xs font-bold text-amber-700 dark:text-amber-300 underline cursor-pointer shrink-0"
-                >
-                  Open Releases Hub
-                </button>
-              </div>
-            )}
 
             {/* Deliverables Checklist */}
             <div className="space-y-3">
               <h3 className="text-sm font-bold text-[var(--bento-text)] flex items-center gap-2">
                 <Layers className="w-4 h-4 text-[var(--accent-pill-text)]" />
-                <span>Included Deliverables in this Kit</span>
+                <span>Included Career Deliverables</span>
               </h3>
 
-              <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-3">
                 {selectedKit.deliverables.map((item, index) => (
                   <div
                     key={index}
-                    className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-2.5 sm:p-3.5 flex items-start gap-2 sm:gap-3"
+                    className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-3 flex items-start gap-2.5"
                   >
-                    <CheckCircle2 className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-emerald-500 shrink-0 mt-0.5" />
+                    <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
                     <div className="min-w-0">
-                      <p className="text-[11px] sm:text-xs font-bold text-[var(--bento-text)] leading-snug">{item}</p>
-                      <p className="text-[10px] text-[var(--bento-subtle)] mt-0.5 hidden sm:block">
-                        Calibrated for master streaming & social specifications
+                      <p className="text-xs font-bold text-[var(--bento-text)] leading-snug">{item}</p>
+                      <p className="text-[10px] text-[var(--bento-subtle)] mt-0.5">
+                        Synced to Artist DNA for press, touring &amp; brand partners
                       </p>
                     </div>
                   </div>
@@ -441,23 +399,23 @@ export function AssetKitsView({
               </div>
             </div>
 
-            {/* Studio Production Assurance */}
-            <div className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-4 flex items-center justify-between gap-4">
+            {/* Link to Release Rollouts vs Career Kits */}
+            <div className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div className="space-y-0.5">
                 <p className="text-xs font-bold text-[var(--bento-text)]">
-                  Production by KeedoHub Designers
+                  Looking for Single/EP cover art or launch teasers?
                 </p>
                 <p className="text-[11px] text-[var(--bento-muted)]">
-                  Finished files are uploaded directly to your workspace Library
-                  ready for high-resolution download.
+                  Release-specific cover artwork, pre-save visuals, launch graphics, and lyric clips live inside your Release Command Center.
                 </p>
               </div>
 
               <button
-                onClick={() => onNavigateSection?.("library")}
+                type="button"
+                onClick={() => onNavigateSection?.("releases")}
                 className="rounded-xl bg-[var(--bento-elevated)] hover:opacity-85 border border-[var(--bento-border)] px-4 py-2 text-xs font-bold text-[var(--bento-text)] transition-colors cursor-pointer shrink-0"
               >
-                Open Library
+                Open Releases Hub
               </button>
             </div>
           </div>

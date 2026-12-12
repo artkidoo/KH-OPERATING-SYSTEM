@@ -853,10 +853,179 @@ export const api = {
       });
     },
 
-    delete: async (workspaceId: string, releaseId: string) => {
-      return request<{ message: string }>(`/api/workspaces/${workspaceId}/releases/${releaseId}`, {
-        method: "DELETE",
+    delete: async (workspaceId: string, releaseId: string, reason?: string) => {
+      return request<{ action?: "deleted" | "archived"; message: string; release?: Release }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/releases/${encodeURIComponent(releaseId)}`,
+        {
+          method: "DELETE",
+          ...(reason ? { body: JSON.stringify({ reason }) } : {}),
+        }
+      );
+    },
+
+    archive: async (workspaceId: string, releaseId: string, reason?: string) => {
+      return request<{ release: Release; message: string }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/releases/${encodeURIComponent(releaseId)}/archive`,
+        {
+          method: "POST",
+          body: JSON.stringify({ reason }),
+        }
+      );
+    },
+
+    cancel: async (workspaceId: string, releaseId: string, reason?: string) => {
+      return request<{ release: Release; cancelledRequestIds: string[]; cancelledJobIds: string[] }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/releases/${encodeURIComponent(releaseId)}/cancel`,
+        {
+          method: "POST",
+          body: JSON.stringify({ reason }),
+        }
+      );
+    },
+
+    saveBlueprint: async (
+      workspaceId: string,
+      releaseId: string,
+      payload: {
+        blueprint?: any;
+        forceRefresh?: boolean;
+        smartLinks?: Record<string, string>;
+        publicEnabled?: boolean;
+        publicSlug?: string;
+        visualDirectionOverride?: Record<string, string>;
+      }
+    ) => {
+      return request<{ release: Release; releaseBlueprint: any }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/releases/${encodeURIComponent(releaseId)}/blueprint`,
+        {
+          method: "PUT",
+          body: JSON.stringify(payload),
+        }
+      );
+    },
+
+    uploadCover: async (
+      workspaceId: string,
+      releaseId: string,
+      file: File
+    ): Promise<{
+      release: Release;
+      asset: Asset;
+      inspection: {
+        format: string;
+        mimeType: string;
+        width: number;
+        height: number;
+        aspectRatio: string;
+        sizeBytes: number;
+        warnings: string[];
+      };
+    }> => {
+      const token = getStoredToken();
+      const resp = await fetch(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/releases/${encodeURIComponent(releaseId)}/cover`,
+        {
+          method: "POST",
+          headers: {
+            ...(token ? { Authorization: `Bearer ${token}` } : {}),
+            "x-file-name": encodeURIComponent(file.name),
+            "Content-Type": file.type || "application/octet-stream",
+          },
+          body: file,
+        }
+      );
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok) {
+        throw new Error(data?.error || `Cover upload failed (HTTP ${resp.status})`);
+      }
+      return data;
+    },
+
+    uploadTrack: (
+      workspaceId: string,
+      releaseId: string,
+      file: File,
+      options?: {
+        trackId?: string;
+        trackTitle?: string;
+        trackNumber?: number;
+        onProgress?: (percent: number) => void;
+      }
+    ): Promise<{ asset: Asset; track: any; release: Release }> => {
+      return new Promise((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        const url = `/api/workspaces/${encodeURIComponent(workspaceId)}/releases/${encodeURIComponent(releaseId)}/tracks`;
+        xhr.open("POST", url, true);
+        const token = getStoredToken();
+        if (token) {
+          xhr.setRequestHeader("Authorization", `Bearer ${token}`);
+        }
+        xhr.setRequestHeader("x-file-name", encodeURIComponent(file.name));
+        if (options?.trackTitle) xhr.setRequestHeader("x-track-title", encodeURIComponent(options.trackTitle));
+        if (options?.trackId) xhr.setRequestHeader("x-track-id", encodeURIComponent(options.trackId));
+        if (options?.trackNumber) xhr.setRequestHeader("x-track-number", String(options.trackNumber));
+        xhr.setRequestHeader("Content-Type", file.type || "application/octet-stream");
+
+        xhr.upload.onprogress = (evt) => {
+          if (evt.lengthComputable && options?.onProgress) {
+            options.onProgress(Math.min(99, Math.round((evt.loaded / evt.total) * 100)));
+          }
+        };
+
+        xhr.onload = () => {
+          let parsed: any = null;
+          try {
+            parsed = xhr.responseText ? JSON.parse(xhr.responseText) : null;
+          } catch {
+            parsed = null;
+          }
+          if (xhr.status === 401) {
+            setStoredToken(null);
+            window.dispatchEvent(new CustomEvent(AUTH_EXPIRED_EVENT));
+          }
+          if (xhr.status >= 200 && xhr.status < 300) {
+            options?.onProgress?.(100);
+            resolve(parsed);
+          } else {
+            reject(new Error(parsed?.error || `Track upload failed (HTTP ${xhr.status})`));
+          }
+        };
+
+        xhr.onerror = () => reject(new Error("Network error while uploading track"));
+        xhr.send(file);
       });
+    },
+
+    updateTrack: async (
+      workspaceId: string,
+      releaseId: string,
+      trackId: string,
+      updates: { title?: string; trackNumber?: number; notes?: string; isrc?: string }
+    ) => {
+      return request<{ track: any; release: Release }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/releases/${encodeURIComponent(releaseId)}/tracks/${encodeURIComponent(trackId)}`,
+        {
+          method: "PATCH",
+          body: JSON.stringify(updates),
+        }
+      );
+    },
+
+    reorderTracks: async (workspaceId: string, releaseId: string, orderedTrackIds: string[]) => {
+      return request<{ release: Release }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/releases/${encodeURIComponent(releaseId)}/tracks/reorder`,
+        {
+          method: "POST",
+          body: JSON.stringify({ orderedTrackIds }),
+        }
+      );
+    },
+
+    removeTrack: async (workspaceId: string, releaseId: string, trackId: string) => {
+      return request<{ success: boolean; release: Release; removedAssetId?: string }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/releases/${encodeURIComponent(releaseId)}/tracks/${encodeURIComponent(trackId)}`,
+        { method: "DELETE" }
+      );
     },
 
     getPlan: async (workspaceId: string, releaseId: string) => {
@@ -1702,6 +1871,30 @@ export const api = {
       ) => {
         return request<{ success: boolean; job: ProductionJob; intelligence: AdminJobIntelligenceReport }>(
           `/api/admin/production/jobs/${encodeURIComponent(jobId)}/rubric-override`,
+          { method: "POST", body: JSON.stringify(data) }
+        );
+      },
+      getArtConsole: async (jobId: string, recipeId?: string) => {
+        const qs = recipeId ? `?recipeId=${encodeURIComponent(recipeId)}` : "";
+        return request<{ success: boolean; console: any }>(
+          `/api/admin/production/jobs/${encodeURIComponent(jobId)}/art-direction/console${qs}`
+        );
+      },
+      generateArtDraft: async (
+        jobId: string,
+        data: { recipeId?: string; customPrompt?: string; customDirectionNotes?: string; includeTypography?: boolean; deliverableId?: string }
+      ) => {
+        return request<{ success: boolean; version: any; inspection: any; console: any }>(
+          `/api/admin/production/jobs/${encodeURIComponent(jobId)}/art-direction/generate`,
+          { method: "POST", body: JSON.stringify(data) }
+        );
+      },
+      publishArtProof: async (
+        jobId: string,
+        data: { deliverableId: string; versionId: string; clientNote?: string }
+      ) => {
+        return request<{ success: boolean; job: ProductionJob; version: any }>(
+          `/api/admin/production/jobs/${encodeURIComponent(jobId)}/art-direction/publish`,
           { method: "POST", body: JSON.stringify(data) }
         );
       },
@@ -3445,6 +3638,16 @@ export const api = {
     getPortfolioBySlug: async (slug: string) => {
       return request<{ success: boolean; item: PortfolioCaseStudy }>(
         `/api/public/portfolio/${encodeURIComponent(slug)}`
+      );
+    },
+    getPublicArtistBySlug: async (slug: string) => {
+      return request<{ success: boolean; artist: any }>(
+        `/api/public/artists/${encodeURIComponent(slug)}`
+      );
+    },
+    getPublicReleaseBySlug: async (slug: string) => {
+      return request<{ success: boolean; release: any }>(
+        `/api/public/releases/${encodeURIComponent(slug)}`
       );
     },
     getSeo: async () => {

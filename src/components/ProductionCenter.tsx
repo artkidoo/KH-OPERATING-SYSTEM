@@ -39,6 +39,8 @@ import {
   History,
   HelpCircle,
   Cpu,
+  Sparkles,
+  Image as ImageIcon,
 } from "lucide-react";
 
 import { canAdvanceProduction } from "../domain/productionWorkflow";
@@ -132,6 +134,10 @@ function isJobOverdue(job: ProductionJob): boolean {
   if (!job.dueDate || job.dueDate === "Flexible") return false;
   const ms = new Date(job.dueDate).getTime();
   return Number.isFinite(ms) && ms < Date.now();
+}
+
+function isTerminalJobStatus(status?: ProductionJobStatus): boolean {
+  return status === "DELIVERED" || status === "CANCELLED";
 }
 
 const DEFAULT_QC_CHECKS: InternalQcCheckItem[] = [
@@ -246,6 +252,19 @@ export function ProductionCenter({
   const [overrideRationale, setOverrideRationale] = useState("");
   const [submittingOverride, setSubmittingOverride] = useState(false);
 
+  // Phase 26.1: Internal Admin KeedoHub Art Direction Console (Artist Jobs Only)
+  const [artConsole, setArtConsole] = useState<any | null>(null);
+  const [loadingArtConsole, setLoadingArtConsole] = useState(false);
+  const [artRecipeId, setArtRecipeId] = useState("editorial-monochrome");
+  const [artPrompt, setArtPrompt] = useState("");
+  const [artCustomNotes, setArtCustomNotes] = useState("");
+  const [artIncludeTypography, setArtIncludeTypography] = useState(false);
+  const [artTargetDeliverableId, setArtTargetDeliverableId] = useState("");
+  const [generatingArt, setGeneratingArt] = useState(false);
+  const [artConsoleError, setArtConsoleError] = useState<string | null>(null);
+  const [publishingVersionId, setPublishingVersionId] = useState<string | null>(null);
+  const [publishClientNote, setPublishClientNote] = useState("");
+
   const fetchOrchestrationRuns = async () => {
     try {
       setLoadingOrchestration(true);
@@ -281,6 +300,28 @@ export function ProductionCenter({
       setIntelligence(null);
     } finally {
       setLoadingIntel(false);
+    }
+  };
+
+  const fetchArtConsole = async (jobId: string, recipeId?: string) => {
+    try {
+      setLoadingArtConsole(true);
+      setArtConsoleError(null);
+      const res = await api.production.jobs.getArtConsole(jobId, recipeId);
+      const c = res.console;
+      setArtConsole(c);
+      if (c?.selectedRecipeId) setArtRecipeId(c.selectedRecipeId);
+      if (c?.promptDraft) setArtPrompt(c.promptDraft);
+      if (Array.isArray(c?.deliverables) && c.deliverables.length > 0) {
+        setArtTargetDeliverableId((prev) =>
+          prev && c.deliverables.some((d: any) => d.id === prev) ? prev : c.deliverables[0].id
+        );
+      }
+    } catch (err: unknown) {
+      setArtConsole(null);
+      setArtConsoleError(err instanceof Error ? err.message : "Failed to load Art Direction Console");
+    } finally {
+      setLoadingArtConsole(false);
     }
   };
 
@@ -351,8 +392,15 @@ export function ProductionCenter({
       setBlockReasonInput("");
       setOverrideRationale("");
       void fetchJobIntelligence(selectedJob.id);
+      if (selectedJob.identity === "artist") {
+        void fetchArtConsole(selectedJob.id);
+      } else {
+        setArtConsole(null);
+        setArtConsoleError(null);
+      }
     } else {
       setIntelligence(null);
+      setArtConsole(null);
     }
   }, [selectedJob?.id, selectedJob?.version]);
 
@@ -402,6 +450,59 @@ export function ProductionCenter({
       await handleConcurrencyOrError(err, "Failed to record human decision");
     } finally {
       setSubmittingOverride(false);
+    }
+  };
+
+  const handleSelectArtRecipe = async (nextRecipeId: string) => {
+    setArtRecipeId(nextRecipeId);
+    if (!selectedJob || selectedJob.identity !== "artist") return;
+    await fetchArtConsole(selectedJob.id, nextRecipeId);
+  };
+
+  const handleGenerateArtDraft = async () => {
+    if (!selectedJob || selectedJob.identity !== "artist") return;
+    try {
+      setGeneratingArt(true);
+      setArtConsoleError(null);
+      const res = await api.production.jobs.generateArtDraft(selectedJob.id, {
+        recipeId: artRecipeId,
+        customPrompt: artPrompt.trim() || undefined,
+        customDirectionNotes: artCustomNotes.trim() || undefined,
+        includeTypography: artIncludeTypography,
+        deliverableId: artTargetDeliverableId || undefined,
+      });
+      if (res.console) setArtConsole(res.console);
+      onNotify("Internal AI cover concept generated for Admin QC review.", "success");
+      await fetchJobs();
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Unable to generate artwork proof.";
+      setArtConsoleError(msg);
+      onNotify(msg, "error");
+    } finally {
+      setGeneratingArt(false);
+    }
+  };
+
+  const handlePublishArtProof = async (deliverableId: string, versionId: string) => {
+    if (!selectedJob || selectedJob.identity !== "artist") return;
+    try {
+      setPublishingVersionId(versionId);
+      setArtConsoleError(null);
+      await api.production.jobs.publishArtProof(selectedJob.id, {
+        deliverableId,
+        versionId,
+        clientNote: publishClientNote.trim() || undefined,
+      });
+      setPublishClientNote("");
+      onNotify("Approved concept proof published to Client Review.", "success");
+      await fetchArtConsole(selectedJob.id, artRecipeId);
+      await fetchJobs();
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Failed to publish proof to client review.";
+      setArtConsoleError(msg);
+      onNotify(msg, "error");
+    } finally {
+      setPublishingVersionId(null);
     }
   };
 
@@ -1967,6 +2068,263 @@ export function ProductionCenter({
                 <p className="text-xs text-zinc-500">Select a production job to inspect creative intelligence.</p>
               )}
             </div>
+
+            {/* Phase 26.1: KeedoHub Art Direction Console (Admin Internal Only — Artist Jobs) */}
+            {selectedJob.identity === "artist" && (
+              <div className="rounded-3xl border border-red-900/40 bg-zinc-950 p-6 space-y-5">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800 pb-3">
+                  <div>
+                    <h3 className="text-base font-bold text-white flex items-center gap-2">
+                      <Sparkles className="w-4 h-4 text-red-400" />
+                      KeedoHub Art Direction Console
+                    </h3>
+                    <p className="text-xs text-zinc-400">
+                      Internal visual direction workbench. Structured release &amp; DNA context stays inside Admin HQ — never expose raw prompts or unapproved AI drafts to the artist.
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span
+                      className={`rounded-md border px-2.5 py-1 text-[10px] font-bold uppercase ${
+                        artConsole?.geminiConfigured
+                          ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-300"
+                          : "border-amber-500/30 bg-amber-500/10 text-amber-300"
+                      }`}
+                    >
+                      {artConsole?.geminiConfigured
+                        ? `Model Ready · ${artConsole.activeImageModel || "gemini-3.1-flash-lite-image"}`
+                        : "GEMINI_API_KEY Not Configured"}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => void fetchArtConsole(selectedJob.id, artRecipeId)}
+                      disabled={loadingArtConsole}
+                      className="inline-flex items-center gap-1 rounded-xl border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-[11px] font-bold text-zinc-200 hover:text-white cursor-pointer"
+                    >
+                      <RefreshCw className={`w-3 h-3 ${loadingArtConsole ? "animate-spin" : ""}`} />
+                      Sync Context
+                    </button>
+                  </div>
+                </div>
+
+                {loadingArtConsole && !artConsole ? (
+                  <p className="text-xs text-zinc-400 py-3">Loading artist creative direction context...</p>
+                ) : artConsole ? (
+                  <div className="space-y-4">
+                    {/* Structured Artist & Release Context Summary */}
+                    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 rounded-2xl border border-zinc-800 bg-zinc-900/40 p-4 text-xs">
+                      <div>
+                        <span className="text-[10px] uppercase tracking-wider text-zinc-500 block">Artist / Project</span>
+                        <span className="font-bold text-white">{artConsole.contextSummary?.artistName}</span>
+                        {artConsole.contextSummary?.releaseTitle && (
+                          <p className="text-[11px] text-zinc-300 mt-0.5">
+                            {artConsole.contextSummary.releaseTitle} ({artConsole.contextSummary.releaseType || "Release"})
+                          </p>
+                        )}
+                      </div>
+                      <div>
+                        <span className="text-[10px] uppercase tracking-wider text-zinc-500 block">Visual Mood</span>
+                        <span className="text-zinc-200">{artConsole.contextSummary?.visualMood || "Editorial studio default"}</span>
+                      </div>
+                      <div>
+                        <span className="text-[10px] uppercase tracking-wider text-zinc-500 block">Preferred Imagery &amp; Type</span>
+                        <span className="text-zinc-200">
+                          {artConsole.contextSummary?.preferredImagery || "Open art direction"} ·{" "}
+                          {artConsole.contextSummary?.typographyCharacter || "Clean sans/serif"}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-[10px] uppercase tracking-wider text-zinc-500 block">Track Context / Avoid</span>
+                        <span className="text-zinc-200 tabular-nums">
+                          {artConsole.contextSummary?.trackCount || 0} audio tracks
+                        </span>
+                        {Array.isArray(artConsole.contextSummary?.avoidList) &&
+                          artConsole.contextSummary.avoidList.length > 0 && (
+                            <p className="text-[11px] text-amber-300 mt-0.5 truncate">
+                              Avoid: {artConsole.contextSummary.avoidList.join(", ")}
+                            </p>
+                          )}
+                      </div>
+                    </div>
+
+                    {/* Visual Recipe & Prompt Composer */}
+                    <div className="grid gap-3 sm:grid-cols-3">
+                      <div className="sm:col-span-2">
+                        <label className="block text-[10px] font-bold uppercase tracking-wider text-zinc-400 mb-1">
+                          Art Direction Recipe
+                        </label>
+                        <select
+                          value={artRecipeId}
+                          onChange={(e) => void handleSelectArtRecipe(e.target.value)}
+                          className="w-full rounded-xl bg-zinc-900 border border-zinc-800 px-3 py-2 text-xs text-white focus:outline-none focus:border-red-500"
+                        >
+                          {(artConsole.recipes || []).map((r: any) => (
+                            <option key={r.id} value={r.id}>
+                              {r.name} — {r.familyLabel}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-bold uppercase tracking-wider text-zinc-400 mb-1">
+                          Target Deliverable Slot
+                        </label>
+                        <select
+                          value={artTargetDeliverableId}
+                          onChange={(e) => setArtTargetDeliverableId(e.target.value)}
+                          className="w-full rounded-xl bg-zinc-900 border border-zinc-800 px-3 py-2 text-xs text-white focus:outline-none focus:border-red-500"
+                        >
+                          {(artConsole.deliverables || []).map((d: any) => (
+                            <option key={d.id} value={d.id}>
+                              {d.title} ({d.versionsCount} vers)
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+
+                    <div>
+                      <div className="flex items-center justify-between mb-1">
+                        <label className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">
+                          Internal Art Prompt (Human-Editable, Never Shown to Client)
+                        </label>
+                        <label className="inline-flex items-center gap-1.5 text-[11px] text-zinc-300 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={artIncludeTypography}
+                            onChange={(e) => setArtIncludeTypography(e.target.checked)}
+                            className="rounded border-zinc-700 bg-zinc-900 text-red-600"
+                          />
+                          Include release title typography in concept
+                        </label>
+                      </div>
+                      <textarea
+                        rows={3}
+                        value={artPrompt}
+                        onChange={(e) => setArtPrompt(e.target.value)}
+                        className="w-full rounded-xl bg-zinc-900 border border-zinc-800 px-3 py-2 text-xs text-zinc-100 leading-relaxed focus:outline-none focus:border-red-500"
+                      />
+                    </div>
+
+                    <div className="grid gap-3 sm:grid-cols-[1fr_auto] items-end">
+                      <div>
+                        <label className="block text-[10px] font-bold uppercase tracking-wider text-zinc-400 mb-1">
+                          Producer Direction Add-On Notes (Optional)
+                        </label>
+                        <input
+                          type="text"
+                          value={artCustomNotes}
+                          onChange={(e) => setArtCustomNotes(e.target.value)}
+                          placeholder="e.g. Emphasize warm crimson twilight reflection, silhouette centered low"
+                          className="w-full rounded-xl bg-zinc-900 border border-zinc-800 px-3 py-2 text-xs text-white focus:outline-none focus:border-red-500"
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => void handleGenerateArtDraft()}
+                        disabled={generatingArt || isTerminalJobStatus(selectedJob.status)}
+                        className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#991B1B] hover:bg-[#7F1D1D] px-4 py-2.5 text-xs font-bold text-white cursor-pointer disabled:opacity-50"
+                      >
+                        <Sparkles className="w-3.5 h-3.5" />
+                        {generatingArt ? "Generating Proof..." : "Generate Cover Proof (Gemini)"}
+                      </button>
+                    </div>
+
+                    {!artConsole.geminiConfigured && (
+                      <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5 text-[11px] text-amber-200">
+                        Gemini image generation is currently offline because <code className="font-mono">GEMINI_API_KEY</code> is not configured in this environment. You can still compose prompts here or upload studio artwork proofs in Deliverables below.
+                      </div>
+                    )}
+
+                    {artConsoleError && (
+                      <div className="rounded-xl border border-red-500/40 bg-red-500/10 px-3.5 py-2.5 text-[11px] text-red-200">
+                        {artConsoleError}
+                      </div>
+                    )}
+
+                    {/* Internal Draft Proofs Ready for Human QC & Client Publishing */}
+                    {Array.isArray(artConsole.internalDrafts) && artConsole.internalDrafts.length > 0 && (
+                      <div className="space-y-3 pt-2 border-t border-zinc-800">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-xs font-bold text-white flex items-center gap-1.5">
+                            <ImageIcon className="w-3.5 h-3.5 text-red-400" />
+                            Internal Studio Concept Drafts ({artConsole.internalDrafts.length})
+                          </span>
+                          <input
+                            type="text"
+                            value={publishClientNote}
+                            onChange={(e) => setPublishClientNote(e.target.value)}
+                            placeholder="Optional client note when publishing proof..."
+                            className="w-full sm:w-72 rounded-xl bg-zinc-900 border border-zinc-800 px-3 py-1.5 text-[11px] text-white"
+                          />
+                        </div>
+
+                        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                          {artConsole.internalDrafts.map((draft: any) => (
+                            <div
+                              key={draft.versionId}
+                              className="rounded-2xl border border-zinc-800 bg-zinc-900/60 overflow-hidden flex flex-col"
+                            >
+                              <div className="aspect-square bg-[#23232A] relative overflow-hidden">
+                                {draft.previewUrl ? (
+                                  <img
+                                    src={draft.previewUrl}
+                                    alt={draft.fileName || "Internal artwork draft"}
+                                    className="w-full h-full object-cover"
+                                  />
+                                ) : (
+                                  <div className="w-full h-full flex items-center justify-center text-xs text-zinc-500">
+                                    No preview
+                                  </div>
+                                )}
+                                <span className="absolute top-2 left-2 rounded-md bg-black/75 px-2 py-0.5 text-[9px] font-bold uppercase text-purple-300 border border-purple-500/40">
+                                  Internal Only · v{draft.versionNumber}
+                                </span>
+                              </div>
+                              <div className="p-3 space-y-2 flex-1 flex flex-col justify-between">
+                                <div className="space-y-1">
+                                  <p className="text-xs font-bold text-white truncate">
+                                    {draft.deliverableTitle}
+                                  </p>
+                                  {draft.generationModel && (
+                                    <p className="text-[10px] font-mono text-zinc-400 truncate">
+                                      {draft.generationModel} · {draft.recipeId || "studio"}
+                                    </p>
+                                  )}
+                                  {draft.notes && (
+                                    <p className="text-[11px] text-zinc-400 line-clamp-2">
+                                      {draft.notes}
+                                    </p>
+                                  )}
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    void handlePublishArtProof(draft.deliverableId, draft.versionId)
+                                  }
+                                  disabled={
+                                    publishingVersionId === draft.versionId ||
+                                    isTerminalJobStatus(selectedJob.status)
+                                  }
+                                  className="w-full rounded-xl bg-emerald-700 hover:bg-emerald-600 px-3 py-1.5 text-[11px] font-bold text-white cursor-pointer disabled:opacity-50"
+                                >
+                                  {publishingVersionId === draft.versionId
+                                    ? "Publishing..."
+                                    : "Publish Proof to Client Review"}
+                                </button>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <p className="text-xs text-zinc-500">
+                    {artConsoleError || "Art direction console context unavailable."}
+                  </p>
+                )}
+              </div>
+            )}
 
             {/* Phase 6: Explicit Internal Studio QC Gate (Internal Only) */}
             <div className="rounded-3xl border border-zinc-800 bg-zinc-950 p-6 space-y-4">

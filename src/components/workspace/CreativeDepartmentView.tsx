@@ -215,7 +215,7 @@ export function CreativeDepartmentView({
       category: "Social & DSP Rollout",
       description:
         "Once your cover artwork is approved, commission coordinated vertical Canvas loops, lyric cards, and launch graphics.",
-      actionLabel: "Explore Asset Kits",
+      actionLabel: "Explore Career Kits",
       onAction: () => setArtistTab("asset-kits"),
     },
     {
@@ -257,7 +257,7 @@ export function CreativeDepartmentView({
             }`}
           >
             <Package className="w-3.5 h-3.5 shrink-0" />
-            <span>Asset Kits</span>
+            <span>Career Kits</span>
           </button>
           <button
             type="button"

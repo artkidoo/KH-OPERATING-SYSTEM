@@ -115,6 +115,12 @@ import {
   verifyAudioAccessToken,
 } from "./audio/audioStorage";
 import {
+  inspectCoverImageBuffer,
+  storeCoverImageBuffer,
+} from "./audio/imageInspector";
+import { generateGeminiCoverArtwork } from "./ai/geminiClient";
+import { buildAdminArtConsoleState, buildArtDirectionPromptDraft } from "./ai/artDirectionConsole";
+import {
   resolveServerWorkspacePlan,
   isDemoModeEnabled,
   createRateLimiter,
@@ -135,6 +141,7 @@ import {
   isCoverArtworkRequest,
   extractReleaseAssetKeyFromInput,
   buildArtistReleasePlan,
+  buildEditableReleaseBlueprint,
   buildGroundedReleaseStrategyFallback,
   sanitizeJobForArtistClient,
 } from "./domain/artistReleaseOS.js";
@@ -2208,10 +2215,15 @@ apiRouter.post("/workspaces/:workspaceId/releases", requireAuth, requireWorkspac
     "masterAudioSizeBytes",
     "masterAudioSha256",
     "masterAudioUploadedAt",
+    "tracks",
+    "archived",
+    "archivedAt",
+    "archiveReason",
+    "archivedBy",
   ];
   for (const field of serverDerivedCreateFields) {
     if (req.body && field in req.body) {
-      return res.status(403).json({ error: `Forbidden: '${field}' is server-derived and must be uploaded via the release audio endpoint` });
+      return res.status(403).json({ error: `Forbidden: '${field}' is server-derived and cannot be supplied during release creation` });
     }
   }
   const coverCheck = validateAssetUrlField(coverUrl, "coverUrl");
@@ -2334,6 +2346,11 @@ function handleUpdateRelease(req: AuthenticatedRequest, res: Response) {
     "masterAudioSizeBytes",
     "masterAudioSha256",
     "masterAudioUploadedAt",
+    "tracks",
+    "archived",
+    "archivedAt",
+    "archiveReason",
+    "archivedBy",
   ];
   for (const field of serverDerivedFields) {
     if (req.body && field in req.body) {
@@ -2415,9 +2432,111 @@ apiRouter.delete("/workspaces/:workspaceId/releases/:releaseId", requireAuth, re
   if (!canDeleteWorkspaceContent(req.user!, req.params.workspaceId)) {
     return res.status(403).json({ error: "Forbidden: Insufficient permissions to delete releases" });
   }
-  const success = db.deleteRelease(req.params.releaseId, req.params.workspaceId);
+  const { workspaceId, releaseId } = req.params;
+  const safety = db.inspectReleaseDeletionSafety(releaseId, workspaceId);
+  if (safety.mode === "not_found") {
+    return res.status(404).json({ error: "Release not found" });
+  }
+  if (safety.mode === "blocked_payment") {
+    return res.status(409).json({
+      error: safety.reason,
+      code: "RELEASE_OBLIGATION_ACTIVE",
+      safety,
+    });
+  }
+  if (safety.mode === "requires_cancellation") {
+    return res.status(409).json({
+      error: safety.reason,
+      code: "ACTIVE_PRODUCTION_EXISTS",
+      safety,
+    });
+  }
+  if (safety.mode === "archive_preserve") {
+    try {
+      const archiveReason =
+        typeof req.body?.reason === "string" && req.body.reason.trim() ? req.body.reason.trim() : safety.reason;
+      const archivedRelease = db.archiveRelease(releaseId, workspaceId, req.user!.id, archiveReason);
+      db.logActivity(
+        workspaceId,
+        req.user!.id,
+        req.user!.email,
+        "ARCHIVE_RELEASE",
+        "release",
+        releaseId,
+        `Archived release '${archivedRelease.title}' while preserving studio & delivery records`
+      );
+      return res.json({
+        action: "archived",
+        message: "Release archived safely while preserving production, asset, and billing history.",
+        release: archivedRelease,
+      });
+    } catch (err: any) {
+      return res.status(400).json({ error: err?.message || "Failed to archive release" });
+    }
+  }
+  const success = db.deleteRelease(releaseId, workspaceId);
   if (!success) return res.status(404).json({ error: "Release not found" });
-  res.json({ message: "Release deleted successfully" });
+  db.logActivity(
+    workspaceId,
+    req.user!.id,
+    req.user!.email,
+    "DELETE_RELEASE",
+    "release",
+    releaseId,
+    "Deleted clean draft release"
+  );
+  res.json({ action: "deleted", message: "Release deleted successfully" });
+});
+
+apiRouter.post("/workspaces/:workspaceId/releases/:releaseId/archive", requireAuth, requireWorkspaceAccess, requireWorkspaceIdentity("artist"), (req: AuthenticatedRequest, res: Response) => {
+  if (!canDeleteWorkspaceContent(req.user!, req.params.workspaceId)) {
+    return res.status(403).json({ error: "Forbidden: Insufficient permissions to archive releases" });
+  }
+  const { workspaceId, releaseId } = req.params;
+  const safety = db.inspectReleaseDeletionSafety(releaseId, workspaceId);
+  if (safety.mode === "not_found") return res.status(404).json({ error: "Release not found" });
+  if (safety.mode === "blocked_payment") {
+    return res.status(409).json({ error: safety.reason, code: "RELEASE_OBLIGATION_ACTIVE", safety });
+  }
+  if (safety.mode === "requires_cancellation") {
+    return res.status(409).json({ error: safety.reason, code: "ACTIVE_PRODUCTION_EXISTS", safety });
+  }
+  try {
+    const archiveReason = typeof req.body?.reason === "string" ? req.body.reason.trim() : undefined;
+    const release = db.archiveRelease(releaseId, workspaceId, req.user!.id, archiveReason);
+    db.logActivity(workspaceId, req.user!.id, req.user!.email, "ARCHIVE_RELEASE", "release", releaseId, `Archived release '${release.title}'`);
+    res.json({ release, message: "Release archived cleanly." });
+  } catch (err: any) {
+    res.status(400).json({ error: err?.message || "Failed to archive release" });
+  }
+});
+
+apiRouter.post("/workspaces/:workspaceId/releases/:releaseId/cancel", requireAuth, requireWorkspaceAccess, requireWorkspaceIdentity("artist"), (req: AuthenticatedRequest, res: Response) => {
+  if (!canEditWorkspaceContent(req.user!, req.params.workspaceId)) {
+    return res.status(403).json({ error: "Forbidden: Insufficient permissions to cancel releases" });
+  }
+  const { workspaceId, releaseId } = req.params;
+  const safety = db.inspectReleaseDeletionSafety(releaseId, workspaceId);
+  if (safety.mode === "not_found") return res.status(404).json({ error: "Release not found" });
+  if (safety.mode === "blocked_payment") {
+    return res.status(409).json({ error: safety.reason, code: "RELEASE_OBLIGATION_ACTIVE", safety });
+  }
+  try {
+    const cancelReason = typeof req.body?.reason === "string" ? req.body.reason.trim() : undefined;
+    const result = db.cancelReleaseSafely(releaseId, workspaceId, req.user!.id, cancelReason);
+    db.logActivity(
+      workspaceId,
+      req.user!.id,
+      req.user!.email,
+      "CANCEL_RELEASE",
+      "release",
+      releaseId,
+      `Cancelled release '${result.release.title}' (${result.cancelledRequestsCount} active requests cancelled)`
+    );
+    res.json(result);
+  } catch (err: any) {
+    res.status(400).json({ error: err?.message || "Failed to cancel release" });
+  }
 });
 
 apiRouter.get("/workspaces/:workspaceId/releases/:releaseId/plan", requireAuth, requireWorkspaceAccess, requireWorkspaceIdentity("artist"), (req: AuthenticatedRequest, res: Response) => {
@@ -2608,6 +2727,438 @@ apiRouter.delete(
       `Removed master audio from '${release.title}'${result.archived ? " (archived for existing production brief)" : ""}`
     );
     res.json({ success: true, ...result });
+  }
+);
+
+// --- Phase 26.1 Multi-Track Release Audio & Uploaded Cover Artwork ---
+apiRouter.post(
+  "/workspaces/:workspaceId/releases/:releaseId/tracks",
+  requireAuth,
+  requireWorkspaceAccess,
+  requireWorkspaceIdentity("artist"),
+  (req: AuthenticatedRequest, res: Response) => {
+    const { workspaceId, releaseId } = req.params;
+    if (!canEditWorkspaceContent(req.user!, workspaceId)) {
+      return res.status(403).json({ error: "Forbidden: Insufficient permissions to upload release tracks" });
+    }
+    const release = db.getReleases(workspaceId).find((r) => r.id === releaseId);
+    if (!release) return res.status(404).json({ error: "Release not found in this workspace" });
+    if (release.status === "cancelled") {
+      return res.status(409).json({
+        error: "Cannot upload tracks to a cancelled release.",
+        code: "CANCELLED_RELEASE_AUDIO_BLOCKED",
+      });
+    }
+    if (!Buffer.isBuffer(req.body) || req.body.length === 0) {
+      return res.status(400).json({ error: "Audio file payload is empty or invalid" });
+    }
+
+    const maxMb = db.getPlatformSettings()?.maxUploadSizeMb || 50;
+    const maxBytes = maxMb * 1024 * 1024;
+    if (req.body.length > maxBytes) {
+      return res.status(413).json({
+        error: `Audio track exceeds maximum workspace upload limit of ${maxMb} MB`,
+        code: "UPLOAD_SIZE_LIMIT_EXCEEDED",
+      });
+    }
+
+    const headerVal = (name: string): string => {
+      const v = req.headers[name];
+      const raw = Array.isArray(v) ? v[0] : v;
+      if (!raw) return "";
+      try {
+        return decodeURIComponent(String(raw));
+      } catch {
+        return String(raw);
+      }
+    };
+
+    const decodedName = headerVal("x-file-name") || String(req.query.fileName || "");
+    const trackTitle = (headerVal("x-track-title") || String(req.query.trackTitle || req.query.title || "")).trim();
+    const trackId = (headerVal("x-track-id") || String(req.query.trackId || "")).trim() || undefined;
+    const rawNum = Number(headerVal("x-track-number") || req.query.trackNumber);
+    const trackNumber = Number.isFinite(rawNum) && rawNum > 0 ? Math.floor(rawNum) : undefined;
+
+    const metaCheck = parseAudioUploadMeta(decodedName, String(req.headers["content-type"] || ""));
+    if (metaCheck.ok === false) return res.status(400).json({ error: metaCheck.error });
+
+    const magicCheck = validateAudioMagicBytes(req.body, metaCheck.ext);
+    if (magicCheck.ok === false) return res.status(400).json({ error: magicCheck.error });
+
+    const entitlements = db.getWorkspaceEntitlements(workspaceId, true);
+    if (entitlements) {
+      const usage = db.getWorkspaceUsageMetrics(workspaceId);
+      const projectedStorage = usage.storageBytesUsed + req.body.length;
+      if (projectedStorage > entitlements.limits.storageBytes) {
+        return res.status(403).json({
+          error: `Workspace storage limit (${entitlements.limits.storageMB} MB) reached on ${entitlements.effectivePlanCode}.`,
+          code: "STORAGE_QUOTA_EXCEEDED",
+        });
+      }
+    }
+
+    const stored = storePrivateAudioBuffer({
+      workspaceId,
+      releaseId,
+      ext: metaCheck.ext,
+      buffer: req.body,
+    });
+
+    const derivedTitle =
+      trackTitle ||
+      metaCheck.safeName.replace(/\.[a-z0-9]{2,5}$/i, "").replace(/[-_]+/g, " ").trim() ||
+      `Track ${(release.tracks?.length || 0) + 1}`;
+
+    const result = db.attachReleaseTrackAudio(
+      workspaceId,
+      releaseId,
+      { trackId, title: derivedTitle, trackNumber },
+      {
+        name: metaCheck.safeName,
+        category: "audio",
+        url: "",
+        size: stored.sizeBytes,
+        mimeType: metaCheck.canonicalMime,
+        fileExtension: metaCheck.ext,
+        sha256: stored.sha256,
+        storageKey: stored.storageKey,
+        formatLabel: metaCheck.formatLabel,
+        tags: ["master-audio", metaCheck.formatLabel, release.title],
+        metadata: {
+          releaseId,
+          releaseTitle: release.title,
+          uploadedByUserId: req.user!.id,
+        },
+      }
+    );
+
+    db.logActivity(
+      workspaceId,
+      req.user!.id,
+      req.user!.email,
+      "UPLOAD_RELEASE_TRACK",
+      "release",
+      releaseId,
+      `Uploaded track '${result.track.title}' (${metaCheck.formatLabel}) to '${release.title}'`
+    );
+
+    res.status(201).json(result);
+  }
+);
+
+apiRouter.patch(
+  "/workspaces/:workspaceId/releases/:releaseId/tracks/:trackId",
+  requireAuth,
+  requireWorkspaceAccess,
+  requireWorkspaceIdentity("artist"),
+  (req: AuthenticatedRequest, res: Response) => {
+    const { workspaceId, releaseId, trackId } = req.params;
+    if (!canEditWorkspaceContent(req.user!, workspaceId)) {
+      return res.status(403).json({ error: "Forbidden: Insufficient permissions to update track metadata" });
+    }
+    const { title, trackNumber, notes, isrc } = req.body || {};
+    if (title !== undefined && (!String(title).trim() || String(title).trim().length > 140)) {
+      return res.status(400).json({ error: "Track title must be between 1 and 140 characters" });
+    }
+    try {
+      const result = db.updateReleaseTrack(workspaceId, releaseId, trackId, {
+        ...(title !== undefined ? { title: String(title).trim() } : {}),
+        ...(trackNumber !== undefined ? { trackNumber: Number(trackNumber) } : {}),
+        ...(notes !== undefined ? { notes: String(notes).slice(0, 500) } : {}),
+        ...(isrc !== undefined ? { isrc: String(isrc).trim().slice(0, 40) } : {}),
+      });
+      res.json(result);
+    } catch (err: any) {
+      res.status(404).json({ error: err?.message || "Track not found" });
+    }
+  }
+);
+
+apiRouter.post(
+  "/workspaces/:workspaceId/releases/:releaseId/tracks/reorder",
+  requireAuth,
+  requireWorkspaceAccess,
+  requireWorkspaceIdentity("artist"),
+  (req: AuthenticatedRequest, res: Response) => {
+    const { workspaceId, releaseId } = req.params;
+    if (!canEditWorkspaceContent(req.user!, workspaceId)) {
+      return res.status(403).json({ error: "Forbidden: Insufficient permissions to reorder tracks" });
+    }
+    const orderedIds = Array.isArray(req.body?.orderedTrackIds) ? req.body.orderedTrackIds : null;
+    if (!orderedIds || orderedIds.length === 0) {
+      return res.status(400).json({ error: "orderedTrackIds array is required" });
+    }
+    try {
+      const release = db.reorderReleaseTracks(workspaceId, releaseId, orderedIds);
+      res.json({ release });
+    } catch (err: any) {
+      res.status(404).json({ error: err?.message || "Failed to reorder tracks" });
+    }
+  }
+);
+
+apiRouter.delete(
+  "/workspaces/:workspaceId/releases/:releaseId/tracks/:trackId",
+  requireAuth,
+  requireWorkspaceAccess,
+  requireWorkspaceIdentity("artist"),
+  (req: AuthenticatedRequest, res: Response) => {
+    const { workspaceId, releaseId, trackId } = req.params;
+    if (!canEditWorkspaceContent(req.user!, workspaceId)) {
+      return res.status(403).json({ error: "Forbidden: Insufficient permissions to remove release tracks" });
+    }
+    try {
+      const result = db.removeReleaseTrack(workspaceId, releaseId, trackId);
+      db.logActivity(
+        workspaceId,
+        req.user!.id,
+        req.user!.email,
+        "REMOVE_RELEASE_TRACK",
+        "release",
+        releaseId,
+        `Removed track ${trackId} from release`
+      );
+      res.json({ success: true, ...result });
+    } catch (err: any) {
+      res.status(404).json({ error: err?.message || "Track not found" });
+    }
+  }
+);
+
+apiRouter.post(
+  "/workspaces/:workspaceId/releases/:releaseId/cover",
+  requireAuth,
+  requireWorkspaceAccess,
+  requireWorkspaceIdentity("artist"),
+  (req: AuthenticatedRequest, res: Response) => {
+    const { workspaceId, releaseId } = req.params;
+    if (!canEditWorkspaceContent(req.user!, workspaceId)) {
+      return res.status(403).json({ error: "Forbidden: Insufficient permissions to upload cover artwork" });
+    }
+    const release = db.getReleases(workspaceId).find((r) => r.id === releaseId);
+    if (!release) {
+      return res.status(404).json({ error: "Release not found in this workspace" });
+    }
+    if (release.status === "cancelled") {
+      return res.status(409).json({
+        error: "Cannot attach cover artwork to a cancelled release.",
+        code: "CANCELLED_RELEASE_COVER_BLOCKED",
+      });
+    }
+
+    let buffer: Buffer | null = null;
+    let fileName = "";
+    let declaredMime = String(req.headers["content-type"] || "");
+
+    if (Buffer.isBuffer(req.body)) {
+      buffer = req.body;
+      const rawHeaderName = Array.isArray(req.headers["x-file-name"])
+        ? req.headers["x-file-name"][0]
+        : req.headers["x-file-name"];
+      try {
+        fileName = rawHeaderName ? decodeURIComponent(String(rawHeaderName)) : "";
+      } catch {
+        fileName = String(rawHeaderName || "");
+      }
+    } else if (req.body && typeof req.body === "object" && typeof req.body.dataUrl === "string") {
+      fileName = String(req.body.fileName || "cover-artwork");
+      const m = req.body.dataUrl.match(/^data:([^;]+);base64,([A-Za-z0-9+/=\s]+)$/);
+      if (!m) {
+        return res.status(400).json({ error: "Invalid image dataUrl encoding. Use PNG, JPEG, or WEBP." });
+      }
+      declaredMime = m[1];
+      buffer = Buffer.from(m[2].replace(/\s+/g, ""), "base64");
+    }
+
+    if (!buffer || buffer.length === 0) {
+      return res.status(400).json({ error: "Cover artwork file is empty or invalid." });
+    }
+
+    const inspected = inspectCoverImageBuffer(buffer, { declaredMime });
+    if (inspected.ok === false || !inspected.ext || !inspected.mimeType || !inspected.width || !inspected.height) {
+      return res.status(400).json({
+        error: inspected.technicalErrors[0] || "Cover artwork image validation failed.",
+        code: "INVALID_COVER_IMAGE",
+      });
+    }
+
+    const stored = storeCoverImageBuffer({
+      workspaceId,
+      releaseId,
+      ext: inspected.ext,
+      buffer,
+    });
+
+    const result = db.attachUploadedReleaseCover(
+      workspaceId,
+      releaseId,
+      {
+        name: fileName || stored.fileName,
+        category: "cover",
+        assetKind: "cover",
+        url: stored.publicPath,
+        size: stored.sizeBytes,
+        mimeType: inspected.mimeType,
+        dimensions: `${inspected.width}x${inspected.height}`,
+        fileExtension: inspected.ext,
+        sha256: stored.sha256,
+        storageKey: stored.storageKey,
+        tags: ["cover-artwork", release.title],
+        metadata: {
+          releaseId,
+          releaseTitle: release.title,
+          uploadedByUserId: req.user!.id,
+        },
+      },
+      {
+        width: inspected.width,
+        height: inspected.height,
+        aspectRatio: inspected.aspectRatio,
+        format: inspected.format || "PNG",
+        mimeType: inspected.mimeType,
+        sizeBytes: stored.sizeBytes,
+        warnings: inspected.warnings,
+        meetsSquareMaster: inspected.meetsSquareMaster,
+        source: "uploaded",
+        updatedAt: new Date().toISOString(),
+      }
+    );
+
+    db.logActivity(
+      workspaceId,
+      req.user!.id,
+      req.user!.email,
+      "UPLOAD_RELEASE_COVER",
+      "release",
+      releaseId,
+      `Uploaded release cover artwork (${inspected.width}x${inspected.height}px ${inspected.format}) for '${release.title}'`
+    );
+
+    res.status(201).json({
+      release: result.release,
+      asset: result.asset,
+      inspection: {
+        format: inspected.format,
+        mimeType: inspected.mimeType,
+        width: inspected.width,
+        height: inspected.height,
+        aspectRatio: inspected.aspectRatio,
+        sizeBytes: stored.sizeBytes,
+        warnings: inspected.warnings,
+      },
+    });
+  }
+);
+
+apiRouter.put(
+  "/workspaces/:workspaceId/releases/:releaseId/blueprint",
+  requireAuth,
+  requireWorkspaceAccess,
+  requireWorkspaceIdentity("artist"),
+  (req: AuthenticatedRequest, res: Response) => {
+    const { workspaceId, releaseId } = req.params;
+    if (!canEditWorkspaceContent(req.user!, workspaceId)) {
+      return res.status(403).json({ error: "Forbidden: Insufficient permissions to update release blueprint" });
+    }
+    const release = db.getReleases(workspaceId).find((r) => r.id === releaseId);
+    if (!release) return res.status(404).json({ error: "Release not found" });
+
+    const {
+      blueprint,
+      forceRefresh,
+      smartLinks,
+      publicEnabled,
+      publicSlug,
+      visualDirectionOverride,
+    } = req.body || {};
+
+    const artistDNA = db.getArtistDNA(workspaceId);
+    const patch: Record<string, any> = {};
+
+    if (forceRefresh) {
+      const requests = db.getCreativeRequests(workspaceId);
+      const jobs = db.getProductionJobs(workspaceId);
+      const assets = db.getAssets(workspaceId);
+      const plan = buildArtistReleasePlan({
+        release,
+        artistDNA,
+        creativeMemoryItems: db.getCreativeMemoryItems(workspaceId),
+        requests,
+        jobs,
+        assets,
+        planTier: resolveServerWorkspacePlan(db.getWorkspaceById(workspaceId)),
+      });
+      patch.releaseBlueprint = buildEditableReleaseBlueprint({
+        release,
+        artistDNA,
+        coverMilestone: plan.coverMilestone,
+        daysUntilRelease: plan.daysUntilRelease,
+        platforms: plan.personalizationContext.platforms,
+        forceRefresh: true,
+      });
+    } else if (blueprint && typeof blueprint === "object") {
+      const current = buildEditableReleaseBlueprint({ release, artistDNA });
+      patch.releaseBlueprint = {
+        ...current,
+        ...(typeof blueprint.summary === "string" ? { summary: blueprint.summary.trim().slice(0, 1200) } : {}),
+        ...(typeof blueprint.positioning === "string" ? { positioning: blueprint.positioning.trim().slice(0, 1200) } : {}),
+        ...(typeof blueprint.targetAudience === "string" ? { targetAudience: blueprint.targetAudience.trim().slice(0, 600) } : {}),
+        ...(Array.isArray(blueprint.hooks)
+          ? { hooks: blueprint.hooks.map((h: any) => String(h || "").trim()).filter(Boolean).slice(0, 8) }
+          : {}),
+        ...(blueprint.stageFocus && typeof blueprint.stageFocus === "object"
+          ? {
+              stageFocus: {
+                foundation: String(blueprint.stageFocus.foundation ?? current.stageFocus.foundation).trim().slice(0, 400),
+                pre_release: String(blueprint.stageFocus.pre_release ?? current.stageFocus.pre_release).trim().slice(0, 400),
+                release_day: String(blueprint.stageFocus.release_day ?? current.stageFocus.release_day).trim().slice(0, 400),
+                post_release: String(blueprint.stageFocus.post_release ?? current.stageFocus.post_release).trim().slice(0, 400),
+              },
+            }
+          : {}),
+        ...(typeof blueprint.recommendedNextAction === "string"
+          ? { recommendedNextAction: blueprint.recommendedNextAction.trim().slice(0, 500) }
+          : {}),
+        updatedAt: new Date().toISOString(),
+        source: "artist_edited",
+      };
+    }
+
+    if (smartLinks && typeof smartLinks === "object") {
+      const cleanLinks: Record<string, string> = {};
+      for (const key of ["spotify", "appleMusic", "audiomack", "boomplay", "youtube", "presave", "custom"]) {
+        const val = (smartLinks as any)[key];
+        if (typeof val === "string" && val.trim()) {
+          const chk = validateAssetUrlField(val.trim(), `smartLinks.${key}`);
+          if (!chk.ok) return res.status(400).json({ error: chk.error });
+          if (chk.value) cleanLinks[key] = chk.value;
+        }
+      }
+      patch.smartLinks = cleanLinks;
+    }
+
+    if (publicEnabled !== undefined) {
+      patch.publicEnabled = Boolean(publicEnabled);
+    }
+    if (typeof publicSlug === "string" && publicSlug.trim()) {
+      const normalized = publicSlug
+        .toLowerCase()
+        .replace(/[^a-z0-9-]+/g, "-")
+        .replace(/^-|-$/g, "")
+        .slice(0, 60);
+      if (normalized) patch.publicSlug = normalized;
+    }
+    if (visualDirectionOverride && typeof visualDirectionOverride === "object") {
+      patch.visualDirectionOverride = {
+        visualMood: String(visualDirectionOverride.visualMood || "").trim().slice(0, 200),
+        preferredImagery: String(visualDirectionOverride.preferredImagery || "").trim().slice(0, 300),
+        typographyCharacter: String(visualDirectionOverride.typographyCharacter || "").trim().slice(0, 200),
+        directionNotes: String(visualDirectionOverride.directionNotes || "").trim().slice(0, 600),
+      };
+    }
+
+    const updated = db.updateRelease(releaseId, workspaceId, patch);
+    res.json({ release: updated, releaseBlueprint: updated.releaseBlueprint });
   }
 );
 
@@ -5300,7 +5851,9 @@ apiRouter.get("/workspaces/:workspaceId/production-jobs", requireAuth, requireWo
   const { projectId } = req.query;
   const jobs = db.getProductionJobs(req.params.workspaceId, projectId as string | undefined);
   const isAdmin = isFullSystemAdmin(req.user!.systemRole);
-  const sanitized = jobs.map((job) => (isAdmin ? job : sanitizeJobForClient(job)));
+  const sanitized = jobs.map((job) =>
+    isAdmin ? job : job.identity === "artist" ? sanitizeJobForArtistClient(job) : sanitizeJobForClient(job)
+  );
   const paged = applyOptionalPagination(sanitized, req.query as Record<string, any>);
   res.json({ jobs: paged.items, total: paged.pagination.total, pagination: paged.pagination });
 });
@@ -5311,7 +5864,9 @@ apiRouter.get("/workspaces/:workspaceId/production-jobs/:jobId", requireAuth, re
     return res.status(404).json({ error: "Production job not found" });
   }
   const isAdmin = isFullSystemAdmin(req.user!.systemRole);
-  res.json({ job: isAdmin ? job : sanitizeJobForClient(job) });
+  res.json({
+    job: isAdmin ? job : job.identity === "artist" ? sanitizeJobForArtistClient(job) : sanitizeJobForClient(job),
+  });
 });
 
 apiRouter.post("/workspaces/:workspaceId/production-jobs/:jobId/clarify", requireAuth, requireWorkspaceAccess, (req: AuthenticatedRequest, res: Response) => {
@@ -6463,6 +7018,188 @@ apiRouter.put("/admin/production/jobs/:jobId/art-direction", requireAuth, requir
 
   return res.json({ success: true, job: updatedJob, intelligence });
 });
+
+// Phase 26.1: Internal Admin KeedoHub Art Direction Console (Never exposed to client workspace endpoints)
+apiRouter.get(
+  "/admin/production/jobs/:jobId/art-direction/console",
+  requireAuth,
+  requireAdmin(["super_admin", "admin"]),
+  (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const recipeId = typeof req.query.recipeId === "string" ? req.query.recipeId : undefined;
+      const state = buildAdminArtConsoleState(req.params.jobId, recipeId);
+      return res.json({ success: true, console: state });
+    } catch (err: any) {
+      return res.status(404).json({ error: err?.message || "Production job not found" });
+    }
+  }
+);
+
+apiRouter.post(
+  "/admin/production/jobs/:jobId/art-direction/generate",
+  requireAuth,
+  requireAdmin(["super_admin", "admin"]),
+  async (req: AuthenticatedRequest, res: Response) => {
+    const job = db.getProductionJobById(req.params.jobId);
+    if (!job) return res.status(404).json({ error: "Production job not found" });
+    if (isTerminalJobStatus(job.status)) {
+      return res.status(409).json({ error: `Cannot generate drafts when job is '${job.status}'` });
+    }
+
+    const { recipeId, customPrompt, customDirectionNotes, includeTypography, deliverableId } = req.body || {};
+    const release = job.releaseId
+      ? db.getReleases(job.workspaceId, { includeArchived: true }).find((r) => r.id === job.releaseId) || null
+      : null;
+
+    const draftMeta = buildArtDirectionPromptDraft({
+      job,
+      release,
+      recipeId: typeof recipeId === "string" ? recipeId : undefined,
+      customDirectionNotes: typeof customDirectionNotes === "string" ? customDirectionNotes : undefined,
+      includeTypography: Boolean(includeTypography),
+    });
+
+    const finalPrompt =
+      typeof customPrompt === "string" && customPrompt.trim().length >= 12
+        ? customPrompt.trim().slice(0, 2000)
+        : draftMeta.prompt;
+
+    const gen = await generateGeminiCoverArtwork({
+      prompt: finalPrompt,
+      aspectRatio: "1:1",
+    });
+
+    if (gen.ok === false) {
+      return res.status(gen.configured ? 502 : 503).json({
+        success: false,
+        configured: gen.configured,
+        error: gen.error,
+      });
+    }
+
+    const inspected = inspectCoverImageBuffer(gen.buffer, {
+      declaredMime: gen.mimeType,
+    });
+
+    if (inspected.ok === false || !inspected.ext || !inspected.mimeType) {
+      return res.status(422).json({
+        success: false,
+        configured: true,
+        error: `Generated asset failed image technical validation: ${inspected.technicalErrors[0] || "Invalid image output"}`,
+      });
+    }
+
+    const stored = storeCoverImageBuffer({
+      workspaceId: job.workspaceId,
+      releaseId: job.releaseId || job.id,
+      ext: inspected.ext,
+      buffer: gen.buffer,
+    });
+
+    const targetDeliverable =
+      (deliverableId && (job.deliverables || []).find((d) => d.id === deliverableId)) ||
+      (job.deliverables || []).find((d) => d.category === "cover") ||
+      (job.deliverables || [])[0];
+
+    if (!targetDeliverable) {
+      return res.status(400).json({ error: "No deliverable slot available on this job to store proof" });
+    }
+
+    const added = db.addDeliverableVersion(job.id, targetDeliverable.id, {
+      title: `${draftMeta.recipe.name} Concept Draft`,
+      previewUrl: stored.publicPath,
+      fileUrl: stored.publicPath,
+      fileSizeBytes: stored.sizeBytes,
+      fileType: inspected.mimeType,
+      checksum: stored.sha256,
+      specsVerified: inspected.warnings.length === 0,
+      validationSummary: `${inspected.width}×${inspected.height}px ${inspected.format}${inspected.warnings.length ? ` • Warnings: ${inspected.warnings.join("; ")}` : " • Technical check clear"}`,
+      notes: `Internal Art Direction proof via ${gen.model} (${draftMeta.recipe.name}). Review internally before publishing to client.`,
+      uploadedBy: req.user!.fullName || req.user!.email || "KeedoHub Art Director",
+      actorId: req.user!.id,
+      status: "internal_review",
+      artifactOrigin: "ai_generated_draft",
+    });
+
+    // Attach internal-only trace metadata on the version (stripped by sanitizeJobForArtistClient)
+    const verRef = added.job.deliverables
+      .find((d) => d.id === targetDeliverable.id)
+      ?.versions.find((v) => v.id === added.version.id) as any;
+    if (verRef) {
+      verRef.recipeId = draftMeta.recipe.id;
+      verRef.generationModel = gen.model;
+      verRef.internalPrompt = finalPrompt;
+      db.updateProductionJob(job.id, { deliverables: added.job.deliverables });
+    }
+
+    logProductionAudit(req, "ADMIN_ART_CONSOLE_DRAFT_GENERATED", "production_job", job.id, job.serviceName, {
+      workspaceId: job.workspaceId,
+      recipeId: draftMeta.recipe.id,
+      model: gen.model,
+      dimensions: `${inspected.width}x${inspected.height}`,
+    });
+
+    return res.status(201).json({
+      success: true,
+      version: added.version,
+      inspection: {
+        format: inspected.format,
+        width: inspected.width,
+        height: inspected.height,
+        aspectRatio: inspected.aspectRatio,
+        warnings: inspected.warnings,
+      },
+      console: buildAdminArtConsoleState(job.id, draftMeta.recipe.id),
+    });
+  }
+);
+
+apiRouter.post(
+  "/admin/production/jobs/:jobId/art-direction/publish",
+  requireAuth,
+  requireAdmin(["super_admin", "admin"]),
+  (req: AuthenticatedRequest, res: Response) => {
+    const job = db.getProductionJobById(req.params.jobId);
+    if (!job) return res.status(404).json({ error: "Production job not found" });
+    if (isTerminalJobStatus(job.status)) {
+      return res.status(409).json({ error: `Cannot publish proof when job is '${job.status}'` });
+    }
+    const { deliverableId, versionId, clientNote } = req.body || {};
+    const targetDel = (job.deliverables || []).find((d) => d.id === deliverableId);
+    const sourceVer = targetDel?.versions.find((v) => v.id === versionId);
+    if (!targetDel || !sourceVer) {
+      return res.status(404).json({ error: "Draft version not found on job" });
+    }
+
+    const published = db.addDeliverableVersion(job.id, targetDel.id, {
+      title: sourceVer.title.replace(/\s*Concept Draft$/i, "") + " Proof",
+      previewUrl: sourceVer.previewUrl,
+      fileUrl: sourceVer.fileUrl,
+      fileSizeBytes: sourceVer.fileSizeBytes,
+      fileType: sourceVer.fileType,
+      checksum: sourceVer.checksum,
+      specsVerified: sourceVer.specsVerified,
+      validationSummary: sourceVer.validationSummary,
+      notes: typeof clientNote === "string" && clientNote.trim() ? clientNote.trim() : "Ready for your review in KeedoHub Studio.",
+      uploadedBy: req.user!.fullName || "KeedoHub Art Director",
+      actorId: req.user!.id,
+      status: "client_review",
+      artifactOrigin: "human_refined_draft",
+    });
+
+    logProductionAudit(req, "ADMIN_ART_CONSOLE_PROOF_PUBLISHED", "production_job", job.id, job.serviceName, {
+      workspaceId: job.workspaceId,
+      sourceVersionId: sourceVer.id,
+      publishedVersionNumber: published.version.versionNumber,
+    });
+
+    return res.status(201).json({
+      success: true,
+      job: published.job,
+      version: published.version,
+    });
+  }
+);
 
 // Phase 5: Explicit Human Art Director Rubric Override (Never Auto-Approves Deliverables)
 apiRouter.post("/admin/production/jobs/:jobId/rubric-override", requireAuth, requireAdmin(["super_admin", "admin"]), (req: AuthenticatedRequest, res: Response) => {
@@ -13086,6 +13823,23 @@ apiRouter.get("/public/portfolio/:slug", (req: Request, res: Response) => {
     return res.status(404).json({ error: "Portfolio case study not found or not published" });
   }
   res.json({ success: true, item });
+});
+
+// Phase 26.1: Opt-In Public Artist Showcase & Public Release Landing Pages (Strictly public metadata, never master audio or drafts)
+apiRouter.get("/public/artists/:slug", (req: Request, res: Response) => {
+  const artistPayload = db.getPublicArtistBySlug(req.params.slug);
+  if (!artistPayload) {
+    return res.status(404).json({ error: "Public artist profile not found or not enabled" });
+  }
+  res.json({ success: true, ...artistPayload });
+});
+
+apiRouter.get("/public/releases/:slug", (req: Request, res: Response) => {
+  const releasePayload = db.getPublicReleaseBySlug(req.params.slug);
+  if (!releasePayload) {
+    return res.status(404).json({ error: "Public release page not found or not enabled" });
+  }
+  res.json({ success: true, ...releasePayload });
 });
 
 apiRouter.get(

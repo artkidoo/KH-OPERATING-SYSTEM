@@ -31,6 +31,8 @@ export type ActiveTab =
   | 'for-businesses'
   | 'how-it-works'
   | 'integrations'
+  | 'public-artist'
+  | 'public-release'
   | 'removed';
 
 export type IdentityType = 'artist' | 'brand';
@@ -525,6 +527,69 @@ export interface Asset {
   createdAt: string;
 }
 
+export interface ReleaseTrack {
+  id: string;
+  trackNumber: number;
+  title: string;
+  assetId?: string;
+  audioAssetId?: string;
+  fileName: string;
+  mimeType: string;
+  format: string;
+  sizeBytes: number;
+  sha256?: string;
+  uploadedAt: string;
+  durationSec?: number;
+  isrc?: string;
+  notes?: string;
+}
+
+export interface ReleaseCoverMetadata {
+  fileName: string;
+  mimeType: string;
+  sizeBytes: number;
+  width: number;
+  height: number;
+  aspectRatio: string;
+  warnings?: string[];
+  sha256?: string;
+  uploadedAt: string;
+}
+
+export interface ReleaseSmartLinks {
+  spotify?: string;
+  appleMusic?: string;
+  audiomack?: string;
+  boomplay?: string;
+  youtube?: string;
+  presave?: string;
+  custom?: string;
+}
+
+export interface ReleaseVisualDirectionOverride {
+  visualMood?: string;
+  preferredImagery?: string;
+  typographyCharacter?: string;
+  directionNotes?: string;
+}
+
+export interface ReleaseBlueprintDocument {
+  summary: string;
+  positioning: string;
+  targetAudience: string;
+  hooks: string[];
+  stageFocus: {
+    foundation: string;
+    pre_release: string;
+    release_day: string;
+    post_release: string;
+  };
+  recommendedNextAction: string;
+  honestDisclosure: string;
+  updatedAt: string;
+  source: "artist_edited" | "release_grounded";
+}
+
 export interface Release {
   id: string;
   workspaceId: string;
@@ -541,6 +606,7 @@ export interface Release {
   coverAssetId?: string;
   coverUrl?: string;
   coverStatus?: CoverMilestoneStatus;
+  coverMetadata?: ReleaseCoverMetadata;
   audioAssetId?: string;
   audioUrl?: string;
   masterAudioAssetId?: string;
@@ -550,6 +616,7 @@ export interface Release {
   masterAudioSizeBytes?: number;
   masterAudioSha256?: string;
   masterAudioUploadedAt?: string;
+  tracks?: ReleaseTrack[];
   upc?: string;
   isrc?: string;
   narrative?: string;
@@ -562,6 +629,11 @@ export interface Release {
   checklist: { id: string; task: string; category: string; deadline: string; completed: boolean }[];
   presaveSlug?: string;
   presaveData?: Partial<PresavePageData>;
+  smartLinks?: ReleaseSmartLinks;
+  publicEnabled?: boolean;
+  publicSlug?: string;
+  visualDirectionOverride?: ReleaseVisualDirectionOverride;
+  releaseBlueprint?: ReleaseBlueprintDocument;
   studioProduction?: {
     serviceRequest: string;
     briefSummary: string;
@@ -611,6 +683,10 @@ export interface Release {
   previousReleaseDate?: string;
   rescheduledAt?: string;
   cancelledAt?: string;
+  archived?: boolean;
+  archivedAt?: string;
+  archiveReason?: string;
+  archivedBy?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -667,6 +743,18 @@ export interface ArtistDNA {
   preferredReleaseStyle?: string;
   preferredVisualDirection?: string;
   recurringCreativePreferences?: string;
+  // Phase 26.1 simplified creative direction & public artist settings
+  creativeDirection?: {
+    visualMood?: string;
+    preferredImagery?: string;
+    typographyCharacter?: string;
+    references?: string[];
+    directionNotes?: string;
+  };
+  allowPerReleaseVisualOverride?: boolean;
+  rolloutPace?: string;
+  publicEnabled?: boolean;
+  publicSlug?: string;
   // Canonical Phase 2/3 fields
   artistIdentity?: string;
   soundDescription?: string;
@@ -1512,11 +1600,23 @@ export interface CoverMilestoneState {
   coverUrl?: string;
 }
 
+export type CanonicalRolloutStage = "foundation" | "pre_release" | "release_day" | "post_release";
+
+export interface RolloutStageSummary {
+  stage: CanonicalRolloutStage;
+  label: string;
+  description: string;
+  unlocked: boolean;
+  items: ReleasePlanDeliverableItem[];
+}
+
 export interface ReleasePlanDeliverableItem {
   key: string;
   title: string;
   stage: ReleaseDeliverableStage;
   stageLabel: string;
+  rolloutStage?: CanonicalRolloutStage;
+  rolloutStageLabel?: string;
   dayOffset: number;
   offsetLabel: string;
   targetDate: string | null;
@@ -1530,8 +1630,14 @@ export interface ReleasePlanDeliverableItem {
   assignedStudio: string;
   format: string;
   recommendedPlatforms: string[];
+  description?: string;
+  whyItMatters?: string;
   rationale: string;
   briefHint: string;
+  includedByTier?: boolean;
+  commissionable?: boolean;
+  recommendedForRelease?: boolean;
+  priorityScore?: number;
   entitlementNote: string;
   proRecommended?: boolean;
   requestId?: string;
@@ -1563,9 +1669,11 @@ export interface ArtistReleasePlan {
   daysUntilRelease: number | null;
   coverMilestone: CoverMilestoneState;
   timelinePhases: ReleaseTimelinePhaseSummary[];
+  stageGroups?: RolloutStageSummary[];
   deliverables: ReleasePlanDeliverableItem[];
   releaseAssets: Asset[];
   activeJobs: ProductionJob[];
+  releaseBlueprint?: ReleaseBlueprintDocument;
   stats: {
     suggested: number;
     requested: number;
@@ -1581,7 +1689,11 @@ export interface ArtistReleasePlan {
     genre: string;
     subgenre?: string;
     visualDirection?: string;
+    visualMood?: string;
+    preferredImagery?: string;
+    typographyCharacter?: string;
     preferredReleaseStyle?: string;
+    trackCount?: number;
     platforms: string[];
     memorySignalsUsed: string[];
   };

@@ -35,6 +35,7 @@ import {
 } from "./domain/membershipBilling";
 import type { BillingCurrency, PaymentProviderId } from "./billing/paymentProviders";
 import { deletePrivateAudioFile } from "./audio/audioStorage";
+import { deleteStoredCoverFile } from "./audio/imageInspector";
 import { getGeminiTextModel } from "./ai/geminiClient";
 import type {
   BrandRoomAsset,
@@ -189,7 +190,8 @@ export type ReleaseStatus =
   | 'scheduled' 
   | 'in-progress'
   | 'cancelled'
-  | 'postponed';
+  | 'postponed'
+  | 'archived';
 export type TaskPriority = 'urgent' | 'high' | 'medium' | 'low';
 export type TaskStatus = 'todo' | 'in-progress' | 'in_progress' | 'pending' | 'review' | 'approved' | 'completed' | 'blocked' | 'cancelled';
 export type SystemAdminRole = 'super_admin' | 'admin' | 'support' | 'user';
@@ -466,6 +468,52 @@ export function sanitizeAssetRecord(asset: AssetRecord): AssetRecord {
   return safe as AssetRecord;
 }
 
+export interface ReleaseTrackRecord {
+  id: string;
+  trackNumber: number;
+  title: string;
+  assetId: string;
+  fileName: string;
+  mimeType: string;
+  format: string;
+  sizeBytes: number;
+  sha256: string;
+  uploadedAt: string;
+  durationSeconds?: number;
+  isrc?: string;
+}
+
+export interface ReleaseCoverMetadata {
+  width: number;
+  height: number;
+  aspectRatio?: number;
+  format: string;
+  mimeType?: string;
+  sizeBytes?: number;
+  warnings: string[];
+  meetsSquareMaster: boolean;
+  source: 'uploaded' | 'commissioned';
+  updatedAt: string;
+}
+
+export interface ReleaseBlueprintSection {
+  id: string;
+  summary: string;
+  positioning: string;
+  targetAudience: string;
+  hooks: string[];
+  stageFocus: {
+    foundation: string;
+    pre_release: string;
+    release_day: string;
+    post_release: string;
+  };
+  honestDisclosure: string;
+  userEdited: boolean;
+  updatedAt: string;
+  updatedBy?: string;
+}
+
 export interface ReleaseRecord {
   id: string;
   workspaceId: string;
@@ -480,6 +528,7 @@ export interface ReleaseRecord {
   status: ReleaseStatus;
   coverAssetId?: string;
   coverUrl?: string;
+  coverMetadata?: ReleaseCoverMetadata;
   audioAssetId?: string;
   audioUrl?: string;
   masterAudioAssetId?: string;
@@ -489,6 +538,7 @@ export interface ReleaseRecord {
   masterAudioSizeBytes?: number;
   masterAudioSha256?: string;
   masterAudioUploadedAt?: string;
+  tracks?: ReleaseTrackRecord[];
   upc?: string;
   isrc?: string;
   narrative?: string;
@@ -511,14 +561,29 @@ export interface ReleaseRecord {
   targetPlatforms?: string[];
   streamingLink?: string;
   preSaveLink?: string;
+  smartLinks?: Record<string, string>;
   referenceImages?: string[];
   creativeNotes?: string;
+  visualDirectionOverride?: {
+    visualMood?: string;
+    preferredImagery?: string;
+    typographyCharacter?: string;
+    references?: string;
+    directionNotes?: string;
+  };
+  releaseBlueprint?: ReleaseBlueprintSection;
+  publicEnabled?: boolean;
+  publicSlug?: string;
   coverStatus?: 'not_requested' | 'requested' | 'in_production' | 'awaiting_review' | 'revision_requested' | 'approved' | 'delivered';
   assetKitStatus?: Record<string, string>;
   postponedReason?: string;
   previousReleaseDate?: string;
   rescheduledAt?: string;
   cancelledAt?: string;
+  archived?: boolean;
+  archivedAt?: string;
+  archiveReason?: string;
+  archivedBy?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -3511,21 +3576,101 @@ export class Database {
     return sanitizeAssetRecord(asset);
   }
 
+  private syncPrimaryTrackToReleaseLegacyFields(release: ReleaseRecord): void {
+    const tracks = Array.isArray(release.tracks) ? [...release.tracks].sort((a, b) => a.trackNumber - b.trackNumber) : [];
+    release.tracks = tracks.map((t, idx) => ({ ...t, trackNumber: idx + 1 }));
+    const primary = release.tracks[0];
+    if (primary) {
+      release.masterAudioAssetId = primary.assetId;
+      release.masterAudioName = primary.fileName;
+      release.masterAudioMimeType = primary.mimeType;
+      release.masterAudioFormat = primary.format;
+      release.masterAudioSizeBytes = primary.sizeBytes;
+      release.masterAudioSha256 = primary.sha256;
+      release.masterAudioUploadedAt = primary.uploadedAt;
+      release.audioAssetId = primary.assetId;
+      delete release.audioUrl;
+    } else {
+      delete release.masterAudioAssetId;
+      delete release.masterAudioName;
+      delete release.masterAudioMimeType;
+      delete release.masterAudioFormat;
+      delete release.masterAudioSizeBytes;
+      delete release.masterAudioSha256;
+      delete release.masterAudioUploadedAt;
+      delete release.audioAssetId;
+      delete release.audioUrl;
+    }
+  }
+
   public attachReleaseMasterAudio(
     workspaceId: string,
     releaseId: string,
     assetInput: Omit<AssetRecord, "id" | "workspaceId" | "createdAt"> & { formatLabel?: string }
-  ): { asset: AssetRecord; release: ReleaseRecord; supersededAssetId?: string } {
+  ): { asset: AssetRecord; release: ReleaseRecord; supersededAssetId?: string; track?: ReleaseTrackRecord } {
+    const release = (this.data.releases || []).find((r) => r.id === releaseId && r.workspaceId === workspaceId);
+    if (!release) throw new Error("Release not found");
+
+    const tracks = Array.isArray(release.tracks) ? [...release.tracks].sort((a, b) => a.trackNumber - b.trackNumber) : [];
+    const primaryTrack = tracks[0];
+    if (primaryTrack) {
+      const res = this.attachReleaseTrackAudio(
+        workspaceId,
+        releaseId,
+        {
+          trackId: primaryTrack.id,
+          trackNumber: 1,
+          title: primaryTrack.title || release.title || assetInput.name,
+        },
+        assetInput
+      );
+      return {
+        asset: res.asset,
+        release: res.release,
+        supersededAssetId: res.supersededAssetId,
+        track: res.track,
+      };
+    }
+
+    const res = this.attachReleaseTrackAudio(
+      workspaceId,
+      releaseId,
+      {
+        trackNumber: 1,
+        title: release.title || assetInput.name.replace(/\.[^/.]+$/, ""),
+      },
+      assetInput
+    );
+    return {
+      asset: res.asset,
+      release: res.release,
+      supersededAssetId: res.supersededAssetId,
+      track: res.track,
+    };
+  }
+
+  public attachReleaseTrackAudio(
+    workspaceId: string,
+    releaseId: string,
+    trackInput: {
+      trackId?: string;
+      trackNumber?: number;
+      title?: string;
+      isrc?: string;
+      durationSeconds?: number;
+    },
+    assetInput: Omit<AssetRecord, "id" | "workspaceId" | "createdAt"> & { formatLabel?: string }
+  ): { asset: AssetRecord; release: ReleaseRecord; track: ReleaseTrackRecord; supersededAssetId?: string } {
     const release = (this.data.releases || []).find((r) => r.id === releaseId && r.workspaceId === workspaceId);
     if (!release) throw new Error("Release not found");
 
     const now = new Date().toISOString();
-    const newId = "ast_" + crypto.randomUUID().substring(0, 8);
+    const newAssetId = "ast_" + crypto.randomUUID().substring(0, 8);
     const { formatLabel, ...restAsset } = assetInput;
 
     const newAsset: AssetRecord = {
       ...restAsset,
-      id: newId,
+      id: newAssetId,
       workspaceId,
       releaseId,
       projectId: release.projectId || restAsset.projectId,
@@ -3533,22 +3678,34 @@ export class Database {
       assetKind: "master_audio",
       visibility: "workspace_private",
       isMasterAudio: true,
-      url: `/api/workspaces/${encodeURIComponent(workspaceId)}/audio/${encodeURIComponent(newId)}/access-token`,
+      url: `/api/workspaces/${encodeURIComponent(workspaceId)}/audio/${encodeURIComponent(newAssetId)}/access-token`,
       tags: restAsset.tags || ["master-audio", release.title],
       createdAt: now,
     };
 
-    const prevAssetId = release.masterAudioAssetId || (release.audioAssetId && release.audioAssetId !== newId ? release.audioAssetId : undefined);
-    let supersededAssetId: string | undefined;
+    const existingTracks = Array.isArray(release.tracks) ? [...release.tracks] : [];
+    const replacingIdx = trackInput.trackId
+      ? existingTracks.findIndex((t) => t.id === trackInput.trackId)
+      : existingTracks.length === 0 && (release.masterAudioAssetId || release.audioAssetId)
+      ? 0
+      : -1;
 
-    if (prevAssetId) {
+    let prevAssetId: string | undefined;
+    if (replacingIdx >= 0 && existingTracks[replacingIdx]) {
+      prevAssetId = existingTracks[replacingIdx].assetId;
+    } else if (trackInput.trackNumber === 1 && !trackInput.trackId && existingTracks.length === 0) {
+      prevAssetId = release.masterAudioAssetId || release.audioAssetId;
+    }
+
+    let supersededAssetId: string | undefined;
+    if (prevAssetId && prevAssetId !== newAssetId) {
       const prevAsset = (this.data.assets || []).find((a) => a.id === prevAssetId && a.workspaceId === workspaceId);
       if (prevAsset) {
         supersededAssetId = prevAsset.id;
         if (this.isAssetReferencedInProduction(prevAsset.id, workspaceId)) {
           prevAsset.archived = true;
           prevAsset.archivedAt = now;
-          prevAsset.supersededByAssetId = newId;
+          prevAsset.supersededByAssetId = newAssetId;
         } else {
           this.data.assets = (this.data.assets || []).filter((a) => a.id !== prevAsset.id);
           deletePrivateAudioFile(prevAsset.storageKey);
@@ -3558,24 +3715,158 @@ export class Database {
 
     this.data.assets.unshift(newAsset);
 
-    release.masterAudioAssetId = newAsset.id;
-    release.masterAudioName = newAsset.name;
-    release.masterAudioMimeType = newAsset.mimeType;
-    release.masterAudioFormat =
+    const fmtLabel =
       formatLabel || (newAsset.fileExtension ? newAsset.fileExtension.replace(/^\./, "").toUpperCase() : "AUDIO");
-    release.masterAudioSizeBytes = newAsset.size;
-    release.masterAudioSha256 = newAsset.sha256;
-    release.masterAudioUploadedAt = now;
-    release.audioAssetId = newAsset.id;
-    delete release.audioUrl;
-    release.updatedAt = now;
+    const cleanTitle =
+      String(trackInput.title || "").trim() ||
+      (replacingIdx >= 0 ? existingTracks[replacingIdx].title : "") ||
+      newAsset.name.replace(/\.[^/.]+$/, "") ||
+      release.title;
 
+    const newTrack: ReleaseTrackRecord = {
+      id: replacingIdx >= 0 ? existingTracks[replacingIdx].id : `trk_${crypto.randomUUID().substring(0, 8)}`,
+      trackNumber:
+        replacingIdx >= 0
+          ? existingTracks[replacingIdx].trackNumber
+          : typeof trackInput.trackNumber === "number" && trackInput.trackNumber >= 1
+          ? Math.round(trackInput.trackNumber)
+          : existingTracks.length + 1,
+      title: cleanTitle,
+      assetId: newAsset.id,
+      fileName: newAsset.name,
+      mimeType: newAsset.mimeType,
+      format: fmtLabel,
+      sizeBytes: Number(newAsset.size || 0),
+      sha256: String(newAsset.sha256 || ""),
+      uploadedAt: now,
+      ...(typeof trackInput.durationSeconds === "number" && trackInput.durationSeconds > 0
+        ? { durationSeconds: trackInput.durationSeconds }
+        : replacingIdx >= 0 && existingTracks[replacingIdx].durationSeconds
+        ? { durationSeconds: existingTracks[replacingIdx].durationSeconds }
+        : {}),
+      ...(typeof trackInput.isrc === "string" && trackInput.isrc.trim()
+        ? { isrc: trackInput.isrc.trim().slice(0, 32) }
+        : replacingIdx >= 0 && existingTracks[replacingIdx].isrc
+        ? { isrc: existingTracks[replacingIdx].isrc }
+        : {}),
+    };
+
+    if (replacingIdx >= 0) {
+      existingTracks[replacingIdx] = newTrack;
+    } else {
+      existingTracks.push(newTrack);
+    }
+
+    release.tracks = existingTracks;
+    this.syncPrimaryTrackToReleaseLegacyFields(release);
+    release.updatedAt = now;
     this.save();
+
     return {
       asset: sanitizeAssetRecord(newAsset),
       release,
+      track: release.tracks.find((t) => t.id === newTrack.id) || newTrack,
       supersededAssetId,
     };
+  }
+
+  public updateReleaseTrack(
+    workspaceId: string,
+    releaseId: string,
+    trackId: string,
+    patch: { title?: string; isrc?: string; durationSeconds?: number; trackNumber?: number }
+  ): ReleaseRecord {
+    const release = (this.data.releases || []).find((r) => r.id === releaseId && r.workspaceId === workspaceId);
+    if (!release) throw new Error("Release not found");
+    const tracks = Array.isArray(release.tracks) ? [...release.tracks] : [];
+    const idx = tracks.findIndex((t) => t.id === trackId);
+    if (idx === -1) throw new Error("Track not found on this release");
+
+    const updated = { ...tracks[idx] };
+    if (typeof patch.title === "string" && patch.title.trim()) {
+      updated.title = patch.title.trim().slice(0, 140);
+    }
+    if (typeof patch.isrc === "string") {
+      updated.isrc = patch.isrc.trim().slice(0, 32) || undefined;
+    }
+    if (typeof patch.durationSeconds === "number" && Number.isFinite(patch.durationSeconds) && patch.durationSeconds > 0) {
+      updated.durationSeconds = Math.round(patch.durationSeconds);
+    }
+    tracks[idx] = updated;
+
+    if (typeof patch.trackNumber === "number" && Number.isFinite(patch.trackNumber) && patch.trackNumber >= 1) {
+      const targetIdx = Math.max(0, Math.min(tracks.length - 1, Math.round(patch.trackNumber) - 1));
+      const [moved] = tracks.splice(idx, 1);
+      tracks.splice(targetIdx, 0, moved);
+    }
+
+    release.tracks = tracks.map((t, i) => ({ ...t, trackNumber: i + 1 }));
+    this.syncPrimaryTrackToReleaseLegacyFields(release);
+    release.updatedAt = new Date().toISOString();
+    this.save();
+    return release;
+  }
+
+  public reorderReleaseTracks(workspaceId: string, releaseId: string, orderedTrackIds: string[]): ReleaseRecord {
+    const release = (this.data.releases || []).find((r) => r.id === releaseId && r.workspaceId === workspaceId);
+    if (!release) throw new Error("Release not found");
+    const tracks = Array.isArray(release.tracks) ? [...release.tracks] : [];
+    const byId = new Map(tracks.map((t) => [t.id, t]));
+    const reordered: ReleaseTrackRecord[] = [];
+    for (const id of orderedTrackIds) {
+      const match = byId.get(id);
+      if (match) {
+        reordered.push(match);
+        byId.delete(id);
+      }
+    }
+    for (const leftover of tracks) {
+      if (byId.has(leftover.id)) {
+        reordered.push(leftover);
+      }
+    }
+    release.tracks = reordered.map((t, i) => ({ ...t, trackNumber: i + 1 }));
+    this.syncPrimaryTrackToReleaseLegacyFields(release);
+    release.updatedAt = new Date().toISOString();
+    this.save();
+    return release;
+  }
+
+  public removeReleaseTrack(
+    workspaceId: string,
+    releaseId: string,
+    trackId: string
+  ): { release: ReleaseRecord; removedAssetId?: string; archived?: boolean } {
+    const release = (this.data.releases || []).find((r) => r.id === releaseId && r.workspaceId === workspaceId);
+    if (!release) throw new Error("Release not found");
+    const tracks = Array.isArray(release.tracks) ? [...release.tracks] : [];
+    const idx = tracks.findIndex((t) => t.id === trackId);
+    if (idx === -1) throw new Error("Track not found on this release");
+
+    const now = new Date().toISOString();
+    const targetAssetId = tracks[idx].assetId;
+    let archived = false;
+
+    if (targetAssetId) {
+      const existing = (this.data.assets || []).find((a) => a.id === targetAssetId && a.workspaceId === workspaceId);
+      if (existing) {
+        if (this.isAssetReferencedInProduction(existing.id, workspaceId)) {
+          existing.archived = true;
+          existing.archivedAt = now;
+          archived = true;
+        } else {
+          this.data.assets = (this.data.assets || []).filter((a) => a.id !== existing.id);
+          deletePrivateAudioFile(existing.storageKey);
+        }
+      }
+    }
+
+    tracks.splice(idx, 1);
+    release.tracks = tracks.map((t, i) => ({ ...t, trackNumber: i + 1 }));
+    this.syncPrimaryTrackToReleaseLegacyFields(release);
+    release.updatedAt = now;
+    this.save();
+    return { release, removedAssetId: targetAssetId, archived };
   }
 
   public unlinkReleaseMasterAudio(workspaceId: string, releaseId: string): { release: ReleaseRecord; removedAssetId?: string; archived?: boolean } {
@@ -3583,8 +3874,16 @@ export class Database {
     if (!release) throw new Error("Release not found");
 
     const now = new Date().toISOString();
-    const targetAssetId = release.masterAudioAssetId || release.audioAssetId;
+    const tracks = Array.isArray(release.tracks) ? [...release.tracks] : [];
+    const targetAssetId = release.masterAudioAssetId || release.audioAssetId || tracks[0]?.assetId;
     let archived = false;
+
+    if (tracks.length > 0 && targetAssetId) {
+      const targetTrack = tracks.find((t) => t.assetId === targetAssetId) || tracks[0];
+      if (targetTrack) {
+        return this.removeReleaseTrack(workspaceId, releaseId, targetTrack.id);
+      }
+    }
 
     if (targetAssetId) {
       const existing = (this.data.assets || []).find((a) => a.id === targetAssetId && a.workspaceId === workspaceId);
@@ -3609,10 +3908,72 @@ export class Database {
     delete release.masterAudioUploadedAt;
     delete release.audioAssetId;
     delete release.audioUrl;
+    release.tracks = [];
     release.updatedAt = now;
 
     this.save();
     return { release, removedAssetId: targetAssetId, archived };
+  }
+
+  public attachUploadedReleaseCover(
+    workspaceId: string,
+    releaseId: string,
+    assetInput: Omit<AssetRecord, "id" | "workspaceId" | "createdAt">,
+    coverMetadata: ReleaseCoverMetadata
+  ): { asset: AssetRecord; release: ReleaseRecord; replacedAssetId?: string } {
+    const release = (this.data.releases || []).find((r) => r.id === releaseId && r.workspaceId === workspaceId);
+    if (!release) throw new Error("Release not found");
+
+    const now = new Date().toISOString();
+    const newId = "ast_" + crypto.randomUUID().substring(0, 8);
+    const newAsset: AssetRecord = {
+      ...assetInput,
+      id: newId,
+      workspaceId,
+      releaseId,
+      projectId: release.projectId || assetInput.projectId,
+      category: "cover",
+      assetKind: "cover",
+      visibility: "workspace_shared",
+      tags: assetInput.tags || ["cover-artwork", release.title],
+      createdAt: now,
+    };
+
+    let replacedAssetId: string | undefined;
+    if (release.coverAssetId) {
+      const prevCover = (this.data.assets || []).find(
+        (a) => a.id === release.coverAssetId && a.workspaceId === workspaceId
+      );
+      if (prevCover) {
+        replacedAssetId = prevCover.id;
+        if (this.isAssetReferencedInProduction(prevCover.id, workspaceId)) {
+          prevCover.archived = true;
+          prevCover.archivedAt = now;
+          prevCover.supersededByAssetId = newId;
+        } else {
+          this.data.assets = (this.data.assets || []).filter((a) => a.id !== prevCover.id);
+          if (prevCover.storageKey) deleteStoredCoverFile(prevCover.storageKey);
+        }
+      }
+    }
+
+    this.data.assets.unshift(newAsset);
+    release.coverAssetId = newAsset.id;
+    release.coverUrl = newAsset.url;
+    release.coverStatus = "approved";
+    release.coverMetadata = {
+      ...coverMetadata,
+      source: "uploaded",
+      updatedAt: now,
+    };
+    release.updatedAt = now;
+    this.save();
+
+    return {
+      asset: sanitizeAssetRecord(newAsset),
+      release,
+      replacedAssetId,
+    };
   }
 
   public deleteAsset(assetId: string, workspaceId: string): boolean {
@@ -3626,7 +3987,11 @@ export class Database {
     } else {
       this.data.assets = this.data.assets.filter((a) => !(a.id === assetId && a.workspaceId === workspaceId));
       if (existing.storageKey) {
-        deletePrivateAudioFile(existing.storageKey);
+        if (existing.category === "cover" || existing.assetKind === "cover") {
+          deleteStoredCoverFile(existing.storageKey);
+        } else {
+          deletePrivateAudioFile(existing.storageKey);
+        }
       }
     }
 
@@ -3637,6 +4002,15 @@ export class Database {
           if (r.coverAssetId === assetId) {
             delete r.coverAssetId;
             delete r.coverUrl;
+            delete r.coverMetadata;
+            r.coverStatus = "not_requested";
+          }
+          if (Array.isArray(r.tracks)) {
+            const nextTracks = r.tracks.filter((t) => t.assetId !== assetId);
+            if (nextTracks.length !== r.tracks.length) {
+              r.tracks = nextTracks.map((t, idx) => ({ ...t, trackNumber: idx + 1 }));
+              this.syncPrimaryTrackToReleaseLegacyFields(r);
+            }
           }
           if (r.audioAssetId === assetId || r.masterAudioAssetId === assetId) {
             delete r.audioAssetId;
@@ -3695,12 +4069,37 @@ export class Database {
   }
 
   // --- Releases ---
-  public getReleases(workspaceId: string): ReleaseRecord[] {
-    return this.data.releases.filter((r) => r.workspaceId === workspaceId);
+  public getReleases(workspaceId: string, options?: { includeArchived?: boolean }): ReleaseRecord[] {
+    const includeArchived = Boolean(options?.includeArchived);
+    return this.data.releases.filter(
+      (r) =>
+        r.workspaceId === workspaceId &&
+        (includeArchived || (r.archived !== true && r.status !== "archived"))
+    );
+  }
+
+  private buildUniqueReleasePublicSlug(title: string, workspaceId: string, excludeReleaseId?: string): string {
+    const base =
+      String(title || "release")
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-|-$/g, "")
+        .slice(0, 56) || "release";
+    let candidate = base;
+    let counter = 2;
+    while (
+      (this.data.releases || []).some(
+        (r) => r.id !== excludeReleaseId && (r.publicSlug || "").toLowerCase() === candidate
+      )
+    ) {
+      candidate = `${base}-${counter}`;
+      counter += 1;
+    }
+    return candidate;
   }
 
   public createRelease(workspaceId: string, releaseData: Omit<ReleaseRecord, "id" | "workspaceId" | "createdAt" | "updatedAt">): ReleaseRecord {
-    const allowedStatuses = new Set(["planning", "scheduled", "ready", "postponed", "released", "cancelled"]);
+    const allowedStatuses = new Set(["draft", "planning", "scheduled", "ready", "postponed", "released", "cancelled"]);
     if (releaseData.status && !allowedStatuses.has(releaseData.status)) {
       throw new Error(`Invalid release status: ${releaseData.status}`);
     }
@@ -3740,8 +4139,9 @@ export class Database {
       }
     }
 
+    const releaseId = "rel_" + crypto.randomUUID().substring(0, 8);
     const release: ReleaseRecord = {
-      id: "rel_" + crypto.randomUUID().substring(0, 8),
+      id: releaseId,
       workspaceId,
       ...releaseData,
       releaseType: normalizedType,
@@ -3749,10 +4149,16 @@ export class Database {
       coverUrl: verifiedCoverUrl,
       coverAssetId: verifiedCoverAssetId,
       audioAssetId: verifiedAudioAssetId,
+      tracks: Array.isArray(releaseData.tracks) ? releaseData.tracks : [],
       featuredArtists: Array.isArray(releaseData.featuredArtists) ? releaseData.featuredArtists : [],
       subgenres: Array.isArray(releaseData.subgenres) ? releaseData.subgenres : [],
       targetPlatforms: Array.isArray(releaseData.targetPlatforms) ? releaseData.targetPlatforms : [],
       referenceImages: Array.isArray(releaseData.referenceImages) ? releaseData.referenceImages : [],
+      publicEnabled: Boolean(releaseData.publicEnabled),
+      publicSlug:
+        (typeof releaseData.publicSlug === "string" && releaseData.publicSlug.trim())
+          ? this.buildUniqueReleasePublicSlug(releaseData.publicSlug, workspaceId, releaseId)
+          : this.buildUniqueReleasePublicSlug(releaseData.title || releaseId, workspaceId, releaseId),
       coverStatus: verifiedCoverUrl ? "approved" : "not_requested",
       assetKitStatus: {},
       phases: releaseData.phases || [],
@@ -3774,6 +4180,10 @@ export class Database {
       "previousReleaseDate",
       "rescheduledAt",
       "cancelledAt",
+      "archived",
+      "archivedAt",
+      "archiveReason",
+      "archivedBy",
       "masterAudioAssetId",
       "masterAudioName",
       "masterAudioMimeType",
@@ -3781,10 +4191,11 @@ export class Database {
       "masterAudioSizeBytes",
       "masterAudioSha256",
       "masterAudioUploadedAt",
+      "tracks",
     ]);
     const now = new Date().toISOString();
 
-    const allowedStatuses = new Set(["planning", "scheduled", "ready", "postponed", "released", "cancelled"]);
+    const allowedStatuses = new Set(["draft", "planning", "scheduled", "ready", "postponed", "released", "cancelled", "archived"]);
     if (safeUpdates.status !== undefined && !allowedStatuses.has(safeUpdates.status)) {
       throw new Error(`Invalid release status: ${safeUpdates.status}`);
     }
@@ -3795,6 +4206,10 @@ export class Database {
 
     if (safeUpdates.releaseType !== undefined) {
       safeUpdates.releaseType = normalizeReleaseType(safeUpdates.releaseType);
+    }
+
+    if (safeUpdates.publicSlug !== undefined && typeof safeUpdates.publicSlug === "string") {
+      safeUpdates.publicSlug = this.buildUniqueReleasePublicSlug(safeUpdates.publicSlug, workspaceId, releaseId);
     }
 
     if (safeUpdates.audioAssetId) {
@@ -3889,6 +4304,7 @@ export class Database {
 
     if (safeUpdates.status === "cancelled" && release.status !== "cancelled") {
       safeUpdates.cancelledAt = now;
+      safeUpdates.publicEnabled = false;
     }
 
     if (safeUpdates.coverUrl && (!release.coverStatus || release.coverStatus === "not_requested")) {
@@ -3900,8 +4316,233 @@ export class Database {
     return release;
   }
 
+  public inspectReleaseDeletionSafety(releaseId: string, workspaceId: string): {
+    found: boolean;
+    release?: ReleaseRecord;
+    mode: "not_found" | "delete_clean" | "requires_cancellation" | "archive_preserve" | "blocked_payment";
+    hasActiveProduction: boolean;
+    hasDeliveredOrCompletedHistory: boolean;
+    hasFinancialRecords: boolean;
+    hasUnpaidFinancialObligation: boolean;
+    activeJobIds: string[];
+    reason: string;
+  } {
+    const release = (this.data.releases || []).find(
+      (r) => r.id === releaseId && r.workspaceId === workspaceId
+    );
+    if (!release) {
+      return {
+        found: false,
+        mode: "not_found",
+        hasActiveProduction: false,
+        hasDeliveredOrCompletedHistory: false,
+        hasFinancialRecords: false,
+        hasUnpaidFinancialObligation: false,
+        activeJobIds: [],
+        reason: "Release not found",
+      };
+    }
+
+    const linkedRequests = (this.data.creative_requests || []).filter(
+      (r) => r.workspaceId === workspaceId && r.releaseId === releaseId
+    );
+    const linkedJobs = (this.data.production_jobs || []).filter(
+      (j) => j.workspaceId === workspaceId && j.releaseId === releaseId
+    );
+    const linkedAssets = (this.data.assets || []).filter(
+      (a) => a.workspaceId === workspaceId && a.releaseId === releaseId && a.category !== "audio" && a.assetKind !== "cover"
+    );
+    const linkedQuotes = (this.data.studio_quotes || []).filter(
+      (q: any) =>
+        q.workspaceId === workspaceId &&
+        (q.releaseId === releaseId ||
+          linkedRequests.some((lr) => lr.id === q.requestId) ||
+          linkedJobs.some((lj) => lj.id === q.productionJobId))
+    );
+    const linkedPayments = (this.data.payment_transactions || []).filter(
+      (p: any) =>
+        p.workspaceId === workspaceId &&
+        (p.metadata?.releaseId === releaseId ||
+          linkedRequests.some((lr) => lr.id === p.metadata?.requestId))
+    );
+
+    const activeJobs = linkedJobs.filter(
+      (j) => !isTerminalJobStatus(j.status) && j.status !== "DELIVERED"
+    );
+    const activeRequests = linkedRequests.filter(
+      (r) => !isTerminalRequestStatus(r.lifecycleStatus)
+    );
+    const deliveredJobs = linkedJobs.filter((j) => j.status === "DELIVERED");
+    const unpaidObligations = linkedQuotes.some(
+      (q: any) => q.status === "sent" || q.status === "accepted" || q.status === "pending_payment"
+    );
+
+    const hasActiveProduction = activeJobs.length > 0 || activeRequests.length > 0;
+    const hasDeliveredOrCompletedHistory =
+      deliveredJobs.length > 0 ||
+      linkedAssets.length > 0 ||
+      release.status === "released" ||
+      release.status === "post-release" ||
+      Boolean(release.publicEnabled);
+    const hasFinancialRecords = linkedPayments.length > 0 || linkedQuotes.length > 0;
+
+    if (unpaidObligations) {
+      return {
+        found: true,
+        release,
+        mode: "blocked_payment",
+        hasActiveProduction,
+        hasDeliveredOrCompletedHistory,
+        hasFinancialRecords: true,
+        hasUnpaidFinancialObligation: true,
+        activeJobIds: activeJobs.map((j) => j.id),
+        reason: "Release has an active or accepted commission quote/payment obligation and cannot be deleted.",
+      };
+    }
+
+    if (hasActiveProduction) {
+      return {
+        found: true,
+        release,
+        mode: "requires_cancellation",
+        hasActiveProduction: true,
+        hasDeliveredOrCompletedHistory,
+        hasFinancialRecords,
+        hasUnpaidFinancialObligation: false,
+        activeJobIds: activeJobs.map((j) => j.id),
+        reason: "Release has active studio production requests or jobs. Cancel or archive safely instead of hard deletion.",
+      };
+    }
+
+    if (hasDeliveredOrCompletedHistory || hasFinancialRecords || linkedJobs.length > 0 || linkedRequests.length > 0) {
+      return {
+        found: true,
+        release,
+        mode: "archive_preserve",
+        hasActiveProduction: false,
+        hasDeliveredOrCompletedHistory,
+        hasFinancialRecords,
+        hasUnpaidFinancialObligation: false,
+        activeJobIds: [],
+        reason: "Completed, published, or billed releases are archived from active views while preserving production and financial history.",
+      };
+    }
+
+    return {
+      found: true,
+      release,
+      mode: "delete_clean",
+      hasActiveProduction: false,
+      hasDeliveredOrCompletedHistory: false,
+      hasFinancialRecords: false,
+      hasUnpaidFinancialObligation: false,
+      activeJobIds: [],
+      reason: "Draft release has no production or financial records and can be cleanly deleted.",
+    };
+  }
+
+  public archiveRelease(
+    releaseId: string,
+    workspaceId: string,
+    actorId: string,
+    reason?: string
+  ): ReleaseRecord {
+    const release = (this.data.releases || []).find(
+      (r) => r.id === releaseId && r.workspaceId === workspaceId
+    );
+    if (!release) throw new Error("Release not found");
+    const now = new Date().toISOString();
+    release.archived = true;
+    release.archivedAt = now;
+    release.archivedBy = actorId;
+    if (reason && reason.trim()) {
+      release.archiveReason = reason.trim().slice(0, 300);
+    }
+    release.publicEnabled = false;
+    release.status = "archived";
+    release.updatedAt = now;
+
+    if (this.data.radar_signals) {
+      this.data.radar_signals.forEach((s) => {
+        if (s.workspaceId === workspaceId && s.affectedEntity?.id === releaseId) {
+          s.status = "dismissed";
+        }
+      });
+    }
+    this.save();
+    return release;
+  }
+
+  public cancelReleaseSafely(
+    releaseId: string,
+    workspaceId: string,
+    actorId: string,
+    reason?: string
+  ): { release: ReleaseRecord; cancelledRequestsCount: number; cancelledJobsCount: number } {
+    const release = (this.data.releases || []).find(
+      (r) => r.id === releaseId && r.workspaceId === workspaceId
+    );
+    if (!release) throw new Error("Release not found");
+    const now = new Date().toISOString();
+    release.status = "cancelled";
+    release.cancelledAt = now;
+    release.publicEnabled = false;
+    if (reason && reason.trim()) {
+      release.postponedReason = reason.trim().slice(0, 300);
+    }
+    release.updatedAt = now;
+
+    let cancelledRequestsCount = 0;
+    let cancelledJobsCount = 0;
+
+    (this.data.creative_requests || []).forEach((req) => {
+      if (
+        req.workspaceId === workspaceId &&
+        req.releaseId === releaseId &&
+        !isTerminalRequestStatus(req.lifecycleStatus)
+      ) {
+        req.lifecycleStatus = "CANCELLED";
+        req.updatedAt = now;
+        cancelledRequestsCount += 1;
+      }
+    });
+
+    (this.data.production_jobs || []).forEach((job) => {
+      if (
+        job.workspaceId === workspaceId &&
+        job.releaseId === releaseId &&
+        !isTerminalJobStatus(job.status) &&
+        job.status !== "DELIVERED"
+      ) {
+        const prevStatus = job.status;
+        job.status = "CANCELLED";
+        job.updatedAt = now;
+        job.history = Array.isArray(job.history) ? job.history : [];
+        job.history.push({
+          id: `hist_${crypto.randomUUID().substring(0, 8)}`,
+          action: "RELEASE_CANCELLED",
+          fromStatus: prevStatus,
+          toStatus: "CANCELLED",
+          actorId,
+          actorName: "Artist Workspace",
+          actorRole: "client",
+          visibility: "client",
+          note: reason?.trim() || "Parent release was cancelled safely by artist.",
+          createdAt: now,
+        });
+        cancelledJobsCount += 1;
+      }
+    });
+
+    this.save();
+    return { release, cancelledRequestsCount, cancelledJobsCount };
+  }
+
   public deleteRelease(releaseId: string, workspaceId: string): boolean {
     const initialLen = this.data.releases.length;
+    const target = this.data.releases.find((r) => r.id === releaseId && r.workspaceId === workspaceId);
+    if (!target) return false;
+
     this.data.releases = this.data.releases.filter((r) => !(r.id === releaseId && r.workspaceId === workspaceId));
     const deleted = this.data.releases.length < initialLen;
     if (deleted) {
@@ -3914,13 +4555,24 @@ export class Database {
           }
         });
       }
-      // Unlink from assets
+      // Clean up private audio/cover files attached strictly to this deleted draft
       if (this.data.assets) {
-        this.data.assets.forEach((a) => {
+        const remainingAssets: AssetRecord[] = [];
+        for (const a of this.data.assets) {
           if (a.workspaceId === workspaceId && a.releaseId === releaseId) {
+            if (a.storageKey && (a.category === "audio" || a.isMasterAudio) && !this.isAssetReferencedInProduction(a.id, workspaceId)) {
+              deletePrivateAudioFile(a.storageKey);
+              continue;
+            }
+            if (a.storageKey && (a.category === "cover" || a.assetKind === "cover") && !this.isAssetReferencedInProduction(a.id, workspaceId)) {
+              deleteStoredCoverFile(a.storageKey);
+              continue;
+            }
             delete a.releaseId;
           }
-        });
+          remainingAssets.push(a);
+        }
+        this.data.assets = remainingAssets;
       }
       // Cleanup radar signals
       if (this.data.radar_signals) {
@@ -3947,6 +4599,192 @@ export class Database {
       this.save();
     }
     return deleted;
+  }
+
+  // --- Public Artist & Release Discovery (Strictly Opt-In, Non-Draft, Non-Archived, Never Private Master Audio) ---
+  public getPublicReleaseBySlug(slug: string): {
+    release: {
+      id: string;
+      slug: string;
+      title: string;
+      artistName: string;
+      featuredArtists: string[];
+      releaseType: string;
+      genre: string;
+      releaseDate: string;
+      coverUrl?: string;
+      songStory?: string;
+      tracks: Array<{ trackNumber: number; title: string; durationSeconds?: number }>;
+      streamingLink?: string;
+      preSaveLink?: string;
+      smartLinks: Record<string, string>;
+      artistPublicSlug?: string;
+      artistBio?: string;
+      location?: string;
+    };
+  } | null {
+    const normSlug = String(slug || "").trim().toLowerCase();
+    if (!normSlug) return null;
+    const rel = (this.data.releases || []).find(
+      (r) =>
+        (r.publicSlug || "").toLowerCase() === normSlug &&
+        r.publicEnabled === true &&
+        r.archived !== true &&
+        r.status !== "draft" &&
+        r.status !== "cancelled" &&
+        r.status !== "archived"
+    );
+    if (!rel) return null;
+    const ws = this.getWorkspaceById(rel.workspaceId);
+    if (!ws || ws.identityType !== "artist" || ws.status === "suspended") return null;
+    const dna = this.getArtistDNA(rel.workspaceId);
+    const artistSlug =
+      dna?.publicEnabled && dna?.publicSlug ? String(dna.publicSlug) : undefined;
+    const tracks = Array.isArray(rel.tracks)
+      ? [...rel.tracks]
+          .sort((a, b) => a.trackNumber - b.trackNumber)
+          .map((t) => ({
+            trackNumber: t.trackNumber,
+            title: t.title,
+            ...(t.durationSeconds ? { durationSeconds: t.durationSeconds } : {}),
+          }))
+      : [];
+
+    return {
+      release: {
+        id: rel.id,
+        slug: rel.publicSlug || normSlug,
+        title: rel.title,
+        artistName: rel.artistName,
+        featuredArtists: rel.featuredArtists || [],
+        releaseType: rel.releaseType,
+        genre: rel.genre,
+        releaseDate: rel.releaseDate,
+        coverUrl: rel.coverUrl || undefined,
+        songStory: rel.songStory || undefined,
+        tracks,
+        streamingLink: rel.streamingLink || undefined,
+        preSaveLink: rel.preSaveLink || undefined,
+        smartLinks: rel.smartLinks || {},
+        artistPublicSlug: artistSlug,
+        artistBio: dna?.bio || undefined,
+        location: dna?.location || undefined,
+      },
+    };
+  }
+
+  public getPublicArtistBySlug(slug: string): {
+    artist: {
+      slug: string;
+      name: string;
+      stageName: string;
+      genre: string;
+      subgenre?: string;
+      location?: string;
+      bio?: string;
+      visualMood?: string;
+      socialLinks: Record<string, string>;
+      streamingLinks: Record<string, string>;
+      website?: string;
+      releases: Array<{
+        id: string;
+        slug: string;
+        title: string;
+        releaseType: string;
+        releaseDate: string;
+        genre: string;
+        coverUrl?: string;
+        streamingLink?: string;
+        preSaveLink?: string;
+      }>;
+    };
+  } | null {
+    const normSlug = String(slug || "").trim().toLowerCase();
+    if (!normSlug) return null;
+    const dnaRows = this.data.artist_dna || [];
+    for (const row of dnaRows) {
+      const ws = this.getWorkspaceById(row.workspaceId);
+      if (!ws || ws.identityType !== "artist" || ws.status === "suspended") continue;
+      const norm = normalizeArtistDnaRecord(row, ws);
+      if (norm.publicEnabled === true && String(norm.publicSlug || "").toLowerCase() === normSlug) {
+        const publicReleases = (this.data.releases || [])
+          .filter(
+            (r) =>
+              r.workspaceId === row.workspaceId &&
+              r.publicEnabled === true &&
+              r.archived !== true &&
+              r.status !== "draft" &&
+              r.status !== "cancelled" &&
+              r.status !== "archived" &&
+              Boolean(r.publicSlug)
+          )
+          .map((r) => ({
+            id: r.id,
+            slug: String(r.publicSlug),
+            title: r.title,
+            releaseType: r.releaseType,
+            releaseDate: r.releaseDate,
+            genre: r.genre,
+            coverUrl: r.coverUrl || undefined,
+            streamingLink: r.streamingLink || undefined,
+            preSaveLink: r.preSaveLink || undefined,
+          }));
+        return {
+          artist: {
+            slug: String(norm.publicSlug),
+            name: norm.artistName || ws.name,
+            stageName: norm.stageName || norm.artistName || ws.name,
+            genre: norm.genre || "",
+            subgenre: norm.subgenre || undefined,
+            location: norm.location || undefined,
+            bio: norm.bio || undefined,
+            visualMood: norm.creativeDirection?.visualMood || norm.visualPersonality || undefined,
+            socialLinks: norm.socialLinks || {},
+            streamingLinks: norm.streamingLinks || {},
+            website: norm.website || undefined,
+            releases: publicReleases,
+          },
+        };
+      }
+    }
+    return null;
+  }
+
+  public getPublicDiscoverySitemapEntries(): {
+    artists: Array<{ slug: string; updatedAt: string }>;
+    releases: Array<{ slug: string; updatedAt: string }>;
+  } {
+    const artists: Array<{ slug: string; updatedAt: string }> = [];
+    const releases: Array<{ slug: string; updatedAt: string }> = [];
+    for (const row of this.data.artist_dna || []) {
+      const ws = this.getWorkspaceById(row.workspaceId);
+      if (!ws || ws.identityType !== "artist" || ws.status === "suspended") continue;
+      const norm = normalizeArtistDnaRecord(row, ws);
+      if (norm.publicEnabled === true && norm.publicSlug) {
+        artists.push({
+          slug: String(norm.publicSlug),
+          updatedAt: (row.updatedAt || row.createdAt || "").slice(0, 10),
+        });
+      }
+    }
+    for (const rel of this.data.releases || []) {
+      const ws = this.getWorkspaceById(rel.workspaceId);
+      if (!ws || ws.identityType !== "artist" || ws.status === "suspended") continue;
+      if (
+        rel.publicEnabled === true &&
+        rel.publicSlug &&
+        rel.archived !== true &&
+        rel.status !== "draft" &&
+        rel.status !== "cancelled" &&
+        rel.status !== "archived"
+      ) {
+        releases.push({
+          slug: String(rel.publicSlug),
+          updatedAt: (rel.updatedAt || rel.createdAt || "").slice(0, 10),
+        });
+      }
+    }
+    return { artists, releases };
   }
 
   // --- Brand Core (Strictly Brand Workspaces) ---
@@ -13290,6 +14128,48 @@ function applyArtistDnaProfilePatch(dna: ArtistDNARecord, patch: Record<string, 
   }
   if (patch.preferredReleaseStyle !== undefined) prefs.preferredReleaseStyle = patch.preferredReleaseStyle;
   if (patch.recurringCreativePreferences !== undefined) prefs.recurringCreativePreferences = patch.recurringCreativePreferences;
+
+  // Phase 26.1 simplified creative direction & discovery preferences (backward compatible)
+  if (patch.creativeDirection && typeof patch.creativeDirection === "object") {
+    const prevCd = prefs.creativeDirection && typeof prefs.creativeDirection === "object" ? prefs.creativeDirection : {};
+    const nextCd = {
+      ...prevCd,
+      ...patch.creativeDirection,
+    };
+    prefs.creativeDirection = nextCd;
+    if (nextCd.visualMood) prefs.visualPersonality = nextCd.visualMood;
+    if (nextCd.typographyCharacter) {
+      prefs.typographyPreferences = {
+        ...(prefs.typographyPreferences || {}),
+        heading: nextCd.typographyCharacter,
+      };
+    }
+    if (nextCd.directionNotes) {
+      dna.visualDirection = nextCd.directionNotes;
+      prefs.preferredVisualDirection = nextCd.directionNotes;
+    }
+    if (Array.isArray(nextCd.references)) {
+      prefs.visualReferences = nextCd.references;
+    }
+  }
+  if (patch.allowPerReleaseVisualOverride !== undefined) {
+    prefs.allowPerReleaseVisualOverride = Boolean(patch.allowPerReleaseVisualOverride);
+  }
+  if (patch.rolloutPace !== undefined) {
+    prefs.rolloutPace = String(patch.rolloutPace || "").trim();
+  }
+  if (patch.publicEnabled !== undefined) {
+    prefs.publicEnabled = Boolean(patch.publicEnabled);
+  }
+  if (patch.publicSlug !== undefined) {
+    const clean = String(patch.publicSlug || "")
+      .toLowerCase()
+      .replace(/[^a-z0-9-]+/g, "-")
+      .replace(/^-|-$/g, "")
+      .slice(0, 60);
+    if (clean) prefs.publicSlug = clean;
+  }
+
   if (Array.isArray(patch.contentPillars)) dna.contentPillars = patch.contentPillars;
   if (Array.isArray(patch.recurringThemes)) dna.recurringThemes = patch.recurringThemes;
   if (patch.goals !== undefined) dna.goals = patch.goals;
@@ -13315,10 +14195,46 @@ function normalizeArtistDnaRecord(dna: ArtistDNARecord, ws?: WorkspaceRecord): A
     Array.isArray(prefs.targetPlatforms) && prefs.targetPlatforms.length > 0
       ? prefs.targetPlatforms
       : dna.platforms || [];
+
+  const artistName = prefs.artistName || dna.artistIdentity || ws?.name || "";
+  const stageName = prefs.stageName || "";
+  const defaultSlugBase = (stageName || artistName || ws?.name || dna.workspaceId || "artist")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "")
+    .slice(0, 50) || "artist";
+
+  const storedCd = prefs.creativeDirection && typeof prefs.creativeDirection === "object" ? prefs.creativeDirection : {};
+  const creativeDirection = {
+    visualMood: storedCd.visualMood || prefs.visualPersonality || dna.visualDirection || "",
+    preferredImagery:
+      storedCd.preferredImagery ||
+      (Array.isArray(prefs.photography) ? prefs.photography.join(", ") : prefs.photography || "") ||
+      prefs.recurringCreativePreferences ||
+      "",
+    typographyCharacter:
+      storedCd.typographyCharacter ||
+      prefs.typographyPreferences?.heading ||
+      "",
+    references: Array.isArray(storedCd.references)
+      ? storedCd.references
+      : Array.isArray(prefs.visualReferences)
+      ? prefs.visualReferences
+      : typeof prefs.visualReferences === "string" && prefs.visualReferences.trim()
+      ? prefs.visualReferences.split("\n").map((s: string) => s.trim()).filter(Boolean)
+      : [],
+    directionNotes:
+      storedCd.directionNotes ||
+      prefs.preferredVisualDirection ||
+      dna.visualDirection ||
+      prefs.designDirection ||
+      "",
+  };
+
   return {
     ...dna,
-    artistName: prefs.artistName || dna.artistIdentity || ws?.name || "",
-    stageName: prefs.stageName || "",
+    artistName,
+    stageName,
     bio: prefs.bio || dna.story || "",
     subgenre: prefs.subgenre || dna.soundDescription || "",
     subgenres,
@@ -13343,6 +14259,12 @@ function normalizeArtistDnaRecord(dna: ArtistDNARecord, ws?: WorkspaceRecord): A
     preferredReleaseStyle: prefs.preferredReleaseStyle || "",
     preferredVisualDirection: prefs.preferredVisualDirection || dna.visualDirection || "",
     recurringCreativePreferences: prefs.recurringCreativePreferences || (dna.recurringThemes || []).join("\n"),
+    creativeDirection,
+    allowPerReleaseVisualOverride:
+      prefs.allowPerReleaseVisualOverride !== undefined ? Boolean(prefs.allowPerReleaseVisualOverride) : true,
+    rolloutPace: prefs.rolloutPace || "Balanced 4-week rollout",
+    publicEnabled: Boolean(prefs.publicEnabled),
+    publicSlug: prefs.publicSlug || defaultSlugBase,
   };
 }
 

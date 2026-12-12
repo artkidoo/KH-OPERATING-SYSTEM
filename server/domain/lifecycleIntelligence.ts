@@ -120,7 +120,13 @@ export function computeIdentityCompleteness(params: {
       },
       {
         label: "Visual Direction",
-        ok: nonEmpty(artistDna?.visualDirection || artistDna?.visualPersonality),
+        ok: nonEmpty(
+          artistDna?.visualDirection ||
+            artistDna?.visualPersonality ||
+            artistDna?.creativeDirection?.visualMood ||
+            artistDna?.creativeDirection?.preferredImagery ||
+            artistDna?.creativeDirection?.directionNotes
+        ),
       },
       {
         label: "Target Platforms",
@@ -222,10 +228,16 @@ export function evaluateActivationMilestones(
 
   if (identity === "artist") {
     const hasCoreArtistIdentity = onboardingCompleted || completeness.completenessPct >= 50;
-    const hasReleaseOrProject = releases.length > 0 || projects.length > 0;
+    const hasReleaseOrProject = releases.some((r) => r.status !== "archived") || projects.length > 0;
     const hasCreativeBriefOrAsset = hasStudioOrCreativeAction;
     const hasVisualOrMemoryContext =
-      nonEmpty(artistDna?.visualDirection || artistDna?.visualPersonality) || memoryItems.length > 0;
+      nonEmpty(
+        artistDna?.visualDirection ||
+          artistDna?.visualPersonality ||
+          artistDna?.creativeDirection?.visualMood ||
+          artistDna?.creativeDirection?.preferredImagery ||
+          artistDna?.creativeDirection?.directionNotes
+      ) || memoryItems.length > 0;
     const hasSavedCultureOrTool = savedResourcesCount > 0;
 
     milestones = [
@@ -522,7 +534,7 @@ export function deriveLifecycleState(
     };
   }
 
-  if (projects.some((p) => p.status !== "completed") || releases.some((r) => r.status !== "cancelled") || brandCreativeProjects.length > 0) {
+  if (projects.some((p) => p.status !== "completed") || releases.some((r) => r.status !== "cancelled" && r.status !== "archived") || brandCreativeProjects.length > 0) {
     return {
       state: "active_project",
       reason: "Workspace has active creative projects, releases, or studio kits in progress.",
@@ -862,7 +874,7 @@ export function buildWorkspaceLifecycleSummary(
   }
   if (identity === "artist") {
     for (const rel of input.releases) {
-      if (rel.status !== "cancelled") {
+      if (rel.status !== "cancelled" && rel.status !== "archived") {
         continueWork.push({
           id: rel.id,
           kind: "release",

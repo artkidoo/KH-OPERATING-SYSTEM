@@ -362,7 +362,7 @@ export function LibraryView({
                 onClick={() => setSelectedAsset(asset)}
                 className="group bento-card flex flex-col justify-between overflow-hidden transition-all duration-200 cursor-pointer shadow-sm"
               >
-                <div className="relative aspect-square w-full bg-[var(--bento-elevated)] overflow-hidden flex items-center justify-center">
+                <div className="relative aspect-square w-full bg-[#23232A] overflow-hidden flex items-center justify-center">
                   {isImage && isSafeAssetUrl(asset.url) ? (
                     <img
                       src={asset.url}
@@ -371,11 +371,11 @@ export function LibraryView({
                       className="h-full w-full object-cover group-hover:scale-105 transition-transform duration-300"
                     />
                   ) : asset.category === "motion" ? (
-                    <Film className="w-8 h-8 text-[var(--bento-subtle)]" />
+                    <Film className="w-8 h-8 text-zinc-400" />
                   ) : asset.category === "audio" ? (
-                    <Music className="w-8 h-8 text-[var(--bento-subtle)]" />
+                    <Music className="w-8 h-8 text-zinc-400" />
                   ) : (
-                    <FileText className="w-8 h-8 text-[var(--bento-subtle)]" />
+                    <FileText className="w-8 h-8 text-zinc-400" />
                   )}
 
                   <div className="absolute top-2 left-2">
@@ -388,7 +388,13 @@ export function LibraryView({
                     {asset.title || asset.name}
                   </h4>
                   <p className="text-[10px] text-[var(--bento-subtle)] truncate mt-0.5">
-                    {linkedRelease ? `Release: ${linkedRelease.title}` : project ? project.title : "Studio Master"}
+                    {linkedRelease
+                      ? `Release: ${linkedRelease.title}`
+                      : asset.metadata?.releaseTitle
+                      ? `Release: ${asset.metadata.releaseTitle}`
+                      : project
+                      ? project.title
+                      : "Studio Master"}
                   </p>
                 </div>
               </div>
