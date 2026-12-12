@@ -21,6 +21,7 @@ import {
   ShieldCheck,
   Send,
   FileText,
+  Music,
   X,
   Check,
   Lock,
@@ -28,6 +29,33 @@ import {
   ShieldAlert,
   AlertTriangle,
 } from "lucide-react";
+
+type ReviewMediaKind = "video" | "audio" | "document" | "image";
+
+function resolveDeliverableMediaKind(
+  category?: string,
+  fileType?: string,
+  url?: string
+): ReviewMediaKind {
+  const cleanUrl = (url || "").trim().toLowerCase();
+  const mime = (fileType || "").trim().toLowerCase();
+  const cat = (category || "").trim().toLowerCase();
+
+  if (cleanUrl.startsWith("data:video/") || mime.includes("video")) return "video";
+  if (cleanUrl.startsWith("data:audio/") || mime.includes("audio")) return "audio";
+  if (cleanUrl.startsWith("data:application/pdf") || mime.includes("pdf")) return "document";
+
+  const cleanPath = cleanUrl.split("#")[0].split("?")[0];
+  if (/\.(mp4|webm|mov|m4v)$/.test(cleanPath)) return "video";
+  if (/\.(mp3|wav|ogg|m4a|aac|flac)$/.test(cleanPath)) return "audio";
+  if (/\.pdf$/.test(cleanPath)) return "document";
+  if (/\.(png|jpe?g|webp|gif|avif)$/.test(cleanPath)) return "image";
+
+  if (cat === "video" || cat === "motion") return "video";
+  if (cat === "audio") return "audio";
+  if (cat === "document" || cat === "epk" || cat === "presentation") return "document";
+  return "image";
+}
 
 interface ClientReviewRoomProps {
   projectId?: string;
@@ -98,6 +126,7 @@ export function ClientReviewRoom({
     deliverableId: string;
     versionNumber: number;
     downloadAllowed: boolean;
+    mediaKind: ReviewMediaKind;
   } | null>(null);
 
   useEffect(() => {
@@ -187,13 +216,20 @@ export function ClientReviewRoom({
         mode
       );
       if (mode === "preview") {
+        const matchedVersion = deliverable.versions.find((v) => v.versionNumber === versionNumber);
+        const resolvedUrl = access.previewUrl || access.fileUrl;
         setPreviewModal({
           open: true,
-          url: access.previewUrl || access.fileUrl,
+          url: resolvedUrl,
           title: deliverable.title,
           deliverableId: deliverable.id,
           versionNumber,
           downloadAllowed: access.downloadAllowed,
+          mediaKind: resolveDeliverableMediaKind(
+            deliverable.category,
+            matchedVersion?.fileType,
+            access.fileUrl || access.previewUrl
+          ),
         });
       } else {
         const targetUrl = access.fileUrl || access.previewUrl;
@@ -597,15 +633,14 @@ export function ClientReviewRoom({
                   activeJob.approvals?.some((a) => a.deliverableId === del.id && a.superseded)
               );
 
-              const isVideo =
-                del.category === "video" ||
-                del.category === "motion" ||
-                currentVersion?.fileType?.includes("video");
-
-              const isDoc =
-                del.category === "document" ||
-                del.category === "epk" ||
-                currentVersion?.fileType?.includes("pdf");
+              const mediaKind = resolveDeliverableMediaKind(
+                del.category,
+                currentVersion?.fileType,
+                currentVersion?.fileUrl || currentVersion?.previewUrl
+              );
+              const isVideo = mediaKind === "video";
+              const isAudio = mediaKind === "audio";
+              const isDoc = mediaKind === "document";
 
               const downloadAllowed = del.downloadAllowed !== false;
 
@@ -720,6 +755,30 @@ export function ClientReviewRoom({
                               className="h-full w-full object-contain"
                               poster={currentVersion.previewUrl}
                             />
+                          </div>
+                        ) : isAudio ? (
+                          <div className="p-6 bg-[var(--bento-elevated)] flex flex-col items-center justify-center min-h-[200px] gap-3">
+                            <div className="h-11 w-11 rounded-2xl bg-[var(--accent-light)] border border-[var(--accent-border)] flex items-center justify-center">
+                              <Music className="w-6 h-6 text-[var(--accent-pill-text)]" />
+                            </div>
+                            <p className="text-xs font-bold text-[var(--bento-text)] max-w-xs truncate">
+                              {currentVersion.title || del.title}
+                            </p>
+                            <audio
+                              src={currentVersion.fileUrl || currentVersion.previewUrl}
+                              controls
+                              className="w-full max-w-sm"
+                            />
+                            {downloadAllowed && (
+                              <button
+                                type="button"
+                                disabled={checkingAccessKey === `${del.id}:${currentVersion.versionNumber}:download`}
+                                onClick={() => handleVerifiedAssetAccess(del, currentVersion.versionNumber, "download")}
+                                className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--bento-card)] border border-[var(--bento-border)] hover:border-[var(--accent-border)] px-3 py-1.5 text-xs font-bold text-[var(--bento-text)] transition-colors cursor-pointer"
+                              >
+                                <Download className="w-3.5 h-3.5" /> Download Audio Master
+                              </button>
+                            )}
                           </div>
                         ) : isDoc ? (
                           <div className="p-8 text-center bg-[var(--bento-elevated)] flex flex-col items-center justify-center min-h-[220px]">
@@ -1183,11 +1242,40 @@ export function ClientReviewRoom({
             <X className="w-6 h-6" />
           </button>
           <div className="relative max-h-[90vh] max-w-[90vw] overflow-hidden rounded-2xl flex flex-col items-center">
-            <img
-              src={previewModal.url}
-              alt={previewModal.title}
-              className="max-h-[80vh] max-w-[85vw] object-contain rounded-xl shadow-2xl"
-            />
+            {previewModal.mediaKind === "video" ? (
+              <video
+                src={previewModal.url}
+                controls
+                playsInline
+                autoPlay
+                className="max-h-[80vh] max-w-[85vw] rounded-xl shadow-2xl bg-black"
+              />
+            ) : previewModal.mediaKind === "audio" ? (
+              <div className="rounded-2xl border border-white/15 bg-zinc-900 p-8 flex flex-col items-center gap-4 min-w-[300px] sm:min-w-[420px]">
+                <Music className="w-12 h-12 text-amber-400" />
+                <p className="text-sm font-bold text-white">{previewModal.title}</p>
+                <audio src={previewModal.url} controls autoPlay className="w-full" />
+              </div>
+            ) : previewModal.mediaKind === "document" ? (
+              <div className="rounded-2xl border border-white/15 bg-zinc-900 p-8 flex flex-col items-center gap-4 min-w-[300px] sm:min-w-[420px] text-center">
+                <FileText className="w-12 h-12 text-amber-400" />
+                <p className="text-sm font-bold text-white">{previewModal.title}</p>
+                <a
+                  href={previewModal.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-white/10 hover:bg-white/20 px-4 py-2 text-xs font-bold text-white"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" /> Open Document
+                </a>
+              </div>
+            ) : (
+              <img
+                src={previewModal.url}
+                alt={previewModal.title}
+                className="max-h-[80vh] max-w-[85vw] object-contain rounded-xl shadow-2xl"
+              />
+            )}
             <div className="mt-3 flex items-center justify-between w-full px-4 text-xs text-zinc-300">
               <span className="font-bold">{previewModal.title}</span>
               {previewModal.downloadAllowed && (

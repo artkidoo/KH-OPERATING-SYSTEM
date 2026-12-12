@@ -1114,6 +1114,15 @@ export const BrandCreativeStudio: React.FC<BrandCreativeStudioProps> = ({
             </div>
           </div>
 
+          {/* Retired Source Direction Notice (Preserves Saved Member Work) */}
+          {activeProject && !selectedTemplate && (
+            <div className="rounded-2xl border border-amber-500/35 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-800 dark:text-amber-200 flex flex-wrap items-center justify-between gap-2">
+              <span>
+                The original catalog direction for this project has been retired from new discovery. Your saved project remains fully editable, exportable, and publishable.
+              </span>
+            </div>
+          )}
+
           {/* Coordinated Pack Sibling Switcher */}
           {activePackCollection && (
             <div className="bento-card rounded-2xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">

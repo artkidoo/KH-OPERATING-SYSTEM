@@ -4508,7 +4508,7 @@ export const api = {
     },
 
     deleteCollection: async (id: string) => {
-      return request<{ success: boolean }>(
+      return request<{ success: boolean; retiredInsteadOfDeleted?: boolean }>(
         `/api/admin/brand-catalog/collections/${encodeURIComponent(id)}`,
         { method: "DELETE" }
       );
@@ -4543,7 +4543,7 @@ export const api = {
     },
 
     deleteTemplate: async (id: string) => {
-      return request<{ success: boolean }>(
+      return request<{ success: boolean; retiredInsteadOfDeleted?: boolean }>(
         `/api/admin/brand-catalog/templates/${encodeURIComponent(id)}`,
         { method: "DELETE" }
       );

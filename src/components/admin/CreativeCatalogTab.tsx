@@ -329,9 +329,14 @@ export const CreativeCatalogTab: React.FC<CreativeCatalogTabProps> = ({
   const handleDeleteTemplate = async (tplId: string) => {
     if (!canMutate) return;
     try {
-      await api.adminBrandCatalog.deleteTemplate(tplId);
+      const res = await api.adminBrandCatalog.deleteTemplate(tplId);
       if (editingTplId === tplId) resetNewTemplate();
-      setNotice({ type: "success", text: "Deleted catalog direction." });
+      setNotice({
+        type: "success",
+        text: res?.retiredInsteadOfDeleted
+          ? "Direction has existing member projects and was safely retired instead of deleted."
+          : "Deleted catalog direction.",
+      });
       await loadData();
       onRefreshStats?.();
     } catch (err: any) {

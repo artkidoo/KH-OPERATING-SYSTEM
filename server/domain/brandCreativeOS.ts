@@ -1187,6 +1187,9 @@ export interface BrandKitPlanItem {
   tagline: string;
   description: string;
   requestType: string;
+  serviceId?: string;
+  acquisitionMode: "request_required";
+  tierAccess: "included" | "pro_recommended";
   deliverables: string[];
   recommendedRank: number;
   isIndustryPriority: boolean;

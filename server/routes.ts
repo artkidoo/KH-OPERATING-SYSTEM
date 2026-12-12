@@ -5452,6 +5452,59 @@ apiRouter.post("/workspaces/:workspaceId/creative-requests", requireAuth, requir
     }
   }
 
+  const resolvedKitId: string | undefined =
+    typeof req.body?.metadata?.kitId === "string" && req.body.metadata.kitId.trim()
+      ? req.body.metadata.kitId.trim()
+      : undefined;
+  if (resolvedKitId) {
+    const BRAND_KIT_IDS = new Set([
+      "brand-foundation-kit",
+      "business-essentials-kit",
+      "social-media-kit",
+      "marketing-kit",
+      "presentation-kit",
+      "digital-brand-kit",
+    ]);
+    const ARTIST_KIT_IDS = new Set([
+      "epk-kit",
+      "artist-bio-kit",
+      "booking-onesheet-kit",
+      "press-media-kit",
+      "brand-kit",
+      "website-landing-kit",
+      "merch-graphics-kit",
+      "performance-promo-kit",
+      "career-presentation-kit",
+    ]);
+    if (ws?.identityType === "artist" && BRAND_KIT_IDS.has(resolvedKitId)) {
+      return res.status(403).json({
+        error: "Brand kits are restricted to Brand workspaces.",
+        code: "CROSS_TENANT_KIT_FORBIDDEN",
+      });
+    }
+    if (ws?.identityType === "brand" && ARTIST_KIT_IDS.has(resolvedKitId)) {
+      return res.status(403).json({
+        error: "Artist career kits are restricted to Artist workspaces.",
+        code: "CROSS_TENANT_KIT_FORBIDDEN",
+      });
+    }
+    const existingJobs = db.getProductionJobs(req.params.workspaceId);
+    const activeKitMatch = db.getCreativeRequests(req.params.workspaceId).find((r) => {
+      if (r.status === "cancelled") return false;
+      const rKit = (r as any).metadata?.kitId || (r as any).brandOpportunityKey;
+      if (rKit !== resolvedKitId) return false;
+      const job = existingJobs.find((j) => j.requestId === r.id);
+      if (job && (job.status === "DELIVERED" || job.status === "CANCELLED")) return false;
+      return true;
+    });
+    if (activeKitMatch) {
+      return res.status(409).json({
+        error: `An active studio request already exists for kit '${resolvedKitId}'.`,
+        code: "DUPLICATE_ACTIVE_KIT_REQUEST",
+      });
+    }
+  }
+
   if (Array.isArray(references)) {
     for (const refItem of references) {
       const candidate = typeof refItem === "string" ? refItem : refItem?.url;
@@ -15846,6 +15899,18 @@ apiRouter.post(
     if (projectId && !project) {
       return res.status(404).json({ error: "Brand creative project not found" });
     }
+    if (!project && typeof templateId === "string" && templateId.trim()) {
+      const targetTemplate = getAvailableBrandCreativeTemplate(templateId.trim());
+      if (!targetTemplate) {
+        return res.status(404).json({ error: "Creative direction template not found or not published" });
+      }
+      if (targetTemplate.tierAccess === "pro" && !quota.canUseProTemplates) {
+        return res.status(403).json({
+          error: "This direction is reserved for Brand Pro workspaces. Upgrade to Pro to export it.",
+          code: "PRO_PLAN_REQUIRED",
+        });
+      }
+    }
     if (project) {
       project = db.updateBrandCreativeProject(project.id, workspaceId, {
         exportCount: (project.exportCount || 0) + safeCount,
@@ -16110,6 +16175,34 @@ apiRouter.delete(
   (req: AuthenticatedRequest, res: Response) => {
     const existing = db.getBrandCreativeCollectionById(req.params.id);
     if (!existing) return res.status(404).json({ error: "Collection not found" });
+    const attachedTemplates = db
+      .getBrandCreativeTemplates(false)
+      .filter((t) => t.collectionId === existing.id);
+    if (attachedTemplates.length > 0) {
+      const retired = db.updateBrandCreativeCollection(
+        existing.id,
+        { status: "retired" },
+        req.user!.email
+      );
+      db.createAdminAuditLog({
+        adminUserId: req.user!.id,
+        adminEmail: req.user!.email,
+        adminName: req.user!.fullName,
+        adminRole: req.user!.systemRole || "admin",
+        action: "BRAND_CATALOG_COLLECTION_RETIRED_SAFE",
+        targetType: "brand_creative_catalog",
+        targetId: existing.id,
+        targetName: existing.name,
+        details: { attachedTemplatesCount: attachedTemplates.length },
+        ipAddress: req.ip || "127.0.0.1",
+        result: "success",
+      });
+      return res.json({
+        success: true,
+        retiredInsteadOfDeleted: true,
+        collection: retired,
+      });
+    }
     db.deleteBrandCreativeCollection(existing.id);
     db.createAdminAuditLog({
       adminUserId: req.user!.id,
@@ -16241,6 +16334,37 @@ apiRouter.delete(
   (req: AuthenticatedRequest, res: Response) => {
     const existing = db.getBrandCreativeTemplateById(req.params.id);
     if (!existing) return res.status(404).json({ error: "Catalog direction not found" });
+    const hasMemberProjects = db
+      .getAllAdminWorkspaces()
+      .some((ws) =>
+        db.getBrandCreativeProjects(ws.id).some((p) => p.templateId === existing.id)
+      );
+    if (hasMemberProjects) {
+      const retired = db.transitionBrandCreativeTemplateStatus(
+        existing.id,
+        "retired",
+        req.user!.email,
+        "Safely retired to preserve existing member projects"
+      );
+      db.createAdminAuditLog({
+        adminUserId: req.user!.id,
+        adminEmail: req.user!.email,
+        adminName: req.user!.fullName,
+        adminRole: req.user!.systemRole || "admin",
+        action: "BRAND_CATALOG_TEMPLATE_RETIRED_SAFE",
+        targetType: "brand_creative_catalog",
+        targetId: existing.id,
+        targetName: existing.name,
+        details: { reason: "member_projects_exist", version: retired?.version },
+        ipAddress: req.ip || "127.0.0.1",
+        result: "success",
+      });
+      return res.json({
+        success: true,
+        retiredInsteadOfDeleted: true,
+        template: retired,
+      });
+    }
     db.deleteBrandCreativeTemplate(existing.id);
     db.createAdminAuditLog({
       adminUserId: req.user!.id,

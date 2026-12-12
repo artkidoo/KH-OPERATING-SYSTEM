@@ -48,6 +48,57 @@ function isSafeAssetUrl(raw?: string): boolean {
   return false;
 }
 
+function resolveLibraryMediaKind(asset: any): "image" | "video" | "audio" | "document" | "other" {
+  const url = typeof asset?.url === "string" ? asset.url.trim().toLowerCase() : "";
+  const mime = typeof asset?.mimeType === "string" ? asset.mimeType.trim().toLowerCase() : "";
+  const cat = String(asset?.category || asset?.type || "").toLowerCase();
+
+  if (url.startsWith("data:image/")) return "image";
+  if (url.startsWith("data:video/")) return "video";
+  if (url.startsWith("data:audio/")) return "audio";
+  if (url.startsWith("data:application/pdf")) return "document";
+
+  if (mime.startsWith("video/")) return "video";
+  if (mime.startsWith("audio/")) return "audio";
+  if (mime.includes("pdf") || mime.includes("document")) return "document";
+  if (mime.startsWith("image/")) return "image";
+
+  const cleanPath = url.split("#")[0].split("?")[0];
+  if (/\.(mp4|webm|mov|m4v)$/.test(cleanPath)) return "video";
+  if (/\.(mp3|wav|ogg|m4a|aac|flac)$/.test(cleanPath)) return "audio";
+  if (/\.pdf$/.test(cleanPath)) return "document";
+  if (/\.(png|jpe?g|webp|gif|svg|avif)$/.test(cleanPath)) return "image";
+
+  if (cat === "motion" || cat === "video") return "video";
+  if (cat === "audio") return "audio";
+  if (cat === "document" || cat === "epk" || cat === "presentation") return "document";
+  if (["artwork", "cover", "photo", "image", "brand", "social", "marketing"].includes(cat)) {
+    return "image";
+  }
+  return "other";
+}
+
+function inferDownloadFilename(asset: any): string {
+  const base = (asset?.name || asset?.title || "keedohub-master-asset")
+    .trim()
+    .replace(/[^a-zA-Z0-9._-]+/g, "-");
+  if (/\.[a-zA-Z0-9]{2,5}$/.test(base)) return base;
+
+  const url = typeof asset?.url === "string" ? asset.url.trim().split("#")[0].split("?")[0] : "";
+  const urlExtMatch = url.match(/\.([a-zA-Z0-9]{2,5})$/);
+  if (urlExtMatch) return `${base}.${urlExtMatch[1].toLowerCase()}`;
+
+  const mime = String(asset?.mimeType || "").toLowerCase();
+  if (mime.includes("png")) return `${base}.png`;
+  if (mime.includes("jpeg") || mime.includes("jpg")) return `${base}.jpg`;
+  if (mime.includes("webp")) return `${base}.webp`;
+  if (mime.includes("mp4")) return `${base}.mp4`;
+  if (mime.includes("mpeg")) return `${base}.mp3`;
+  if (mime.includes("wav")) return `${base}.wav`;
+  if (mime.includes("pdf")) return `${base}.pdf`;
+  return base;
+}
+
 export function LibraryView({
   onNotify,
 }: {
@@ -62,7 +113,7 @@ export function LibraryView({
       onNotify("This deliverable does not have a valid downloadable master URL.", "error");
       return;
     }
-    const filename = (asset?.name || asset?.title || "keedohub-master-asset").replace(/[^a-zA-Z0-9._-]+/g, "-");
+    const filename = inferDownloadFilename(asset);
     try {
       if (rawUrl.startsWith("data:") || rawUrl.startsWith("blob:")) {
         const resp = await fetch(rawUrl);
@@ -348,13 +399,7 @@ export function LibraryView({
           {filteredAssets.map((asset) => {
             const project = projects.find((p) => p.id === asset.projectId);
             const linkedRelease = releases.find((r) => r.id === asset.releaseId);
-            const isImage =
-              asset.url?.startsWith("data:image") ||
-              asset.url?.includes("http") ||
-              asset.type === "image" ||
-              asset.category === "brand" ||
-              asset.category === "artwork" ||
-              asset.category === "cover";
+            const mediaKind = resolveLibraryMediaKind(asset);
 
             return (
               <div
@@ -363,19 +408,30 @@ export function LibraryView({
                 className="group bento-card flex flex-col justify-between overflow-hidden transition-all duration-200 cursor-pointer shadow-sm"
               >
                 <div className="relative aspect-square w-full bg-[#23232A] overflow-hidden flex items-center justify-center">
-                  {isImage && isSafeAssetUrl(asset.url) ? (
+                  {mediaKind === "image" && isSafeAssetUrl(asset.url) ? (
                     <img
                       src={asset.url}
                       alt={asset.name || asset.title}
                       loading="lazy"
                       className="h-full w-full object-cover group-hover:scale-105 transition-transform duration-300"
                     />
-                  ) : asset.category === "motion" ? (
-                    <Film className="w-8 h-8 text-zinc-400" />
-                  ) : asset.category === "audio" ? (
-                    <Music className="w-8 h-8 text-zinc-400" />
+                  ) : mediaKind === "video" ? (
+                    <div className="flex flex-col items-center gap-1.5 text-zinc-300">
+                      <Film className="w-8 h-8 text-amber-400" />
+                      <span className="text-[10px] font-mono uppercase tracking-wider text-zinc-400">Video</span>
+                    </div>
+                  ) : mediaKind === "audio" ? (
+                    <div className="flex flex-col items-center gap-1.5 text-zinc-300">
+                      <Music className="w-8 h-8 text-emerald-400" />
+                      <span className="text-[10px] font-mono uppercase tracking-wider text-zinc-400">Audio Master</span>
+                    </div>
+                  ) : mediaKind === "document" ? (
+                    <div className="flex flex-col items-center gap-1.5 text-zinc-300">
+                      <FileText className="w-8 h-8 text-sky-400" />
+                      <span className="text-[10px] font-mono uppercase tracking-wider text-zinc-400">Document</span>
+                    </div>
                   ) : (
-                    <FileText className="w-8 h-8 text-zinc-400" />
+                    <FileCode className="w-8 h-8 text-zinc-400" />
                   )}
 
                   <div className="absolute top-2 left-2">
@@ -441,15 +497,61 @@ export function LibraryView({
 
             {/* Preview Box */}
             <div className="relative aspect-video w-full rounded-2xl bg-[var(--bento-bg)] border border-[var(--bento-border)] overflow-hidden flex items-center justify-center">
-              {isSafeAssetUrl(selectedAsset.url) ? (
-                <img
-                  src={selectedAsset.url}
-                  alt={selectedAsset.name}
-                  className="h-full w-full object-contain"
-                />
-              ) : (
-                <FileCode className="w-12 h-12 text-[var(--bento-subtle)]" />
-              )}
+              {(() => {
+                if (!isSafeAssetUrl(selectedAsset.url)) {
+                  return <FileCode className="w-12 h-12 text-[var(--bento-subtle)]" />;
+                }
+                const detailKind = resolveLibraryMediaKind(selectedAsset);
+                if (detailKind === "video") {
+                  return (
+                    <video
+                      src={selectedAsset.url}
+                      controls
+                      playsInline
+                      className="h-full w-full object-contain bg-black"
+                    />
+                  );
+                }
+                if (detailKind === "audio") {
+                  return (
+                    <div className="p-6 flex flex-col items-center justify-center gap-3 w-full">
+                      <Music className="w-10 h-10 text-emerald-500" />
+                      <p className="text-xs font-bold text-[var(--bento-text)] truncate max-w-md">
+                        {selectedAsset.title || selectedAsset.name}
+                      </p>
+                      <audio src={selectedAsset.url} controls className="w-full max-w-md" />
+                    </div>
+                  );
+                }
+                if (detailKind === "document") {
+                  return (
+                    <div className="p-6 flex flex-col items-center justify-center gap-3 text-center">
+                      <FileText className="w-12 h-12 text-[var(--accent-pill-text)]" />
+                      <p className="text-xs font-bold text-[var(--bento-text)] max-w-md truncate">
+                        {selectedAsset.title || selectedAsset.name}
+                      </p>
+                      <a
+                        href={selectedAsset.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-card)] px-3.5 py-2 text-xs font-bold text-[var(--bento-text)] hover:border-[var(--accent-border)]"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" /> Open Document
+                      </a>
+                    </div>
+                  );
+                }
+                if (detailKind === "image") {
+                  return (
+                    <img
+                      src={selectedAsset.url}
+                      alt={selectedAsset.name || selectedAsset.title}
+                      className="h-full w-full object-contain"
+                    />
+                  );
+                }
+                return <FileCode className="w-12 h-12 text-[var(--bento-subtle)]" />;
+              })()}
             </div>
 
             {/* Metadata Grid */}

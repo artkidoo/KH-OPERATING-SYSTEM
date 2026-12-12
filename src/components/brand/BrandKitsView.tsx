@@ -1,17 +1,21 @@
-// Brand Kits — Phase 4 Industry-Prioritized Turnkey Brand Kits
+// Brand Kits — Phase 4 Industry-Prioritized Turnkey Brand Kits & Phase 28 Supply Clarity
 import React, { useMemo } from "react";
 import { useWorkspace } from "../../context/WorkspaceContext";
-import { CheckCircle2, Send } from "lucide-react";
+import { useMembership } from "../../hooks/useMembership";
+import { CheckCircle2, Send, ArrowRight, Sparkles, Clock } from "lucide-react";
 import { BRAND_KITS, deriveKitStatus } from "../../domain/brandKits";
 
 export function BrandKitsView({
   onNotify,
   onRequest,
+  onNavigateSection,
 }: {
   onNotify: (m: string, t?: "success" | "info" | "error") => void;
   onRequest: (reqType: string, title: string, metadata?: Record<string, any>) => void;
+  onNavigateSection?: (section: string) => void;
 }) {
   const w = useWorkspace();
+  const { tier } = useMembership();
   const serverKits = w.brandPlan?.kits;
 
   const rows = useMemo(() => {
@@ -25,6 +29,13 @@ export function BrandKitsView({
           deliverables: k.deliverables,
           requestType: k.requestType,
         },
+        serviceId: k.serviceId || k.requestType,
+        acquisitionMode: k.acquisitionMode || ("request_required" as const),
+        tierAccess:
+          k.tierAccess ||
+          (k.id === "presentation-kit" || k.id === "digital-brand-kit"
+            ? ("pro_recommended" as const)
+            : ("included" as const)),
         isPriority: k.isIndustryPriority,
         status:
           k.status === "Delivered"
@@ -43,7 +54,12 @@ export function BrandKitsView({
     const readyPct = w.brandPlan?.readiness?.score ?? 0;
     return BRAND_KITS.map((kit) => {
       const rel = w.creativeRequests.filter(
-        (r: any) => r.requestType === kit.requestType || r.serviceName === kit.requestType || r.serviceName === kit.name
+        (r: any) =>
+          r.status !== "cancelled" &&
+          (r.metadata?.kitId === kit.id ||
+            r.requestType === kit.requestType ||
+            r.serviceName === kit.requestType ||
+            r.serviceName === kit.name)
       );
       const hasReq = rel.length > 0;
       const inRev = rel.some((r: any) =>
@@ -52,19 +68,25 @@ export function BrandKitsView({
       const appr = rel.some((r: any) =>
         ["COMPLETED", "DELIVERED", "APPROVED", "APPROVED_FOR_PRODUCTION"].includes(String(r.lifecycleStatus || r.status))
       );
-      const del = w.assets.some(
+      const delAssets = w.assets.filter(
         (a: any) => a.metadata?.kitId === kit.id || a.metadata?.brandOpportunityKey === kit.id
       );
       return {
         kit,
+        serviceId: kit.requestType,
+        acquisitionMode: "request_required" as const,
+        tierAccess:
+          kit.id === "presentation-kit" || kit.id === "digital-brand-kit"
+            ? ("pro_recommended" as const)
+            : ("included" as const),
         isPriority: false,
-        deliveredAssetsCount: 0,
+        deliveredAssetsCount: delAssets.length,
         status: deriveKitStatus({
           profileComplete: readyPct >= 60,
           hasRequest: hasReq,
           requestInReview: inRev,
           requestApproved: appr,
-          hasDeliveredAsset: del,
+          hasDeliveredAsset: delAssets.length > 0,
         }),
       };
     });
@@ -73,6 +95,11 @@ export function BrandKitsView({
   const [sel, setSel] = React.useState(rows[0]?.kit.id || BRAND_KITS[0].id);
   const current = rows.find((r) => r.kit.id === sel) || rows[0];
   void onNotify;
+
+  const isCurrentActiveBrief =
+    current?.status === "In Progress" ||
+    current?.status === "Review" ||
+    current?.status === "Approved";
 
   return (
     <div className="space-y-4">
@@ -91,7 +118,7 @@ export function BrandKitsView({
           )}
         </div>
         <div className="mt-3 grid grid-cols-2 lg:grid-cols-3 gap-2">
-          {rows.map(({ kit, status, isPriority }) => (
+          {rows.map(({ kit, status, isPriority, tierAccess }) => (
             <button
               key={kit.id}
               onClick={() => setSel(kit.id)}
@@ -120,19 +147,50 @@ export function BrandKitsView({
                 </div>
                 <span className="mt-1 block text-[11px] text-[var(--bento-muted)] line-clamp-2">{kit.tagline}</span>
               </div>
-              {isPriority && (
-                <span className="mt-1.5 inline-block text-[10px] font-bold text-amber-700 dark:text-amber-300">Recommended</span>
-              )}
+              <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                {isPriority && (
+                  <span className="text-[10px] font-bold text-amber-700 dark:text-amber-300">Recommended</span>
+                )}
+                <span className="text-[9px] font-mono uppercase text-[var(--bento-subtle)]">
+                  · Request Brief · {tierAccess === "pro_recommended" && tier !== "pro" ? "Pro Priority" : "Included"}
+                </span>
+              </div>
             </button>
           ))}
         </div>
       </div>
 
       {current && (
-        <div className="bento-card rounded-2xl p-4 sm:p-5">
-          <h2 className="text-sm font-bold text-[var(--bento-text)]">{current.kit.name}</h2>
-          <p className="mt-1 text-xs text-[var(--bento-muted)]">{current.kit.description}</p>
-          <div className="mt-3 grid grid-cols-2 gap-2">
+        <div className="bento-card rounded-2xl p-4 sm:p-5 space-y-3">
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <div className="flex flex-wrap items-center gap-2 mb-1">
+                <span className="rounded-md border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-2 py-0.5 text-[10px] font-mono font-bold uppercase text-[var(--bento-muted)]">
+                  Request Required · Studio Brief
+                </span>
+                <span
+                  className={`rounded-md border px-2 py-0.5 text-[10px] font-mono font-bold uppercase ${
+                    current.tierAccess === "pro_recommended" && tier !== "pro"
+                      ? "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300"
+                      : "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                  }`}
+                >
+                  {current.tierAccess === "pro_recommended" && tier !== "pro"
+                    ? "Pro Recommended · Studio Brief Available"
+                    : "Included in Workspace"}
+                </span>
+              </div>
+              <h2 className="text-sm font-bold text-[var(--bento-text)]">{current.kit.name}</h2>
+            </div>
+            {current.deliveredAssetsCount > 0 && (
+              <span className="rounded-md bg-emerald-500/10 border border-emerald-500/30 px-2.5 py-0.5 text-[10px] font-mono font-bold text-emerald-700 dark:text-emerald-300">
+                {current.deliveredAssetsCount} Master{current.deliveredAssetsCount === 1 ? "" : "s"} Delivered
+              </span>
+            )}
+          </div>
+
+          <p className="text-xs text-[var(--bento-muted)]">{current.kit.description}</p>
+          <div className="grid grid-cols-2 gap-2">
             {current.kit.deliverables.map((d) => (
               <div key={d} className="flex items-start gap-2 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] p-2 sm:p-2.5">
                 <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
@@ -140,17 +198,65 @@ export function BrandKitsView({
               </div>
             ))}
           </div>
-          <button
-            onClick={() =>
-              onRequest(current.kit.requestType, current.kit.name, {
-                kitId: current.kit.id,
-                brandOpportunityKey: current.kit.id,
-              })
-            }
-            className="mt-4 flex items-center gap-1.5 rounded-xl bg-theme-accent px-4 py-2 text-xs font-bold cursor-pointer shadow-sm"
-          >
-            <Send className="w-3.5 h-3.5" /> Request {current.kit.name}
-          </button>
+
+          <div className="pt-2 flex flex-wrap items-center gap-2.5">
+            {isCurrentActiveBrief ? (
+              <>
+                <span className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-3.5 py-2 text-xs font-semibold text-[var(--bento-muted)]">
+                  <Clock className="w-3.5 h-3.5 text-amber-500" />
+                  {current.status === "Review"
+                    ? "Proof awaiting your approval"
+                    : current.status === "Approved"
+                    ? "Approved — preparing final library masters"
+                    : "Brief currently active with Studio"}
+                </span>
+                {onNavigateSection && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onNavigateSection(current.status === "Review" ? "review" : "requests")
+                    }
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-theme-accent px-4 py-2 text-xs font-bold cursor-pointer shadow-sm"
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    <span>{current.status === "Review" ? "Open Client Review" : "Track Studio Brief"}</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onRequest(current.kit.requestType, current.kit.name, {
+                      kitId: current.kit.id,
+                      serviceId: current.serviceId,
+                      brandOpportunityKey: current.kit.id,
+                    })
+                  }
+                  className="flex items-center gap-1.5 rounded-xl bg-theme-accent px-4 py-2 text-xs font-bold cursor-pointer shadow-sm"
+                >
+                  <Send className="w-3.5 h-3.5" />
+                  <span>
+                    {current.status === "Delivered"
+                      ? `Request Updated ${current.kit.name}`
+                      : `Request ${current.kit.name}`}
+                  </span>
+                </button>
+                {current.status === "Delivered" && onNavigateSection && (
+                  <button
+                    type="button"
+                    onClick={() => onNavigateSection("library")}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] hover:border-[var(--accent-border)] px-3.5 py-2 text-xs font-bold text-[var(--bento-text)] cursor-pointer"
+                  >
+                    <span>Open Masters in Library</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </>
+            )}
+          </div>
         </div>
       )}
     </div>

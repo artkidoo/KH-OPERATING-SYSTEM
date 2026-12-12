@@ -1,11 +1,13 @@
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import { useWorkspace } from "../../context/WorkspaceContext";
+import { useMembership } from "../../hooks/useMembership";
 import {
   Sparkles,
   CheckCircle2,
   ArrowRight,
   Layers,
   Disc3,
+  Clock,
 } from "lucide-react";
 
 interface CareerKitItem {
@@ -14,17 +16,21 @@ interface CareerKitItem {
   description: string;
   category: string;
   deliverables: string[];
+  tierAccess: "included" | "pro_recommended";
   status: "Delivered" | "In Production" | "Review" | "Ready to Request";
   assetCount: number;
+  recommendedReason?: string;
+  isRecommended?: boolean;
 }
 
-const CAREER_IDENTITY_KITS: CareerKitItem[] = [
+const CAREER_IDENTITY_KITS: Omit<CareerKitItem, "status" | "assetCount" | "recommendedReason" | "isRecommended">[] = [
   {
     id: "epk-kit",
     name: "Electronic Press Kit (EPK)",
     description:
       "Press-ready interactive dossier containing official artist biography, press photography curation, streaming achievements, and booking details.",
     category: "Press & Booking",
+    tierAccess: "included",
     deliverables: [
       "Master EPK Dossier Layout",
       "Curated Press Photo Sheet Specs",
@@ -32,8 +38,6 @@ const CAREER_IDENTITY_KITS: CareerKitItem[] = [
       "Streaming Milestones & Press Highlights",
       "Management & Booking Contact Card",
     ],
-    status: "Ready to Request",
-    assetCount: 5,
   },
   {
     id: "artist-bio-kit",
@@ -41,14 +45,13 @@ const CAREER_IDENTITY_KITS: CareerKitItem[] = [
     description:
       "Cohesive narrative packaging across DSP profiles, editorial pitches, festival programs, and journalist one-pagers.",
     category: "Editorial & Story",
+    tierAccess: "included",
     deliverables: [
       "Spotify & Apple Music Bio Copy",
       "Long-Form Press Narrative (500 words)",
       "Short Bio & Elevator Pitch (75 words)",
       "Interview Talking Points & Quote Bank",
     ],
-    status: "Ready to Request",
-    assetCount: 4,
   },
   {
     id: "booking-onesheet-kit",
@@ -56,14 +59,13 @@ const CAREER_IDENTITY_KITS: CareerKitItem[] = [
     description:
       "Single-page promoter & talent buyer presentation with audience stats, draw metrics, stage requirements, and routing contacts.",
     category: "Live & Touring",
+    tierAccess: "included",
     deliverables: [
       "Print & PDF Booking One-Sheet",
       "Live Performance Highlights Summary",
       "Technical Rider & Stage Plot Outline",
       "Festival & Venue Contact Footer",
     ],
-    status: "Ready to Request",
-    assetCount: 4,
   },
   {
     id: "press-media-kit",
@@ -71,14 +73,13 @@ const CAREER_IDENTITY_KITS: CareerKitItem[] = [
     description:
       "Publicity toolkit designed for music blogs, radio producers, playlist curators, and podcast appearances.",
     category: "Press & Media",
+    tierAccess: "included",
     deliverables: [
       "Curated Hi-Res Photo Contact Sheet",
       "Fact Sheet & Discography Snapshot",
       "Editorial Q&A Prompt Sheet",
       "Pronunciation & Credit Guide",
     ],
-    status: "Ready to Request",
-    assetCount: 4,
   },
   {
     id: "brand-kit",
@@ -86,14 +87,13 @@ const CAREER_IDENTITY_KITS: CareerKitItem[] = [
     description:
       "Reusable artist identity primitives: vector monogram/wordmark, profile headers, avatars, and typography direction.",
     category: "Artist Identity",
+    tierAccess: "included",
     deliverables: [
       "Primary Wordmark & Monogram (SVG & PNG)",
       "DSP & Social Banner Headers",
       "Typography Pairing & Treatment Guide",
       "Clean Avatar & Watermark Lockups",
     ],
-    status: "Ready to Request",
-    assetCount: 4,
   },
   {
     id: "website-landing-kit",
@@ -101,14 +101,13 @@ const CAREER_IDENTITY_KITS: CareerKitItem[] = [
     description:
       "Structured single-page hub architecture combining artist bio, featured catalog, tour dates, and direct mailing/booking capture.",
     category: "Digital Hub",
+    tierAccess: "pro_recommended",
     deliverables: [
       "Single-Page Hub Wireframe & Copy",
       "Hero Visual & Embed Layout Spec",
       "Mailing List & Booking Routing Sections",
       "Mobile Smart-Bio Header Kit",
     ],
-    status: "Ready to Request",
-    assetCount: 4,
   },
   {
     id: "merch-graphics-kit",
@@ -116,14 +115,13 @@ const CAREER_IDENTITY_KITS: CareerKitItem[] = [
     description:
       "Print-ready typographic lockups, graphic marks, and apparel mockups built for drops, pop-ups, and tour tables.",
     category: "Merch & Physical",
+    tierAccess: "pro_recommended",
     deliverables: [
       "Front & Back Apparel Print Artwork",
       "Woven Neck Tag & Sticker Marks",
       "Tote Bag & Poster Lockups",
       "Colorway Print Separation Notes",
     ],
-    status: "Ready to Request",
-    assetCount: 4,
   },
   {
     id: "performance-promo-kit",
@@ -131,14 +129,13 @@ const CAREER_IDENTITY_KITS: CareerKitItem[] = [
     description:
       "Reusable show flyers, gig announcement stories, stage backdrop stills, and live recap frames independent of a single release.",
     category: "Live & Touring",
+    tierAccess: "included",
     deliverables: [
       "Modular Tour / Show Poster Template",
       "9:16 Ticket Announcement Frames",
       "Live Clip Lower-Third Titles",
       "Venue LED Stage Screen Backdrop",
     ],
-    status: "Ready to Request",
-    assetCount: 4,
   },
   {
     id: "career-presentation-kit",
@@ -146,14 +143,13 @@ const CAREER_IDENTITY_KITS: CareerKitItem[] = [
     description:
       "Multi-slide pitch deck for brand partnerships, sync licensing agencies, festival showcases, and strategic collaborators.",
     category: "Partnerships",
+    tierAccess: "pro_recommended",
     deliverables: [
       "10-Slide Artist Partnership Deck",
       "Audience & Cultural Reach Overview",
       "Brand Collaboration & Sync Case Frames",
       "Executive Contact & Closing Slide",
     ],
-    status: "Ready to Request",
-    assetCount: 4,
   },
 ];
 
@@ -164,46 +160,125 @@ export function AssetKitsView({
   onNotify: (m: string, t?: "success" | "info" | "error") => void;
   onNavigateSection?: (section: string) => void;
 }) {
-  const { submitStudioRequest, assets, creativeRequests } = useWorkspace();
+  const { submitStudioRequest, assets, creativeRequests, artistDNA, activeRelease, releases } = useWorkspace();
+  const { tier } = useMembership();
   const [selectedKitId, setSelectedKitId] = useState<string>("epk-kit");
   const [isRequesting, setIsRequesting] = useState(false);
 
-  const kitsWithLiveStatus = CAREER_IDENTITY_KITS.map((kit) => {
-    const matchingReq = creativeRequests.find((r) => {
-      if (r.status === "cancelled") return false;
-      return (
-        r.serviceId === `srv_${kit.id}` ||
-        (r as any).metadata?.kitId === kit.id ||
-        r.releaseAssetKey === kit.id
-      );
-    });
-    const matchingAssets = assets.filter(
-      (a) => a.metadata?.kitId === kit.id || a.metadata?.releaseAssetKey === kit.id
-    );
-    let liveStatus: CareerKitItem["status"] = "Ready to Request";
-    if (
-      matchingAssets.length > 0 ||
-      matchingReq?.lifecycleStatus === "DELIVERED" ||
-      matchingReq?.status === "completed"
-    ) {
-      liveStatus = "Delivered";
-    } else if (matchingReq?.lifecycleStatus === "CLIENT_REVIEW" || matchingReq?.status === "review") {
-      liveStatus = "Review";
-    } else if (matchingReq) {
-      liveStatus = "In Production";
-    }
+  const kitsWithLiveStatus = useMemo(() => {
+    const genreLabel = artistDNA?.primaryGenre?.trim();
+    const hasBio = Boolean(artistDNA?.bio && artistDNA.bio.trim().length >= 30);
+    const hasVisualIdentity = Boolean(artistDNA?.logoUrl || artistDNA?.bannerUrl || artistDNA?.brandColors?.primary);
+    const hasActiveOrUpcomingRelease = Boolean(activeRelease || releases.length > 0);
+    const releaseName = activeRelease?.title || releases[0]?.title;
 
-    return {
-      ...kit,
-      status: liveStatus,
-      assetCount: matchingAssets.length > 0 ? matchingAssets.length : kit.deliverables.length,
+    const scoreKit = (kitId: string): { score: number; reason?: string } => {
+      if (kitId === "epk-kit") {
+        return {
+          score: hasActiveOrUpcomingRelease ? 95 : 85,
+          reason: releaseName
+            ? `Recommended alongside "${releaseName}" for press & playlist outreach`
+            : "Core press package for curators & booking agents",
+        };
+      }
+      if (kitId === "artist-bio-kit") {
+        return {
+          score: !hasBio ? 98 : 72,
+          reason: !hasBio
+            ? "Priority: Establish your DSP & editorial bio copy"
+            : genreLabel
+            ? `Tailored for ${genreLabel} editorial & DSP storytelling`
+            : "Refines your cross-platform artist narrative",
+        };
+      }
+      if (kitId === "brand-kit") {
+        return {
+          score: !hasVisualIdentity ? 96 : 68,
+          reason: !hasVisualIdentity
+            ? "Priority: Build your visual monogram, banners & type system"
+            : "Keeps DSP & social profiles visually cohesive",
+        };
+      }
+      if (kitId === "press-media-kit" && hasActiveOrUpcomingRelease) {
+        return {
+          score: 88,
+          reason: releaseName
+            ? `Prepares media & radio factsheets for "${releaseName}"`
+            : "Ready for upcoming release press outreach",
+        };
+      }
+      if (kitId === "booking-onesheet-kit" || kitId === "performance-promo-kit") {
+        return {
+          score: releases.length > 0 ? 78 : 60,
+          reason: "Supports live bookings, showcases & performance flyers",
+        };
+      }
+      if (kitId === "career-presentation-kit" && releases.length >= 2) {
+        return {
+          score: 82,
+          reason: "Built for catalog artists pitching sponsors & sync agencies",
+        };
+      }
+      return {
+        score: 55,
+        reason: genreLabel ? `Calibrated for ${genreLabel} artist positioning` : undefined,
+      };
     };
-  });
+
+    return CAREER_IDENTITY_KITS.map((kit) => {
+      const matchingReq = creativeRequests
+        .filter((r) => {
+          if (r.status === "cancelled") return false;
+          return (
+            r.serviceId === `srv_${kit.id}` ||
+            (r as any).metadata?.kitId === kit.id ||
+            r.releaseAssetKey === kit.id
+          );
+        })
+        .sort((a, b) => (b.updatedAt || b.createdAt || "").localeCompare(a.updatedAt || a.createdAt || ""))[0];
+
+      const matchingAssets = assets.filter(
+        (a) => a.metadata?.kitId === kit.id || a.metadata?.releaseAssetKey === kit.id
+      );
+
+      let liveStatus: CareerKitItem["status"] = "Ready to Request";
+      if (
+        matchingAssets.length > 0 ||
+        matchingReq?.lifecycleStatus === "DELIVERED" ||
+        matchingReq?.status === "completed"
+      ) {
+        liveStatus = "Delivered";
+      } else if (matchingReq?.lifecycleStatus === "CLIENT_REVIEW" || matchingReq?.status === "review") {
+        liveStatus = "Review";
+      } else if (matchingReq) {
+        liveStatus = "In Production";
+      }
+
+      const { score, reason } = scoreKit(kit.id);
+      return {
+        ...kit,
+        status: liveStatus,
+        assetCount: matchingAssets.length > 0 ? matchingAssets.length : kit.deliverables.length,
+        recommendedReason: reason,
+        isRecommended: score >= 82,
+        _rankScore: score,
+      };
+    })
+      .sort((a, b) => b._rankScore - a._rankScore)
+      .map(({ _rankScore: _ignored, ...rest }) => rest);
+  }, [assets, creativeRequests, artistDNA, activeRelease, releases]);
 
   const selectedKit =
     kitsWithLiveStatus.find((k) => k.id === selectedKitId) || kitsWithLiveStatus[0];
 
+  const isSelectedActiveBrief =
+    selectedKit.status === "In Production" || selectedKit.status === "Review";
+
   const handleRequestKit = async (kit: CareerKitItem) => {
+    if (kit.status === "In Production" || kit.status === "Review") {
+      onNotify(`${kit.name} already has an active Studio brief.`, "info");
+      return;
+    }
     setIsRequesting(true);
     try {
       await submitStudioRequest({
@@ -213,7 +288,7 @@ export function AssetKitsView({
         briefDetails: `Artist requested reusable career & identity package: ${kit.name}.\nIncludes:\n- ${kit.deliverables.join(
           "\n- "
         )}\n\nCalibrate using Artist DNA and deliver finished files to workspace Library.`,
-        priority: "medium",
+        priority: kit.tierAccess === "pro_recommended" && tier === "pro" ? "high" : "medium",
         metadata: {
           kitId: kit.id,
           kitName: kit.name,
@@ -254,13 +329,17 @@ export function AssetKitsView({
           <div className="space-y-1">
             <div className="inline-flex items-center gap-2 font-mono text-[10px] font-bold tracking-[0.18em] text-[var(--accent-pill-text)] uppercase">
               <span className="h-[1px] w-4 bg-[var(--accent-color)]" />
-              <span>Evergreen Career Infrastructure</span>
+              <span>
+                {artistDNA?.primaryGenre
+                  ? `${artistDNA.primaryGenre} · Career Infrastructure`
+                  : "Evergreen Career Infrastructure"}
+              </span>
             </div>
             <h1 className="text-2xl md:text-3xl font-bold text-[var(--bento-text)]">
               Career &amp; Identity Kits
             </h1>
             <p className="text-xs md:text-sm text-[var(--bento-muted)] max-w-2xl">
-              Reusable artist career kits—EPK, bios, booking one-sheets, merch, and presentation decks—built around your long-term identity rather than a single drop.
+              Reusable artist career kits—EPK, bios, booking one-sheets, merch, and presentation decks—prioritized from your Artist DNA and active releases.
             </p>
           </div>
 
@@ -322,9 +401,16 @@ export function AssetKitsView({
                       {kit.description}
                     </p>
                   </div>
-                  <div className="flex items-center justify-between text-[10px] text-[var(--bento-subtle)] mt-2.5 sm:mt-3 pt-2 border-t border-[var(--bento-border)]">
-                    <span className="tabular-nums">{kit.deliverables.length} Deliverables</span>
-                    <span className="hidden sm:inline">{kit.category}</span>
+                  <div className="flex flex-wrap items-center justify-between gap-1 text-[10px] text-[var(--bento-subtle)] mt-2.5 sm:mt-3 pt-2 border-t border-[var(--bento-border)]">
+                    <span className="tabular-nums">
+                      {kit.deliverables.length} Deliverables ·{" "}
+                      {kit.tierAccess === "pro_recommended" && tier !== "pro" ? "Pro Priority" : "Included"}
+                    </span>
+                    {kit.isRecommended ? (
+                      <span className="font-bold text-amber-600 dark:text-amber-300">Recommended</span>
+                    ) : (
+                      <span className="hidden sm:inline">{kit.category}</span>
+                    )}
                   </div>
                 </div>
               );
@@ -336,10 +422,24 @@ export function AssetKitsView({
         <div className="lg:col-span-2 space-y-6">
           <div className="bento-card p-4 sm:p-6 md:p-8 space-y-5 sm:space-y-6">
             <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 pb-4 border-b border-[var(--bento-border)]">
-              <div className="space-y-1">
-                <div className="flex items-center gap-2">
+              <div className="space-y-1.5">
+                <div className="flex flex-wrap items-center gap-2">
                   <span className="rounded-md bg-[var(--bento-elevated)] border border-[var(--bento-border)] px-2.5 py-0.5 text-[10px] font-mono font-bold text-[var(--bento-muted)]">
                     {selectedKit.category}
+                  </span>
+                  <span className="rounded-md bg-[var(--bento-elevated)] border border-[var(--bento-border)] px-2.5 py-0.5 text-[10px] font-mono font-bold uppercase text-[var(--bento-muted)]">
+                    Request Required · Studio Brief
+                  </span>
+                  <span
+                    className={`rounded-md px-2.5 py-0.5 text-[10px] font-mono font-bold border uppercase ${
+                      selectedKit.tierAccess === "pro_recommended" && tier !== "pro"
+                        ? "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300"
+                        : "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                    }`}
+                  >
+                    {selectedKit.tierAccess === "pro_recommended" && tier !== "pro"
+                      ? "Pro Recommended · Brief Eligible"
+                      : "Included"}
                   </span>
                   <span
                     className={`rounded-md px-2.5 py-0.5 text-[10px] font-mono font-bold border ${getStatusBadge(
@@ -355,23 +455,58 @@ export function AssetKitsView({
                 <p className="text-xs md:text-sm text-[var(--bento-muted)]">
                   {selectedKit.description}
                 </p>
+                {selectedKit.recommendedReason && (
+                  <p className="text-[11px] font-semibold text-amber-700 dark:text-amber-300">
+                    {selectedKit.recommendedReason}
+                  </p>
+                )}
               </div>
 
-              <button
-                type="button"
-                onClick={() => void handleRequestKit(selectedKit)}
-                disabled={isRequesting}
-                className="flex items-center gap-2 rounded-xl px-5 py-2.5 text-xs font-bold transition-all shrink-0 bg-theme-accent shadow-sm cursor-pointer disabled:opacity-50"
-              >
-                <Sparkles className="w-4 h-4" />
-                <span>
-                  {isRequesting
-                    ? "Submitting..."
-                    : selectedKit.status === "Delivered"
-                    ? "Request Updated Kit"
-                    : "Request Career Kit"}
-                </span>
-              </button>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {isSelectedActiveBrief ? (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onNavigateSection?.(selectedKit.status === "Review" ? "review" : "requests")
+                    }
+                    className="flex items-center gap-2 rounded-xl px-5 py-2.5 text-xs font-bold transition-all bg-theme-accent shadow-sm cursor-pointer"
+                  >
+                    <Clock className="w-4 h-4" />
+                    <span>
+                      {selectedKit.status === "Review" ? "Open Client Review" : "Track Active Brief"}
+                    </span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => void handleRequestKit(selectedKit)}
+                      disabled={isRequesting}
+                      className="flex items-center gap-2 rounded-xl px-5 py-2.5 text-xs font-bold transition-all bg-theme-accent shadow-sm cursor-pointer disabled:opacity-50"
+                    >
+                      <Sparkles className="w-4 h-4" />
+                      <span>
+                        {isRequesting
+                          ? "Submitting..."
+                          : selectedKit.status === "Delivered"
+                          ? "Request Updated Kit"
+                          : "Request Career Kit"}
+                      </span>
+                    </button>
+                    {selectedKit.status === "Delivered" && onNavigateSection && (
+                      <button
+                        type="button"
+                        onClick={() => onNavigateSection("library")}
+                        className="flex items-center gap-1.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-4 py-2.5 text-xs font-bold text-[var(--bento-text)] hover:border-[var(--accent-border)] cursor-pointer"
+                      >
+                        <span>Open Masters</span>
+                        <ArrowRight className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </>
+                )}
+              </div>
             </div>
 
             {/* Deliverables Checklist */}

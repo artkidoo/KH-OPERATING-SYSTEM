@@ -748,7 +748,13 @@ export function BrandMarketingView({
       )}
 
       {/* TAB 3: BRAND KITS */}
-      {activeTab === "kits" && <BrandKitsView onNotify={onNotify} onRequest={onRequest} />}
+      {activeTab === "kits" && (
+        <BrandKitsView
+          onNotify={onNotify}
+          onRequest={onRequest}
+          onNavigateSection={onNavigateSection}
+        />
+      )}
 
       {/* TAB 4: PRODUCTS & SERVICES */}
       {activeTab === "products" && (

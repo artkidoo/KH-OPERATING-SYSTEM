@@ -21,11 +21,16 @@ export type Capability =
   | 'premium_templates'
   | 'advanced_storage';
 
-const FREE_CAPS: Capability[] = [
+const BASE_FREE_CAPS: Capability[] = [
   'basic_workspace',
   'project_creation',
   'asset_library',
   'basic_creative_tools',
+];
+
+const ARTIST_FREE_CAPS: Capability[] = [
+  ...BASE_FREE_CAPS,
+  'release_builder',
 ];
 
 const ARTIST_PRO_EXTRA: Capability[] = [
@@ -50,10 +55,10 @@ const BRAND_PRO_EXTRA: Capability[] = [
 ];
 
 export const PLAN_CAPABILITIES: Record<MembershipPlan, Capability[]> = {
-  artist_free: [...FREE_CAPS],
-  artist_pro: [...FREE_CAPS, ...ARTIST_PRO_EXTRA],
-  brand_free: [...FREE_CAPS],
-  brand_pro: [...FREE_CAPS, ...BRAND_PRO_EXTRA],
+  artist_free: [...ARTIST_FREE_CAPS],
+  artist_pro: [...ARTIST_FREE_CAPS, ...ARTIST_PRO_EXTRA],
+  brand_free: [...BASE_FREE_CAPS],
+  brand_pro: [...BASE_FREE_CAPS, ...BRAND_PRO_EXTRA],
 };
 
 export function planForWorkspace(identity: 'artist' | 'brand', tier: 'free' | 'pro'): MembershipPlan {
