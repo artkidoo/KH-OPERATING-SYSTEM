@@ -202,11 +202,11 @@ export const WorkspaceManagementTab: React.FC<WorkspaceManagementTabProps> = ({
 
   const getIdentityBadge = (type?: IdentityType) => {
     switch (type) {
-      case "artist":
-        return <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-red-500/20 text-red-400 border border-red-500/30">ARTIST OS</span>;
       case "brand":
+        return <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-blue-500/20 text-blue-400 border border-blue-500/30">LEGACY BRAND</span>;
+      case "artist":
       default:
-        return <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-blue-500/20 text-blue-400 border border-blue-500/30">BRAND OS</span>;
+        return <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-red-500/20 text-red-400 border border-red-500/30">ARTIST OS</span>;
     }
   };
 
@@ -513,6 +513,32 @@ export const WorkspaceManagementTab: React.FC<WorkspaceManagementTabProps> = ({
                 ))}
               </div>
             </div>
+
+            {Array.isArray(selectedWs.releases) && selectedWs.releases.length > 0 && (
+              <div className="space-y-2">
+                <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                  Artist Releases ({selectedWs.releases.length})
+                </h4>
+                <div className="space-y-1.5 max-h-40 overflow-y-auto">
+                  {selectedWs.releases.slice(0, 8).map((rel: any) => (
+                    <div
+                      key={rel.id}
+                      className="p-2.5 rounded-lg border border-border/40 bg-card flex items-center justify-between text-xs"
+                    >
+                      <div className="min-w-0">
+                        <span className="font-semibold text-foreground truncate block">{rel.title}</span>
+                        <span className="text-muted-foreground text-[11px]">
+                          {rel.releaseType || "Single"} · {rel.releaseDate || "Date TBA"}
+                        </span>
+                      </div>
+                      <span className="px-2 py-0.5 rounded text-[10px] font-mono bg-accent text-foreground font-bold uppercase">
+                        {rel.status || "planning"}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
 
             <div className="pt-2 flex justify-between items-center">
               <button

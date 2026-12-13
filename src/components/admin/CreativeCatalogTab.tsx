@@ -115,7 +115,7 @@ export const CreativeCatalogTab: React.FC<CreativeCatalogTabProps> = ({
 }) => {
   const canMutate = hasFullAdminAccess(currentUserRole);
 
-  const [catalogScope, setCatalogScope] = useState<"brand" | "artist">("brand");
+  const [catalogScope, setCatalogScope] = useState<"brand" | "artist">("artist");
   const [loading, setLoading] = useState(true);
   const [subTab, setSubTab] = useState<"templates" | "collections" | "audit">("templates");
   const [collections, setCollections] = useState<BrandCreativeCollection[]>([]);

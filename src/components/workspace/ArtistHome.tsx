@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from "react";
 import { useWorkspace } from "../../context/WorkspaceContext";
 import { useAuth } from "../../context/AuthContext";
+import { useMembership } from "../../hooks/useMembership";
 import { api } from "../../services/api";
 import {
   Sparkles,
@@ -20,9 +21,11 @@ import {
   ShieldCheck,
   LibraryBig,
   Fingerprint,
+  CalendarClock,
+  Crown,
 } from "lucide-react";
 
-import { ArtistReleasePlan } from "../../types";
+import { ArtistReleasePlan, ContentItem } from "../../types";
 import { WorkspaceCulturePulse } from "../culture/WorkspaceCulturePulse";
 import { WorkspaceVectorScene } from "./WorkspaceVectorScene";
 import { LifecycleIntelligenceStrip } from "./LifecycleIntelligenceStrip";
@@ -43,9 +46,18 @@ export function ArtistHome({
     setArtworkLaunchIntent,
   } = useWorkspace();
   const { activeWorkspace } = useAuth();
+  const { plan: membershipPlan, tier: membershipTier, details: membershipDetails, entitlements } = useMembership({
+    loadDetails: true,
+  });
 
   const [artistDNA, setArtistDNA] = useState<any>(null);
   const [activePlan, setActivePlan] = useState<ArtistReleasePlan | null>(null);
+  const [contentItems, setContentItems] = useState<ContentItem[]>([]);
+  const [contentGapSummary, setContentGapSummary] = useState<{
+    totalContent: number;
+    scheduledCount: number;
+    gapCount: number;
+  } | null>(null);
 
   const activeReleases = releases.filter((r) => r.status !== "cancelled" && r.status !== "archived");
   const currentRelease = activeReleases[0] || null;
@@ -75,6 +87,18 @@ export function ArtistHome({
         }
       } else if (mounted) {
         setActivePlan(null);
+      }
+      try {
+        const [itemsRes, gapsRes] = await Promise.all([
+          api.contentItems.list(activeWorkspace.id).catch(() => ({ contentItems: [] })),
+          api.contentItems.getGaps(activeWorkspace.id).catch(() => null),
+        ]);
+        if (mounted) {
+          setContentItems(itemsRes.contentItems || []);
+          setContentGapSummary(gapsRes?.summary || null);
+        }
+      } catch {
+        // non-blocking
       }
     };
     fetchDNAAndPlan();
@@ -134,6 +158,17 @@ export function ArtistHome({
     ? activePlan.stats.requested + activePlan.stats.suggested
     : 0;
 
+  const requestsUsedThisCycle = membershipDetails?.usage?.requestsUsedThisCycle ?? 0;
+  const requestsLimitThisCycle =
+    entitlements?.limits?.productionRequests ?? (membershipTier === "pro" ? 12 : 2);
+  const pendingReviewRequests = creativeRequests.filter((r: any) =>
+    ["CLIENT_REVIEW", "IN_REVIEW", "AWAITING_REVIEW"].includes(
+      String(r.lifecycleStatus || r.status || "").toUpperCase()
+    )
+  );
+  const pendingReviewCount =
+    pendingReviewRequests.length + (activePlan?.stats.awaitingReview ?? 0);
+
   const keyDeliverables = (activePlan?.deliverables || []).slice(0, 4);
   const recentDeliveries = assets.slice(0, 4);
   const nextUnlockedDeliverable = (activePlan?.deliverables || []).find(
@@ -167,9 +202,15 @@ export function ArtistHome({
       icon: <Package className="w-4 h-4 text-[var(--accent-pill-text)]" />,
     },
     {
+      id: "content",
+      label: "Content Engine",
+      meta: `${contentItems.length} promo pieces`,
+      icon: <CalendarClock className="w-4 h-4 text-[var(--accent-pill-text)]" />,
+    },
+    {
       id: "review",
       label: "Review Room",
-      meta: `${inProductionCount} staging`,
+      meta: pendingReviewCount > 0 ? `${pendingReviewCount} awaiting sign-off` : `${inProductionCount} staging`,
       icon: <ShieldCheck className="w-4 h-4 text-[var(--accent-pill-text)]" />,
     },
     {
@@ -346,7 +387,7 @@ export function ArtistHome({
       </section>
 
       {/* Transparent OS App Launcher Dock — Instant 1-Click Navigation */}
-      <nav aria-label="Artist OS Quick Launch" className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+      <nav aria-label="Artist OS Quick Launch" className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2.5">
         {osDockApps.map((app) => (
           <button
             key={app.id}
@@ -374,6 +415,30 @@ export function ArtistHome({
         onNavigateSection={onNavigateSection}
         onNotify={onNotify}
       />
+
+      {pendingReviewCount > 0 && (
+        <div className="workspace-os-glass border border-amber-500/35 bg-amber-500/5 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <ShieldCheck className="w-5 h-5 text-amber-500 shrink-0" />
+            <div className="min-w-0">
+              <p className="text-xs font-bold text-[var(--bento-text)]">
+                {pendingReviewCount} Studio Proof{pendingReviewCount > 1 ? "s" : ""} Ready for Your Sign-Off
+              </p>
+              <p className="text-[11px] text-[var(--bento-muted)] truncate">
+                Inspect watermarked staging previews in the Review Room to approve delivery or request revisions.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => onNavigateSection("review")}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-theme-accent px-3.5 py-2 text-xs font-bold shrink-0 cursor-pointer"
+          >
+            <span>Open Review Room</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
 
       {/* Current Release & Rollout Gate */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -491,14 +556,31 @@ export function ArtistHome({
             </div>
           </div>
 
-          <div className="pt-1 flex items-center justify-between text-[11px]">
-            <span className="text-[var(--bento-subtle)]">Artwork review or rollout kit?</span>
+          <div className="pt-1 flex flex-wrap items-center justify-between gap-2 text-[11px]">
             <button
               type="button"
-              onClick={() => onNavigateSection("requests")}
-              className="font-bold text-[var(--accent-pill-text)] hover:underline cursor-pointer"
+              onClick={() => onNavigateSection("membership")}
+              className="inline-flex items-center gap-1.5 text-[var(--bento-muted)] hover:text-[var(--bento-text)] cursor-pointer"
             >
-              Open Studio Requests
+              <Crown className="w-3.5 h-3.5 text-amber-500" />
+              <span>
+                {membershipPlan || (membershipTier === "pro" ? "Pro Artist" : "Starter Free")} ·{" "}
+                <strong className="text-[var(--bento-text)] tabular-nums">
+                  {requestsUsedThisCycle}/{requestsLimitThisCycle}
+                </strong>{" "}
+                studio briefs used
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigateSection("content")}
+              className="font-bold text-[var(--accent-pill-text)] hover:underline cursor-pointer inline-flex items-center gap-1"
+            >
+              <span>
+                Content Engine ({contentItems.length}
+                {contentGapSummary && contentGapSummary.gapCount > 0 ? ` · ${contentGapSummary.gapCount} gap` : ""})
+              </span>
+              <ArrowRight className="w-3 h-3" />
             </button>
           </div>
         </div>

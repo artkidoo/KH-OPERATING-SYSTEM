@@ -63,7 +63,6 @@ import { PlatformSettingsTab } from "./PlatformSettingsTab";
 import { DocumentTemplateManagementTab } from "./DocumentTemplateManagementTab";
 import { ProductionConfigTab } from "./ProductionConfigTab";
 import { BillingAdminTab } from "./BillingAdminTab";
-import { BrandRoomTab } from "./BrandRoomTab";
 import { CreativeCatalogTab } from "./CreativeCatalogTab";
 import { CmsAdminTab } from "./CmsAdminTab";
 import { HomepageExperienceTab } from "./HomepageExperienceTab";
@@ -363,7 +362,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             label: "Command Overview",
             shortLabel: "Pulse",
             icon: <Activity className="w-3.5 h-3.5" />,
-            description: "Live operational queues, alerts, Brand Room readiness, and audit activity",
+            description: "Live operational queues, alerts, Artist catalog readiness, and audit activity",
           },
         ],
       },
@@ -371,7 +370,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         id: "people",
         label: "People",
         icon: <Users className="w-4 h-4" />,
-        summary: "Accounts, staff governance, Artist & Brand workspaces, and tenant health",
+        summary: "Accounts, staff governance, Artist workspaces, and tenant health",
         defaultTab: "users",
         badge: stats ? `${stats.totalUsers}` : undefined,
         items: [
@@ -537,11 +536,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           },
           {
             id: "brand-catalog",
-            label: "Catalog & Artwork Engine",
+            label: "Artist Catalog & Artwork Engine",
             shortLabel: "Catalog",
             icon: <Wand2 className="w-3.5 h-3.5" />,
             description:
-              "Brand Creative Catalog collections plus Artist Illustrated Artwork directions, safety & moderation",
+              "Artist Creative Catalog directions, release artwork directions, safety & moderation",
           },
         ],
       },
@@ -549,19 +548,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         id: "growth",
         label: "Growth",
         icon: <Megaphone className="w-4 h-4" />,
-        summary: "Internal Brand Room Marketing Studio, Content Calendar, Blog & Public CMS",
-        defaultTab: "brand-room",
-        badge: stats?.brandRoomSummary ? `${stats.brandRoomSummary.totalAssets}` : undefined,
+        summary: "Public CMS, Journal publishing, Homepage Experience & SEO",
+        defaultTab: "cms",
         items: [
-          {
-            id: "brand-room",
-            label: "Brand Room Studio",
-            shortLabel: "Brand Room",
-            icon: <Wand2 className="w-3.5 h-3.5" />,
-            badge: stats?.brandRoomSummary ? `${stats.brandRoomSummary.totalAssets}` : undefined,
-            description:
-              "Internal KeedoHub creative marketing studio: custom vector illustrations, multi-format exports, calendar & Brand Kit",
-          },
           {
             id: "cms",
             label: "Portfolio & Blog CMS",
@@ -701,7 +690,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   );
 
   const safeSubTab: AdminSubTab =
-    !canAccessProduction && PRODUCTION_ONLY_TABS.has(activeSubTab) ? "overview" : activeSubTab;
+    activeSubTab === "brand-room"
+      ? "brand-catalog"
+      : !canAccessProduction && PRODUCTION_ONLY_TABS.has(activeSubTab)
+      ? "overview"
+      : activeSubTab;
 
   const activeDomain = useMemo(() => {
     return (
@@ -1319,9 +1312,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             {safeSubTab === "brand-catalog" && (
               <CreativeCatalogTab currentUserRole={effectiveRole} onRefreshStats={fetchOverviewStats} />
             )}
-            {safeSubTab === "brand-room" && (
-              <BrandRoomTab currentUserRole={effectiveRole} onRefreshStats={fetchOverviewStats} />
-            )}
             {safeSubTab === "cms" && (
               <CmsAdminTab currentUserRole={effectiveRole} onRefreshStats={fetchOverviewStats} />
             )}
@@ -1441,7 +1431,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     }
                   }
                 }}
-                placeholder="Jump to any Admin capability (e.g. Audio QA, Brand Room, Billing)..."
+                placeholder="Jump to any Admin capability (e.g. Audio QA, Artist Catalog, Billing)..."
                 className="flex-1 bg-transparent text-xs sm:text-sm text-[var(--bento-text)] placeholder:text-[var(--bento-muted)] focus:outline-none"
               />
               <button

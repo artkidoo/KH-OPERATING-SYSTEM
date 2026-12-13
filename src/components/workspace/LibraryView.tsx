@@ -27,13 +27,14 @@ import { AssetGridSkeleton } from "../skeletons/ModuleSkeletons";
 
 type ViewTab =
   | "all"
+  | "by_release"
+  | "by_project"
+  | "by_category"
+  | "by_request"
   | "approved"
   | "in_review"
   | "needs_revision"
-  | "raw_working"
-  | "final_deliverables"
-  | "by_project"
-  | "by_category";
+  | "final_deliverables";
 
 function isSafeAssetUrl(raw?: string): boolean {
   if (!raw || typeof raw !== "string") return false;
@@ -104,7 +105,7 @@ export function LibraryView({
 }: {
   onNotify: (m: string, t?: "success" | "info" | "error") => void;
 }) {
-  const { assets, projects, releases, saveAsset, isLoading = false } = useWorkspace();
+  const { assets, projects, releases, creativeRequests, saveAsset, isLoading = false } = useWorkspace();
   const { identity } = useMembership();
 
   const handleDownloadAsset = async (asset: any) => {
@@ -143,7 +144,9 @@ export function LibraryView({
   const [activeTab, setActiveTab] = useState<ViewTab>("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedType, setSelectedType] = useState<string>("all");
+  const [selectedFormat, setSelectedFormat] = useState<string>("all");
   const [selectedReleaseFilter, setSelectedReleaseFilter] = useState<string>("all");
+  const [sortOrder, setSortOrder] = useState<"newest" | "oldest">("newest");
   const [busy, setBusy] = useState(false);
   const [selectedAsset, setSelectedAsset] = useState<any | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -157,42 +160,66 @@ export function LibraryView({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [selectedAsset]);
 
+  const resolveOriginatingRequest = (asset: any) => {
+    const reqId = asset?.metadata?.requestId || asset?.requestId;
+    if (reqId) {
+      const found = creativeRequests.find((r: any) => r.id === reqId);
+      if (found) return found;
+    }
+    return creativeRequests.find(
+      (r: any) =>
+        (Array.isArray(r.deliverableIds) && r.deliverableIds.includes(asset.id)) ||
+        (Array.isArray(r.deliveries) && r.deliveries.some((d: any) => Array.isArray(d.assetIds) && d.assetIds.includes(asset.id)))
+    );
+  };
+
   // Filter logic
-  const filteredAssets = assets.filter((a) => {
-    // Tab filter
-    if (activeTab === "approved" && a.status !== "approved") return false;
-    if (activeTab === "in_review" && a.status !== "in_review" && a.status !== "review") return false;
-    if (activeTab === "needs_revision" && a.status !== "needs_revision") return false;
-    if (activeTab === "raw_working" && a.status !== "raw" && a.category !== "working") return false;
-    if (activeTab === "final_deliverables" && a.status !== "approved" && a.status !== "final") return false;
+  const filteredAssets = assets
+    .filter((a) => {
+      // Tab filter
+      if (activeTab === "approved" && a.status !== "approved") return false;
+      if (activeTab === "in_review" && a.status !== "in_review" && a.status !== "review") return false;
+      if (activeTab === "needs_revision" && a.status !== "needs_revision") return false;
+      if (activeTab === "final_deliverables" && a.status !== "approved" && a.status !== "final") return false;
 
-    // Type filter
-    if (selectedType !== "all") {
-      const cat = (a.category || a.type || "").toLowerCase();
-      if (!cat.includes(selectedType.toLowerCase())) return false;
-    }
-
-    // Release filter (Artist workspaces)
-    if (selectedReleaseFilter !== "all") {
-      if (selectedReleaseFilter === "unassigned") {
-        if (a.releaseId) return false;
-      } else if (a.releaseId !== selectedReleaseFilter) {
-        return false;
+      // Type filter
+      if (selectedType !== "all") {
+        const cat = (a.category || a.type || "").toLowerCase();
+        if (!cat.includes(selectedType.toLowerCase())) return false;
       }
-    }
 
-    // Search query
-    if (searchQuery.trim()) {
-      const q = searchQuery.toLowerCase();
-      const nameMatch = (a.name || a.title || "").toLowerCase().includes(q);
-      const tagMatch = (a.tags || []).some((t: string) => t.toLowerCase().includes(q));
-      const projMatch = projects.find((p) => p.id === a.projectId)?.title.toLowerCase().includes(q);
-      const relMatch = releases.find((r) => r.id === a.releaseId)?.title.toLowerCase().includes(q);
-      if (!nameMatch && !tagMatch && !projMatch && !relMatch) return false;
-    }
+      // Format filter
+      if (selectedFormat !== "all") {
+        if (resolveLibraryMediaKind(a) !== selectedFormat) return false;
+      }
 
-    return true;
-  });
+      // Release filter
+      if (selectedReleaseFilter !== "all") {
+        if (selectedReleaseFilter === "unassigned") {
+          if (a.releaseId) return false;
+        } else if (a.releaseId !== selectedReleaseFilter) {
+          return false;
+        }
+      }
+
+      // Search query
+      if (searchQuery.trim()) {
+        const q = searchQuery.toLowerCase();
+        const nameMatch = (a.name || a.title || "").toLowerCase().includes(q);
+        const tagMatch = (a.tags || []).some((t: string) => t.toLowerCase().includes(q));
+        const projMatch = projects.find((p) => p.id === a.projectId)?.title.toLowerCase().includes(q);
+        const relMatch = releases.find((r) => r.id === a.releaseId)?.title.toLowerCase().includes(q);
+        const reqMatch = resolveOriginatingRequest(a)?.title?.toLowerCase().includes(q);
+        if (!nameMatch && !tagMatch && !projMatch && !relMatch && !reqMatch) return false;
+      }
+
+      return true;
+    })
+    .sort((a, b) => {
+      const da = String(a.metadata?.deliveredAt || a.createdAt || "");
+      const db = String(b.metadata?.deliveredAt || b.createdAt || "");
+      return sortOrder === "newest" ? db.localeCompare(da) : da.localeCompare(db);
+    });
 
   const handleUpload = async (f: File) => {
     setBusy(true);
@@ -263,12 +290,39 @@ export function LibraryView({
 
   const tabs: { key: ViewTab; label: string }[] = [
     { key: "all", label: "All Assets" },
+    { key: "by_release", label: "By Release" },
+    { key: "by_project", label: "By Project" },
+    { key: "by_category", label: "By Category" },
+    { key: "by_request", label: "By Request" },
     { key: "approved", label: "Approved" },
     { key: "in_review", label: "In Review" },
-    { key: "needs_revision", label: "Needs Revision" },
-    { key: "raw_working", label: "Raw / Working Files" },
     { key: "final_deliverables", label: "Final Deliverables" },
   ];
+
+  const groupedSections = (() => {
+    if (!["by_release", "by_project", "by_category", "by_request"].includes(activeTab)) {
+      return null;
+    }
+    const buckets: Record<string, any[]> = {};
+    filteredAssets.forEach((asset) => {
+      let label = "General Workspace";
+      if (activeTab === "by_release") {
+        const rel = releases.find((r) => r.id === asset.releaseId);
+        label = rel ? `${rel.title} (${rel.releaseType || "Release"})` : asset.metadata?.releaseTitle || "General Artist Assets";
+      } else if (activeTab === "by_project") {
+        const proj = projects.find((p) => p.id === asset.projectId);
+        label = proj ? proj.title : "Standalone Studio Deliverables";
+      } else if (activeTab === "by_category") {
+        label = String(asset.category || "Studio Deliverable").replace(/_/g, " ");
+      } else if (activeTab === "by_request") {
+        const req = resolveOriginatingRequest(asset);
+        label = req ? req.title || req.serviceName : asset.metadata?.requestTitle || "Direct Uploads & Library Masters";
+      }
+      if (!buckets[label]) buckets[label] = [];
+      buckets[label].push(asset);
+    });
+    return Object.entries(buckets);
+  })();
 
   return (
     <div className="workspace-page space-y-6">
@@ -283,7 +337,7 @@ export function LibraryView({
               My Assets
             </h1>
             <p className="mt-1 text-xs text-[var(--bento-muted)]">
-              All finished creative deliverables produced by KeedoHub Studio for your brand and releases. High-resolution masters, artwork, videos, documents, and launch packages.
+              All finished creative deliverables produced by KeedoHub Studio for your releases, campaigns, and artist career—organized by release, project, request, format, and delivery date.
             </p>
           </div>
 
@@ -323,26 +377,38 @@ export function LibraryView({
             />
           </div>
 
-          <div className={`grid gap-2 w-full sm:w-auto sm:flex ${identity === "artist" && releases.length > 0 ? "grid-cols-2" : "grid-cols-1"}`}>
+          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
             <select
               value={selectedType}
               onChange={(e) => setSelectedType(e.target.value)}
-              className="w-full sm:w-auto rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs font-semibold text-[var(--bento-text)] focus:outline-none focus:border-[var(--accent-color)] cursor-pointer"
+              className="rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs font-semibold text-[var(--bento-text)] focus:outline-none focus:border-[var(--accent-color)] cursor-pointer"
             >
-              <option value="all">All File Types</option>
-               <option value="artwork">Artwork & Covers</option>
-               <option value="photo">Photography</option>
-               <option value="social">Social Graphics</option>
-               <option value="motion">Motion & Video</option>
-               <option value="audio">Audio & Masters</option>
-               <option value="document">Documents & EPK</option>
+              <option value="all">All Categories</option>
+              <option value="artwork">Artwork & Covers</option>
+              <option value="photo">Photography</option>
+              <option value="social">Social Graphics</option>
+              <option value="motion">Motion & Video</option>
+              <option value="audio">Audio & Masters</option>
+              <option value="document">Documents & EPK</option>
             </select>
 
-            {identity === "artist" && releases.length > 0 && (
+            <select
+              value={selectedFormat}
+              onChange={(e) => setSelectedFormat(e.target.value)}
+              className="rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs font-semibold text-[var(--bento-text)] focus:outline-none focus:border-[var(--accent-color)] cursor-pointer"
+            >
+              <option value="all">All Formats</option>
+              <option value="image">Image (PNG/JPG)</option>
+              <option value="video">Video (MP4/MOV)</option>
+              <option value="audio">Audio (WAV/MP3)</option>
+              <option value="document">PDF / Document</option>
+            </select>
+
+            {releases.length > 0 && (
               <select
                 value={selectedReleaseFilter}
                 onChange={(e) => setSelectedReleaseFilter(e.target.value)}
-                className="w-full sm:w-auto rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs font-semibold text-[var(--bento-text)] focus:outline-none focus:border-[var(--accent-color)] cursor-pointer"
+                className="rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs font-semibold text-[var(--bento-text)] focus:outline-none focus:border-[var(--accent-color)] cursor-pointer"
               >
                 <option value="all">All Releases</option>
                 {releases.map((rel) => (
@@ -353,6 +419,15 @@ export function LibraryView({
                 <option value="unassigned">General Workspace</option>
               </select>
             )}
+
+            <select
+              value={sortOrder}
+              onChange={(e) => setSortOrder(e.target.value as "newest" | "oldest")}
+              className="rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs font-semibold text-[var(--bento-text)] focus:outline-none focus:border-[var(--accent-color)] cursor-pointer"
+            >
+              <option value="newest">Newest Delivered</option>
+              <option value="oldest">Oldest First</option>
+            </select>
           </div>
         </div>
 
@@ -377,15 +452,95 @@ export function LibraryView({
         </div>
       </div>
 
-      {/* Assets Grid */}
+      {/* Assets Grid / Grouped Organization */}
       {isLoading && filteredAssets.length === 0 ? (
         <AssetGridSkeleton count={5} />
+      ) : groupedSections ? (
+        groupedSections.length > 0 ? (
+          <div className="space-y-6">
+            {groupedSections.map(([groupTitle, groupItems]) => (
+              <div key={groupTitle} className="space-y-2.5">
+                <div className="flex items-center justify-between border-b border-[var(--bento-border)] pb-1.5">
+                  <h3 className="text-xs font-mono font-bold uppercase tracking-wider text-[var(--accent-pill-text)]">
+                    {groupTitle}
+                  </h3>
+                  <span className="text-[11px] font-mono text-[var(--bento-subtle)]">
+                    {groupItems.length} deliverable{groupItems.length > 1 ? "s" : ""}
+                  </span>
+                </div>
+                <div className="grid gap-2.5 sm:gap-3 grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
+                  {groupItems.map((asset) => {
+                    const project = projects.find((p) => p.id === asset.projectId);
+                    const linkedRelease = releases.find((r) => r.id === asset.releaseId);
+                    const mediaKind = resolveLibraryMediaKind(asset);
+                    const deliveredAt = asset.metadata?.deliveredAt || asset.createdAt;
+                    return (
+                      <div
+                        key={asset.id}
+                        onClick={() => setSelectedAsset(asset)}
+                        className="group bento-card flex flex-col justify-between overflow-hidden transition-all duration-200 cursor-pointer shadow-sm"
+                      >
+                        <div className="relative aspect-square w-full bg-[#23232A] overflow-hidden flex items-center justify-center">
+                          {mediaKind === "image" && isSafeAssetUrl(asset.url) ? (
+                            <img
+                              src={asset.url}
+                              alt={asset.name || asset.title}
+                              loading="lazy"
+                              className="h-full w-full object-cover group-hover:scale-105 transition-transform duration-300"
+                            />
+                          ) : mediaKind === "video" ? (
+                            <div className="flex flex-col items-center gap-1.5 text-zinc-300">
+                              <Film className="w-8 h-8 text-amber-400" />
+                              <span className="text-[10px] font-mono uppercase tracking-wider text-zinc-400">Video</span>
+                            </div>
+                          ) : mediaKind === "audio" ? (
+                            <div className="flex flex-col items-center gap-1.5 text-zinc-300">
+                              <Music className="w-8 h-8 text-emerald-400" />
+                              <span className="text-[10px] font-mono uppercase tracking-wider text-zinc-400">Audio Master</span>
+                            </div>
+                          ) : mediaKind === "document" ? (
+                            <div className="flex flex-col items-center gap-1.5 text-zinc-300">
+                              <FileText className="w-8 h-8 text-sky-400" />
+                              <span className="text-[10px] font-mono uppercase tracking-wider text-zinc-400">Document</span>
+                            </div>
+                          ) : (
+                            <FileCode className="w-8 h-8 text-zinc-400" />
+                          )}
+                          <div className="absolute top-2 left-2">{getStatusBadge(asset.status)}</div>
+                        </div>
+                        <div className="p-2.5 sm:p-3">
+                          <h4 className="text-xs font-bold text-[var(--bento-text)] truncate group-hover:text-[var(--accent-pill-text)] transition-colors">
+                            {asset.title || asset.name}
+                          </h4>
+                          <p className="text-[10px] text-[var(--bento-subtle)] truncate mt-0.5">
+                            {linkedRelease ? linkedRelease.title : project ? project.title : asset.category || "Master"}
+                            {deliveredAt ? ` · ${new Date(deliveredAt).toLocaleDateString()}` : ""}
+                          </p>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="bento-card p-12 text-center space-y-3">
+            <Layers className="mx-auto w-10 h-10 text-[var(--bento-subtle)]" />
+            <h3 className="text-base font-bold text-[var(--bento-text)]">No assets match your criteria</h3>
+            <p className="text-xs text-[var(--bento-muted)] max-w-sm mx-auto">
+              Upload files directly or switch your view filter to locate delivered assets.
+            </p>
+          </div>
+        )
       ) : filteredAssets.length > 0 ? (
         <div className="grid gap-2.5 sm:gap-3 grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
           {filteredAssets.map((asset) => {
             const project = projects.find((p) => p.id === asset.projectId);
             const linkedRelease = releases.find((r) => r.id === asset.releaseId);
+            const origReq = resolveOriginatingRequest(asset);
             const mediaKind = resolveLibraryMediaKind(asset);
+            const deliveredAt = asset.metadata?.deliveredAt || asset.createdAt;
 
             return (
               <div
@@ -432,12 +587,17 @@ export function LibraryView({
                   <p className="text-[10px] text-[var(--bento-subtle)] truncate mt-0.5">
                     {linkedRelease
                       ? `Release: ${linkedRelease.title}`
-                      : asset.metadata?.releaseTitle
-                      ? `Release: ${asset.metadata.releaseTitle}`
+                      : origReq
+                      ? `Request: ${origReq.title || origReq.serviceName}`
                       : project
                       ? project.title
                       : "Studio Master"}
                   </p>
+                  {deliveredAt && (
+                    <p className="text-[10px] font-mono text-[var(--bento-subtle)] mt-0.5">
+                      {new Date(deliveredAt).toLocaleDateString()} · {mediaKind.toUpperCase()}
+                    </p>
+                  )}
                 </div>
               </div>
             );
@@ -541,7 +701,7 @@ export function LibraryView({
             </div>
 
             {/* Metadata Grid */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs">
               <div className="rounded-xl bg-[var(--bento-bg)] border border-[var(--bento-border)] p-3">
                 <span className="text-[10px] text-[var(--bento-subtle)] uppercase font-bold block">Status</span>
                 <span className="text-[var(--bento-text)] font-semibold capitalize mt-0.5 block">
@@ -565,9 +725,25 @@ export function LibraryView({
                 </span>
               </div>
               <div className="rounded-xl bg-[var(--bento-bg)] border border-[var(--bento-border)] p-3">
-                <span className="text-[10px] text-[var(--bento-subtle)] uppercase font-bold block">Format</span>
+                <span className="text-[10px] text-[var(--bento-subtle)] uppercase font-bold block">File Format</span>
                 <span className="text-[var(--bento-text)] font-semibold uppercase mt-0.5 block">
-                  {selectedAsset.mimeType || "PNG / High-Res"}
+                  {selectedAsset.mimeType || inferDownloadFilename(selectedAsset).split(".").pop() || "Delivered Master"}
+                </span>
+              </div>
+              <div className="rounded-xl bg-[var(--bento-bg)] border border-[var(--bento-border)] p-3">
+                <span className="text-[10px] text-[var(--bento-subtle)] uppercase font-bold block">Delivery Date</span>
+                <span className="text-[var(--bento-text)] font-semibold mt-0.5 block">
+                  {selectedAsset.metadata?.deliveredAt || selectedAsset.createdAt
+                    ? new Date(selectedAsset.metadata?.deliveredAt || selectedAsset.createdAt).toLocaleDateString()
+                    : "Recorded"}
+                </span>
+              </div>
+              <div className="rounded-xl bg-[var(--bento-bg)] border border-[var(--bento-border)] p-3">
+                <span className="text-[10px] text-[var(--bento-subtle)] uppercase font-bold block">Originating Request</span>
+                <span className="text-[var(--bento-text)] font-semibold truncate mt-0.5 block">
+                  {resolveOriginatingRequest(selectedAsset)?.title ||
+                    selectedAsset.metadata?.requestTitle ||
+                    "Direct Upload / Artwork Studio"}
                 </span>
               </div>
             </div>

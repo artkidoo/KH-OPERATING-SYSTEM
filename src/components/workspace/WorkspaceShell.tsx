@@ -61,6 +61,8 @@ export type ShellSection =
   | "marketing"
   | "content"
   | "creative"
+  | "catalog"
+  | "opportunities"
   | "asset-kits"
   | "library"
   | "requests"
@@ -90,6 +92,8 @@ const CREATIVE_SECTIONS = new Set<ShellSection>([
   "asset-kits",
   "content",
   "creative",
+  "catalog",
+  "opportunities",
   "marketing",
   "brand-kits",
   "presentations",
@@ -155,64 +159,6 @@ export function WorkspaceShell({
     { section: "library", label: "Asset Library", icon: <LibraryBig className="w-3.5 h-3.5" /> },
     { section: "profile", label: "Artist DNA", icon: <Fingerprint className="w-3.5 h-3.5" /> },
   ];
-
-  // Everything in Brand Creative ultimately creates structured requests with Brand DNA metadata.
-  const handleBrandRequest = async (
-    reqType: string,
-    title: string,
-    metadata?: Record<string, any>
-  ) => {
-    try {
-      const { api } = await import("../../services/api");
-      const wsId = activeWorkspace?.id;
-      if (!wsId) {
-        onNotify("Select a workspace first.", "error");
-        return;
-      }
-      await api.creativeRequests.create(wsId, {
-        title: `${title} — Brand Request`,
-        requestType: reqType,
-        serviceName: reqType,
-        briefDetails: `Brand OS request for ${title}. Studio should apply Brand DNA automatically.`,
-        ...(metadata?.momentId ? { momentId: metadata.momentId } : {}),
-        ...(metadata?.productId ? { productId: metadata.productId } : {}),
-        ...(metadata?.brandOpportunityKey
-          ? { brandOpportunityKey: metadata.brandOpportunityKey }
-          : {}),
-        ...(metadata ? { metadata } : {}),
-      } as never);
-      await refreshWorkspace();
-      onNotify(`"${title}" sent to KeedoHub Studio.`, "success");
-      setSection("requests");
-      onSectionChange?.("requests");
-    } catch (e: unknown) {
-      onNotify(e instanceof Error ? e.message : "Request failed", "error");
-    }
-  };
-
-  function BrandGuardNotice({ label, onBack }: { label: string; onBack: () => void }) {
-    return (
-      <div className="workspace-os-glass rounded-3xl p-8 text-center space-y-3">
-        <p className="text-[11px] font-bold tracking-[0.2em] text-[var(--accent-pill-text)]">
-          BRAND WORKSPACE
-        </p>
-        <h2 className="text-lg font-bold text-[var(--bento-text)]">
-          {label} is an artist-only tool
-        </h2>
-        <p className="text-xs text-[var(--bento-muted)] max-w-md mx-auto">
-          Brand workspaces stay focused on Strategy &amp; Moments, Turnkey Brand Kits,
-          Brand DNA, Executive Documents, Requests, Projects, and Delivered Library.
-        </p>
-        <button
-          type="button"
-          onClick={onBack}
-          className="rounded-xl bg-theme-accent px-4 py-2 text-xs font-bold cursor-pointer"
-        >
-          Back to Brand Home
-        </button>
-      </div>
-    );
-  }
 
   const goProjects = (id?: string) => {
     if (id) setOpenProject(id);
@@ -321,16 +267,7 @@ export function WorkspaceShell({
       return crumbs;
     }
 
-    if (section === "brand-profile" || section === "brand") {
-      crumbs.push({
-        id: "crumb-brand-dna",
-        label: "Brand DNA & Guidelines",
-        active: true,
-      });
-      return crumbs;
-    }
-
-    if (section === "profile") {
+    if (section === "profile" || section === "brand-profile" || section === "brand") {
       crumbs.push({
         id: "crumb-profile",
         label: "Artist DNA & Settings",
@@ -341,8 +278,6 @@ export function WorkspaceShell({
 
     return crumbs;
   };
-
-  const isBrandArtistViolation = false;
 
   const identityTarget: ShellSection = "profile";
   const isIdentitySection =
@@ -370,8 +305,8 @@ export function WorkspaceShell({
         </h2>
         <p className="text-xs text-[var(--bento-muted)] leading-relaxed">
           {isAdminAccount
-            ? "Platform Owner and Admin accounts manage all Artist and Brand tenants from Admin HQ. To explore a customer workspace UI directly, sign in with an Artist/Brand account or launch Sandbox Demo from the Customer portal."
-            : "Your session is active, but no active Artist or Brand workspace is selected yet."}
+            ? "Platform Owner and Admin accounts manage all artist workspaces from Admin HQ. To explore an artist workspace UI directly, sign in with an Artist account or launch Artist Demo from the portal."
+            : "Your session is active, but no Artist workspace is selected yet."}
         </p>
         <div className="flex flex-wrap items-center justify-center gap-2.5 pt-2">
           {isAdminAccount && (
@@ -602,7 +537,7 @@ export function WorkspaceShell({
                 >
                   {workspaces.map((w) => (
                     <option key={w.id} value={w.id}>
-                      {w.name} ({w.identityType === "brand" ? "Brand" : "Artist"})
+                      {w.name} (Artist)
                     </option>
                   ))}
                 </select>
@@ -649,29 +584,13 @@ export function WorkspaceShell({
             />
           )}
 
-          {isBrandArtistViolation && (
-            <BrandGuardNotice
-              label={
-                section === "artwork"
-                  ? "Illustrated Artwork Studio"
-                  : section === "asset-kits" || section === "content"
-                  ? "Artist Asset Kits"
-                  : "Releases"
-              }
-              onBack={() => navTo("home")}
-            />
-          )}
-
           <Suspense fallback={SectionSuspenseFallback}>
-            {!isBrandArtistViolation && CREATIVE_SECTIONS.has(section) && (
+            {CREATIVE_SECTIONS.has(section) && (
               <CreativeDepartmentView
                 initialSection={section}
                 onNotify={onNotify}
                 onNavigateSection={(sec) => navTo(sec as ShellSection)}
                 onNavigateTab={onNavigateTab}
-                onBrandRequest={(reqType, title, metadata) =>
-                  handleBrandRequest(reqType, title, metadata)
-                }
               />
             )}
 
@@ -724,9 +643,7 @@ export function WorkspaceShell({
             </div>
 
             <p className="text-xs leading-relaxed text-[var(--bento-muted)]">
-              {identity === "artist"
-                ? "Commission cover artwork, rollout motion kits, lyric sheets, and EPKs linked to your catalog."
-                : "Request campaign kits, presentation decks, and brand design deliverables grounded in Brand DNA."}
+              Commission cover artwork, social promo packs, lyric visuals, and press kits linked directly to your releases.
             </p>
 
             {/* Clean Unboxed Numeric Totals */}

@@ -272,14 +272,13 @@ export function DocumentsHub({
       <header className="workspace-os-stage p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div className="min-w-0 space-y-2">
           <div className="font-mono text-[11px] uppercase tracking-[0.16em] text-[var(--accent-pill-text)] font-semibold">
-            {isArtist ? "Artist Press, Release & Rights Suite" : "Brand & Executive Document Ecosystem"}
+            Artist Press, Release &amp; Rights Suite
           </div>
           <h1 className="text-2xl sm:text-3xl font-bold text-[var(--bento-text)] tracking-tight">
             Central Document Gallery &amp; Vault
           </h1>
           <p className="text-xs text-[var(--bento-muted)] max-w-2xl">
-            Inspect centrally governed templates personalized with your verified{" "}
-            {isArtist ? "Artist DNA & Release identity" : "Brand OS identity"}. Submit a request for verification to unlock clean print-ready PDF and HTML deliverables.
+            Inspect centrally governed templates personalized with your verified Artist DNA &amp; Release identity. Submit a request for verification to unlock clean print-ready PDF and HTML deliverables.
           </p>
           <div className="flex flex-wrap items-center gap-2 pt-1">
             {identityContext?.missingProfileFields &&
@@ -287,7 +286,7 @@ export function DocumentsHub({
               onNavigateSection && (
                 <button
                   type="button"
-                  onClick={() => onNavigateSection(isArtist ? "profile" : "brand-profile")}
+                  onClick={() => onNavigateSection("profile")}
                   className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3.5 py-2 text-xs font-semibold text-amber-600 dark:text-amber-300 hover:bg-amber-500/20 cursor-pointer whitespace-nowrap"
                 >
                   <AlertCircle className="w-3.5 h-3.5" />

@@ -119,6 +119,7 @@ export function ReleasesView({
 }) {
   const {
     releases,
+    artistDNA,
     isLoading: isLoadingWorkspace,
     createRelease,
     updateRelease,
@@ -2084,6 +2085,31 @@ export function ReleasesView({
                           className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)]"
                         />
                       </div>
+                    </div>
+
+                    <div className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)]/60 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                      <div className="text-[11px] space-y-0.5">
+                        <p className="font-bold text-[var(--bento-text)]">
+                          Artist DNA Visual Baseline{" "}
+                          <span className="font-normal text-[var(--bento-muted)]">
+                            (inherited unless overridden below)
+                          </span>
+                        </p>
+                        <p className="text-[var(--bento-muted)]">
+                          Mood: {artistDNA?.creativeDirection?.visualMood || "Not set"} · Imagery:{" "}
+                          {artistDNA?.creativeDirection?.preferredImagery || "Not set"} · Type:{" "}
+                          {artistDNA?.creativeDirection?.typographyCharacter || "Not set"}
+                        </p>
+                      </div>
+                      {onNavigateSection && (
+                        <button
+                          type="button"
+                          onClick={() => onNavigateSection("profile")}
+                          className="text-[11px] font-bold text-[var(--accent-pill-text)] hover:underline cursor-pointer shrink-0"
+                        >
+                          Edit Artist DNA
+                        </button>
+                      )}
                     </div>
 
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-2 border-t border-[var(--bento-border)]">

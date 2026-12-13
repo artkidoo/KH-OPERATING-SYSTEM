@@ -169,14 +169,6 @@ export const ForArtistsPage: React.FC<ForArtistsPageProps> = ({
               <Send className="w-3.5 h-3.5 text-[var(--accent-pill-text)] shrink-0" />
               <span>Start Release Brief</span>
             </button>
-
-            <button
-              type="button"
-              onClick={() => onNavigateTab("for-businesses")}
-              className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-[var(--bento-border)] bg-transparent px-3.5 py-2 text-xs font-semibold text-[var(--bento-muted)] hover:text-[var(--bento-text)] hover:border-[var(--accent-border)] transition-colors cursor-pointer whitespace-nowrap shrink-0"
-            >
-              <span>For Businesses</span>
-            </button>
           </>
         }
       />

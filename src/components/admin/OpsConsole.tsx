@@ -86,12 +86,52 @@ interface WsSummary {
   brandDNA: Record<string, unknown> | null;
   requests: OpsReq[];
   projects: Array<{ id: string; title: string; status?: string; createdAt?: string }>;
+  releases?: Array<{
+    id: string;
+    title: string;
+    releaseType?: string;
+    releaseDate?: string;
+    status?: string;
+    coverStatus?: string;
+    tracks?: unknown[];
+  }>;
   assets: Array<{ id: string; name: string; category?: string; createdAt?: string; folderName?: string }>;
   counts: Record<string, number>;
   recentActivity: Array<{ id: string; action?: string; description?: string; createdAt?: string; actorEmail?: string }>;
 }
 
-const DNA_KEYS_ARTIST = ["identity", "artistName", "stageName", "artistStory", "story", "genre", "visualIdentity", "colours", "colorPalette", "typography", "photography", "mood", "references", "creativePreferences", "preferences", "contentTone", "tone"];
+const DNA_KEYS_ARTIST = [
+  "identity",
+  "artistName",
+  "stageName",
+  "bio",
+  "artistStory",
+  "story",
+  "genre",
+  "subgenre",
+  "location",
+  "website",
+  "creativeDirection",
+  "visualIdentity",
+  "preferredColours",
+  "colours",
+  "colorPalette",
+  "typography",
+  "photography",
+  "mood",
+  "references",
+  "preferredReleaseStyle",
+  "rolloutPace",
+  "allowPerReleaseVisualOverride",
+  "recurringCreativePreferences",
+  "creativePreferences",
+  "preferences",
+  "contentTone",
+  "tone",
+  "socialLinks",
+  "streamingLinks",
+  "publicSlug",
+];
 const DNA_KEYS_BRAND = ["identity", "brandName", "businessIdentity", "visualIdentity", "colours", "colorPalette", "typography", "logo", "photography", "illustration", "motion", "brandVoice", "voice", "audience", "mission", "vision", "values", "creativeReferences", "references", "businessInfo"];
 
 function Card({ title, children, right }: { title: string; children: React.ReactNode; right?: React.ReactNode }) {
@@ -196,6 +236,23 @@ export function WorkspaceInspect({ wsId, onClose, openRequest }: { wsId: string;
                     </button>
                   ))}
                 </div>
+              )}
+            </Card>
+            <Card title="Artist Releases">
+              {(data.releases || []).length === 0 ? <p className="text-[11px] text-zinc-500">No releases registered yet.</p> : (
+                <div className="space-y-2">{(data.releases || []).slice(0, 8).map((rel) => (
+                  <div key={rel.id} className="flex items-center justify-between gap-2 rounded-xl border border-zinc-800 bg-zinc-900/60 px-3 py-2">
+                    <div className="min-w-0">
+                      <span className="block truncate text-xs font-semibold text-zinc-100">{rel.title}</span>
+                      <span className="block text-[10px] text-zinc-400">
+                        {rel.releaseType || "Single"} · {rel.releaseDate || "Date TBA"}
+                        {Array.isArray(rel.tracks) ? ` · ${rel.tracks.length} tracks` : ""}
+                        {rel.coverStatus ? ` · cover: ${rel.coverStatus}` : ""}
+                      </span>
+                    </div>
+                    <OpsPill v={rel.status || "planning"} />
+                  </div>
+                ))}</div>
               )}
             </Card>
             <Card title="Projects">

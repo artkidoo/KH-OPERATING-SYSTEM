@@ -166,9 +166,13 @@ export function AssetKitsView({
   const [isRequesting, setIsRequesting] = useState(false);
 
   const kitsWithLiveStatus = useMemo(() => {
-    const genreLabel = artistDNA?.primaryGenre?.trim();
+    const genreLabel = (artistDNA?.genre || artistDNA?.subgenre || "")?.trim();
     const hasBio = Boolean(artistDNA?.bio && artistDNA.bio.trim().length >= 30);
-    const hasVisualIdentity = Boolean(artistDNA?.logoUrl || artistDNA?.bannerUrl || artistDNA?.brandColors?.primary);
+    const hasVisualIdentity = Boolean(
+      artistDNA?.logoUrl ||
+        artistDNA?.creativeDirection?.visualMood ||
+        artistDNA?.preferredColours?.primary
+    );
     const hasActiveOrUpcomingRelease = Boolean(activeRelease || releases.length > 0);
     const releaseName = activeRelease?.title || releases[0]?.title;
 
@@ -330,8 +334,8 @@ export function AssetKitsView({
             <div className="inline-flex items-center gap-2 font-mono text-[10px] font-bold tracking-[0.18em] text-[var(--accent-pill-text)] uppercase">
               <span className="h-[1px] w-4 bg-[var(--accent-color)]" />
               <span>
-                {artistDNA?.primaryGenre
-                  ? `${artistDNA.primaryGenre} · Career Infrastructure`
+                {artistDNA?.genre || artistDNA?.subgenre
+                  ? `${artistDNA.genre || artistDNA.subgenre} · Career Infrastructure`
                   : "Evergreen Career Infrastructure"}
               </span>
             </div>

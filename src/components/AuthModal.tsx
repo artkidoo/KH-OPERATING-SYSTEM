@@ -418,7 +418,7 @@ export function AuthModal({
                 <span>No Owner Super Admin provisioned yet</span>
               </div>
               <p className="text-[11px] text-[var(--bento-muted)] leading-relaxed">
-                Claim the platform&apos;s initial Owner account once to access Admin HQ and Brand Room Studio. This option permanently locks after setup.
+                Claim the platform&apos;s initial Owner account once to access Admin HQ and Artist Production Operations. This option permanently locks after setup.
               </p>
               <button
                 type="button"
@@ -768,7 +768,7 @@ export function AuthModal({
                         Enter Admin Demo
                       </div>
                       <p className="text-[10px] text-[var(--bento-muted)] truncate">
-                        Admin HQ + Brand Room Studio (sandboxed dev session)
+                        Admin HQ &amp; Artist Production Ops (sandboxed dev session)
                       </p>
                     </div>
                   </div>
@@ -779,43 +779,23 @@ export function AuthModal({
               )}
 
               {showCustomerDemo && (
-                <div className="grid grid-cols-2 gap-2.5">
-                  <button
-                    type="button"
-                    onClick={() => handleDemoLogin("artist")}
-                    className="workspace-os-panel group flex items-center gap-2.5 p-2.5 sm:p-3 hover:border-[var(--accent-border)] transition-all cursor-pointer text-left"
-                  >
-                    <div className="w-8 h-8 rounded-lg border border-[var(--accent-border)] bg-[var(--accent-light)] flex items-center justify-center shrink-0">
-                      <Music className="w-4 h-4 text-[var(--accent-pill-text)]" />
+                <button
+                  type="button"
+                  onClick={() => handleDemoLogin("artist")}
+                  className="workspace-os-panel w-full group flex items-center gap-2.5 p-2.5 sm:p-3 hover:border-[var(--accent-border)] transition-all cursor-pointer text-left"
+                >
+                  <div className="w-8 h-8 rounded-lg border border-[var(--accent-border)] bg-[var(--accent-light)] flex items-center justify-center shrink-0">
+                    <Music className="w-4 h-4 text-[var(--accent-pill-text)]" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="font-bold text-xs text-[var(--bento-text)] truncate">
+                      Artist Demo
                     </div>
-                    <div className="min-w-0">
-                      <div className="font-bold text-xs text-[var(--bento-text)] truncate">
-                        Artist Demo
-                      </div>
-                      <p className="text-[10px] text-[var(--bento-muted)] truncate">
-                        Release &amp; cover kit
-                      </p>
-                    </div>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => handleDemoLogin("brand")}
-                    className="workspace-os-panel group flex items-center gap-2.5 p-2.5 sm:p-3 hover:border-sky-500/40 transition-all cursor-pointer text-left"
-                  >
-                    <div className="w-8 h-8 rounded-lg border border-sky-500/25 bg-sky-500/10 flex items-center justify-center shrink-0">
-                      <Building2 className="w-4 h-4 text-sky-500" />
-                    </div>
-                    <div className="min-w-0">
-                      <div className="font-bold text-xs text-[var(--bento-text)] truncate">
-                        Brand Demo
-                      </div>
-                      <p className="text-[10px] text-[var(--bento-muted)] truncate">
-                        Brand DNA &amp; docs
-                      </p>
-                    </div>
-                  </button>
-                </div>
+                    <p className="text-[10px] text-[var(--bento-muted)] truncate">
+                      Release workflow, Artist DNA &amp; creative production
+                    </p>
+                  </div>
+                </button>
               )}
             </div>
           )}

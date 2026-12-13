@@ -33,7 +33,9 @@ import { customerLabelFor, revisionLimitForPlan } from "../domain/productionWork
 const REQUEST_TYPES = [
   { id: "single_artwork", label: "Single Artwork", icon: Palette, desc: "3000×3000 master cover & social cuts", for: "artist" },
   { id: "full_release_package", label: "Full Release Package", icon: Layers, desc: "Artwork + 25 social, DSP & motion assets", for: "artist" },
-  { id: "brand_identity", label: "Brand Identity", icon: Sparkles, desc: "Logos, colours, typography, guidelines", for: "both" },
+  { id: "social_content", label: "Social Release Content", icon: FolderKanban, desc: "Reels, teaser cards & launch graphics", for: "artist" },
+  { id: "lyric_promo", label: "Lyric & Track Promo", icon: FileAudio, desc: "Lyric spotlight graphics & track visuals", for: "artist" },
+  { id: "brand_identity", label: "Artist Branding & Identity", icon: Sparkles, desc: "Wordmark, visual system, palette & type", for: "both" },
   { id: "social_content_pack", label: "Social Kit", icon: FolderKanban, desc: "Profile assets, templates, launch graphics", for: "brand" },
   { id: "business_documents", label: "Business Document Kit", icon: FileText, desc: "Letterhead, invoice, proposal, profile", for: "brand" },
   { id: "presentation", label: "Presentation", icon: Newspaper, desc: "Company, pitch, investor, sales decks", for: "brand" },

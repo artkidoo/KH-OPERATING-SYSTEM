@@ -353,8 +353,7 @@ export function MembershipView({ onNotify }: MembershipViewProps) {
                   Membership &amp; Infrastructure Billing
                 </h1>
                 <p className="text-xs text-[var(--bento-muted)]">
-                  Workspace: <span className="font-semibold text-[var(--bento-text)]">{data?.workspace.name}</span> ·{" "}
-                  {data?.workspace.identityType === "brand" ? "Brand Creative OS" : "Artist Creative OS"}
+                  Workspace: <span className="font-semibold text-[var(--bento-text)]">{data?.workspace.name}</span> · Artist Creative OS
                 </p>
               </div>
             </div>
@@ -585,10 +584,10 @@ export function MembershipView({ onNotify }: MembershipViewProps) {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="font-['Space_Grotesk'] text-lg font-bold text-[var(--bento-text)]">
-              {data?.workspace.identityType === "brand" ? "Brand Plans" : "Artist Plans"}
+              Artist Plans
             </h2>
             <p className="text-xs text-[var(--bento-muted)]">
-              Plans are scoped to your {data?.workspace.identityType} workspace. Your data stays safe across any plan change.
+              Plans are scoped to your Artist workspace. Your releases, DNA, and assets stay safe across any plan change.
             </p>
           </div>
 

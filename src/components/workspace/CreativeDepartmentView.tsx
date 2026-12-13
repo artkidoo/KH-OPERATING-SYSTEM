@@ -1,11 +1,22 @@
 import React, { useEffect, useState, Suspense } from "react";
-import { useMembership } from "../../hooks/useMembership";
 import { useWorkspace } from "../../context/WorkspaceContext";
 import { ActiveTab } from "../../types";
 import { WorkspaceModuleSkeleton } from "../skeletons/ModuleSkeletons";
 import { NativePromotionSlot } from "../culture/NativePromotionSlot";
 import { WorkspaceVectorScene } from "./WorkspaceVectorScene";
 import { lazyWithRetry } from "../../utils/lazyWithRetry";
+import {
+  Disc3,
+  Package,
+  Palette,
+  BookOpen,
+  Fingerprint,
+  ArrowRight,
+  Send,
+  LayoutGrid,
+  CalendarClock,
+  Award,
+} from "lucide-react";
 
 const ReleasesView = lazyWithRetry(() =>
   import("./ReleasesView").then((m) => ({ default: m.ReleasesView }))
@@ -16,94 +27,75 @@ const AssetKitsView = lazyWithRetry(() =>
 const ArtistArtworkStudio = lazyWithRetry(() =>
   import("./ArtistArtworkStudio").then((m) => ({ default: m.ArtistArtworkStudio }))
 );
-
+const ArtistCreativeCatalogView = lazyWithRetry(() =>
+  import("./ArtistCreativeCatalogView").then((m) => ({ default: m.ArtistCreativeCatalogView }))
+);
+const ArtistContentEngineView = lazyWithRetry(() =>
+  import("./ArtistContentEngineView").then((m) => ({ default: m.ArtistContentEngineView }))
+);
+const ArtistOpportunitiesPanel = lazyWithRetry(() =>
+  import("./ArtistOpportunitiesPanel").then((m) => ({ default: m.ArtistOpportunitiesPanel }))
+);
 
 const CreativeSubViewFallback = <WorkspaceModuleSkeleton cards={4} />;
-import {
-  Disc3,
-  Package,
-  Palette,
-  BookOpen,
-  Sparkles,
-  CheckSquare,
-  Fingerprint,
-  ArrowRight,
-  Send,
-  Wand2,
-} from "lucide-react";
 
-type ArtistSubTab = "releases" | "artwork" | "asset-kits" | "resources";
-type BrandSubTab = "studio" | "strategy" | "foundations";
+type ArtistSubTab =
+  | "releases"
+  | "artwork"
+  | "catalog"
+  | "content-engine"
+  | "opportunities"
+  | "asset-kits"
+  | "resources";
+
+function mapSectionToSubTab(initialSection: string): ArtistSubTab {
+  if (initialSection === "artwork") return "artwork";
+  if (initialSection === "content") return "content-engine";
+  if (initialSection === "creative" || initialSection === "catalog") return "catalog";
+  if (initialSection === "opportunities") return "opportunities";
+  if (initialSection === "asset-kits" || initialSection === "brand-kits" || initialSection === "presentations") {
+    return "asset-kits";
+  }
+  if (initialSection === "resources") return "resources";
+  return "releases";
+}
 
 export function CreativeDepartmentView({
   initialSection,
   onNotify,
   onNavigateSection,
   onNavigateTab,
-  onBrandRequest,
 }: {
   initialSection: string;
   onNotify: (m: string, t?: "success" | "info" | "error") => void;
   onNavigateSection: (sec: string) => void;
   onNavigateTab: (t: ActiveTab, sec?: any) => void;
-  onBrandRequest: (reqType: string, title: string, metadata?: Record<string, any>) => void;
 }) {
-  const { identity } = useMembership();
   const { activeRelease } = useWorkspace();
-
-  const [artistTab, setArtistTab] = useState<ArtistSubTab>(() =>
-    initialSection === "artwork"
-      ? "artwork"
-      : initialSection === "asset-kits" || initialSection === "content" || initialSection === "creative"
-      ? "asset-kits"
-      : "releases"
-  );
-  const [brandTab, setBrandTab] = useState<BrandSubTab>(() =>
-    initialSection === "marketing" ||
-    initialSection === "brand-kits" ||
-    initialSection === "presentations"
-      ? "strategy"
-      : "studio"
-  );
+  const [artistTab, setArtistTab] = useState<ArtistSubTab>(() => mapSectionToSubTab(initialSection));
 
   useEffect(() => {
-    if (identity === "artist") {
-      if (initialSection === "artwork") {
-        setArtistTab("artwork");
-      } else if (
-        initialSection === "asset-kits" ||
-        initialSection === "content" ||
-        initialSection === "creative"
-      ) {
-        setArtistTab("asset-kits");
-      } else if (initialSection === "releases" || initialSection === "music") {
-        setArtistTab("releases");
-      }
-    } else if (identity === "brand") {
-      if (initialSection === "brand-studio" || initialSection === "creative-department") {
-        setBrandTab("studio");
-      } else if (
-        initialSection === "marketing" ||
-        initialSection === "brand-kits" ||
-        initialSection === "presentations"
-      ) {
-        setBrandTab("strategy");
-      }
-    }
-  }, [initialSection, identity]);
+    setArtistTab(mapSectionToSubTab(initialSection));
+  }, [initialSection]);
 
-
-
-  // ARTIST TRACK — Releases & Rollout | Asset Kits | Release Prep Resources
   const artistResourcePlaybooks = [
     {
       id: "cover-spec",
       title: "Cover Artwork Milestone 1 Brief",
       category: "Visual Direction",
       description:
-        "Square 3000x3000px master cover art calibrated to your Artist DNA palette, genre mood, and DSP crop safety margins.",
+        "Square 3000x3000px master cover art calibrated to your Artist DNA mood, genre direction, and DSP crop safety margins.",
       actionLabel: "Open Release Plan",
       onAction: () => setArtistTab("releases"),
+    },
+    {
+      id: "content-spec",
+      title: "Release Promotional Content Plan",
+      category: "Content Engine",
+      description:
+        "Structure pre-save hooks, song lyric clips, studio snippets, and release-day rollouts directly around your release tracks.",
+      actionLabel: "Open Content Engine",
+      onAction: () => setArtistTab("content-engine"),
     },
     {
       id: "epk-spec",
@@ -116,12 +108,12 @@ export function CreativeDepartmentView({
     },
     {
       id: "kit-spec",
-      title: "Turnkey Rollout & Motion Kits",
-      category: "Social & DSP Rollout",
+      title: "Turnkey Rollout & Opportunity Materials",
+      category: "Catalog & Opportunities",
       description:
-        "Once your cover artwork is approved, commission coordinated vertical Canvas loops, lyric cards, and launch graphics.",
-      actionLabel: "Explore Career Kits",
-      onAction: () => setArtistTab("asset-kits"),
+        "Browse the 9 artist supply categories or pair upcoming festivals and grants with dedicated pitch packs.",
+      actionLabel: "Explore Creative Catalog",
+      onAction: () => setArtistTab("catalog"),
     },
     {
       id: "guides-spec",
@@ -134,60 +126,43 @@ export function CreativeDepartmentView({
     },
   ];
 
+  const subTabs: { id: ArtistSubTab; label: string; shortLabel?: string; icon: React.ReactNode }[] = [
+    { id: "releases", label: "Releases & Rollout", shortLabel: "Releases", icon: <Disc3 className="w-3.5 h-3.5 shrink-0" /> },
+    { id: "artwork", label: "Artwork Studio", icon: <Palette className="w-3.5 h-3.5 shrink-0" /> },
+    { id: "catalog", label: "Creative Catalog", shortLabel: "Catalog", icon: <LayoutGrid className="w-3.5 h-3.5 shrink-0" /> },
+    { id: "content-engine", label: "Content Engine", shortLabel: "Content", icon: <CalendarClock className="w-3.5 h-3.5 shrink-0" /> },
+    { id: "opportunities", label: "Opportunities", icon: <Award className="w-3.5 h-3.5 shrink-0" /> },
+    { id: "asset-kits", label: "Career Kits", icon: <Package className="w-3.5 h-3.5 shrink-0" /> },
+    { id: "resources", label: "Resources", icon: <BookOpen className="w-3.5 h-3.5 shrink-0" /> },
+  ];
+
   return (
     <div className="space-y-5">
       {/* Unified Artist Creative Department Header Tabs */}
-      <div className="workspace-os-glass rounded-2xl p-2.5 sm:p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3">
-        <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-1.5 sm:gap-2 w-full sm:w-auto">
-          <button
-            type="button"
-            onClick={() => setArtistTab("releases")}
-            className={`flex items-center justify-center sm:justify-start gap-1.5 rounded-xl px-2.5 sm:px-3.5 py-2 text-[11px] sm:text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
-              artistTab === "releases"
-                ? "bg-theme-accent shadow-xs"
-                : "bg-[var(--bento-elevated)] text-[var(--bento-muted)] hover:text-[var(--bento-text)] hover:bg-[var(--bento-card-hover)] border border-[var(--bento-border)]"
-            }`}
-          >
-            <Disc3 className="w-3.5 h-3.5 shrink-0" />
-            <span className="sm:hidden">Releases</span>
-            <span className="hidden sm:inline">Releases &amp; Rollout</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setArtistTab("artwork")}
-            className={`flex items-center justify-center sm:justify-start gap-1.5 rounded-xl px-2.5 sm:px-3.5 py-2 text-[11px] sm:text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
-              artistTab === "artwork"
-                ? "bg-theme-accent shadow-xs"
-                : "bg-[var(--bento-elevated)] text-[var(--bento-muted)] hover:text-[var(--bento-text)] hover:bg-[var(--bento-card-hover)] border border-[var(--bento-border)]"
-            }`}
-          >
-            <Palette className="w-3.5 h-3.5 shrink-0" />
-            <span>Artwork Studio</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setArtistTab("asset-kits")}
-            className={`flex items-center justify-center sm:justify-start gap-1.5 rounded-xl px-2.5 sm:px-3.5 py-2 text-[11px] sm:text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
-              artistTab === "asset-kits"
-                ? "bg-theme-accent shadow-xs"
-                : "bg-[var(--bento-elevated)] text-[var(--bento-muted)] hover:text-[var(--bento-text)] hover:bg-[var(--bento-card-hover)] border border-[var(--bento-border)]"
-            }`}
-          >
-            <Package className="w-3.5 h-3.5 shrink-0" />
-            <span>Career Kits</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setArtistTab("resources")}
-            className={`flex items-center justify-center sm:justify-start gap-1.5 rounded-xl px-2.5 sm:px-3.5 py-2 text-[11px] sm:text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
-              artistTab === "resources"
-                ? "bg-theme-accent shadow-xs"
-                : "bg-[var(--bento-elevated)] text-[var(--bento-muted)] hover:text-[var(--bento-text)] hover:bg-[var(--bento-card-hover)] border border-[var(--bento-border)]"
-            }`}
-          >
-            <BookOpen className="w-3.5 h-3.5 shrink-0" />
-            <span>Release Resources</span>
-          </button>
+      <div className="workspace-os-glass rounded-2xl p-2.5 sm:p-3 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {subTabs.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => setArtistTab(t.id)}
+              className={`flex items-center gap-1.5 rounded-xl px-2.5 sm:px-3 py-2 text-[11px] sm:text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                artistTab === t.id
+                  ? "bg-theme-accent text-white shadow-xs"
+                  : "bg-[var(--bento-elevated)] text-[var(--bento-muted)] hover:text-[var(--bento-text)] hover:bg-[var(--bento-card-hover)] border border-[var(--bento-border)]"
+              }`}
+            >
+              {t.icon}
+              {t.shortLabel ? (
+                <>
+                  <span className="sm:hidden">{t.shortLabel}</span>
+                  <span className="hidden sm:inline">{t.label}</span>
+                </>
+              ) : (
+                <span>{t.label}</span>
+              )}
+            </button>
+          ))}
         </div>
 
         <button
@@ -214,6 +189,29 @@ export function CreativeDepartmentView({
             onNotify={onNotify}
             onNavigateSection={onNavigateSection}
             initialReleaseId={activeRelease?.id}
+          />
+        )}
+
+        {artistTab === "catalog" && (
+          <ArtistCreativeCatalogView
+            onNotify={onNotify}
+            onNavigateSection={onNavigateSection}
+            onOpenSubTab={(next) => setArtistTab(next)}
+          />
+        )}
+
+        {artistTab === "content-engine" && (
+          <ArtistContentEngineView
+            onNotify={onNotify}
+            onNavigateSection={onNavigateSection}
+          />
+        )}
+
+        {artistTab === "opportunities" && (
+          <ArtistOpportunitiesPanel
+            onNotify={onNotify}
+            onNavigateSection={onNavigateSection}
+            onOpenCareerKits={() => setArtistTab("asset-kits")}
           />
         )}
 

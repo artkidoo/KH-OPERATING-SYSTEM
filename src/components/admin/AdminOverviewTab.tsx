@@ -132,7 +132,7 @@ export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({
                 Operations Command Center
               </h1>
               <p className="text-xs sm:text-sm text-[var(--bento-muted)] max-w-xl leading-relaxed">
-                Orchestrate live production queues, Brand Room creative output, public CMS publishing, and tenant billing from a single transparent control plane.
+                Orchestrate artist release production queues, Creative Catalog directions, public CMS publishing, and workspace billing from a single control plane.
               </p>
             </div>
 
@@ -140,11 +140,11 @@ export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({
             <div className="flex flex-wrap items-center gap-2 pt-1">
               <button
                 type="button"
-                onClick={() => onNavigateTab("brand-room")}
+                onClick={() => onNavigateTab("brand-catalog")}
                 className="px-3.5 py-2 rounded-xl bg-theme-accent text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer hover:opacity-95 whitespace-nowrap"
               >
                 <Sparkles className="w-3.5 h-3.5" />
-                <span>Brand Room Studio</span>
+                <span>Artist Catalog &amp; Artwork</span>
               </button>
               <button
                 type="button"
@@ -333,25 +333,25 @@ export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({
           <div className="flex items-center justify-between border-b border-[var(--bento-border)] pb-3">
             <h3 className="text-sm font-bold text-[var(--bento-text)] flex items-center gap-2">
               <Sparkles className="w-4 h-4 text-rose-500" />
-              <span>Growth Studio &amp; Public CMS</span>
+              <span>Artist Catalog &amp; Public CMS</span>
             </h3>
-            <span className="text-[10px] font-mono text-[var(--bento-subtle)] uppercase">Internal</span>
+            <span className="text-[10px] font-mono text-[var(--bento-subtle)] uppercase">Publishing</span>
           </div>
 
           <div className="divide-y divide-[var(--bento-border)] text-xs">
             <button
               type="button"
-              onClick={() => onNavigateTab("brand-room")}
+              onClick={() => onNavigateTab("brand-catalog")}
               className="workspace-os-row w-full py-2.5 px-1.5 flex items-center justify-between rounded-lg cursor-pointer"
             >
               <div className="text-left">
-                <span className="text-[var(--bento-text)] font-medium block">Brand Room Assets</span>
+                <span className="text-[var(--bento-text)] font-medium block">Published Catalog Directions</span>
                 <span className="text-[10px] text-emerald-500 tabular-nums">
-                  {brandRoom?.approvedAssets ?? 0} approved for distribution
+                  {catalog?.totalProductsServices ?? 0} offerings · Artist creative supply
                 </span>
               </div>
               <span className="text-base font-bold font-mono tabular-nums text-[var(--bento-text)]">
-                {brandRoom?.totalAssets ?? 0}
+                {catalog?.totalProductsServices ?? brandRoom?.totalAssets ?? 0}
               </span>
             </button>
 
@@ -375,10 +375,10 @@ export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({
           <div className="flex items-center gap-2 pt-2">
             <button
               type="button"
-              onClick={() => onNavigateTab("brand-room")}
+              onClick={() => onNavigateTab("cms")}
               className="flex-1 py-2 px-3 rounded-xl bg-theme-accent text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
             >
-              <span>Brand Room</span>
+              <span>Public CMS</span>
               <ArrowUpRight className="w-3.5 h-3.5" />
             </button>
             <button

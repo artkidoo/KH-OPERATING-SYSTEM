@@ -9282,6 +9282,7 @@ export class Database {
       brandDNA,
       requests,
       projects,
+      releases,
       assets: requestAssets,
       counts: {
         members: members.length,
