@@ -138,7 +138,7 @@ export async function getSystemInventory(): Promise<SystemInventoryReport> {
         "/api/workspaces/:workspaceId/brand-os/moments",
         "/api/workspaces/:workspaceId/brand-dna",
       ],
-      frontendSurface: "BrandHome.tsx, BrandProfileView.tsx, BrandMarketingView.tsx",
+      frontendSurface: "ArtistHome.tsx, ArtistProfileView.tsx, AssetKitsView.tsx",
       persistence: "brand_cores (brand), products, milestones",
       status: "Active",
       operationalState: "Operational",
@@ -1103,7 +1103,7 @@ export async function getSystemInventory(): Promise<SystemInventoryReport> {
       configSource: "platform_settings.businessDocumentTemplates",
       backendModule: "server/db.ts & server/routes.ts",
       apiRoutes: ["/api/public/document-templates", "/api/admin/document-templates"],
-      frontendSurface: "BusinessDocumentsStudio.tsx & Admin Creative -> Documents & Templates",
+      frontendSurface: "DocumentsHub.tsx & Admin Creative -> Documents & Templates",
       persistence: templateOverrides
         ? "Database platform_settings (custom override)"
         : "Default seeded templates (DB sync ready)",

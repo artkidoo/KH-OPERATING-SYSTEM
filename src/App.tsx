@@ -1,5 +1,5 @@
 import React, { useState, useRef, Suspense } from "react";
-import { ActiveTab, StudioServiceCategory } from "./types";
+import { ActiveTab } from "./types";
 import { ThemeProvider } from "./context/ThemeContext";
 import { AuthProvider, useAuth } from "./context/AuthContext";
 import { WorkspaceProvider } from "./context/WorkspaceContext";
@@ -188,9 +188,6 @@ import { hasAdminAccess } from "./utils/adminAccess";
 const WorkspaceShell = lazyWithRetry(() =>
   import("./components/workspace/WorkspaceShell").then((m) => ({ default: m.WorkspaceShell }))
 );
-const Studio = lazyWithRetry(() =>
-  import("./components/Studio").then((m) => ({ default: m.Studio }))
-);
 const AdminDashboard = lazyWithRetry(() =>
   import("./components/admin/AdminDashboard").then((m) => ({ default: m.AdminDashboard }))
 );
@@ -235,7 +232,6 @@ function MainAppContent() {
   const authEntryActive = useRef(false);
   const authEntryRedirect = useRef<string | null>(null);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
-  const [studioServiceCategory, setStudioServiceCategory] = useState<StudioServiceCategory | undefined>();
 
   const { activeWorkspace, user, isLoading: isAuthLoading, isOnboardingOpen } = useAuth();
 
@@ -615,22 +611,18 @@ function MainAppContent() {
                 have been removed from public navigation and now surface under the
                 "Removed tools" page. Useful engines are preserved internally and
                 operated through the Admin production pipeline or the Request Centre. */}
-            {activeTab === "studio" && hasAdminAccess(user?.systemRole) ? (
-              <Studio
-                onNotify={addNotification}
-                onNavigateTab={setActiveTab}
-                onNavigateWorkspaceSection={(sec) => {
-                  setWorkspaceSection(sec);
-                  setActiveTab("command-center");
-                }}
-                initialServiceCategory={studioServiceCategory}
-              />
-            ) : activeTab === "studio" && (
-              <WorkspaceShell
-                initialSection="requests"
-                onNotify={addNotification}
-                onNavigateTab={setActiveTab}
-              />
+            {activeTab === "studio" && (
+              hasAdminAccess(user?.systemRole) ? (
+                <ProductionCenter
+                  onNotify={addNotification}
+                />
+              ) : (
+                <WorkspaceShell
+                  initialSection="requests"
+                  onNotify={addNotification}
+                  onNavigateTab={setActiveTab}
+                />
+              )
             )}
 
             {activeTab === "admin" && (
