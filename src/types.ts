@@ -299,6 +299,20 @@ export interface ContentItem {
   assetId?: string;
   assetIds?: string[];
   attachedAssets?: Asset[];
+  publicationUrl?: string;
+  platformFormat?: string;
+  publishedAt?: string;
+  performanceLog?: {
+    views?: number;
+    likes?: number;
+    saves?: number;
+    clicks?: number;
+    shares?: number;
+    comments?: number;
+    notes?: string;
+    entrySource: 'artist_entered';
+    loggedAt: string;
+  };
   aiMetadata?: {
     generatedByBrain?: boolean;
     promptUsed?: string;
@@ -688,6 +702,7 @@ export interface Release {
   archivedAt?: string;
   archiveReason?: string;
   archivedBy?: string;
+  growthPlan?: ReleaseGrowthPlan;
   createdAt: string;
   updatedAt: string;
 }
@@ -769,6 +784,13 @@ export interface ArtistDNA {
   platforms?: string[];
   preferences?: Record<string, any>;
   thingsToAvoid?: string[];
+  upcomingShows?: Array<{ id: string; title: string; venue: string; city: string; date: string; ticketUrl?: string }>;
+  announcements?: Array<{ id: string; title: string; body: string; createdAt: string; linkUrl?: string }>;
+  featuredLinks?: Array<{ id: string; label: string; url: string }>;
+  supportCta?: { label: string; url: string; note?: string } | null;
+  openToCollaborations?: boolean;
+  collaborationNote?: string;
+  collaborationRoles?: string[];
   createdAt?: string;
   updatedAt?: string;
 }
@@ -6075,5 +6097,291 @@ export interface AdminArtworkStudioOverview {
     updatedAt: string;
   }>;
 }
+
+// ============================================================
+// ARTIST GROWTH ENGINE TYPES (WAVES 1-3)
+// ============================================================
+
+export interface ReleaseGrowthExperiment {
+  id: string;
+  title: string;
+  hypothesis: string;
+  variantA: string;
+  variantB: string;
+  status: 'planned' | 'running' | 'completed';
+  winner?: 'A' | 'B' | 'inconclusive';
+  outcomeNote?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ReleaseGrowthPlan {
+  targetAudiencePersona?: string;
+  primaryGoal?: string;
+  campaignStartDate?: string;
+  campaignEndDate?: string;
+  keyThemes?: string[];
+  coreHooks?: string[];
+  channels?: string[];
+  budgetNotes?: string;
+  actualOutcomeNotes?: string;
+  actualReachSummary?: {
+    streamsEntered?: number;
+    preSavesEntered?: number;
+    playlistAddsEntered?: number;
+    sharesEntered?: number;
+    entrySource: 'artist_entered';
+    updatedAt: string;
+  };
+  experiments?: ReleaseGrowthExperiment[];
+  updatedAt?: string;
+}
+
+export interface GrowthRecommendationItem {
+  id: string;
+  title: string;
+  why: string;
+  category: 'release' | 'content' | 'audience' | 'discovery' | 'opportunity';
+  priority: 'critical' | 'high' | 'medium';
+  targetSection: string;
+  actionLabel: string;
+  dataBasis: string;
+  source: 'gemini' | 'deterministic';
+  status: 'active' | 'completed' | 'dismissed';
+}
+
+export interface PlatformTimingGuidance {
+  platform: string;
+  label: string;
+  bestFormats: string[];
+  bestPostingWindows: string[];
+  cadenceNote: string;
+  autoPostSupported: boolean;
+  honestDisclosure: string;
+}
+
+export interface ArtistGrowthOverview {
+  workspaceId: string;
+  generatedAt: string;
+  intelligenceSource: 'gemini' | 'deterministic';
+  releaseMomentum: {
+    hasActiveRelease: boolean;
+    activeReleaseId?: string;
+    activeReleaseTitle?: string;
+    releaseDate?: string;
+    daysUntilRelease: number | null;
+    publicPageEnabled: boolean;
+    publicSlug?: string;
+    smartLinksCount: number;
+    hasCover: boolean;
+    tracksCount: number;
+    growthPlanComplete: boolean;
+    experimentsCount: number;
+  };
+  contentReadiness: {
+    totalItems: number;
+    draftOrReadyCount: number;
+    scheduledCount: number;
+    publishedCount: number;
+    loggedOutcomesCount: number;
+    totalArtistEnteredViews: number;
+    totalArtistEnteredSaves: number;
+    gapCount: number;
+  };
+  audienceSummary: {
+    subscribedFansCount: number;
+    totalFansCount: number;
+    followerCount: number;
+    recentSignups30d: number;
+    measuredPageViews30d: number;
+    measuredSmartLinkClicks30d: number;
+    topUtmSources: Array<{ source: string; count: number; provenance: 'measured' }>;
+  };
+  discoverySummary: {
+    playlistsCount: number;
+    publicPlaylistsCount: number;
+    submissionsCount: number;
+    acceptedSubmissionsCount: number;
+  };
+  opportunityReadiness: {
+    scorePct: number;
+    hasBio: boolean;
+    hasRelease: boolean;
+    hasVisualAssets: boolean;
+    hasPublicShowcase: boolean;
+    savedCount: number;
+    appliedCount: number;
+    publishedOpportunitiesCount: number;
+  };
+  recommendations: GrowthRecommendationItem[];
+  timingGuidance: PlatformTimingGuidance[];
+}
+
+export interface ArtistFan {
+  id: string;
+  workspaceId: string;
+  email: string;
+  name?: string;
+  phone?: string;
+  city?: string;
+  country?: string;
+  tags: string[];
+  consentMarketing: boolean;
+  consentSms: boolean;
+  consentTextVersion: string;
+  consentTimestamp: string;
+  status: 'subscribed' | 'unsubscribed';
+  sourcePage: 'artist_profile' | 'release_page' | 'manual_import' | 'workspace_entry';
+  sourceSlug?: string;
+  releaseId?: string;
+  utmSource?: string;
+  utmMedium?: string;
+  utmCampaign?: string;
+  utmContent?: string;
+  referrer?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DiscoveryPlaylistTrack {
+  id: string;
+  title: string;
+  artistName: string;
+  releaseId?: string;
+  releaseSlug?: string;
+  coverUrl?: string;
+  streamUrl?: string;
+  durationLabel?: string;
+  addedAt: string;
+}
+
+export interface DiscoveryPlaylist {
+  id: string;
+  workspaceId: string;
+  curatorId?: string;
+  curatorName?: string;
+  title: string;
+  slug: string;
+  description: string;
+  moodTags: string[];
+  genres: string[];
+  coverUrl?: string;
+  visibility: 'private' | 'public';
+  playlistKind: 'artist_curated' | 'curator_editorial' | 'keedohub_editorial';
+  acceptingSubmissions?: boolean;
+  featured?: boolean;
+  sponsored?: boolean;
+  sponsorLabel?: string;
+  status: 'active' | 'hidden' | 'archived';
+  tracks: DiscoveryPlaylistTrack[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CuratorProfile {
+  id: string;
+  workspaceId?: string;
+  userId: string;
+  displayName: string;
+  bio: string;
+  genres: string[];
+  location?: string;
+  websiteUrl?: string;
+  socialUrl?: string;
+  submissionGuidelines?: string;
+  verificationStatus: 'pending' | 'verified' | 'suspended';
+  acceptingSubmissions: boolean;
+  featured?: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PlaylistSubmission {
+  id: string;
+  artistWorkspaceId: string;
+  artistName: string;
+  releaseId: string;
+  releaseTitle: string;
+  trackTitle: string;
+  trackStreamUrl?: string;
+  genre: string;
+  moodTags: string[];
+  pitchNote: string;
+  playlistId: string;
+  playlistTitle: string;
+  curatorProfileId: string;
+  curatorDisplayName: string;
+  status: 'pending' | 'under_review' | 'accepted' | 'declined';
+  isSponsored: boolean;
+  disclosureLabel?: string;
+  curatorFeedback?: string;
+  reviewedAt?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type ArtistOpportunityType =
+  | 'live_show'
+  | 'grant'
+  | 'competition'
+  | 'collaboration'
+  | 'press'
+  | 'sync'
+  | 'open_call'
+  | 'local_event'
+  | 'development_program';
+
+export interface ArtistOpportunityItem {
+  id: string;
+  sourceRadarId?: string;
+  title: string;
+  organizer: string;
+  opportunityType: ArtistOpportunityType;
+  summary: string;
+  eligibilityNotes?: string;
+  genres: string[];
+  location?: string;
+  deadline?: string;
+  applicationUrl?: string;
+  actionLabel?: string;
+  verificationStatus: 'unverified' | 'verified' | 'flagged' | 'archived';
+  status: 'draft' | 'published' | 'archived';
+  readinessRequirements: string[];
+  tags: string[];
+  matchScore?: number;
+  matchReasons?: string[];
+  applicationState?: {
+    id: string;
+    status: 'saved' | 'applied' | 'shortlisted' | 'rejected' | 'archived';
+    notes?: string;
+    appliedAt?: string;
+  } | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface GrowthIntegrationStatus {
+  id: string;
+  name: string;
+  category: 'dsp' | 'email_sms' | 'social' | 'payments' | 'analytics';
+  status: 'Not connected' | 'Connecting' | 'Connected' | 'Needs authorization' | 'Error' | 'Unavailable';
+  honestNote: string;
+  supportedWorkflow: string;
+}
+
+export interface ModerationReportItem {
+  id: string;
+  reporterEmail?: string;
+  targetType: 'opportunity' | 'playlist' | 'curator' | 'artist_page' | 'submission';
+  targetId: string;
+  targetTitle?: string;
+  reason: string;
+  details?: string;
+  status: 'open' | 'reviewed' | 'action_taken' | 'dismissed';
+  resolutionNote?: string;
+  resolvedAt?: string;
+  createdAt: string;
+}
+
 
 

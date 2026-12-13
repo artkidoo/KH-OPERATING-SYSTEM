@@ -189,6 +189,15 @@ import {
   ArtistArtworkExportRecord,
   AdminArtworkStudioConfig,
   AdminArtworkStudioOverview,
+  ReleaseGrowthPlan,
+  ArtistGrowthOverview,
+  ArtistFan,
+  DiscoveryPlaylist,
+  CuratorProfile,
+  PlaylistSubmission,
+  ArtistOpportunityItem,
+  GrowthIntegrationStatus,
+  ModerationReportItem,
 } from "../types";
 import type {
   BusinessDocumentTemplate,
@@ -916,6 +925,20 @@ export const api = {
       );
     },
 
+    saveGrowthPlan: async (
+      workspaceId: string,
+      releaseId: string,
+      growthPlan: Partial<ReleaseGrowthPlan>
+    ) => {
+      return request<{ success: boolean; release: Release; growthPlan: ReleaseGrowthPlan }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/releases/${encodeURIComponent(releaseId)}/growth-plan`,
+        {
+          method: "PUT",
+          body: JSON.stringify(growthPlan),
+        }
+      );
+    },
+
     uploadCover: async (
       workspaceId: string,
       releaseId: string,
@@ -1524,6 +1547,27 @@ export const api = {
         method: "POST",
         body: JSON.stringify(params),
       });
+    },
+
+    exportPlan: async (
+      workspaceId: string,
+      format: "csv" | "markdown" = "csv",
+      releaseId?: string
+    ): Promise<string> => {
+      const token = getStoredToken();
+      const params = new URLSearchParams({ format });
+      if (releaseId && releaseId !== "all") params.set("releaseId", releaseId);
+      const res = await fetch(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/content-items/export?${params.toString()}`,
+        {
+          headers: token ? { Authorization: `Bearer ${token}` } : {},
+        }
+      );
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err?.error || `Export failed (${res.status})`);
+      }
+      return res.text();
     },
   },
 
@@ -4971,6 +5015,514 @@ export const api = {
         `/api/admin/artwork-studio/projects/${encodeURIComponent(projectId)}/revisions/${encodeURIComponent(revisionId)}/moderate`,
         { method: "POST", body: JSON.stringify(payload) }
       );
+    },
+  },
+
+  growth: {
+    getOverview: async (workspaceId: string, enhance = false) => {
+      const q = enhance ? "?enhance=true" : "";
+      return request<{ success: boolean; overview: ArtistGrowthOverview }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/growth/overview${q}`
+      );
+    },
+
+    setRecommendationStatus: async (
+      workspaceId: string,
+      recId: string,
+      status: "active" | "completed" | "dismissed"
+    ) => {
+      return request<{ success: boolean; state: any }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/growth/recommendations/${encodeURIComponent(recId)}/status`,
+        { method: "POST", body: JSON.stringify({ status }) }
+      );
+    },
+
+    getAttribution: async (workspaceId: string) => {
+      return request<{
+        success: boolean;
+        measuredEvents: {
+          provenance: "measured";
+          totalEvents: number;
+          byEventType: Record<string, number>;
+          topSources: Array<{ source: string; count: number }>;
+          topCampaigns: Array<{ campaign: string; count: number }>;
+          topPlatforms: Array<{ platform: string; count: number }>;
+          advancedBreakdownLocked: boolean;
+        };
+        artistEnteredSummary: {
+          provenance: "artist_entered";
+          releases: {
+            streamsEntered: number;
+            preSavesEntered: number;
+            playlistAddsEntered: number;
+            sharesEntered: number;
+          };
+          content: {
+            views: number;
+            likes: number;
+            saves: number;
+            clicks: number;
+            shares: number;
+          };
+        };
+      }>(`/api/workspaces/${encodeURIComponent(workspaceId)}/growth/attribution`);
+    },
+
+    importAttributionMetrics: async (
+      workspaceId: string,
+      payload: {
+        releaseId: string;
+        streamsEntered: number;
+        preSavesEntered?: number;
+        playlistAddsEntered?: number;
+        sharesEntered?: number;
+        notes?: string;
+      }
+    ) => {
+      return request<{ success: boolean; release: Release }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/growth/attribution/import-csv`,
+        { method: "POST", body: JSON.stringify(payload) }
+      );
+    },
+
+    getIntegrations: async (workspaceId: string) => {
+      return request<{ success: boolean; integrations: GrowthIntegrationStatus[] }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/growth/integrations`
+      );
+    },
+
+    discoverCollaborators: async (
+      workspaceId: string,
+      params?: { q?: string; genre?: string; role?: string; location?: string }
+    ) => {
+      const qs = new URLSearchParams();
+      if (params?.q) qs.set("q", params.q);
+      if (params?.genre) qs.set("genre", params.genre);
+      if (params?.role) qs.set("role", params.role);
+      if (params?.location) qs.set("location", params.location);
+      const qStr = qs.toString() ? `?${qs.toString()}` : "";
+      return request<{
+        success: boolean;
+        collaborators: Array<{
+          workspaceId: string;
+          slug: string;
+          name: string;
+          genre: string;
+          subgenre?: string;
+          location?: string;
+          collaborationRoles: string[];
+          collaborationNote?: string;
+          followerCount: number;
+        }>;
+      }>(`/api/workspaces/${encodeURIComponent(workspaceId)}/collaborations/discover${qStr}`);
+    },
+  },
+
+  fans: {
+    list: async (
+      workspaceId: string,
+      params?: { tag?: string; search?: string; includeUnsubscribed?: boolean }
+    ) => {
+      const qs = new URLSearchParams();
+      if (params?.tag) qs.set("tag", params.tag);
+      if (params?.search) qs.set("search", params.search);
+      if (params?.includeUnsubscribed) qs.set("includeUnsubscribed", "true");
+      const qStr = qs.toString() ? `?${qs.toString()}` : "";
+      return request<{
+        success: boolean;
+        fans: ArtistFan[];
+        totalActive: number;
+        totalUnsubscribed: number;
+        followerCount: number;
+        freeLimit: number;
+        hasPaidEntitlement: boolean;
+      }>(`/api/workspaces/${encodeURIComponent(workspaceId)}/fans${qStr}`);
+    },
+
+    create: async (workspaceId: string, payload: Partial<ArtistFan>) => {
+      return request<{ success: boolean; fan: ArtistFan }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/fans`,
+        { method: "POST", body: JSON.stringify(payload) }
+      );
+    },
+
+    update: async (workspaceId: string, fanId: string, payload: Partial<ArtistFan>) => {
+      return request<{ success: boolean; fan: ArtistFan }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/fans/${encodeURIComponent(fanId)}`,
+        { method: "PATCH", body: JSON.stringify(payload) }
+      );
+    },
+
+    remove: async (workspaceId: string, fanId: string) => {
+      return request<{ success: boolean }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/fans/${encodeURIComponent(fanId)}`,
+        { method: "DELETE" }
+      );
+    },
+
+    exportCsv: async (workspaceId: string): Promise<string> => {
+      const token = getStoredToken();
+      const res = await fetch(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/fans/export`,
+        { headers: token ? { Authorization: `Bearer ${token}` } : {} }
+      );
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err?.error || `Export failed (${res.status})`);
+      }
+      return res.text();
+    },
+
+    sendReleaseAlert: async (
+      workspaceId: string,
+      payload: { subject: string; message: string; releaseId?: string; tagFilter?: string }
+    ) => {
+      return request<{
+        success: boolean;
+        queuedCount: number;
+        batchId: string;
+        deliveryNote: string;
+      }>(`/api/workspaces/${encodeURIComponent(workspaceId)}/fans/release-alert`, {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+    },
+  },
+
+  playlists: {
+    list: async (workspaceId: string) => {
+      return request<{ success: boolean; playlists: DiscoveryPlaylist[] }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/playlists`
+      );
+    },
+
+    create: async (workspaceId: string, payload: Partial<DiscoveryPlaylist>) => {
+      return request<{ success: boolean; playlist: DiscoveryPlaylist }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/playlists`,
+        { method: "POST", body: JSON.stringify(payload) }
+      );
+    },
+
+    update: async (workspaceId: string, playlistId: string, payload: Partial<DiscoveryPlaylist>) => {
+      return request<{ success: boolean; playlist: DiscoveryPlaylist }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/playlists/${encodeURIComponent(playlistId)}`,
+        { method: "PUT", body: JSON.stringify(payload) }
+      );
+    },
+
+    remove: async (workspaceId: string, playlistId: string) => {
+      return request<{ success: boolean }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/playlists/${encodeURIComponent(playlistId)}`,
+        { method: "DELETE" }
+      );
+    },
+
+    listSubmissions: async (workspaceId: string) => {
+      return request<{
+        success: boolean;
+        submissions: PlaylistSubmission[];
+        quota: { usedThisMonth: number; monthlyLimit: number | null; hasPaidEntitlement: boolean };
+      }>(`/api/workspaces/${encodeURIComponent(workspaceId)}/playlist-submissions`);
+    },
+
+    submitTrack: async (
+      workspaceId: string,
+      payload: {
+        playlistId: string;
+        trackTitle: string;
+        releaseId?: string;
+        listenUrl?: string;
+        genre?: string;
+        pitchNote?: string;
+      }
+    ) => {
+      return request<{ success: boolean; submission: PlaylistSubmission }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/playlist-submissions`,
+        { method: "POST", body: JSON.stringify(payload) }
+      );
+    },
+  },
+
+  curators: {
+    getMyProfile: async () => {
+      return request<{ success: boolean; profile: CuratorProfile | null }>("/api/curators/profile");
+    },
+
+    saveMyProfile: async (payload: Partial<CuratorProfile>) => {
+      return request<{ success: boolean; profile: CuratorProfile }>("/api/curators/profile", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+    },
+
+    listInboxSubmissions: async () => {
+      return request<{
+        success: boolean;
+        curatorProfile: CuratorProfile | null;
+        submissions: PlaylistSubmission[];
+      }>("/api/curator/submissions");
+    },
+
+    decideSubmission: async (
+      submissionId: string,
+      payload: { status: "under_review" | "accepted" | "declined"; feedbackNote?: string }
+    ) => {
+      return request<{ success: boolean; submission: PlaylistSubmission; playlist?: DiscoveryPlaylist }>(
+        `/api/curator/submissions/${encodeURIComponent(submissionId)}/decision`,
+        { method: "PUT", body: JSON.stringify(payload) }
+      );
+    },
+  },
+
+  opportunities: {
+    list: async (workspaceId: string, params?: { type?: string; q?: string }) => {
+      const qs = new URLSearchParams();
+      if (params?.type && params.type !== "all") qs.set("type", params.type);
+      if (params?.q) qs.set("q", params.q);
+      const qStr = qs.toString() ? `?${qs.toString()}` : "";
+      return request<{
+        success: boolean;
+        opportunities: ArtistOpportunityItem[];
+        readiness: { hasBio: boolean; hasRelease: boolean; hasAssets: boolean };
+      }>(`/api/workspaces/${encodeURIComponent(workspaceId)}/opportunities${qStr}`);
+    },
+
+    updateApplication: async (
+      workspaceId: string,
+      oppId: string,
+      payload: {
+        status: "saved" | "applied" | "shortlisted" | "rejected" | "archived" | "declined";
+        note?: string;
+        notes?: string;
+      }
+    ) => {
+      return request<{ success: boolean; application: any }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/opportunities/${encodeURIComponent(oppId)}/application`,
+        { method: "POST", body: JSON.stringify(payload) }
+      );
+    },
+
+    reportConcern: async (
+      workspaceId: string,
+      payload: {
+        targetType: "opportunity" | "playlist" | "curator" | "artist_page" | "artist" | "submission";
+        targetId: string;
+        targetTitle?: string;
+        targetLabel?: string;
+        reason: string;
+        details?: string;
+      }
+    ) => {
+      return request<{ success: boolean; report: ModerationReportItem }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/moderation/report`,
+        { method: "POST", body: JSON.stringify(payload) }
+      );
+    },
+  },
+
+  publicDiscovery: {
+    discover: async (params?: { q?: string; genre?: string; mood?: string; type?: string }) => {
+      const qs = new URLSearchParams();
+      if (params?.q) qs.set("q", params.q);
+      if (params?.genre) qs.set("genre", params.genre);
+      if (params?.mood) qs.set("mood", params.mood);
+      if (params?.type) qs.set("type", params.type);
+      const qStr = qs.toString() ? `?${qs.toString()}` : "";
+      return request<{
+        success: boolean;
+        artists: any[];
+        releases: any[];
+        playlists: DiscoveryPlaylist[];
+        editorialPlaylists: DiscoveryPlaylist[];
+        sponsoredPlaylists: DiscoveryPlaylist[];
+      }>(`/api/public/discovery${qStr}`);
+    },
+
+    getCurators: async () => {
+      return request<{ success: boolean; curators: any[] }>("/api/public/curators");
+    },
+
+    getPlaylist: async (slugOrId: string) => {
+      return request<{ success: boolean; playlist: DiscoveryPlaylist }>(
+        `/api/public/playlists/${encodeURIComponent(slugOrId)}`
+      );
+    },
+
+    getArtistFollowState: async (slug: string, visitorKey?: string) => {
+      const qs = visitorKey ? `?visitorKey=${encodeURIComponent(visitorKey)}` : "";
+      return request<{ success: boolean; followerCount: number; following: boolean }>(
+        `/api/public/artists/${encodeURIComponent(slug)}/follow-state${qs}`
+      );
+    },
+
+    toggleArtistFollow: async (slug: string, visitorKey?: string) => {
+      return request<{ success: boolean; followerCount: number; following: boolean }>(
+        `/api/public/artists/${encodeURIComponent(slug)}/follow`,
+        { method: "POST", body: JSON.stringify({ visitorKey }) }
+      );
+    },
+
+    subscribeFan: async (
+      slug: string,
+      payload: {
+        email: string;
+        name?: string;
+        city?: string;
+        country?: string;
+        phone?: string;
+        consentMarketing: boolean;
+        consentSms?: boolean;
+        releaseId?: string;
+        releaseTitle?: string;
+        utmSource?: string;
+        utmMedium?: string;
+        utmCampaign?: string;
+      }
+    ) => {
+      return request<{ success: boolean; fanId: string; message: string }>(
+        `/api/public/artists/${encodeURIComponent(slug)}/fans`,
+        { method: "POST", body: JSON.stringify(payload) }
+      );
+    },
+
+    trackEvent: async (payload: {
+      targetType: "artist" | "release" | "playlist";
+      targetSlug?: string;
+      targetId?: string;
+      eventType:
+        | "page_view"
+        | "artist_page_view"
+        | "release_page_view"
+        | "smart_link_click"
+        | "presave_click"
+        | "artist_follow"
+        | "fan_signup"
+        | "playlist_click"
+        | "playlist_view";
+      platform?: string;
+      utmSource?: string;
+      utmMedium?: string;
+      utmCampaign?: string;
+    }) => {
+      return request<{ success: boolean; eventId: string }>("/api/public/growth/track", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+    },
+
+    reportConcern: async (payload: {
+      targetType: "opportunity" | "playlist" | "curator" | "artist_page" | "artist" | "submission";
+      targetId: string;
+      targetTitle?: string;
+      reason: string;
+      details?: string;
+    }) => {
+      return request<{ success: boolean; reportId: string }>("/api/public/moderation/report", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+    },
+  },
+
+  adminGrowth: {
+    getOverview: async () => {
+      return request<{
+        success: boolean;
+        config: {
+          freeMaxFans: number;
+          freeMonthlySubmissions: number;
+          requireCuratorVerification: boolean;
+          autoPublishVerifiedOpportunities: boolean;
+        };
+        opportunities: ArtistOpportunityItem[];
+        curators: CuratorProfile[];
+        playlists: DiscoveryPlaylist[];
+        submissions: PlaylistSubmission[];
+        reports: ModerationReportItem[];
+      }>("/api/admin/growth/overview");
+    },
+
+    createOpportunity: async (payload: Partial<ArtistOpportunityItem>) => {
+      return request<{ success: boolean; opportunity: ArtistOpportunityItem }>(
+        "/api/admin/growth/opportunities",
+        { method: "POST", body: JSON.stringify(payload) }
+      );
+    },
+
+    updateOpportunity: async (id: string, payload: Partial<ArtistOpportunityItem>) => {
+      return request<{ success: boolean; opportunity: ArtistOpportunityItem }>(
+        `/api/admin/growth/opportunities/${encodeURIComponent(id)}`,
+        { method: "PATCH", body: JSON.stringify(payload) }
+      );
+    },
+
+    deleteOpportunity: async (id: string) => {
+      return request<{ success: boolean }>(
+        `/api/admin/growth/opportunities/${encodeURIComponent(id)}`,
+        { method: "DELETE" }
+      );
+    },
+
+    verifyOpportunity: async (id: string, verified: boolean, status?: string) => {
+      return request<{ success: boolean; opportunity: ArtistOpportunityItem }>(
+        `/api/admin/growth/opportunities/${encodeURIComponent(id)}/verify`,
+        { method: "POST", body: JSON.stringify({ verified, status }) }
+      );
+    },
+
+    verifyCurator: async (
+      curatorId: string,
+      payload: { verified: boolean; featured?: boolean; verificationNote?: string }
+    ) => {
+      return request<{ success: boolean; curator: CuratorProfile }>(
+        `/api/admin/growth/curators/${encodeURIComponent(curatorId)}/verify`,
+        { method: "POST", body: JSON.stringify(payload) }
+      );
+    },
+
+    moderatePlaylist: async (
+      playlistId: string,
+      payload: {
+        playlistKind?: "artist_curated" | "curator_editorial" | "keedohub_editorial";
+        featured?: boolean;
+        sponsored?: boolean;
+        isEditorial?: boolean;
+        isFeatured?: boolean;
+        isSponsored?: boolean;
+        sponsorLabel?: string;
+        status?: "active" | "hidden" | "archived";
+      }
+    ) => {
+      return request<{ success: boolean; playlist: DiscoveryPlaylist }>(
+        `/api/admin/growth/playlists/${encodeURIComponent(playlistId)}`,
+        { method: "PATCH", body: JSON.stringify(payload) }
+      );
+    },
+
+    resolveReport: async (
+      reportId: string,
+      payload: {
+        status: "action_taken" | "resolved_action_taken" | "reviewed" | "dismissed";
+        resolutionNote?: string;
+        hideTarget?: boolean;
+      }
+    ) => {
+      return request<{ success: boolean; report: ModerationReportItem }>(
+        `/api/admin/growth/reports/${encodeURIComponent(reportId)}/resolve`,
+        { method: "POST", body: JSON.stringify(payload) }
+      );
+    },
+
+    updateConfig: async (payload: {
+      freeMaxFans?: number;
+      freeMonthlySubmissions?: number;
+      requireCuratorVerification?: boolean;
+      autoPublishVerifiedOpportunities?: boolean;
+    }) => {
+      return request<{ success: boolean; config: any }>("/api/admin/growth/config", {
+        method: "PUT",
+        body: JSON.stringify(payload),
+      });
     },
   },
 };

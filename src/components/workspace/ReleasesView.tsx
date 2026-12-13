@@ -51,6 +51,7 @@ import {
   ReleasesListGridSkeleton,
   useDelayedLoading,
 } from "../skeletons/ModuleSkeletons";
+import { ReleaseGrowthPlanPanel } from "./ReleaseGrowthPlanPanel";
 
 const STAGE_META: { id: CanonicalRolloutStage; label: string; subtitle: string }[] = [
   { id: "foundation", label: "Foundation", subtitle: "Artwork, messaging, creative direction" },
@@ -2091,32 +2092,7 @@ export function ReleasesView({
                       </div>
                     </div>
 
-                    <div className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)]/60 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                      <div className="text-[11px] space-y-0.5">
-                        <p className="font-bold text-[var(--bento-text)]">
-                          Artist DNA Visual Baseline{" "}
-                          <span className="font-normal text-[var(--bento-muted)]">
-                            (inherited unless overridden below)
-                          </span>
-                        </p>
-                        <p className="text-[var(--bento-muted)]">
-                          Mood: {artistDNA?.creativeDirection?.visualMood || "Not set"} · Imagery:{" "}
-                          {artistDNA?.creativeDirection?.preferredImagery || "Not set"} · Type:{" "}
-                          {artistDNA?.creativeDirection?.typographyCharacter || "Not set"}
-                        </p>
-                      </div>
-                      {onNavigateSection && (
-                        <button
-                          type="button"
-                          onClick={() => onNavigateSection("profile")}
-                          className="text-[11px] font-bold text-[var(--accent-pill-text)] hover:underline cursor-pointer shrink-0"
-                        >
-                          Edit Artist DNA
-                        </button>
-                      )}
-                    </div>
-
-                    <div className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)]/60 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                       <div className="text-[11px] space-y-0.5">
                         <p className="font-bold text-[var(--bento-text)]">
                           Artist DNA Visual Baseline{" "}
@@ -2396,6 +2372,16 @@ export function ReleasesView({
                   </div>
                 )}
               </div>
+
+              {/* 5.5 Release Growth Plan & A/B Experiments */}
+              {activeWorkspace?.id && (
+                <ReleaseGrowthPlanPanel
+                  workspaceId={activeWorkspace.id}
+                  release={selectedRelease}
+                  onNotify={onNotify}
+                  onSaved={refreshWorkspace}
+                />
+              )}
 
               {/* 6. Contextual Optional Documents Shortcut */}
               <div className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">

@@ -85,6 +85,24 @@ export function ArtistProfileView({
   const [recurringCreativePreferences, setRecurringCreativePreferences] = useState("");
   const [publicEnabled, setPublicEnabled] = useState(false);
   const [publicSlug, setPublicSlug] = useState("");
+  const [upcomingShows, setUpcomingShows] = useState<Array<{ id: string; title: string; venue: string; date: string; city: string; ticketUrl?: string }>>([]);
+  const [announcements, setAnnouncements] = useState<Array<{ id: string; title: string; body: string; linkUrl?: string; createdAt: string }>>([]);
+  const [featuredLinks, setFeaturedLinks] = useState<Array<{ id: string; label: string; url: string }>>([]);
+  const [supportLabel, setSupportLabel] = useState("");
+  const [supportUrl, setSupportUrl] = useState("");
+  const [openToCollaborations, setOpenToCollaborations] = useState(false);
+  const [collaborationRoles, setCollaborationRoles] = useState("");
+  const [collaborationNote, setCollaborationNote] = useState("");
+
+  const [newShowTitle, setNewShowTitle] = useState("");
+  const [newShowVenue, setNewShowVenue] = useState("");
+  const [newShowDate, setNewShowDate] = useState("");
+  const [newShowCity, setNewShowCity] = useState("");
+  const [newShowTicket, setNewShowTicket] = useState("");
+  const [newAnnTitle, setNewAnnTitle] = useState("");
+  const [newAnnMsg, setNewAnnMsg] = useState("");
+  const [newLinkLabel, setNewLinkLabel] = useState("");
+  const [newLinkUrl, setNewLinkUrl] = useState("");
 
   // Preserve legacy hidden fields untouched if present
   const loadedDnaRef = useRef<ArtistDNA | null>(null);
@@ -165,6 +183,25 @@ export function ArtistProfileView({
           );
           setPublicEnabled(Boolean(dna.publicEnabled));
           setPublicSlug(dna.publicSlug || "");
+          setUpcomingShows(
+            Array.isArray(dna.upcomingShows)
+              ? dna.upcomingShows.map((s) => ({ ...s, venue: s.venue || "" }))
+              : []
+          );
+          setAnnouncements(
+            Array.isArray(dna.announcements)
+              ? dna.announcements.map((a) => ({
+                  ...a,
+                  body: a.body || (a as any).message || "",
+                }))
+              : []
+          );
+          setFeaturedLinks(Array.isArray(dna.featuredLinks) ? dna.featuredLinks : []);
+          setSupportLabel(dna.supportCta?.label || "");
+          setSupportUrl(dna.supportCta?.url || "");
+          setOpenToCollaborations(Boolean(dna.openToCollaborations));
+          setCollaborationRoles(Array.isArray(dna.collaborationRoles) ? dna.collaborationRoles.join(", ") : "");
+          setCollaborationNote(dna.collaborationNote || "");
         } else if (mounted) {
           setArtistName(activeWorkspace?.name || "");
         }
@@ -253,6 +290,13 @@ export function ArtistProfileView({
       recurringCreativePreferences: recurringCreativePreferences.trim(),
       publicEnabled,
       publicSlug: publicSlug.trim() || undefined,
+      upcomingShows,
+      announcements,
+      featuredLinks,
+      supportCta: supportLabel.trim() && supportUrl.trim() ? { label: supportLabel.trim(), url: supportUrl.trim() } : undefined,
+      openToCollaborations,
+      collaborationRoles: collaborationRoles.split(",").map((s) => s.trim()).filter(Boolean),
+      collaborationNote: collaborationNote.trim() || undefined,
     };
   }, [
     artistName,
@@ -286,6 +330,14 @@ export function ArtistProfileView({
     recurringCreativePreferences,
     publicEnabled,
     publicSlug,
+    upcomingShows,
+    announcements,
+    featuredLinks,
+    supportLabel,
+    supportUrl,
+    openToCollaborations,
+    collaborationRoles,
+    collaborationNote,
   ]);
 
   const persistDNA = useCallback(
@@ -977,6 +1029,148 @@ export function ArtistProfileView({
               </div>
             </div>
           )}
+
+          {/* Fan Hub Extensions: Shows, Announcements, Featured Links, Support CTA & Collab Opt-In */}
+          <div className="space-y-4 pt-3 border-t border-[var(--bento-border)] text-xs">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-[11px] font-bold text-[var(--bento-text)] mb-1">
+                  Support / Merch CTA Label (Optional)
+                </label>
+                <input
+                  type="text"
+                  value={supportLabel}
+                  onChange={(e) => setSupportLabel(e.target.value)}
+                  placeholder="e.g. Support Vinyl & Merch Store"
+                  className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)]"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold text-[var(--bento-text)] mb-1">
+                  Support CTA URL
+                </label>
+                <input
+                  type="url"
+                  value={supportUrl}
+                  onChange={(e) => setSupportUrl(e.target.value)}
+                  placeholder="https://..."
+                  className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)]"
+                />
+              </div>
+            </div>
+
+            {/* Upcoming Shows */}
+            <div className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-3 space-y-2">
+              <p className="font-bold text-[var(--bento-text)]">Upcoming Shows &amp; Listening Sessions</p>
+              <div className="grid grid-cols-1 sm:grid-cols-6 gap-2">
+                <input type="text" value={newShowTitle} onChange={(e) => setNewShowTitle(e.target.value)} placeholder="Show title" className="rounded-lg bg-[var(--bento-input)] border border-[var(--bento-border)] px-2.5 py-1.5 text-xs text-[var(--bento-text)]" />
+                <input type="text" value={newShowVenue} onChange={(e) => setNewShowVenue(e.target.value)} placeholder="Venue (optional)" className="rounded-lg bg-[var(--bento-input)] border border-[var(--bento-border)] px-2.5 py-1.5 text-xs text-[var(--bento-text)]" />
+                <input type="date" value={newShowDate} onChange={(e) => setNewShowDate(e.target.value)} className="rounded-lg bg-[var(--bento-input)] border border-[var(--bento-border)] px-2.5 py-1.5 text-xs text-[var(--bento-text)]" />
+                <input type="text" value={newShowCity} onChange={(e) => setNewShowCity(e.target.value)} placeholder="City" className="rounded-lg bg-[var(--bento-input)] border border-[var(--bento-border)] px-2.5 py-1.5 text-xs text-[var(--bento-text)]" />
+                <input type="url" value={newShowTicket} onChange={(e) => setNewShowTicket(e.target.value)} placeholder="Ticket URL" className="rounded-lg bg-[var(--bento-input)] border border-[var(--bento-border)] px-2.5 py-1.5 text-xs text-[var(--bento-text)]" />
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!newShowTitle.trim() || !newShowDate) return;
+                    setUpcomingShows((p) => [...p, { id: `shw_${Date.now()}`, title: newShowTitle.trim(), venue: newShowVenue.trim() || "TBA", date: newShowDate, city: newShowCity.trim() || "TBA", ticketUrl: newShowTicket.trim() || undefined }]);
+                    setNewShowTitle(""); setNewShowVenue(""); setNewShowCity(""); setNewShowTicket("");
+                  }}
+                  className="rounded-lg bg-[var(--accent-light)] border border-[var(--accent-border)] px-2.5 py-1.5 text-xs font-bold text-[var(--accent-pill-text)] cursor-pointer"
+                >
+                  + Add Show
+                </button>
+              </div>
+              {upcomingShows.map((s) => (
+                <div key={s.id} className="flex items-center justify-between text-[11px] bg-[var(--bento-elevated)] rounded-lg px-2.5 py-1.5">
+                  <span>{s.date} · {s.title}{s.venue ? ` @ ${s.venue}` : ""} ({s.city})</span>
+                  <button type="button" onClick={() => setUpcomingShows((p) => p.filter((x) => x.id !== s.id))} className="text-rose-500 cursor-pointer">Remove</button>
+                </div>
+              ))}
+            </div>
+
+            {/* Announcements & Featured Links */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-3 space-y-2">
+                <p className="font-bold text-[var(--bento-text)]">Fan Announcements</p>
+                <input type="text" value={newAnnTitle} onChange={(e) => setNewAnnTitle(e.target.value)} placeholder="Headline" className="w-full rounded-lg bg-[var(--bento-input)] border border-[var(--bento-border)] px-2.5 py-1.5 text-xs text-[var(--bento-text)]" />
+                <div className="flex gap-2">
+                  <input type="text" value={newAnnMsg} onChange={(e) => setNewAnnMsg(e.target.value)} placeholder="Message to fans" className="flex-1 rounded-lg bg-[var(--bento-input)] border border-[var(--bento-border)] px-2.5 py-1.5 text-xs text-[var(--bento-text)]" />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!newAnnTitle.trim() || !newAnnMsg.trim()) return;
+                      setAnnouncements((p) => [{ id: `ann_${Date.now()}`, title: newAnnTitle.trim(), body: newAnnMsg.trim(), createdAt: new Date().toISOString() }, ...p]);
+                      setNewAnnTitle(""); setNewAnnMsg("");
+                    }}
+                    className="rounded-lg bg-[var(--accent-light)] border border-[var(--accent-border)] px-3 py-1.5 text-xs font-bold text-[var(--accent-pill-text)] cursor-pointer"
+                  >
+                    Post
+                  </button>
+                </div>
+                {announcements.map((a) => (
+                  <div key={a.id} className="flex items-center justify-between text-[11px] bg-[var(--bento-elevated)] rounded-lg px-2.5 py-1.5">
+                    <span className="truncate">{a.title}</span>
+                    <button type="button" onClick={() => setAnnouncements((p) => p.filter((x) => x.id !== a.id))} className="text-rose-500 cursor-pointer shrink-0 ml-2">Remove</button>
+                  </div>
+                ))}
+              </div>
+
+              <div className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-3 space-y-2">
+                <p className="font-bold text-[var(--bento-text)]">Featured Links</p>
+                <input type="text" value={newLinkLabel} onChange={(e) => setNewLinkLabel(e.target.value)} placeholder="Link label (e.g. Colors Session)" className="w-full rounded-lg bg-[var(--bento-input)] border border-[var(--bento-border)] px-2.5 py-1.5 text-xs text-[var(--bento-text)]" />
+                <div className="flex gap-2">
+                  <input type="url" value={newLinkUrl} onChange={(e) => setNewLinkUrl(e.target.value)} placeholder="https://..." className="flex-1 rounded-lg bg-[var(--bento-input)] border border-[var(--bento-border)] px-2.5 py-1.5 text-xs text-[var(--bento-text)]" />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!newLinkLabel.trim() || !newLinkUrl.trim()) return;
+                      setFeaturedLinks((p) => [...p, { id: `lnk_${Date.now()}`, label: newLinkLabel.trim(), url: newLinkUrl.trim() }]);
+                      setNewLinkLabel(""); setNewLinkUrl("");
+                    }}
+                    className="rounded-lg bg-[var(--accent-light)] border border-[var(--accent-border)] px-3 py-1.5 text-xs font-bold text-[var(--accent-pill-text)] cursor-pointer"
+                  >
+                    Add
+                  </button>
+                </div>
+                {featuredLinks.map((l) => (
+                  <div key={l.id} className="flex items-center justify-between text-[11px] bg-[var(--bento-elevated)] rounded-lg px-2.5 py-1.5">
+                    <span className="truncate">{l.label}</span>
+                    <button type="button" onClick={() => setFeaturedLinks((p) => p.filter((x) => x.id !== l.id))} className="text-rose-500 cursor-pointer shrink-0 ml-2">Remove</button>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Collaboration Discovery Opt-in */}
+            <div className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-3 space-y-2">
+              <label className="inline-flex items-center gap-2 font-bold text-[var(--bento-text)] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={openToCollaborations}
+                  onChange={(e) => setOpenToCollaborations(e.target.checked)}
+                />
+                <span>List my artist profile in KeedoHub Collaboration Discovery (requires Public Profile enabled)</span>
+              </label>
+              {openToCollaborations && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+                  <input
+                    type="text"
+                    value={collaborationRoles}
+                    onChange={(e) => setCollaborationRoles(e.target.value)}
+                    placeholder="Roles seeking (e.g. Producer, Feature Vocalist, Mixing)"
+                    className="rounded-lg bg-[var(--bento-input)] border border-[var(--bento-border)] px-2.5 py-1.5 text-xs text-[var(--bento-text)]"
+                  />
+                  <input
+                    type="text"
+                    value={collaborationNote}
+                    onChange={(e) => setCollaborationNote(e.target.value)}
+                    placeholder="Short collaboration note"
+                    className="rounded-lg bg-[var(--bento-input)] border border-[var(--bento-border)] px-2.5 py-1.5 text-xs text-[var(--bento-text)]"
+                  />
+                </div>
+              )}
+            </div>
+          </div>
         </div>
 
         <div className="pt-2 border-t border-[var(--bento-border)] flex flex-wrap items-center justify-between gap-3">

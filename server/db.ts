@@ -245,7 +245,7 @@ export interface AdminAuditLogRecord {
   adminName: string;
   adminRole: SystemAdminRole;
   action: string;
-  targetType: 'user' | 'workspace' | 'feature_flag' | 'system' | 'support' | 'security' | 'brand_room' | 'brand_creative_catalog' | 'cms' | 'homepage' | 'creative_request' | 'production_job' | 'asset' | 'billing' | 'document_template' | 'document_request' | 'generated_document' | 'culture_radar' | 'culture_submission' | 'culture_drop' | 'culture_challenge' | 'native_promotion' | 'newsletter' | 'artist_artwork_studio' | 'artist_artwork_direction' | 'artist_artwork_revision';
+  targetType: 'user' | 'workspace' | 'feature_flag' | 'system' | 'support' | 'security' | 'brand_room' | 'brand_creative_catalog' | 'cms' | 'homepage' | 'creative_request' | 'production_job' | 'asset' | 'billing' | 'document_template' | 'document_request' | 'generated_document' | 'culture_radar' | 'culture_submission' | 'culture_drop' | 'culture_challenge' | 'native_promotion' | 'newsletter' | 'artist_artwork_studio' | 'artist_artwork_direction' | 'artist_artwork_revision' | 'growth_engine' | 'curator_profile' | 'discovery_playlist' | 'playlist_submission' | 'artist_opportunity' | 'moderation_report';
   targetId: string;
   targetName?: string;
   details: string | Record<string, any>;
@@ -316,6 +316,16 @@ export interface PlatformSettingsRecord {
   adminAlertReads?: Record<string, string[]>;
   artistArtworkDirections?: any[];
   artistArtworkConfig?: AdminArtworkStudioConfigRecord;
+  growthEngineConfig?: GrowthEngineConfigRecord;
+}
+
+export interface GrowthEngineConfigRecord {
+  freeMaxFans: number;
+  freeMonthlySubmissions: number;
+  requireCuratorVerification: boolean;
+  autoPublishVerifiedOpportunities: boolean;
+  updatedAt?: string;
+  updatedBy?: string;
 }
 
 export interface AdminArtworkStudioConfigRecord {
@@ -602,6 +612,38 @@ export interface ReleaseRecord {
   archivedAt?: string;
   archiveReason?: string;
   archivedBy?: string;
+  growthPlan?: {
+    targetAudiencePersona?: string;
+    primaryGoal?: string;
+    campaignStartDate?: string;
+    campaignEndDate?: string;
+    keyThemes?: string[];
+    coreHooks?: string[];
+    channels?: string[];
+    budgetNotes?: string;
+    actualOutcomeNotes?: string;
+    actualReachSummary?: {
+      streamsEntered?: number;
+      preSavesEntered?: number;
+      playlistAddsEntered?: number;
+      sharesEntered?: number;
+      entrySource: 'artist_entered';
+      updatedAt: string;
+    };
+    experiments?: Array<{
+      id: string;
+      title: string;
+      hypothesis: string;
+      variantA: string;
+      variantB: string;
+      status: 'planned' | 'running' | 'completed';
+      winner?: 'A' | 'B' | 'inconclusive';
+      outcomeNote?: string;
+      createdAt: string;
+      updatedAt: string;
+    }>;
+    updatedAt?: string;
+  };
   createdAt: string;
   updatedAt: string;
 }
@@ -818,6 +860,20 @@ export interface ContentItemRecord {
   soundSnippet?: string;
   assetId?: string;
   assetIds?: string[];
+  publicationUrl?: string;
+  platformFormat?: string;
+  publishedAt?: string;
+  performanceLog?: {
+    views?: number;
+    likes?: number;
+    saves?: number;
+    clicks?: number;
+    shares?: number;
+    comments?: number;
+    notes?: string;
+    entrySource: 'artist_entered';
+    loggedAt: string;
+  };
   aiMetadata?: {
     generatedByBrain?: boolean;
     promptUsed?: string;
@@ -2438,6 +2494,222 @@ export interface ArtistArtworkUsageLogRecord {
   createdAt: string;
 }
 
+export interface GrowthRecommendationStateRecord {
+  id: string;
+  workspaceId: string;
+  recommendationId: string;
+  status: "active" | "completed" | "dismissed";
+  updatedBy?: string;
+  updatedAt: string;
+}
+
+export interface ArtistFanRecord {
+  id: string;
+  workspaceId: string;
+  email: string;
+  name?: string;
+  phone?: string;
+  city?: string;
+  country?: string;
+  tags: string[];
+  consentMarketing: boolean;
+  consentSms: boolean;
+  consentTextVersion: string;
+  consentTimestamp: string;
+  status: "subscribed" | "unsubscribed";
+  unsubscribeToken: string;
+  unsubscribedAt?: string;
+  sourcePage: "artist_profile" | "release_page" | "manual_import" | "workspace_entry";
+  sourceSlug?: string;
+  releaseId?: string;
+  utmSource?: string;
+  utmMedium?: string;
+  utmCampaign?: string;
+  utmContent?: string;
+  referrer?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ArtistFollowRecord {
+  id: string;
+  artistWorkspaceId: string;
+  artistSlug: string;
+  followerUserId?: string;
+  followerVisitorKey?: string;
+  createdAt: string;
+}
+
+export interface DiscoveryPlaylistTrackItem {
+  id: string;
+  title: string;
+  artistName: string;
+  releaseId?: string;
+  releaseSlug?: string;
+  coverUrl?: string;
+  streamUrl?: string;
+  durationLabel?: string;
+  addedByUserId?: string;
+  addedAt: string;
+}
+
+export interface DiscoveryPlaylistRecord {
+  id: string;
+  workspaceId: string;
+  curatorId?: string;
+  curatorName?: string;
+  title: string;
+  slug: string;
+  description: string;
+  moodTags: string[];
+  genres: string[];
+  coverUrl?: string;
+  visibility: "private" | "public";
+  playlistKind: "artist_curated" | "curator_editorial" | "keedohub_editorial";
+  acceptingSubmissions?: boolean;
+  featured?: boolean;
+  sponsored?: boolean;
+  sponsorLabel?: string;
+  status: "active" | "hidden" | "archived";
+  tracks: DiscoveryPlaylistTrackItem[];
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CuratorProfileRecord {
+  id: string;
+  workspaceId?: string;
+  userId: string;
+  displayName: string;
+  bio: string;
+  genres: string[];
+  location?: string;
+  websiteUrl?: string;
+  socialUrl?: string;
+  submissionGuidelines?: string;
+  verificationStatus: "pending" | "verified" | "suspended";
+  featured?: boolean;
+  verifiedBy?: string;
+  verifiedAt?: string;
+  acceptingSubmissions: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PlaylistSubmissionRecord {
+  id: string;
+  artistWorkspaceId: string;
+  artistName: string;
+  releaseId: string;
+  releaseTitle: string;
+  trackTitle: string;
+  trackStreamUrl?: string;
+  genre: string;
+  moodTags: string[];
+  pitchNote: string;
+  playlistId: string;
+  playlistTitle: string;
+  curatorProfileId: string;
+  curatorDisplayName: string;
+  status: "pending" | "under_review" | "accepted" | "declined";
+  isSponsored: boolean;
+  disclosureLabel?: string;
+  curatorFeedback?: string;
+  reviewedBy?: string;
+  reviewedAt?: string;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type ArtistOpportunityType =
+  | "live_show"
+  | "grant"
+  | "competition"
+  | "collaboration"
+  | "press"
+  | "sync"
+  | "open_call"
+  | "local_event"
+  | "development_program";
+
+export interface ArtistOpportunityRecord {
+  id: string;
+  sourceRadarId?: string;
+  title: string;
+  organizer: string;
+  opportunityType: ArtistOpportunityType;
+  summary: string;
+  eligibilityNotes?: string;
+  genres: string[];
+  location?: string;
+  deadline?: string;
+  applicationUrl?: string;
+  actionLabel?: string;
+  verificationStatus: "unverified" | "verified" | "flagged" | "archived";
+  verifiedBy?: string;
+  verifiedAt?: string;
+  status: "draft" | "published" | "archived";
+  readinessRequirements: string[];
+  tags: string[];
+  createdBy?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ArtistOpportunityApplicationRecord {
+  id: string;
+  workspaceId: string;
+  opportunityId: string;
+  status: "saved" | "applied" | "shortlisted" | "rejected" | "archived";
+  notes?: string;
+  appliedAt?: string;
+  updatedBy?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface GrowthTrackingEventRecord {
+  id: string;
+  workspaceId: string;
+  releaseId?: string;
+  artistSlug?: string;
+  eventType:
+    | "artist_page_view"
+    | "release_page_view"
+    | "smart_link_click"
+    | "fan_signup"
+    | "artist_follow"
+    | "playlist_view";
+  channelLabel?: string;
+  targetUrl?: string;
+  utmSource?: string;
+  utmMedium?: string;
+  utmCampaign?: string;
+  utmContent?: string;
+  referrer?: string;
+  visitorKey?: string;
+  entrySource: "measured";
+  createdAt: string;
+}
+
+export interface ModerationReportRecord {
+  id: string;
+  reporterUserId?: string;
+  reporterEmail?: string;
+  targetType: "opportunity" | "playlist" | "curator" | "artist_page" | "submission";
+  targetId: string;
+  targetTitle?: string;
+  reason: string;
+  details?: string;
+  status: "open" | "reviewed" | "action_taken" | "dismissed";
+  resolutionNote?: string;
+  resolvedBy?: string;
+  resolvedAt?: string;
+  createdAt: string;
+}
+
 export interface DatabaseSchema {
   users: UserRecord[];
   sessions: SessionRecord[];
@@ -2517,6 +2789,16 @@ export interface DatabaseSchema {
   guidance_dismissals: GuidanceDismissalRecord[];
   artist_artwork_projects: ArtistArtworkProjectRecord[];
   artist_artwork_usage_logs: ArtistArtworkUsageLogRecord[];
+  growth_recommendation_states: GrowthRecommendationStateRecord[];
+  artist_fans: ArtistFanRecord[];
+  artist_follows: ArtistFollowRecord[];
+  discovery_playlists: DiscoveryPlaylistRecord[];
+  curator_profiles: CuratorProfileRecord[];
+  playlist_submissions: PlaylistSubmissionRecord[];
+  artist_opportunities: ArtistOpportunityRecord[];
+  artist_opportunity_applications: ArtistOpportunityApplicationRecord[];
+  growth_tracking_events: GrowthTrackingEventRecord[];
+  moderation_reports: ModerationReportRecord[];
   platform_settings: PlatformSettingsRecord;
 }
 
@@ -4253,6 +4535,14 @@ export class Database {
   }
 
   // --- Releases ---
+  public getAllWorkspaces(): WorkspaceRecord[] {
+    return this.data.workspaces || [];
+  }
+
+  public getAllReleases(): ReleaseRecord[] {
+    return this.data.releases || [];
+  }
+
   public getReleases(workspaceId: string, options?: { includeArchived?: boolean }): ReleaseRecord[] {
     const includeArchived = Boolean(options?.includeArchived);
     return this.data.releases.filter(
@@ -4859,6 +5149,7 @@ export class Database {
 
   public getPublicArtistBySlug(slug: string): {
     artist: {
+      workspaceId: string;
       slug: string;
       name: string;
       stageName: string;
@@ -4870,6 +5161,13 @@ export class Database {
       socialLinks: Record<string, string>;
       streamingLinks: Record<string, string>;
       website?: string;
+      followerCount: number;
+      upcomingShows: Array<{ id: string; title: string; venue: string; city: string; date: string; ticketUrl?: string }>;
+      announcements: Array<{ id: string; title: string; body: string; createdAt: string; linkUrl?: string }>;
+      featuredLinks: Array<{ id: string; label: string; url: string }>;
+      supportCta?: { label: string; url: string; note?: string } | null;
+      openToCollaborations?: boolean;
+      collaborationNote?: string;
       releases: Array<{
         id: string;
         slug: string;
@@ -4913,8 +5211,10 @@ export class Database {
             streamingLink: r.streamingLink || undefined,
             preSaveLink: r.preSaveLink || undefined,
           }));
+        const followerCount = this.getArtistFollowCount(row.workspaceId);
         return {
           artist: {
+            workspaceId: row.workspaceId,
             slug: String(norm.publicSlug),
             name: norm.artistName || ws.name,
             stageName: norm.stageName || norm.artistName || ws.name,
@@ -4926,6 +5226,13 @@ export class Database {
             socialLinks: norm.socialLinks || {},
             streamingLinks: norm.streamingLinks || {},
             website: norm.website || undefined,
+            followerCount,
+            upcomingShows: Array.isArray(norm.upcomingShows) ? norm.upcomingShows : [],
+            announcements: Array.isArray(norm.announcements) ? norm.announcements : [],
+            featuredLinks: Array.isArray(norm.featuredLinks) ? norm.featuredLinks : [],
+            supportCta: norm.supportCta || null,
+            openToCollaborations: Boolean(norm.openToCollaborations),
+            collaborationNote: norm.collaborationNote || undefined,
             releases: publicReleases,
           },
         };
@@ -11225,6 +11532,647 @@ export class Database {
     return { generationsUsedThisCycle, exportsUsedThisCycle, generationsToday };
   }
 
+  // ---- Artist Growth Engine, Direct-to-Fan CRM, Discovery Network & Career Ops ----
+
+  public getGrowthEngineConfig(): GrowthEngineConfigRecord {
+    const cfg = this.data.platform_settings?.growthEngineConfig;
+    return {
+      freeMaxFans: Number(cfg?.freeMaxFans || 250),
+      freeMonthlySubmissions: Number(cfg?.freeMonthlySubmissions || 3),
+      requireCuratorVerification: cfg?.requireCuratorVerification !== undefined ? Boolean(cfg.requireCuratorVerification) : true,
+      autoPublishVerifiedOpportunities: cfg?.autoPublishVerifiedOpportunities !== undefined ? Boolean(cfg.autoPublishVerifiedOpportunities) : true,
+      updatedAt: cfg?.updatedAt,
+      updatedBy: cfg?.updatedBy,
+    };
+  }
+
+  public updateGrowthEngineConfig(patch: Partial<GrowthEngineConfigRecord>, updatedBy?: string): GrowthEngineConfigRecord {
+    if (!this.data.platform_settings) {
+      (this.data as any).platform_settings = { id: "global", updatedAt: new Date().toISOString() };
+    }
+    const next: GrowthEngineConfigRecord = {
+      ...this.getGrowthEngineConfig(),
+      ...patch,
+      updatedAt: new Date().toISOString(),
+      updatedBy: updatedBy || this.data.platform_settings.growthEngineConfig?.updatedBy,
+    };
+    this.data.platform_settings.growthEngineConfig = next;
+    this.persist();
+    return next;
+  }
+
+  public getGrowthRecommendationStates(workspaceId: string): GrowthRecommendationStateRecord[] {
+    return (this.data.growth_recommendation_states || []).filter((s) => s.workspaceId === workspaceId);
+  }
+
+  public upsertGrowthRecommendationState(
+    workspaceId: string,
+    recommendationId: string,
+    status: "active" | "completed" | "dismissed",
+    updatedBy?: string
+  ): GrowthRecommendationStateRecord {
+    if (!Array.isArray(this.data.growth_recommendation_states)) {
+      this.data.growth_recommendation_states = [];
+    }
+    const now = new Date().toISOString();
+    const existing = this.data.growth_recommendation_states.find(
+      (s) => s.workspaceId === workspaceId && s.recommendationId === recommendationId
+    );
+    if (existing) {
+      existing.status = status;
+      existing.updatedBy = updatedBy;
+      existing.updatedAt = now;
+      this.persist();
+      return existing;
+    }
+    const rec: GrowthRecommendationStateRecord = {
+      id: "grs_" + crypto.randomUUID().substring(0, 10),
+      workspaceId,
+      recommendationId,
+      status,
+      updatedBy,
+      updatedAt: now,
+    };
+    this.data.growth_recommendation_states.unshift(rec);
+    this.persist();
+    return rec;
+  }
+
+  public getArtistFans(workspaceId: string): ArtistFanRecord[] {
+    return (this.data.artist_fans || [])
+      .filter((f) => f.workspaceId === workspaceId)
+      .sort((a, b) => (b.updatedAt || b.createdAt).localeCompare(a.updatedAt || a.createdAt));
+  }
+
+  public createOrUpdateArtistFan(
+    workspaceId: string,
+    input: {
+      email: string;
+      name?: string;
+      phone?: string;
+      city?: string;
+      country?: string;
+      tags?: string[];
+      consentMarketing: boolean;
+      consentSms?: boolean;
+      consentTextVersion?: string;
+      sourcePage?: ArtistFanRecord["sourcePage"];
+      sourceSlug?: string;
+      releaseId?: string;
+      utmSource?: string;
+      utmMedium?: string;
+      utmCampaign?: string;
+      utmContent?: string;
+      referrer?: string;
+    }
+  ): { fan: ArtistFanRecord; created: boolean } {
+    if (!Array.isArray(this.data.artist_fans)) {
+      this.data.artist_fans = [];
+    }
+    const normEmail = String(input.email || "").trim().toLowerCase();
+    const now = new Date().toISOString();
+    const existing = this.data.artist_fans.find(
+      (f) => f.workspaceId === workspaceId && f.email.toLowerCase() === normEmail
+    );
+    const mergedTags = Array.from(
+      new Set([...(existing?.tags || []), ...(Array.isArray(input.tags) ? input.tags : [])].map((t) => t.trim()).filter(Boolean))
+    );
+    if (existing) {
+      existing.name = input.name !== undefined ? input.name.trim() || undefined : existing.name;
+      existing.phone = input.phone !== undefined ? input.phone.trim() || undefined : existing.phone;
+      existing.city = input.city !== undefined ? input.city.trim() || undefined : existing.city;
+      existing.country = input.country !== undefined ? input.country.trim() || undefined : existing.country;
+      existing.tags = mergedTags;
+      existing.consentMarketing = Boolean(input.consentMarketing);
+      if (input.consentSms !== undefined) existing.consentSms = Boolean(input.consentSms);
+      existing.consentTextVersion = input.consentTextVersion || existing.consentTextVersion || "v1";
+      existing.consentTimestamp = now;
+      existing.status = "subscribed";
+      existing.unsubscribedAt = undefined;
+      existing.updatedAt = now;
+      this.persist();
+      return { fan: existing, created: false };
+    }
+    const fan: ArtistFanRecord = {
+      id: "fan_" + crypto.randomUUID().substring(0, 10),
+      workspaceId,
+      email: normEmail,
+      name: input.name?.trim() || undefined,
+      phone: input.phone?.trim() || undefined,
+      city: input.city?.trim() || undefined,
+      country: input.country?.trim() || undefined,
+      tags: mergedTags,
+      consentMarketing: Boolean(input.consentMarketing),
+      consentSms: Boolean(input.consentSms),
+      consentTextVersion: input.consentTextVersion || "v1",
+      consentTimestamp: now,
+      status: "subscribed",
+      unsubscribeToken: crypto.randomBytes(18).toString("hex"),
+      sourcePage: input.sourcePage || "artist_profile",
+      sourceSlug: input.sourceSlug,
+      releaseId: input.releaseId,
+      utmSource: input.utmSource,
+      utmMedium: input.utmMedium,
+      utmCampaign: input.utmCampaign,
+      utmContent: input.utmContent,
+      referrer: input.referrer,
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.data.artist_fans.unshift(fan);
+    this.persist();
+    return { fan, created: true };
+  }
+
+  public updateArtistFan(
+    workspaceId: string,
+    fanId: string,
+    patch: { name?: string; city?: string; country?: string; tags?: string[]; status?: "subscribed" | "unsubscribed" }
+  ): ArtistFanRecord | null {
+    const fan = (this.data.artist_fans || []).find((f) => f.id === fanId && f.workspaceId === workspaceId);
+    if (!fan) return null;
+    if (patch.name !== undefined) fan.name = patch.name.trim() || undefined;
+    if (patch.city !== undefined) fan.city = patch.city.trim() || undefined;
+    if (patch.country !== undefined) fan.country = patch.country.trim() || undefined;
+    if (Array.isArray(patch.tags)) fan.tags = Array.from(new Set(patch.tags.map((t) => t.trim()).filter(Boolean)));
+    if (patch.status === "unsubscribed") {
+      fan.status = "unsubscribed";
+      fan.unsubscribedAt = new Date().toISOString();
+    } else if (patch.status === "subscribed") {
+      fan.status = "subscribed";
+      fan.unsubscribedAt = undefined;
+    }
+    fan.updatedAt = new Date().toISOString();
+    this.persist();
+    return fan;
+  }
+
+  public deleteArtistFan(workspaceId: string, fanId: string): boolean {
+    const before = (this.data.artist_fans || []).length;
+    this.data.artist_fans = (this.data.artist_fans || []).filter(
+      (f) => !(f.id === fanId && f.workspaceId === workspaceId)
+    );
+    if (this.data.artist_fans.length === before) return false;
+    this.persist();
+    return true;
+  }
+
+  public unsubscribeArtistFanByToken(token: string): ArtistFanRecord | null {
+    const clean = String(token || "").trim();
+    if (!clean) return null;
+    const fan = (this.data.artist_fans || []).find((f) => f.unsubscribeToken === clean);
+    if (!fan) return null;
+    fan.status = "unsubscribed";
+    fan.consentMarketing = false;
+    fan.consentSms = false;
+    fan.unsubscribedAt = new Date().toISOString();
+    fan.updatedAt = new Date().toISOString();
+    this.persist();
+    return fan;
+  }
+
+  public getArtistFollowCount(artistWorkspaceId: string): number {
+    return (this.data.artist_follows || []).filter((f) => f.artistWorkspaceId === artistWorkspaceId).length;
+  }
+
+  public isFollowingArtist(
+    artistWorkspaceId: string,
+    actor: { userId?: string; visitorKey?: string }
+  ): boolean {
+    if (!actor.userId && !actor.visitorKey) return false;
+    return (this.data.artist_follows || []).some(
+      (f) =>
+        f.artistWorkspaceId === artistWorkspaceId &&
+        ((actor.userId && f.followerUserId === actor.userId) ||
+          (actor.visitorKey && f.followerVisitorKey === actor.visitorKey))
+    );
+  }
+
+  public toggleArtistFollow(
+    artistWorkspaceId: string,
+    artistSlug: string,
+    actor: { userId?: string; visitorKey?: string }
+  ): { following: boolean; followerCount: number } {
+    if (!Array.isArray(this.data.artist_follows)) {
+      this.data.artist_follows = [];
+    }
+    const idx = this.data.artist_follows.findIndex(
+      (f) =>
+        f.artistWorkspaceId === artistWorkspaceId &&
+        ((actor.userId && f.followerUserId === actor.userId) ||
+          (actor.visitorKey && f.followerVisitorKey === actor.visitorKey))
+    );
+    if (idx !== -1) {
+      this.data.artist_follows.splice(idx, 1);
+      this.persist();
+      return { following: false, followerCount: this.getArtistFollowCount(artistWorkspaceId) };
+    }
+    const record: ArtistFollowRecord = {
+      id: "fol_" + crypto.randomUUID().substring(0, 10),
+      artistWorkspaceId,
+      artistSlug,
+      followerUserId: actor.userId,
+      followerVisitorKey: actor.visitorKey,
+      createdAt: new Date().toISOString(),
+    };
+    this.data.artist_follows.unshift(record);
+    this.persist();
+    return { following: true, followerCount: this.getArtistFollowCount(artistWorkspaceId) };
+  }
+
+  public getPlaylists(filter?: {
+    workspaceId?: string;
+    publicOnly?: boolean;
+    includeArchived?: boolean;
+  }): DiscoveryPlaylistRecord[] {
+    return (this.data.discovery_playlists || [])
+      .filter((p) => {
+        if (filter?.workspaceId && p.workspaceId !== filter.workspaceId) return false;
+        if (filter?.publicOnly && (p.visibility !== "public" || p.status !== "active")) return false;
+        if (!filter?.includeArchived && p.status === "archived") return false;
+        return true;
+      })
+      .sort((a, b) => (b.updatedAt || b.createdAt).localeCompare(a.updatedAt || a.createdAt));
+  }
+
+  public getPlaylistByIdOrSlug(idOrSlug: string): DiscoveryPlaylistRecord | undefined {
+    const clean = String(idOrSlug || "").trim().toLowerCase();
+    return (this.data.discovery_playlists || []).find(
+      (p) => p.id.toLowerCase() === clean || p.slug.toLowerCase() === clean
+    );
+  }
+
+  public createPlaylist(
+    input: Omit<DiscoveryPlaylistRecord, "id" | "slug" | "createdAt" | "updatedAt"> & { slug?: string }
+  ): DiscoveryPlaylistRecord {
+    if (!Array.isArray(this.data.discovery_playlists)) {
+      this.data.discovery_playlists = [];
+    }
+    const base = (input.slug || input.title || "playlist")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "")
+      .slice(0, 48) || "playlist";
+    let slug = base;
+    const used = new Set((this.data.discovery_playlists || []).map((p) => p.slug.toLowerCase()));
+    while (used.has(slug)) {
+      slug = `${base}-${crypto.randomUUID().slice(0, 4)}`;
+    }
+    const now = new Date().toISOString();
+    const record: DiscoveryPlaylistRecord = {
+      ...input,
+      id: "pl_" + crypto.randomUUID().substring(0, 10),
+      slug,
+      tracks: Array.isArray(input.tracks) ? input.tracks : [],
+      moodTags: Array.isArray(input.moodTags) ? input.moodTags : [],
+      genres: Array.isArray(input.genres) ? input.genres : [],
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.data.discovery_playlists.unshift(record);
+    this.persist();
+    return record;
+  }
+
+  public updatePlaylist(
+    playlistId: string,
+    patch: Partial<DiscoveryPlaylistRecord>
+  ): DiscoveryPlaylistRecord | undefined {
+    const pl = (this.data.discovery_playlists || []).find((p) => p.id === playlistId);
+    if (!pl) return undefined;
+    Object.assign(pl, stripImmutableFields(patch, ["id", "createdAt", "createdBy"]), {
+      updatedAt: new Date().toISOString(),
+    });
+    this.persist();
+    return pl;
+  }
+
+  public deletePlaylist(playlistId: string, workspaceId?: string): boolean {
+    const before = (this.data.discovery_playlists || []).length;
+    this.data.discovery_playlists = (this.data.discovery_playlists || []).filter(
+      (p) => !(p.id === playlistId && (!workspaceId || p.workspaceId === workspaceId))
+    );
+    if (this.data.discovery_playlists.length === before) return false;
+    this.persist();
+    return true;
+  }
+
+  public getCuratorProfiles(filter?: { verifiedOnly?: boolean; acceptingOnly?: boolean }): CuratorProfileRecord[] {
+    return (this.data.curator_profiles || [])
+      .filter((c) => {
+        if (filter?.verifiedOnly && c.verificationStatus !== "verified") return false;
+        if (filter?.acceptingOnly && !c.acceptingSubmissions) return false;
+        return true;
+      })
+      .sort((a, b) => (b.updatedAt || b.createdAt).localeCompare(a.updatedAt || a.createdAt));
+  }
+
+  public getCuratorProfileByUserOrId(userIdOrProfileId: string): CuratorProfileRecord | undefined {
+    return (this.data.curator_profiles || []).find(
+      (c) => c.id === userIdOrProfileId || c.userId === userIdOrProfileId
+    );
+  }
+
+  public upsertCuratorProfile(
+    userId: string,
+    input: {
+      workspaceId?: string;
+      displayName: string;
+      bio?: string;
+      genres?: string[];
+      location?: string;
+      websiteUrl?: string;
+      socialUrl?: string;
+      submissionGuidelines?: string;
+      acceptingSubmissions?: boolean;
+    }
+  ): CuratorProfileRecord {
+    if (!Array.isArray(this.data.curator_profiles)) {
+      this.data.curator_profiles = [];
+    }
+    const now = new Date().toISOString();
+    const existing = this.data.curator_profiles.find((c) => c.userId === userId);
+    if (existing) {
+      existing.displayName = input.displayName.trim();
+      if (input.bio !== undefined) existing.bio = input.bio.trim();
+      if (Array.isArray(input.genres)) existing.genres = input.genres;
+      if (input.location !== undefined) existing.location = input.location.trim() || undefined;
+      if (input.websiteUrl !== undefined) existing.websiteUrl = input.websiteUrl.trim() || undefined;
+      if (input.socialUrl !== undefined) existing.socialUrl = input.socialUrl.trim() || undefined;
+      if (input.submissionGuidelines !== undefined) existing.submissionGuidelines = input.submissionGuidelines.trim() || undefined;
+      if (input.acceptingSubmissions !== undefined) existing.acceptingSubmissions = Boolean(input.acceptingSubmissions);
+      existing.updatedAt = now;
+      this.persist();
+      return existing;
+    }
+    const created: CuratorProfileRecord = {
+      id: "cur_" + crypto.randomUUID().substring(0, 10),
+      workspaceId: input.workspaceId,
+      userId,
+      displayName: input.displayName.trim(),
+      bio: (input.bio || "").trim(),
+      genres: Array.isArray(input.genres) ? input.genres : [],
+      location: input.location?.trim() || undefined,
+      websiteUrl: input.websiteUrl?.trim() || undefined,
+      socialUrl: input.socialUrl?.trim() || undefined,
+      submissionGuidelines: input.submissionGuidelines?.trim() || undefined,
+      verificationStatus: "pending",
+      acceptingSubmissions: input.acceptingSubmissions !== undefined ? Boolean(input.acceptingSubmissions) : true,
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.data.curator_profiles.unshift(created);
+    this.persist();
+    return created;
+  }
+
+  public verifyCuratorProfile(
+    curatorId: string,
+    verificationStatus: CuratorProfileRecord["verificationStatus"],
+    adminUserId: string,
+    featured?: boolean
+  ): CuratorProfileRecord | undefined {
+    const cur = (this.data.curator_profiles || []).find((c) => c.id === curatorId);
+    if (!cur) return undefined;
+    cur.verificationStatus = verificationStatus;
+    if (typeof featured === "boolean") cur.featured = featured;
+    cur.verifiedBy = adminUserId;
+    cur.verifiedAt = new Date().toISOString();
+    cur.updatedAt = new Date().toISOString();
+    this.persist();
+    return cur;
+  }
+
+  public getPlaylistSubmissions(filter?: {
+    artistWorkspaceId?: string;
+    curatorProfileId?: string;
+    playlistId?: string;
+    status?: string;
+  }): PlaylistSubmissionRecord[] {
+    return (this.data.playlist_submissions || [])
+      .filter((s) => {
+        if (filter?.artistWorkspaceId && s.artistWorkspaceId !== filter.artistWorkspaceId) return false;
+        if (filter?.curatorProfileId && s.curatorProfileId !== filter.curatorProfileId) return false;
+        if (filter?.playlistId && s.playlistId !== filter.playlistId) return false;
+        if (filter?.status && s.status !== filter.status) return false;
+        return true;
+      })
+      .sort((a, b) => (b.updatedAt || b.createdAt).localeCompare(a.updatedAt || a.createdAt));
+  }
+
+  public createPlaylistSubmission(
+    input: Omit<PlaylistSubmissionRecord, "id" | "status" | "createdAt" | "updatedAt">
+  ): PlaylistSubmissionRecord {
+    if (!Array.isArray(this.data.playlist_submissions)) {
+      this.data.playlist_submissions = [];
+    }
+    const now = new Date().toISOString();
+    const record: PlaylistSubmissionRecord = {
+      ...input,
+      id: "psub_" + crypto.randomUUID().substring(0, 10),
+      status: "pending",
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.data.playlist_submissions.unshift(record);
+    this.persist();
+    return record;
+  }
+
+  public decidePlaylistSubmission(
+    submissionId: string,
+    decision: {
+      status: PlaylistSubmissionRecord["status"];
+      curatorFeedback?: string;
+      reviewedBy: string;
+    }
+  ): PlaylistSubmissionRecord | undefined {
+    const sub = (this.data.playlist_submissions || []).find((s) => s.id === submissionId);
+    if (!sub) return undefined;
+    sub.status = decision.status;
+    if (decision.curatorFeedback !== undefined) sub.curatorFeedback = decision.curatorFeedback.trim();
+    sub.reviewedBy = decision.reviewedBy;
+    sub.reviewedAt = new Date().toISOString();
+    sub.updatedAt = new Date().toISOString();
+    if (decision.status === "accepted") {
+      const playlist = (this.data.discovery_playlists || []).find((p) => p.id === sub.playlistId);
+      if (playlist && !playlist.tracks.some((t) => t.releaseId === sub.releaseId && t.title === sub.trackTitle)) {
+        const rel = (this.data.releases || []).find((r) => r.id === sub.releaseId);
+        playlist.tracks.push({
+          id: "trk_" + crypto.randomUUID().substring(0, 8),
+          title: sub.trackTitle,
+          artistName: sub.artistName,
+          releaseId: sub.releaseId,
+          releaseSlug: rel?.publicEnabled ? rel.publicSlug : undefined,
+          coverUrl: rel?.coverUrl || undefined,
+          streamUrl: sub.trackStreamUrl || rel?.streamingLink || undefined,
+          addedByUserId: decision.reviewedBy,
+          addedAt: new Date().toISOString(),
+        });
+        playlist.updatedAt = new Date().toISOString();
+      }
+    }
+    this.persist();
+    return sub;
+  }
+
+  public getArtistOpportunities(filter?: {
+    publishedOnly?: boolean;
+    opportunityType?: string;
+  }): ArtistOpportunityRecord[] {
+    return (this.data.artist_opportunities || [])
+      .filter((o) => {
+        if (filter?.publishedOnly && (o.status !== "published" || o.verificationStatus !== "verified")) return false;
+        if (filter?.opportunityType && filter.opportunityType !== "all" && o.opportunityType !== filter.opportunityType) return false;
+        return true;
+      })
+      .sort((a, b) => (b.updatedAt || b.createdAt).localeCompare(a.updatedAt || a.createdAt));
+  }
+
+  public createArtistOpportunity(
+    input: Omit<ArtistOpportunityRecord, "id" | "createdAt" | "updatedAt">
+  ): ArtistOpportunityRecord {
+    if (!Array.isArray(this.data.artist_opportunities)) {
+      this.data.artist_opportunities = [];
+    }
+    const now = new Date().toISOString();
+    const record: ArtistOpportunityRecord = {
+      ...input,
+      id: "opp_" + crypto.randomUUID().substring(0, 10),
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.data.artist_opportunities.unshift(record);
+    this.persist();
+    return record;
+  }
+
+  public updateArtistOpportunity(
+    id: string,
+    patch: Partial<ArtistOpportunityRecord>
+  ): ArtistOpportunityRecord | undefined {
+    const opp = (this.data.artist_opportunities || []).find((o) => o.id === id);
+    if (!opp) return undefined;
+    Object.assign(opp, stripImmutableFields(patch, ["id", "createdAt"]), {
+      updatedAt: new Date().toISOString(),
+    });
+    this.persist();
+    return opp;
+  }
+
+  public deleteArtistOpportunity(id: string): boolean {
+    const before = (this.data.artist_opportunities || []).length;
+    this.data.artist_opportunities = (this.data.artist_opportunities || []).filter((o) => o.id !== id);
+    if (this.data.artist_opportunities.length === before) return false;
+    this.persist();
+    return true;
+  }
+
+  public getArtistOpportunityApplications(workspaceId: string): ArtistOpportunityApplicationRecord[] {
+    return (this.data.artist_opportunity_applications || []).filter(
+      (a) => a.workspaceId === workspaceId
+    );
+  }
+
+  public upsertArtistOpportunityApplication(
+    workspaceId: string,
+    opportunityId: string,
+    patch: { status: ArtistOpportunityApplicationRecord["status"]; notes?: string; updatedBy?: string }
+  ): ArtistOpportunityApplicationRecord {
+    if (!Array.isArray(this.data.artist_opportunity_applications)) {
+      this.data.artist_opportunity_applications = [];
+    }
+    const now = new Date().toISOString();
+    const existing = this.data.artist_opportunity_applications.find(
+      (a) => a.workspaceId === workspaceId && a.opportunityId === opportunityId
+    );
+    if (existing) {
+      existing.status = patch.status;
+      if (patch.notes !== undefined) existing.notes = patch.notes;
+      if (patch.status === "applied" && !existing.appliedAt) existing.appliedAt = now;
+      existing.updatedBy = patch.updatedBy;
+      existing.updatedAt = now;
+      this.persist();
+      return existing;
+    }
+    const record: ArtistOpportunityApplicationRecord = {
+      id: "oppapp_" + crypto.randomUUID().substring(0, 10),
+      workspaceId,
+      opportunityId,
+      status: patch.status,
+      notes: patch.notes,
+      appliedAt: patch.status === "applied" ? now : undefined,
+      updatedBy: patch.updatedBy,
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.data.artist_opportunity_applications.unshift(record);
+    this.persist();
+    return record;
+  }
+
+  public getGrowthTrackingEvents(workspaceId?: string): GrowthTrackingEventRecord[] {
+    const events = this.data.growth_tracking_events || [];
+    return workspaceId ? events.filter((e) => e.workspaceId === workspaceId) : events;
+  }
+
+  public createGrowthTrackingEvent(
+    input: Omit<GrowthTrackingEventRecord, "id" | "entrySource" | "createdAt">
+  ): GrowthTrackingEventRecord {
+    if (!Array.isArray(this.data.growth_tracking_events)) {
+      this.data.growth_tracking_events = [];
+    }
+    const record: GrowthTrackingEventRecord = {
+      id: "gte_" + crypto.randomUUID().substring(0, 10),
+      ...input,
+      entrySource: "measured",
+      createdAt: new Date().toISOString(),
+    };
+    this.data.growth_tracking_events.unshift(record);
+    if (this.data.growth_tracking_events.length > 25000) {
+      this.data.growth_tracking_events = this.data.growth_tracking_events.slice(0, 25000);
+    }
+    this.persist();
+    return record;
+  }
+
+  public getModerationReports(status?: ModerationReportRecord["status"]): ModerationReportRecord[] {
+    return (this.data.moderation_reports || [])
+      .filter((r) => (!status ? true : r.status === status))
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  }
+
+  public createModerationReport(
+    input: Omit<ModerationReportRecord, "id" | "status" | "createdAt">
+  ): ModerationReportRecord {
+    if (!Array.isArray(this.data.moderation_reports)) {
+      this.data.moderation_reports = [];
+    }
+    const record: ModerationReportRecord = {
+      id: "rep_" + crypto.randomUUID().substring(0, 10),
+      ...input,
+      status: "open",
+      createdAt: new Date().toISOString(),
+    };
+    this.data.moderation_reports.unshift(record);
+    this.persist();
+    return record;
+  }
+
+  public resolveModerationReport(
+    reportId: string,
+    resolution: { status: ModerationReportRecord["status"]; resolutionNote?: string; resolvedBy: string }
+  ): ModerationReportRecord | undefined {
+    const rep = (this.data.moderation_reports || []).find((r) => r.id === reportId);
+    if (!rep) return undefined;
+    rep.status = resolution.status;
+    rep.resolutionNote = resolution.resolutionNote;
+    rep.resolvedBy = resolution.resolvedBy;
+    rep.resolvedAt = new Date().toISOString();
+    this.persist();
+    return rep;
+  }
+
   public getPlatformActivityLogs(filter?: { workspaceId?: string; limit?: number }) {
     let logs = this.data.activity_logs || [];
 
@@ -14697,6 +15645,16 @@ function applyArtistDnaProfilePatch(dna: ArtistDNARecord, patch: Record<string, 
     dna.platforms = patch.targetPlatforms;
   }
   if (Array.isArray(patch.thingsToAvoid)) dna.thingsToAvoid = patch.thingsToAvoid;
+
+  // Artist Growth Showcase & Collaboration fields
+  if (Array.isArray(patch.upcomingShows)) prefs.upcomingShows = patch.upcomingShows;
+  if (Array.isArray(patch.announcements)) prefs.announcements = patch.announcements;
+  if (Array.isArray(patch.featuredLinks)) prefs.featuredLinks = patch.featuredLinks;
+  if (patch.supportCta !== undefined) prefs.supportCta = patch.supportCta;
+  if (patch.openToCollaborations !== undefined) prefs.openToCollaborations = Boolean(patch.openToCollaborations);
+  if (patch.collaborationNote !== undefined) prefs.collaborationNote = String(patch.collaborationNote || "").trim();
+  if (Array.isArray(patch.collaborationRoles)) prefs.collaborationRoles = patch.collaborationRoles;
+
   dna.preferences = prefs;
   return dna;
 }
@@ -14783,6 +15741,13 @@ function normalizeArtistDnaRecord(dna: ArtistDNARecord, ws?: WorkspaceRecord): A
     rolloutPace: prefs.rolloutPace || "Balanced 4-week rollout",
     publicEnabled: Boolean(prefs.publicEnabled),
     publicSlug: prefs.publicSlug || defaultSlugBase,
+    upcomingShows: Array.isArray(prefs.upcomingShows) ? prefs.upcomingShows : [],
+    announcements: Array.isArray(prefs.announcements) ? prefs.announcements : [],
+    featuredLinks: Array.isArray(prefs.featuredLinks) ? prefs.featuredLinks : [],
+    supportCta: prefs.supportCta || null,
+    openToCollaborations: Boolean(prefs.openToCollaborations),
+    collaborationNote: prefs.collaborationNote || "",
+    collaborationRoles: Array.isArray(prefs.collaborationRoles) ? prefs.collaborationRoles : [],
   };
 }
 

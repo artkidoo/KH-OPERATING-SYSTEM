@@ -1863,8 +1863,85 @@ export function runDomainMigrations(data: DatabaseSchema): MigrationReport {
     appliedSteps.push("migrate_v24_artist_artwork_studio");
   }
 
+  // ---- Migration v25: Artist Growth Engine, Audience & Discovery Network, Career Ops (idempotent) ----
+  let v25Touched = false;
+  const v25Collections = [
+    "growth_recommendation_states",
+    "artist_fans",
+    "artist_follows",
+    "discovery_playlists",
+    "curator_profiles",
+    "playlist_submissions",
+    "artist_opportunities",
+    "artist_opportunity_applications",
+    "growth_tracking_events",
+    "moderation_reports",
+  ] as const;
+  for (const col of v25Collections) {
+    if (!Array.isArray((data as any)[col])) {
+      (data as any)[col] = [];
+      v25Touched = true;
+    }
+  }
+  if (!(data.platform_settings as any).growthEngineConfig) {
+    (data.platform_settings as any).growthEngineConfig = {
+      freeMaxFans: 250,
+      freeMonthlySubmissions: 3,
+      requireCuratorVerification: true,
+      autoPublishVerifiedOpportunities: true,
+      updatedAt: new Date().toISOString(),
+    };
+    v25Touched = true;
+  }
+
+  // Backfill structured verified opportunities strictly from already-verified culture_radar_items (never invent fake partners)
+  if (!(data.platform_settings as any).growthOpportunitiesBackfilled_v25) {
+    const existingOppIds = new Set(
+      ((data as any).artist_opportunities || []).map((o: any) => o.sourceRadarId || o.id)
+    );
+    const radarOpportunities = (data.culture_radar_items || []).filter(
+      (item: any) =>
+        item &&
+        item.status === "published" &&
+        item.category === "opportunity" &&
+        (!item.identityTrack || item.identityTrack === "all" || item.identityTrack === "artist")
+    );
+    for (const r of radarOpportunities) {
+      if (existingOppIds.has(r.id)) continue;
+      (data as any).artist_opportunities.push({
+        id: `opp_${r.id}`,
+        sourceRadarId: r.id,
+        title: r.title,
+        organizer: r.sourceName || "Verified Partner",
+        opportunityType: "grant",
+        summary: r.summary || "",
+        eligibilityNotes: (r as any).whyItMatters || r.summary || "",
+        genres: Array.isArray(r.tags) ? r.tags.slice(0, 6) : [],
+        location: "Global / Africa",
+        deadline: undefined,
+        applicationUrl: r.sourceUrl || undefined,
+        actionLabel: r.actionLabel || "Official Call",
+        verificationStatus: "verified",
+        verifiedBy: "system_migration_v25",
+        verifiedAt: r.verifiedAt || r.createdAt || new Date().toISOString(),
+        status: "published",
+        readinessRequirements: ["artist_bio", "release", "epk_or_assets"],
+        tags: Array.isArray(r.tags) ? r.tags : [],
+        createdAt: r.createdAt || new Date().toISOString(),
+        updatedAt: r.updatedAt || new Date().toISOString(),
+      });
+    }
+    (data.platform_settings as any).growthOpportunitiesBackfilled_v25 = true;
+    v25Touched = true;
+  }
+
+  if (v25Touched) {
+    changed = true;
+    appliedSteps.push("migrate_v25_artist_growth_engine");
+  }
+
   return {
-    version: 24,
+    version: 25,
     appliedSteps,
     changed,
     stats,

@@ -689,7 +689,11 @@ function MainAppContent() {
             )}
 
             {activeTab === "trending" && (
-              <TrendingPage onNavigateTab={setActiveTab} openBriefModal={() => setIsBriefOpen(true)} />
+              <TrendingPage
+                onNavigateTab={setActiveTab}
+                onNavigatePath={navigatePath}
+                openBriefModal={() => setIsBriefOpen(true)}
+              />
             )}
 
             {activeTab === "public-artist" && (

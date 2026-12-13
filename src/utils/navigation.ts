@@ -208,6 +208,7 @@ export function getTabFromPath(path: string): ActiveTab {
     case "/forum":
       return "forum";
     case "/trending":
+    case "/discover":
       return "trending";
     case "/journal":
     case "/blog":
@@ -239,7 +240,11 @@ export function getTabFromPath(path: string): ActiveTab {
         normalized.startsWith("/documents") ||
         normalized.startsWith("/requests") ||
         normalized.startsWith("/membership") ||
-        normalized.startsWith("/profile")
+        normalized.startsWith("/profile") ||
+        normalized.startsWith("/growth") ||
+        normalized.startsWith("/fans") ||
+        normalized.startsWith("/playlists") ||
+        normalized.startsWith("/collaborations")
       )
         return "command-center";
       return "overview";
@@ -316,6 +321,10 @@ export function getPathFromTab(tab: ActiveTab | string, section?: string): strin
       if (section === "requests") return "/requests";
       if (section === "membership") return "/membership";
       if (section === "profile") return "/profile";
+      if (section === "growth") return "/growth";
+      if (section === "fans") return "/fans";
+      if (section === "playlists") return "/playlists";
+      if (section === "collaborations") return "/collaborations";
       return "/workspace";
     }
     case "workspace-hub":

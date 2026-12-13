@@ -1,18 +1,22 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { useAuth } from "../../context/AuthContext";
 import { useWorkspace } from "../../context/WorkspaceContext";
 import { api } from "../../services/api";
-import type { CultureRadarItem } from "../../types";
+import type { ArtistOpportunityItem } from "../../types";
 import {
   Award,
+  Bookmark,
   ExternalLink,
   FileText,
+  Flag,
   Send,
   CheckCircle2,
   Clock,
-  Sparkles,
   ArrowRight,
   Package,
+  Search,
+  ShieldCheck,
+  X,
 } from "lucide-react";
 
 function safeExternalUrl(raw?: string): string | null {
@@ -28,6 +32,19 @@ function safeExternalUrl(raw?: string): string | null {
   }
 }
 
+const OPPORTUNITY_TYPES = [
+  { id: "all", label: "All Types" },
+  { id: "grant", label: "Grants" },
+  { id: "live_show", label: "Live Shows" },
+  { id: "open_call", label: "Open Calls" },
+  { id: "sync", label: "Sync Licensing" },
+  { id: "press", label: "Press / Editorial" },
+  { id: "competition", label: "Competitions" },
+  { id: "collaboration", label: "Collaborations" },
+  { id: "local_event", label: "Local Events" },
+  { id: "development_program", label: "Development Programs" },
+] as const;
+
 export function ArtistOpportunitiesPanel({
   onNotify,
   onNavigateSection,
@@ -39,35 +56,66 @@ export function ArtistOpportunitiesPanel({
 }) {
   const { activeWorkspace } = useAuth();
   const { artistDNA, activeRelease, releases, assets, refreshWorkspace } = useWorkspace();
-  const [opportunities, setOpportunities] = useState<CultureRadarItem[]>([]);
+  const [opportunities, setOpportunities] = useState<ArtistOpportunityItem[]>([]);
+  const [readiness, setReadiness] = useState({ hasBio: false, hasRelease: false, hasAssets: false });
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [typeFilter, setTypeFilter] = useState<string>("all");
+  const [searchQuery, setSearchQuery] = useState("");
+
+  const [reportOpp, setReportOpp] = useState<ArtistOpportunityItem | null>(null);
+  const [reportReason, setReportReason] = useState("");
+  const [reportBusy, setReportBusy] = useState(false);
+
+  const loadOpportunities = useCallback(async () => {
+    if (!activeWorkspace?.id) return;
+    setLoading(true);
+    try {
+      const res = await api.opportunities.list(activeWorkspace.id, {
+        type: typeFilter,
+        q: searchQuery.trim() || undefined,
+      });
+      setOpportunities(res.opportunities || []);
+      if (res.readiness) setReadiness(res.readiness);
+    } catch {
+      setOpportunities([]);
+    } finally {
+      setLoading(false);
+    }
+  }, [activeWorkspace?.id, typeFilter, searchQuery]);
 
   useEffect(() => {
-    let mounted = true;
-    setLoading(true);
-    api.publicContent
-      .getCultureRadar({ category: "opportunity", track: "artist" })
-      .then((res) => {
-        if (mounted) setOpportunities(res.items || []);
-      })
-      .catch(() => {
-        if (mounted) setOpportunities([]);
-      })
-      .finally(() => {
-        if (mounted) setLoading(false);
-      });
-    return () => {
-      mounted = false;
-    };
-  }, []);
+    void loadOpportunities();
+  }, [loadOpportunities]);
 
-  const hasBio = Boolean(artistDNA?.bio && artistDNA.bio.trim().length >= 30);
-  const hasRelease = Boolean(activeRelease || releases.length > 0);
-  const hasAssets = assets.length > 0;
+  const hasBio = readiness.hasBio || Boolean(artistDNA?.bio && artistDNA.bio.trim().length >= 30);
+  const hasRelease = readiness.hasRelease || Boolean(activeRelease || releases.length > 0);
+  const hasAssets = readiness.hasAssets || assets.length > 0;
   const targetRelease = activeRelease || releases[0] || null;
 
-  const handlePrepareMaterials = async (item: CultureRadarItem) => {
+  const handleApplicationStatus = async (
+    opp: ArtistOpportunityItem,
+    status: "saved" | "applied"
+  ) => {
+    if (!activeWorkspace?.id) return;
+    setBusyId(opp.id);
+    try {
+      await api.opportunities.updateApplication(activeWorkspace.id, opp.id, { status });
+      await loadOpportunities();
+      onNotify(
+        status === "saved"
+          ? `Saved "${opp.title}" to your opportunity tracker.`
+          : `Marked "${opp.title}" as applied.`,
+        "success"
+      );
+    } catch (err: any) {
+      onNotify(err?.message || "Unable to update application status", "error");
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handlePrepareMaterials = async (item: ArtistOpportunityItem) => {
     if (!activeWorkspace?.id) return;
     setBusyId(item.id);
     try {
@@ -77,16 +125,17 @@ export function ArtistOpportunitiesPanel({
         serviceName: "Career & Opportunity Materials",
         releaseId: targetRelease?.id,
         briefDetails: [
-          `Opportunity: ${item.title} (${item.sourceName})`,
+          `Opportunity: ${item.title} (${item.organizer})`,
           item.summary,
+          item.eligibilityNotes ? `Eligibility: ${item.eligibilityNotes}` : "",
           targetRelease ? `Featured Release: ${targetRelease.title}` : "",
           "Goal: Prepare tailored artist pitch one-sheet, bio update, and media link bundle.",
         ]
           .filter(Boolean)
           .join("\n"),
         metadata: {
-          radarOpportunityId: item.id,
-          sourceName: item.sourceName,
+          artistOpportunityId: item.id,
+          organizer: item.organizer,
           ...(targetRelease?.id ? { releaseId: targetRelease.id } : {}),
         },
       } as never);
@@ -100,21 +149,42 @@ export function ArtistOpportunitiesPanel({
     }
   };
 
+  const handleReportSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeWorkspace?.id || !reportOpp || reportReason.trim().length < 5) return;
+    setReportBusy(true);
+    try {
+      await api.opportunities.reportConcern(activeWorkspace.id, {
+        targetType: "opportunity",
+        targetId: reportOpp.id,
+        targetTitle: reportOpp.title,
+        reason: reportReason.trim(),
+      });
+      setReportOpp(null);
+      setReportReason("");
+      onNotify("Moderation report logged for KeedoHub Trust & Safety review.", "success");
+    } catch (err: any) {
+      onNotify(err?.message || "Failed to submit report", "error");
+    } finally {
+      setReportBusy(false);
+    }
+  };
+
   return (
     <div className="space-y-5 max-w-6xl mx-auto">
       {/* Header + Readiness Checklist */}
-      <div className="workspace-os-stage rounded-3xl p-5 sm:p-7 space-y-4">
+      <div className="rounded-3xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-5 sm:p-7 space-y-4">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div className="space-y-1.5">
             <div className="inline-flex items-center gap-2 font-mono text-[10px] font-bold uppercase tracking-[0.18em] text-[var(--accent-pill-text)]">
               <span className="h-[2px] w-4 bg-[var(--accent-color)]" />
-              <span>Career &amp; Opportunity Intelligence</span>
+              <span>Verified Career &amp; Opportunity Engine</span>
             </div>
             <h2 className="font-['Space_Grotesk'] text-xl sm:text-2xl font-bold text-[var(--bento-text)]">
               Artist Opportunities &amp; Submission Readiness
             </h2>
             <p className="text-xs sm:text-sm text-[var(--bento-muted)] max-w-2xl">
-              Discover verified showcases, grants, editorial pitches, and residencies—and pair them with your EPK, bio, and release assets before submitting.
+              Discover verified showcases, grants, sync calls, press windows, and development programs matched to your Artist DNA—without fake promises.
             </p>
           </div>
 
@@ -142,7 +212,7 @@ export function ArtistOpportunitiesPanel({
 
         {/* Submission Readiness Bar */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-2 border-t border-[var(--bento-border)]">
-          <div className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)]/70 p-3 flex items-center gap-2.5">
+          <div className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] p-3 flex items-center gap-2.5">
             <CheckCircle2 className={`w-4 h-4 shrink-0 ${hasBio ? "text-emerald-500" : "text-[var(--bento-subtle)]"}`} />
             <div className="min-w-0">
               <p className="text-xs font-bold text-[var(--bento-text)]">Artist Story / Bio</p>
@@ -151,7 +221,7 @@ export function ArtistOpportunitiesPanel({
               </p>
             </div>
           </div>
-          <div className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)]/70 p-3 flex items-center gap-2.5">
+          <div className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] p-3 flex items-center gap-2.5">
             <CheckCircle2 className={`w-4 h-4 shrink-0 ${hasRelease ? "text-emerald-500" : "text-[var(--bento-subtle)]"}`} />
             <div className="min-w-0">
               <p className="text-xs font-bold text-[var(--bento-text)]">Featured Release</p>
@@ -160,7 +230,7 @@ export function ArtistOpportunitiesPanel({
               </p>
             </div>
           </div>
-          <div className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)]/70 p-3 flex items-center gap-2.5">
+          <div className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] p-3 flex items-center gap-2.5">
             <CheckCircle2 className={`w-4 h-4 shrink-0 ${hasAssets ? "text-emerald-500" : "text-[var(--bento-subtle)]"}`} />
             <div className="min-w-0">
               <p className="text-xs font-bold text-[var(--bento-text)]">Visual Assets Vault</p>
@@ -170,22 +240,47 @@ export function ArtistOpportunitiesPanel({
             </div>
           </div>
         </div>
+
+        {/* Filter & Search Bar */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-2 border-t border-[var(--bento-border)]">
+          <div className="sm:col-span-2 relative">
+            <Search className="w-3.5 h-3.5 absolute left-3 top-2.5 text-[var(--bento-subtle)]" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search verified grants, festivals, sync briefs, organizers..."
+              className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] pl-8 pr-3 py-2 text-xs text-[var(--bento-text)]"
+            />
+          </div>
+          <select
+            value={typeFilter}
+            onChange={(e) => setTypeFilter(e.target.value)}
+            className="rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)]"
+          >
+            {OPPORTUNITY_TYPES.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.label}
+              </option>
+            ))}
+          </select>
+        </div>
       </div>
 
-      {/* Live Radar Opportunities */}
+      {/* Verified Opportunities List */}
       {loading ? (
-        <div className="workspace-os-glass rounded-2xl p-8 text-center text-xs text-[var(--bento-muted)]">
+        <div className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-8 text-center text-xs text-[var(--bento-muted)]">
           Loading verified artist opportunities...
         </div>
       ) : opportunities.length === 0 ? (
-        <div className="workspace-os-glass rounded-2xl border border-dashed border-[var(--bento-border)] p-8 text-center space-y-3">
+        <div className="rounded-2xl border border-dashed border-[var(--bento-border)] bg-[var(--bento-card)] p-8 text-center space-y-3">
           <Award className="w-8 h-8 text-[var(--accent-pill-text)] mx-auto" />
           <div className="space-y-1">
             <p className="text-sm font-bold text-[var(--bento-text)]">
-              No active seasonal radar grants right now
+              No verified opportunities match this filter right now
             </p>
             <p className="text-xs text-[var(--bento-muted)] max-w-md mx-auto">
-              You can still prepare your evergreen EPK, booking sheet, and media kit in Career Kits or Documents so you are ready when calls open.
+              You can clear filters or prepare your evergreen EPK, booking sheet, and media kit in Career Kits or Documents so you are ready when calls open.
             </p>
           </div>
           <button
@@ -200,25 +295,28 @@ export function ArtistOpportunitiesPanel({
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {opportunities.map((opp) => {
-            const href = safeExternalUrl(opp.sourceUrl);
+            const href = safeExternalUrl(opp.applicationUrl);
+            const appStatus = opp.applicationState?.status;
             return (
               <div
                 key={opp.id}
-                className="workspace-os-glass rounded-2xl p-5 flex flex-col justify-between gap-4 border border-[var(--bento-border)]"
+                className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-5 flex flex-col justify-between gap-4"
               >
                 <div className="space-y-2.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-[var(--accent-pill-text)]">
-                      {opp.sourceName}
-                    </span>
-                    <span className="inline-flex items-center gap-1 rounded-md border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-2 py-0.5 text-[10px] font-bold text-[var(--bento-muted)]">
-                      <Clock className="w-3 h-3" />
-                      {opp.urgency === "now"
-                        ? "Urgent"
-                        : opp.urgency === "this_week"
-                        ? "This Week"
-                        : "Open Window"}
-                    </span>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-[10px] font-mono uppercase">
+                      <span className="font-bold text-[var(--accent-pill-text)]">
+                        {opp.organizer} · {opp.opportunityType.replace(/_/g, " ")}
+                      </span>
+                      <span className="inline-flex items-center gap-1 text-emerald-500 font-bold">
+                        <ShieldCheck className="w-3 h-3" /> Verified
+                      </span>
+                    </div>
+                    {typeof opp.matchScore === "number" && (
+                      <span className="rounded-md border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-2 py-0.5 text-[10px] font-mono font-bold text-[var(--bento-text)] tabular-nums">
+                        {opp.matchScore}% Match
+                      </span>
+                    )}
                   </div>
 
                   <h3 className="font-['Space_Grotesk'] text-base font-bold text-[var(--bento-text)]">
@@ -226,48 +324,146 @@ export function ArtistOpportunitiesPanel({
                   </h3>
                   <p className="text-xs text-[var(--bento-muted)] leading-relaxed">{opp.summary}</p>
 
-                  {opp.tags && opp.tags.length > 0 && (
+                  {opp.eligibilityNotes && (
+                    <p className="text-[11px] text-[var(--bento-subtle)]">
+                      <strong className="text-[var(--bento-text)]">Eligibility:</strong> {opp.eligibilityNotes}
+                    </p>
+                  )}
+
+                  <div className="flex flex-wrap items-center gap-2 text-[11px] text-[var(--bento-subtle)]">
+                    {opp.location && <span>{opp.location}</span>}
+                    {opp.deadline && (
+                      <span className="inline-flex items-center gap-1 font-mono">
+                        <Clock className="w-3 h-3" /> Deadline: {opp.deadline}
+                      </span>
+                    )}
+                  </div>
+
+                  {opp.matchReasons && opp.matchReasons.length > 0 && (
                     <div className="flex flex-wrap gap-1.5">
-                      {opp.tags.slice(0, 4).map((t) => (
+                      {opp.matchReasons.map((reason) => (
                         <span
-                          key={t}
-                          className="rounded-md bg-[var(--bento-elevated)] px-2 py-0.5 text-[10px] text-[var(--bento-subtle)]"
+                          key={reason}
+                          className="rounded-md bg-[var(--bento-elevated)] border border-[var(--bento-border)] px-2 py-0.5 text-[10px] text-[var(--bento-muted)]"
                         >
-                          {t}
+                          {reason}
                         </span>
                       ))}
                     </div>
                   )}
                 </div>
 
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-[var(--bento-border)]">
-                  {href ? (
-                    <a
-                      href={href}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 text-xs font-bold text-[var(--bento-text)] hover:text-[var(--accent-pill-text)]"
-                    >
-                      <span>{opp.actionLabel || "Official Call"}</span>
-                      <ExternalLink className="w-3.5 h-3.5" />
-                    </a>
-                  ) : (
-                    <span className="text-[11px] text-[var(--bento-subtle)]">Verified internally</span>
-                  )}
+                <div className="space-y-3 pt-3 border-t border-[var(--bento-border)]">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={busyId === opp.id}
+                        onClick={() => void handleApplicationStatus(opp, "saved")}
+                        className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[11px] font-bold cursor-pointer ${
+                          appStatus === "saved"
+                            ? "border-amber-500/40 bg-amber-500/15 text-amber-400"
+                            : "border-[var(--bento-border)] bg-[var(--bento-elevated)] text-[var(--bento-text)]"
+                        }`}
+                      >
+                        <Bookmark className="w-3 h-3" />
+                        <span>{appStatus === "saved" ? "Saved" : "Save"}</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busyId === opp.id}
+                        onClick={() => void handleApplicationStatus(opp, "applied")}
+                        className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[11px] font-bold cursor-pointer ${
+                          appStatus === "applied"
+                            ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-400"
+                            : "border-[var(--bento-border)] bg-[var(--bento-elevated)] text-[var(--bento-text)]"
+                        }`}
+                      >
+                        <CheckCircle2 className="w-3 h-3" />
+                        <span>{appStatus === "applied" ? "Applied" : "Mark Applied"}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setReportOpp(opp)}
+                        className="rounded-lg border border-[var(--bento-border)] bg-[var(--bento-elevated)] p-1.5 text-[var(--bento-subtle)] hover:text-rose-500 cursor-pointer"
+                        title="Report concern"
+                        aria-label={`Report concern for ${opp.title}`}
+                      >
+                        <Flag className="w-3 h-3" />
+                      </button>
+                    </div>
 
-                  <button
-                    type="button"
-                    disabled={busyId === opp.id}
-                    onClick={() => handlePrepareMaterials(opp)}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-theme-accent px-3.5 py-2 text-xs font-bold text-white cursor-pointer disabled:opacity-50"
-                  >
-                    <Send className="w-3.5 h-3.5" />
-                    <span>{busyId === opp.id ? "Sending..." : "Prepare Pitch Pack"}</span>
-                  </button>
+                    <div className="flex items-center gap-2">
+                      {href && (
+                        <a
+                          href={href}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 text-xs font-bold text-[var(--bento-text)] hover:text-[var(--accent-pill-text)]"
+                        >
+                          <span>{opp.actionLabel || "Apply External"}</span>
+                          <ExternalLink className="w-3.5 h-3.5" />
+                        </a>
+                      )}
+                      <button
+                        type="button"
+                        disabled={busyId === opp.id}
+                        onClick={() => void handlePrepareMaterials(opp)}
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-theme-accent px-3 py-1.5 text-[11px] font-bold text-white cursor-pointer disabled:opacity-50"
+                      >
+                        <Send className="w-3 h-3" />
+                        <span>{busyId === opp.id ? "Sending..." : "Pitch Pack"}</span>
+                      </button>
+                    </div>
+                  </div>
                 </div>
               </div>
             );
           })}
+        </div>
+      )}
+
+      {/* Report Fraud/Scam Modal */}
+      {reportOpp && (
+        <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
+          <form
+            onSubmit={handleReportSubmit}
+            className="w-full max-w-md rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-5 space-y-4"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-bold text-[var(--bento-text)]">
+                Report Opportunity: {reportOpp.title}
+              </h3>
+              <button type="button" onClick={() => setReportOpp(null)} className="text-[var(--bento-muted)] cursor-pointer">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <textarea
+              rows={3}
+              required
+              minLength={5}
+              value={reportReason}
+              onChange={(e) => setReportReason(e.target.value)}
+              placeholder="Explain why this listing looks suspicious, expired, or pay-for-play..."
+              className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] p-3 text-xs text-[var(--bento-text)]"
+            />
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setReportOpp(null)}
+                className="rounded-xl border border-[var(--bento-border)] px-3 py-2 text-xs font-semibold text-[var(--bento-muted)] cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={reportBusy}
+                className="rounded-xl bg-rose-600 px-4 py-2 text-xs font-bold text-white cursor-pointer disabled:opacity-50"
+              >
+                {reportBusy ? "Submitting..." : "Submit Report"}
+              </button>
+            </div>
+          </form>
         </div>
       )}
     </div>

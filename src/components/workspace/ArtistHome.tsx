@@ -23,9 +23,13 @@ import {
   Fingerprint,
   CalendarClock,
   Crown,
+  TrendingUp,
+  Users,
+  ListMusic,
+  X,
 } from "lucide-react";
 
-import { ArtistReleasePlan, ContentItem } from "../../types";
+import { ArtistGrowthOverview, ArtistReleasePlan, ContentItem } from "../../types";
 import { WorkspaceCulturePulse } from "../culture/WorkspaceCulturePulse";
 import { WorkspaceVectorScene } from "./WorkspaceVectorScene";
 import { LifecycleIntelligenceStrip } from "./LifecycleIntelligenceStrip";
@@ -58,6 +62,7 @@ export function ArtistHome({
     scheduledCount: number;
     gapCount: number;
   } | null>(null);
+  const [growthOverview, setGrowthOverview] = useState<ArtistGrowthOverview | null>(null);
 
   const activeReleases = releases.filter((r) => r.status !== "cancelled" && r.status !== "archived");
   const currentRelease = activeReleases[0] || null;
@@ -89,25 +94,15 @@ export function ArtistHome({
         setActivePlan(null);
       }
       try {
-        const [itemsRes, gapsRes] = await Promise.all([
+        const [itemsRes, gapsRes, growthRes] = await Promise.all([
           api.contentItems.list(activeWorkspace.id).catch(() => ({ contentItems: [] })),
           api.contentItems.getGaps(activeWorkspace.id).catch(() => null),
+          api.growth.getOverview(activeWorkspace.id).catch(() => null),
         ]);
         if (mounted) {
           setContentItems(itemsRes.contentItems || []);
           setContentGapSummary(gapsRes?.summary || null);
-        }
-      } catch {
-        // non-blocking
-      }
-      try {
-        const [itemsRes, gapsRes] = await Promise.all([
-          api.contentItems.list(activeWorkspace.id).catch(() => ({ contentItems: [] })),
-          api.contentItems.getGaps(activeWorkspace.id).catch(() => null),
-        ]);
-        if (mounted) {
-          setContentItems(itemsRes.contentItems || []);
-          setContentGapSummary(gapsRes?.summary || null);
+          setGrowthOverview(growthRes?.overview || null);
         }
       } catch {
         // non-blocking
@@ -118,6 +113,25 @@ export function ArtistHome({
       mounted = false;
     };
   }, [activeWorkspace?.id, currentRelease?.id, currentRelease?.updatedAt]);
+
+  const handleRecStatus = async (recId: string, status: "completed" | "dismissed") => {
+    if (!activeWorkspace?.id) return;
+    try {
+      await api.growth.setRecommendationStatus(activeWorkspace.id, recId, status);
+      setGrowthOverview((prev) =>
+        prev
+          ? {
+              ...prev,
+              recommendations: prev.recommendations.map((r) =>
+                r.id === recId ? { ...r, status } : r
+              ),
+            }
+          : prev
+      );
+    } catch (err: any) {
+      onNotify(err?.message || "Failed to update growth action", "error");
+    }
+  };
 
   // Derive Artist Identity from canonical Artist DNA
   const artistName = artistDNA?.artistName || activeWorkspace?.name || "Artist";
@@ -218,6 +232,26 @@ export function ArtistHome({
       label: "Content Engine",
       meta: `${contentItems.length} promo pieces`,
       icon: <CalendarClock className="w-4 h-4 text-[var(--accent-pill-text)]" />,
+    },
+    {
+      id: "growth",
+      label: "Growth Hub",
+      meta: growthOverview
+        ? `${growthOverview.audienceSummary.followerCount + growthOverview.audienceSummary.totalFansCount} reach`
+        : "Attribution & Intel",
+      icon: <TrendingUp className="w-4 h-4 text-[var(--accent-pill-text)]" />,
+    },
+    {
+      id: "fans",
+      label: "Fan CRM",
+      meta: growthOverview ? `${growthOverview.audienceSummary.totalFansCount} contacts` : "Direct Audience",
+      icon: <Users className="w-4 h-4 text-[var(--accent-pill-text)]" />,
+    },
+    {
+      id: "playlists",
+      label: "Playlists",
+      meta: "Curators & Pitches",
+      icon: <ListMusic className="w-4 h-4 text-[var(--accent-pill-text)]" />,
     },
     {
       id: "review",
@@ -428,28 +462,115 @@ export function ArtistHome({
         onNotify={onNotify}
       />
 
-      {pendingReviewCount > 0 && (
-        <div className="workspace-os-glass border border-amber-500/35 bg-amber-500/5 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <ShieldCheck className="w-5 h-5 text-amber-500 shrink-0" />
-            <div className="min-w-0">
-              <p className="text-xs font-bold text-[var(--bento-text)]">
-                {pendingReviewCount} Studio Proof{pendingReviewCount > 1 ? "s" : ""} Ready for Your Sign-Off
+      {growthOverview && (
+        <section className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--bento-border)] pb-3">
+            <div className="flex items-center gap-2">
+              <TrendingUp className="w-4 h-4 text-[var(--accent-pill-text)]" />
+              <div>
+                <h3 className="text-sm font-bold text-[var(--bento-text)]">
+                  Artist Growth Momentum &amp; Next Actions
+                </h3>
+                <p className="text-[11px] text-[var(--bento-muted)]">
+                  Grounded in your releases, content outcomes, direct fans, and curator pitches.
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => onNavigateSection("growth")}
+              className="inline-flex items-center gap-1 text-xs font-bold text-[var(--accent-pill-text)] hover:underline cursor-pointer"
+            >
+              <span>Open Growth Hub</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+            <div className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] p-3">
+              <p className="text-[10px] font-mono uppercase text-[var(--bento-subtle)]">Direct Fans</p>
+              <p className="text-lg font-bold text-[var(--bento-text)] tabular-nums mt-0.5">
+                {growthOverview.audienceSummary.totalFansCount}
               </p>
-              <p className="text-[11px] text-[var(--bento-muted)] truncate">
-                Inspect watermarked staging previews in the Review Room to approve delivery or request revisions.
+              <p className="text-[10px] text-[var(--bento-muted)] tabular-nums">
+                {growthOverview.audienceSummary.followerCount} page followers
+              </p>
+            </div>
+            <div className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] p-3">
+              <p className="text-[10px] font-mono uppercase text-[var(--bento-subtle)]">Published Posts</p>
+              <p className="text-lg font-bold text-[var(--bento-text)] tabular-nums mt-0.5">
+                {growthOverview.contentReadiness.publishedCount}
+              </p>
+              <p className="text-[10px] text-[var(--bento-muted)] tabular-nums">
+                {growthOverview.contentReadiness.scheduledCount} scheduled · {growthOverview.contentReadiness.totalArtistEnteredViews.toLocaleString()} entered views
+              </p>
+            </div>
+            <div className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] p-3">
+              <p className="text-[10px] font-mono uppercase text-[var(--bento-subtle)]">Measured Clicks</p>
+              <p className="text-lg font-bold text-[var(--bento-text)] tabular-nums mt-0.5">
+                {growthOverview.audienceSummary.measuredSmartLinkClicks30d}
+              </p>
+              <p className="text-[10px] text-[var(--bento-muted)] tabular-nums">
+                {growthOverview.audienceSummary.measuredPageViews30d} public page views
+              </p>
+            </div>
+            <div className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] p-3">
+              <p className="text-[10px] font-mono uppercase text-[var(--bento-subtle)]">Curator &amp; Opps</p>
+              <p className="text-lg font-bold text-[var(--bento-text)] tabular-nums mt-0.5">
+                {growthOverview.discoverySummary.acceptedSubmissionsCount} / {growthOverview.discoverySummary.submissionsCount}
+              </p>
+              <p className="text-[10px] text-[var(--bento-muted)] tabular-nums">
+                {growthOverview.opportunityReadiness.publishedOpportunitiesCount} verified calls open
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={() => onNavigateSection("review")}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-theme-accent px-3.5 py-2 text-xs font-bold shrink-0 cursor-pointer"
-          >
-            <span>Open Review Room</span>
-            <ArrowRight className="w-3.5 h-3.5" />
-          </button>
-        </div>
+
+          {growthOverview.recommendations.filter((r) => r.status === "active").length > 0 && (
+            <div className="space-y-2">
+              {growthOverview.recommendations
+                .filter((r) => r.status === "active")
+                .slice(0, 3)
+                .map((rec) => (
+                  <div
+                    key={rec.id}
+                    className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+                  >
+                    <div className="min-w-0 space-y-0.5">
+                      <p className="text-xs font-bold text-[var(--bento-text)]">{rec.title}</p>
+                      <p className="text-[11px] text-[var(--bento-muted)]">{rec.why}</p>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => onNavigateSection(rec.targetSection)}
+                        className="rounded-lg bg-theme-accent px-2.5 py-1.5 text-[11px] font-bold text-white cursor-pointer"
+                      >
+                        {rec.actionLabel}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleRecStatus(rec.id, "completed")}
+                        className="rounded-lg border border-[var(--bento-border)] bg-[var(--bento-card)] p-1.5 text-emerald-500 hover:border-emerald-500/50 cursor-pointer"
+                        title="Mark action done"
+                        aria-label="Mark growth action done"
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleRecStatus(rec.id, "dismissed")}
+                        className="rounded-lg border border-[var(--bento-border)] bg-[var(--bento-card)] p-1.5 text-[var(--bento-subtle)] hover:text-rose-500 cursor-pointer"
+                        title="Dismiss"
+                        aria-label="Dismiss growth action"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+            </div>
+          )}
+        </section>
       )}
 
       {pendingReviewCount > 0 && (

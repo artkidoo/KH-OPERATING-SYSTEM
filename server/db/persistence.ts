@@ -98,6 +98,16 @@ const ARRAY_COLLECTIONS = [
   "guidance_dismissals",
   "artist_artwork_projects",
   "artist_artwork_usage_logs",
+  "growth_recommendation_states",
+  "artist_fans",
+  "artist_follows",
+  "discovery_playlists",
+  "curator_profiles",
+  "playlist_submissions",
+  "artist_opportunities",
+  "artist_opportunity_applications",
+  "growth_tracking_events",
+  "moderation_reports",
 ] as const;
 
 export type ArrayCollectionKey = (typeof ARRAY_COLLECTIONS)[number];
@@ -186,6 +196,16 @@ export function createEmptyDatabase(): DatabaseSchema {
     guidance_dismissals: [],
     artist_artwork_projects: [],
     artist_artwork_usage_logs: [],
+    growth_recommendation_states: [],
+    artist_fans: [],
+    artist_follows: [],
+    discovery_playlists: [],
+    curator_profiles: [],
+    playlist_submissions: [],
+    artist_opportunities: [],
+    artist_opportunity_applications: [],
+    growth_tracking_events: [],
+    moderation_reports: [],
     platform_settings: {
       id: "global",
       maintenanceMode: false,
@@ -208,6 +228,13 @@ export function createEmptyDatabase(): DatabaseSchema {
       businessDocumentTemplates: null,
       homepageExperience: null,
       brandCreativeCatalogInitialized: false,
+      growthEngineConfig: {
+        freeMaxFans: 250,
+        freeMonthlySubmissions: 3,
+        requireCuratorVerification: true,
+        autoPublishVerifiedOpportunities: true,
+        updatedAt: now,
+      },
     },
   };
 }

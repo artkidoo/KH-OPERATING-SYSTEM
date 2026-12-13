@@ -47,6 +47,8 @@ import {
   Wand2,
   Calendar,
   Palette,
+  TrendingUp,
+  Users,
 } from "lucide-react";
 
 export type ShellSection =
@@ -60,6 +62,10 @@ export type ShellSection =
   | "artwork"
   | "marketing"
   | "content"
+  | "growth"
+  | "fans"
+  | "playlists"
+  | "collaborations"
   | "creative"
   | "catalog"
   | "opportunities"
@@ -91,6 +97,10 @@ const CREATIVE_SECTIONS = new Set<ShellSection>([
   "artwork",
   "asset-kits",
   "content",
+  "growth",
+  "fans",
+  "playlists",
+  "collaborations",
   "creative",
   "catalog",
   "opportunities",
@@ -154,6 +164,8 @@ export function WorkspaceShell({
   const quickApps: QuickAppShortcut[] = [
     { section: "releases", label: "Releases", icon: <Disc3 className="w-3.5 h-3.5" /> },
     { section: "artwork", label: "Artwork Studio", icon: <Palette className="w-3.5 h-3.5" /> },
+    { section: "growth", label: "Growth Hub", icon: <TrendingUp className="w-3.5 h-3.5" /> },
+    { section: "fans", label: "Fan CRM", icon: <Users className="w-3.5 h-3.5" /> },
     { section: "asset-kits", label: "Career Kits", icon: <Package className="w-3.5 h-3.5" /> },
     { section: "review", label: "Review Room", icon: <ShieldCheck className="w-3.5 h-3.5" /> },
     { section: "library", label: "Asset Library", icon: <LibraryBig className="w-3.5 h-3.5" /> },

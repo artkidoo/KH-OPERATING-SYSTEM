@@ -52,6 +52,9 @@ import { registerBillingRoutes } from "./billing/billingRoutes";
 import { registerCultureRoutes } from "./routes/cultureRoutes";
 import { registerLifecycleRoutes } from "./routes/lifecycleRoutes";
 import { registerArtistArtworkRoutes } from "./ai/artistArtworkRoutes";
+import { registerGrowthEngineRoutes, sanitizeContentPerformancePayload } from "./routes/growthEngineRoutes";
+import { registerAudienceDiscoveryRoutes } from "./routes/audienceDiscoveryRoutes";
+import { registerCareerNetworkRoutes } from "./routes/careerNetworkRoutes";
 import {
   CULTURE_CONTENT_TYPES,
   CULTURE_FRANCHISES,
@@ -3397,6 +3400,35 @@ const handleUpdateArtistDna = (req: AuthenticatedRequest, res: Response) => {
     }
   }
 
+  if (Array.isArray(body.upcomingShows)) {
+    for (const show of body.upcomingShows) {
+      if (show?.ticketUrl) {
+        const c = validateAssetUrlField(show.ticketUrl, "upcomingShows.ticketUrl");
+        if (!c.ok) return res.status(400).json({ error: c.error });
+      }
+    }
+  }
+  if (Array.isArray(body.announcements)) {
+    for (const ann of body.announcements) {
+      if (ann?.linkUrl) {
+        const c = validateAssetUrlField(ann.linkUrl, "announcements.linkUrl");
+        if (!c.ok) return res.status(400).json({ error: c.error });
+      }
+    }
+  }
+  if (Array.isArray(body.featuredLinks)) {
+    for (const lnk of body.featuredLinks) {
+      if (lnk?.url) {
+        const c = validateAssetUrlField(lnk.url, "featuredLinks.url");
+        if (!c.ok) return res.status(400).json({ error: c.error });
+      }
+    }
+  }
+  if (body.supportCta?.url) {
+    const c = validateAssetUrlField(body.supportCta.url, "supportCta.url");
+    if (!c.ok) return res.status(400).json({ error: c.error });
+  }
+
   try {
     const updated = db.updateArtistDNA(req.params.workspaceId, body);
     res.json({ artistDNA: updated });
@@ -4196,6 +4228,10 @@ apiRouter.post("/workspaces/:workspaceId/content-items", requireAuth, requireWor
   if (!refCheck.ok) {
     return res.status(refCheck.status).json({ error: refCheck.error });
   }
+  const perfCheck = sanitizeContentPerformancePayload(req.body);
+  if ("error" in perfCheck) {
+    return res.status(400).json({ error: perfCheck.error });
+  }
 
   const item = db.createContentItem(req.params.workspaceId, {
     title,
@@ -4224,6 +4260,10 @@ apiRouter.post("/workspaces/:workspaceId/content-items", requireAuth, requireWor
     assetId,
     assetIds,
     aiMetadata,
+    ...(perfCheck.publicationUrl !== undefined ? { publicationUrl: perfCheck.publicationUrl } : {}),
+    ...(perfCheck.platformFormat !== undefined ? { platformFormat: perfCheck.platformFormat } : {}),
+    ...(perfCheck.publishedAt !== undefined ? { publishedAt: perfCheck.publishedAt } : {}),
+    ...(perfCheck.performanceLog !== undefined ? { performanceLog: perfCheck.performanceLog } : {}),
   });
 
   db.logActivity(
@@ -4291,8 +4331,19 @@ apiRouter.put("/workspaces/:workspaceId/content-items/:itemId", requireAuth, req
   if (!canEditWorkspaceContent(req.user!, req.params.workspaceId)) {
     return res.status(403).json({ error: "Forbidden: Insufficient permissions to update content items" });
   }
+  const perfCheck = sanitizeContentPerformancePayload(req.body);
+  if ("error" in perfCheck) {
+    return res.status(400).json({ error: perfCheck.error });
+  }
   try {
-    const updated = db.updateContentItem(req.params.itemId, req.params.workspaceId, req.body);
+    const nextUpdates = {
+      ...req.body,
+      ...(req.body?.publicationUrl !== undefined ? { publicationUrl: perfCheck.publicationUrl } : {}),
+      ...(req.body?.platformFormat !== undefined ? { platformFormat: perfCheck.platformFormat } : {}),
+      ...(req.body?.publishedAt !== undefined ? { publishedAt: perfCheck.publishedAt } : {}),
+      ...(req.body?.performanceLog !== undefined ? { performanceLog: perfCheck.performanceLog } : {}),
+    };
+    const updated = db.updateContentItem(req.params.itemId, req.params.workspaceId, nextUpdates);
     res.json({ contentItem: updated });
   } catch (err: any) {
     res.status(400).json({ error: err.message || "Failed to update content item" });
@@ -16403,6 +16454,32 @@ registerArtistArtworkRoutes(apiRouter, {
   canEditWorkspaceContent,
   canDeleteWorkspaceContent,
   validateBoundedString,
+});
+
+registerGrowthEngineRoutes(apiRouter, {
+  requireAuth,
+  requireWorkspaceAccess,
+  requireWorkspaceIdentity,
+  canEditWorkspaceContent,
+});
+
+registerAudienceDiscoveryRoutes(apiRouter, {
+  requireAuth,
+  requireWorkspaceAccess,
+  requireWorkspaceIdentity,
+  rateLimitPublic: authRateLimit,
+  resolveOptionalUser,
+  canEditWorkspaceContent,
+  canDeleteWorkspaceContent,
+});
+
+registerCareerNetworkRoutes(apiRouter, {
+  requireAuth,
+  requireWorkspaceAccess,
+  requireWorkspaceIdentity,
+  requireAdmin,
+  rateLimitPublic: authRateLimit,
+  canEditWorkspaceContent,
 });
 
 

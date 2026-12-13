@@ -16,6 +16,7 @@ import {
   LayoutGrid,
   CalendarClock,
   Award,
+  TrendingUp,
 } from "lucide-react";
 
 const ReleasesView = lazyWithRetry(() =>
@@ -36,6 +37,9 @@ const ArtistContentEngineView = lazyWithRetry(() =>
 const ArtistOpportunitiesPanel = lazyWithRetry(() =>
   import("./ArtistOpportunitiesPanel").then((m) => ({ default: m.ArtistOpportunitiesPanel }))
 );
+const ArtistGrowthHubView = lazyWithRetry(() =>
+  import("./ArtistGrowthHubView").then((m) => ({ default: m.ArtistGrowthHubView }))
+);
 
 const CreativeSubViewFallback = <WorkspaceModuleSkeleton cards={4} />;
 
@@ -44,6 +48,7 @@ type ArtistSubTab =
   | "artwork"
   | "catalog"
   | "content-engine"
+  | "growth"
   | "opportunities"
   | "asset-kits"
   | "resources";
@@ -51,6 +56,14 @@ type ArtistSubTab =
 function mapSectionToSubTab(initialSection: string): ArtistSubTab {
   if (initialSection === "artwork") return "artwork";
   if (initialSection === "content") return "content-engine";
+  if (
+    initialSection === "growth" ||
+    initialSection === "fans" ||
+    initialSection === "playlists" ||
+    initialSection === "collaborations"
+  ) {
+    return "growth";
+  }
   if (initialSection === "creative" || initialSection === "catalog") return "catalog";
   if (initialSection === "opportunities") return "opportunities";
   if (initialSection === "asset-kits" || initialSection === "brand-kits" || initialSection === "presentations") {
@@ -131,6 +144,7 @@ export function CreativeDepartmentView({
     { id: "artwork", label: "Artwork Studio", icon: <Palette className="w-3.5 h-3.5 shrink-0" /> },
     { id: "catalog", label: "Creative Catalog", shortLabel: "Catalog", icon: <LayoutGrid className="w-3.5 h-3.5 shrink-0" /> },
     { id: "content-engine", label: "Content Engine", shortLabel: "Content", icon: <CalendarClock className="w-3.5 h-3.5 shrink-0" /> },
+    { id: "growth", label: "Growth & Fans", shortLabel: "Growth", icon: <TrendingUp className="w-3.5 h-3.5 shrink-0" /> },
     { id: "opportunities", label: "Opportunities", icon: <Award className="w-3.5 h-3.5 shrink-0" /> },
     { id: "asset-kits", label: "Career Kits", icon: <Package className="w-3.5 h-3.5 shrink-0" /> },
     { id: "resources", label: "Resources", icon: <BookOpen className="w-3.5 h-3.5 shrink-0" /> },
@@ -204,6 +218,21 @@ export function CreativeDepartmentView({
           <ArtistContentEngineView
             onNotify={onNotify}
             onNavigateSection={onNavigateSection}
+          />
+        )}
+
+        {artistTab === "growth" && (
+          <ArtistGrowthHubView
+            initialTab={
+              initialSection === "fans" ||
+              initialSection === "playlists" ||
+              initialSection === "collaborations"
+                ? initialSection
+                : "growth"
+            }
+            onNotify={onNotify}
+            onNavigateSection={onNavigateSection}
+            onNavigateTab={onNavigateTab}
           />
         )}
 

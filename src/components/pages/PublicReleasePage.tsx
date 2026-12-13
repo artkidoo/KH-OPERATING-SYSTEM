@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import {
   ArrowLeft,
   ArrowUpRight,
+  Bell,
   Calendar,
   Check,
   Copy,
@@ -63,6 +64,16 @@ function extractReleaseSlug(): string {
   return match ? decodeURIComponent(match[1]) : "";
 }
 
+function readUtmParams(): { utmSource?: string; utmMedium?: string; utmCampaign?: string } {
+  if (typeof window === "undefined") return {};
+  const qs = new URLSearchParams(window.location.search);
+  return {
+    utmSource: qs.get("utm_source") || undefined,
+    utmMedium: qs.get("utm_medium") || undefined,
+    utmCampaign: qs.get("utm_campaign") || undefined,
+  };
+}
+
 export const PublicReleasePage: React.FC<{
   onNavigatePath: (path: string) => void;
   onNavigateTab: (tab: string) => void;
@@ -73,6 +84,13 @@ export const PublicReleasePage: React.FC<{
   const [notFound, setNotFound] = useState<boolean>(false);
   const [copiedUrl, setCopiedUrl] = useState<boolean>(false);
   const [copiedPress, setCopiedPress] = useState<boolean>(false);
+
+  // Direct fan opt-in bound to artistPublicSlug
+  const [fanEmail, setFanEmail] = useState("");
+  const [fanName, setFanName] = useState("");
+  const [consentMarketing, setConsentMarketing] = useState(false);
+  const [subscribing, setSubscribing] = useState(false);
+  const [subscribeNotice, setSubscribeNotice] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
   useEffect(() => {
     const syncSlug = () => setSlug(extractReleaseSlug());
@@ -90,6 +108,7 @@ export const PublicReleasePage: React.FC<{
     }
     setLoading(true);
     setNotFound(false);
+    setSubscribeNotice(null);
     api.publicContent
       .getPublicReleaseBySlug(slug)
       .then((res) => {
@@ -97,6 +116,17 @@ export const PublicReleasePage: React.FC<{
         if (res?.release) {
           setRelease(res.release);
           setNotFound(false);
+
+          const utms = readUtmParams();
+          void api.publicDiscovery
+            .trackEvent({
+              targetType: "release",
+              targetSlug: res.release.slug,
+              targetId: res.release.id,
+              eventType: "page_view",
+              ...utms,
+            })
+            .catch(() => {});
         } else {
           setRelease(null);
           setNotFound(true);
@@ -128,6 +158,59 @@ export const PublicReleasePage: React.FC<{
     () => `data:image/svg+xml;utf8,${encodeURIComponent(qrSvg)}`,
     [qrSvg]
   );
+
+  const handleTrackSmartLink = (platform: string, kind: "smart_link_click" | "presave_click" = "smart_link_click") => {
+    if (!release) return;
+    const utms = readUtmParams();
+    void api.publicDiscovery
+      .trackEvent({
+        targetType: "release",
+        targetSlug: release.slug,
+        targetId: release.id,
+        eventType: kind,
+        platform,
+        ...utms,
+      })
+      .catch(() => {});
+  };
+
+  const handleFanSubscribe = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!release?.artistPublicSlug || subscribing) return;
+    setSubscribeNotice(null);
+    if (!consentMarketing) {
+      setSubscribeNotice({
+        type: "error",
+        text: "Please check the consent box to receive release alerts from this artist.",
+      });
+      return;
+    }
+    setSubscribing(true);
+    try {
+      const utms = readUtmParams();
+      const res = await api.publicDiscovery.subscribeFan(release.artistPublicSlug, {
+        email: fanEmail.trim(),
+        name: fanName.trim() || undefined,
+        consentMarketing,
+        releaseId: release.id,
+        releaseTitle: release.title,
+        ...utms,
+      });
+      setFanEmail("");
+      setFanName("");
+      setSubscribeNotice({
+        type: "success",
+        text: res.message || "You are subscribed for release & tour updates.",
+      });
+    } catch (err: any) {
+      setSubscribeNotice({
+        type: "error",
+        text: err?.message || "Unable to complete fan signup right now.",
+      });
+    } finally {
+      setSubscribing(false);
+    }
+  };
 
   const handleCopyShareUrl = async () => {
     try {
@@ -175,11 +258,11 @@ export const PublicReleasePage: React.FC<{
   if (loading) {
     return (
       <div className="max-w-5xl mx-auto py-14 animate-pulse grid md:grid-cols-[340px_1fr] gap-8">
-        <div className="aspect-square rounded-3xl bg-[#23232A]" />
+        <div className="aspect-square rounded-3xl bg-[var(--bento-elevated)]" />
         <div className="space-y-4 py-4">
-          <div className="h-5 w-36 rounded bg-[#23232A]" />
-          <div className="h-10 w-72 rounded bg-[#23232A]" />
-          <div className="h-24 w-full rounded-xl bg-[#23232A]" />
+          <div className="h-5 w-36 rounded bg-[var(--bento-elevated)]" />
+          <div className="h-10 w-72 rounded bg-[var(--bento-elevated)]" />
+          <div className="h-24 w-full rounded-xl bg-[var(--bento-elevated)]" />
         </div>
       </div>
     );
@@ -188,8 +271,8 @@ export const PublicReleasePage: React.FC<{
   if (notFound || !release) {
     return (
       <div className="max-w-2xl mx-auto py-20 text-center space-y-5">
-        <div className="w-16 h-16 mx-auto rounded-2xl bg-[#23232A] border border-zinc-800 flex items-center justify-center">
-          <Disc3 className="w-7 h-7 text-zinc-400" />
+        <div className="w-16 h-16 mx-auto rounded-2xl bg-[var(--bento-elevated)] border border-[var(--bento-border)] flex items-center justify-center">
+          <Disc3 className="w-7 h-7 text-[var(--bento-muted)]" />
         </div>
         <div className="space-y-2">
           <p className="text-[11px] font-bold uppercase tracking-[0.22em] text-red-400">
@@ -204,10 +287,10 @@ export const PublicReleasePage: React.FC<{
         </div>
         <button
           type="button"
-          onClick={() => onNavigateTab("overview")}
+          onClick={() => onNavigateTab("trending")}
           className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#991B1B] hover:bg-[#7F1D1D] text-white text-xs font-bold transition-colors cursor-pointer"
         >
-          <ArrowLeft className="w-4 h-4" /> Return to KeedoHub
+          <ArrowLeft className="w-4 h-4" /> Explore KeedoHub Discovery
         </button>
       </div>
     );
@@ -234,10 +317,10 @@ export const PublicReleasePage: React.FC<{
         ) : (
           <button
             type="button"
-            onClick={() => onNavigateTab("overview")}
+            onClick={() => onNavigateTab("trending")}
             className="inline-flex items-center gap-1.5 text-xs font-bold text-[var(--bento-muted)] hover:text-[var(--bento-text)] cursor-pointer"
           >
-            <ArrowLeft className="w-3.5 h-3.5" /> KeedoHub
+            <ArrowLeft className="w-3.5 h-3.5" /> KeedoHub Discovery
           </button>
         )}
 
@@ -323,7 +406,7 @@ export const PublicReleasePage: React.FC<{
           </div>
         </div>
 
-        {/* Details, Smart Links & Tracklist */}
+        {/* Details, Smart Links, Fan Capture & Tracklist */}
         <div className="rounded-3xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-6 sm:p-8 space-y-6">
           <div className="space-y-3 border-b border-[var(--bento-border)] pb-6">
             <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold uppercase tracking-[0.2em] text-red-400">
@@ -378,7 +461,7 @@ export const PublicReleasePage: React.FC<{
           {(primaryListenUrl || preSaveUrl || smartLinkEntries.length > 0) && (
             <div className="space-y-3">
               <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--bento-muted)]">
-                Listen & Smart Links
+                Listen &amp; Smart Links
               </p>
               <div className="flex flex-wrap gap-2.5">
                 {primaryListenUrl && (
@@ -386,6 +469,7 @@ export const PublicReleasePage: React.FC<{
                     href={primaryListenUrl}
                     target="_blank"
                     rel="noopener noreferrer"
+                    onClick={() => handleTrackSmartLink("primary_stream", "smart_link_click")}
                     className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#991B1B] hover:bg-[#7F1D1D] text-white text-xs font-bold transition-colors"
                   >
                     <Headphones className="w-4 h-4" /> Stream Now
@@ -397,6 +481,7 @@ export const PublicReleasePage: React.FC<{
                     href={preSaveUrl}
                     target="_blank"
                     rel="noopener noreferrer"
+                    onClick={() => handleTrackSmartLink("pre_save", "presave_click")}
                     className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-red-800/50 bg-red-950/25 hover:bg-red-950/40 text-xs font-bold text-red-200 transition-colors"
                   >
                     Pre-Save Release
@@ -409,6 +494,7 @@ export const PublicReleasePage: React.FC<{
                     href={href}
                     target="_blank"
                     rel="noopener noreferrer"
+                    onClick={() => handleTrackSmartLink(dsp, "smart_link_click")}
                     className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] hover:border-zinc-500 text-xs font-semibold text-[var(--bento-text)] capitalize transition-colors"
                   >
                     {dsp}
@@ -419,7 +505,64 @@ export const PublicReleasePage: React.FC<{
             </div>
           )}
 
-          {/* Tracklist Metadata Only — Private audio masters are strictly never exposed publicly */}
+          {/* Direct Release & Tour Opt-In (when artist public page is enabled) */}
+          {release.artistPublicSlug && (
+            <form
+              onSubmit={handleFanSubscribe}
+              className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] p-4 space-y-3"
+            >
+              <div className="flex items-center gap-2 text-xs font-bold text-[var(--bento-text)]">
+                <Bell className="w-3.5 h-3.5 text-red-400" />
+                <span>Get Direct Release &amp; Tour Updates from {release.artistName}</span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <input
+                  type="email"
+                  required
+                  value={fanEmail}
+                  onChange={(e) => setFanEmail(e.target.value)}
+                  placeholder="Your email *"
+                  className="rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)]"
+                />
+                <input
+                  type="text"
+                  value={fanName}
+                  onChange={(e) => setFanName(e.target.value)}
+                  placeholder="Name (optional)"
+                  className="rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)]"
+                />
+                <button
+                  type="submit"
+                  disabled={subscribing}
+                  className="rounded-xl bg-theme-accent px-3.5 py-2 text-xs font-bold text-white cursor-pointer disabled:opacity-50"
+                >
+                  {subscribing ? "Saving..." : "Join Fan List"}
+                </button>
+              </div>
+              <label className="inline-flex items-start gap-2 text-[11px] text-[var(--bento-muted)] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={consentMarketing}
+                  onChange={(e) => setConsentMarketing(e.target.checked)}
+                  className="mt-0.5"
+                />
+                <span>
+                  I agree to receive direct music release and show emails from {release.artistName}.
+                </span>
+              </label>
+              {subscribeNotice && (
+                <p
+                  className={`text-xs font-medium ${
+                    subscribeNotice.type === "success" ? "text-emerald-400" : "text-rose-400"
+                  }`}
+                >
+                  {subscribeNotice.text}
+                </p>
+              )}
+            </form>
+          )}
+
+          {/* Tracklist Metadata Only */}
           {release.tracks && release.tracks.length > 0 && (
             <div className="space-y-3">
               <div className="flex items-center justify-between">

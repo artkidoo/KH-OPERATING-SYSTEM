@@ -19,7 +19,11 @@ export type Capability =
   | 'secure_sharing'
   | 'team_collaboration'
   | 'premium_templates'
-  | 'advanced_storage';
+  | 'advanced_storage'
+  | 'growth_intelligence_advanced'
+  | 'fan_crm_segments_export'
+  | 'unlimited_playlist_submissions'
+  | 'utm_campaign_analytics';
 
 const BASE_FREE_CAPS: Capability[] = [
   'basic_workspace',
@@ -42,6 +46,10 @@ const ARTIST_PRO_EXTRA: Capability[] = [
   'secure_sharing',
   'premium_templates',
   'advanced_storage',
+  'growth_intelligence_advanced',
+  'fan_crm_segments_export',
+  'unlimited_playlist_submissions',
+  'utm_campaign_analytics',
 ];
 
 export const PLAN_CAPABILITIES: Record<MembershipPlan, Capability[]> = {

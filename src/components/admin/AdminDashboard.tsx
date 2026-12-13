@@ -70,6 +70,7 @@ import { SeoDiscoverabilityTab } from "./SeoDiscoverabilityTab";
 import { OutboxIntegrationsTab } from "./OutboxIntegrationsTab";
 import { SystemInventoryTab } from "./SystemInventoryTab";
 import { LifecycleCommandTab } from "./LifecycleCommandTab";
+import { AdminGrowthDiscoveryTab } from "./AdminGrowthDiscoveryTab";
 import { ProductionCenter } from "../ProductionCenter";
 import { hasAdminAccess, hasFullAdminAccess, getEffectiveAdminRole } from "../../utils/adminAccess";
 import { OpsConsole, OpsSection } from "./OpsConsole";
@@ -91,6 +92,7 @@ export type AdminSubTab =
   | "cms"
   | "homepage"
   | "seo"
+  | "growth-discovery"
   | "comms-integrations"
   | "systems-inventory"
   | "activity"
@@ -135,6 +137,7 @@ const SUB_TAB_PATH: Record<AdminSubTab, string> = {
   cms: "cms",
   homepage: "homepage",
   seo: "seo",
+  "growth-discovery": "growth-discovery",
   "comms-integrations": "integrations",
   "systems-inventory": "inventory",
   activity: "activity",
@@ -565,6 +568,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             icon: <Globe className="w-3.5 h-3.5" />,
             description:
               "Preview, customize, publish & safely revert KeedoHub's switchable homepage architectures",
+          },
+          {
+            id: "growth-discovery",
+            label: "Growth & Discovery Ops",
+            shortLabel: "Discovery Ops",
+            icon: <Compass className="w-3.5 h-3.5" />,
+            description:
+              "Verified artist opportunities, playlist curator approvals, moderation reports & growth quotas",
           },
           {
             id: "seo",
@@ -1324,6 +1335,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             )}
             {safeSubTab === "seo" && (
               <SeoDiscoverabilityTab currentUserRole={effectiveRole} onRefreshStats={fetchOverviewStats} />
+            )}
+            {safeSubTab === "growth-discovery" && (
+              <AdminGrowthDiscoveryTab currentUserRole={effectiveRole} onRefreshStats={fetchOverviewStats} />
             )}
             {safeSubTab === "systems-inventory" && (
               <SystemInventoryTab currentUserRole={effectiveRole} />

@@ -30,7 +30,11 @@ export type EntitlementCapability =
   | "brand_kits"
   | "sharing_advanced"
   | "multi_collaborator"
-  | "priority_production";
+  | "priority_production"
+  | "growth_intelligence_advanced"
+  | "fan_crm_segments_export"
+  | "unlimited_playlist_submissions"
+  | "utm_campaign_analytics";
 
 export interface PlanPricingSpec {
   monthlyUSD: number;
@@ -138,6 +142,10 @@ export const ARTIST_PRO_CAPABILITIES: EntitlementCapability[] = [
   "epk_pro",
   "bulk_export",
   "priority_production",
+  "growth_intelligence_advanced",
+  "fan_crm_segments_export",
+  "unlimited_playlist_submissions",
+  "utm_campaign_analytics",
 ];
 
 export const BRAND_FREE_CAPABILITIES: EntitlementCapability[] = [
