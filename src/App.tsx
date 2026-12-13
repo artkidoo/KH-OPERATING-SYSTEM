@@ -154,9 +154,6 @@ const PortfolioPage = lazyWithRetry(() =>
 const ForArtistsPage = lazyWithRetry(() =>
   import("./components/pages/ForArtistsPage").then((m) => ({ default: m.ForArtistsPage }))
 );
-const ForBusinessesPage = lazyWithRetry(() =>
-  import("./components/pages/ForBusinessesPage").then((m) => ({ default: m.ForBusinessesPage }))
-);
 const HowItWorksPage = lazyWithRetry(() =>
   import("./components/pages/HowItWorksPage").then((m) => ({ default: m.HowItWorksPage }))
 );
@@ -165,9 +162,6 @@ const PublicArtistPage = lazyWithRetry(() =>
 );
 const PublicReleasePage = lazyWithRetry(() =>
   import("./components/pages/PublicReleasePage").then((m) => ({ default: m.PublicReleasePage }))
-);
-const PublicBrandPage = lazyWithRetry(() =>
-  import("./components/pages/PublicBrandPage").then((m) => ({ default: m.PublicBrandPage }))
 );
 const CommandPalette = lazyWithRetry(() =>
   import("./components/CommandPalette").then((m) => ({ default: m.CommandPalette }))
@@ -216,7 +210,8 @@ function MainAppContent() {
       if (params.get("view") === "membership" || params.get("billingCallback") === "1") {
         return "command-center";
       }
-      return getTabFromPath(window.location.pathname);
+      const tab = getTabFromPath(window.location.pathname);
+      return tab === "for-businesses" || tab === "public-brand" ? "for-artists" : tab;
     }
     return "overview";
   });
@@ -285,6 +280,8 @@ function MainAppContent() {
     if (tab === "workspace-hub" || (tab as string) === "workspace" || (tab as string) === "creative-radar") {
       resolvedTab = "command-center";
       targetSection = targetSection || "home";
+    } else if (tab === "for-businesses" || tab === "public-brand") {
+      resolvedTab = "for-artists";
     } else if (tab === "artist-os" || tab === "artist-brain") {
       resolvedTab = "command-center";
       targetSection = targetSection || "releases";
@@ -576,22 +573,6 @@ function MainAppContent() {
                   />
                 )}
 
-                {activeTab === "for-businesses" && (
-                  <ForBusinessesPage
-                    onNavigateTab={setActiveTab}
-                    openBriefModal={(identity) => {
-                      setBriefProjectType(identity);
-                      setIsBriefOpen(true);
-                    }}
-                    openSignup={(identity, destination) => {
-                      setAuthIdentity(identity);
-                      setAuthModalMode("signup");
-                      setAuthSuccessDestination(destination || null);
-                      setIsAuthModalOpen(true);
-                    }}
-                  />
-                )}
-
                 {activeTab === "removed" && <RemovedTools />}
 
                 {(activeTab === "command-center" ||
@@ -710,9 +691,7 @@ function MainAppContent() {
               <PublicReleasePage onNavigatePath={navigatePath} onNavigateTab={setActiveTab} />
             )}
 
-            {activeTab === "public-brand" && (
-              <PublicBrandPage onNavigatePath={navigatePath} onNavigateTab={setActiveTab} />
-            )}
+
                 </>
                 </Suspense>
               </RouteErrorBoundary>

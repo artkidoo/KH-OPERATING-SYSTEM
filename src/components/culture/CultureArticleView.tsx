@@ -27,7 +27,7 @@ interface CultureArticleViewProps {
   onBack: () => void;
   onSelectArticle: (article: CmsBlogPost) => void;
   onOpenToolTab: (toolId?: string) => void;
-  onOpenAuth?: (mode: "login" | "signup", defaultIdentity?: "artist" | "brand") => void;
+  onOpenAuth?: (mode: "login" | "signup", defaultIdentity?: "artist") => void;
   onNavigateTab?: (tab: string, section?: string) => void;
   activeWorkspaceId?: string;
   onArticleViewRecorded?: (slug: string, viewCount: number, uniqueViewCount: number) => void;
@@ -105,7 +105,7 @@ export const CultureArticleView: React.FC<CultureArticleViewProps> = ({
       return;
     }
     if (onOpenAuth) {
-      onOpenAuth("signup", article.pillar === "brand" ? "brand" : "artist");
+      onOpenAuth("signup", "artist");
     } else if (onNavigateTab) {
       onNavigateTab("overview");
     }
@@ -365,7 +365,7 @@ export const CultureArticleView: React.FC<CultureArticleViewProps> = ({
       <div className="max-w-5xl mx-auto pt-10">
         <NativePromotionSlot
           placement="editorial_native"
-          audience={article.pillar === "brand" ? "brand" : article.pillar === "artist" ? "artist" : "all"}
+          audience={article.pillar === "artist" ? "artist" : "all"}
           preloadedCampaign={nativePromotion}
           surfacePath={`/journal/${article.slug}`}
           workspaceId={activeWorkspaceId}

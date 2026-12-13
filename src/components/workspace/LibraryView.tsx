@@ -330,26 +330,12 @@ export function LibraryView({
               className="w-full sm:w-auto rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs font-semibold text-[var(--bento-text)] focus:outline-none focus:border-[var(--accent-color)] cursor-pointer"
             >
               <option value="all">All File Types</option>
-              {identity === "brand" ? (
-                <>
-                  <option value="brand">Brand Studio</option>
-                  <option value="artwork">Logos & Vectors</option>
-                  <option value="social">Social Graphics & Kits</option>
-                  <option value="presentation">Presentations & Decks</option>
-                  <option value="motion">Motion & Video</option>
-                  <option value="photo">Brand Photography</option>
-                  <option value="document">Corporate Documents</option>
-                </>
-              ) : (
-                <>
-                  <option value="artwork">Artwork & Covers</option>
-                  <option value="photo">Photography</option>
-                  <option value="social">Social Graphics</option>
-                  <option value="motion">Motion & Video</option>
-                  <option value="audio">Audio & Masters</option>
-                  <option value="document">Documents & EPK</option>
-                </>
-              )}
+               <option value="artwork">Artwork & Covers</option>
+               <option value="photo">Photography</option>
+               <option value="social">Social Graphics</option>
+               <option value="motion">Motion & Video</option>
+               <option value="audio">Audio & Masters</option>
+               <option value="document">Documents & EPK</option>
             </select>
 
             {identity === "artist" && releases.length > 0 && (

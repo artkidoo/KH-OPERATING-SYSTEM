@@ -22,14 +22,14 @@ const SECURITY_PILLARS = [
     icon: Key,
     tone: "text-blue-500 border-blue-500/25 bg-blue-500/10",
     title: "Workspace Tenant Isolation",
-    copy: "Workspaces are architecturally segregated so accounts cannot read or query data across workspace boundaries between competing artists, labels, and brands.",
+    copy: "Workspaces are architecturally segregated so accounts cannot read or query data across workspace boundaries between competing artists, managers, and labels.",
   },
   {
     index: "03",
     icon: EyeOff,
     tone: "text-purple-500 border-purple-500/25 bg-purple-500/10",
     title: "Zero Unauthorized Model Training",
-    copy: "Your unreleased stems, lyrics, demos, and brand positioning remain strictly protected and are never used to train public generative foundation models.",
+    copy: "Your unreleased stems, lyrics, demos, and release strategy remain strictly protected and are never used to train public generative foundation models.",
   },
 ] as const;
 

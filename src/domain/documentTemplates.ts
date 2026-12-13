@@ -4,34 +4,16 @@ import {
   resolveTemplateByAnyId,
 } from "../data/businessDocuments";
 
-// KeedoHub Documents Bridge
-// Bridges legacy DOC_TEMPLATES consumers onto the centrally governed canonical registry.
+// KeedoHub Documents Bridge (Artist-only active surface under ADR-020)
+// Bridges legacy DOC_TEMPLATES consumers onto the centrally governed Artist document registry.
 
 export type DocType =
-  | "company_profile"
-  | "brand_proposal"
-  | "proposal"
-  | "quotation"
-  | "quote"
-  | "invoice"
-  | "letterhead"
-  | "capability_statement"
-  | "business_presentation"
-  | "company_presentation"
-  | "presentation"
-  | "media_kit"
   | "press_kit"
-  | "marketing_documents"
-  | "agreements"
   | "contract"
-  | "social_kit"
-  | "guidelines"
   | "schedule"
   | "epk"
-  | "brief"
-  | "deck"
-  | "receipt"
-  | "nda";
+  | "agreements"
+  | "media_kit";
 
 export interface DocField {
   key: string;
@@ -44,50 +26,41 @@ export interface DocTemplate {
   type: DocType;
   canonicalTemplateId: string;
   label: string;
-  category: "Company" | "Sales" | "Finance" | "Presentations" | "Press" | "Marketing" | "Legal";
-  tracks: ("artist" | "brand")[];
+  category: "Press" | "Legal" | "Management" | "Live";
+  tracks: "artist"[];
   fields: DocField[];
   body: (d: Record<string, string>) => string;
 }
 
 function mapCategory(cat: BusinessDocumentTemplate["category"]): DocTemplate["category"] {
   switch (cat) {
-    case "sales":
-      return "Sales";
-    case "finance":
-      return "Finance";
-    case "decks":
-      return "Presentations";
-    case "media":
-    case "artist_press":
-    case "release":
-      return "Press";
-    case "brand":
-      return "Marketing";
     case "legal":
       return "Legal";
+    case "sales":
+    case "finance":
+      return "Management";
+    case "decks":
+      return "Live";
     default:
-      return "Company";
+      return "Press";
   }
 }
 
+const ARTIST_DOCUMENT_TEMPLATES = defaultBusinessDocumentTemplates.filter(
+  (tpl) => tpl.audience !== "brand"
+);
+
 function mapToDocTemplate(type: DocType, canonicalId: string): DocTemplate {
   const tpl =
-    resolveTemplateByAnyId(defaultBusinessDocumentTemplates, canonicalId) ||
-    defaultBusinessDocumentTemplates[0];
-  const tracks: ("artist" | "brand")[] =
-    tpl.audience === "artist"
-      ? ["artist"]
-      : tpl.audience === "brand"
-      ? ["brand"]
-      : ["artist", "brand"];
+    resolveTemplateByAnyId(ARTIST_DOCUMENT_TEMPLATES, canonicalId) ||
+    ARTIST_DOCUMENT_TEMPLATES[0];
 
   return {
     type,
     canonicalTemplateId: tpl.id,
     label: tpl.name,
     category: mapCategory(tpl.category),
-    tracks,
+    tracks: ["artist"],
     fields: tpl.fields.map((f) => ({
       key: f.key,
       label: f.label,
@@ -112,37 +85,19 @@ function mapToDocTemplate(type: DocType, canonicalId: string): DocTemplate {
 }
 
 const DOC_TYPE_MAPPINGS: Array<[DocType, string]> = [
-  ["company_profile", "brand-company-profile"],
-  ["brand_proposal", "brand-proposal"],
-  ["proposal", "brand-proposal"],
-  ["quotation", "brand-quotation"],
-  ["quote", "brand-quotation"],
-  ["invoice", "brand-invoice"],
-  ["letterhead", "brand-letterhead"],
-  ["capability_statement", "brand-company-profile"],
-  ["business_presentation", "brand-proposal"],
-  ["company_presentation", "brand-proposal"],
-  ["presentation", "brand-proposal"],
-  ["media_kit", "brand-company-profile"],
-  ["press_kit", "artist-press-release"],
-  ["marketing_documents", "brand-proposal"],
-  ["agreements", "brand-service-agreement"],
-  ["contract", "artist-collaboration-agreement"],
-  ["social_kit", "brand-stationery"],
-  ["guidelines", "brand-company-profile"],
-  ["schedule", "artist-release-onesheet"],
   ["epk", "artist-epk"],
-  ["brief", "brand-proposal"],
-  ["deck", "brand-proposal"],
-  ["receipt", "brand-receipt"],
-  ["nda", "brand-nda"],
+  ["media_kit", "artist-biography"],
+  ["press_kit", "artist-press-release"],
+  ["schedule", "artist-release-onesheet"],
+  ["contract", "artist-collaboration-agreement"],
+  ["agreements", "artist-management-agreement"],
 ];
 
 export const DOC_TEMPLATES: DocTemplate[] = DOC_TYPE_MAPPINGS.map(([docType, canonicalId]) =>
   mapToDocTemplate(docType, canonicalId)
 );
 
-export const CANONICAL_DOCUMENT_TEMPLATES: BusinessDocumentTemplate[] = defaultBusinessDocumentTemplates;
+export const CANONICAL_DOCUMENT_TEMPLATES: BusinessDocumentTemplate[] = ARTIST_DOCUMENT_TEMPLATES;
 
 export function templateFor(t: string): DocTemplate {
   return DOC_TEMPLATES.find((d) => d.type === t || d.canonicalTemplateId === t) ?? DOC_TEMPLATES[0];

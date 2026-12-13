@@ -1,35 +1,25 @@
-// PHASE 2 — membership resolution + demo seeding (additive).
-// planForWorkspace + demo content helpers. Additive only.
+// PHASE 2 — Artist-only membership resolution + demo summary.
 import { planForWorkspace, MembershipPlan } from "./membership";
 
 export type MembershipTier = "free" | "pro";
 
 export function resolveMembershipPlan(
-  identity: "artist" | "brand" | string | undefined,
+  _identity: string | undefined,
   workspace: { settings?: Record<string, unknown> } | null | undefined
 ): MembershipPlan {
-  const id = identity === "brand" ? "brand" : "artist";
   const raw = (workspace?.settings as Record<string, unknown> | undefined)?.membershipTier;
   const tier: MembershipTier = raw === "pro" ? "pro" : "free";
-  return planForWorkspace(id, tier);
+  return planForWorkspace("artist", tier);
 }
 
 export interface DemoSeedSummary {
-  kind: "artist" | "brand";
+  kind: "artist";
   projectTitle: string;
   sections: string[];
   highlights: string[];
 }
 
-export function demoSeedFor(identity: "artist" | "brand"): DemoSeedSummary {
-  if (identity === "brand") {
-    return {
-      kind: "brand",
-      projectTitle: "Brand Refresh",
-      sections: ["Brief", "Brand Assets", "Social Content", "Presentations", "Documents", "Final Deliverables"],
-      highlights: ["logos", "social assets", "presentation", "business documents"],
-    };
-  }
+export function demoSeedFor(_identity?: string): DemoSeedSummary {
   return {
     kind: "artist",
     projectTitle: "LIGHT",

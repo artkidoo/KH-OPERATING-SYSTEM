@@ -131,7 +131,6 @@ export const ContactPage: React.FC<PageProps> = ({ openBriefModal }) => {
                   className="w-full rounded-xl border border-[var(--bento-border)] bg-[var(--bento-input)] px-3.5 py-2.5 text-sm text-[var(--bento-text)] focus:border-[var(--accent-color)] focus:outline-none"
                 >
                   <option value="Artist Workspace Setup">Artist Workspace Setup</option>
-                  <option value="Brand Workspace Setup">Brand Workspace Setup</option>
                   <option value="Cover Artwork Commission">Cover Artwork Commission</option>
                   <option value="Partnership & Press">Partnership &amp; Press</option>
                   <option value="Technical Support">Technical Support</option>
@@ -147,7 +146,7 @@ export const ContactPage: React.FC<PageProps> = ({ openBriefModal }) => {
                   rows={4}
                   value={message}
                   onChange={(e) => setMessage(e.target.value)}
-                  placeholder="Describe your release, brand project goals, or question..."
+                  placeholder="Describe your release, visual direction goals, or question..."
                   className="w-full resize-none rounded-xl border border-[var(--bento-border)] bg-[var(--bento-input)] px-3.5 py-2.5 text-sm text-[var(--bento-text)] focus:border-[var(--accent-color)] focus:outline-none"
                 />
               </label>

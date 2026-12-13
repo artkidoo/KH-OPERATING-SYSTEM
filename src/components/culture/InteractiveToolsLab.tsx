@@ -15,7 +15,7 @@ import type { CultureInteractiveToolId, CultureInteractiveToolResult } from "../
 interface InteractiveToolSpec {
   id: CultureInteractiveToolId;
   name: string;
-  track: "artist" | "brand" | "all";
+  track: "artist" | "all";
   summary: string;
   defaultInput: Record<string, string>;
   fields: Array<{
@@ -30,23 +30,23 @@ interface InteractiveToolSpec {
 const TOOL_SPECS: InteractiveToolSpec[] = [
   {
     id: "brand_audit",
-    name: "Brand Audit Diagnostic",
-    track: "brand",
-    summary: "Score positioning clarity, offer coherence, visual consistency, and collateral readiness.",
+    name: "Artist Identity Audit",
+    track: "artist",
+    summary: "Score artist positioning clarity, visual consistency across releases, and press kit readiness.",
     defaultInput: {
       brandName: "",
-      industry: "Hospitality & Lifestyle",
+      industry: "Afro-Fusion / Alté",
       valueProposition: "",
       visualConsistency: "developing",
       documentationState: "fragmented",
     },
     fields: [
-      { key: "brandName", label: "Brand / Venture Name", placeholder: "e.g., Studio Kora Lagos" },
-      { key: "industry", label: "Primary Sector", placeholder: "e.g., Hospitality, SaaS, Fashion" },
+      { key: "brandName", label: "Artist / Project Name", placeholder: "e.g., Kora Sound" },
+      { key: "industry", label: "Primary Genre / Sonic Lane", placeholder: "e.g., Afro-R&B, Alté, Electronic" },
       {
         key: "valueProposition",
-        label: "Core Offer & Differentiator",
-        placeholder: "State who you serve and why your product/service wins in one sentence.",
+        label: "Signature Sound & Narrative",
+        placeholder: "State your sonic lane and what makes listeners connect in one sentence.",
         multiline: true,
       },
       {
@@ -57,7 +57,7 @@ const TOOL_SPECS: InteractiveToolSpec[] = [
       },
       {
         key: "documentationState",
-        label: "Proposals & Contracts State",
+        label: "Split Sheets & Press Kit State",
         placeholder: "fragmented",
         options: ["none", "fragmented", "governed"],
       },
@@ -120,10 +120,9 @@ const TOOL_SPECS: InteractiveToolSpec[] = [
       angle: "Behind-the-craft process & cultural storytelling",
     },
     fields: [
-      { key: "subject", label: "Track, Product, or Studio Focus", placeholder: "What are you introducing?" },
-      { key: "identity", label: "Creator Mode", placeholder: "artist", options: ["artist", "brand"] },
-      { key: "platforms", label: "Priority Channels", placeholder: "Reels, TikTok, X, LinkedIn" },
-      { key: "angle", label: "Signature Voice / Theme", placeholder: "Documentary studio POV, founder essays..." },
+      { key: "subject", label: "Track, Era, or Studio Focus", placeholder: "What are you introducing?" },
+      { key: "platforms", label: "Priority Channels", placeholder: "Reels, TikTok, YouTube Shorts, X" },
+      { key: "angle", label: "Signature Voice / Theme", placeholder: "Studio session breakdown, acoustic POV..." },
     ],
   },
   {
@@ -146,20 +145,20 @@ const TOOL_SPECS: InteractiveToolSpec[] = [
   },
   {
     id: "campaign_planner",
-    name: "Campaign & Launch Planner",
-    track: "brand",
-    summary: "Structure pre-heat, launch conversion, and post-launch proof waves across owned and social channels.",
+    name: "Release Campaign Planner",
+    track: "artist",
+    summary: "Structure pre-heat, release conversion, and post-drop momentum waves across DSPs and social channels.",
     defaultInput: {
       campaignName: "",
       windowWeeks: "6",
       offer: "",
-      channels: "Journal / Email Digest, Instagram, WhatsApp Broadcast",
+      channels: "Journal / Email List, Instagram Reels, TikTok, WhatsApp Fan Channel",
     },
     fields: [
-      { key: "campaignName", label: "Campaign Title", placeholder: "e.g., Q4 Executive Retainer Launch" },
+      { key: "campaignName", label: "Campaign Title", placeholder: "e.g., Autumn EP Pre-Save Campaign" },
       { key: "windowWeeks", label: "Duration (Weeks)", placeholder: "6", options: ["4", "6", "8", "12"] },
-      { key: "offer", label: "Anchor Offer or Moment", placeholder: "What is being launched or booked?" },
-      { key: "channels", label: "Distribution Channels", placeholder: "Email, Reels, Press, Partner drops" },
+      { key: "offer", label: "Anchor Release or Moment", placeholder: "What single, EP, or live drop is launching?" },
+      { key: "channels", label: "Distribution Channels", placeholder: "DSPs, Reels, Press, Fan Channels" },
     ],
   },
 ];
@@ -167,7 +166,7 @@ const TOOL_SPECS: InteractiveToolSpec[] = [
 interface InteractiveToolsLabProps {
   activeWorkspaceId?: string;
   isAuthenticated?: boolean;
-  onOpenAuth?: (mode: "login" | "signup", defaultIdentity?: "artist" | "brand") => void;
+  onOpenAuth?: (mode: "login" | "signup", defaultIdentity?: "artist") => void;
   onSavedToWorkspace?: (message: string) => void;
 }
 
@@ -177,7 +176,7 @@ export const InteractiveToolsLab: React.FC<InteractiveToolsLabProps> = ({
   onOpenAuth,
   onSavedToWorkspace,
 }) => {
-  const [selectedToolId, setSelectedToolId] = useState<CultureInteractiveToolId>("brand_audit");
+  const [selectedToolId, setSelectedToolId] = useState<CultureInteractiveToolId>("release_planner");
   const activeSpec = TOOL_SPECS.find((t) => t.id === selectedToolId) || TOOL_SPECS[0];
   const [inputsByTool, setInputsByTool] = useState<Record<string, Record<string, string>>>(() => {
     const init: Record<string, Record<string, string>> = {};
@@ -236,10 +235,10 @@ export const InteractiveToolsLab: React.FC<InteractiveToolsLabProps> = ({
         toolId: activeSpec.id,
         toolTitle: activeSpec.name,
         toolInput: currentInputs,
-        track: activeSpec.track === "brand" ? "brand" : "artist",
+        track: "artist",
       });
       if (onOpenAuth) {
-        onOpenAuth("signup", activeSpec.track === "brand" ? "brand" : "artist");
+        onOpenAuth("signup", "artist");
       }
       return;
     }
@@ -270,7 +269,7 @@ export const InteractiveToolsLab: React.FC<InteractiveToolsLabProps> = ({
             <span>Open Public Utility · Zero Sign-Up Required</span>
           </div>
           <h2 className="font-['Space_Grotesk'] text-2xl sm:text-3xl font-bold text-[var(--bento-text)] tracking-tight">
-            Six Working Frameworks for Artists &amp; Brands.
+            Six Working Frameworks for Music Artists.
           </h2>
           <p className="text-xs sm:text-sm text-[var(--bento-muted)] max-w-2xl">
             Run structured audits, release timelines, and creative briefs directly in your browser. Export as Markdown or push directly into your KeedoHub workspace.
@@ -299,7 +298,7 @@ export const InteractiveToolsLab: React.FC<InteractiveToolsLabProps> = ({
               }`}
             >
               <span className="font-mono text-[9px] uppercase tracking-widest text-[var(--accent-pill-text)]">
-                {spec.track === "all" ? "Artist + Brand" : spec.track}
+                {spec.track === "all" ? "All Releases" : "Artist OS"}
               </span>
               <span className="font-['Space_Grotesk'] text-xs font-bold text-[var(--bento-text)] leading-snug">
                 {spec.name}

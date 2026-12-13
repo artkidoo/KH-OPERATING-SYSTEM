@@ -82,13 +82,16 @@ describe("KeedoHub public navigation", () => {
   it("isolates artist vs brand document templates cleanly", () => {
     const epk = DOC_TEMPLATES.find((t) => t.type === "epk");
     const schedule = DOC_TEMPLATES.find((t) => t.type === "schedule");
-    const companyProfile = DOC_TEMPLATES.find((t) => t.type === "company_profile");
-    const invoice = DOC_TEMPLATES.find((t) => t.type === "invoice");
+    const pressKit = DOC_TEMPLATES.find((t) => t.type === "press_kit");
 
-    assert.ok(epk?.tracks.includes("artist") && !epk.tracks.includes("brand"));
-    assert.ok(schedule?.tracks.includes("artist") && !schedule.tracks.includes("brand"));
-    assert.ok(companyProfile?.tracks.includes("brand") && !companyProfile.tracks.includes("artist"));
-    assert.ok(invoice?.tracks.includes("brand") && !invoice.tracks.includes("artist"));
+    assert.ok(epk?.tracks.includes("artist"));
+    assert.ok(schedule?.tracks.includes("artist"));
+    assert.ok(pressKit?.tracks.includes("artist"));
+    // Under artist-only OS, templates are exclusively for artists
+    for (const t of DOC_TEMPLATES) {
+      assert.ok(t.tracks.includes("artist"));
+      assert.ok(!(t.tracks as string[]).includes("brand"));
+    }
   });
 
   it("keeps public pages free of mojibake sequences and verifies documentation section anchors", () => {
@@ -110,7 +113,6 @@ describe("KeedoHub public navigation", () => {
       "src/components/BriefModal.tsx",
       "src/components/NotificationCenterModal.tsx",
       "src/components/pages/ForArtistsPage.tsx",
-      "src/components/pages/ForBusinessesPage.tsx",
       "src/components/pages/ContactPage.tsx",
       "src/components/pages/FAQPage.tsx",
       "src/components/pages/JournalPage.tsx",
@@ -205,7 +207,7 @@ describe("KeedoHub public navigation", () => {
       "utf8"
     );
     assert.equal(headerSource.includes('setActiveTab("for-artists")'), true);
-    assert.equal(headerSource.includes('setActiveTab("for-businesses")'), true);
+    assert.equal(headerSource.includes('for-businesses'), false);
 
     const footerSource = fs.readFileSync(
       path.resolve(process.cwd(), "src/components/Footer.tsx"),

@@ -214,9 +214,7 @@ export function ProjectsView({
               </h1>
               <p className="mt-1 text-sm text-[var(--bento-muted)] max-w-2xl">
                 {openProject.description ||
-                  (identity === "brand"
-                    ? "Primary container for brand identity deliverables, marketing assets, and studio requests."
-                    : "Primary container for all release information, creative assets, deliverables, and agency requests.")}
+                  "Primary container for all release information, creative assets, deliverables, and agency requests."}
               </p>
             </div>
 
@@ -231,14 +229,10 @@ export function ProjectsView({
               </div>
               <div className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] px-4 py-2.5 text-center min-w-[90px]">
                 <p className="text-[10px] font-bold text-[var(--bento-subtle)] uppercase">
-                  {identity === "brand" ? "Brand Kit" : "Release"}
+                  Release
                 </p>
                 <p className="text-xs font-bold text-emerald-600 dark:text-emerald-400 mt-1">
-                  {identity === "brand"
-                    ? projectAssets.length > 0
-                      ? "Ready"
-                      : "In Design"
-                    : projectRelease
+                  {projectRelease
                     ? "Connected"
                     : "Not Linked"}
                 </p>

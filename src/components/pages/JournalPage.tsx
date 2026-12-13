@@ -56,7 +56,7 @@ const LOCAL_PREFS_KEY = "keedohub_local_culture_prefs";
 const PAGE_INCREMENT = 6;
 
 interface JournalPageProps {
-  onOpenAuth?: (mode: "login" | "signup", defaultIdentity?: "artist" | "brand") => void;
+  onOpenAuth?: (mode: "login" | "signup", defaultIdentity?: "artist") => void;
   onNavigateTab?: (tab: string, section?: string) => void;
 }
 
@@ -105,7 +105,7 @@ export const JournalPage: React.FC<JournalPageProps> = ({ onOpenAuth, onNavigate
   // Newsletter state
   const [digestEmail, setDigestEmail] = useState(user?.email || "");
   const [digestFrequency, setDigestFrequency] = useState<"weekly" | "biweekly">("weekly");
-  const [digestTrack, setDigestTrack] = useState<"artist" | "brand" | "all">("all");
+  const [digestTrack, setDigestTrack] = useState<"artist" | "all">("all");
   const [digestNotice, setDigestNotice] = useState<string | null>(null);
   const [digestBusy, setDigestBusy] = useState(false);
 
@@ -180,8 +180,6 @@ export const JournalPage: React.FC<JournalPageProps> = ({ onOpenAuth, onNavigate
       const track =
         activeWorkspace?.identityType === "artist"
           ? "artist"
-          : activeWorkspace?.identityType === "brand"
-          ? "brand"
           : "all";
       const res = await api.publicContent.getCultureFeed(track);
       if (Array.isArray(res.posts) && res.posts.length > 0) setArticles(res.posts);
@@ -432,7 +430,7 @@ export const JournalPage: React.FC<JournalPageProps> = ({ onOpenAuth, onNavigate
         kind="journal"
         eyebrow="KH / CULTURE · Editorial & Radar"
         title="Culture, Craft & Opportunities."
-        description="Independent reporting, brand and release teardowns, live radar, and working tools for artists and brands."
+        description="Independent reporting, release teardowns, live radar, and working tools for music artists and creative teams."
         rightSlot={
           <div className="relative w-full sm:w-72">
             <Search className="w-3.5 h-3.5 text-[var(--bento-subtle)] absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -529,7 +527,6 @@ export const JournalPage: React.FC<JournalPageProps> = ({ onOpenAuth, onNavigate
                 [
                   { id: "all", label: "All Disciplines" },
                   { id: "artist", label: "Artists & Releases" },
-                  { id: "brand", label: "Brands & Operations" },
                   { id: "creative_intelligence", label: "Creative Intelligence" },
                 ] as Array<{ id: JournalPillar; label: string }>
               ).map((p) => (
@@ -929,7 +926,7 @@ export const JournalPage: React.FC<JournalPageProps> = ({ onOpenAuth, onNavigate
                         6 Free Tools &amp; Downloadable Blueprints
                       </h3>
                       <p className="text-xs text-[var(--bento-muted)] leading-relaxed">
-                        Run an instant Brand Audit, Release Readiness check, or download verified rollout sheets from Creative Drops.
+                        Run an instant Artist Identity Audit, Release Readiness check, or download verified rollout sheets from Creative Drops.
                       </p>
                     </div>
                     <div className="flex flex-wrap gap-2.5 pt-2">
@@ -958,9 +955,7 @@ export const JournalPage: React.FC<JournalPageProps> = ({ onOpenAuth, onNavigate
               <NativePromotionSlot
                 placement="editorial_native"
                 audience={
-                  selectedPillar === "brand"
-                    ? "brand"
-                    : selectedPillar === "artist"
+                  selectedPillar === "artist"
                     ? "artist"
                     : "all"
                 }
@@ -1178,12 +1173,11 @@ export const JournalPage: React.FC<JournalPageProps> = ({ onOpenAuth, onNavigate
             <select
               aria-label="Briefing track"
               value={digestTrack}
-              onChange={(e) => setDigestTrack(e.target.value as "artist" | "brand" | "all")}
+              onChange={(e) => setDigestTrack(e.target.value as "artist" | "all")}
               className="workspace-os-panel px-3 py-2.5 rounded-xl text-xs text-[var(--bento-text)]"
             >
-              <option value="all">All Tracks</option>
-              <option value="artist">Artist Track</option>
-              <option value="brand">Brand Track</option>
+              <option value="all">All Briefing Topics</option>
+              <option value="artist">Artist &amp; Release Track</option>
             </select>
             <select
               aria-label="Digest frequency"

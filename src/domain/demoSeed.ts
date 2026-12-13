@@ -1,4 +1,4 @@
-// PHASE 2 — demo seeding with realistic data (additive, real API writes).
+// PHASE 2 — Artist demo seeding with realistic data (real API writes).
 import { api } from "../services/api";
 
 function gradientArtwork(title: string): string {
@@ -42,28 +42,5 @@ export async function seedArtistDemo(wsId: string): Promise<string> {
     description: "Demo request: 6-piece social rollout for the LIGHT release.",
     projectId: pid, lifecycleStatus: "IN_PRODUCTION",
   } as never);
-  return pid;
-}
-
-export async function seedBrandDemo(wsId: string, brandName: string): Promise<string> {
-  const proj = await api.projects.create(wsId, {
-    title: "Brand Refresh", description: "New identity rollout — logos, social, deck, documents.",
-    category: "Brand", status: "in-progress", priority: "high",
-    sections: ["Brief", "Brand Assets", "Social Content", "Presentations", "Documents", "Final Deliverables"],
-  } as never);
-  const pid = (proj.project as { id: string }).id;
-  const logo = gradientArtwork(brandName.slice(0, 4).toUpperCase() || "KH");
-  if (logo) {
-    await api.assets.create(wsId, {
-      name: `${brandName} — primary logo`, category: "brand", url: logo,
-      size: logo.length, mimeType: "image/png", dimensions: "600x600",
-      projectId: pid, tags: ["demo", "logo", "approved"],
-      metadata: { approved: true, demo: true },
-    } as never);
-  }
-  await api.businessDocuments.create(wsId, {
-    documentType: "proposal", title: `${brandName} launch proposal`,
-    status: "draft", content: { subject: "Launch", details: "Demo proposal seeded by KeedoHub." },
-  });
   return pid;
 }

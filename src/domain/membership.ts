@@ -1,9 +1,9 @@
 // ============================================================
-// MEMBERSHIP / ENTITLEMENT LAYER (Step 8)
+// MEMBERSHIP / ENTITLEMENT LAYER (Phase 1 Artist-Only Consolidation)
 // Central capability system. Do NOT hardcode feature access in components.
 // ============================================================
 
-export type MembershipPlan = 'artist_free' | 'artist_pro' | 'brand_free' | 'brand_pro';
+export type MembershipPlan = 'artist_free' | 'artist_pro';
 
 export type Capability =
   | 'basic_workspace'
@@ -44,32 +44,21 @@ const ARTIST_PRO_EXTRA: Capability[] = [
   'advanced_storage',
 ];
 
-const BRAND_PRO_EXTRA: Capability[] = [
-  'advanced_templates',
-  'advanced_documents',
-  'bulk_export',
-  'secure_sharing',
-  'team_collaboration',
-  'premium_templates',
-  'advanced_storage',
-];
-
 export const PLAN_CAPABILITIES: Record<MembershipPlan, Capability[]> = {
   artist_free: [...ARTIST_FREE_CAPS],
   artist_pro: [...ARTIST_FREE_CAPS, ...ARTIST_PRO_EXTRA],
-  brand_free: [...BASE_FREE_CAPS],
-  brand_pro: [...BASE_FREE_CAPS, ...BRAND_PRO_EXTRA],
 };
 
-export function planForWorkspace(identity: 'artist' | 'brand', tier: 'free' | 'pro'): MembershipPlan {
-  return `${identity}_${tier}` as MembershipPlan;
+export function planForWorkspace(_identity: string, tier: 'free' | 'pro'): MembershipPlan {
+  return `artist_${tier}`;
 }
 
-export function hasCapability(plan: MembershipPlan, cap: Capability): boolean {
-  return (PLAN_CAPABILITIES[plan] ?? []).includes(cap);
+export function hasCapability(plan: MembershipPlan | string, cap: Capability): boolean {
+  const caps = (PLAN_CAPABILITIES as Record<string, Capability[] | undefined>)[plan] ?? [];
+  return caps.includes(cap);
 }
 
-export function missingCapabilities(plan: MembershipPlan, required: Capability[]): Capability[] {
-  const have = new Set(PLAN_CAPABILITIES[plan] ?? []);
+export function missingCapabilities(plan: MembershipPlan | string, required: Capability[]): Capability[] {
+  const have = new Set((PLAN_CAPABILITIES as Record<string, Capability[] | undefined>)[plan] ?? []);
   return required.filter((c) => !have.has(c));
 }

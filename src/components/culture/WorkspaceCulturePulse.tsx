@@ -6,7 +6,7 @@ import { EditorialThumbnail } from "./EditorialThumbnail";
 import { NativePromotionSlot } from "./NativePromotionSlot";
 
 interface WorkspaceCulturePulseProps {
-  identity: "artist" | "brand";
+  identity: "artist";
   workspaceId?: string;
   placement?: NativePromotionPlacement;
   onNavigateSection?: (section: string) => void;

@@ -1,10 +1,10 @@
 // ============================================================
-// KEEDOHUB PHASE 1 — CORE DOMAIN MODEL
-// USER → WORKSPACE → PROJECT → CREATIVE REQUEST / OUTPUT
+// KEEDOHUB DOMAIN MODEL (Phase 1 Artist-Only Foundation)
+// USER → ARTIST WORKSPACE → PROJECT → CREATIVE REQUEST / OUTPUT
 //        → ASSETS / DOCUMENTS / DELIVERABLES
 // ============================================================
 
-export type WorkspaceIdentity = 'artist' | 'brand';
+export type WorkspaceIdentity = 'artist';
 
 export interface WorkspaceModel {
   id: string;
@@ -24,7 +24,7 @@ export interface ProjectModel {
   description?: string;
   status: 'planning' | 'in-progress' | 'review' | 'completed';
   priority: 'low' | 'medium' | 'high' | 'urgent';
-  /** Logical sections inside a project, e.g. Artwork / Photos / Brief / Final Deliverables */
+  /** Logical sections inside a project, e.g. Release Information / Artwork / Photos / EPK / Downloads */
   sections: string[];
   campaignMigratedFromId?: string;
   createdAt: string;
@@ -48,36 +48,22 @@ export function isBrandWorkspace(identity: string | undefined | null): boolean {
   return identity === 'brand';
 }
 
-/** Default project sections per identity (Step 4). */
-export function defaultProjectSections(identity: WorkspaceIdentity): string[] {
-  if (identity === 'artist') {
-    return [
-      'Release Information',
-      'Artwork',
-      'Photos',
-      'Social Assets',
-      'Motion',
-      'Press',
-      'EPK',
-      'Copy',
-      'Downloads',
-    ];
-  }
+/** Default project sections for Artist workspaces. */
+export function defaultProjectSections(_identity: string = 'artist'): string[] {
   return [
-    'Brief',
-    'Brand Direction',
-    'Logos',
+    'Release Information',
+    'Artwork',
+    'Photos',
     'Social Assets',
-    'Presentations',
-    'Business Documents',
-    'Final Deliverables',
+    'Motion',
+    'Press',
+    'EPK',
+    'Copy',
+    'Downloads',
   ];
 }
 
-/** Customer-facing workspace nav per identity (Step 3 + Step 10). */
-export function workspaceNav(identity: WorkspaceIdentity): string[] {
-  if (identity === 'artist') {
-    return ['home', 'projects', 'music', 'content', 'library', 'requests', 'membership', 'profile'];
-  }
-  return ['home', 'projects', 'brand', 'creative', 'business', 'library', 'documents', 'requests', 'membership', 'profile'];
+/** Customer-facing workspace nav for Artist workspaces. */
+export function workspaceNav(_identity: string = 'artist'): string[] {
+  return ['home', 'projects', 'music', 'content', 'library', 'requests', 'membership', 'profile'];
 }

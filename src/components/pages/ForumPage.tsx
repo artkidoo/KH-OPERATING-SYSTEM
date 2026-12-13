@@ -43,10 +43,10 @@ const FORUM_PROMPTS: PlaybookPrompt[] = [
   },
   {
     id: "th-4",
-    category: "Brand Architecture",
-    title: "Keeping brand guidelines usable across campaigns and pitch decks",
-    summary: "Turning color tokens, logos, and layout rules into repeatable studio assets.",
-    formatTag: "Brand Playbook",
+    category: "Visual Identity",
+    title: "Keeping visual identity guidelines consistent across releases and press kits",
+    summary: "Turning color tokens, logos, and layout rules into repeatable artist studio assets.",
+    formatTag: "Visual Playbook",
   },
   {
     id: "th-5",
@@ -65,7 +65,7 @@ export const ForumPage: React.FC<PageProps> = ({ onNavigateTab, openBriefModal }
       <PageVectorHero
         kind="forum"
         eyebrow="Curated Playbook Topics"
-        title="Creator & Brand Playbooks."
+        title="Artist & Release Playbooks."
         description="Operational guides covering release prep, mastering targets, visual identity, and rights documentation."
         actions={
           <button
@@ -82,7 +82,7 @@ export const ForumPage: React.FC<PageProps> = ({ onNavigateTab, openBriefModal }
       <section className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-1.5">
-            {["All", "Release Strategy", "Cover Art", "Mastering QA", "Brand Architecture", "Legal & Splits"].map((cat) => (
+            {["All", "Release Strategy", "Cover Art", "Mastering QA", "Visual Identity", "Legal & Splits"].map((cat) => (
               <button
                 key={cat}
                 onClick={() => setActiveCategory(cat)}

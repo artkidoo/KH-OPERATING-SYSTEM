@@ -16,15 +16,7 @@ const AssetKitsView = lazyWithRetry(() =>
 const ArtistArtworkStudio = lazyWithRetry(() =>
   import("./ArtistArtworkStudio").then((m) => ({ default: m.ArtistArtworkStudio }))
 );
-const BrandMarketingView = lazyWithRetry(() =>
-  import("../brand/BrandMarketingView").then((m) => ({ default: m.BrandMarketingView }))
-);
-const BrandNeedsOverview = lazyWithRetry(() =>
-  import("../brand/BrandNeedsOverview").then((m) => ({ default: m.BrandNeedsOverview }))
-);
-const BrandCreativeStudio = lazyWithRetry(() =>
-  import("../brand/BrandCreativeStudio").then((m) => ({ default: m.BrandCreativeStudio }))
-);
+
 
 const CreativeSubViewFallback = <WorkspaceModuleSkeleton cards={4} />;
 import {
@@ -100,103 +92,7 @@ export function CreativeDepartmentView({
     }
   }, [initialSection, identity]);
 
-  if (identity === "brand") {
-    const marketingInitialTab =
-      initialSection === "brand-kits"
-        ? "kits"
-        : initialSection === "presentations"
-        ? "collateral"
-        : "opportunities";
 
-    return (
-      <div className="space-y-5">
-        {/* Unified Brand Creative Department Header Tabs */}
-        <div className="workspace-os-glass rounded-2xl p-2.5 sm:p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3">
-          <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-1.5 sm:gap-2 w-full sm:w-auto">
-            <button
-              type="button"
-              onClick={() => setBrandTab("studio")}
-              className={`flex items-center justify-center sm:justify-start gap-1.5 rounded-xl px-2.5 sm:px-3.5 py-2 text-[11px] sm:text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
-                brandTab === "studio"
-                  ? "bg-theme-accent shadow-xs"
-                  : "bg-[var(--bento-elevated)] text-[var(--bento-muted)] hover:text-[var(--bento-text)] hover:bg-[var(--bento-card-hover)] border border-[var(--bento-border)]"
-              }`}
-            >
-              <Wand2 className="w-3.5 h-3.5 shrink-0" />
-              <span>Creative Studio</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setBrandTab("strategy")}
-              className={`flex items-center justify-center sm:justify-start gap-1.5 rounded-xl px-2.5 sm:px-3.5 py-2 text-[11px] sm:text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
-                brandTab === "strategy"
-                  ? "bg-theme-accent shadow-xs"
-                  : "bg-[var(--bento-elevated)] text-[var(--bento-muted)] hover:text-[var(--bento-text)] hover:bg-[var(--bento-card-hover)] border border-[var(--bento-border)]"
-              }`}
-            >
-              <Sparkles className="w-3.5 h-3.5 shrink-0" />
-              <span className="sm:hidden">Strategy &amp; Kits</span>
-              <span className="hidden sm:inline">Strategy, Moments &amp; Kits</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setBrandTab("foundations")}
-              className={`col-span-2 sm:col-span-1 flex items-center justify-center sm:justify-start gap-1.5 rounded-xl px-2.5 sm:px-3.5 py-2 text-[11px] sm:text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
-                brandTab === "foundations"
-                  ? "bg-theme-accent shadow-xs"
-                  : "bg-[var(--bento-elevated)] text-[var(--bento-muted)] hover:text-[var(--bento-text)] hover:bg-[var(--bento-card-hover)] border border-[var(--bento-border)]"
-              }`}
-            >
-              <CheckSquare className="w-3.5 h-3.5 shrink-0" />
-              <span>Brand Foundations</span>
-            </button>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => onNavigateSection("brand-profile")}
-            className="flex items-center justify-center sm:justify-start gap-1.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] hover:bg-[var(--bento-card-hover)] px-3 py-2 text-xs font-semibold text-[var(--bento-text)] hover:border-[var(--accent-border)] transition-colors cursor-pointer whitespace-nowrap shrink-0"
-          >
-            <Fingerprint className="w-3.5 h-3.5 text-[var(--accent-pill-text)]" />
-            <span>Brand DNA</span>
-          </button>
-        </div>
-
-        <Suspense fallback={CreativeSubViewFallback}>
-          {brandTab === "studio" ? (
-            <BrandCreativeStudio
-              onNotify={onNotify}
-              onNavigateSection={onNavigateSection}
-              onRequest={onBrandRequest}
-            />
-          ) : brandTab === "strategy" ? (
-            <BrandMarketingView
-              onNotify={onNotify}
-              initialTab={marketingInitialTab}
-              onNavigateSection={onNavigateSection}
-              onRequest={onBrandRequest}
-            />
-          ) : (
-            <BrandNeedsOverview
-              brandMode
-              onNotify={onNotify}
-              onNavigateTab={(tab) => onNavigateSection(tab)}
-            />
-          )}
-        </Suspense>
-
-        <NativePromotionSlot
-          placement="creative_dept"
-          audience="brand"
-          identityTrack="brand"
-          surfacePath="/workspace/creative-department"
-          compact
-          onNavigateSection={onNavigateSection}
-          onNavigateTab={onNavigateTab}
-        />
-      </div>
-    );
-  }
 
   // ARTIST TRACK — Releases & Rollout | Asset Kits | Release Prep Resources
   const artistResourcePlaybooks = [

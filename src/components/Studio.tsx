@@ -483,7 +483,7 @@ export const Studio: React.FC<StudioProps> = ({
   // Filter & Search states
   // Brand workspace rebuild: brand workspaces default to the brand catalogue so
   // artist-only services (releases, cover art, mastering) are never suggested.
-  const [selectedDomainFilter, setSelectedDomainFilter] = useState<"all" | "artist" | "brand">(identity === "brand" ? "brand" : "all");
+  const [selectedDomainFilter, setSelectedDomainFilter] = useState<"all" | "artist" | "brand">("all");
   const [searchQuery, setSearchQuery] = useState<string>("");
 
   // Modals & Drawers
@@ -634,7 +634,7 @@ export const Studio: React.FC<StudioProps> = ({
       const p = await createProject({
         title: newProjectTitle.trim(),
         description: newProjectDesc.trim() || `Container for ${requestBriefService?.title || "creative production"}`,
-        category: identity === "brand" ? "brand" : "music",
+        category: "music",
         status: "in-progress",
       });
       setSelectedProjectId(p.id);

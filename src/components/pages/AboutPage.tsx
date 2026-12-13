@@ -2,9 +2,9 @@ import React from "react";
 import { ActiveTab } from "../../types";
 import {
   ArrowRight,
-  BriefcaseBusiness,
   Disc3,
   Globe2,
+  Layers,
   ShieldCheck,
   Zap,
 } from "lucide-react";
@@ -19,12 +19,12 @@ const FOUNDATIONS = [
   {
     number: "01",
     title: "One source of truth",
-    copy: "Every brief, master file, release spec, and brand decision lives inside one structured workspace.",
+    copy: "Every brief, master file, release spec, and visual identity decision lives inside one structured workspace.",
   },
   {
     number: "02",
     title: "Built for velocity",
-    copy: "Turn a raw concept into a DSP-ready release or cohesive brand system without stitching tools together.",
+    copy: "Turn a raw concept into a DSP-ready release or cohesive visual era without stitching tools together.",
   },
   {
     number: "03",
@@ -42,10 +42,10 @@ const PILLARS = [
     tone: "text-theme-accent border-[var(--accent-border)] bg-[var(--accent-light)]",
   },
   {
-    icon: BriefcaseBusiness,
+    icon: Layers,
     index: "02",
-    label: "Commercial ownership",
-    copy: "Your masters, stems, strategy docs, and visual brand systems stay unconditionally yours.",
+    label: "Catalog ownership",
+    copy: "Your masters, stems, strategy docs, and visual identity systems stay unconditionally yours.",
     tone: "text-blue-500 border-blue-500/25 bg-blue-500/10",
   },
   {
@@ -59,7 +59,7 @@ const PILLARS = [
     icon: Globe2,
     index: "04",
     label: "Global by design",
-    copy: "Engineered in Lagos for independent founders, labels, and creative teams everywhere.",
+    copy: "Engineered in Lagos for independent music artists, managers, and label teams everywhere.",
     tone: "text-emerald-500 border-emerald-500/25 bg-emerald-500/10",
   },
 ] as const;
@@ -75,7 +75,7 @@ export const AboutPage: React.FC<PageProps> = ({ onNavigateTab, openBriefModal }
             The infrastructure behind <span className="text-theme-accent">better work.</span>
           </>
         }
-        description="A unified creative operating system helping artists and brands move from scattered output to intentional momentum."
+        description="A unified Creative Operating System helping music artists and their teams move from scattered output to intentional momentum."
         actions={
           <>
             <button
@@ -130,7 +130,7 @@ export const AboutPage: React.FC<PageProps> = ({ onNavigateTab, openBriefModal }
             Great work is often slowed by the invisible layer around it: version control, rights splits, deadlines, studio handoffs, and disconnected tools. KeedoHub brings that entire layer into a transparent workspace.
           </p>
           <p>
-            We give independent creators and growth-stage brands the same operational leverage as an elite studio, without asking anyone to trade away voice or ownership.
+            We give independent artists and recording teams the same operational leverage as an elite studio, without asking anyone to trade away voice or ownership.
           </p>
           <div className="workspace-os-panel p-4 flex items-center gap-3">
             <div className="h-8 w-8 rounded-lg bg-[var(--accent-light)] border border-[var(--accent-border)] flex items-center justify-center shrink-0">

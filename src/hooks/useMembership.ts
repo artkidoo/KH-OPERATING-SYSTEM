@@ -1,4 +1,4 @@
-// PHASE 2 + PHASE 7 — useMembership: central entitlement hook backed by workspace & server evaluation.
+// PHASE 2 + PHASE 7 — useMembership: central Artist entitlement hook backed by workspace & server evaluation.
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useAuth } from "../context/AuthContext";
 import { useWorkspace } from "../context/WorkspaceContext";
@@ -19,7 +19,7 @@ export function useMembership(options: { loadDetails?: boolean } = {}) {
   const { activeWorkspace } = useAuth();
   const { workspace } = useWorkspace();
   const wsId = workspace?.id || activeWorkspace?.id;
-  const identity = (workspace?.identityType || activeWorkspace?.identityType || "artist") as "artist" | "brand";
+  const identity = "artist" as const;
 
   const [details, setDetails] = useState<WorkspaceMembershipResponse | null>(null);
   const [loadingDetails, setLoadingDetails] = useState(false);
@@ -55,10 +55,13 @@ export function useMembership(options: { loadDetails?: boolean } = {}) {
 
   const plan = useMemo(() => {
     if (details?.entitlements?.effectivePlanCode) {
-      return details.entitlements.effectivePlanCode as ReturnType<typeof resolveMembershipPlan>;
+      const code = details.entitlements.effectivePlanCode;
+      if (code === "artist_pro" || code === "artist_free") {
+        return code;
+      }
     }
     return resolveMembershipPlan(identity, (workspace || activeWorkspace) as { settings?: Record<string, unknown> });
-  }, [details?.entitlements?.effectivePlanCode, identity, workspace, activeWorkspace]);
+  }, [details?.entitlements?.effectivePlanCode, workspace, activeWorkspace]);
 
   const can = useCallback((cap: Capability) => hasCapability(plan, cap), [plan]);
   const tier = plan.endsWith("_pro") ? "pro" : "free";

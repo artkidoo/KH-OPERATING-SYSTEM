@@ -33,7 +33,7 @@ export const TermsOfServicePage: React.FC<PageProps> = ({ onNavigateTab }) => {
             2. Absolute Creator Ownership (100% IP Retained)
           </h2>
           <p className="text-xs sm:text-sm text-[var(--bento-muted)] leading-relaxed">
-            KeedoHub operates as an operational rail for your creative work. All intellectual property rights, master recordings, musical compositions, synchronized lyric sheets, split agreements, graphic artwork, and brand marks organized or produced within your workspace remain{" "}
+            KeedoHub operates as an operational rail for your creative work. All intellectual property rights, master recordings, musical compositions, synchronized lyric sheets, split agreements, graphic artwork, and visual identity marks organized or produced within your workspace remain{" "}
             <strong className="text-[var(--bento-text)]">100% your exclusive property</strong>. KeedoHub asserts zero ownership, publishing rights, or residual royalty claim over your creative deliverables.
           </p>
         </div>
@@ -66,7 +66,7 @@ export const TermsOfServicePage: React.FC<PageProps> = ({ onNavigateTab }) => {
         </div>
 
         <div className="pt-4 border-t border-[var(--bento-border)] text-xs text-[var(--bento-muted)] flex flex-wrap items-center justify-between gap-3">
-          <span>Official KeedoHub Brand Legal Desk</span>
+          <span>KeedoHub Legal Desk</span>
           <button
             onClick={() => onNavigateTab("privacy")}
             className="text-theme-accent hover:underline cursor-pointer font-semibold whitespace-nowrap"

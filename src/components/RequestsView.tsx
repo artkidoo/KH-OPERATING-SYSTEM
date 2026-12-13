@@ -127,12 +127,8 @@ export function RequestsView({
   const [showNewModal, setShowNewModal] = useState(false);
 
   // Form states
-  const visibleTypes = REQUEST_TYPES.filter((t) =>
-    identity === "brand" ? (t as any).for !== "artist" : (t as any).for !== "brand"
-  );
-  const [selectedType, setSelectedType] = useState(
-    identity === "brand" ? "brand_identity" : "single_artwork"
-  );
+  const visibleTypes = REQUEST_TYPES.filter((t) => (t as any).for !== "brand");
+  const [selectedType, setSelectedType] = useState("single_artwork");
   const [selectedProjectId, setSelectedProjectId] = useState(projects[0]?.id || "");
   const [selectedReleaseId, setSelectedReleaseId] = useState("");
   const [selectedAudioAssetId, setSelectedAudioAssetId] = useState("");
@@ -156,11 +152,9 @@ export function RequestsView({
   const [evaluatingBrief, setEvaluatingBrief] = useState(false);
 
   useEffect(() => {
-    const allowed = REQUEST_TYPES.filter((t) =>
-      identity === "brand" ? (t as any).for !== "artist" : (t as any).for !== "brand"
-    );
+    const allowed = REQUEST_TYPES.filter((t) => (t as any).for !== "brand");
     if (!allowed.some((t) => t.id === selectedType)) {
-      setSelectedType(identity === "brand" ? "brand_identity" : "single_artwork");
+      setSelectedType("single_artwork");
     }
   }, [identity]);
 

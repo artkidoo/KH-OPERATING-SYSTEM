@@ -280,19 +280,6 @@ export const Header: React.FC<HeaderProps> = ({
                 For artists
               </button>
 
-              <button
-                id="header-nav-businesses"
-                type="button"
-                onClick={() => setActiveTab("for-businesses")}
-                aria-current={activeTab === "for-businesses" ? "page" : undefined}
-                className={`px-3.5 xl:px-4 py-2 rounded-full text-xs xl:text-[13px] transition-colors duration-150 cursor-pointer whitespace-nowrap ${
-                  activeTab === "for-businesses"
-                    ? "bg-theme-accent text-white font-bold shadow-xs"
-                    : "text-[var(--bento-muted)] hover:text-[var(--accent-pill-text)] hover:bg-[var(--accent-light)]"
-                }`}
-              >
-                For businesses
-              </button>
 
               <button
                 id="header-nav-how-it-works"
@@ -618,18 +605,6 @@ export const Header: React.FC<HeaderProps> = ({
             }`}
           >
             For artists
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab("for-businesses")}
-            aria-current={activeTab === "for-businesses" ? "page" : undefined}
-            className={`px-3.5 py-1.5 rounded-full text-xs sm:text-[13px] font-medium transition-colors duration-150 cursor-pointer min-h-[34px] flex items-center justify-center ${
-              activeTab === "for-businesses"
-                ? "bg-theme-accent text-white font-bold shadow-xs"
-                : "text-[var(--bento-muted)] hover:text-[var(--accent-pill-text)] hover:bg-[var(--accent-light)] bg-[var(--bento-card)] border border-[var(--bento-border)]"
-            }`}
-          >
-            For businesses
           </button>
           <button
             type="button"

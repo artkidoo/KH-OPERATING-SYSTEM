@@ -19,9 +19,7 @@ const MyWorkView = lazyWithRetry(() =>
 const DocumentsHub = lazyWithRetry(() =>
   import("./DocumentsHub").then((m) => ({ default: m.DocumentsHub }))
 );
-const BrandProfileView = lazyWithRetry(() =>
-  import("../brand/BrandProfileView").then((m) => ({ default: m.BrandProfileView }))
-);
+
 const MembershipView = lazyWithRetry(() =>
   import("../MembershipView").then((m) => ({ default: m.MembershipView }))
 );
@@ -149,23 +147,14 @@ export function WorkspaceShell({
 
   const nav = workspaceNavFor(identity);
 
-  const quickApps: QuickAppShortcut[] =
-    identity === "brand"
-      ? [
-          { section: "creative-department", label: "Creative Studio", icon: <Wand2 className="w-3.5 h-3.5" /> },
-          { section: "marketing", label: "Strategy & Moments", icon: <Calendar className="w-3.5 h-3.5" /> },
-          { section: "review", label: "Review Room", icon: <ShieldCheck className="w-3.5 h-3.5" /> },
-          { section: "library", label: "Brand Vault", icon: <LibraryBig className="w-3.5 h-3.5" /> },
-          { section: "brand-profile", label: "Brand DNA", icon: <Fingerprint className="w-3.5 h-3.5" /> },
-        ]
-      : [
-          { section: "releases", label: "Releases", icon: <Disc3 className="w-3.5 h-3.5" /> },
-          { section: "artwork", label: "Artwork Studio", icon: <Palette className="w-3.5 h-3.5" /> },
-          { section: "asset-kits", label: "Career Kits", icon: <Package className="w-3.5 h-3.5" /> },
-          { section: "review", label: "Review Room", icon: <ShieldCheck className="w-3.5 h-3.5" /> },
-          { section: "library", label: "Asset Library", icon: <LibraryBig className="w-3.5 h-3.5" /> },
-          { section: "profile", label: "Artist DNA", icon: <Fingerprint className="w-3.5 h-3.5" /> },
-        ];
+  const quickApps: QuickAppShortcut[] = [
+    { section: "releases", label: "Releases", icon: <Disc3 className="w-3.5 h-3.5" /> },
+    { section: "artwork", label: "Artwork Studio", icon: <Palette className="w-3.5 h-3.5" /> },
+    { section: "asset-kits", label: "Career Kits", icon: <Package className="w-3.5 h-3.5" /> },
+    { section: "review", label: "Review Room", icon: <ShieldCheck className="w-3.5 h-3.5" /> },
+    { section: "library", label: "Asset Library", icon: <LibraryBig className="w-3.5 h-3.5" /> },
+    { section: "profile", label: "Artist DNA", icon: <Fingerprint className="w-3.5 h-3.5" /> },
+  ];
 
   // Everything in Brand Creative ultimately creates structured requests with Brand DNA metadata.
   const handleBrandRequest = async (
@@ -267,7 +256,7 @@ export function WorkspaceShell({
     const crumbs: BreadcrumbItem[] = [
       {
         id: "crumb-home",
-        label: identity === "brand" ? "Brand OS" : "Artist OS",
+        label: "Artist OS",
         icon: <Home className="w-3.5 h-3.5" />,
         onClick:
           section === "home" && !openProject
@@ -285,7 +274,7 @@ export function WorkspaceShell({
     if (CREATIVE_SECTIONS.has(section)) {
       crumbs.push({
         id: "crumb-creative-dept",
-        label: identity === "brand" ? "Brand Creative Dept" : "Artist Creative Dept",
+        label: "Artist Creative Dept",
         active: true,
       });
       return crumbs;
@@ -344,7 +333,7 @@ export function WorkspaceShell({
     if (section === "profile") {
       crumbs.push({
         id: "crumb-profile",
-        label: identity === "brand" ? "Brand DNA & Settings" : "Artist DNA & Settings",
+        label: "Artist DNA & Settings",
         active: true,
       });
       return crumbs;
@@ -353,15 +342,9 @@ export function WorkspaceShell({
     return crumbs;
   };
 
-  const isBrandArtistViolation =
-    identity === "brand" &&
-    (section === "releases" ||
-      section === "music" ||
-      section === "artwork" ||
-      section === "asset-kits" ||
-      section === "content");
+  const isBrandArtistViolation = false;
 
-  const identityTarget: ShellSection = identity === "brand" ? "brand-profile" : "profile";
+  const identityTarget: ShellSection = "profile";
   const isIdentitySection =
     section === "profile" || section === "brand-profile" || section === "brand";
 
@@ -430,7 +413,7 @@ export function WorkspaceShell({
                   <span className="w-2 h-2 rounded-full bg-[var(--bento-border)]" />
                 </div>
                 <span className="font-mono text-[9px] font-bold tracking-[0.2em] text-[var(--accent-pill-text)] uppercase">
-                  {identity === "brand" ? "Brand OS" : "Artist OS"}
+                  Artist OS
                 </span>
               </div>
               <div className="min-w-0">
@@ -438,7 +421,7 @@ export function WorkspaceShell({
                   {activeWorkspace.name}
                 </p>
                 <p className="text-[10px] font-mono text-[var(--bento-subtle)] truncate">
-                  {identity === "brand" ? "Identity & Campaign Desk" : "Release & Rollout Desk"}
+                  Release &amp; Rollout Desk
                 </p>
               </div>
             </div>
@@ -517,7 +500,7 @@ export function WorkspaceShell({
               <Fingerprint className="w-4 h-4 shrink-0 text-[var(--accent-pill-text)]" />
               <div className="min-w-0 flex-1">
                 <p className="text-xs font-bold truncate">
-                  {identity === "brand" ? "Brand DNA" : "Artist DNA"}
+                  Artist DNA
                 </p>
                 <p className="text-[10px] text-[var(--bento-subtle)] truncate">
                   {user?.fullName || activeWorkspace?.name || "Account & Settings"}
@@ -607,7 +590,7 @@ export function WorkspaceShell({
               >
                 <Fingerprint className="w-3 h-3 text-[var(--accent-pill-text)]" />
                 <span className="hidden sm:inline">
-                  {identity === "brand" ? "Brand DNA" : "Artist DNA"}
+                  Artist DNA
                 </span>
               </button>
 
@@ -628,7 +611,7 @@ export function WorkspaceShell({
                   <Sparkles className="w-3 h-3 text-[var(--accent-pill-text)]" />
                   <span className="truncate max-w-[150px]">
                     {activeWorkspace?.name ||
-                      (identity === "brand" ? "Brand Workspace" : "Artist Workspace")}
+                      "Artist Workspace"}
                   </span>
                 </div>
               )}
@@ -711,28 +694,12 @@ export function WorkspaceShell({
 
             {section === "membership" && <MembershipView onNotify={onNotify} />}
 
-            {(section === "brand-profile" || section === "brand") && (
-              <BrandProfileView
-                onNotify={onNotify}
-                onNavigateSection={(s) => navTo(s as ShellSection)}
-              />
+            {(section === "brand-profile" || section === "brand" || section === "profile") && (
+              <div className="space-y-6">
+                <ArtistProfileView onNotify={onNotify} />
+                <ProfileView onNavigateSection={(s) => navTo(s as ShellSection)} />
+              </div>
             )}
-
-            {section === "profile" &&
-              (identity === "artist" ? (
-                <div className="space-y-6">
-                  <ArtistProfileView onNotify={onNotify} />
-                  <ProfileView onNavigateSection={(s) => navTo(s as ShellSection)} />
-                </div>
-              ) : (
-                <div className="space-y-6">
-                  <BrandProfileView
-                    onNotify={onNotify}
-                    onNavigateSection={(s) => navTo(s as ShellSection)}
-                  />
-                  <ProfileView onNavigateSection={(s) => navTo(s as ShellSection)} />
-                </div>
-              ))}
           </Suspense>
         </main>
 

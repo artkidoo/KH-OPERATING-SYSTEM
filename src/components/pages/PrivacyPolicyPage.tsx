@@ -28,7 +28,7 @@ export const PrivacyPolicyPage: React.FC<PageProps> = ({ onNavigateTab }) => {
             1. Overview &amp; Commitment to Creator Privacy
           </h2>
           <p className="text-xs sm:text-sm text-[var(--bento-muted)] leading-relaxed">
-            KeedoHub Creative OS (&ldquo;KeedoHub&rdquo;, &ldquo;we&rdquo;, &ldquo;us&rdquo;, or &ldquo;our&rdquo;) is dedicated to safeguarding the privacy and intellectual integrity of our users. This Privacy Policy details the types of information we collect when you use our web platform, APIs, and Creative OS workspaces (Artist OS, Brand OS), and how that data is processed.
+            KeedoHub Creative OS (&ldquo;KeedoHub&rdquo;, &ldquo;we&rdquo;, &ldquo;us&rdquo;, or &ldquo;our&rdquo;) is dedicated to safeguarding the privacy and intellectual integrity of our users. This Privacy Policy details the types of information we collect when you use our web platform, APIs, and Artist Creative OS workspaces, and how that data is processed.
           </p>
         </div>
 
@@ -65,7 +65,7 @@ export const PrivacyPolicyPage: React.FC<PageProps> = ({ onNavigateTab }) => {
               <span>Strict Non-Training Guarantee</span>
             </div>
             <p className="text-[var(--bento-muted)] leading-relaxed">
-              We do not use your private musical compositions, audio stems, unreleased lyrics, or confidential brand strategies to train public generative foundation models. Your workspace data is processed exclusively to deliver your requested rollout deliverables and studio outputs.
+              We do not use your private musical compositions, audio stems, unreleased lyrics, or confidential release strategies to train public generative foundation models. Your workspace data is processed exclusively to deliver your requested rollout deliverables and studio outputs.
             </p>
           </div>
         </div>
@@ -113,7 +113,7 @@ export const PrivacyPolicyPage: React.FC<PageProps> = ({ onNavigateTab }) => {
         </div>
 
         <div className="pt-4 border-t border-[var(--bento-border)] text-xs text-[var(--bento-muted)] flex flex-wrap items-center justify-between gap-3">
-          <span>Official KeedoHub Brand Legal Desk</span>
+          <span>KeedoHub Legal &amp; Privacy Desk</span>
           <button
             onClick={() => onNavigateTab("terms")}
             className="text-theme-accent hover:underline cursor-pointer font-semibold whitespace-nowrap"

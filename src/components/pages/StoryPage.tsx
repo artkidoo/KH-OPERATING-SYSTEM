@@ -12,22 +12,22 @@ const MILESTONES = [
   {
     step: "01",
     phase: "The observation",
-    copy: "Extraordinary records and brand launches were consistently held back by ordinary operational chaos.",
+    copy: "Extraordinary records and release rollouts were consistently held back by ordinary operational chaos.",
   },
   {
     step: "02",
     phase: "The question",
-    copy: "What if independent creators had the same operating leverage as a dedicated major studio team?",
+    copy: "What if independent artists had the same operating leverage as a dedicated major label team?",
   },
   {
     step: "03",
     phase: "The build",
-    copy: "A unified Creative OS aligning releases, brand guidelines, approvals, rights, and momentum.",
+    copy: "A unified Artist OS aligning releases, visual direction, approvals, rights, and momentum.",
   },
   {
     step: "04",
     phase: "The invitation",
-    copy: "Turn your next creative chapter into catalog and brand work that ships ready for the world.",
+    copy: "Turn your next creative chapter into catalog and release work that ships ready for the world.",
   },
 ] as const;
 
@@ -80,7 +80,7 @@ export const StoryPage: React.FC<PageProps> = ({ onNavigateTab, openBriefModal }
             <strong className="text-[var(--bento-text)]">Ojo Abdulkareem</strong> watched brilliant records lose momentum to missed deadlines, rushed cover art, unsigned splits, and fragmented campaigns.
           </p>
           <p>
-            Major labels and agencies had entire departments dedicated to those details. Independent artists and growing brands had a maze of browser tabs and sprawling group threads.
+            Major labels and agencies had entire departments dedicated to those details. Independent artists and managers had a maze of browser tabs and sprawling group threads.
           </p>
           <p>
             KeedoHub is the answer to that imbalance: a calm operating system that makes release readiness, visual execution, and rights accountability visible and ready to ship.
@@ -129,7 +129,7 @@ export const StoryPage: React.FC<PageProps> = ({ onNavigateTab, openBriefModal }
               We build the rails. You build the world.
             </h2>
             <p className="text-xs sm:text-sm leading-relaxed text-[var(--bento-muted)]">
-              Every master recording, split sheet, stem, and brand strategy organized inside your workspace remains 100% yours.
+              Every master recording, split sheet, stem, and rollout strategy organized inside your workspace remains 100% yours.
             </p>
           </div>
 

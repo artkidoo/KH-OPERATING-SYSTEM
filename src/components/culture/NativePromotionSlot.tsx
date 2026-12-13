@@ -50,13 +50,13 @@ interface NativePromotionSlotProps {
   placement: NativePromotionPlacement;
   audience?: NativePromotionAudience;
   workspaceId?: string;
-  identityTrack?: "artist" | "brand" | "public";
+  identityTrack?: "artist" | "public";
   surfacePath?: string;
   preloadedCampaign?: NativePromotionCampaign | null;
   compact?: boolean;
   onNavigateTab?: (tab: any, section?: string) => void;
   onNavigateSection?: (section: string) => void;
-  onOpenAuth?: (mode: "login" | "signup", defaultIdentity?: "artist" | "brand") => void;
+  onOpenAuth?: (mode: "login" | "signup", defaultIdentity?: "artist") => void;
 }
 
 export const NativePromotionSlot: React.FC<NativePromotionSlotProps> = ({
@@ -174,7 +174,6 @@ export const NativePromotionSlot: React.FC<NativePromotionSlotProps> = ({
     }
 
     if (campaign.ctaTargetType === "signup_artist" || campaign.ctaTargetType === "signup_brand") {
-      const targetIdentity = campaign.ctaTargetType === "signup_brand" ? "brand" : "artist";
       api.publicContent
         .recordPromotionEvent({
           campaignId: campaign.id,
@@ -182,14 +181,14 @@ export const NativePromotionSlot: React.FC<NativePromotionSlotProps> = ({
           eventType: "signup",
           visitorKey,
           workspaceId,
-          identityTrack: targetIdentity,
+          identityTrack: "artist",
           surfacePath,
         })
         .catch(() => {});
       if (onOpenAuth) {
-        onOpenAuth("signup", targetIdentity);
+        onOpenAuth("signup", "artist");
       } else if (onNavigateTab) {
-        onNavigateTab(targetIdentity === "brand" ? "for-businesses" : "for-artists");
+        onNavigateTab("for-artists");
       }
       return;
     }

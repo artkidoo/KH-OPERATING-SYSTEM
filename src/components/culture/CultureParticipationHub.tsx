@@ -24,8 +24,8 @@ const SUBMISSION_TYPES: Array<{ value: CultureSubmissionType; label: string; hin
   },
   {
     value: "fix_this_brand",
-    label: "Fix This Brand Application",
-    hint: "Volunteer your brand or artist project for a public positioning & Brand DNA diagnosis.",
+    label: "Visual Identity & Rollout Clinic",
+    hint: "Volunteer your artist project or release page for a public positioning & Artist DNA diagnosis.",
   },
   {
     value: "feature_nomination",
@@ -72,7 +72,7 @@ export const CultureParticipationHub: React.FC<CultureParticipationHubProps> = (
 }) => {
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [submissionType, setSubmissionType] = useState<CultureSubmissionType>("creative_challenge");
-  const [identityTrack, setIdentityTrack] = useState<"artist" | "brand" | "all">("all");
+  const [identityTrack, setIdentityTrack] = useState<"artist" | "all">("artist");
   const [challengeId, setChallengeId] = useState<string>("");
   const [submitterName, setSubmitterName] = useState(userFullName || "");
   const [submitterEmail, setSubmitterEmail] = useState(userEmail || "");
@@ -297,7 +297,7 @@ export const CultureParticipationHub: React.FC<CultureParticipationHubProps> = (
               Community Submission Desk · All 6 Formats
             </div>
             <h3 className="font-['Space_Grotesk'] text-xl font-bold text-[var(--bento-text)]">
-              Submit Work, Brand Audit Requests, Pitches or Radar Tips
+              Submit Work, Visual Audit Requests, Pitches or Radar Tips
             </h3>
           </div>
 
@@ -321,16 +321,15 @@ export const CultureParticipationHub: React.FC<CultureParticipationHubProps> = (
 
             <div>
               <label className="block font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--bento-muted)] mb-1">
-                Identity Track
+                Focus Track
               </label>
               <select
                 value={identityTrack}
-                onChange={(e) => setIdentityTrack(e.target.value as "artist" | "brand" | "all")}
+                onChange={(e) => setIdentityTrack(e.target.value as "artist" | "all")}
                 className="w-full px-3 py-2 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-input)] text-xs text-[var(--bento-text)]"
               >
-                <option value="all">Cross-Discipline (Artist + Brand)</option>
-                <option value="artist">Artist &amp; Music</option>
-                <option value="brand">Business &amp; Brand</option>
+                <option value="artist">Music Artists &amp; Releases</option>
+                <option value="all">All Creative Intelligence</option>
               </select>
             </div>
           </div>
