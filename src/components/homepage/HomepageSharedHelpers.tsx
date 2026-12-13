@@ -35,39 +35,29 @@ export interface ResolvedPortfolioCard {
 
 export function resolveHomepagePortfolioCards(
   portfolio: PortfolioCaseStudy[] | undefined,
-  activeRole: "artist" | "brand",
+  _activeRole: "artist" | "brand" = "artist",
   limit = 4
 ): ResolvedPortfolioCard[] {
   if (!Array.isArray(portfolio) || portfolio.length === 0) {
     return [];
   }
 
-  const source: ResolvedPortfolioCard[] = portfolio
-    .slice(0, Math.max(limit, 4))
-    .map((p, idx) => ({
-      id: p.id,
-      slug: p.slug,
-      track: p.track,
-      tag: `${p.track === "artist" ? "Artist Track" : "Business Track"} · ${p.category}`,
-      title: p.title,
-      subtitle: p.summary,
-      image:
-        p.imageUrl ||
-        (p.track === "artist"
-          ? idx % 2 === 0
-            ? coverArtSpecimen
-            : releaseCampaignSpecimen
-          : idx % 2 === 0
-            ? brandIdentitySpecimen
-            : executiveDossierSpecimen),
-      alt: p.title,
-      badgeText: p.visibility === "anonymized" ? "Anonymized Client Work" : "Approved Client Work",
-      isIllustrativeSpecimen: false,
-    }));
+  const artistItems = portfolio.filter((p) => p.track === "artist");
+  const pool = artistItems.length > 0 ? artistItems : portfolio;
 
-  return [...source]
-    .sort((a, b) => (a.track === activeRole ? -1 : b.track === activeRole ? 1 : 0))
-    .slice(0, limit);
+  return pool.slice(0, limit).map((p, idx) => ({
+    id: p.id,
+    slug: p.slug,
+    track: "artist",
+    tag: `Artist Release · ${p.category}`,
+    title: p.title,
+    subtitle: p.summary,
+    image:
+      p.imageUrl || (idx % 2 === 0 ? coverArtSpecimen : releaseCampaignSpecimen),
+    alt: p.title,
+    badgeText: p.visibility === "anonymized" ? "Anonymized Artist Work" : "Approved Release Work",
+    isIllustrativeSpecimen: false,
+  }));
 }
 
 export interface ResolvedJournalCard {
@@ -130,62 +120,52 @@ export function resolveHomepageJournalCards(
 
 export function resolveHomepageStudios(
   studios: HomepageSharedStudioCapability[] | undefined,
-  activeRole: "artist" | "brand"
+  _activeRole: "artist" | "brand" = "artist"
 ): HomepageSharedStudioCapability[] {
-  const list =
-    Array.isArray(studios) && studios.length > 0
-      ? studios
-      : [
-          {
-            studio: "artwork",
-            label: "Artwork & Cover Direction",
-            description: "3000×3000 DSP-ready sleeves, tracklists, and high-resolution editorial visuals.",
-            categories: ["cover-art", "visualizers", "packaging"],
-          },
-          {
-            studio: "brand_asset",
-            label: "Brand Systems & Identity",
-            description: "Vector logos, calibrated color tokens, typography rules, and campaign kits.",
-            categories: ["brand-identity", "marketing-kits", "social"],
-          },
-          {
-            studio: "motion",
-            label: "Motion & Release Campaigns",
-            description: "Spotify Canvas loops, countdown teasers, and multi-format promotional reels.",
-            categories: ["motion-loop", "release-teaser", "social-cut"],
-          },
-          {
-            studio: "document",
-            label: "Executive Dossiers & EPKs",
-            description: "Press kits, company profiles, commercial proposals, and investor decks.",
-            categories: ["epk", "proposals", "company-profile"],
-          },
-        ];
-
-  if (activeRole === "brand") {
-    return [...list].sort((a, b) =>
-      a.studio.includes("brand") || a.studio.includes("document")
-        ? -1
-        : b.studio.includes("brand") || b.studio.includes("document")
-          ? 1
-          : 0
-    );
+  if (Array.isArray(studios) && studios.length > 0) {
+    return studios;
   }
-  return list;
+
+  return [
+    {
+      studio: "artwork",
+      label: "Artwork & Cover Direction",
+      description: "3000×3000 DSP-ready sleeves, tracklists, and high-resolution release visuals.",
+      categories: ["cover-art", "visualizers", "packaging"],
+    },
+    {
+      studio: "brand_asset",
+      label: "Post-Release Promo & Content Systems",
+      description: "Recurring promo clips, announcement frames, lyric reels, and ongoing release visual kits.",
+      categories: ["promo-kits", "rollout-assets", "social"],
+    },
+    {
+      studio: "motion",
+      label: "Motion & Release Campaigns",
+      description: "Spotify Canvas loops, countdown teasers, and multi-format promotional reels.",
+      categories: ["motion-loop", "release-teaser", "social-cut"],
+    },
+    {
+      studio: "document",
+      label: "Press Kits & Release Dossiers",
+      description: "Electronic press kits (EPKs), artist biographies, release timelines, and split sheets.",
+      categories: ["epk", "press-kit", "release-schedule"],
+    },
+  ];
 }
 
 export function resolveHomepagePlanPair(
   plans: HomepageSharedMembershipTier[] | undefined,
-  activeRole: "artist" | "brand"
+  _activeRole: "artist" | "brand" = "artist"
 ): { freePlan: HomepageSharedMembershipTier; proPlan: HomepageSharedMembershipTier } {
   const list = Array.isArray(plans) ? plans : [];
-  const freeKey = activeRole === "brand" ? "brand_free" : "artist_free";
-  const proKey = activeRole === "brand" ? "brand_pro" : "artist_pro";
+  const freeKey = "artist_free";
+  const proKey = "artist_pro";
 
   const freePlan = list.find((p) => p.plan === freeKey) || {
     plan: freeKey,
-    label: activeRole === "brand" ? "Brand Free" : "Artist Free",
-    blurb: "Essential creative workspace, storage vault, and studio brief submissions.",
+    label: "Artist Free",
+    blurb: "Essential artist workspace, audio vault, Artist DNA, and release brief submissions.",
     storageMB: 2048,
     productionRequests: 3,
     revisions: 2,
@@ -194,15 +174,12 @@ export function resolveHomepagePlanPair(
 
   const proPlan = list.find((p) => p.plan === proKey) || {
     plan: proKey,
-    label: activeRole === "brand" ? "Brand Pro" : "Artist Pro",
-    blurb: "Priority studio queue, full creative systems, bulk exports, and dedicated QA.",
+    label: "Artist Pro",
+    blurb: "Priority studio production queue, expanded promo packs, bulk exports, and dedicated QA.",
     storageMB: 51200,
     productionRequests: 100,
     revisions: 5,
-    pricing:
-      activeRole === "brand"
-        ? { monthlyUSD: 49, annualUSD: 490, monthlyNGN: 65000, annualNGN: 650000 }
-        : { monthlyUSD: 19, annualUSD: 190, monthlyNGN: 25000, annualNGN: 250000 },
+    pricing: { monthlyUSD: 19, annualUSD: 190, monthlyNGN: 25000, annualNGN: 250000 },
   };
 
   return { freePlan, proPlan };

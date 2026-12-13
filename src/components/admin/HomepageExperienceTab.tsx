@@ -38,7 +38,7 @@ interface HomepageExperienceTabProps {
 }
 
 const SECTION_OPTIONS: { id: HomepageSectionId; label: string }[] = [
-  { id: "tracks", label: "Artist / Brand Tracks" },
+  { id: "tracks", label: "Artist Release Sections" },
   { id: "capabilities", label: "Studio Capabilities" },
   { id: "portfolio", label: "Portfolio Archive" },
   { id: "workflow", label: "Production Workflow" },
@@ -492,41 +492,7 @@ export const HomepageExperienceTab: React.FC<HomepageExperienceTabProps> = ({
                     setDraftConfig({
                       ...draftConfig,
                       artistSubheadline: e.target.value,
-                    })
-                  }
-                  className="w-full rounded-xl border border-[var(--bento-border)] bg-[var(--bento-input)] px-3 py-2 text-xs text-[var(--bento-text)] focus:outline-none focus:border-[#FF1E1E]"
-                />
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-mono uppercase tracking-wider text-[var(--bento-muted)] mb-1">
-                  Business Headline
-                </label>
-                <input
-                  type="text"
-                  value={draftConfig.brandHeadline}
-                  disabled={!canMutate}
-                  onChange={(e) =>
-                    setDraftConfig({
-                      ...draftConfig,
-                      brandHeadline: e.target.value,
-                    })
-                  }
-                  className="w-full rounded-xl border border-[var(--bento-border)] bg-[var(--bento-input)] px-3 py-2 text-xs text-[var(--bento-text)] focus:outline-none focus:border-[#FF1E1E]"
-                />
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-mono uppercase tracking-wider text-[var(--bento-muted)] mb-1">
-                  Business Subheadline
-                </label>
-                <textarea
-                  rows={2}
-                  value={draftConfig.brandSubheadline}
-                  disabled={!canMutate}
-                  onChange={(e) =>
-                    setDraftConfig({
-                      ...draftConfig,
+                      brandHeadline: draftConfig.artistHeadline,
                       brandSubheadline: e.target.value,
                     })
                   }
@@ -653,7 +619,7 @@ export const HomepageExperienceTab: React.FC<HomepageExperienceTabProps> = ({
                   type="text"
                   value={publishNote}
                   disabled={!canMutate}
-                  placeholder="e.g. Q4 Brand Campaign Showcase Rollout"
+                  placeholder="e.g. Q4 Artist Release Showcase Rollout"
                   onChange={(e) => setPublishNote(e.target.value)}
                   className="w-full rounded-xl border border-[var(--bento-border)] bg-[var(--bento-input)] px-3 py-2 text-xs text-[var(--bento-text)] focus:outline-none focus:border-[#FF1E1E]"
                 />
@@ -800,7 +766,7 @@ export const HomepageExperienceTab: React.FC<HomepageExperienceTabProps> = ({
 
         {!state?.history?.length ? (
           <p className="text-xs text-[var(--bento-muted)]">
-            No homepage publications or switches have occurred yet. {activeVariantMeta?.name || "Experimental Creative Culture"} remains your default baseline.
+            No homepage publications or switches have occurred yet. {activeVariantMeta?.name || "Classic Studio OS"} remains your default baseline.
           </p>
         ) : (
           <div className="divide-y divide-[var(--bento-border)]">

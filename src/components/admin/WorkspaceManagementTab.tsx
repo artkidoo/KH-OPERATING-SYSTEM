@@ -262,7 +262,7 @@ export const WorkspaceManagementTab: React.FC<WorkspaceManagementTabProps> = ({
           >
             <option value="all">All Identities</option>
             <option value="artist">Artist OS</option>
-            <option value="brand">Brand OS</option>
+            <option value="brand">Legacy Brand OS</option>
           </select>
 
           <select
@@ -513,6 +513,32 @@ export const WorkspaceManagementTab: React.FC<WorkspaceManagementTabProps> = ({
                 ))}
               </div>
             </div>
+
+            {Array.isArray(selectedWs.releases) && selectedWs.releases.length > 0 && (
+              <div className="space-y-2">
+                <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                  Artist Releases ({selectedWs.releases.length})
+                </h4>
+                <div className="space-y-1.5 max-h-40 overflow-y-auto">
+                  {selectedWs.releases.slice(0, 8).map((rel: any) => (
+                    <div
+                      key={rel.id}
+                      className="p-2.5 rounded-lg border border-border/40 bg-card flex items-center justify-between text-xs"
+                    >
+                      <div className="min-w-0">
+                        <span className="font-semibold text-foreground truncate block">{rel.title}</span>
+                        <span className="text-muted-foreground text-[11px]">
+                          {rel.releaseType || "Single"} · {rel.releaseDate || "Date TBA"}
+                        </span>
+                      </div>
+                      <span className="px-2 py-0.5 rounded text-[10px] font-mono bg-accent text-foreground font-bold uppercase">
+                        {rel.status || "planning"}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {Array.isArray(selectedWs.releases) && selectedWs.releases.length > 0 && (
               <div className="space-y-2">

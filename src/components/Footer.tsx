@@ -51,7 +51,7 @@ export const Footer: React.FC<FooterProps> = ({ setActiveTab, openBriefModal }) 
             </div>
 
             <p className="text-[11px] text-[var(--bento-muted)] leading-relaxed max-w-md">
-              Creative infrastructure for artists and businesses: curated creative systems, executive documents, and managed production.
+              Creative infrastructure for music artists: release systems, cover direction, ongoing promo content, and managed studio production.
             </p>
 
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-mono text-[var(--bento-muted)]">

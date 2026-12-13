@@ -48,20 +48,20 @@ export function buildDefaultVariantConfigs(nowIso = new Date().toISOString()): R
       slug: "classic-studio-os",
       name: "Classic Studio OS",
       shortLabel: "Variant 01",
-      tagline: "Bento workstation layout with interactive Artist & Business infrastructure switch",
+      tagline: "Artist-first workstation layout built for releases, promo momentum, and creative output",
       creativeDirection:
-        "Signature bento modular matrix pairing direct Artist/Brand entry toggles, open workstation preview, curated pathways, and transparent membership cards.",
+        "Signature bento workstation pairing Artist OS preview, release & post-release workflows, curated pathways, and transparent artist membership cards.",
       typographyDirection: "Space Grotesk + Plus Jakarta Sans + JetBrains Mono",
-      layoutPattern: "Bento Workspace Matrix",
-      heroEyebrow: "THE CREATIVE INFRASTRUCTURE FOR ARTISTS AND BUSINESSES",
-      artistHeadline: "Creative infrastructure for every release and career move.",
+      layoutPattern: "Bento Artist OS Matrix",
+      heroEyebrow: "KEEDOHUB — CREATIVE INFRASTRUCTURE FOR MUSIC ARTISTS",
+      artistHeadline: "Creative infrastructure for artists—from release day through ongoing promotion.",
       artistSubheadline:
-        "Use curated release resources, organize your artist identity, and commission cover artwork, promotional visuals, and press materials—all managed alongside your projects.",
-      brandHeadline: "Creative infrastructure that keeps your brand ready to grow.",
+        "Releasing a song is only half the battle. Keep Artist DNA structured, generate ongoing promo ideas, produce 3000px cover art and campaign visuals, and maintain press-ready momentum after distribution.",
+      brandHeadline: "Creative infrastructure for artists—from release day through ongoing promotion.",
       brandSubheadline:
-        "Structure your brand foundations, explore industry-relevant creative resources, and request visual identity, marketing materials, and business documents in one workspace.",
-      primaryCtaLabel: "Open workspace",
-      secondaryCtaLabel: "Creative support",
+        "Releasing a song is only half the battle. Keep Artist DNA structured, generate ongoing promo ideas, produce 3000px cover art and campaign visuals, and maintain press-ready momentum after distribution.",
+      primaryCtaLabel: "Open Artist Workspace",
+      secondaryCtaLabel: "Start Release Brief",
       motionIntensity: "subtle",
       featuredSections: ["hero", "tracks", "portfolio", "capabilities", "workflow", "membership"],
       accentEmphasis: "signal_red",
@@ -73,20 +73,20 @@ export function buildDefaultVariantConfigs(nowIso = new Date().toISOString()): R
       slug: "cinematic-infrastructure",
       name: "Cinematic Infrastructure",
       shortLabel: "Variant 02",
-      tagline: "Architectural widescreen showcase, asymmetric editorial rhythm & filmic proof stage",
+      tagline: "Architectural widescreen showcase built for recording artists and lasting release visibility",
       creativeDirection:
-        "Widescreen obsidian-and-gallery architectural canvas built with razor hairline grids, kinetic coordinate headers, Signal Red anchor rules, and live studio reel curation.",
+        "Widescreen architectural canvas with hairline grids, kinetic coordinate headers, Signal Red anchor rules, and managed release asset staging.",
       typographyDirection: "Monumental Space Grotesk + Structured Editorial Serif + Mono Index",
       layoutPattern: "Widescreen Architectural Dossier",
-      heroEyebrow: "LAGOS · GLOBAL CREATIVE INFRASTRUCTURE · STUDIO OS",
-      artistHeadline: "Architect every sonic era from master release to world-class visual rollouts.",
+      heroEyebrow: "CREATIVE INFRASTRUCTURE FOR MUSIC ARTISTS · STUDIO OS",
+      artistHeadline: "Turn every master release into a lasting visual campaign.",
       artistSubheadline:
-        "One disciplined creative department for independent recording artists. Keep Artist DNA, cover direction, DSP campaign suites, and press dossiers unified under managed human production.",
-      brandHeadline: "Build cultural authority with creative operations engineered to scale.",
+        "One disciplined creative department for independent music artists. Unify Artist DNA, 3000px DSP cover direction, post-drop visual rollouts, and EPK press dossiers without losing post-release momentum.",
+      brandHeadline: "Turn every master release into a lasting visual campaign.",
       brandSubheadline:
-        "Structured Brand DNA, editorial proposals, identity systems, and scheduled campaign production—executed by human studio directors inside a single client workspace.",
-      primaryCtaLabel: "Enter Studio OS",
-      secondaryCtaLabel: "Commission Brief",
+        "One disciplined creative department for independent music artists. Unify Artist DNA, 3000px DSP cover direction, post-drop visual rollouts, and EPK press dossiers without losing post-release momentum.",
+      primaryCtaLabel: "Open Artist Workspace",
+      secondaryCtaLabel: "Start Release Brief",
       motionIntensity: "balanced",
       featuredSections: [
         "hero",
@@ -106,20 +106,20 @@ export function buildDefaultVariantConfigs(nowIso = new Date().toISOString()): R
       slug: "experimental-culture",
       name: "Experimental Creative Culture",
       shortLabel: "Variant 03",
-      tagline: "Avant-garde Swiss-Lagos exhibition layout, kinetic typography cadence & cultural runway",
+      tagline: "Editorial exhibition layout tailored to music releases, sonic culture, and promo continuity",
       creativeDirection:
-        "Bold editorial exhibition aesthetic combining brutalist grid tension, oversized condensed headline locks, rhythmic kinetic marquee cadence, and curated specimen plates.",
+        "Bold editorial exhibition aesthetic combining brutalist grid tension, oversized condensed headline locks, kinetic culture marquee, and curated release specimen plates.",
       typographyDirection: "Oversized Display Grotesk + Cormorant Editorial Italic + Signal Mono",
       layoutPattern: "Avant-Garde Exhibition Poster",
-      heroEyebrow: "CREATIVE CULTURE SYSTEM · EDITION 03",
-      artistHeadline: "Culture moves when sound and visual language move as one.",
+      heroEyebrow: "CREATIVE INFRASTRUCTURE FOR MUSIC ARTISTS · EDITION 03",
+      artistHeadline: "Distribution puts your song online. Visual culture keeps it alive.",
       artistSubheadline:
-        "For artists defining the next sonic wave. Release strategy, cover direction, motion visualizers, and press kits delivered without agency chaos.",
-      brandHeadline: "Brands win culture through sharp systems, never fragmented templates.",
+        "For independent artists building lasting careers. Organize releases, prepare cover artwork and motion loops, maintain consistent promotional content after launch, and house every master and EPK in one workstation.",
+      brandHeadline: "Distribution puts your song online. Visual culture keeps it alive.",
       brandSubheadline:
-        "Identity architecture, executive dossiers, and managed campaign assets built for ambitious ventures ready to command attention.",
-      primaryCtaLabel: "Launch Workspace",
-      secondaryCtaLabel: "Start Brief",
+        "For independent artists building lasting careers. Organize releases, prepare cover artwork and motion loops, maintain consistent promotional content after launch, and house every master and EPK in one workstation.",
+      primaryCtaLabel: "Launch Artist Workspace",
+      secondaryCtaLabel: "Start Release Brief",
       motionIntensity: "expressive",
       featuredSections: [
         "hero",
@@ -160,10 +160,13 @@ export function createInitialHomepageExperienceState(
   };
 }
 
+const LEGACY_BUSINESS_COPY_RE =
+  /artist\s*&\s*business|for\s+businesses|brand\s+os|company\s+profile|business\s+operations/i;
+
 function sanitizeBoundedText(input: unknown, fallback: string, maxLen: number): string {
   if (typeof input !== "string") return fallback;
   const trimmed = input.trim().replace(/\s+/g, " ");
-  if (!trimmed) return fallback;
+  if (!trimmed || LEGACY_BUSINESS_COPY_RE.test(trimmed)) return fallback;
   return trimmed.slice(0, maxLen);
 }
 

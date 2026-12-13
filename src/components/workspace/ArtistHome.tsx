@@ -100,6 +100,18 @@ export function ArtistHome({
       } catch {
         // non-blocking
       }
+      try {
+        const [itemsRes, gapsRes] = await Promise.all([
+          api.contentItems.list(activeWorkspace.id).catch(() => ({ contentItems: [] })),
+          api.contentItems.getGaps(activeWorkspace.id).catch(() => null),
+        ]);
+        if (mounted) {
+          setContentItems(itemsRes.contentItems || []);
+          setContentGapSummary(gapsRes?.summary || null);
+        }
+      } catch {
+        // non-blocking
+      }
     };
     fetchDNAAndPlan();
     return () => {
@@ -415,6 +427,30 @@ export function ArtistHome({
         onNavigateSection={onNavigateSection}
         onNotify={onNotify}
       />
+
+      {pendingReviewCount > 0 && (
+        <div className="workspace-os-glass border border-amber-500/35 bg-amber-500/5 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <ShieldCheck className="w-5 h-5 text-amber-500 shrink-0" />
+            <div className="min-w-0">
+              <p className="text-xs font-bold text-[var(--bento-text)]">
+                {pendingReviewCount} Studio Proof{pendingReviewCount > 1 ? "s" : ""} Ready for Your Sign-Off
+              </p>
+              <p className="text-[11px] text-[var(--bento-muted)] truncate">
+                Inspect watermarked staging previews in the Review Room to approve delivery or request revisions.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => onNavigateSection("review")}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-theme-accent px-3.5 py-2 text-xs font-bold shrink-0 cursor-pointer"
+          >
+            <span>Open Review Room</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
 
       {pendingReviewCount > 0 && (
         <div className="workspace-os-glass border border-amber-500/35 bg-amber-500/5 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">

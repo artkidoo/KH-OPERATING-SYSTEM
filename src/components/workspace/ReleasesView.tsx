@@ -982,6 +982,10 @@ export function ReleasesView({
     () => buildQrSvgString(qrTargetUrl, { size: 170 }),
     [qrTargetUrl]
   );
+  const qrDataUri = useMemo(
+    () => `data:image/svg+xml;utf8,${encodeURIComponent(qrSvgString)}`,
+    [qrSvgString]
+  );
 
   const pressSnippetText = selectedRelease
     ? `${selectedRelease.artistName} — "${selectedRelease.title}" (${selectedRelease.releaseType || "Single"} · ${
@@ -2112,6 +2116,31 @@ export function ReleasesView({
                       )}
                     </div>
 
+                    <div className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)]/60 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                      <div className="text-[11px] space-y-0.5">
+                        <p className="font-bold text-[var(--bento-text)]">
+                          Artist DNA Visual Baseline{" "}
+                          <span className="font-normal text-[var(--bento-muted)]">
+                            (inherited unless overridden below)
+                          </span>
+                        </p>
+                        <p className="text-[var(--bento-muted)]">
+                          Mood: {artistDNA?.creativeDirection?.visualMood || "Not set"} · Imagery:{" "}
+                          {artistDNA?.creativeDirection?.preferredImagery || "Not set"} · Type:{" "}
+                          {artistDNA?.creativeDirection?.typographyCharacter || "Not set"}
+                        </p>
+                      </div>
+                      {onNavigateSection && (
+                        <button
+                          type="button"
+                          onClick={() => onNavigateSection("profile")}
+                          className="text-[11px] font-bold text-[var(--accent-pill-text)] hover:underline cursor-pointer shrink-0"
+                        >
+                          Edit Artist DNA
+                        </button>
+                      )}
+                    </div>
+
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-2 border-t border-[var(--bento-border)]">
                       <div>
                         <label className="block text-[11px] font-bold text-[var(--bento-text)] mb-1">
@@ -2332,10 +2361,13 @@ export function ReleasesView({
 
                       {/* Right col: Instant SVG QR Code */}
                       <div className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-4 flex flex-col items-center justify-between text-center space-y-3">
-                        <div
-                          className="rounded-xl bg-white p-2 border border-zinc-200"
-                          dangerouslySetInnerHTML={{ __html: qrSvgString }}
-                        />
+                        <div className="rounded-xl bg-white p-2 border border-zinc-200 w-[186px] h-[186px] flex items-center justify-center">
+                          <img
+                            src={qrDataUri}
+                            alt={`QR code for ${selectedRelease.title}`}
+                            className="w-full h-full object-contain"
+                          />
+                        </div>
                         <div className="space-y-1">
                           <p className="text-[11px] font-bold text-[var(--bento-text)]">Release Smart-Link QR</p>
                           <p className="text-[10px] text-[var(--bento-subtle)] break-all line-clamp-2">{qrTargetUrl}</p>

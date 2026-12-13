@@ -81,7 +81,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({
           </h2>
 
           <p className="text-xs sm:text-sm text-[var(--bento-muted)] max-w-md mx-auto leading-relaxed">
-            <strong className="text-[var(--bento-text)]">{areaName}</strong> is an isolated workspace storing your catalog, Artist/Brand DNA, and studio assets. Sign in or join to launch your operating session.
+            <strong className="text-[var(--bento-text)]">{areaName}</strong> is an isolated workspace storing your music releases, Artist DNA, and studio assets. Sign in or join to launch your operating session.
           </p>
         </div>
 

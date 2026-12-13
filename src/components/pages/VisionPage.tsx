@@ -50,7 +50,7 @@ const PRINCIPLES = [
   },
   {
     title: "Sovereignty is a feature",
-    copy: "Your masters, brand guidelines, catalog metadata, and creative decisions stay yours.",
+    copy: "Your masters, press kits, catalog metadata, and creative decisions stay yours.",
   },
   {
     title: "Velocity creates options",
@@ -69,7 +69,7 @@ export const VisionPage: React.FC<PageProps> = ({ onNavigateTab, openBriefModal 
             The creative economy, <span className="text-theme-accent">properly equipped.</span>
           </>
         }
-        description="Giving independent artists and ambitious brands studio-grade structure without losing their point of view."
+        description="Giving independent music artists studio-grade structure from release day through ongoing promotion without losing their point of view."
         actions={
           <>
             <button

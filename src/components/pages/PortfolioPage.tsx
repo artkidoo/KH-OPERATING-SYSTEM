@@ -4,7 +4,6 @@ import { api } from "../../services/api";
 import {
   ArrowLeft,
   ArrowRight,
-  Building2,
   Check,
   Music2,
   Send,
@@ -12,8 +11,6 @@ import {
 } from "lucide-react";
 import coverArtSpecimen from "../../assets/images/cover_art_direction_1796392256034.jpg";
 import releaseCampaignSpecimen from "../../assets/images/release_campaign_system_1796392257820.jpg";
-import brandIdentitySpecimen from "../../assets/images/brand_identity_system_1796392258397.jpg";
-import executiveDossierSpecimen from "../../assets/images/executive_dossier_system_1796392258545.jpg";
 import { PortfolioPageSkeleton } from "../skeletons/ModuleSkeletons";
 import { PageVectorHero } from "./PageVectorHero";
 
@@ -22,11 +19,8 @@ interface PortfolioPageProps {
   openBriefModal: (identity?: "artist" | "brand") => void;
 }
 
-function getFallbackCaseImage(track: "artist" | "brand", index: number): string {
-  if (track === "artist") {
-    return index % 2 === 0 ? coverArtSpecimen : releaseCampaignSpecimen;
-  }
-  return index % 2 === 0 ? brandIdentitySpecimen : executiveDossierSpecimen;
+function getFallbackCaseImage(_track: "artist" | "brand", index: number): string {
+  return index % 2 === 0 ? coverArtSpecimen : releaseCampaignSpecimen;
 }
 
 export const PortfolioPage: React.FC<PortfolioPageProps> = ({
@@ -143,9 +137,8 @@ export const PortfolioPage: React.FC<PortfolioPageProps> = ({
             <div className="lg:col-span-6 workspace-os-glass rounded-none border-0 p-6 sm:p-8 flex flex-col justify-between space-y-6">
               <div className="space-y-4">
                 <div className="font-mono text-[11px] uppercase tracking-wider text-[var(--accent-pill-text)]">
-                  {selectedItem.track === "artist" ? "Artist Track" : "Business Track"} ·{" "}
-                  {selectedItem.category}
-                  {selectedItem.visibility === "anonymized" ? " · Anonymized Client" : ""}
+                  Artist Release · {selectedItem.category}
+                  {selectedItem.visibility === "anonymized" ? " · Anonymized Artist" : ""}
                 </div>
 
                 <h1 className="font-['Space_Grotesk'] text-2xl sm:text-3xl font-bold text-[var(--bento-text)] leading-tight [text-wrap:balance]">
@@ -230,9 +223,8 @@ export const PortfolioPage: React.FC<PortfolioPageProps> = ({
 
               <div className="flex items-center gap-1.5">
                 {[
-                  { id: "all", label: "All", icon: null },
-                  { id: "artist", label: "Artists", icon: Music2 },
-                  { id: "brand", label: "Businesses", icon: Building2 },
+                  { id: "all", label: "All Releases", icon: null },
+                  { id: "artist", label: "Artist Showcase", icon: Music2 },
                 ].map((tab) => {
                   const Icon = tab.icon;
                   const active = trackFilter === tab.id;
@@ -240,7 +232,7 @@ export const PortfolioPage: React.FC<PortfolioPageProps> = ({
                     <button
                       key={tab.id}
                       type="button"
-                      onClick={() => setTrackFilter(tab.id as "all" | "artist" | "brand")}
+                      onClick={() => setTrackFilter(tab.id as "all" | "artist")}
                       className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                         active
                           ? "bg-theme-accent text-white shadow-xs"
@@ -291,7 +283,7 @@ export const PortfolioPage: React.FC<PortfolioPageProps> = ({
                 <div className="p-3 sm:p-5 space-y-2 sm:space-y-2.5 flex-1 flex flex-col justify-between">
                   <div className="space-y-1 sm:space-y-1.5">
                     <div className="font-mono text-[9px] sm:text-[10px] font-bold uppercase tracking-wider text-[var(--accent-pill-text)] truncate">
-                      {item.track === "artist" ? "Artist" : "Business"} · {item.category}
+                      Artist Release · {item.category}
                       {item.visibility === "anonymized" ? " · Anonymized" : ""}
                     </div>
                     <h2 className="font-['Space_Grotesk'] text-xs sm:text-lg font-bold text-[var(--bento-text)] group-hover:text-[var(--accent-pill-text)] transition-colors line-clamp-2">

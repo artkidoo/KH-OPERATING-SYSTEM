@@ -40,7 +40,7 @@ export const HomepageExperimentalCulture: React.FC<HomepageVariantProps> = ({
   openSignup,
 }) => {
   const { user, workspaces, activeWorkspace, switchWorkspace } = useAuth();
-  const [activeRole, setActiveRole] = useState<"artist" | "brand">("artist");
+  const activeRole = "artist" as const;
   const prefersReducedMotion = usePrefersReducedMotion();
 
   const animateTicker = !prefersReducedMotion;
@@ -65,16 +65,12 @@ export const HomepageExperimentalCulture: React.FC<HomepageVariantProps> = ({
     [sharedContent?.membershipPlans, activeRole]
   );
 
-  const handleOpenWorkspace = (identity: "artist" | "brand") => {
+  const handleOpenWorkspace = (_identity: "artist" | "brand" = "artist") => {
     if (!user) {
-      openSignup(identity);
+      openSignup("artist");
       return;
     }
-    const targetWs = workspaces.find((w) => w.identityType === identity);
-    if (!targetWs && activeWorkspace && activeWorkspace.identityType !== identity) {
-      openBriefModal(identity);
-      return;
-    }
+    const targetWs = workspaces.find((w) => w.identityType === "artist") || workspaces[0];
     if (targetWs) {
       switchWorkspace(targetWs.id);
     }
@@ -84,21 +80,15 @@ export const HomepageExperimentalCulture: React.FC<HomepageVariantProps> = ({
   const showSection = (id: HomepageVariantConfig["featuredSections"][number]) =>
     variantConfig.featuredSections.includes(id);
 
-  const headline =
-    activeRole === "artist"
-      ? variantConfig.artistHeadline
-      : variantConfig.brandHeadline;
-  const subheadline =
-    activeRole === "artist"
-      ? variantConfig.artistSubheadline
-      : variantConfig.brandSubheadline;
+  const headline = variantConfig.artistHeadline;
+  const subheadline = variantConfig.artistSubheadline;
 
   const tickerPhrases = useMemo(() => {
     const capLabels = studioCapabilities.map((s) => s.label.toUpperCase());
     const base = [
-      "LAGOS EDITION · CREATIVE INFRASTRUCTURE",
+      "CREATIVE INFRASTRUCTURE FOR MUSIC ARTISTS",
       "ARTIST RELEASES & VISUAL CULTURE",
-      "BRAND SYSTEMS & EXECUTIVE DOSSIERS",
+      "POST-RELEASE CONTENT & PRESS SYSTEMS",
       ...capLabels,
     ];
     return [...base, ...base];
@@ -133,25 +123,8 @@ export const HomepageExperimentalCulture: React.FC<HomepageVariantProps> = ({
               </span>
             </div>
 
-            <div className="flex items-center border border-[var(--bento-border)]">
-              {(["artist", "brand"] as const).map((role) => {
-                const selected = activeRole === role;
-                return (
-                  <button
-                    key={role}
-                    type="button"
-                    aria-pressed={selected}
-                    onClick={() => setActiveRole(role)}
-                    className={`px-3.5 py-1.5 font-mono text-[10px] sm:text-[11px] font-bold uppercase tracking-wider transition-colors cursor-pointer ${
-                      selected
-                        ? "bg-[var(--bento-text)] text-[var(--bento-bg)]"
-                        : "bg-transparent text-[var(--bento-muted)] hover:text-[var(--bento-text)]"
-                    }`}
-                  >
-                    {role === "artist" ? "Artists" : "Brands"}
-                  </button>
-                );
-              })}
+            <div className="font-mono text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-[#991B1B]">
+              Artist OS · Release &amp; Promo Ready
             </div>
           </div>
 
@@ -162,12 +135,10 @@ export const HomepageExperimentalCulture: React.FC<HomepageVariantProps> = ({
               <div className="space-y-5">
                 <div className="flex items-baseline justify-between gap-4">
                   <span className="font-doc-prestige italic text-2xl sm:text-3xl text-[#991B1B]">
-                    {activeRole === "artist"
-                      ? "Culture built for permanence."
-                      : "Identity engineered to scale."}
+                    Sound built to stay seen.
                   </span>
                   <span className="hidden sm:inline font-mono text-[11px] text-[var(--bento-muted)]">
-                    ARCHIVE / 2026
+                    ARTIST OS / 2026
                   </span>
                 </div>
 
@@ -185,16 +156,13 @@ export const HomepageExperimentalCulture: React.FC<HomepageVariantProps> = ({
                   <button
                     id="hero-primary-cta-btn"
                     type="button"
-                    onClick={() => handleOpenWorkspace(activeRole)}
+                    onClick={() => handleOpenWorkspace("artist")}
                     className="inline-flex min-h-12 items-center gap-2.5 bg-[#991B1B] px-6 py-3 text-xs sm:text-sm font-black uppercase tracking-wider text-white hover:bg-[#7F1D1D] transition-colors cursor-pointer"
                   >
                     <span>
                       {user
-                        ? "Open Workspace"
-                        : variantConfig.primaryCtaLabel ||
-                          (activeRole === "artist"
-                            ? "Open Artist Studio"
-                            : "Open Business Studio")}
+                        ? "Open Artist Workspace"
+                        : variantConfig.primaryCtaLabel || "Launch Artist Workspace"}
                     </span>
                     <ArrowRight className="w-4 h-4" />
                   </button>
@@ -202,18 +170,18 @@ export const HomepageExperimentalCulture: React.FC<HomepageVariantProps> = ({
                   <button
                     id="hero-request-brief-btn"
                     type="button"
-                    onClick={() => openBriefModal(activeRole)}
+                    onClick={() => openBriefModal("artist")}
                     className="inline-flex min-h-12 items-center gap-2 border-2 border-[var(--bento-border)] px-5 py-3 text-xs sm:text-sm font-bold uppercase tracking-wider text-[var(--bento-text)] hover:border-[#991B1B] transition-colors cursor-pointer"
                   >
                     <Send className="w-3.5 h-3.5 text-[#991B1B]" />
-                    <span>{variantConfig.secondaryCtaLabel || "Commission Brief"}</span>
+                    <span>{variantConfig.secondaryCtaLabel || "Start Release Brief"}</span>
                   </button>
                 </div>
 
                 <div className="grid grid-cols-3 gap-4 pt-4 border-t border-[var(--bento-border)] font-mono text-[10px] sm:text-[11px] text-[var(--bento-muted)]">
                   <div>
                     <div className="font-bold text-[var(--bento-text)]">01 / SYSTEM</div>
-                    <div>Artist &amp; Brand OS</div>
+                    <div>Artist Release OS</div>
                   </div>
                   <div>
                     <div className="font-bold text-[var(--bento-text)]">02 / STUDIO</div>
@@ -354,29 +322,29 @@ export const HomepageExperimentalCulture: React.FC<HomepageVariantProps> = ({
             </article>
 
             <article
-              id="businesses"
+              id="post-release-momentum"
               className="dark-surface-preserve bg-[#09090B] text-white p-6 sm:p-9 flex flex-col justify-between gap-6"
             >
               <div className="space-y-3">
                 <div className="flex items-center justify-between">
                   <span className="font-doc-prestige italic text-4xl text-[#991B1B]">II.</span>
                   <span className="font-mono text-[10px] font-bold uppercase tracking-[0.2em] text-zinc-400">
-                    BRAND OPERATIONS
+                    POST-RELEASE ENGINE
                   </span>
                 </div>
                 <h2 className="font-['Space_Grotesk'] text-2xl sm:text-3xl font-extrabold uppercase tracking-tight text-white">
-                  Commercial Identity Systems
+                  Ongoing Promotion &amp; Press Systems
                 </h2>
                 <p className="text-sm text-zinc-300 leading-relaxed">
-                  Brand guidelines, executive pitch decks, client proposals, visual campaigns, and governed business stationery organized like a live creative department.
+                  Keep every release moving long after distribution with recurring promotional story hooks, lyric cutdowns, EPKs, and dedicated Creative Department fulfillment.
                 </p>
               </div>
               <button
                 type="button"
-                onClick={() => handleOpenWorkspace("brand")}
+                onClick={() => setActiveTab("for-artists")}
                 className="self-start inline-flex items-center gap-2 font-mono text-xs font-bold uppercase tracking-wider text-white hover:text-[#991B1B] cursor-pointer"
               >
-                <span>{user ? "Open Business Workspace" : "Enter Business Track"}</span>
+                <span>See Artist Workflow</span>
                 <ArrowRight className="w-3.5 h-3.5 text-[#991B1B]" />
               </button>
             </article>
@@ -530,7 +498,7 @@ export const HomepageExperimentalCulture: React.FC<HomepageVariantProps> = ({
             <div className="flex flex-wrap items-end justify-between gap-3 border-b border-[var(--bento-border)] pb-4">
               <div>
                 <div className="font-mono text-[10px] font-bold uppercase tracking-[0.2em] text-[#991B1B]">
-                  Infrastructure Access · {activeRole === "artist" ? "Artist" : "Brand"} Track
+                  Infrastructure Access · Artist Plans
                 </div>
                 <h2 className="font-['Space_Grotesk'] text-2xl sm:text-3xl font-black uppercase text-[var(--bento-text)] mt-1">
                   Studio Allocation Tiers

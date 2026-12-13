@@ -31,9 +31,9 @@ const HELP_CATEGORIES = [
     index: "02",
     icon: Briefcase,
     tone: "text-blue-500 border-blue-500/25 bg-blue-500/10",
-    title: "Brand Workspace & Kits",
-    desc: "Brand DNA architecture, visual tokens, product catalogs, and multi-channel rollout kits.",
-    links: ["Brand Positioning System", "30-Day Launch Sprint Setup"],
+    title: "Post-Release Promo & Career Kits",
+    desc: "Release rollout campaigns, post-drop visual packs, press kits, and promo calendar workflows.",
+    links: ["Release Rollout Blueprint", "Post-Drop Promo Kits"],
     spanFullOnMobile: false,
   },
   {

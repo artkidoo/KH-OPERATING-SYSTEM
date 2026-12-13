@@ -409,7 +409,7 @@ export function MembershipView({ onNotify }: MembershipViewProps) {
               <div>
                 <p className="font-bold text-[var(--bento-text)]">Cancellation Scheduled at Period End</p>
                 <p className="text-[var(--bento-muted)] mt-0.5">
-                  {entitlements.renewalSummary} All projects, Brand DNA, and delivered assets remain preserved.
+                  {entitlements.renewalSummary} All projects, Artist DNA, releases, and delivered assets remain preserved.
                 </p>
               </div>
             </div>

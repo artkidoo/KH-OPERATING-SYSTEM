@@ -8,10 +8,10 @@ import { useAuth } from "../../context/AuthContext";
 import {
   ArrowRight,
   ArrowUpRight,
-  Building2,
   Check,
   Disc3,
   Layers,
+  Megaphone,
   Music2,
   Send,
 } from "lucide-react";
@@ -45,7 +45,7 @@ export const HomepageCinematicInfrastructure: React.FC<HomepageVariantProps> = (
   openSignup,
 }) => {
   const { user, workspaces, activeWorkspace, switchWorkspace } = useAuth();
-  const [activeRole, setActiveRole] = useState<"artist" | "brand">("artist");
+  const activeRole = "artist" as const;
   const [stageIndex, setStageIndex] = useState(0);
   const prefersReducedMotion = usePrefersReducedMotion();
 
@@ -74,16 +74,12 @@ export const HomepageCinematicInfrastructure: React.FC<HomepageVariantProps> = (
   const activeStageItem =
     portfolioCards.length > 0 ? portfolioCards[stageIndex % portfolioCards.length] : null;
 
-  const handleOpenWorkspace = (identity: "artist" | "brand") => {
+  const handleOpenWorkspace = (_identity: "artist" | "brand" = "artist") => {
     if (!user) {
-      openSignup(identity);
+      openSignup("artist");
       return;
     }
-    const targetWs = workspaces.find((w) => w.identityType === identity);
-    if (!targetWs && activeWorkspace && activeWorkspace.identityType !== identity) {
-      openBriefModal(identity);
-      return;
-    }
+    const targetWs = workspaces.find((w) => w.identityType === "artist") || workspaces[0];
     if (targetWs) {
       switchWorkspace(targetWs.id);
     }
@@ -93,14 +89,8 @@ export const HomepageCinematicInfrastructure: React.FC<HomepageVariantProps> = (
   const showSection = (id: HomepageVariantConfig["featuredSections"][number]) =>
     variantConfig.featuredSections.includes(id);
 
-  const headline =
-    activeRole === "artist"
-      ? variantConfig.artistHeadline
-      : variantConfig.brandHeadline;
-  const subheadline =
-    activeRole === "artist"
-      ? variantConfig.artistSubheadline
-      : variantConfig.brandSubheadline;
+  const headline = variantConfig.artistHeadline;
+  const subheadline = variantConfig.artistSubheadline;
 
   const hasLivePortfolio = Boolean(
     sharedContent?.portfolio && sharedContent.portfolio.length > 0
@@ -142,28 +132,8 @@ export const HomepageCinematicInfrastructure: React.FC<HomepageVariantProps> = (
               </span>
             </div>
 
-            <div className="flex items-center gap-2 font-mono text-[11px]">
-              {(["artist", "brand"] as const).map((role) => {
-                const selected = activeRole === role;
-                return (
-                  <button
-                    key={role}
-                    type="button"
-                    aria-pressed={selected}
-                    onClick={() => {
-                      setActiveRole(role);
-                      setStageIndex(0);
-                    }}
-                    className={`px-3 py-1.5 transition-colors cursor-pointer uppercase tracking-wider font-bold border ${
-                      selected
-                        ? "bg-[#991B1B] text-white border-[#991B1B]"
-                        : "bg-transparent text-[var(--bento-muted)] border-[var(--bento-border)] hover:text-[var(--bento-text)]"
-                    }`}
-                  >
-                    {role === "artist" ? "For Artists" : "For Businesses"}
-                  </button>
-                );
-              })}
+            <div className="font-mono text-[10px] uppercase tracking-wider font-bold text-[#991B1B]">
+              ARTIST INFRASTRUCTURE · RELEASE &amp; PROMO OS
             </div>
           </div>
 
@@ -173,9 +143,7 @@ export const HomepageCinematicInfrastructure: React.FC<HomepageVariantProps> = (
             <div className="lg:col-span-6 p-5 sm:p-8 lg:p-10 flex flex-col justify-between gap-6 border-b lg:border-b-0 lg:border-r border-[var(--bento-border)]">
               <div className="space-y-5">
                 <div className="font-mono text-[10px] uppercase tracking-[0.2em] text-[#991B1B] font-bold">
-                  {activeRole === "artist"
-                    ? "TRACK 01 · ARTIST RELEASE SYSTEM"
-                    : "TRACK 02 · BUSINESS CREATIVE SYSTEM"}
+                  ARTIST RELEASE &amp; PROMO INFRASTRUCTURE
                 </div>
 
                 <h1 className="font-['Space_Grotesk'] text-3xl sm:text-4xl lg:text-[44px] font-extrabold tracking-tight text-[var(--bento-text)] leading-[1.06]">
@@ -192,16 +160,13 @@ export const HomepageCinematicInfrastructure: React.FC<HomepageVariantProps> = (
                   <button
                     id="hero-primary-cta-btn"
                     type="button"
-                    onClick={() => handleOpenWorkspace(activeRole)}
+                    onClick={() => handleOpenWorkspace("artist")}
                     className="inline-flex min-h-11 items-center gap-2 bg-[#991B1B] px-5 py-2.5 text-xs sm:text-sm font-bold text-white hover:bg-[#e01818] transition-colors cursor-pointer"
                   >
                     <span>
                       {user
-                        ? "Open workspace"
-                        : variantConfig.primaryCtaLabel ||
-                          (activeRole === "artist"
-                            ? "Enter Artist Workspace"
-                            : "Enter Business Workspace")}
+                        ? "Open Artist Workspace"
+                        : variantConfig.primaryCtaLabel || "Open Artist Workspace"}
                     </span>
                     <ArrowRight className="w-4 h-4" />
                   </button>
@@ -209,18 +174,18 @@ export const HomepageCinematicInfrastructure: React.FC<HomepageVariantProps> = (
                   <button
                     id="hero-request-brief-btn"
                     type="button"
-                    onClick={() => openBriefModal(activeRole)}
+                    onClick={() => openBriefModal("artist")}
                     className="inline-flex min-h-11 items-center gap-2 border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-5 py-2.5 text-xs sm:text-sm font-bold text-[var(--bento-text)] hover:border-[#991B1B] transition-colors cursor-pointer"
                   >
                     <Send className="w-3.5 h-3.5 text-[#991B1B]" />
-                    <span>{variantConfig.secondaryCtaLabel || "Commission Production"}</span>
+                    <span>{variantConfig.secondaryCtaLabel || "Start Release Brief"}</span>
                   </button>
                 </div>
 
                 <div className="pt-4 border-t border-[var(--bento-border)] flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-[10px] sm:text-[11px] text-[var(--bento-muted)]">
-                  <span>Managed Creative Production</span>
+                  <span>Managed Artist Production</span>
                   <span aria-hidden="true">·</span>
-                  <span>Structured Brand &amp; Release Vaults</span>
+                  <span>Release &amp; Master Asset Vaults</span>
                   <span aria-hidden="true">·</span>
                   <span>Dedicated Studio QA</span>
                 </div>
@@ -306,7 +271,7 @@ export const HomepageCinematicInfrastructure: React.FC<HomepageVariantProps> = (
                   <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-[0.18em] text-zinc-400">
                     <span>STUDIO SYSTEM ARCHITECTURE</span>
                     <span className="text-[#991B1B] font-bold">
-                      {activeRole === "artist" ? "ARTIST OS" : "BRAND OS"}
+                      ARTIST OS
                     </span>
                   </div>
                   <div className="grid grid-cols-2 gap-3 flex-1">
@@ -396,30 +361,30 @@ export const HomepageCinematicInfrastructure: React.FC<HomepageVariantProps> = (
             </article>
 
             <article
-              id="businesses"
-              className={`border ${activeRole === "brand" ? signalRedBorder : "border-[var(--bento-border)]"} bg-[var(--bento-card)] p-6 sm:p-8 flex flex-col justify-between gap-5`}
+              id="post-release-momentum"
+              className="border border-[var(--bento-border)] bg-[var(--bento-card)] p-6 sm:p-8 flex flex-col justify-between gap-5"
             >
               <div className="space-y-4">
                 <div className="flex items-center justify-between border-b border-[var(--bento-border)] pb-3">
                   <div className="flex items-center gap-2.5">
-                    <Building2 className="w-4 h-4 text-[#991B1B]" />
+                    <Megaphone className="w-4 h-4 text-[#991B1B]" />
                     <span className="font-mono text-[10px] font-bold uppercase tracking-[0.2em] text-[#991B1B]">
-                      02 · For Businesses &amp; Agencies
+                      02 · Post-Release Promotion &amp; Momentum
                     </span>
                   </div>
-                  <span className="font-mono text-[10px] text-[var(--bento-muted)]">BRAND INFRASTRUCTURE</span>
+                  <span className="font-mono text-[10px] text-[var(--bento-muted)]">AFTER DISTRIBUTION</span>
                 </div>
                 <h2 className="font-['Space_Grotesk'] text-xl sm:text-2xl font-bold text-[var(--bento-text)]">
-                  Cohesive visual systems, campaigns &amp; executive documents.
+                  Consistent promotional visuals, hooks &amp; press readiness.
                 </h2>
                 <p className="text-xs sm:text-sm text-[var(--bento-muted)] leading-relaxed">
-                  Operate with the discipline of an internal brand department—unified brand DNA, vector asset vaults, commercial proposals, and managed studio output.
+                  Releasing a track is only half the cycle. Keep your music circulating after drop day with recurring promo concepts, lyric reels, live artist showcases, and studio assets.
                 </p>
                 <ul className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs text-[var(--bento-text)]">
                   {[
-                    "Brand Identity & Guidelines",
-                    "Campaign & Social Creative Kits",
-                    "Proposals, Invoices & Profiles",
+                    "Post-Drop Content & Hooks",
+                    "Lyric Clips & Social Rollouts",
+                    "Shareable Artist & Release Pages",
                     "Dedicated Studio Governance",
                   ].map((pt) => (
                     <li key={pt} className="flex items-center gap-2">
@@ -432,10 +397,10 @@ export const HomepageCinematicInfrastructure: React.FC<HomepageVariantProps> = (
               <div>
                 <button
                   type="button"
-                  onClick={() => handleOpenWorkspace("brand")}
+                  onClick={() => setActiveTab("for-artists")}
                   className="inline-flex items-center gap-2 border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-4 py-2 text-xs font-bold text-[var(--bento-text)] hover:border-[#991B1B] transition-colors cursor-pointer"
                 >
-                  <span>{user ? "Open Business Workspace" : "Launch Business Workspace"}</span>
+                  <span>Explore Artist Workflow</span>
                   <ArrowRight className="w-3.5 h-3.5 text-[#991B1B]" />
                 </button>
               </div>
@@ -593,8 +558,8 @@ export const HomepageCinematicInfrastructure: React.FC<HomepageVariantProps> = (
               {[
                 {
                   step: "01",
-                  title: "Define Track & Brief",
-                  body: "Anchor brand or artist DNA so every request inherits accurate specs.",
+                  title: "Define Artist DNA & Brief",
+                  body: "Anchor your sonic identity and release details so every asset matches your sound.",
                 },
                 {
                   step: "02",
@@ -687,7 +652,7 @@ export const HomepageCinematicInfrastructure: React.FC<HomepageVariantProps> = (
             <div className="flex flex-wrap items-end justify-between gap-3">
               <div>
                 <div className="font-mono text-[10px] font-bold uppercase tracking-[0.2em] text-[#991B1B]">
-                  Membership Allocation · {activeRole === "artist" ? "Artist" : "Business"} Track
+                  Membership Allocation · Artist Plans
                 </div>
                 <h2 className="font-['Space_Grotesk'] text-xl sm:text-2xl font-bold text-[var(--bento-text)] mt-1">
                   Infrastructure Built for Every Stage

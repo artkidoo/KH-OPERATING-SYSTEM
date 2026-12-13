@@ -89,16 +89,12 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     }
   }, [isOpen]);
 
-  const isBrandWorkspace = workspace?.identityType === "brand";
-
   // Primary Workspace Shortcuts (5-destination model + Identity settings)
   const osModules = [
     {
       id: "nav-command-center",
       title: "Workspace Home",
-      description: isBrandWorkspace
-        ? "Brand Home: active offers, Business Moments readiness & studio pulse"
-        : "Artist Home: active releases, cover milestone readiness & next step",
+      description: "Artist Home: active releases, cover milestone readiness & next step",
       icon: <Clock className="w-4 h-4 text-red-500" />,
       action: () => {
         setActiveTab("command-center", "home");
@@ -108,14 +104,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     {
       id: "nav-creative-department",
       title: "Creative Department",
-      description: isBrandWorkspace
-        ? "Opportunities, Business Moments calendar, turnkey Brand Kits & offers"
-        : "Releases & rollout plans, Artist Asset Kits & release prep resources",
-      icon: isBrandWorkspace ? (
-        <Sparkles className="w-4 h-4 text-red-400" />
-      ) : (
-        <Disc3 className="w-4 h-4 text-red-400" />
-      ),
+      description: "Releases & rollout plans, Content Engine, Artwork Studio & Career Kits",
+      icon: <Disc3 className="w-4 h-4 text-red-400" />,
       action: () => {
         setActiveTab("command-center", "creative-department");
         onClose();
@@ -134,9 +124,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     {
       id: "nav-documents",
       title: "Documents",
-      description: isBrandWorkspace
-        ? "Company profiles, proposals, capability statements & brand press dossiers"
-        : "Press sheets, release one-sheets, split sheets & artist press collateral",
+      description: "EPK press sheets, release one-sheets, split sheets & booking packets",
       icon: <FileText className="w-4 h-4 text-emerald-400" />,
       action: () => {
         setActiveTab("command-center", "documents");
@@ -155,13 +143,11 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     },
     {
       id: "nav-identity-profile",
-      title: isBrandWorkspace ? "Brand DNA & Account Settings" : "Artist DNA & Account Settings",
-      description: isBrandWorkspace
-        ? "Visual identity colors, typography, brand voice & industry profile"
-        : "Artist profile, sound direction, visual references & release preferences",
+      title: "Artist DNA & Account Settings",
+      description: "Artist profile, sound direction, visual references & release preferences",
       icon: <Palette className="w-4 h-4 text-purple-400" />,
       action: () => {
-        setActiveTab("command-center", isBrandWorkspace ? "brand-profile" : "profile");
+        setActiveTab("command-center", "profile");
         onClose();
       },
     },
@@ -172,7 +158,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     {
       id: "qa-request-studio",
       title: "Submit New Studio Brief",
-      description: "Commission custom artwork, rollout kits, brand packaging, or presentation decks",
+      description: "Commission custom cover artwork, promo visuals, press kits, or rollout assets",
       icon: <PlusCircle className="w-4 h-4 text-red-400" />,
       action: () => {
         openBriefModal();
@@ -181,24 +167,18 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     },
     {
       id: "qa-open-creative-dept",
-      title: isBrandWorkspace ? "Schedule a Business Moment" : "Start or Manage a Release",
-      description: isBrandWorkspace
-        ? "Plan an upcoming launch, promotion, or seasonal moment inside Creative Dept"
-        : "Configure your Single, EP, or Album rollout and Cover Artwork Milestone 1",
-      icon: isBrandWorkspace ? (
-        <Megaphone className="w-4 h-4 text-blue-400" />
-      ) : (
-        <Music className="w-4 h-4 text-red-400" />
-      ),
+      title: "Start or Manage a Release",
+      description: "Configure your Single, EP, or Album rollout and Cover Artwork Milestone 1",
+      icon: <Music className="w-4 h-4 text-red-400" />,
       action: () => {
-        setActiveTab("command-center", isBrandWorkspace ? "marketing" : "releases");
+        setActiveTab("command-center", "releases");
         onClose();
       },
     },
     {
       id: "qa-open-library",
       title: "Open Delivered Library",
-      description: "Download approved final artwork, motion masters, and studio collateral",
+      description: "Download approved final artwork, promo assets, and press collateral",
       icon: <HardDrive className="w-4 h-4 text-emerald-400" />,
       action: () => {
         setActiveTab("command-center", "library");
@@ -288,7 +268,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     {
       id: "page-story",
       title: "The KeedoHub Story",
-      description: "Origins, evolution from creative studio to enterprise Creative Operating System",
+      description: "Origins and evolution into a creative infrastructure platform for music artists",
       icon: <BookOpen className="w-4 h-4 text-emerald-400" />,
       action: () => {
         window.history.pushState({}, "", "/story");

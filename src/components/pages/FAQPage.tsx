@@ -10,7 +10,7 @@ interface PageProps {
 
 interface FAQItem {
   id: string;
-  category: "all" | "workspace" | "artist" | "brand" | "legal";
+  category: "all" | "workspace" | "artist" | "promo" | "legal";
   question: string;
   answer: string;
 }
@@ -21,14 +21,14 @@ const FAQ_DATA: FAQItem[] = [
     category: "workspace",
     question: "What is KeedoHub?",
     answer:
-      "KeedoHub is a unified Creative Operating System built for music artists and modern businesses. Rather than juggling dozens of fragmented tools, KeedoHub consolidates release management, visual studios, editorial pitching prep, split sheets, and brand production inside one environment.",
+      "KeedoHub is Creative Infrastructure built specifically for music artists. Rather than leaving you disconnected across dozens of tools after distribution, KeedoHub unifies your Artist DNA, music releases, cover artwork direction, post-release promotion ideas, press kits, and studio requests inside one workspace.",
   },
   {
     id: "faq-2",
     category: "workspace",
-    question: "What is the difference between a Workspace and an OS?",
+    question: "What is inside Artist OS?",
     answer:
-      "A Workspace is your private environment holding your songs, brand kits, briefs, contracts, and collaborators. The Artist OS and Brand OS interfaces power that workspace depending on whether you are shipping music releases or commercial brand campaigns.",
+      "Artist OS organizes your career around five clear destinations: Home (release readiness & audio player), Creative Department (service catalog & studio requests), My Work (deliverables, approvals & asset library), Documents (EPKs, bios & release schedules), and Membership.",
   },
   {
     id: "faq-3",
@@ -46,24 +46,24 @@ const FAQ_DATA: FAQItem[] = [
   },
   {
     id: "faq-5",
-    category: "brand",
-    question: "What does the Brand Workspace provide for businesses?",
+    category: "promo",
+    question: "How does KeedoHub help artists promote music after release day?",
     answer:
-      "The Brand Workspace structures visual brand tokens (palettes, font pairings, marks), manages brand kits and business documents, tracks product catalogs, and organizes multi-platform campaign assets in one studio room.",
+      "Releasing a song to DSPs is only step one. Inside your Artist Workspace, the Post-Release Content Engine and Creative Department help you generate ongoing promotional angles, lyric hooks, teaser requests, and press kit updates so songs continue building momentum week after week.",
   },
   {
     id: "faq-6",
     category: "legal",
     question: "Who owns the intellectual property created in KeedoHub?",
     answer:
-      "You do. 100% of the masters, split sheets, stems, artwork, brand guidelines, and copy organized or produced inside KeedoHub belong unconditionally to the creator or business owning the workspace.",
+      "You do. 100% of the audio masters, split sheets, stems, cover artwork, visuals, and copy organized or produced inside KeedoHub belong unconditionally to the artist owning the workspace.",
   },
   {
     id: "faq-7",
     category: "workspace",
     question: "How does Workspace Creative Intelligence help release planning?",
     answer:
-      "Workspace Creative Intelligence continuously audits your workspace for missing release assets, LUFS anomalies, or rollout bottlenecks, turning gaps into structured action checklists and sprint timelines.",
+      "Workspace Creative Intelligence continuously audits your workspace for missing release assets, LUFS anomalies, or rollout bottlenecks, turning gaps into structured action checklists and next creative steps.",
   },
   {
     id: "faq-8",
@@ -75,23 +75,23 @@ const FAQ_DATA: FAQItem[] = [
   {
     id: "faq-9",
     category: "workspace",
-    question: "Can I collaborate with my team, manager, or clients?",
+    question: "Can I collaborate with my manager, producer, or label team?",
     answer:
-      "Yes. Workspaces support role-based collaboration. You can invite managers, producers, mix engineers, or brand stakeholders to inspect deliverables, submit revisions, and sign off on final files.",
+      "Yes. Workspaces support role-based collaboration. You can invite managers, producers, mix engineers, or creative partners to inspect deliverables, submit revisions, and sign off on final release files.",
   },
 ];
 
 const CATEGORIES = [
   { id: "all", label: "All Questions" },
-  { id: "workspace", label: "Workspace & OS" },
-  { id: "artist", label: "Artist OS" },
-  { id: "brand", label: "Brand OS" },
+  { id: "workspace", label: "Artist OS" },
+  { id: "artist", label: "Releases & Studio" },
+  { id: "promo", label: "Post-Release Promo" },
   { id: "legal", label: "Legal & IP" },
 ] as const;
 
 export const FAQPage: React.FC<PageProps> = ({ onNavigateTab }) => {
   const [searchQuery, setSearchQuery] = useState("");
-  const [activeCategory, setActiveCategory] = useState<"all" | "workspace" | "artist" | "brand" | "legal">("all");
+  const [activeCategory, setActiveCategory] = useState<"all" | "workspace" | "artist" | "promo" | "legal">("all");
   const [openIds, setOpenIds] = useState<Record<string, boolean>>({
     "faq-1": true,
     "faq-3": true,
@@ -118,7 +118,7 @@ export const FAQPage: React.FC<PageProps> = ({ onNavigateTab }) => {
         kind="faq"
         eyebrow="Knowledge Base & FAQs"
         title="Frequently Asked Questions."
-        description="Answers about KeedoHub Creative OS, Artist & Brand workspaces, IP ownership, and studio production."
+        description="Answers about KeedoHub Artist OS, music release preparation, post-drop promotion, IP ownership, and studio production."
       />
 
       {/* Search & Category Controls */}

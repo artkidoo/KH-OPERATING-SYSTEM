@@ -2,7 +2,6 @@ import React, { useState, useEffect, useRef } from "react";
 import {
   Sparkles,
   Music,
-  Building2,
   ArrowRight,
   ArrowLeft,
   CheckCircle2,
@@ -12,14 +11,15 @@ import {
   Disc,
   Target,
   BookmarkCheck,
+  Megaphone,
 } from "lucide-react";
 import { IdentityType, OnboardingPayload } from "../../types";
 import { useAuth } from "../../context/AuthContext";
 import { api } from "../../services/api";
 import { readPendingPublicHandoff } from "../../utils/publicHandoff";
 
-interface IdentityCardConfig {
-  type: IdentityType;
+interface ArtistFocusOption {
+  focus: "release" | "rollout";
   title: string;
   subtitle: string;
   icon: any;
@@ -27,22 +27,22 @@ interface IdentityCardConfig {
   features: string[];
 }
 
-const IDENTITY_OPTIONS: IdentityCardConfig[] = [
+const ARTIST_FOCUS_OPTIONS: ArtistFocusOption[] = [
   {
-    type: "artist",
-    title: "Artist & Musician",
-    subtitle: "Music releases, cover art, and studio-produced asset kits",
+    focus: "release",
+    title: "Upcoming Release",
+    subtitle: "Launch singles, EPs, or albums with cover art, masters, and rollout kits",
     icon: Music,
-    badge: "Artist OS",
-    features: ["Release Asset Kits", "Cover Art & Mastering", "Motion & Press EPK"],
+    badge: "Release OS",
+    features: ["3000px Cover Art", "Release Blueprint", "DSP Rollout Kits"],
   },
   {
-    type: "brand",
-    title: "Brand & Business",
-    subtitle: "Brand identity, visual kits, executive docs, and campaigns",
-    icon: Building2,
-    badge: "Brand OS",
-    features: ["Brand DNA Systems", "Pitch Decks & Profiles", "Multi-Channel Kits"],
+    focus: "rollout",
+    title: "Post-Release Promotion",
+    subtitle: "Keep catalog visible with ongoing promo visuals, press kits, and story hooks",
+    icon: Megaphone,
+    badge: "Promo Engine",
+    features: ["Promo Angles", "Visual Loops", "Press & EPK System"],
   },
 ];
 
@@ -60,6 +60,7 @@ export const OnboardingModal: React.FC = () => {
 
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
   const [selectedIdentity, setSelectedIdentity] = useState<IdentityType>("artist");
+  const [artistFocus, setArtistFocus] = useState<"release" | "rollout">("release");
   const [workspaceName, setWorkspaceName] = useState("");
   const [genreOrNiche, setGenreOrNiche] = useState("");
   const [stage, setStage] = useState("Emerging & Active");
@@ -73,11 +74,6 @@ export const OnboardingModal: React.FC = () => {
   const [releaseFormat, setReleaseFormat] = useState("Single");
   const [releaseDate, setReleaseDate] = useState("");
 
-  const [projectTitle, setProjectTitle] = useState("");
-  const [projectDescription, setProjectDescription] = useState("");
-  const [projectTargetDate, setProjectTargetDate] = useState("");
-
-  const [mainOffer, setMainOffer] = useState("");
   const [idempotencyKey, setIdempotencyKey] = useState("");
   const [draftRestored, setDraftRestored] = useState(false);
   const [serverDraftStatus, setServerDraftStatus] = useState<"idle" | "saving" | "saved">("idle");
@@ -106,17 +102,20 @@ export const OnboardingModal: React.FC = () => {
 
     let cancelled = false;
     const targetWsId = onboardingOptions.existingWorkspaceId || activeWorkspace?.id;
-    const defaultId = onboardingOptions.defaultIdentity || activeWorkspace?.identityType || "artist";
+    const defaultId: IdentityType = "artist";
     let restored = false;
 
     const applyFields = (
       saved: Record<string, any>,
-      identityFallback: IdentityType,
+      _identityFallback: IdentityType,
       stepValue?: number
     ) => {
-      setSelectedIdentity(identityFallback);
+      setSelectedIdentity("artist");
+      if (saved.artistFocus === "rollout" || saved.artistFocus === "release") {
+        setArtistFocus(saved.artistFocus);
+      }
       setWorkspaceName(
-        saved.workspaceName || activeWorkspace?.name || (user?.fullName ? `${user.fullName}'s OS` : "")
+        saved.workspaceName || activeWorkspace?.name || (user?.fullName ? `${user.fullName}'s Artist OS` : "")
       );
       setGenreOrNiche(saved.genreOrNiche ?? activeWorkspace?.genreOrNiche ?? "");
       setStage(saved.stage || "Emerging & Active");
@@ -126,17 +125,11 @@ export const OnboardingModal: React.FC = () => {
       setSelectedPlatforms(
         Array.isArray(saved.selectedPlatforms) && saved.selectedPlatforms.length > 0
           ? saved.selectedPlatforms
-          : identityFallback === "artist"
-          ? ["spotify", "instagram", "tiktok", "youtube"]
-          : ["instagram", "linkedin", "tiktok", "youtube"]
+          : ["spotify", "instagram", "tiktok", "youtube"]
       );
       setReleaseTitle(saved.releaseTitle || "");
       setReleaseFormat(saved.releaseFormat || "Single");
       setReleaseDate(saved.releaseDate || "");
-      setProjectTitle(saved.projectTitle || "");
-      setProjectDescription(saved.projectDescription || "");
-      setProjectTargetDate(saved.projectTargetDate || "");
-      setMainOffer(saved.mainOffer || "");
       setNaturalLanguageInput(saved.naturalLanguageInput || "");
       const nextStep = stepValue ?? saved.step;
       setStep(nextStep && [1, 2, 3, 4].includes(nextStep) ? (nextStep as 1 | 2 | 3 | 4) : 1);
@@ -151,13 +144,8 @@ export const OnboardingModal: React.FC = () => {
       const raw = localStorage.getItem(draftStorageKey);
       if (raw) {
         const saved = JSON.parse(raw);
-        if (
-          saved &&
-          typeof saved === "object" &&
-          (!onboardingOptions.defaultIdentity ||
-            saved.selectedIdentity === onboardingOptions.defaultIdentity)
-        ) {
-          applyFields(saved, saved.selectedIdentity || defaultId, saved.step);
+        if (saved && typeof saved === "object") {
+          applyFields(saved, defaultId, saved.step);
           restored = true;
         }
       }
@@ -179,11 +167,7 @@ export const OnboardingModal: React.FC = () => {
           if (cancelled) return;
           const serverDraft = res.draft;
           if (serverDraft && !serverDraft.completed && serverDraft.fields) {
-            const draftIdentity =
-              onboardingOptions.defaultIdentity ||
-              serverDraft.identityType ||
-              defaultId;
-            applyFields(serverDraft.fields, draftIdentity, serverDraft.currentStep);
+            applyFields(serverDraft.fields, "artist", serverDraft.currentStep);
             setDraftRestored(true);
           }
           hasHydratedRef.current = true;
@@ -201,6 +185,7 @@ export const OnboardingModal: React.FC = () => {
   }, [isOnboardingOpen, onboardingOptions, activeWorkspace, user, isDemo, draftStorageKey]);
 
   const currentDraftFields = {
+    artistFocus,
     workspaceName,
     genreOrNiche,
     stage,
@@ -211,10 +196,6 @@ export const OnboardingModal: React.FC = () => {
     releaseTitle,
     releaseFormat,
     releaseDate,
-    projectTitle,
-    projectDescription,
-    projectTargetDate,
-    mainOffer,
     naturalLanguageInput,
     idempotencyKey,
   };
@@ -227,7 +208,7 @@ export const OnboardingModal: React.FC = () => {
         draftStorageKey,
         JSON.stringify({
           step,
-          selectedIdentity,
+          selectedIdentity: "artist",
           ...currentDraftFields,
         })
       );
@@ -239,14 +220,14 @@ export const OnboardingModal: React.FC = () => {
     const targetWsId = onboardingOptions.existingWorkspaceId || activeWorkspace?.id;
     const wsMatchesIdentity =
       targetWsId &&
-      (!activeWorkspace || activeWorkspace.id !== targetWsId || activeWorkspace.identityType === selectedIdentity);
+      (!activeWorkspace || activeWorkspace.id !== targetWsId || activeWorkspace.identityType === "artist");
 
     const timer = window.setTimeout(() => {
       setServerDraftStatus("saving");
       api.workspaces
         .saveOnboardingDraft({
           workspaceId: wsMatchesIdentity ? targetWsId : undefined,
-          identityType: selectedIdentity,
+          identityType: "artist",
           currentStep: step,
           fields: currentDraftFields,
           pendingHandoff: readPendingPublicHandoff() || undefined,
@@ -261,7 +242,7 @@ export const OnboardingModal: React.FC = () => {
     draftStorageKey,
     idempotencyKey,
     step,
-    selectedIdentity,
+    artistFocus,
     workspaceName,
     genreOrNiche,
     stage,
@@ -272,10 +253,6 @@ export const OnboardingModal: React.FC = () => {
     releaseTitle,
     releaseFormat,
     releaseDate,
-    projectTitle,
-    projectDescription,
-    projectTargetDate,
-    mainOffer,
     naturalLanguageInput,
     user,
     isDemo,
@@ -300,34 +277,27 @@ export const OnboardingModal: React.FC = () => {
     try {
       const res = await api.workspaces.interpretOnboardingPrompt(
         naturalLanguageInput,
-        selectedIdentity
+        "artist"
       );
       const data = res.interpreted;
 
-      if (data.identityType) setSelectedIdentity(data.identityType);
+      setSelectedIdentity("artist");
       if (data.suggestedGenreOrNiche) setGenreOrNiche(data.suggestedGenreOrNiche);
       if (data.suggestedGoal) setPrimaryGoal(data.suggestedGoal);
       if (data.suggestedPlatforms && data.suggestedPlatforms.length > 0) {
         setSelectedPlatforms(data.suggestedPlatforms);
       }
 
-      if (data.suggestedMilestone) {
-        if (data.identityType === "artist" && data.suggestedMilestone.title) {
-          setReleaseTitle(data.suggestedMilestone.title);
-          if (data.suggestedMilestone.format) setReleaseFormat(data.suggestedMilestone.format);
-          if (data.suggestedMilestone.targetDate) setReleaseDate(data.suggestedMilestone.targetDate);
-        } else if (data.identityType === "brand" && data.suggestedMilestone.title) {
-          setProjectTitle(data.suggestedMilestone.title);
-          if (data.suggestedMilestone.goal) setProjectDescription(data.suggestedMilestone.goal);
-          if (data.suggestedMilestone.targetDate)
-            setProjectTargetDate(data.suggestedMilestone.targetDate);
-        }
+      if (data.suggestedMilestone?.title) {
+        setReleaseTitle(data.suggestedMilestone.title);
+        if (data.suggestedMilestone.format) setReleaseFormat(data.suggestedMilestone.format);
+        if (data.suggestedMilestone.targetDate) setReleaseDate(data.suggestedMilestone.targetDate);
       }
 
-      setAiNotice("Setup structured from your brief. Review or refine below.");
+      setAiNotice("Setup structured for your Artist OS. Review or refine below.");
     } catch (err: any) {
       console.warn("Onboarding prompt fallback:", err);
-      setAiNotice("Mapped your input to the workspace framework.");
+      setAiNotice("Mapped your input to your artist release framework.");
     } finally {
       setIsInterpreting(false);
     }
@@ -335,7 +305,7 @@ export const OnboardingModal: React.FC = () => {
 
   const handleSubmit = async () => {
     if (!workspaceName.trim()) {
-      setError("Please provide a name for your creative workspace");
+      setError("Please provide an artist or project name for your Artist OS");
       return;
     }
 
@@ -344,7 +314,7 @@ export const OnboardingModal: React.FC = () => {
 
     const payload: OnboardingPayload = {
       workspaceId: onboardingOptions.existingWorkspaceId || activeWorkspace?.id,
-      identityType: selectedIdentity,
+      identityType: "artist",
       name: workspaceName.trim(),
       genreOrNiche: genreOrNiche.trim(),
       stage,
@@ -352,23 +322,16 @@ export const OnboardingModal: React.FC = () => {
       targetAudience: targetAudience.trim(),
       positioning: positioning.trim(),
       platforms: selectedPlatforms,
-      mainOffer: selectedIdentity === "brand" ? mainOffer.trim() || undefined : undefined,
       idempotencyKey: idempotencyKey || makeIdempotencyKey(),
       saveAsMemory: true,
       rawDescription: naturalLanguageInput.trim(),
     };
 
-    if (selectedIdentity === "artist" && releaseTitle.trim()) {
+    if (releaseTitle.trim()) {
       payload.upcomingRelease = {
         title: releaseTitle.trim(),
         format: releaseFormat,
         releaseDate: releaseDate || undefined,
-      };
-    } else if (selectedIdentity === "brand" && projectTitle.trim()) {
-      payload.currentProject = {
-        title: projectTitle.trim(),
-        description: projectDescription.trim() || undefined,
-        targetDate: projectTargetDate || undefined,
       };
     }
 
@@ -380,7 +343,7 @@ export const OnboardingModal: React.FC = () => {
         // Ignore
       }
     } catch (err: any) {
-      setError(err.message || "Failed to finalize workspace setup");
+      setError(err.message || "Failed to finalize Artist OS setup");
     } finally {
       setIsSubmitting(false);
     }
@@ -394,14 +357,11 @@ export const OnboardingModal: React.FC = () => {
     }
     setDraftRestored(false);
     setStep(1);
+    setArtistFocus("release");
     setPrimaryGoal("");
     setTargetAudience("");
     setReleaseTitle("");
     setReleaseDate("");
-    setProjectTitle("");
-    setProjectDescription("");
-    setProjectTargetDate("");
-    setMainOffer("");
     setNaturalLanguageInput("");
     setIdempotencyKey(makeIdempotencyKey());
   };
@@ -511,10 +471,10 @@ export const OnboardingModal: React.FC = () => {
                 KeedoHub OS Setup · Step {step} of 4
               </div>
               <h2 className="font-['Space_Grotesk'] text-base sm:text-xl font-bold text-[var(--bento-text)] truncate [text-wrap:balance]">
-                {step === 1 && "What are you building?"}
-                {step === 2 && "Identity & Strategic Niche"}
-                {step === 3 && "Immediate Milestone & Objectives"}
-                {step === 4 && "Review & Deploy Creative OS"}
+                {step === 1 && "Set Up Your Artist OS"}
+                {step === 2 && "Artist Identity & Sound"}
+                {step === 3 && "Release & Rollout Goal"}
+                {step === 4 && "Review & Launch Artist OS"}
               </h2>
             </div>
           </div>
@@ -555,23 +515,26 @@ export const OnboardingModal: React.FC = () => {
             </div>
           )}
 
-          {/* STEP 1: IDENTITY SELECTION */}
+          {/* STEP 1: ARTIST FOCUS SELECTION */}
           {step === 1 && (
             <div className="space-y-4">
               <p className="text-[var(--bento-muted)] text-xs sm:text-sm leading-relaxed">
-                KeedoHub configures your workstation, release modules, and creative workflows around your exact track.
+                KeedoHub configures your release workstation, post-drop promo engine, and Creative Department workflows around your music.
               </p>
 
-              <div className="grid grid-cols-2 gap-2.5 sm:gap-3.5 pt-1">
-                {IDENTITY_OPTIONS.map((opt) => {
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-3.5 pt-1">
+                {ARTIST_FOCUS_OPTIONS.map((opt) => {
                   const Icon = opt.icon;
-                  const isSelected = selectedIdentity === opt.type;
+                  const isSelected = artistFocus === opt.focus;
                   return (
                     <button
-                      key={opt.type}
+                      key={opt.focus}
                       type="button"
-                      id={`identity-choice-${opt.type}`}
-                      onClick={() => setSelectedIdentity(opt.type)}
+                      id={opt.focus === "release" ? "identity-choice-artist" : "artist-focus-rollout"}
+                      onClick={() => {
+                        setSelectedIdentity("artist");
+                        setArtistFocus(opt.focus);
+                      }}
                       className={`p-3.5 sm:p-5 rounded-2xl border text-left transition-all duration-200 flex flex-col justify-between gap-3 cursor-pointer group ${
                         isSelected
                           ? "border-[var(--accent-border)] bg-[var(--accent-light)] shadow-sm"
@@ -633,7 +596,7 @@ export const OnboardingModal: React.FC = () => {
                 <div className="flex items-center justify-between gap-2">
                   <label className="text-xs font-semibold text-[var(--bento-text)] flex items-center gap-1.5">
                     <Wand2 className="h-3.5 w-3.5 text-[var(--accent-pill-text)] shrink-0" />
-                    <span>Describe what you are building (Optional)</span>
+                    <span>Describe your release or promo goal (Optional)</span>
                   </label>
                   <span className="font-mono text-[10px] uppercase tracking-wider text-[var(--bento-subtle)] shrink-0">
                     Auto-Structure
@@ -651,11 +614,7 @@ export const OnboardingModal: React.FC = () => {
                         handleAiInterpret();
                       }
                     }}
-                    placeholder={
-                      selectedIdentity === "artist"
-                        ? "e.g., Dropping a 4-track Afrobeats EP next month with cover art & visuals"
-                        : "e.g., Streetwear brand launching capsule collection and growth campaign"
-                    }
+                    placeholder="e.g., Dropping a 4-track Afrobeats EP next month with cover art, Canvas, and post-release clips"
                     className="flex-1 bg-[var(--bento-input)] border border-[var(--bento-border)] rounded-xl px-3.5 py-2 text-xs text-[var(--bento-text)] placeholder-[var(--bento-subtle)] focus:outline-none focus:border-[var(--accent-color)]"
                   />
                   <button
@@ -685,40 +644,34 @@ export const OnboardingModal: React.FC = () => {
             </div>
           )}
 
-          {/* STEP 2: PROFILE & NICHE */}
+          {/* STEP 2: ARTIST PROFILE & SOUND */}
           {step === 2 && (
             <div className="space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <div className="space-y-1.5">
                   <label className="block font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--bento-muted)]">
-                    Workspace Name <span className="text-[var(--accent-pill-text)]">*</span>
+                    Artist / Project Name <span className="text-[var(--accent-pill-text)]">*</span>
                   </label>
                   <input
                     type="text"
                     id="input-workspace-name"
                     value={workspaceName}
                     onChange={(e) => setWorkspaceName(e.target.value)}
-                    placeholder="e.g. Apex Sound Studio, Nova Apparel, TechPulse"
+                    placeholder="e.g. Kaelo Sound, Midnight Echoes, Aria"
                     className="w-full bg-[var(--bento-input)] border border-[var(--bento-border)] rounded-xl px-3.5 py-2.5 text-xs text-[var(--bento-text)] placeholder-[var(--bento-subtle)] focus:outline-none focus:border-[var(--accent-color)]"
                   />
                 </div>
 
                 <div className="space-y-1.5">
                   <label className="block font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--bento-muted)]">
-                    {selectedIdentity === "artist"
-                      ? "Primary Music Genre / Style"
-                      : "Industry / Market Category"}
+                    Primary Music Genre / Style
                   </label>
                   <input
                     type="text"
                     id="input-genre-niche"
                     value={genreOrNiche}
                     onChange={(e) => setGenreOrNiche(e.target.value)}
-                    placeholder={
-                      selectedIdentity === "artist"
-                        ? "e.g. Melodic Rap, Afrobeats, Alté, Indie"
-                        : "e.g. Direct-To-Consumer Apparel, Skincare, Fintech"
-                    }
+                    placeholder="e.g. Afrobeats, Alternative R&B, Alté, Indie Pop"
                     className="w-full bg-[var(--bento-input)] border border-[var(--bento-border)] rounded-xl px-3.5 py-2.5 text-xs text-[var(--bento-text)] placeholder-[var(--bento-subtle)] focus:outline-none focus:border-[var(--accent-color)]"
                   />
                 </div>
@@ -726,13 +679,13 @@ export const OnboardingModal: React.FC = () => {
 
               <div className="space-y-1.5">
                 <label className="block font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--bento-muted)]">
-                  Current Creative Stage
+                  Current Artist Stage
                 </label>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                   {[
-                    { id: "Building Foundations", desc: "Setting up identity & first assets" },
-                    { id: "Emerging & Active", desc: "Actively creating & planning drops" },
-                    { id: "Scaling & Professional", desc: "Multi-channel operations & team" },
+                    { id: "Building Foundations", desc: "Setting up Artist DNA & debut assets" },
+                    { id: "Emerging & Active", desc: "Actively releasing & promoting songs" },
+                    { id: "Scaling & Professional", desc: "Ongoing catalog rollouts & press campaigns" },
                   ].map((st) => {
                     const active = stage === st.id;
                     return (
@@ -758,32 +711,31 @@ export const OnboardingModal: React.FC = () => {
 
               <div className="space-y-1.5">
                 <label className="block font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--bento-muted)]">
-                  Target Audience / Core Demographic
+                  Listener Audience / Scene
                 </label>
                 <input
                   type="text"
                   id="input-target-audience"
                   value={targetAudience}
                   onChange={(e) => setTargetAudience(e.target.value)}
-                  placeholder="e.g. Gen-Z music listeners, Early-adopter founders, Culture enthusiasts"
+                  placeholder="e.g. Afro-fusion listeners, Late-night R&B fans, Alt community"
                   className="w-full bg-[var(--bento-input)] border border-[var(--bento-border)] rounded-xl px-3.5 py-2.5 text-xs text-[var(--bento-text)] placeholder-[var(--bento-subtle)] focus:outline-none focus:border-[var(--accent-color)]"
                 />
               </div>
 
               <div className="space-y-1.5">
                 <label className="block font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--bento-muted)]">
-                  Primary Channels &amp; Platforms
+                  Primary Release &amp; Promo Channels
                 </label>
                 <div className="flex flex-wrap gap-1.5">
                   {[
                     "spotify",
+                    "apple-music",
                     "instagram",
                     "tiktok",
                     "youtube",
-                    "twitter",
-                    "linkedin",
-                    "apple-music",
                     "soundcloud",
+                    "twitter",
                   ].map((p) => {
                     const active = selectedPlatforms.includes(p);
                     return (
@@ -806,7 +758,7 @@ export const OnboardingModal: React.FC = () => {
             </div>
           )}
 
-          {/* STEP 3: IMMEDIATE MILESTONE & VALUE */}
+          {/* STEP 3: IMMEDIATE RELEASE MILESTONE */}
           {step === 3 && (
             <div className="space-y-4">
               <div className="workspace-os-panel p-3.5 flex items-center gap-3">
@@ -815,148 +767,79 @@ export const OnboardingModal: React.FC = () => {
                 </div>
                 <div>
                   <h4 className="text-xs font-bold text-[var(--bento-text)]">
-                    Set up your first studio milestone
+                    Anchor your current or upcoming release
                   </h4>
                   <p className="text-[11px] text-[var(--bento-muted)]">
-                    KeedoHub will generate a live blueprint so your Command Center starts organized.
+                    KeedoHub prepares your release card, promo angles, and next creative recommendations automatically.
                   </p>
                 </div>
               </div>
 
-              {/* ARTIST SPECIFIC */}
-              {selectedIdentity === "artist" && (
-                <div className="workspace-os-stage bg-bento-grid space-y-3.5 p-4 sm:p-5">
-                  <div className="flex items-center gap-2 font-mono text-[11px] font-bold text-[var(--accent-pill-text)] uppercase tracking-wider">
-                    <Disc className="h-4 w-4" /> Next Music Release
-                  </div>
+              <div className="workspace-os-stage bg-bento-grid space-y-3.5 p-4 sm:p-5">
+                <div className="flex items-center gap-2 font-mono text-[11px] font-bold text-[var(--accent-pill-text)] uppercase tracking-wider">
+                  <Disc className="h-4 w-4" /> Music Release Focus
+                </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                    <div className="sm:col-span-2 space-y-1">
-                      <label className="block font-mono text-[10px] font-bold uppercase text-[var(--bento-muted)]">
-                        Song / Project Title
-                      </label>
-                      <input
-                        type="text"
-                        id="input-release-title"
-                        value={releaseTitle}
-                        onChange={(e) => setReleaseTitle(e.target.value)}
-                        placeholder="e.g. Midnight Drive, After Hours EP"
-                        className="w-full bg-[var(--bento-input)] border border-[var(--bento-border)] rounded-xl px-3.5 py-2.5 text-xs text-[var(--bento-text)] focus:outline-none focus:border-[var(--accent-color)]"
-                      />
-                    </div>
-                    <div className="space-y-1">
-                      <label className="block font-mono text-[10px] font-bold uppercase text-[var(--bento-muted)]">
-                        Format
-                      </label>
-                      <select
-                        id="select-release-format"
-                        value={releaseFormat}
-                        onChange={(e) => setReleaseFormat(e.target.value)}
-                        className="w-full bg-[var(--bento-input)] border border-[var(--bento-border)] rounded-xl px-3.5 py-2.5 text-xs text-[var(--bento-text)] focus:outline-none focus:border-[var(--accent-color)]"
-                      >
-                        <option value="Single">Single</option>
-                        <option value="EP">EP (3-6 tracks)</option>
-                        <option value="Album">Album / LP</option>
-                        <option value="Mixtape">Mixtape</option>
-                      </select>
-                    </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div className="sm:col-span-2 space-y-1">
+                    <label className="block font-mono text-[10px] font-bold uppercase text-[var(--bento-muted)]">
+                      Song / Project Title
+                    </label>
+                    <input
+                      type="text"
+                      id="input-release-title"
+                      value={releaseTitle}
+                      onChange={(e) => setReleaseTitle(e.target.value)}
+                      placeholder="e.g. Midnight Drive, After Hours EP"
+                      className="w-full bg-[var(--bento-input)] border border-[var(--bento-border)] rounded-xl px-3.5 py-2.5 text-xs text-[var(--bento-text)] focus:outline-none focus:border-[var(--accent-color)]"
+                    />
                   </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div className="space-y-1">
-                      <label className="block font-mono text-[10px] font-bold uppercase text-[var(--bento-muted)]">
-                        Target Drop Date (Optional)
-                      </label>
-                      <input
-                        type="date"
-                        id="input-release-date"
-                        value={releaseDate}
-                        onChange={(e) => setReleaseDate(e.target.value)}
-                        className="w-full bg-[var(--bento-input)] border border-[var(--bento-border)] rounded-xl px-3.5 py-2.5 text-xs text-[var(--bento-text)] focus:outline-none focus:border-[var(--accent-color)]"
-                      />
-                    </div>
-                    <div className="space-y-1">
-                      <label className="block font-mono text-[10px] font-bold uppercase text-[var(--bento-muted)]">
-                        Primary Release Goal
-                      </label>
-                      <input
-                        type="text"
-                        id="input-primary-goal"
-                        value={primaryGoal}
-                        onChange={(e) => setPrimaryGoal(e.target.value)}
-                        placeholder="e.g. 50,000 streams & editorial playlist pitch"
-                        className="w-full bg-[var(--bento-input)] border border-[var(--bento-border)] rounded-xl px-3.5 py-2.5 text-xs text-[var(--bento-text)] focus:outline-none focus:border-[var(--accent-color)]"
-                      />
-                    </div>
+                  <div className="space-y-1">
+                    <label className="block font-mono text-[10px] font-bold uppercase text-[var(--bento-muted)]">
+                      Format
+                    </label>
+                    <select
+                      id="select-release-format"
+                      value={releaseFormat}
+                      onChange={(e) => setReleaseFormat(e.target.value)}
+                      className="w-full bg-[var(--bento-input)] border border-[var(--bento-border)] rounded-xl px-3.5 py-2.5 text-xs text-[var(--bento-text)] focus:outline-none focus:border-[var(--accent-color)]"
+                    >
+                      <option value="Single">Single</option>
+                      <option value="EP">EP (3-6 tracks)</option>
+                      <option value="Album">Album / LP</option>
+                      <option value="Mixtape">Mixtape</option>
+                    </select>
                   </div>
                 </div>
-              )}
 
-              {/* BRAND SPECIFIC */}
-              {selectedIdentity === "brand" && (
-                <div className="workspace-os-stage bg-bento-grid space-y-3.5 p-4 sm:p-5">
-                  <div className="flex items-center gap-2 font-mono text-[11px] font-bold text-blue-500 uppercase tracking-wider">
-                    <Building2 className="h-4 w-4" /> Next Brand Project &amp; Offer
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <label className="block font-mono text-[10px] font-bold uppercase text-[var(--bento-muted)]">
+                      Release Date (Upcoming or Recent)
+                    </label>
+                    <input
+                      type="date"
+                      id="input-release-date"
+                      value={releaseDate}
+                      onChange={(e) => setReleaseDate(e.target.value)}
+                      className="w-full bg-[var(--bento-input)] border border-[var(--bento-border)] rounded-xl px-3.5 py-2.5 text-xs text-[var(--bento-text)] focus:outline-none focus:border-[var(--accent-color)]"
+                    />
                   </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div className="space-y-1">
-                      <label className="block font-mono text-[10px] font-bold uppercase text-[var(--bento-muted)]">
-                        Project Title
-                      </label>
-                      <input
-                        type="text"
-                        id="input-project-title"
-                        value={projectTitle}
-                        onChange={(e) => setProjectTitle(e.target.value)}
-                        placeholder="e.g. Brand Identity System, Summer Capsule Launch"
-                        className="w-full bg-[var(--bento-input)] border border-[var(--bento-border)] rounded-xl px-3.5 py-2.5 text-xs text-[var(--bento-text)] focus:outline-none focus:border-blue-500"
-                      />
-                    </div>
-                    <div className="space-y-1">
-                      <label className="block font-mono text-[10px] font-bold uppercase text-[var(--bento-muted)]">
-                        Main Product / Flagship Offer
-                      </label>
-                      <input
-                        type="text"
-                        id="input-main-offer"
-                        value={mainOffer}
-                        onChange={(e) => setMainOffer(e.target.value)}
-                        placeholder="e.g. Bespoke Skincare Collection, SaaS Growth Retainer"
-                        className="w-full bg-[var(--bento-input)] border border-[var(--bento-border)] rounded-xl px-3.5 py-2.5 text-xs text-[var(--bento-text)] focus:outline-none focus:border-blue-500"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div className="space-y-1">
-                      <label className="block font-mono text-[10px] font-bold uppercase text-[var(--bento-muted)]">
-                        Project Description
-                      </label>
-                      <input
-                        type="text"
-                        id="input-project-desc"
-                        value={projectDescription}
-                        onChange={(e) => setProjectDescription(e.target.value)}
-                        placeholder="e.g. Launch brand identity with new social kit"
-                        className="w-full bg-[var(--bento-input)] border border-[var(--bento-border)] rounded-xl px-3.5 py-2.5 text-xs text-[var(--bento-text)] focus:outline-none focus:border-blue-500"
-                      />
-                    </div>
-                    <div className="space-y-1">
-                      <label className="block font-mono text-[10px] font-bold uppercase text-[var(--bento-muted)]">
-                        Target Date
-                      </label>
-                      <input
-                        type="date"
-                        id="input-project-date"
-                        value={projectTargetDate}
-                        onChange={(e) => setProjectTargetDate(e.target.value)}
-                        className="w-full bg-[var(--bento-input)] border border-[var(--bento-border)] rounded-xl px-3.5 py-2.5 text-xs text-[var(--bento-text)] focus:outline-none focus:border-blue-500"
-                      />
-                    </div>
+                  <div className="space-y-1">
+                    <label className="block font-mono text-[10px] font-bold uppercase text-[var(--bento-muted)]">
+                      Primary Release Goal
+                    </label>
+                    <input
+                      type="text"
+                      id="input-primary-goal"
+                      value={primaryGoal}
+                      onChange={(e) => setPrimaryGoal(e.target.value)}
+                      placeholder="e.g. Sustain post-drop promo content & pitch playlists"
+                      className="w-full bg-[var(--bento-input)] border border-[var(--bento-border)] rounded-xl px-3.5 py-2.5 text-xs text-[var(--bento-text)] focus:outline-none focus:border-[var(--accent-color)]"
+                    />
                   </div>
                 </div>
-              )}
+              </div>
             </div>
           )}
 
@@ -965,17 +848,13 @@ export const OnboardingModal: React.FC = () => {
             <div className="space-y-4">
               <div className="workspace-os-stage bg-bento-grid p-4 sm:p-5 border-[var(--accent-border)]">
                 <div className="flex items-center gap-2 mb-1.5 font-mono text-[10px] font-bold text-[var(--accent-pill-text)] uppercase tracking-wider">
-                  <ShieldCheck className="h-4 w-4" /> Ready to initialize your OS
+                  <ShieldCheck className="h-4 w-4" /> Ready to launch your Artist OS
                 </div>
                 <h3 className="font-['Space_Grotesk'] text-lg font-bold text-[var(--bento-text)]">
-                  {workspaceName || "My Creative OS"}
+                  {workspaceName || "My Artist OS"}
                 </h3>
                 <p className="text-xs text-[var(--bento-muted)] mt-0.5">
-                  Configured as{" "}
-                  <span className="text-[var(--bento-text)] font-bold uppercase">
-                    {selectedIdentity}
-                  </span>{" "}
-                  · {genreOrNiche || "General"}
+                  Artist OS · {genreOrNiche || "Independent Music"}
                 </p>
               </div>
 
@@ -988,10 +867,10 @@ export const OnboardingModal: React.FC = () => {
                     <CheckCircle2 className="h-4 w-4 text-emerald-500 shrink-0 mt-0.5" />
                     <div>
                       <div className="text-xs font-bold text-[var(--bento-text)]">
-                        Identity Content Pillars
+                        Artist DNA &amp; Content Pillars
                       </div>
                       <div className="text-[11px] text-[var(--bento-muted)] mt-0.5">
-                        4 custom pillars mapped for audience retention
+                        Story, sound direction, and recurring promo angles
                       </div>
                     </div>
                   </div>
@@ -1000,10 +879,10 @@ export const OnboardingModal: React.FC = () => {
                     <CheckCircle2 className="h-4 w-4 text-emerald-500 shrink-0 mt-0.5" />
                     <div>
                       <div className="text-xs font-bold text-[var(--bento-text)]">
-                        Creative Memory Core
+                        Post-Release Content Engine
                       </div>
                       <div className="text-[11px] text-[var(--bento-muted)] mt-0.5">
-                        Persists your tone, rules, and goals across workspaces
+                        Persists your sonic world across ongoing release visuals
                       </div>
                     </div>
                   </div>
@@ -1012,12 +891,10 @@ export const OnboardingModal: React.FC = () => {
                     <CheckCircle2 className="h-4 w-4 text-emerald-500 shrink-0 mt-0.5" />
                     <div>
                       <div className="text-xs font-bold text-[var(--bento-text)]">
-                        {selectedIdentity === "artist"
-                          ? "Release Readiness Matrix"
-                          : "Master Project Blueprint"}
+                        Release Readiness Matrix
                       </div>
                       <div className="text-[11px] text-[var(--bento-muted)] mt-0.5">
-                        {releaseTitle || projectTitle || mainOffer || "Actionable starter workflow"}
+                        {releaseTitle || "Actionable release & promo workflow"}
                       </div>
                     </div>
                   </div>
@@ -1026,10 +903,10 @@ export const OnboardingModal: React.FC = () => {
                     <CheckCircle2 className="h-4 w-4 text-emerald-500 shrink-0 mt-0.5" />
                     <div>
                       <div className="text-xs font-bold text-[var(--bento-text)]">
-                        Command Center View
+                        Artist Home Command View
                       </div>
                       <div className="text-[11px] text-[var(--bento-muted)] mt-0.5">
-                        Readiness score, milestones, and active deliverables
+                        Audio player, readiness score, and next creative move
                       </div>
                     </div>
                   </div>
@@ -1084,8 +961,8 @@ export const OnboardingModal: React.FC = () => {
                   if (step === 2 && !workspaceName.trim()) {
                     setWorkspaceName(
                       user?.fullName
-                        ? `${user.fullName}'s OS`
-                        : `${(selectedIdentity || "creative").toUpperCase()} OS`
+                        ? `${user.fullName}'s Artist OS`
+                        : "My Artist OS"
                     );
                   }
                   setStep((prev) => (prev + 1) as any);
@@ -1105,11 +982,11 @@ export const OnboardingModal: React.FC = () => {
                 {isSubmitting ? (
                   <>
                     <span className="animate-spin h-3.5 w-3.5 border-2 border-current border-t-transparent rounded-full" />
-                    Initializing Operating System...
+                    Initializing Artist OS...
                   </>
                 ) : (
                   <>
-                    <Sparkles className="h-4 w-4" /> Launch Creative OS
+                    <Sparkles className="h-4 w-4" /> Launch Artist OS
                   </>
                 )}
               </button>

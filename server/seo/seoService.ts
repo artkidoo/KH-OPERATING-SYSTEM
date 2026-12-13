@@ -55,29 +55,19 @@ export const PUBLIC_ROUTE_DEFAULTS: SeoPublicRouteDefault[] = [
   {
     path: "/",
     label: "Home / Studio OS",
-    defaultTitle: "KeedoHub — Creative Infrastructure for Artists & Businesses",
+    defaultTitle: "KeedoHub — Creative Infrastructure for Music Artists",
     defaultDescription:
-      "Curated creative resources, artist release architecture, brand foundations, and managed creative production inside one operating system.",
+      "Consistent post-release promotion, cover artwork direction, content systems, press kits, and managed studio production for independent music artists.",
     schemaType: "WebSite",
     priority: "1.0",
     changefreq: "weekly",
   },
   {
     path: "/for-artists",
-    label: "For Artists — Release OS",
-    defaultTitle: "For Artists — Release Architecture, Cover Art & Press Systems — KeedoHub",
+    label: "For Artists — Artist OS",
+    defaultTitle: "For Artists — Release Architecture, Cover Art & Promo Content — KeedoHub",
     defaultDescription:
-      "Plan music releases, organize artist DNA, commission 3000x3000 DSP cover artwork, build press kits, and protect master assets in one dedicated Artist OS.",
-    schemaType: "WebPage",
-    priority: "0.9",
-    changefreq: "weekly",
-  },
-  {
-    path: "/for-businesses",
-    label: "For Businesses — Brand OS",
-    defaultTitle: "For Businesses — Brand DNA, Campaign Production & Executive Docs — KeedoHub",
-    defaultDescription:
-      "Unify brand identity rules, industry-aware campaign production, company profiles, proposals, and launch decks inside one managed Brand OS.",
+      "Plan music releases, organize Artist DNA, commission 3000x3000 DSP cover artwork, sustain promo content momentum, and protect master assets in one Artist OS.",
     schemaType: "WebPage",
     priority: "0.9",
     changefreq: "weekly",
@@ -85,9 +75,9 @@ export const PUBLIC_ROUTE_DEFAULTS: SeoPublicRouteDefault[] = [
   {
     path: "/portfolio",
     label: "Portfolio & Case Studies",
-    defaultTitle: "Studio Portfolio & Output Specimens — KeedoHub",
+    defaultTitle: "Artist Studio Portfolio & Visual Specimens — KeedoHub",
     defaultDescription:
-      "Explore approved artist release direction, campaign asset suites, brand identity systems, and executive business documents produced with KeedoHub Studio.",
+      "Explore approved artist release direction, 3000x3000 cover art systems, Spotify Canvas suites, and press kits produced with KeedoHub Studio.",
     schemaType: "CollectionPage",
     priority: "0.9",
     changefreq: "weekly",
@@ -95,19 +85,19 @@ export const PUBLIC_ROUTE_DEFAULTS: SeoPublicRouteDefault[] = [
   {
     path: "/journal",
     label: "KH / CULTURE — Editorial, Radar & Tools",
-    defaultTitle: "KH / CULTURE — Creative Intelligence, Radar & Tools — KeedoHub",
+    defaultTitle: "KH / CULTURE — Music Release Intelligence & Artist Tools — KeedoHub",
     defaultDescription:
-      "Editorial essays, verified opportunities, creative challenges, and free brand and release planning tools for independent artists and modern businesses.",
+      "Editorial dispatches, release readiness guides, opportunities radar, and free planning playbooks built for independent music artists.",
     schemaType: "Blog",
     priority: "0.9",
     changefreq: "weekly",
   },
   {
     path: "/resources",
-    label: "Curated Resources",
-    defaultTitle: "Creative Resources & Pathways — KeedoHub",
+    label: "Curated Artist Resources",
+    defaultTitle: "Artist Creative Resources & Release Playbooks — KeedoHub",
     defaultDescription:
-      "Practical release, artwork, brand identity, and business document frameworks organized for artists and emerging companies.",
+      "Practical release, artwork specification, promotional cadence, and press kit frameworks curated for independent musicians.",
     schemaType: "CollectionPage",
     priority: "0.8",
     changefreq: "weekly",
@@ -115,9 +105,9 @@ export const PUBLIC_ROUTE_DEFAULTS: SeoPublicRouteDefault[] = [
   {
     path: "/about",
     label: "About KeedoHub",
-    defaultTitle: "About KeedoHub — Creative Infrastructure Studio",
+    defaultTitle: "About KeedoHub — Creative Infrastructure for Music Artists",
     defaultDescription:
-      "Learn how KeedoHub combines curated creative strategy with managed human-led production in Lagos and globally.",
+      "Learn how KeedoHub combines Artist OS software with managed creative production so independent artists keep releasing and promoting consistently.",
     schemaType: "AboutPage",
     priority: "0.8",
     changefreq: "monthly",
@@ -125,9 +115,9 @@ export const PUBLIC_ROUTE_DEFAULTS: SeoPublicRouteDefault[] = [
   {
     path: "/faq",
     label: "Frequently Asked Questions",
-    defaultTitle: "FAQ — KeedoHub Managed Creative Production & Membership",
+    defaultTitle: "FAQ — KeedoHub Artist OS, Artwork & Managed Production",
     defaultDescription:
-      "Answers on workspaces, Artist & Brand tracks, project briefs, revision cycles, and file ownership on KeedoHub.",
+      "Answers on Artist workspaces, 7-Pillar release readiness, 3000x3000 cover specs, post-release promo kits, split sheets, and master ownership.",
     schemaType: "FAQPage",
     priority: "0.8",
     changefreq: "monthly",
@@ -135,9 +125,9 @@ export const PUBLIC_ROUTE_DEFAULTS: SeoPublicRouteDefault[] = [
   {
     path: "/vision",
     label: "Our Vision",
-    defaultTitle: "Vision — Structured Creative Operations — KeedoHub",
+    defaultTitle: "Vision — Post-Release Creative Momentum — KeedoHub",
     defaultDescription:
-      "Our thesis on building dependable creative infrastructure for independent musicians and modern businesses.",
+      "Our thesis on giving independent musicians permanent creative infrastructure beyond distribution day.",
     schemaType: "WebPage",
     priority: "0.7",
     changefreq: "monthly",
@@ -145,9 +135,9 @@ export const PUBLIC_ROUTE_DEFAULTS: SeoPublicRouteDefault[] = [
   {
     path: "/story",
     label: "Our Story",
-    defaultTitle: "Story — From Studio Desk to Creative OS — KeedoHub",
+    defaultTitle: "Story — Built for Artists After Drop Day — KeedoHub",
     defaultDescription:
-      "How KeedoHub evolved to replace fragmented briefs and disorganized files with one unified creative department.",
+      "How KeedoHub evolved to replace scattered designer threads and stalled promo with one unified Artist Creative Department.",
     schemaType: "WebPage",
     priority: "0.7",
     changefreq: "monthly",
@@ -157,7 +147,7 @@ export const PUBLIC_ROUTE_DEFAULTS: SeoPublicRouteDefault[] = [
     label: "Contact Studio Desk",
     defaultTitle: "Contact KeedoHub — Studio Desk & Partnerships",
     defaultDescription:
-      "Reach the KeedoHub team in Lagos for artist release support, brand production, or commercial partnerships.",
+      "Reach the KeedoHub team in Lagos for artist release support, creative production briefs, or label partnerships.",
     schemaType: "ContactPage",
     priority: "0.7",
     changefreq: "monthly",
@@ -197,7 +187,7 @@ export const PUBLIC_ROUTE_DEFAULTS: SeoPublicRouteDefault[] = [
     label: "Security Architecture",
     defaultTitle: "Security & Workspace Isolation — KeedoHub",
     defaultDescription:
-      "Technical controls protecting artist masters, confidential brand briefs, and payment integrity.",
+      "Technical controls protecting artist masters, confidential release briefs, and payment integrity.",
     schemaType: "WebPage",
     priority: "0.5",
     changefreq: "yearly",
@@ -348,14 +338,6 @@ export function buildSitemapXml(requestOrigin?: string): string {
     urls.push({
       loc: `${baseUrl}/r/${encodeURIComponent(rel.slug)}`,
       lastmod: rel.updatedAt,
-      changefreq: "weekly",
-      priority: "0.75",
-    });
-  }
-  for (const brand of (publicArtistDiscovery.brands || [])) {
-    urls.push({
-      loc: `${baseUrl}/brand/${encodeURIComponent(brand.slug)}`,
-      lastmod: brand.updatedAt,
       changefreq: "weekly",
       priority: "0.75",
     });

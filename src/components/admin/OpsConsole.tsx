@@ -255,6 +255,23 @@ export function WorkspaceInspect({ wsId, onClose, openRequest }: { wsId: string;
                 ))}</div>
               )}
             </Card>
+            <Card title="Artist Releases">
+              {(data.releases || []).length === 0 ? <p className="text-[11px] text-zinc-500">No releases registered yet.</p> : (
+                <div className="space-y-2">{(data.releases || []).slice(0, 8).map((rel) => (
+                  <div key={rel.id} className="flex items-center justify-between gap-2 rounded-xl border border-zinc-800 bg-zinc-900/60 px-3 py-2">
+                    <div className="min-w-0">
+                      <span className="block truncate text-xs font-semibold text-zinc-100">{rel.title}</span>
+                      <span className="block text-[10px] text-zinc-400">
+                        {rel.releaseType || "Single"} · {rel.releaseDate || "Date TBA"}
+                        {Array.isArray(rel.tracks) ? ` · ${rel.tracks.length} tracks` : ""}
+                        {rel.coverStatus ? ` · cover: ${rel.coverStatus}` : ""}
+                      </span>
+                    </div>
+                    <OpsPill v={rel.status || "planning"} />
+                  </div>
+                ))}</div>
+              )}
+            </Card>
             <Card title="Projects">
               {(data.projects || []).length === 0 ? <p className="text-[11px] text-zinc-500">No projects yet.</p> : (
                 <div className="space-y-2">{data.projects.slice(0, 8).map((p) => (

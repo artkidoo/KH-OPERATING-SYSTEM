@@ -8,11 +8,11 @@ interface PageProps {
   openBriefModal: () => void;
 }
 
-const WORKSPACE_SCHEMA = `// Workspace Identity Schema
+const WORKSPACE_SCHEMA = `// Artist Workspace Schema
 interface Workspace {
   id: string;
   name: string;
-  identityType: 'artist' | 'brand';
+  identityType: 'artist';
   tier: 'starter' | 'pro' | 'studio' | 'enterprise';
   role: 'owner' | 'admin' | 'creator' | 'reviewer';
 }`;
@@ -110,10 +110,10 @@ export const DocumentationPage: React.FC<PageProps> = ({ onNavigateTab }) => {
               2. 7-Pillar Music Release Engine
             </a>
             <a
-              href="#brand-os"
+              href="#career-kits"
               className="workspace-os-row block px-3 py-2 rounded-xl text-xs font-semibold text-[var(--bento-text)] hover:text-theme-accent transition-colors"
             >
-              3. Brand Architecture &amp; Kits
+              3. Post-Release Promo &amp; Career Kits
             </a>
             <a
               href="#creative-brain"
@@ -152,7 +152,7 @@ export const DocumentationPage: React.FC<PageProps> = ({ onNavigateTab }) => {
               1. Workspace Core &amp; Environments
             </h2>
             <p className="text-xs sm:text-sm text-[var(--bento-muted)] leading-relaxed">
-              KeedoHub isolates data into sovereign workspaces. Each workspace holds persistent releases, brand kits, collaborative briefs, activity logs, and brand assets.
+              KeedoHub isolates data into sovereign artist workspaces. Each workspace holds persistent releases, audio masters, Artist DNA, collaborative briefs, activity logs, and promotional assets.
             </p>
 
             <div className="workspace-os-panel overflow-hidden">
@@ -212,13 +212,13 @@ export const DocumentationPage: React.FC<PageProps> = ({ onNavigateTab }) => {
             </div>
           </section>
 
-          {/* Section 3: Brand Architecture */}
-          <section id="brand-os" className="workspace-os-glass p-5 sm:p-6 space-y-3">
+          {/* Section 3: Post-Release Promo & Career Kits */}
+          <section id="career-kits" className="workspace-os-glass p-5 sm:p-6 space-y-3">
             <h2 className="font-['Space_Grotesk'] text-xl sm:text-2xl font-bold">
-              3. Brand Architecture &amp; Kits
+              3. Post-Release Promo &amp; Career Kits
             </h2>
             <p className="text-xs sm:text-sm text-[var(--bento-muted)] leading-relaxed">
-              Business workspaces store canonical Brand DNA tokens, product catalogs, business moments, and structured kit plans (<code>brand-foundation-kit</code>, <code>business-essentials-kit</code>, <code>social-media-kit</code>, <code>marketing-kit</code>, <code>presentation-kit</code>, and <code>digital-brand-kit</code>) inside one cohesive workspace.
+              Artist OS organizes canonical Artist DNA, post-release Content Engine prompts, and structured artist career documents (<code>epk</code>, <code>release_schedule</code>, <code>press_kit</code>, and <code>artist_bio</code>) so releases keep gaining traction long after distribution.
             </p>
           </section>
 

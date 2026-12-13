@@ -13908,13 +13908,9 @@ apiRouter.get("/public/releases/:slug", (req: Request, res: Response) => {
   res.json({ success: true, ...releasePayload });
 });
 
-// Phase 27: Opt-In Public Brand Showcase (Strictly public business metadata & showcase assets)
-apiRouter.get("/public/brands/:slug", (req: Request, res: Response) => {
-  const brandPayload = db.getPublicBrandBySlug(req.params.slug);
-  if (!brandPayload) {
-    return res.status(404).json({ error: "Public brand profile not found or not enabled" });
-  }
-  res.json({ success: true, ...brandPayload });
+// Retired Brand public showcase route (Phase 1-3 Artist-Only Transformation)
+apiRouter.get("/public/brands/:slug", (_req: Request, res: Response) => {
+  return res.status(404).json({ error: "Public showcase page not found" });
 });
 
 apiRouter.get(

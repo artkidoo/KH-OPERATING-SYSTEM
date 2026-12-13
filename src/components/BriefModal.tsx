@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { X, Send, ShieldCheck, Music2, BriefcaseBusiness, Sparkles } from "lucide-react";
+import { X, Send, ShieldCheck, Music2, CalendarClock, Sparkles } from "lucide-react";
 import { usePublicBrandContact } from "../hooks/usePublicBrandContact";
 
 interface BriefModalProps {
@@ -12,54 +12,54 @@ interface BriefModalProps {
 const PROJECT_OPTIONS = {
   artist: [
     "Cover Artwork & Release Visuals",
-    "Release Promotion & Social Assets",
-    "Artist Identity & Press Materials",
+    "DSP Canvas & Lyric Visualizers",
+    "Artist Identity & Press EPK",
   ],
-  brand: [
-    "Brand Identity & Guidelines",
-    "Marketing & Promotional Materials",
-    "Business Documents & Communication",
+  promotion: [
+    "30-Day Post-Release Content Pack",
+    "Pre-Save & Launch Countdown Kit",
+    "Show, Tour & Opportunity Press Pack",
   ],
   other: [
-    "Motion Graphics & Logo Animation",
-    "Website & Digital Brand Design",
-    "Custom Creative Request",
+    "Motion Graphics & Animated Cover",
+    "Artist Link Hub & Digital Press Kit",
+    "Custom Creative Production Brief",
   ],
 } as const;
 
 const PROJECT_LABELS = {
-  artist: "Artist Workspace",
-  brand: "Brand Workspace",
-  other: "Other / Custom",
+  artist: "Release & Artwork",
+  promotion: "Content & Rollout",
+  other: "Custom Artist Studio",
 } as const;
 
 export const BriefModal: React.FC<BriefModalProps> = ({
   isOpen,
   onClose,
   onNotify,
-  initialProjectType = "artist",
+  initialProjectType: _initialProjectType = "artist",
 }) => {
   const publicContact = usePublicBrandContact();
   const [name, setName] = useState("");
   const [contact, setContact] = useState("");
-  const [projectType, setProjectType] = useState<"artist" | "brand" | "other">(initialProjectType);
-  const [service, setService] = useState<string>(PROJECT_OPTIONS[initialProjectType][0]);
+  const [projectType, setProjectType] = useState<"artist" | "promotion" | "other">("artist");
+  const [service, setService] = useState<string>(PROJECT_OPTIONS.artist[0]);
   const [budget, setBudget] = useState("₦30,000 - ₦80,000 ($40 - $100)");
   const [timeline, setTimeline] = useState("Flexible");
   const [details, setDetails] = useState("");
 
   React.useEffect(() => {
     if (!isOpen) return;
-    setProjectType(initialProjectType);
-    setService(PROJECT_OPTIONS[initialProjectType][0]);
-  }, [initialProjectType, isOpen]);
+    setProjectType("artist");
+    setService(PROJECT_OPTIONS.artist[0]);
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
   const projectOptions = PROJECT_OPTIONS;
   const projectLabels = PROJECT_LABELS;
 
-  const handleProjectTypeChange = (type: "artist" | "brand" | "other") => {
+  const handleProjectTypeChange = (type: "artist" | "promotion" | "other") => {
     setProjectType(type);
     setService(projectOptions[type][0]);
   };
@@ -71,19 +71,19 @@ export const BriefModal: React.FC<BriefModalProps> = ({
       return;
     }
 
-    const message = `🚀 *NEW PROJECT BRIEF — KEEDOHUB CREATIVE OS*
+    const message = `🚀 *NEW ARTIST CREATIVE BRIEF — KEEDOHUB*
 
-*Name / Artist / Business:* ${name}
+*Artist Name / Project:* ${name}
 *Contact:* ${contact}
-*Project Track:* ${projectLabels[projectType]}
-*Requested Studio:* ${service}
+*Creative Track:* ${projectLabels[projectType]}
+*Requested Deliverable:* ${service}
 *Budget Tier:* ${budget}
 *Target Timeline:* ${timeline}
 
-*Project Details & Vision:*
-${details || "Standard high-priority production request."}
+*Release Details, Links & Vision:*
+${details || "Standard high-priority artist production request."}
 
-— Sent via Keedohub OS Quick Brief Portal`;
+— Sent via Keedohub Artist OS Brief Portal`;
 
     const whatsappWindow = window.open(
       `${publicContact.whatsappHref}?text=${encodeURIComponent(message)}`,
@@ -170,20 +170,20 @@ ${details || "Standard high-priority production request."}
               autoFocus
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="e.g. Zack Khalifa / NexaPay"
+              placeholder="e.g. KAYDO or Luna Vance"
               className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] text-[var(--bento-text)] font-medium focus:outline-none focus:border-[var(--accent-color)]"
             />
           </div>
 
           <div>
             <label className="block font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--bento-muted)] mb-2">
-              What are you building?
+              What release stage are you preparing for?
             </label>
             <div className="workspace-os-panel grid grid-cols-3 gap-1 p-1">
               {(
                 [
-                  ["artist", Music2, "Artist OS"],
-                  ["brand", BriefcaseBusiness, "Brand OS"],
+                  ["artist", Music2, "Release & Art"],
+                  ["promotion", CalendarClock, "Promo Rollout"],
                   ["other", Sparkles, "Custom"],
                 ] as const
               ).map(([type, Icon, label]) => (
@@ -277,18 +277,14 @@ ${details || "Standard high-priority production request."}
 
           <div>
             <label className="block font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--bento-muted)] mb-1.5">
-              {projectType === "artist"
-                ? "Project Details, Song Links & Vision"
-                : projectType === "brand"
-                ? "Business Goals, References & Vision"
-                : "Project Details, References & Vision"}
+              Release Details, Song Links &amp; Promotion Goals
             </label>
             <textarea
               id="brief-textarea-details"
               rows={3}
               value={details}
               onChange={(e) => setDetails(e.target.value)}
-              placeholder="Tell us about the record, brand vision, reference links, or deadline..."
+              placeholder="Tell us about your song, release date, reference links, or promo goals..."
               className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] text-[var(--bento-text)] font-medium focus:outline-none focus:border-[var(--accent-color)]"
             />
           </div>

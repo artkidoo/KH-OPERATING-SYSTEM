@@ -287,7 +287,7 @@ function MainAppContent() {
       targetSection = targetSection || "releases";
     } else if (tab === "brand-os") {
       resolvedTab = "command-center";
-      targetSection = targetSection || "brand-profile";
+      targetSection = targetSection || "profile";
     } else if (tab === "project-console" || (tab as string) === "workflow") {
       resolvedTab = "command-center";
       targetSection = targetSection || "projects";
@@ -348,8 +348,19 @@ function MainAppContent() {
   // Sync with browser back/forward buttons
   React.useEffect(() => {
     const handlePopState = (e: PopStateEvent) => {
-      const tab = (e.state && e.state.tab) || getTabFromPath(window.location.pathname);
-      const section = (e.state && e.state.section) || (getSectionFromPath(window.location.pathname) as ShellSection);
+      const rawTab = (e.state && e.state.tab) || getTabFromPath(window.location.pathname);
+      const tab =
+        rawTab === "for-businesses" || rawTab === "public-brand" ? "for-artists" : rawTab;
+      const rawSection =
+        (e.state && e.state.section) || (getSectionFromPath(window.location.pathname) as ShellSection);
+      const section =
+        rawSection === "brand" ||
+        rawSection === "brand-profile" ||
+        rawSection === "brand-kits" ||
+        rawSection === "presentations" ||
+        rawSection === "business"
+          ? ("profile" as ShellSection)
+          : rawSection;
       if (section) {
         setWorkspaceSection(section);
       }
@@ -457,7 +468,13 @@ function MainAppContent() {
                   setActiveTab(isAdminUser ? "admin" : "command-center");
                   return;
                 }
-                setActiveTab(getTabFromPath(targetUrl.pathname), getSectionFromPath(targetUrl.pathname) as ShellSection);
+                const redirectedTab = getTabFromPath(targetUrl.pathname);
+                setActiveTab(
+                  redirectedTab === "for-businesses" || redirectedTab === "public-brand"
+                    ? "for-artists"
+                    : redirectedTab,
+                  getSectionFromPath(targetUrl.pathname) as ShellSection
+                );
                 return;
               }
               if (authSuccessDestination) {

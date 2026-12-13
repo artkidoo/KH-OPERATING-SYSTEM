@@ -11,10 +11,10 @@ import { api } from "../services/api";
 import {
   ArrowRight,
   ArrowUpRight,
-  Building2,
   Check,
   ChevronLeft,
   ChevronRight,
+  Megaphone,
   Music2,
   Send,
 } from "lucide-react";
@@ -53,7 +53,7 @@ export const HeroStudioOS: React.FC<HeroStudioOSProps> = ({
 }) => {
   const { currentThemeConfig } = useTheme();
   const { user, workspaces, activeWorkspace, switchWorkspace } = useAuth();
-  const [activeRole, setActiveRole] = useState<"artist" | "brand">("artist");
+  const activeRole = "artist" as const;
   const [blogPage, setBlogPage] = useState(0);
   const itemsPerPage = 2;
   const blogPosts = useMemo(
@@ -108,93 +108,55 @@ export const HeroStudioOS: React.FC<HeroStudioOSProps> = ({
   const showSection = (id: HomepageVariantConfig["featuredSections"][number]) =>
     !variantConfig?.featuredSections?.length || variantConfig.featuredSections.includes(id);
 
-  const roleConfigs = {
-    artist: {
-      osPath: "keedohub.os / artist-release",
-      eyebrow: "FOR ARTISTS",
-      title:
-        variantConfig?.artistHeadline ||
-        "Creative infrastructure for every release and career move.",
-      description:
-        variantConfig?.artistSubheadline ||
-        "Organize your artist identity, follow release milestones, and commission DSP cover artwork, social visuals, and press kits in one workspace.",
-      stageCode: "ARTIST RELEASE OS",
-      stageFocus: "Release Readiness & Cover Direction",
-      stageTiles: [
-        {
-          code: "01",
-          title: "Artist DNA",
-          detail: "Bio, sound & visual direction",
-          output: "Locked bio, sonic tags, palette rules & press references",
-        },
-        {
-          code: "02",
-          title: "Cover 3000px",
-          detail: "Milestone 1 DSP artwork",
-          output: "Uncompressed 3000×3000px sRGB cover art + sleeve variants",
-        },
-        {
-          code: "03",
-          title: "Rollout Kits",
-          detail: "Canvas, teasers & press",
-          output: "Spotify 9:16 Canvas loops, lyric cutdowns & countdown frames",
-        },
-        {
-          code: "04",
-          title: "Asset Vault",
-          detail: "Approved master library",
-          output: "Signed split sheets, WAV masters, stems & EPK press kit",
-        },
-      ],
-    },
-    brand: {
-      osPath: "keedohub.os / brand-studio",
-      eyebrow: "FOR BUSINESSES",
-      title:
-        variantConfig?.brandHeadline ||
-        "Creative infrastructure that keeps your brand ready to grow.",
-      description:
-        variantConfig?.brandSubheadline ||
-        "Keep brand DNA, active offers, executive documents, and campaign production unified inside a dedicated creative department.",
-      stageCode: "BRAND CREATIVE OS",
-      stageFocus: "Identity Systems & Campaign Output",
-      stageTiles: [
-        {
-          code: "01",
-          title: "Brand DNA",
-          detail: "Marks, palette & typography",
-          output: "Canonical logo lockups, color tokens & typography hierarchy",
-        },
-        {
-          code: "02",
-          title: "Creative Studio",
-          detail: "Campaign artboards & exports",
-          output: "Consistent multi-channel social packs & product launch visuals",
-        },
-        {
-          code: "03",
-          title: "Documents",
-          detail: "Profiles, decks & proposals",
-          output: "Investor pitch decks, company profiles & structured proposals",
-        },
-        {
-          code: "04",
-          title: "Managed Desk",
-          detail: "Dedicated studio production",
-          output: "Direct creative brief tracking, revisions & final client sign-off",
-        },
-      ],
-    },
+  const currentRole = {
+    osPath: "keedohub.os / artist-infrastructure",
+    eyebrow:
+      variantConfig?.heroEyebrow ||
+      "KEEDOHUB · CREATIVE INFRASTRUCTURE FOR MUSIC ARTISTS",
+    title:
+      variantConfig?.artistHeadline ||
+      "Creative infrastructure for artists—from release day through ongoing promotion.",
+    description:
+      variantConfig?.artistSubheadline ||
+      "Releasing a song is only half the work. Stay visible after distribution with structured Artist DNA, 3000px cover direction, ongoing promo content, and press-ready release systems.",
+    stageCode: "ARTIST RELEASE OS",
+    stageFocus: "Release Readiness & Post-Drop Promotion",
+    stageTiles: [
+      {
+        code: "01",
+        title: "Artist DNA",
+        detail: "Bio, sound & visual direction",
+        output: "Locked bio, sonic tags, visual palette & press positioning",
+      },
+      {
+        code: "02",
+        title: "Cover 3000px",
+        detail: "DSP release artwork",
+        output: "Uncompressed 3000×3000px sRGB cover art + sleeve variants",
+      },
+      {
+        code: "03",
+        title: "Post-Drop Promo",
+        detail: "Content angles & rollout kits",
+        output: "Spotify 9:16 Canvas loops, lyric clips & post-release ideas",
+      },
+      {
+        code: "04",
+        title: "Press & Vault",
+        detail: "EPKs, masters & split sheets",
+        output: "Signed split sheets, WAV masters, stems & EPK press kit",
+      },
+    ],
   };
 
-  const handleOpenWorkspace = (identity: "artist" | "brand") => {
+  const handleOpenWorkspace = (identity: "artist" | "brand" = "artist") => {
     if (!user) {
-      openSignup(identity);
+      openSignup("artist");
       return;
     }
-    const targetWs = workspaces.find((w) => w.identityType === identity);
+    const targetWs = workspaces.find((w) => w.identityType === "artist") || workspaces[0];
     if (!targetWs && activeWorkspace && activeWorkspace.identityType !== identity) {
-      openBriefModal(identity);
+      openBriefModal("artist");
       return;
     }
     if (targetWs) {
@@ -203,17 +165,9 @@ export const HeroStudioOS: React.FC<HeroStudioOSProps> = ({
     setActiveTab("command-center");
   };
 
-  const currentRole = roleConfigs[activeRole];
   const activeTile = currentRole.stageTiles[selectedStageTile] || currentRole.stageTiles[0];
-  const workspaceForRole = workspaces.some((workspace) => workspace.identityType === activeRole);
-  const primaryCtaText = !user
-    ? activeRole === "artist"
-      ? "Artist Workspace"
-      : "Business Workspace"
-    : workspaceForRole
-      ? "Open Workspace"
-      : "Start Brief";
-  const secondaryCtaText = "Start Brief";
+  const primaryCtaText = user ? "Open Artist Workspace" : "Open Artist Workspace";
+  const secondaryCtaText = "Start Release Brief";
 
   return (
     <div
@@ -401,28 +355,18 @@ export const HeroStudioOS: React.FC<HeroStudioOSProps> = ({
                   </span>
                 </div>
                 <span className="shrink-0 uppercase tracking-wider text-[var(--accent-pill-text)] font-bold">
-                  {activeRole === "artist" ? "Release Mode" : "Brand Mode"}
+                  Artist Release OS
                 </span>
               </div>
 
-              {/* Transparent Role Switcher */}
-              <div className="workspace-os-panel grid grid-cols-2 gap-1.5 p-1">
-                {(["artist", "brand"] as const).map((r) => (
-                  <button
-                    key={r}
-                    type="button"
-                    aria-pressed={activeRole === r}
-                    aria-controls="homepage-visitor-path"
-                    onClick={() => setActiveRole(r)}
-                    className={`px-3 py-2 rounded-xl text-xs font-mono font-semibold transition-all cursor-pointer uppercase text-center truncate ${
-                      activeRole === r
-                        ? "bg-theme-accent font-bold shadow-xs"
-                        : "text-[var(--bento-muted)] hover:text-[var(--bento-text)] workspace-os-row"
-                    }`}
-                  >
-                    {r === "artist" ? "For Artists" : "For Businesses"}
-                  </button>
-                ))}
+              {/* Artist Workflow Focus Pills (No Role Switcher) */}
+              <div className="workspace-os-panel flex flex-wrap items-center justify-between gap-2 px-3 py-2 font-mono text-[10px]">
+                <span className="uppercase tracking-wider font-bold text-[var(--accent-pill-text)]">
+                  Built Exclusively for Music Artists
+                </span>
+                <span className="text-[var(--bento-muted)]">
+                  Releases · Post-Drop Promo · Visuals · EPKs
+                </span>
               </div>
 
               <div className="space-y-2.5 pt-1">
@@ -547,13 +491,13 @@ export const HeroStudioOS: React.FC<HeroStudioOSProps> = ({
           </div>
         </div>
 
-        {/* Distinct Audience Tracks: Normalized 2-column transparent glass grid on mobile & desktop */}
+        {/* Artist Creative Infrastructure Pillars: Release Preparation vs Post-Release Momentum */}
         {showSection("tracks") && (
           <div id="homepage-visitor-path" className="space-y-5 sm:space-y-7">
-            <section className="grid grid-cols-2 gap-2.5 sm:gap-5">
+            <section className="grid grid-cols-1 md:grid-cols-2 gap-3.5 sm:gap-5">
               <article
                 id="artists"
-                className="workspace-os-glass scroll-mt-28 p-3.5 sm:p-6 text-left flex flex-col justify-between space-y-4"
+                className="workspace-os-glass scroll-mt-28 p-4 sm:p-6 text-left flex flex-col justify-between space-y-4"
               >
                 <div className="space-y-2.5">
                   <div className="flex items-center justify-between gap-2">
@@ -563,10 +507,10 @@ export const HeroStudioOS: React.FC<HeroStudioOSProps> = ({
                       </span>
                       <div className="min-w-0">
                         <p className="font-mono text-[9px] sm:text-[10px] font-bold uppercase tracking-wider text-[var(--accent-pill-text)]">
-                          For artists
+                          RELEASE INFRASTRUCTURE
                         </p>
-                        <h2 className="font-['Space_Grotesk'] text-sm sm:text-xl font-bold text-[var(--bento-text)] leading-tight truncate">
-                          Considered Releases
+                        <h2 className="font-['Space_Grotesk'] text-base sm:text-xl font-bold text-[var(--bento-text)] leading-tight truncate">
+                          Release Preparation &amp; Visuals
                         </h2>
                       </div>
                     </div>
@@ -574,15 +518,15 @@ export const HeroStudioOS: React.FC<HeroStudioOSProps> = ({
                       01
                     </span>
                   </div>
-                  <p className="text-[11px] sm:text-xs leading-relaxed text-[var(--bento-muted)] line-clamp-3 sm:line-clamp-none">
-                    Organize your artist identity, follow structured release milestones, and commission artwork and press support.
+                  <p className="text-xs leading-relaxed text-[var(--bento-muted)]">
+                    Organize Artist DNA, upload release audio, lock 3000×3000 DSP cover direction, and keep every file ready before drop day.
                   </p>
-                  <ul className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[10px] sm:text-xs text-[var(--bento-text)]">
+                  <ul className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-xs text-[var(--bento-text)]">
                     {[
                       "3000×3000 cover artwork",
-                      "Promo & social visuals",
-                      "Press & artist identity",
-                      "Release vault & milestones",
+                      "Audio player & release cards",
+                      "Press kit & artist bio",
+                      "Approved master asset vault",
                     ].map((item) => (
                       <li key={item} className="flex items-start gap-1.5">
                         <Check className="mt-0.5 h-3 w-3 shrink-0 text-[var(--accent-pill-text)]" />
@@ -594,29 +538,29 @@ export const HeroStudioOS: React.FC<HeroStudioOSProps> = ({
                 <button
                   type="button"
                   onClick={() => handleOpenWorkspace("artist")}
-                  className="inline-flex w-full sm:w-fit min-h-10 items-center justify-center gap-1.5 rounded-xl bg-theme-accent px-3 sm:px-4 py-2 text-xs font-bold transition-opacity hover:opacity-95 cursor-pointer"
+                  className="inline-flex w-full sm:w-fit min-h-10 items-center justify-center gap-1.5 rounded-xl bg-theme-accent px-4 py-2 text-xs font-bold transition-opacity hover:opacity-95 cursor-pointer"
                 >
-                  <span className="truncate">{user ? "Open Artist" : "Artist OS"}</span>
+                  <span className="truncate">{user ? "Open Artist OS" : "Enter Artist OS"}</span>
                   <ArrowRight className="h-3.5 w-3.5 shrink-0" />
                 </button>
               </article>
 
               <article
-                id="businesses"
-                className="workspace-os-glass scroll-mt-28 p-3.5 sm:p-6 text-left flex flex-col justify-between space-y-4"
+                id="post-release-momentum"
+                className="workspace-os-glass scroll-mt-28 p-4 sm:p-6 text-left flex flex-col justify-between space-y-4"
               >
                 <div className="space-y-2.5">
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2 sm:gap-3 min-w-0">
                       <span className="flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-xl border border-amber-500/25 bg-amber-500/10 text-amber-500 shrink-0">
-                        <Building2 className="h-4 w-4" />
+                        <Megaphone className="h-4 w-4" />
                       </span>
                       <div className="min-w-0">
                         <p className="font-mono text-[9px] sm:text-[10px] font-bold uppercase tracking-wider text-amber-500">
-                          For businesses
+                          AFTER DISTRIBUTION
                         </p>
-                        <h2 className="font-['Space_Grotesk'] text-sm sm:text-xl font-bold text-[var(--bento-text)] leading-tight truncate">
-                          Consistent Brands
+                        <h2 className="font-['Space_Grotesk'] text-base sm:text-xl font-bold text-[var(--bento-text)] leading-tight truncate">
+                          Ongoing Promotion &amp; Momentum
                         </h2>
                       </div>
                     </div>
@@ -624,15 +568,15 @@ export const HeroStudioOS: React.FC<HeroStudioOSProps> = ({
                       02
                     </span>
                   </div>
-                  <p className="text-[11px] sm:text-xs leading-relaxed text-[var(--bento-muted)] line-clamp-3 sm:line-clamp-none">
-                    Keep brand DNA, active offers, executive documents, and creative campaigns unified like a real studio team.
+                  <p className="text-xs leading-relaxed text-[var(--bento-muted)]">
+                    Most releases fade days after distribution. Turn every track into ongoing visual hooks, lyric teasers, press kits, and studio deliverables.
                   </p>
-                  <ul className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[10px] sm:text-xs text-[var(--bento-text)]">
+                  <ul className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-xs text-[var(--bento-text)]">
                     {[
-                      "Brand DNA & style rules",
-                      "Campaign & promo kits",
-                      "Proposals & launch decks",
-                      "Industry creative studio",
+                      "Ongoing promo angles",
+                      "Teasers, Canvas & lyric kits",
+                      "EPKs & live press pages",
+                      "Managed production requests",
                     ].map((item) => (
                       <li key={item} className="flex items-start gap-1.5">
                         <Check className="mt-0.5 h-3 w-3 shrink-0 text-amber-500" />
@@ -643,10 +587,10 @@ export const HeroStudioOS: React.FC<HeroStudioOSProps> = ({
                 </div>
                 <button
                   type="button"
-                  onClick={() => handleOpenWorkspace("brand")}
-                  className="workspace-os-panel inline-flex w-full sm:w-fit min-h-10 items-center justify-center gap-1.5 px-3 sm:px-4 py-2 text-xs font-bold text-[var(--bento-text)] hover:border-[var(--accent-border)] transition-colors cursor-pointer"
+                  onClick={() => setActiveTab("for-artists")}
+                  className="workspace-os-panel inline-flex w-full sm:w-fit min-h-10 items-center justify-center gap-1.5 px-4 py-2 text-xs font-bold text-[var(--bento-text)] hover:border-[var(--accent-border)] transition-colors cursor-pointer"
                 >
-                  <span className="truncate">{user ? "Open Brand" : "Business OS"}</span>
+                  <span className="truncate">See How It Works</span>
                   <ArrowRight className="h-3.5 w-3.5 shrink-0" />
                 </button>
               </article>
@@ -885,7 +829,7 @@ export const HeroStudioOS: React.FC<HeroStudioOSProps> = ({
                           </div>
                           <div className="flex items-start gap-1.5">
                             <Check className="mt-0.5 h-3 w-3 shrink-0 text-emerald-500" />
-                            <span>Curated release &amp; brand templates</span>
+                            <span>Curated release &amp; promo templates</span>
                           </div>
                         </div>
                       </div>

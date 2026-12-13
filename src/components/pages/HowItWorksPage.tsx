@@ -12,30 +12,30 @@ const WORKFLOW_STAGES = [
   {
     step: "01",
     meta: "Identity & Calibration",
-    title: "Anchor Your Sonic & Brand DNA",
-    desc: "Set your aesthetic rules, genre markers, palette tokens, and press bios once inside your dedicated Artist or Brand operating system.",
-    outputs: ["Isolated Artist or Brand Workspace", "Verified Palette, Bio & Typography Rules", "Zero Mixed Client Templates"],
+    title: "Anchor Your Artist DNA",
+    desc: "Set your sonic world, visual mood, palette direction, and press bio once inside your dedicated Artist OS workspace.",
+    outputs: ["Isolated Artist OS Workspace", "Verified Bio, Sound & Visual Rules", "Consistent Across Every Release"],
   },
   {
     step: "02",
     meta: "Brief & Commission",
-    title: "Submit Single, EP, or Campaign Briefs",
-    desc: "Request 3000×3000px cover artwork, Spotify Canvas loops, executive proposals, or marketing kits with targeted deliverables.",
-    outputs: ["Structured Scope & Reference Intake", "Target Release or Campaign Milestones", "Automatic DNA Attachment"],
+    title: "Submit Single, EP, Album & Promo Briefs",
+    desc: "Request 3000×3000px cover artwork, Spotify Canvas loops, lyric cutdowns, or EPK dossiers with clear creative goals.",
+    outputs: ["Structured Scope & Audio Intake", "Release & Post-Drop Milestones", "Automatic Artist DNA Attachment"],
   },
   {
     step: "03",
     meta: "Studio Production & QA",
     title: "Human Director Proofing & Revisions",
-    desc: "KeedoHub creative directors craft professional assets tailored to your active milestone with side-by-side proofing and version history.",
+    desc: "KeedoHub creative directors craft professional visuals tailored to your song with transparent review rooms and version history.",
     outputs: ["Director-Led Concept Execution", "Side-by-Side Review Room Proofing", "Traceable Revision Checkpoints"],
   },
   {
     step: "04",
     meta: "Permanent Asset Vault",
-    title: "Approve, Export & Distribute",
-    desc: "Lock master files, download distribution-ready PNG, SVG, PDF, and motion assets, and retain everything permanently in My Work.",
-    outputs: ["Clean Final Sign-Off & Lock", "High-Res PNG / SVG / PDF / Motion Exports", "Permanent Library Vault Archive"],
+    title: "Approve, Export & Promote Ongoing",
+    desc: "Lock master artwork, download distribution-ready PNG, PDF, and motion assets, and generate fresh post-release promo angles in My Work.",
+    outputs: ["Clean Final Sign-Off & Lock", "High-Res Cover / Video / EPK Exports", "Permanent Release Library Archive"],
   },
 ] as const;
 
@@ -52,8 +52,8 @@ export const HowItWorksPage: React.FC<HowItWorksPageProps> = ({
       <PageVectorHero
         kind="workflow"
         eyebrow="How KeedoHub Works · Operating Flow"
-        title="Creative production from brief to approved library."
-        description="Governed release and brand systems paired with studio directors—delivering consistent masters without scattered threads."
+        title="Creative infrastructure from release brief to ongoing promo."
+        description="Structured release readiness paired with studio directors—delivering cover art, visualizers, press kits, and post-drop momentum without scattered threads."
         actions={
           <>
             <button
@@ -62,15 +62,15 @@ export const HowItWorksPage: React.FC<HowItWorksPageProps> = ({
               className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-theme-accent px-4 py-2 font-['Space_Grotesk'] text-xs sm:text-sm font-bold text-white shadow-sm hover:opacity-95 transition-opacity cursor-pointer whitespace-nowrap shrink-0"
             >
               <Send className="w-3.5 h-3.5 shrink-0" />
-              <span>Start Artist Brief</span>
+              <span>Start Release Brief</span>
             </button>
 
             <button
               type="button"
-              onClick={() => openBriefModal("brand")}
+              onClick={() => onNavigateTab("for-artists")}
               className="workspace-os-panel inline-flex min-h-10 items-center gap-2 rounded-xl px-4 py-2 text-xs sm:text-sm font-semibold text-[var(--bento-text)] hover:border-[var(--accent-border)] transition-colors cursor-pointer whitespace-nowrap shrink-0"
             >
-              <span>Start Brand Brief</span>
+              <span>Artist OS Overview</span>
             </button>
 
             <button

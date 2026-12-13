@@ -22,7 +22,7 @@ interface PageProps {
 export const ResourcesPage: React.FC<PageProps> = ({ onNavigateTab, openBriefModal }) => {
   const [drops, setDrops] = useState<CultureResourceDrop[]>([]);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
-  const [trackFilter, setTrackFilter] = useState<"all" | "artist" | "brand">("all");
+  const [trackFilter, setTrackFilter] = useState<"all" | "release" | "promo">("all");
 
   useEffect(() => {
     let active = true;
@@ -65,61 +65,61 @@ export const ResourcesPage: React.FC<PageProps> = ({ onNavigateTab, openBriefMod
   const pathways = [
     {
       id: "release-readiness",
-      track: "artist" as const,
+      track: "release" as const,
       icon: Disc3,
       tone: "text-red-500 bg-red-500/10 border-red-500/20",
       title: "Release planning",
-      desc: "Organize release details, artwork, press materials, and promo assets around your music.",
-      cta: "Release OS",
-      onClick: () => onNavigateTab("command-center", "releases"),
+      desc: "Organize release details, audio masters, artwork, and milestones around your upcoming drop.",
+      cta: "Artist Home",
+      onClick: () => onNavigateTab("command-center", "home"),
     },
     {
       id: "press-materials",
-      track: "artist" as const,
+      track: "promo" as const,
       icon: FileText,
       tone: "text-blue-500 bg-blue-500/10 border-blue-500/20",
-      title: "Press & artist kits",
-      desc: "Keep artist bios, press sheets, and release narratives ready inside your workspace.",
+      title: "Press & Electronic Press Kits",
+      desc: "Keep artist bios, press sheets, lyric decks, and release schedules ready in Documents.",
       cta: "Documents",
       onClick: () => onNavigateTab("command-center", "documents"),
     },
     {
       id: "cover-artwork",
-      track: "artist" as const,
+      track: "release" as const,
       icon: Layers,
       tone: "text-amber-500 bg-amber-500/10 border-amber-500/20",
       title: "Cover & promo art",
-      desc: "Commission DSP-ready 3000×3000 artwork and rollout visuals aligned to your brief.",
+      desc: "Commission DSP-ready 3000×3000 cover artwork and rollout visuals aligned to your release brief.",
       cta: "Start Brief",
       onClick: openBriefModal,
     },
     {
-      id: "brand-identity",
-      track: "brand" as const,
+      id: "artist-dna",
+      track: "release" as const,
       icon: Sparkles,
       tone: "text-purple-500 bg-purple-500/10 border-purple-500/20",
-      title: "Brand identity",
-      desc: "Establish brand DNA, marks, palettes, and campaign standards for consistent output.",
-      cta: "Brand OS",
-      onClick: () => onNavigateTab("command-center", "brand-profile"),
+      title: "Artist DNA & Sonic Identity",
+      desc: "Establish genre positioning, color mood, visual direction, and bio standards for every release.",
+      cta: "Artist DNA",
+      onClick: () => onNavigateTab("command-center", "profile"),
     },
     {
-      id: "business-docs",
-      track: "brand" as const,
+      id: "post-release-promo",
+      track: "promo" as const,
       icon: ShieldCheck,
       tone: "text-emerald-500 bg-emerald-500/10 border-emerald-500/20",
-      title: "Business documents",
-      desc: "Prepare company profiles, proposals, invoices, and brand guidelines from one vault.",
-      cta: "Documents",
-      onClick: () => onNavigateTab("command-center", "documents"),
+      title: "Post-release content engine",
+      desc: "Turn distributed songs into recurring teaser angles, lyric reels, and promotional momentum.",
+      cta: "Creative Department",
+      onClick: () => onNavigateTab("command-center", "creative-department"),
     },
     {
       id: "managed-studio",
-      track: "brand" as const,
+      track: "promo" as const,
       icon: BookOpen,
       tone: "text-rose-500 bg-rose-500/10 border-rose-500/20",
-      title: "Managed studio",
-      desc: "Share your goal and references—KeedoHub directors review scope and ship finals.",
+      title: "Managed studio production",
+      desc: "Share your song and creative goals—KeedoHub studio directors scope, craft, and deliver final assets.",
       cta: "Start Brief",
       onClick: openBriefModal,
     },
@@ -217,7 +217,7 @@ export const ResourcesPage: React.FC<PageProps> = ({ onNavigateTab, openBriefMod
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
           <div className="space-y-1">
             <div className="font-mono text-[10px] sm:text-xs font-bold uppercase tracking-wider text-[var(--bento-muted)]">
-              Artist &amp; Business Pathways
+              Artist Release &amp; Promo Pathways
             </div>
             <h2 className="font-['Space_Grotesk'] text-xl sm:text-3xl font-bold text-[var(--bento-text)]">
               Structured Creative Systems
@@ -227,9 +227,9 @@ export const ResourcesPage: React.FC<PageProps> = ({ onNavigateTab, openBriefMod
           <div className="flex items-center gap-1.5 self-start sm:self-auto">
             {(
               [
-                { id: "all", label: "All Systems" },
-                { id: "artist", label: "Artist Track" },
-                { id: "brand", label: "Business Track" },
+                { id: "all", label: "All Pathways" },
+                { id: "release", label: "Release Setup" },
+                { id: "promo", label: "Post-Release Promo" },
               ] as const
             ).map((tab) => (
               <button
