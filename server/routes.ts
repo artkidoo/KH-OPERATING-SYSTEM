@@ -55,6 +55,7 @@ import { registerArtistArtworkRoutes } from "./ai/artistArtworkRoutes";
 import { registerGrowthEngineRoutes, sanitizeContentPerformancePayload } from "./routes/growthEngineRoutes";
 import { registerAudienceDiscoveryRoutes } from "./routes/audienceDiscoveryRoutes";
 import { registerCareerNetworkRoutes } from "./routes/careerNetworkRoutes";
+import { registerArtistExperienceRoutes } from "./routes/artistExperienceRoutes";
 import {
   CULTURE_CONTENT_TYPES,
   CULTURE_FRANCHISES,
@@ -1466,7 +1467,10 @@ apiRouter.post("/onboarding/initialize", requireAuth, (req: AuthenticatedRequest
     currentProject,
     mainOffer,
     saveAsMemory,
-    rawDescription
+    rawDescription,
+    location,
+    careerInterests,
+    enablePublicHub,
   } = req.body || {};
 
   if (identityType !== "artist" && identityType !== "brand") {
@@ -1483,7 +1487,8 @@ apiRouter.post("/onboarding/initialize", requireAuth, (req: AuthenticatedRequest
   const posCheck = validateBoundedString(positioning, "positioning", { maxLength: 2000 });
   const offerCheck = validateBoundedString(mainOffer, "mainOffer", { maxLength: 300 });
   const descCheck = validateBoundedString(rawDescription, "rawDescription", { maxLength: 4000 });
-  if (!nicheCheck.ok || !stageCheck.ok || !goalCheck.ok || !audienceCheck.ok || !posCheck.ok || !offerCheck.ok || !descCheck.ok) {
+  const locCheck = validateBoundedString(location, "location", { maxLength: 160 });
+  if (!nicheCheck.ok || !stageCheck.ok || !goalCheck.ok || !audienceCheck.ok || !posCheck.ok || !offerCheck.ok || !descCheck.ok || !locCheck.ok) {
     return res.status(400).json({ error: "Onboarding input exceeds allowed field bounds" });
   }
 
@@ -1529,6 +1534,11 @@ apiRouter.post("/onboarding/initialize", requireAuth, (req: AuthenticatedRequest
       mainOffer: offerCheck.value || undefined,
       saveAsMemory,
       rawDescription: descCheck.value || undefined,
+      location: locCheck.value || undefined,
+      careerInterests: Array.isArray(careerInterests)
+        ? careerInterests.slice(0, 12).map((c) => String(c).trim().slice(0, 80)).filter(Boolean)
+        : undefined,
+      enablePublicHub: typeof enablePublicHub === "boolean" ? enablePublicHub : undefined,
       idempotencyKey: idemCheck.value || undefined,
     });
 
@@ -16479,6 +16489,14 @@ registerCareerNetworkRoutes(apiRouter, {
   requireWorkspaceIdentity,
   requireAdmin,
   rateLimitPublic: authRateLimit,
+  canEditWorkspaceContent,
+});
+
+registerArtistExperienceRoutes(apiRouter, {
+  requireAuth,
+  requireWorkspaceAccess,
+  requireWorkspaceIdentity,
+  requireAdmin,
   canEditWorkspaceContent,
 });
 

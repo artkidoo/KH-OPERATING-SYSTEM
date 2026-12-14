@@ -1,45 +1,59 @@
-import React, { useState, useEffect } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { useWorkspace } from "../../context/WorkspaceContext";
 import { useAuth } from "../../context/AuthContext";
 import { useMembership } from "../../hooks/useMembership";
 import { api } from "../../services/api";
 import {
-  Sparkles,
-  Disc3,
-  Calendar,
-  Layers,
   ArrowRight,
+  ArrowUpRight,
+  Bookmark,
+  Calendar,
   CheckCircle2,
-  Plus,
-  Music,
-  FolderKanban,
-  FileText,
-  Palette,
-  Lock,
-  Unlock,
-  Package,
-  ShieldCheck,
-  LibraryBig,
-  Fingerprint,
-  CalendarClock,
+  Compass,
   Crown,
-  TrendingUp,
-  Users,
+  Disc3,
+  FileText,
+  Fingerprint,
+  FolderKanban,
+  LibraryBig,
   ListMusic,
+  Lock,
+  Music,
+  Package,
+  Palette,
+  Plus,
+  ShieldCheck,
+  Sparkles,
+  TrendingUp,
+  Unlock,
+  Users,
   X,
 } from "lucide-react";
 
-import { ArtistGrowthOverview, ArtistReleasePlan, ContentItem } from "../../types";
+import type {
+  ArtistCareerJourney,
+  ArtistFeedCategory,
+  ArtistFeedItem,
+  ArtistFeedResponse,
+  ArtistGrowthOverview,
+  ArtistReleasePlan,
+  ContentItem,
+} from "../../types";
 import { WorkspaceCulturePulse } from "../culture/WorkspaceCulturePulse";
-import { WorkspaceVectorScene } from "./WorkspaceVectorScene";
 import { LifecycleIntelligenceStrip } from "./LifecycleIntelligenceStrip";
+import { ArtistCareerJourneyView } from "./ArtistCareerJourneyView";
+import { ArtistPersonalizedFeedView } from "./ArtistPersonalizedFeedView";
+
+type CommandCenterTab = "overview" | "journey" | "feed";
 
 export function ArtistHome({
   onNotify,
   onNavigateSection,
+  onNavigateTab,
 }: {
   onNotify: (m: string, t?: "success" | "info" | "error") => void;
   onNavigateSection: (section: string) => void;
+  onNavigateTab?: (tab: any, section?: string) => void;
 }) {
   const {
     releases,
@@ -50,102 +64,180 @@ export function ArtistHome({
     setArtworkLaunchIntent,
   } = useWorkspace();
   const { activeWorkspace } = useAuth();
-  const { plan: membershipPlan, tier: membershipTier, details: membershipDetails, entitlements } = useMembership({
-    loadDetails: true,
-  });
+  const { plan: membershipPlan, tier: membershipTier, details: membershipDetails, entitlements } =
+    useMembership({ loadDetails: true });
 
+  const [homeTab, setHomeTab] = useState<CommandCenterTab>("overview");
   const [artistDNA, setArtistDNA] = useState<any>(null);
   const [activePlan, setActivePlan] = useState<ArtistReleasePlan | null>(null);
   const [contentItems, setContentItems] = useState<ContentItem[]>([]);
-  const [contentGapSummary, setContentGapSummary] = useState<{
-    totalContent: number;
-    scheduledCount: number;
-    gapCount: number;
-  } | null>(null);
   const [growthOverview, setGrowthOverview] = useState<ArtistGrowthOverview | null>(null);
+  const [careerJourney, setCareerJourney] = useState<ArtistCareerJourney | null>(null);
+  const [feedData, setFeedData] = useState<ArtistFeedResponse | null>(null);
+  const [feedCategory, setFeedCategory] = useState<ArtistFeedCategory | "all">("all");
+  const [includeDismissed, setIncludeDismissed] = useState(false);
+  const [experienceLoading, setExperienceLoading] = useState(false);
 
   const activeReleases = releases.filter((r) => r.status !== "cancelled" && r.status !== "archived");
   const currentRelease = activeReleases[0] || null;
   const upcomingRelease = activeReleases[1] || currentRelease;
 
-  useEffect(() => {
-    let mounted = true;
-    const fetchDNAAndPlan = async () => {
-      if (!activeWorkspace?.id) return;
+  const loadFeed = useCallback(
+    async (
+      workspaceId: string,
+      category: ArtistFeedCategory | "all" = feedCategory,
+      showDismissed: boolean = includeDismissed
+    ) => {
       try {
-        const dna = await loadArtistDNA();
-        if (mounted && dna) {
-          setArtistDNA(dna);
-        }
-      } catch {
-        // ignore fallback
-      }
-
-      if (currentRelease?.id) {
-        try {
-          const res = await api.releases.getPlan(activeWorkspace.id, currentRelease.id);
-          if (mounted) {
-            setActivePlan(res.plan);
-          }
-        } catch {
-          if (mounted) setActivePlan(null);
-        }
-      } else if (mounted) {
-        setActivePlan(null);
-      }
-      try {
-        const [itemsRes, gapsRes, growthRes] = await Promise.all([
-          api.contentItems.list(activeWorkspace.id).catch(() => ({ contentItems: [] })),
-          api.contentItems.getGaps(activeWorkspace.id).catch(() => null),
-          api.growth.getOverview(activeWorkspace.id).catch(() => null),
-        ]);
-        if (mounted) {
-          setContentItems(itemsRes.contentItems || []);
-          setContentGapSummary(gapsRes?.summary || null);
-          setGrowthOverview(growthRes?.overview || null);
-        }
+        const res = await api.experience.getFeed(workspaceId, {
+          category,
+          includeDismissed: showDismissed,
+        });
+        setFeedData(res.feed);
       } catch {
         // non-blocking
       }
+    },
+    [feedCategory, includeDismissed]
+  );
+
+  useEffect(() => {
+    let mounted = true;
+    const fetchAll = async () => {
+      if (!activeWorkspace?.id) return;
+      setExperienceLoading(true);
+      try {
+        const dna = await loadArtistDNA();
+        if (mounted && dna) setArtistDNA(dna);
+      } catch {
+        // non-blocking
+      }
+
+      if (currentRelease?.id) {
+        api.releases
+          .getPlan(activeWorkspace.id, currentRelease.id)
+          .then((res) => {
+            if (mounted) setActivePlan(res.plan);
+          })
+          .catch(() => {
+            if (mounted) setActivePlan(null);
+          });
+      } else if (mounted) {
+        setActivePlan(null);
+      }
+
+      try {
+        const [itemsRes, growthRes, journeyRes, feedRes] = await Promise.all([
+          api.contentItems.list(activeWorkspace.id).catch(() => ({ contentItems: [] })),
+          api.growth.getOverview(activeWorkspace.id).catch(() => null),
+          api.experience.getCareerJourney(activeWorkspace.id).catch(() => null),
+          api.experience
+            .getFeed(activeWorkspace.id, { category: feedCategory, includeDismissed })
+            .catch(() => null),
+        ]);
+        if (mounted) {
+          setContentItems(itemsRes.contentItems || []);
+          setGrowthOverview(growthRes?.overview || null);
+          setCareerJourney(journeyRes?.journey || null);
+          setFeedData(feedRes?.feed || null);
+        }
+        // Idempotent contextual return check (never duplicates unread notifications)
+        api.experience.evaluateReturnNudges(activeWorkspace.id).catch(() => null);
+      } finally {
+        if (mounted) setExperienceLoading(false);
+      }
     };
-    fetchDNAAndPlan();
+    void fetchAll();
     return () => {
       mounted = false;
     };
   }, [activeWorkspace?.id, currentRelease?.id, currentRelease?.updatedAt]);
 
-  const handleRecStatus = async (recId: string, status: "completed" | "dismissed") => {
-    if (!activeWorkspace?.id) return;
-    try {
-      await api.growth.setRecommendationStatus(activeWorkspace.id, recId, status);
-      setGrowthOverview((prev) =>
-        prev
-          ? {
-              ...prev,
-              recommendations: prev.recommendations.map((r) =>
-                r.id === recId ? { ...r, status } : r
-              ),
-            }
-          : prev
-      );
-    } catch (err: any) {
-      onNotify(err?.message || "Failed to update growth action", "error");
+  const handleSelectFeedCategory = async (cat: ArtistFeedCategory | "all") => {
+    setFeedCategory(cat);
+    if (activeWorkspace?.id) {
+      await loadFeed(activeWorkspace.id, cat, includeDismissed);
     }
   };
 
-  // Derive Artist Identity from canonical Artist DNA
+  const handleToggleIncludeDismissed = async (next: boolean) => {
+    setIncludeDismissed(next);
+    if (activeWorkspace?.id) {
+      await loadFeed(activeWorkspace.id, feedCategory, next);
+    }
+  };
+
+  const handleDismissFeedItem = async (itemId: string, action: "dismissed" | "restore" = "dismissed") => {
+    if (!activeWorkspace?.id) return;
+    try {
+      await api.experience.dismissFeedItem(activeWorkspace.id, itemId, action);
+      await loadFeed(activeWorkspace.id, feedCategory, includeDismissed);
+      onNotify(action === "restore" ? "Item restored to your feed." : "Item dismissed from feed.", "info");
+    } catch (err: any) {
+      onNotify(err?.message || "Could not update feed item", "error");
+    }
+  };
+
+  const handleToggleSaveFeedItem = async (itemId: string, saved: boolean) => {
+    if (!activeWorkspace?.id) return;
+    try {
+      await api.experience.toggleSaveFeedItem(activeWorkspace.id, itemId, saved);
+      setFeedData((prev) =>
+        prev
+          ? {
+              ...prev,
+              items: prev.items.map((it) => (it.id === itemId ? { ...it, isSaved: saved } : it)),
+              savedCount: Math.max(0, prev.savedCount + (saved ? 1 : -1)),
+            }
+          : prev
+      );
+      onNotify(saved ? "Saved to your artist bookmarks." : "Removed from bookmarks.", "info");
+    } catch (err: any) {
+      onNotify(err?.message || "Could not update bookmark", "error");
+    }
+  };
+
+  const handleNavigateTarget = (targetSection: string, targetSubTab?: string) => {
+    if (targetSubTab) {
+      if (targetSubTab === "content-engine") {
+        onNavigateSection("content");
+        return;
+      }
+      onNavigateSection(targetSubTab);
+      return;
+    }
+    onNavigateSection(targetSection || "home");
+  };
+
+  const handleOpenFeedItem = (item: ArtistFeedItem) => {
+    if (item.internalPath) {
+      if (item.internalPath.startsWith("/artist/") && onNavigateTab) {
+        window.history.pushState({}, "", item.internalPath);
+        onNavigateTab("public-artist");
+        return;
+      }
+      if (item.internalPath.startsWith("/journal/") && onNavigateTab) {
+        window.history.pushState({}, "", item.internalPath);
+        onNavigateTab("journal");
+        return;
+      }
+    }
+    if (item.targetSubTab || item.targetSection) {
+      handleNavigateTarget(item.targetSection || "creative-department", item.targetSubTab);
+      return;
+    }
+    if (item.externalUrl) {
+      window.open(item.externalUrl, "_blank", "noopener,noreferrer");
+    }
+  };
+
+  // Canonical Artist Identity
   const artistName = artistDNA?.artistName || activeWorkspace?.name || "Artist";
   const stageName = artistDNA?.stageName || "";
-  const genre = artistDNA?.genre || "Genre Pending";
+  const genre = artistDNA?.genre || "Independent";
   const subgenre = artistDNA?.subgenre || artistDNA?.soundDescription || "";
   const location = artistDNA?.location || "";
-  const bio = artistDNA?.bio || artistDNA?.story || "";
-  const visualDirectionSummary =
-    artistDNA?.creativeDirection?.visualMood ||
-    artistDNA?.visualPersonality ||
-    artistDNA?.visualDirection ||
-    artistDNA?.preferences?.visualPersonality ||
-    "";
+  const careerStage = artistDNA?.careerStage || artistDNA?.preferences?.stage || "Emerging Artist";
   const activeCoverUrl = activePlan?.coverMilestone?.coverUrl || currentRelease?.coverUrl || "";
   const activeTrackCount = Array.isArray(currentRelease?.tracks)
     ? currentRelease.tracks.length
@@ -153,30 +245,19 @@ export function ArtistHome({
     ? 1
     : 0;
 
-  // Calculate Profile Completion from artist-centered DNA fields (no color penalty)
-  const profileFields = [
-    { name: "Artist Name", filled: Boolean(artistDNA?.artistName || artistDNA?.stageName) },
-    { name: "Bio / Story", filled: Boolean(bio) },
-    { name: "Genre", filled: Boolean(artistDNA?.genre) },
-    { name: "Streaming or Social Links", filled: Boolean(artistDNA?.streamingLinks?.spotify || artistDNA?.streamingLinks?.appleMusic || artistDNA?.socialLinks?.instagram || artistDNA?.socialLinks?.tiktok) },
-    { name: "Visual Mood & Direction", filled: Boolean(visualDirectionSummary || artistDNA?.creativeDirection?.preferredImagery || artistDNA?.creativeDirection?.directionNotes) },
-    { name: "Release Preferences", filled: Boolean(artistDNA?.preferredReleaseStyle) },
-  ];
-  const filledCount = profileFields.filter((f) => f.filled).length;
-  const completionPct = Math.round((filledCount / profileFields.length) * 100);
-
-  // Active Projects
   const activeProjects = projects.filter((p) => p.status !== "completed").slice(0, 3);
-
-  // Outstanding Requests
   const outstandingRequests = creativeRequests.filter(
     (r) => r.status !== "completed" && r.status !== "cancelled"
   );
+  const pendingReviewRequests = creativeRequests.filter((r: any) =>
+    ["CLIENT_REVIEW", "IN_REVIEW", "AWAITING_REVIEW"].includes(
+      String(r.lifecycleStatus || r.status || "").toUpperCase()
+    )
+  );
+  const pendingReviewCount =
+    pendingReviewRequests.length + (activePlan?.stats.awaitingReview ?? 0);
 
-  // Real counts from server Release Plan (0 when none exists)
-  const deliveredCount = activePlan
-    ? activePlan.stats.delivered + activePlan.stats.approved
-    : 0;
+  const deliveredCount = activePlan ? activePlan.stats.delivered + activePlan.stats.approved : 0;
   const inProductionCount = activePlan
     ? activePlan.stats.inProduction + activePlan.stats.awaitingReview + activePlan.stats.revisionRequested
     : 0;
@@ -187,808 +268,762 @@ export function ArtistHome({
   const requestsUsedThisCycle = membershipDetails?.usage?.requestsUsedThisCycle ?? 0;
   const requestsLimitThisCycle =
     entitlements?.limits?.productionRequests ?? (membershipTier === "pro" ? 12 : 2);
-  const pendingReviewRequests = creativeRequests.filter((r: any) =>
-    ["CLIENT_REVIEW", "IN_REVIEW", "AWAITING_REVIEW"].includes(
-      String(r.lifecycleStatus || r.status || "").toUpperCase()
-    )
-  );
-  const pendingReviewCount =
-    pendingReviewRequests.length + (activePlan?.stats.awaitingReview ?? 0);
 
-  const keyDeliverables = (activePlan?.deliverables || []).slice(0, 4);
   const recentDeliveries = assets.slice(0, 4);
-  const nextUnlockedDeliverable = (activePlan?.deliverables || []).find(
-    (d) => d.unlocked && d.status === "suggested_opportunity"
-  );
 
-  const recommendedNextStep =
-    !currentRelease
-      ? "Register your next release to initialize a cover-first rollout plan"
-      : activePlan?.coverMilestone?.status === "awaiting_review"
-      ? `Review & approve cover artwork proof for "${activePlan.releaseTitle}"`
-      : activePlan?.coverMilestone?.status === "not_requested"
-      ? `Commission Milestone 1 Cover Artwork for "${activePlan.releaseTitle}"`
-      : nextUnlockedDeliverable
-      ? `Commission ${nextUnlockedDeliverable.title} (${nextUnlockedDeliverable.offsetLabel})`
-      : completionPct < 100
-      ? `Complete ${profileFields.find((f) => !f.filled)?.name || "Artist DNA"} for tighter studio calibration`
-      : `Track active rollout deliverables for "${activePlan?.releaseTitle || currentRelease.title}"`;
+  const primaryAction =
+    pendingReviewCount > 0
+      ? {
+          label: `Review Studio Proof (${pendingReviewCount})`,
+          onClick: () => onNavigateSection("review"),
+        }
+      : currentRelease && (!activePlan || activePlan.coverMilestone.status === "not_requested")
+      ? {
+          label: "Develop Cover Artwork",
+          onClick: () => {
+            if (setArtworkLaunchIntent && currentRelease) {
+              setArtworkLaunchIntent({ releaseId: currentRelease.id, purpose: "cover_artwork" });
+            }
+            onNavigateSection("artwork");
+          },
+        }
+      : currentRelease
+      ? {
+          label: "Open Active Release",
+          onClick: () => onNavigateSection("releases"),
+        }
+      : {
+          label: "Register Next Release",
+          onClick: () => onNavigateSection("releases"),
+        };
 
-  const osDockApps = [
-    {
-      id: "releases",
-      label: "Releases",
-      meta: `${activeReleases.length} active`,
-      icon: <Disc3 className="w-4 h-4 text-[var(--accent-pill-text)]" />,
-    },
-    {
-      id: "asset-kits",
-      label: "Career Kits",
-      meta: "EPK & Booking",
-      icon: <Package className="w-4 h-4 text-[var(--accent-pill-text)]" />,
-    },
-    {
-      id: "content",
-      label: "Content Engine",
-      meta: `${contentItems.length} promo pieces`,
-      icon: <CalendarClock className="w-4 h-4 text-[var(--accent-pill-text)]" />,
-    },
+  const quickLaunchItems = [
+    { id: "releases", label: "Releases", meta: `${activeReleases.length} active`, icon: Disc3 },
+    { id: "artwork", label: "Artwork Studio", meta: "Cover & Visuals", icon: Palette },
+    { id: "content", label: "Content Engine", meta: `${contentItems.length} drafts`, icon: Sparkles },
     {
       id: "growth",
       label: "Growth Hub",
       meta: growthOverview
-        ? `${growthOverview.audienceSummary.followerCount + growthOverview.audienceSummary.totalFansCount} reach`
-        : "Attribution & Intel",
-      icon: <TrendingUp className="w-4 h-4 text-[var(--accent-pill-text)]" />,
+        ? `${growthOverview.audienceSummary.totalFansCount} fans · ${growthOverview.audienceSummary.followerCount} followers`
+        : "Audience & Reach",
+      icon: TrendingUp,
     },
-    {
-      id: "fans",
-      label: "Fan CRM",
-      meta: growthOverview ? `${growthOverview.audienceSummary.totalFansCount} contacts` : "Direct Audience",
-      icon: <Users className="w-4 h-4 text-[var(--accent-pill-text)]" />,
-    },
-    {
-      id: "playlists",
-      label: "Playlists",
-      meta: "Curators & Pitches",
-      icon: <ListMusic className="w-4 h-4 text-[var(--accent-pill-text)]" />,
-    },
-    {
-      id: "review",
-      label: "Review Room",
-      meta: pendingReviewCount > 0 ? `${pendingReviewCount} awaiting sign-off` : `${inProductionCount} staging`,
-      icon: <ShieldCheck className="w-4 h-4 text-[var(--accent-pill-text)]" />,
-    },
-    {
-      id: "documents",
-      label: "Documents",
-      meta: "EPK & Rights",
-      icon: <FileText className="w-4 h-4 text-[var(--accent-pill-text)]" />,
-    },
-    {
-      id: "library",
-      label: "Asset Vault",
-      meta: `${assets.length} masters`,
-      icon: <LibraryBig className="w-4 h-4 text-[var(--accent-pill-text)]" />,
-    },
-    {
-      id: "profile",
-      label: "Artist DNA",
-      meta: `${completionPct}% calibrated`,
-      icon: <Fingerprint className="w-4 h-4 text-[var(--accent-pill-text)]" />,
-    },
+    { id: "opportunities", label: "Opportunities", meta: "Verified Calls", icon: Compass },
+    { id: "playlists", label: "Playlists", meta: "Curator Pitches", icon: ListMusic },
+    { id: "asset-kits", label: "Career Kits", meta: "EPK & Rollout", icon: Package },
+    { id: "library", label: "Asset Vault", meta: `${assets.length} files`, icon: LibraryBig },
+    { id: "documents", label: "Documents", meta: "Press & Rights", icon: FileText },
+    { id: "profile", label: "Artist DNA", meta: "Identity & Hub", icon: Fingerprint },
   ];
+
+  const topFeedPreview = (feedData?.items || []).slice(0, 3);
 
   return (
     <div className="workspace-page space-y-5 max-w-6xl mx-auto">
-      {/* Transparent Vector-Led Artist Release OS Desktop Stage */}
-      <section className="workspace-os-stage relative overflow-hidden p-5 sm:p-7">
-        <div className="pointer-events-none absolute inset-0 bg-bento-grid opacity-25" />
-        {activeCoverUrl && (
-          <div className="pointer-events-none absolute inset-y-0 right-0 w-1/2 overflow-hidden opacity-15">
-            <img
-              src={activeCoverUrl}
-              alt=""
-              className="w-full h-full object-cover blur-3xl scale-110"
-              referrerPolicy="no-referrer"
-            />
-          </div>
-        )}
-
-        <div className="relative z-10 grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
-          {/* Left Identity & Command Console */}
-          <div className="lg:col-span-7 space-y-4">
-            <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] font-bold tracking-[0.2em] text-[var(--accent-pill-text)] uppercase">
+      {/* 1. Solid Branded Artist Command Stage */}
+      <section className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-5 sm:p-6">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-center">
+          <div className="lg:col-span-7 space-y-3.5">
+            <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] font-bold tracking-[0.18em] text-[var(--accent-pill-text)] uppercase">
               <span className="h-[2px] w-4 shrink-0 bg-[var(--accent-color)]" />
-              <span>Artist Release OS</span>
+              <span>Artist Command Center</span>
               <span className="text-[var(--bento-subtle)]">·</span>
               <span className="text-[var(--bento-muted)] font-medium">
                 {genre}
-                {subgenre ? ` · ${subgenre}` : ""}
+                {subgenre ? ` / ${subgenre}` : ""}
+                {location ? ` · ${location}` : ""}
+                {` · ${careerStage}`}
               </span>
             </div>
 
-            <div className="space-y-1.5">
+            <div className="space-y-1">
               <h1 className="text-2xl sm:text-3xl font-bold text-[var(--bento-text)] tracking-tight">
                 {stageName ? `${stageName} (${artistName})` : artistName}
               </h1>
               <p className="text-xs sm:text-sm text-[var(--bento-muted)] max-w-xl leading-relaxed">
                 {activePlan
-                  ? `Active release "${activePlan.releaseTitle}" · ${activePlan.coverMilestone.label}`
-                  : "Register your next release, calibrate Artist DNA preferences, and commission your Milestone 1 Cover Artwork."}
+                  ? `Active cycle: "${activePlan.releaseTitle}" — ${activePlan.coverMilestone.label}.`
+                  : "Between releases or prepping your next drop — keep your identity sharp, grow direct fans, and catch aligned career opportunities."}
               </p>
             </div>
 
-            {/* Inline Visual Mood & Location Strip */}
-            {(visualDirectionSummary || location) && (
-              <div className="flex flex-wrap items-center gap-3 text-[11px] text-[var(--bento-muted)]">
-                {visualDirectionSummary && (
-                  <span className="truncate max-w-xs">{visualDirectionSummary}</span>
-                )}
-                {location && (
-                  <span className="text-[var(--bento-subtle)]">{location}</span>
-                )}
-              </div>
-            )}
-
-            {/* Readiness Progress Bar — Flat & Clean */}
-            <div className="space-y-1.5 pt-1">
-              <div className="flex items-center justify-between text-xs tabular-nums">
-                <span className="font-semibold text-[var(--bento-muted)]">
-                  Artist DNA Calibration · {completionPct}%
-                </span>
-                <button
-                  type="button"
-                  onClick={() => onNavigateSection("profile")}
-                  className="text-[11px] font-bold text-[var(--accent-pill-text)] hover:opacity-80 inline-flex items-center gap-1 cursor-pointer"
-                >
-                  <span>Calibrate DNA</span>
-                  <ArrowRight className="w-3 h-3" />
-                </button>
-              </div>
-              <div className="h-1.5 w-full rounded-full bg-[var(--bento-border)] overflow-hidden">
-                <div
-                  className={`h-full transition-all duration-500 ${
-                    completionPct >= 80
-                      ? "bg-emerald-500"
-                      : completionPct >= 50
-                      ? "bg-amber-500"
-                      : "bg-[var(--accent-color)]"
-                  }`}
-                  style={{ width: `${completionPct}%` }}
-                />
-              </div>
-              <p className="text-[11px] text-[var(--bento-subtle)]">
-                Next action:{" "}
-                <span className="text-[var(--bento-text)] font-medium">{recommendedNextStep}</span>
-              </p>
-            </div>
-
-            {/* Primary OS Action Triggers */}
             <div className="flex flex-wrap items-center gap-2.5 pt-1">
               <button
                 type="button"
-                onClick={() => onNavigateSection("releases")}
-                className="bg-theme-accent flex items-center justify-center gap-1.5 rounded-xl px-4 py-2.5 text-xs font-bold shadow-sm transition-all cursor-pointer whitespace-nowrap"
+                onClick={primaryAction.onClick}
+                className="bg-theme-accent inline-flex items-center justify-center gap-1.5 rounded-xl px-4 py-2.5 text-xs font-bold shadow-sm transition-all cursor-pointer whitespace-nowrap min-h-[44px]"
               >
                 <Plus className="w-4 h-4 shrink-0" />
-                <span>{currentRelease ? "Open Releases" : "New Release"}</span>
+                <span>{primaryAction.label}</span>
               </button>
 
               <button
                 type="button"
-                onClick={() => onNavigateSection("artwork")}
-                className="flex items-center justify-center gap-1.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] hover:bg-[var(--bento-card-hover)] hover:border-[var(--accent-border)] px-4 py-2.5 text-xs font-bold text-[var(--bento-text)] transition-colors cursor-pointer whitespace-nowrap"
+                onClick={() => onNavigateSection("creative-department")}
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] hover:border-[var(--accent-border)] px-4 py-2.5 text-xs font-bold text-[var(--bento-text)] transition-colors cursor-pointer whitespace-nowrap min-h-[44px]"
               >
                 <Palette className="w-4 h-4 text-[var(--accent-pill-text)] shrink-0" />
-                <span>Artwork Studio</span>
+                <span>Creative Dept</span>
               </button>
-
-              {currentRelease && currentRelease.status !== "cancelled" && (
-                activePlan?.coverMilestone?.status === "awaiting_review" ? (
-                  <button
-                    type="button"
-                    onClick={() => onNavigateSection("releases")}
-                    className="flex items-center justify-center gap-1.5 rounded-xl border border-purple-500/40 bg-purple-500/10 hover:bg-purple-500/20 px-4 py-2.5 text-xs font-bold text-purple-600 dark:text-purple-200 transition-colors cursor-pointer whitespace-nowrap"
-                  >
-                    <Sparkles className="w-4 h-4 text-purple-500 dark:text-purple-400 shrink-0" />
-                    <span>Review Cover Proof</span>
-                  </button>
-                ) : (!activePlan || activePlan.coverMilestone.status === "not_requested") ? (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (setArtworkLaunchIntent && currentRelease) {
-                        setArtworkLaunchIntent({ releaseId: currentRelease.id, purpose: "cover_artwork" });
-                      }
-                      onNavigateSection("artwork");
-                    }}
-                    className="flex items-center justify-center gap-1.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] hover:bg-[var(--bento-card-hover)] hover:border-[var(--accent-border)] px-4 py-2.5 text-xs font-bold text-[var(--bento-text)] transition-colors cursor-pointer whitespace-nowrap"
-                  >
-                    <Sparkles className="w-4 h-4 text-[var(--accent-pill-text)] shrink-0" />
-                    <span>Commission Cover Art</span>
-                  </button>
-                ) : null
-              )}
 
               <button
                 type="button"
-                onClick={() => onNavigateSection("requests")}
-                className="flex items-center justify-center gap-1.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] hover:bg-[var(--bento-card-hover)] hover:border-[var(--accent-border)] px-3.5 py-2.5 text-xs font-semibold text-[var(--bento-text)] transition-colors cursor-pointer whitespace-nowrap"
+                onClick={() => onNavigateSection("profile")}
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] hover:border-[var(--accent-border)] px-3.5 py-2.5 text-xs font-semibold text-[var(--bento-text)] transition-colors cursor-pointer whitespace-nowrap min-h-[44px]"
               >
-                <span>Studio Brief</span>
-                <ArrowRight className="w-3.5 h-3.5 text-[var(--accent-pill-text)]" />
+                <Fingerprint className="w-4 h-4 text-[var(--accent-pill-text)] shrink-0" />
+                <span>Artist DNA</span>
               </button>
             </div>
           </div>
 
-          {/* Right Floating Transparent Animated Vector Workstation */}
-          <div className="lg:col-span-5 flex items-center justify-center">
-            <WorkspaceVectorScene
-              variant="artist-os"
-              className="max-w-[400px]"
-            />
+          {/* Right Priority Command Card */}
+          <div className="lg:col-span-5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] p-4 sm:p-5 space-y-3">
+            <div className="flex items-center justify-between gap-2 border-b border-[var(--bento-border)] pb-2.5">
+              <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--accent-pill-text)]">
+                Right Now · Priority Focus
+              </span>
+              {careerJourney && (
+                <span className="text-[11px] font-bold text-[var(--bento-text)] tabular-nums">
+                  {careerJourney.completedDimensions}/{careerJourney.totalDimensions} Pillars
+                </span>
+              )}
+            </div>
+
+            {careerJourney ? (
+              <>
+                <div className="space-y-1">
+                  <p className="text-sm font-bold text-[var(--bento-text)]">
+                    {careerJourney.currentFocus.title}
+                  </p>
+                  <p className="text-xs text-[var(--bento-muted)] leading-relaxed">
+                    {careerJourney.currentFocus.reason}
+                  </p>
+                </div>
+
+                <div className="h-1.5 w-full rounded-full bg-[var(--bento-card)] border border-[var(--bento-border)] overflow-hidden">
+                  <div
+                    className="h-full bg-[var(--accent-color)] transition-all duration-500"
+                    style={{ width: `${Math.max(5, careerJourney.overallCompletionPct)}%` }}
+                  />
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setHomeTab("journey")}
+                    className="text-xs font-bold text-[var(--accent-pill-text)] hover:underline cursor-pointer inline-flex items-center gap-1 min-h-[36px]"
+                  >
+                    <span>Explore 10-Pillar Journey</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleNavigateTarget(
+                        careerJourney.currentFocus.targetSection,
+                        careerJourney.currentFocus.targetSubTab
+                      )
+                    }
+                    className="rounded-lg bg-theme-accent px-3 py-1.5 text-[11px] font-bold cursor-pointer min-h-[36px]"
+                  >
+                    {careerJourney.currentFocus.actionLabel}
+                  </button>
+                </div>
+              </>
+            ) : (
+              <div className="space-y-2 py-2">
+                <p className="text-xs text-[var(--bento-muted)]">
+                  Keep your workspace active — check your Career Journey and matched artist opportunities below.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setHomeTab("feed")}
+                  className="text-xs font-bold text-[var(--accent-pill-text)] hover:underline cursor-pointer"
+                >
+                  Open Personalized Feed →
+                </button>
+              </div>
+            )}
           </div>
+        </div>
+
+        {/* Sub-view Tabs directly inside Home — preserves 5 top-level workspace nav */}
+        <div
+          className="mt-5 pt-4 border-t border-[var(--bento-border)] flex flex-wrap items-center justify-between gap-3"
+          role="tablist"
+          aria-label="Command Center Views"
+        >
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={homeTab === "overview"}
+              onClick={() => setHomeTab("overview")}
+              className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer min-h-[42px] ${
+                homeTab === "overview"
+                  ? "bg-theme-accent text-white"
+                  : "border border-[var(--bento-border)] bg-[var(--bento-elevated)] text-[var(--bento-muted)] hover:text-[var(--bento-text)]"
+              }`}
+            >
+              Command Center
+            </button>
+
+            <button
+              type="button"
+              role="tab"
+              aria-selected={homeTab === "journey"}
+              onClick={() => setHomeTab("journey")}
+              className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer min-h-[42px] tabular-nums ${
+                homeTab === "journey"
+                  ? "bg-theme-accent text-white"
+                  : "border border-[var(--bento-border)] bg-[var(--bento-elevated)] text-[var(--bento-muted)] hover:text-[var(--bento-text)]"
+              }`}
+            >
+              Career Journey{" "}
+              {careerJourney ? `(${careerJourney.completedDimensions}/${careerJourney.totalDimensions})` : ""}
+            </button>
+
+            <button
+              type="button"
+              role="tab"
+              aria-selected={homeTab === "feed"}
+              onClick={() => setHomeTab("feed")}
+              className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer min-h-[42px] tabular-nums ${
+                homeTab === "feed"
+                  ? "bg-theme-accent text-white"
+                  : "border border-[var(--bento-border)] bg-[var(--bento-elevated)] text-[var(--bento-muted)] hover:text-[var(--bento-text)]"
+              }`}
+            >
+              For You Feed {feedData ? `(${feedData.categoryCounts.all})` : ""}
+            </button>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => onNavigateSection("membership")}
+            className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[var(--bento-muted)] hover:text-[var(--bento-text)] cursor-pointer tabular-nums min-h-[36px]"
+          >
+            <Crown className="w-3.5 h-3.5 text-amber-500" />
+            <span>
+              {membershipPlan || (membershipTier === "pro" ? "Pro Artist" : "Starter Free")} ·{" "}
+              <strong className="text-[var(--bento-text)]">
+                {requestsUsedThisCycle}/{requestsLimitThisCycle}
+              </strong>{" "}
+              briefs this cycle
+            </span>
+          </button>
         </div>
       </section>
 
-      {/* Transparent OS App Launcher Dock — Instant 1-Click Navigation */}
-      <nav aria-label="Artist OS Quick Launch" className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2.5">
-        {osDockApps.map((app) => (
-          <button
-            key={app.id}
-            type="button"
-            onClick={() => onNavigateSection(app.id)}
-            className="workspace-os-glass group rounded-2xl p-3 text-left flex flex-col justify-between gap-2 cursor-pointer"
-          >
-            <div className="flex items-center justify-between">
-              {app.icon}
-              <ArrowRight className="w-3 h-3 text-[var(--bento-subtle)] opacity-0 group-hover:opacity-100 transition-opacity" />
-            </div>
-            <div>
-              <p className="text-xs font-bold text-[var(--bento-text)] truncate">{app.label}</p>
-              <p className="text-[10px] font-mono text-[var(--bento-subtle)] truncate tabular-nums">
-                {app.meta}
-              </p>
-            </div>
-          </button>
-        ))}
-      </nav>
-
-      <LifecycleIntelligenceStrip
-        workspaceId={activeWorkspace?.id}
-        identity="artist"
-        onNavigateSection={onNavigateSection}
-        onNotify={onNotify}
-      />
-
-      {growthOverview && (
-        <section className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-5 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--bento-border)] pb-3">
-            <div className="flex items-center gap-2">
-              <TrendingUp className="w-4 h-4 text-[var(--accent-pill-text)]" />
-              <div>
-                <h3 className="text-sm font-bold text-[var(--bento-text)]">
-                  Artist Growth Momentum &amp; Next Actions
-                </h3>
-                <p className="text-[11px] text-[var(--bento-muted)]">
-                  Grounded in your releases, content outcomes, direct fans, and curator pitches.
-                </p>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => onNavigateSection("growth")}
-              className="inline-flex items-center gap-1 text-xs font-bold text-[var(--accent-pill-text)] hover:underline cursor-pointer"
-            >
-              <span>Open Growth Hub</span>
-              <ArrowRight className="w-3.5 h-3.5" />
-            </button>
-          </div>
-
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-            <div className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] p-3">
-              <p className="text-[10px] font-mono uppercase text-[var(--bento-subtle)]">Direct Fans</p>
-              <p className="text-lg font-bold text-[var(--bento-text)] tabular-nums mt-0.5">
-                {growthOverview.audienceSummary.totalFansCount}
-              </p>
-              <p className="text-[10px] text-[var(--bento-muted)] tabular-nums">
-                {growthOverview.audienceSummary.followerCount} page followers
-              </p>
-            </div>
-            <div className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] p-3">
-              <p className="text-[10px] font-mono uppercase text-[var(--bento-subtle)]">Published Posts</p>
-              <p className="text-lg font-bold text-[var(--bento-text)] tabular-nums mt-0.5">
-                {growthOverview.contentReadiness.publishedCount}
-              </p>
-              <p className="text-[10px] text-[var(--bento-muted)] tabular-nums">
-                {growthOverview.contentReadiness.scheduledCount} scheduled · {growthOverview.contentReadiness.totalArtistEnteredViews.toLocaleString()} entered views
-              </p>
-            </div>
-            <div className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] p-3">
-              <p className="text-[10px] font-mono uppercase text-[var(--bento-subtle)]">Measured Clicks</p>
-              <p className="text-lg font-bold text-[var(--bento-text)] tabular-nums mt-0.5">
-                {growthOverview.audienceSummary.measuredSmartLinkClicks30d}
-              </p>
-              <p className="text-[10px] text-[var(--bento-muted)] tabular-nums">
-                {growthOverview.audienceSummary.measuredPageViews30d} public page views
-              </p>
-            </div>
-            <div className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] p-3">
-              <p className="text-[10px] font-mono uppercase text-[var(--bento-subtle)]">Curator &amp; Opps</p>
-              <p className="text-lg font-bold text-[var(--bento-text)] tabular-nums mt-0.5">
-                {growthOverview.discoverySummary.acceptedSubmissionsCount} / {growthOverview.discoverySummary.submissionsCount}
-              </p>
-              <p className="text-[10px] text-[var(--bento-muted)] tabular-nums">
-                {growthOverview.opportunityReadiness.publishedOpportunitiesCount} verified calls open
-              </p>
-            </div>
-          </div>
-
-          {growthOverview.recommendations.filter((r) => r.status === "active").length > 0 && (
-            <div className="space-y-2">
-              {growthOverview.recommendations
-                .filter((r) => r.status === "active")
-                .slice(0, 3)
-                .map((rec) => (
-                  <div
-                    key={rec.id}
-                    className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
-                  >
-                    <div className="min-w-0 space-y-0.5">
-                      <p className="text-xs font-bold text-[var(--bento-text)]">{rec.title}</p>
-                      <p className="text-[11px] text-[var(--bento-muted)]">{rec.why}</p>
-                    </div>
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => onNavigateSection(rec.targetSection)}
-                        className="rounded-lg bg-theme-accent px-2.5 py-1.5 text-[11px] font-bold text-white cursor-pointer"
-                      >
-                        {rec.actionLabel}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => void handleRecStatus(rec.id, "completed")}
-                        className="rounded-lg border border-[var(--bento-border)] bg-[var(--bento-card)] p-1.5 text-emerald-500 hover:border-emerald-500/50 cursor-pointer"
-                        title="Mark action done"
-                        aria-label="Mark growth action done"
-                      >
-                        <CheckCircle2 className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => void handleRecStatus(rec.id, "dismissed")}
-                        className="rounded-lg border border-[var(--bento-border)] bg-[var(--bento-card)] p-1.5 text-[var(--bento-subtle)] hover:text-rose-500 cursor-pointer"
-                        title="Dismiss"
-                        aria-label="Dismiss growth action"
-                      >
-                        <X className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  </div>
-                ))}
-            </div>
-          )}
-        </section>
+      {homeTab === "journey" && (
+        <ArtistCareerJourneyView
+          journey={careerJourney}
+          loading={experienceLoading}
+          onNavigateTarget={handleNavigateTarget}
+        />
       )}
 
-      {pendingReviewCount > 0 && (
-        <div className="workspace-os-glass border border-amber-500/35 bg-amber-500/5 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <ShieldCheck className="w-5 h-5 text-amber-500 shrink-0" />
-            <div className="min-w-0">
-              <p className="text-xs font-bold text-[var(--bento-text)]">
-                {pendingReviewCount} Studio Proof{pendingReviewCount > 1 ? "s" : ""} Ready for Your Sign-Off
-              </p>
-              <p className="text-[11px] text-[var(--bento-muted)] truncate">
-                Inspect watermarked staging previews in the Review Room to approve delivery or request revisions.
-              </p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={() => onNavigateSection("review")}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-theme-accent px-3.5 py-2 text-xs font-bold shrink-0 cursor-pointer"
-          >
-            <span>Open Review Room</span>
-            <ArrowRight className="w-3.5 h-3.5" />
-          </button>
-        </div>
+      {homeTab === "feed" && (
+        <ArtistPersonalizedFeedView
+          feed={feedData}
+          loading={experienceLoading}
+          selectedCategory={feedCategory}
+          includeDismissed={includeDismissed}
+          onSelectCategory={handleSelectFeedCategory}
+          onToggleIncludeDismissed={handleToggleIncludeDismissed}
+          onDismissItem={handleDismissFeedItem}
+          onToggleSaveItem={handleToggleSaveFeedItem}
+          onOpenItem={handleOpenFeedItem}
+          onNavigateProfile={() => onNavigateSection("profile")}
+        />
       )}
 
-      {/* Current Release & Rollout Gate */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <div className="workspace-os-glass p-5 space-y-4">
-          <div className="flex items-center justify-between gap-2 border-b border-[var(--bento-border)] pb-3">
-            <div className="flex items-center gap-2">
-              <Disc3 className="w-4 h-4 text-[var(--accent-pill-text)]" />
-              <h3 className="text-sm font-bold text-[var(--bento-text)]">Current Active Release</h3>
-            </div>
-            {currentRelease && (
-              <span className="font-mono text-[10px] font-bold text-[var(--accent-pill-text)] uppercase tracking-wider">
-                {String(currentRelease.status || "planning").replace(/_/g, " ")}
-              </span>
-            )}
-          </div>
+      {homeTab === "overview" && (
+        <>
+          {/* Resume Onboarding & Contextual Activation Guidance */}
+          <LifecycleIntelligenceStrip
+            workspaceId={activeWorkspace?.id}
+            identity="artist"
+            onNavigateSection={onNavigateSection}
+            onNotify={onNotify}
+          />
 
-          {currentRelease ? (
-            <div className="flex gap-4 items-start">
-              <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-2xl border border-[var(--bento-border)] bg-[#23232A] overflow-hidden shrink-0 relative">
-                {activeCoverUrl ? (
-                  <img
-                    src={activeCoverUrl}
-                    alt={currentRelease.title}
-                    className="w-full h-full object-cover"
-                    referrerPolicy="no-referrer"
-                  />
-                ) : (
-                  <div className="w-full h-full bg-[#23232A] flex flex-col items-center justify-center text-zinc-400">
-                    <Disc3 className="w-7 h-7" />
-                    <span className="text-[9px] font-mono uppercase tracking-wider mt-1">Cover Pending</span>
-                  </div>
-                )}
-              </div>
-
-              <div className="min-w-0 flex-1 space-y-1.5">
-                <p className="font-mono text-[10px] font-semibold text-[var(--bento-subtle)] uppercase tracking-wider">
-                  {currentRelease.releaseType || "Single"} · {currentRelease.releaseDate || "Date TBA"}
-                  {activeTrackCount > 0 ? ` · ${activeTrackCount} track${activeTrackCount > 1 ? "s" : ""}` : ""}
-                </p>
-                <h4 className="text-base font-bold text-[var(--bento-text)] truncate">
-                  {currentRelease.title}
-                </h4>
-                <div className="pt-1">
-                  <button
-                    type="button"
-                    onClick={() => onNavigateSection("releases")}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--accent-border)] bg-[var(--accent-light)] px-3 py-1.5 text-xs font-bold text-[var(--accent-pill-text)] hover:opacity-90 cursor-pointer"
-                  >
-                    <span>Open Release Plan</span>
-                    <ArrowRight className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              </div>
-            </div>
-          ) : (
-            <div className="rounded-xl border border-dashed border-[var(--bento-border)] p-6 text-center space-y-2">
-              <p className="text-xs text-[var(--bento-muted)]">No active release registered yet.</p>
+          {/* Grounded Workspace Snapshot + Quick Navigation */}
+          <section className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-5 space-y-4">
+            <div className="grid grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-[var(--bento-border)] gap-y-3 sm:gap-y-0 pb-4 border-b border-[var(--bento-border)]">
               <button
                 type="button"
-                onClick={() => onNavigateSection("releases")}
-                className="text-xs font-bold text-[var(--accent-pill-text)] hover:opacity-80 cursor-pointer"
+                onClick={() => onNavigateSection("growth")}
+                className="text-left sm:pr-4 cursor-pointer group min-h-[44px]"
               >
-                + Register First Release
+                <p className="text-[10px] font-mono uppercase text-[var(--bento-subtle)]">Direct Audience</p>
+                <p className="text-xl font-bold text-[var(--bento-text)] tabular-nums mt-0.5 group-hover:text-[var(--accent-pill-text)]">
+                  {growthOverview ? growthOverview.audienceSummary.totalFansCount : 0} fans
+                </p>
+                <p className="text-[11px] text-[var(--bento-muted)] tabular-nums">
+                  {growthOverview ? growthOverview.audienceSummary.followerCount : 0} hub followers
+                </p>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onNavigateSection("content")}
+                className="text-left sm:px-4 cursor-pointer group min-h-[44px]"
+              >
+                <p className="text-[10px] font-mono uppercase text-[var(--bento-subtle)]">Campaign Output</p>
+                <p className="text-xl font-bold text-[var(--bento-text)] tabular-nums mt-0.5 group-hover:text-[var(--accent-pill-text)]">
+                  {growthOverview ? growthOverview.contentReadiness.publishedCount : 0} published
+                </p>
+                <p className="text-[11px] text-[var(--bento-muted)] tabular-nums">
+                  {growthOverview ? growthOverview.contentReadiness.scheduledCount : 0} scheduled ·{" "}
+                  {contentItems.length} total
+                </p>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onNavigateSection("growth")}
+                className="text-left sm:px-4 cursor-pointer group min-h-[44px]"
+              >
+                <p className="text-[10px] font-mono uppercase text-[var(--bento-subtle)]">Measured Reach (30d)</p>
+                <p className="text-xl font-bold text-[var(--bento-text)] tabular-nums mt-0.5 group-hover:text-[var(--accent-pill-text)]">
+                  {growthOverview ? growthOverview.audienceSummary.measuredSmartLinkClicks30d : 0} clicks
+                </p>
+                <p className="text-[11px] text-[var(--bento-muted)] tabular-nums">
+                  {growthOverview ? growthOverview.audienceSummary.measuredPageViews30d : 0} public page visits
+                </p>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onNavigateSection("opportunities")}
+                className="text-left sm:pl-4 cursor-pointer group min-h-[44px]"
+              >
+                <p className="text-[10px] font-mono uppercase text-[var(--bento-subtle)]">Opportunities &amp; Pitches</p>
+                <p className="text-xl font-bold text-[var(--bento-text)] tabular-nums mt-0.5 group-hover:text-[var(--accent-pill-text)]">
+                  {growthOverview ? growthOverview.opportunityReadiness.publishedOpportunitiesCount : 0} open calls
+                </p>
+                <p className="text-[11px] text-[var(--bento-muted)] tabular-nums">
+                  {growthOverview ? growthOverview.discoverySummary.submissionsCount : 0} playlist pitches
+                </p>
               </button>
             </div>
-          )}
-        </div>
 
-        {/* Upcoming Rollout & Cover Gate */}
-        <div className="workspace-os-glass p-5 space-y-3">
-          <div className="flex items-center justify-between gap-2 border-b border-[var(--bento-border)] pb-3">
-            <div className="flex items-center gap-2">
-              <Calendar className="w-4 h-4 text-amber-500" />
-              <h3 className="text-sm font-bold text-[var(--bento-text)]">Rollout Gate &amp; Schedule</h3>
-            </div>
-            {activePlan && (
-              <span
-                className={`inline-flex items-center gap-1 font-mono text-[10px] font-bold uppercase ${
-                  activePlan.coverMilestone.coverUnlocked
-                    ? "text-emerald-600 dark:text-emerald-400"
-                    : "text-amber-600 dark:text-amber-400"
-                }`}
-              >
-                {activePlan.coverMilestone.coverUnlocked ? (
-                  <>
-                    <Unlock className="w-3 h-3" /> Unlocked
-                  </>
-                ) : (
-                  <>
-                    <Lock className="w-3 h-3" /> Cover Gate
-                  </>
-                )}
-              </span>
-            )}
-          </div>
-
-          <div className="divide-y divide-[var(--bento-border)] text-xs">
-            <div className="flex items-center justify-between py-2.5">
-              <span className="text-[var(--bento-muted)]">Target Release Date</span>
-              <span className="font-bold text-[var(--bento-text)] tabular-nums">
-                {upcomingRelease?.releaseDate || "No release scheduled"}
-              </span>
-            </div>
-            <div className="flex items-center justify-between py-2.5">
-              <span className="text-[var(--bento-muted)]">Cover Milestone</span>
-              <span className="font-bold text-emerald-600 dark:text-emerald-400">
-                {activePlan ? activePlan.coverMilestone.label : "Pending Release"}
-              </span>
-            </div>
-            <div className="flex items-center justify-between py-2.5">
-              <span className="text-[var(--bento-muted)]">Revision Allowance</span>
-              <span className="font-bold text-[var(--bento-text)] tabular-nums">
-                {activePlan ? `${activePlan.entitlementContext.revisionLimit} cycles / request` : "2–5 cycles"}
-              </span>
-            </div>
-          </div>
-
-          <div className="pt-1 flex flex-wrap items-center justify-between gap-2 text-[11px]">
-            <button
-              type="button"
-              onClick={() => onNavigateSection("membership")}
-              className="inline-flex items-center gap-1.5 text-[var(--bento-muted)] hover:text-[var(--bento-text)] cursor-pointer"
-            >
-              <Crown className="w-3.5 h-3.5 text-amber-500" />
-              <span>
-                {membershipPlan || (membershipTier === "pro" ? "Pro Artist" : "Starter Free")} ·{" "}
-                <strong className="text-[var(--bento-text)] tabular-nums">
-                  {requestsUsedThisCycle}/{requestsLimitThisCycle}
-                </strong>{" "}
-                studio briefs used
-              </span>
-            </button>
-            <button
-              type="button"
-              onClick={() => onNavigateSection("content")}
-              className="font-bold text-[var(--accent-pill-text)] hover:underline cursor-pointer inline-flex items-center gap-1"
-            >
-              <span>
-                Content Engine ({contentItems.length}
-                {contentGapSummary && contentGapSummary.gapCount > 0 ? ` · ${contentGapSummary.gapCount} gap` : ""})
-              </span>
-              <ArrowRight className="w-3 h-3" />
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {/* Deliverables, Active Projects, Outstanding Requests */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        {/* Release Deliverables */}
-        <div className="workspace-os-glass p-5 space-y-4">
-          <div className="flex items-center justify-between border-b border-[var(--bento-border)] pb-3">
-            <div className="flex items-center gap-2">
-              <Layers className="w-4 h-4 text-[var(--accent-pill-text)]" />
-              <h3 className="text-sm font-bold text-[var(--bento-text)]">Release Deliverables</h3>
-            </div>
-            <button
-              type="button"
-              onClick={() => onNavigateSection("releases")}
-              className="text-xs font-bold text-[var(--accent-pill-text)] hover:opacity-80 flex items-center gap-1 cursor-pointer"
-            >
-              <span>Plan</span>
-              <ArrowRight className="w-3 h-3" />
-            </button>
-          </div>
-
-          <div className="grid grid-cols-3 divide-x divide-[var(--bento-border)] border-b border-[var(--bento-border)] pb-3 text-center tabular-nums">
-            <div>
-              <p className="text-xl font-bold text-emerald-600 dark:text-emerald-400">{deliveredCount}</p>
-              <p className="text-[10px] font-mono text-[var(--bento-subtle)] uppercase">Ready</p>
-            </div>
-            <div>
-              <p className="text-xl font-bold text-amber-600 dark:text-amber-400">{inProductionCount}</p>
-              <p className="text-[10px] font-mono text-[var(--bento-subtle)] uppercase">Active</p>
-            </div>
-            <div>
-              <p className="text-xl font-bold text-[var(--bento-text)]">{requestedOrSuggestedCount}</p>
-              <p className="text-[10px] font-mono text-[var(--bento-subtle)] uppercase">Planned</p>
-            </div>
-          </div>
-
-          {keyDeliverables.length === 0 ? (
-            <p className="text-xs text-[var(--bento-subtle)] py-3 text-center">
-              Create a release to track cover and rollout deliverables here.
-            </p>
-          ) : (
-            <div className="divide-y divide-[var(--bento-border)]">
-              {keyDeliverables.map((item) => (
-                <div
-                  key={item.key}
-                  className="workspace-os-row flex items-center justify-between text-xs py-2.5 px-1 rounded-lg"
-                >
-                  <span className="text-[var(--bento-text)] truncate pr-2">{item.title}</span>
-                  <span
-                    className={`text-[11px] font-bold capitalize shrink-0 ${
-                      item.status === "delivered" || item.status === "approved"
-                        ? "text-emerald-600 dark:text-emerald-400"
-                        : item.status === "awaiting_review" || item.status === "in_production"
-                        ? "text-amber-600 dark:text-amber-400"
-                        : "text-[var(--bento-muted)]"
-                    }`}
-                  >
-                    {item.status.replace(/_/g, " ")}
-                  </span>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-
-        {/* Active Projects */}
-        <div className="workspace-os-glass p-5 space-y-4">
-          <div className="flex items-center justify-between border-b border-[var(--bento-border)] pb-3">
-            <div className="flex items-center gap-2">
-              <FolderKanban className="w-4 h-4 text-blue-500 dark:text-blue-400" />
-              <h3 className="text-sm font-bold text-[var(--bento-text)]">Active Projects</h3>
-            </div>
-            <button
-              type="button"
-              onClick={() => onNavigateSection("projects")}
-              className="text-xs font-bold text-[var(--accent-pill-text)] hover:opacity-80 flex items-center gap-1 cursor-pointer"
-            >
-              <span>All</span>
-              <ArrowRight className="w-3 h-3" />
-            </button>
-          </div>
-
-          {activeProjects.length === 0 ? (
-            <p className="text-xs text-[var(--bento-muted)] py-6 text-center">
-              No active projects in progress.
-            </p>
-          ) : (
-            <div className="divide-y divide-[var(--bento-border)]">
-              {activeProjects.map((project) => {
-                const totalTasks = project.tasks?.length || 0;
-                const doneTasks = project.tasks?.filter((t) => t.completed)?.length || 0;
-                const calcPct = totalTasks > 0 ? Math.round((doneTasks / totalTasks) * 100) : 0;
+            {/* Compact Studio Shortcuts */}
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+              {quickLaunchItems.map((item) => {
+                const IconComp = item.icon;
                 return (
-                  <div
-                    key={project.id}
-                    className="workspace-os-row py-3 px-1.5 space-y-2 rounded-lg"
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => onNavigateSection(item.id)}
+                    className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] hover:border-[var(--accent-border)] p-3 text-left flex items-center gap-2.5 transition-colors cursor-pointer min-h-[48px]"
                   >
-                    <div className="flex items-center justify-between gap-2">
-                      <h4 className="text-xs font-bold text-[var(--bento-text)] truncate">
-                        {project.name || project.title}
-                      </h4>
-                      <span className="font-mono text-[10px] font-semibold text-blue-600 dark:text-blue-300 capitalize shrink-0">
-                        {project.status.replace("_", " ")}
-                      </span>
+                    <IconComp className="w-4 h-4 text-[var(--accent-pill-text)] shrink-0" />
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-[var(--bento-text)] truncate">{item.label}</p>
+                      <p className="text-[10px] text-[var(--bento-subtle)] truncate tabular-nums">{item.meta}</p>
                     </div>
-                    <div className="h-1 w-full rounded-full bg-[var(--bento-border)] overflow-hidden">
-                      <div
-                        className="h-full bg-blue-500 rounded-full"
-                        style={{ width: `${calcPct}%` }}
-                      />
-                    </div>
-                    <div className="flex items-center justify-between text-[10px] text-[var(--bento-subtle)] tabular-nums">
-                      <span>Target: {project.deadline || "TBA"}</span>
-                      <span>{doneTasks}/{totalTasks} Tasks</span>
-                    </div>
-                  </div>
+                  </button>
                 );
               })}
             </div>
-          )}
-        </div>
+          </section>
 
-        {/* Outstanding Requests */}
-        <div className="workspace-os-glass p-5 space-y-4">
-          <div className="flex items-center justify-between border-b border-[var(--bento-border)] pb-3">
-            <div className="flex items-center gap-2">
-              <FileText className="w-4 h-4 text-purple-500 dark:text-purple-400" />
-              <h3 className="text-sm font-bold text-[var(--bento-text)]">Studio Requests</h3>
-            </div>
-            <button
-              type="button"
-              onClick={() => onNavigateSection("requests")}
-              className="text-xs font-bold text-[var(--accent-pill-text)] hover:opacity-80 flex items-center gap-1 cursor-pointer"
-            >
-              <span>All</span>
-              <ArrowRight className="w-3 h-3" />
-            </button>
-          </div>
-
-          {outstandingRequests.length === 0 ? (
-            <div className="py-5 text-center space-y-2">
-              <CheckCircle2 className="w-6 h-6 text-emerald-500 mx-auto" />
-              <p className="text-xs text-[var(--bento-muted)]">No open studio requests.</p>
-              {currentRelease &&
-                currentRelease.status !== "cancelled" &&
-                (!activePlan || activePlan.coverMilestone.status === "not_requested") && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (currentRelease) {
-                        setArtworkLaunchIntent({ releaseId: currentRelease.id, purpose: "cover_artwork" });
-                      }
-                      onNavigateSection("artwork");
-                    }}
-                    className="text-xs font-bold text-[var(--accent-pill-text)] hover:opacity-80 cursor-pointer"
-                  >
-                    + Develop Cover Artwork
-                  </button>
-                )}
-            </div>
-          ) : (
-            <div className="divide-y divide-[var(--bento-border)]">
-              {outstandingRequests.slice(0, 3).map((req) => (
-                <div
-                  key={req.id}
-                  className="workspace-os-row py-2.5 px-1.5 space-y-0.5 rounded-lg"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <h4 className="text-xs font-bold text-[var(--bento-text)] truncate">
-                      {req.title || req.serviceName}
-                    </h4>
-                    <span className="text-[10px] font-bold text-amber-600 dark:text-amber-400 capitalize shrink-0">
-                      {req.lifecycleStatus ? req.lifecycleStatus.replace(/_/g, " ") : req.status}
-                    </span>
-                  </div>
-                  <p className="text-[10px] text-[var(--bento-subtle)]">
-                    {req.serviceName || "Creative Production"}
-                  </p>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      </div>
-
-      {/* Recent Deliveries */}
-      <div className="workspace-os-glass p-5 space-y-4">
-        <div className="flex items-center justify-between gap-2 border-b border-[var(--bento-border)] pb-3">
-          <div>
-            <h3 className="text-sm font-bold text-[var(--bento-text)]">Recent Studio Deliveries</h3>
-            <p className="text-xs text-[var(--bento-muted)]">
-              Completed master assets delivered directly into your Library.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => onNavigateSection("library")}
-            className="flex items-center gap-1 text-xs font-bold text-[var(--accent-pill-text)] hover:opacity-80 cursor-pointer shrink-0"
-          >
-            <span>Browse Library</span>
-            <ArrowRight className="w-3.5 h-3.5" />
-          </button>
-        </div>
-
-        {recentDeliveries.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-[var(--bento-border)] p-6 text-center text-xs text-[var(--bento-muted)]">
-            Completed artwork and visual assets will appear here once delivered by KeedoHub Studio.
-          </div>
-        ) : (
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            {recentDeliveries.map((asset) => (
-              <div
-                key={asset.id}
-                className="group rounded-xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-2.5 space-y-2 hover:border-[var(--accent-border)] hover:bg-[var(--bento-card-hover)] transition-colors shadow-xs"
-              >
-                <div className="w-full aspect-square rounded-lg border border-[var(--bento-border)] overflow-hidden relative">
-                  {asset.url ? (
-                    <img
-                      src={asset.url}
-                      alt={asset.name}
-                      className="w-full h-full object-cover group-hover:scale-105 transition-transform"
-                      referrerPolicy="no-referrer"
-                    />
-                  ) : (
-                    <div className="w-full h-full flex items-center justify-center text-[var(--bento-subtle)]">
-                      <Music className="w-8 h-8" />
-                    </div>
-                  )}
-                </div>
+          {/* Pending Studio Review Callout */}
+          {pendingReviewCount > 0 && (
+            <div className="rounded-2xl border border-amber-500/45 bg-[var(--bento-card)] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <ShieldCheck className="w-5 h-5 text-amber-500 shrink-0" />
                 <div className="min-w-0">
-                  <h4 className="text-xs font-bold text-[var(--bento-text)] truncate">{asset.name}</h4>
-                  <p className="text-[10px] text-[var(--bento-subtle)] capitalize">
-                    {asset.category || "Master Asset"}
+                  <p className="text-xs sm:text-sm font-bold text-[var(--bento-text)] tabular-nums">
+                    {pendingReviewCount} Studio Proof{pendingReviewCount > 1 ? "s" : ""} Ready for Your Sign-Off
+                  </p>
+                  <p className="text-xs text-[var(--bento-muted)]">
+                    Inspect previews in the Review Room to approve final delivery or request revisions.
                   </p>
                 </div>
               </div>
-            ))}
+              <button
+                type="button"
+                onClick={() => onNavigateSection("review")}
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-theme-accent px-4 py-2.5 text-xs font-bold shrink-0 cursor-pointer min-h-[44px]"
+              >
+                <span>Open Review Room</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+
+          {/* Active Release & Studio Work Row */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            {/* Active Release Card */}
+            <section className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-5 space-y-4">
+              <div className="flex items-center justify-between gap-2 border-b border-[var(--bento-border)] pb-3">
+                <div className="flex items-center gap-2">
+                  <Disc3 className="w-4 h-4 text-[var(--accent-pill-text)]" />
+                  <h2 className="text-sm font-bold text-[var(--bento-text)]">Active Release &amp; Rollout Gate</h2>
+                </div>
+                {currentRelease && (
+                  <span className="font-mono text-[10px] font-bold text-[var(--accent-pill-text)] uppercase tracking-wider">
+                    {String(currentRelease.status || "planning").replace(/_/g, " ")}
+                  </span>
+                )}
+              </div>
+
+              {currentRelease ? (
+                <div className="space-y-4">
+                  <div className="flex gap-4 items-start">
+                    <div className="w-20 h-20 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] overflow-hidden shrink-0">
+                      {activeCoverUrl ? (
+                        <img
+                          src={activeCoverUrl}
+                          alt={currentRelease.title}
+                          className="w-full h-full object-cover"
+                          referrerPolicy="no-referrer"
+                        />
+                      ) : (
+                        <div className="w-full h-full flex flex-col items-center justify-center text-[var(--bento-subtle)]">
+                          <Disc3 className="w-6 h-6" />
+                          <span className="text-[9px] font-mono uppercase mt-1">Cover Pending</span>
+                        </div>
+                      )}
+                    </div>
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <p className="font-mono text-[10px] font-semibold text-[var(--bento-subtle)] uppercase tabular-nums">
+                        {currentRelease.releaseType || "Single"} · {upcomingRelease?.releaseDate || "Date TBA"}
+                        {activeTrackCount > 0 ? ` · ${activeTrackCount} track${activeTrackCount > 1 ? "s" : ""}` : ""}
+                      </p>
+                      <h3 className="text-base font-bold text-[var(--bento-text)] truncate">
+                        {currentRelease.title}
+                      </h3>
+                      <div className="flex flex-wrap items-center gap-2 pt-1 text-[11px]">
+                        {activePlan && (
+                          <span
+                            className={`inline-flex items-center gap-1 font-bold ${
+                              activePlan.coverMilestone.coverUnlocked
+                                ? "text-emerald-600 dark:text-emerald-400"
+                                : "text-amber-600 dark:text-amber-400"
+                            }`}
+                          >
+                            {activePlan.coverMilestone.coverUnlocked ? (
+                              <Unlock className="w-3.5 h-3.5" />
+                            ) : (
+                              <Lock className="w-3.5 h-3.5" />
+                            )}
+                            <span>{activePlan.coverMilestone.label}</span>
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-3 divide-x divide-[var(--bento-border)] rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] py-2.5 text-center tabular-nums">
+                    <div>
+                      <p className="text-base font-bold text-emerald-600 dark:text-emerald-400">{deliveredCount}</p>
+                      <p className="text-[10px] font-mono text-[var(--bento-subtle)] uppercase">Ready</p>
+                    </div>
+                    <div>
+                      <p className="text-base font-bold text-amber-600 dark:text-amber-400">{inProductionCount}</p>
+                      <p className="text-[10px] font-mono text-[var(--bento-subtle)] uppercase">Active</p>
+                    </div>
+                    <div>
+                      <p className="text-base font-bold text-[var(--bento-text)]">{requestedOrSuggestedCount}</p>
+                      <p className="text-[10px] font-mono text-[var(--bento-subtle)] uppercase">Planned</p>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={() => onNavigateSection("releases")}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-theme-accent px-3.5 py-2 text-xs font-bold cursor-pointer min-h-[40px]"
+                    >
+                      <span>Open Release Plan</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onNavigateSection("artwork")}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-3.5 py-2 text-xs font-bold text-[var(--bento-text)] hover:border-[var(--accent-border)] cursor-pointer min-h-[40px]"
+                    >
+                      <Palette className="w-3.5 h-3.5 text-[var(--accent-pill-text)]" />
+                      <span>Artwork Studio</span>
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="rounded-xl border border-dashed border-[var(--bento-border)] p-6 text-center space-y-2.5">
+                  <Calendar className="w-6 h-6 text-[var(--bento-subtle)] mx-auto" />
+                  <p className="text-xs font-semibold text-[var(--bento-text)]">No active release registered yet</p>
+                  <p className="text-xs text-[var(--bento-muted)]">
+                    Register a single, EP, or album to unlock milestone cover briefs, smart pages, and rollout tools.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => onNavigateSection("releases")}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-theme-accent px-4 py-2 text-xs font-bold cursor-pointer min-h-[44px]"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Register First Release</span>
+                  </button>
+                </div>
+              )}
+            </section>
+
+            {/* Studio Requests & Active Projects Summary */}
+            <section className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-5 space-y-4">
+              <div className="flex items-center justify-between gap-2 border-b border-[var(--bento-border)] pb-3">
+                <div className="flex items-center gap-2">
+                  <FolderKanban className="w-4 h-4 text-[var(--accent-pill-text)]" />
+                  <h2 className="text-sm font-bold text-[var(--bento-text)]">
+                    Active Production &amp; Requests
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onNavigateSection("requests")}
+                  className="text-xs font-bold text-[var(--accent-pill-text)] hover:underline inline-flex items-center gap-1 cursor-pointer min-h-[36px]"
+                >
+                  <span>Open My Work</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+
+              {outstandingRequests.length === 0 && activeProjects.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-[var(--bento-border)] p-6 text-center space-y-2">
+                  <CheckCircle2 className="w-6 h-6 text-emerald-500 mx-auto" />
+                  <p className="text-xs font-semibold text-[var(--bento-text)]">Studio queue is clear</p>
+                  <p className="text-xs text-[var(--bento-muted)]">
+                    Commission release cover artwork, promo packs, or an EPK anytime from Creative Dept.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => onNavigateSection("catalog")}
+                    className="text-xs font-bold text-[var(--accent-pill-text)] hover:underline cursor-pointer min-h-[36px]"
+                  >
+                    Browse Artist Creative Catalog →
+                  </button>
+                </div>
+              ) : (
+                <div className="divide-y divide-[var(--bento-border)]">
+                  {outstandingRequests.slice(0, 3).map((req) => (
+                    <div key={req.id} className="py-2.5 flex items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold text-[var(--bento-text)] truncate">
+                          {req.title || req.serviceName}
+                        </p>
+                        <p className="text-[11px] text-[var(--bento-subtle)]">
+                          Studio Request · {req.serviceName || "Creative Production"}
+                        </p>
+                      </div>
+                      <span className="text-[11px] font-bold text-amber-600 dark:text-amber-400 capitalize shrink-0">
+                        {req.lifecycleStatus ? req.lifecycleStatus.replace(/_/g, " ") : req.status}
+                      </span>
+                    </div>
+                  ))}
+                  {activeProjects.slice(0, 2).map((proj) => {
+                    const total = proj.tasks?.length || 0;
+                    const done = proj.tasks?.filter((t) => t.completed).length || 0;
+                    return (
+                      <div key={proj.id} className="py-2.5 flex items-center justify-between gap-3">
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold text-[var(--bento-text)] truncate">
+                            {proj.name || proj.title}
+                          </p>
+                          <p className="text-[11px] text-[var(--bento-subtle)] tabular-nums">
+                            Project · {done}/{total} tasks · {proj.deadline || "Ongoing"}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => onNavigateSection("projects")}
+                          className="text-[11px] font-bold text-[var(--accent-pill-text)] hover:underline shrink-0 cursor-pointer"
+                        >
+                          Open
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
           </div>
-        )}
-      </div>
 
-      <WorkspaceCulturePulse
-        identity="artist"
-        workspaceId={activeWorkspace?.id}
-        placement="workspace_contextual"
-        onNavigateSection={onNavigateSection}
-      />
+          {/* Personalized Feed Preview ("Why Return Today?") */}
+          <section className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--bento-border)] pb-3">
+              <div className="space-y-0.5">
+                <div className="flex items-center gap-2">
+                  <Sparkles className="w-4 h-4 text-[var(--accent-pill-text)]" />
+                  <h2 className="text-sm font-bold text-[var(--bento-text)]">
+                    Recommended For You Today
+                  </h2>
+                </div>
+                <p className="text-xs text-[var(--bento-muted)]">
+                  Matched opportunities, open collaborators, playlists, and studio nudges for {artistName}.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setHomeTab("feed")}
+                className="inline-flex items-center gap-1 text-xs font-bold text-[var(--accent-pill-text)] hover:underline cursor-pointer min-h-[36px] tabular-nums"
+              >
+                <span>Open Full Feed ({feedData?.categoryCounts.all || 0})</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
 
+            {topFeedPreview.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-[var(--bento-border)] p-5 text-center space-y-2">
+                <p className="text-xs text-[var(--bento-muted)]">
+                  Add your genre, city, and career focus in Artist DNA to surface tailored opportunities and collaborators.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => onNavigateSection("profile")}
+                  className="text-xs font-bold text-[var(--accent-pill-text)] hover:underline cursor-pointer"
+                >
+                  Calibrate Matching Profile →
+                </button>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                {topFeedPreview.map((item) => (
+                  <article
+                    key={item.id}
+                    className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] p-4 flex flex-col justify-between gap-3"
+                  >
+                    <div className="space-y-1.5">
+                      <div className="flex items-start justify-between gap-2">
+                        <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--accent-pill-text)]">
+                          {item.categoryLabel}
+                        </span>
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => void handleToggleSaveFeedItem(item.id, !item.isSaved)}
+                            aria-label={item.isSaved ? "Unsave" : "Save"}
+                            className={`p-1 rounded-lg cursor-pointer ${
+                              item.isSaved
+                                ? "text-[var(--accent-pill-text)]"
+                                : "text-[var(--bento-subtle)] hover:text-[var(--bento-text)]"
+                            }`}
+                          >
+                            <Bookmark className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void handleDismissFeedItem(item.id, "dismissed")}
+                            aria-label="Dismiss recommendation"
+                            className="p-1 rounded-lg text-[var(--bento-subtle)] hover:text-rose-500 cursor-pointer"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                      <h3 className="text-xs sm:text-sm font-bold text-[var(--bento-text)] line-clamp-2">
+                        {item.title}
+                      </h3>
+                      <p className="text-[11px] text-[var(--bento-muted)] line-clamp-2">
+                        {item.whyRecommended}
+                      </p>
+                    </div>
+
+                    {item.externalUrl && !item.targetSection ? (
+                      <a
+                        href={item.externalUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 text-xs font-bold text-[var(--accent-pill-text)] hover:underline w-fit min-h-[36px]"
+                      >
+                        <span>{item.ctaLabel}</span>
+                        <ArrowUpRight className="w-3.5 h-3.5" />
+                      </a>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => handleOpenFeedItem(item)}
+                        className="inline-flex items-center gap-1 text-xs font-bold text-[var(--accent-pill-text)] hover:underline w-fit cursor-pointer min-h-[36px]"
+                      >
+                        <span>{item.ctaLabel}</span>
+                        <ArrowRight className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </article>
+                ))}
+              </div>
+            )}
+          </section>
+
+          {/* Recent Studio Deliveries */}
+          <section className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-5 space-y-4">
+            <div className="flex items-center justify-between gap-2 border-b border-[var(--bento-border)] pb-3">
+              <div>
+                <h2 className="text-sm font-bold text-[var(--bento-text)]">Recent Studio Deliveries</h2>
+                <p className="text-xs text-[var(--bento-muted)]">
+                  Completed master assets delivered directly into your Library.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => onNavigateSection("library")}
+                className="flex items-center gap-1 text-xs font-bold text-[var(--accent-pill-text)] hover:underline cursor-pointer shrink-0 min-h-[36px]"
+              >
+                <span>Browse Library</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            {recentDeliveries.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-[var(--bento-border)] p-5 text-center text-xs text-[var(--bento-muted)]">
+                Completed artwork and visual assets will appear here once delivered into your Library.
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                {recentDeliveries.map((asset) => (
+                  <div
+                    key={asset.id}
+                    className="group rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] p-2.5 space-y-2 hover:border-[var(--accent-border)] transition-colors"
+                  >
+                    <div className="w-full aspect-square rounded-lg border border-[var(--bento-border)] bg-[var(--bento-card)] overflow-hidden relative">
+                      {asset.url ? (
+                        <img
+                          src={asset.url}
+                          alt={asset.name}
+                          className="w-full h-full object-cover group-hover:scale-105 transition-transform"
+                          referrerPolicy="no-referrer"
+                        />
+                      ) : (
+                        <div className="w-full h-full flex items-center justify-center text-[var(--bento-subtle)]">
+                          <Music className="w-8 h-8" />
+                        </div>
+                      )}
+                    </div>
+                    <div className="min-w-0">
+                      <h3 className="text-xs font-bold text-[var(--bento-text)] truncate">{asset.name}</h3>
+                      <p className="text-[10px] text-[var(--bento-subtle)] capitalize">
+                        {asset.category || "Master Asset"}
+                      </p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+
+          <WorkspaceCulturePulse
+            identity="artist"
+            workspaceId={activeWorkspace?.id}
+            placement="workspace_contextual"
+            onNavigateSection={onNavigateSection}
+            onNavigateTab={onNavigateTab}
+          />
+        </>
+      )}
     </div>
   );
 }

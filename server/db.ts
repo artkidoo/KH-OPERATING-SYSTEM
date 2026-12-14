@@ -317,6 +317,27 @@ export interface PlatformSettingsRecord {
   artistArtworkDirections?: any[];
   artistArtworkConfig?: AdminArtworkStudioConfigRecord;
   growthEngineConfig?: GrowthEngineConfigRecord;
+  artistFeedAnnouncements?: Array<{
+    id: string;
+    title: string;
+    summary: string;
+    category: 'platform_update' | 'editorial_spotlight' | 'community_call' | 'career_guide';
+    ctaLabel?: string;
+    ctaTarget?: string;
+    genres?: string[];
+    stages?: string[];
+    pinned?: boolean;
+    status: 'draft' | 'published' | 'archived';
+    createdAt: string;
+    updatedAt: string;
+    createdBy?: string;
+  }>;
+  artistFeedConfig?: {
+    digestCooldownHours: number;
+    dormantThresholdDays: number;
+    maxActiveReturnNudges: number;
+    updatedAt?: string;
+  };
 }
 
 export interface GrowthEngineConfigRecord {
@@ -1279,9 +1300,11 @@ export interface WorkspaceNotificationPreferences {
   blockedAlerts: boolean;
   billingAlerts?: boolean;
   releaseAlerts?: boolean;
+  opportunityAlerts?: boolean;
+  careerJourneyAlerts?: boolean;
   emailNotifications?: boolean;
   weeklyDigestOptIn?: boolean;
-  digestFrequency?: "weekly" | "biweekly" | "off";
+  digestFrequency?: "daily" | "weekly" | "biweekly" | "off";
   resourceDropAlerts?: boolean;
   quietMode?: boolean;
   maxWeeklyLifecycleEmails?: number;
@@ -1297,6 +1320,8 @@ export const DEFAULT_NOTIFICATION_PREFERENCES: WorkspaceNotificationPreferences 
   blockedAlerts: true,
   billingAlerts: true,
   releaseAlerts: true,
+  opportunityAlerts: true,
+  careerJourneyAlerts: true,
   emailNotifications: false,
   weeklyDigestOptIn: false,
   digestFrequency: "weekly",
@@ -3492,6 +3517,9 @@ export class Database {
       mainOffer?: string;
       saveAsMemory?: boolean;
       rawDescription?: string;
+      location?: string;
+      careerInterests?: string[];
+      enablePublicHub?: boolean;
       idempotencyKey?: string;
     }
   ): {
@@ -3548,6 +3576,8 @@ export class Database {
         onboardingCompletedAt: (ws.settings as any)?.onboardingCompletedAt || new Date().toISOString(),
         ...(data.idempotencyKey ? { onboardingIdempotencyKey: data.idempotencyKey.trim() } : {}),
         stage: data.stage,
+        location: data.location,
+        careerInterests: Array.isArray(data.careerInterests) ? data.careerInterests.slice(0, 12) : undefined,
         primaryGoal: data.primaryGoal,
         targetAudience: data.targetAudience,
         platforms: Array.isArray(data.platforms) ? data.platforms.slice(0, 20) : [],
@@ -3568,6 +3598,8 @@ export class Database {
         onboardingCompletedAt: new Date().toISOString(),
         ...(data.idempotencyKey ? { onboardingIdempotencyKey: data.idempotencyKey.trim() } : {}),
         stage: data.stage,
+        location: data.location,
+        careerInterests: Array.isArray(data.careerInterests) ? data.careerInterests.slice(0, 12) : undefined,
         primaryGoal: data.primaryGoal,
         targetAudience: data.targetAudience,
         platforms: Array.isArray(data.platforms) ? data.platforms.slice(0, 20) : [],
@@ -3613,15 +3645,22 @@ export class Database {
         artistIdentity: data.name || existingDna?.artistIdentity || ws.name,
         artistName: data.name || existingDna?.artistIdentity || ws.name,
         genre: data.genreOrNiche || existingDna?.genre || "Contemporary",
+        location: data.location !== undefined ? data.location : existingDna?.preferences?.location,
         audienceDemographics: data.targetAudience || existingDna?.audienceDemographics || "",
         positioning: data.positioning || existingDna?.positioning || "",
         goals: data.primaryGoal || existingDna?.goals || "",
         platforms: artistPlatforms,
         targetPlatforms: artistPlatforms,
         story: data.rawDescription || data.positioning || existingDna?.story || "",
+        careerStage: data.stage || existingDna?.preferences?.careerStage || existingDna?.preferences?.stage,
+        careerInterests: Array.isArray(data.careerInterests)
+          ? data.careerInterests.slice(0, 12)
+          : existingDna?.preferences?.careerInterests || [],
+        ...(typeof data.enablePublicHub === "boolean" ? { publicEnabled: data.enablePublicHub } : {}),
         preferences: {
           ...(existingDna?.preferences || {}),
           stage: data.stage || existingDna?.preferences?.stage,
+          careerStage: data.stage || existingDna?.preferences?.careerStage || existingDna?.preferences?.stage,
           primaryGoal: data.primaryGoal || existingDna?.preferences?.primaryGoal,
           preferredReleaseStyle: data.upcomingRelease?.format
             ? `${normalizeReleaseType(data.upcomingRelease.format)}-focused rollout`
@@ -6945,10 +6984,19 @@ export class Database {
       blockedAlerts: typeof patch.blockedAlerts === "boolean" ? patch.blockedAlerts : current.blockedAlerts,
       billingAlerts: typeof patch.billingAlerts === "boolean" ? patch.billingAlerts : current.billingAlerts ?? true,
       releaseAlerts: typeof patch.releaseAlerts === "boolean" ? patch.releaseAlerts : current.releaseAlerts ?? true,
+      opportunityAlerts:
+        typeof patch.opportunityAlerts === "boolean" ? patch.opportunityAlerts : current.opportunityAlerts ?? true,
+      careerJourneyAlerts:
+        typeof patch.careerJourneyAlerts === "boolean"
+          ? patch.careerJourneyAlerts
+          : current.careerJourneyAlerts ?? true,
       emailNotifications: typeof patch.emailNotifications === "boolean" ? patch.emailNotifications : current.emailNotifications ?? false,
       weeklyDigestOptIn: typeof patch.weeklyDigestOptIn === "boolean" ? patch.weeklyDigestOptIn : current.weeklyDigestOptIn ?? false,
       digestFrequency:
-        patch.digestFrequency === "weekly" || patch.digestFrequency === "biweekly" || patch.digestFrequency === "off"
+        patch.digestFrequency === "daily" ||
+        patch.digestFrequency === "weekly" ||
+        patch.digestFrequency === "biweekly" ||
+        patch.digestFrequency === "off"
           ? patch.digestFrequency
           : current.digestFrequency ?? "weekly",
       resourceDropAlerts: typeof patch.resourceDropAlerts === "boolean" ? patch.resourceDropAlerts : current.resourceDropAlerts ?? true,
@@ -6979,6 +7027,8 @@ export class Database {
           sub.status = patch.weeklyDigestOptIn && !next.unsubscribedAt ? "active" : "unsubscribed";
           if (next.digestFrequency === "weekly" || next.digestFrequency === "biweekly") {
             sub.frequency = next.digestFrequency;
+          } else if (next.digestFrequency === "daily") {
+            sub.frequency = "weekly";
           }
           sub.updatedAt = ws.updatedAt;
         }
@@ -6988,12 +7038,125 @@ export class Database {
           weeklyDigestOptIn: Boolean(!next.unsubscribedAt && next.weeklyDigestOptIn),
           ...(next.digestFrequency === "weekly" || next.digestFrequency === "biweekly"
             ? { digestFrequency: next.digestFrequency }
+            : next.digestFrequency === "daily"
+            ? { digestFrequency: "weekly" }
             : {}),
         });
       }
     }
     this.save();
     return next;
+  }
+
+  public getSavedFeedIds(workspaceId: string): string[] {
+    const ws = this.getWorkspaceById(workspaceId);
+    const ids = (ws?.settings as any)?.savedFeedIds;
+    return Array.isArray(ids) ? ids.filter((id: unknown) => typeof id === "string") : [];
+  }
+
+  public setFeedItemSaved(workspaceId: string, itemId: string, saved: boolean): string[] {
+    const ws = this.getWorkspaceById(workspaceId);
+    if (!ws) throw new Error("Workspace not found");
+    const current = this.getSavedFeedIds(workspaceId);
+    const next = saved
+      ? Array.from(new Set([itemId, ...current])).slice(0, 120)
+      : current.filter((id) => id !== itemId);
+    ws.settings = {
+      ...(ws.settings || {}),
+      savedFeedIds: next,
+    };
+    ws.updatedAt = new Date().toISOString();
+    this.save();
+    return next;
+  }
+
+  public getFeedAnnouncements(): Array<{
+    id: string;
+    title: string;
+    summary: string;
+    category: 'platform_update' | 'editorial_spotlight' | 'community_call' | 'career_guide';
+    ctaLabel?: string;
+    ctaTarget?: string;
+    genres?: string[];
+    stages?: string[];
+    pinned?: boolean;
+    status: 'draft' | 'published' | 'archived';
+    createdAt: string;
+    updatedAt: string;
+    createdBy?: string;
+  }> {
+    const list = (this.data.platform_settings as any)?.artistFeedAnnouncements;
+    return Array.isArray(list) ? list : [];
+  }
+
+  public upsertFeedAnnouncement(
+    payload: {
+      id?: string;
+      title: string;
+      summary: string;
+      category: 'platform_update' | 'editorial_spotlight' | 'community_call' | 'career_guide';
+      ctaLabel?: string;
+      ctaTarget?: string;
+      genres?: string[];
+      stages?: string[];
+      pinned?: boolean;
+      status?: 'draft' | 'published' | 'archived';
+      createdBy?: string;
+    }
+  ) {
+    const settings: any = this.data.platform_settings || {};
+    if (!Array.isArray(settings.artistFeedAnnouncements)) {
+      settings.artistFeedAnnouncements = [];
+    }
+    const now = new Date().toISOString();
+    const existing = payload.id
+      ? settings.artistFeedAnnouncements.find((a: any) => a.id === payload.id)
+      : null;
+    if (existing) {
+      existing.title = payload.title.trim();
+      existing.summary = payload.summary.trim();
+      existing.category = payload.category;
+      existing.ctaLabel = payload.ctaLabel?.trim() || undefined;
+      existing.ctaTarget = payload.ctaTarget?.trim() || undefined;
+      existing.genres = Array.isArray(payload.genres) ? payload.genres : [];
+      existing.stages = Array.isArray(payload.stages) ? payload.stages : [];
+      existing.pinned = Boolean(payload.pinned);
+      existing.status = payload.status || existing.status || "published";
+      existing.updatedAt = now;
+      this.save();
+      return existing;
+    }
+    const created = {
+      id: "ann_" + crypto.randomUUID().substring(0, 8),
+      title: payload.title.trim(),
+      summary: payload.summary.trim(),
+      category: payload.category,
+      ctaLabel: payload.ctaLabel?.trim() || undefined,
+      ctaTarget: payload.ctaTarget?.trim() || undefined,
+      genres: Array.isArray(payload.genres) ? payload.genres : [],
+      stages: Array.isArray(payload.stages) ? payload.stages : [],
+      pinned: Boolean(payload.pinned),
+      status: payload.status || "published",
+      createdAt: now,
+      updatedAt: now,
+      createdBy: payload.createdBy,
+    };
+    settings.artistFeedAnnouncements.unshift(created);
+    this.data.platform_settings = settings;
+    this.save();
+    return created;
+  }
+
+  public deleteFeedAnnouncement(id: string): boolean {
+    const settings: any = this.data.platform_settings || {};
+    if (!Array.isArray(settings.artistFeedAnnouncements)) return false;
+    const before = settings.artistFeedAnnouncements.length;
+    settings.artistFeedAnnouncements = settings.artistFeedAnnouncements.filter((a: any) => a.id !== id);
+    if (settings.artistFeedAnnouncements.length !== before) {
+      this.save();
+      return true;
+    }
+    return false;
   }
 
   public getNotifications(
@@ -7091,7 +7254,16 @@ export class Database {
   public emitOperationalNotification(
     workspaceId: string,
     params: {
-      eventType: 'lifecycleUpdates' | 'clarificationAlerts' | 'reviewReadyAlerts' | 'revisionAlerts' | 'deliveryAlerts' | 'blockedAlerts';
+      eventType:
+        | 'lifecycleUpdates'
+        | 'clarificationAlerts'
+        | 'reviewReadyAlerts'
+        | 'revisionAlerts'
+        | 'deliveryAlerts'
+        | 'blockedAlerts'
+        | 'releaseAlerts'
+        | 'opportunityAlerts'
+        | 'careerJourneyAlerts';
       fingerprint: string;
       title: string;
       message: string;
@@ -7110,6 +7282,14 @@ export class Database {
     const prefs = this.getWorkspaceNotificationPreferences(workspaceId);
     const prefKey = params.eventType as keyof WorkspaceNotificationPreferences;
     if (prefKey && prefKey in prefs && prefs[prefKey] === false) {
+      return null;
+    }
+    if (
+      prefs.quietMode &&
+      (params.eventType === "lifecycleUpdates" ||
+        params.eventType === "opportunityAlerts" ||
+        params.eventType === "careerJourneyAlerts")
+    ) {
       return null;
     }
 
@@ -15651,6 +15831,16 @@ function applyArtistDnaProfilePatch(dna: ArtistDNARecord, patch: Record<string, 
   if (Array.isArray(patch.announcements)) prefs.announcements = patch.announcements;
   if (Array.isArray(patch.featuredLinks)) prefs.featuredLinks = patch.featuredLinks;
   if (patch.supportCta !== undefined) prefs.supportCta = patch.supportCta;
+  if (Array.isArray(patch.careerInterests)) {
+    prefs.careerInterests = patch.careerInterests
+      .map((s: unknown) => String(s).trim())
+      .filter(Boolean)
+      .slice(0, 12);
+  }
+  if (patch.careerStage !== undefined) {
+    prefs.careerStage = String(patch.careerStage || "").trim().slice(0, 120);
+    if (prefs.careerStage && !prefs.stage) prefs.stage = prefs.careerStage;
+  }
   if (patch.openToCollaborations !== undefined) prefs.openToCollaborations = Boolean(patch.openToCollaborations);
   if (patch.collaborationNote !== undefined) prefs.collaborationNote = String(patch.collaborationNote || "").trim();
   if (Array.isArray(patch.collaborationRoles)) prefs.collaborationRoles = patch.collaborationRoles;
@@ -15745,6 +15935,8 @@ function normalizeArtistDnaRecord(dna: ArtistDNARecord, ws?: WorkspaceRecord): A
     announcements: Array.isArray(prefs.announcements) ? prefs.announcements : [],
     featuredLinks: Array.isArray(prefs.featuredLinks) ? prefs.featuredLinks : [],
     supportCta: prefs.supportCta || null,
+    careerInterests: Array.isArray(prefs.careerInterests) ? prefs.careerInterests : [],
+    careerStage: prefs.careerStage || prefs.stage || "",
     openToCollaborations: Boolean(prefs.openToCollaborations),
     collaborationNote: prefs.collaborationNote || "",
     collaborationRoles: Array.isArray(prefs.collaborationRoles) ? prefs.collaborationRoles : [],

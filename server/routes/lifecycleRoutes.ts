@@ -159,6 +159,7 @@ export function registerLifecycleRoutes(apiRouter: Router, deps: LifecycleRouteD
           "workspaceName",
           "genreOrNiche",
           "stage",
+          "location",
           "primaryGoal",
           "targetAudience",
           "positioning",
@@ -181,6 +182,14 @@ export function registerLifecycleRoutes(apiRouter: Router, deps: LifecycleRouteD
           safeFields.selectedPlatforms = fields.selectedPlatforms
             .slice(0, 20)
             .map((p: unknown) => String(p).slice(0, 60));
+        }
+        if (Array.isArray(fields.careerInterests)) {
+          safeFields.careerInterests = fields.careerInterests
+            .slice(0, 12)
+            .map((c: unknown) => String(c).slice(0, 80));
+        }
+        if (typeof fields.enablePublicHub === "boolean") {
+          safeFields.enablePublicHub = fields.enablePublicHub;
         }
       }
 

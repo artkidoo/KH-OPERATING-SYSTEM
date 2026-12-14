@@ -61,6 +61,9 @@ export interface OnboardingPayload {
   mainOffer?: string;
   saveAsMemory?: boolean;
   rawDescription?: string;
+  location?: string;
+  careerInterests?: string[];
+  enablePublicHub?: boolean;
   idempotencyKey?: string;
 }
 
@@ -788,6 +791,8 @@ export interface ArtistDNA {
   announcements?: Array<{ id: string; title: string; body: string; createdAt: string; linkUrl?: string }>;
   featuredLinks?: Array<{ id: string; label: string; url: string }>;
   supportCta?: { label: string; url: string; note?: string } | null;
+  careerInterests?: string[];
+  careerStage?: string;
   openToCollaborations?: boolean;
   collaborationNote?: string;
   collaborationRoles?: string[];
@@ -1118,9 +1123,11 @@ export interface WorkspaceNotificationPreferences {
   blockedAlerts: boolean;
   billingAlerts?: boolean;
   releaseAlerts?: boolean;
+  opportunityAlerts?: boolean;
+  careerJourneyAlerts?: boolean;
   emailNotifications?: boolean;
   weeklyDigestOptIn?: boolean;
-  digestFrequency?: "weekly" | "biweekly" | "off";
+  digestFrequency?: "daily" | "weekly" | "biweekly" | "off";
   resourceDropAlerts?: boolean;
   quietMode?: boolean;
   maxWeeklyLifecycleEmails?: number;
@@ -6383,5 +6390,105 @@ export interface ModerationReportItem {
   createdAt: string;
 }
 
+export type CareerJourneyStageStatus = 'completed' | 'in_progress' | 'upcoming';
 
+export interface CareerJourneyDimension {
+  id: string;
+  order: number;
+  title: string;
+  categoryLabel: string;
+  status: CareerJourneyStageStatus;
+  completionRatio: number;
+  evidenceSummary: string;
+  whyItMatters: string;
+  nextMilestoneLabel: string;
+  targetSection: string;
+  targetSubTab?: string;
+  completedChecks: string[];
+  remainingChecks: string[];
+}
+
+export interface ArtistCareerJourney {
+  workspaceId: string;
+  artistName: string;
+  careerStage: string;
+  completedDimensions: number;
+  inProgressDimensions: number;
+  totalDimensions: number;
+  overallCompletionPct: number;
+  currentFocus: {
+    dimensionId: string;
+    title: string;
+    reason: string;
+    actionLabel: string;
+    targetSection: string;
+    targetSubTab?: string;
+  };
+  honestMethodologyNote: string;
+  dimensions: CareerJourneyDimension[];
+  evaluatedAt: string;
+}
+
+export type ArtistFeedCategory =
+  | 'opportunity'
+  | 'collaborator'
+  | 'playlist'
+  | 'release_creative'
+  | 'guide_update';
+
+export interface ArtistFeedItem {
+  id: string;
+  category: ArtistFeedCategory;
+  categoryLabel: string;
+  title: string;
+  subtitle: string;
+  summary: string;
+  whyRecommended: string;
+  matchSignals: string[];
+  relevanceScore: number;
+  metaLabel?: string;
+  deadline?: string;
+  ctaLabel: string;
+  targetSection?: string;
+  targetSubTab?: string;
+  externalUrl?: string;
+  internalPath?: string;
+  isSaved: boolean;
+  isDismissed: boolean;
+  pinned?: boolean;
+  createdAt: string;
+}
+
+export interface ArtistFeedResponse {
+  workspaceId: string;
+  matchingProfile: {
+    artistName: string;
+    genre: string;
+    location: string;
+    stage: string;
+    interests: string[];
+    hasActiveRelease: boolean;
+  };
+  items: ArtistFeedItem[];
+  savedCount: number;
+  dismissedCount: number;
+  categoryCounts: Record<'all' | ArtistFeedCategory, number>;
+  evaluatedAt: string;
+}
+
+export interface FeedAnnouncementItem {
+  id: string;
+  title: string;
+  summary: string;
+  category: 'platform_update' | 'editorial_spotlight' | 'community_call' | 'career_guide';
+  ctaLabel?: string;
+  ctaTarget?: string;
+  genres?: string[];
+  stages?: string[];
+  pinned?: boolean;
+  status: 'draft' | 'published' | 'archived';
+  createdAt: string;
+  updatedAt: string;
+  createdBy?: string;
+}
 

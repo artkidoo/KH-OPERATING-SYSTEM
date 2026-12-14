@@ -198,6 +198,10 @@ import {
   ArtistOpportunityItem,
   GrowthIntegrationStatus,
   ModerationReportItem,
+  ArtistCareerJourney,
+  ArtistFeedResponse,
+  ArtistFeedCategory,
+  FeedAnnouncementItem,
 } from "../types";
 import type {
   BusinessDocumentTemplate,
@@ -5523,6 +5527,82 @@ export const api = {
         method: "PUT",
         body: JSON.stringify(payload),
       });
+    },
+
+    getAnnouncements: async () => {
+      return request<{ success: boolean; announcements: FeedAnnouncementItem[] }>(
+        "/api/admin/growth/announcements"
+      );
+    },
+
+    upsertAnnouncement: async (payload: Partial<FeedAnnouncementItem> & { title: string; summary: string }) => {
+      return request<{ success: boolean; announcement: FeedAnnouncementItem }>(
+        "/api/admin/growth/announcements",
+        {
+          method: "POST",
+          body: JSON.stringify(payload),
+        }
+      );
+    },
+
+    deleteAnnouncement: async (announcementId: string) => {
+      return request<{ success: boolean }>(
+        `/api/admin/growth/announcements/${encodeURIComponent(announcementId)}`,
+        { method: "DELETE" }
+      );
+    },
+  },
+
+  experience: {
+    getCareerJourney: async (workspaceId: string) => {
+      return request<{ success: boolean; journey: ArtistCareerJourney }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/career-journey`
+      );
+    },
+
+    getFeed: async (
+      workspaceId: string,
+      params?: { category?: ArtistFeedCategory | "all"; includeDismissed?: boolean }
+    ) => {
+      const sp = new URLSearchParams();
+      if (params?.category && params.category !== "all") sp.set("category", params.category);
+      if (params?.includeDismissed) sp.set("includeDismissed", "true");
+      const qs = sp.toString();
+      return request<{ success: boolean; feed: ArtistFeedResponse }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/feed${qs ? `?${qs}` : ""}`
+      );
+    },
+
+    dismissFeedItem: async (
+      workspaceId: string,
+      itemId: string,
+      action: "dismissed" | "snoozed" | "restore" = "dismissed",
+      snoozeDays?: number
+    ) => {
+      return request<{ success: boolean; itemId: string }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/feed/${encodeURIComponent(itemId)}/dismiss`,
+        {
+          method: "POST",
+          body: JSON.stringify({ action, snoozeDays }),
+        }
+      );
+    },
+
+    toggleSaveFeedItem: async (workspaceId: string, itemId: string, saved?: boolean) => {
+      return request<{ success: boolean; itemId: string; saved: boolean; savedIds: string[] }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/feed/${encodeURIComponent(itemId)}/save`,
+        {
+          method: "POST",
+          body: JSON.stringify({ saved }),
+        }
+      );
+    },
+
+    evaluateReturnNudges: async (workspaceId: string) => {
+      return request<{ success: boolean; createdCount: number; suppressedReason?: string; notifications: NotificationItem[] }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/notifications/evaluate-return`,
+        { method: "POST" }
+      );
     },
   },
 };

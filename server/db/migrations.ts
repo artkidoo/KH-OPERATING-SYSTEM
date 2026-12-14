@@ -1940,8 +1940,28 @@ export function runDomainMigrations(data: DatabaseSchema): MigrationReport {
     appliedSteps.push("migrate_v25_artist_growth_engine");
   }
 
+  // ---- Migration v26: Artist Experience, Career Journey, Feed & Return Cadence (idempotent) ----
+  let v26Touched = false;
+  if (!Array.isArray((data.platform_settings as any).artistFeedAnnouncements)) {
+    (data.platform_settings as any).artistFeedAnnouncements = [];
+    v26Touched = true;
+  }
+  if (!(data.platform_settings as any).artistFeedConfig) {
+    (data.platform_settings as any).artistFeedConfig = {
+      digestCooldownHours: 24,
+      dormantThresholdDays: 7,
+      maxActiveReturnNudges: 3,
+      updatedAt: new Date().toISOString(),
+    };
+    v26Touched = true;
+  }
+  if (v26Touched) {
+    changed = true;
+    appliedSteps.push("migrate_v26_artist_experience_m4");
+  }
+
   return {
-    version: 25,
+    version: 26,
     appliedSteps,
     changed,
     stats,
