@@ -26,6 +26,7 @@ export class WorkflowEngine {
 
     const now = Date.now();
     const newNotifications: NotificationRecord[] = [];
+    let stateChanged = false;
 
     // 1. Check Proactive Radar Signals (Critical & High severity)
     const radarSignals = db.getRadarSignals(workspaceId);
@@ -36,6 +37,7 @@ export class WorkflowEngine {
         if (matching) {
           matching.resolved = true;
           matching.resolvedAt = new Date().toISOString();
+          stateChanged = true;
         }
         continue;
       }
@@ -100,6 +102,7 @@ export class WorkflowEngine {
         if (matching) {
           matching.resolved = true;
           matching.resolvedAt = new Date().toISOString();
+          stateChanged = true;
         }
       }
     }
@@ -137,6 +140,7 @@ export class WorkflowEngine {
         if (matching) {
           matching.resolved = true;
           matching.resolvedAt = new Date().toISOString();
+          stateChanged = true;
         }
       }
     }
@@ -172,6 +176,7 @@ export class WorkflowEngine {
         if (matchingClar) {
           matchingClar.resolved = true;
           matchingClar.resolvedAt = new Date().toISOString();
+          stateChanged = true;
         }
       }
 
@@ -203,6 +208,7 @@ export class WorkflowEngine {
         if (matchingRev && (pj.status === "APPROVED" || pj.status === "DELIVERED" || pj.status === "CANCELLED")) {
           matchingRev.resolved = true;
           matchingRev.resolvedAt = new Date().toISOString();
+          stateChanged = true;
         }
       }
     }
@@ -270,6 +276,7 @@ export class WorkflowEngine {
           if (n.entityId === rel.id && n.category === 'release' && !n.resolved) {
             n.resolved = true;
             n.resolvedAt = new Date().toISOString();
+            stateChanged = true;
           }
         }
       }
@@ -310,6 +317,7 @@ export class WorkflowEngine {
         if (matching) {
           matching.resolved = true;
           matching.resolvedAt = new Date().toISOString();
+          stateChanged = true;
         }
       }
     }
@@ -353,12 +361,13 @@ export class WorkflowEngine {
         if (matching) {
           matching.resolved = true;
           matching.resolvedAt = new Date().toISOString();
+          stateChanged = true;
         }
       }
     }
 
-    // Persist new notifications
-    if (newNotifications.length > 0) {
+    // Persist new notifications or resolved state transitions
+    if (newNotifications.length > 0 || stateChanged) {
       for (const n of newNotifications) {
         (db as any).data.notifications.unshift(n);
       }

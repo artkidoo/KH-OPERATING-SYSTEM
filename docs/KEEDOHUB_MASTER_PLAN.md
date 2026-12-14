@@ -1,10 +1,10 @@
 # KEEDOHUB — Master Plan & Product Constitution
 
-> **Status:** Locked in Phase 0  
+> **Status:** Historical Phase 0–10 Plan (Superseded by ADR-020 & ADR-021 for active product direction)  
 > **Repository:** `artkidoo/KH-OPERATING-SYSTEM`  
-> **Companion Documents:** [`README.md`](../README.md) · [`PHASE_STATUS.md`](./PHASE_STATUS.md) · [`ARCHITECTURE_DECISIONS.md`](./ARCHITECTURE_DECISIONS.md) · [`KEEDOHUB_BLUEPRINT_SPEC.md`](../KEEDOHUB_BLUEPRINT_SPEC.md)
-
-> **Historical document notice:** This roadmap predates the Artist-only product decision. ADR-020 in [`ARCHITECTURE_DECISIONS.md`](./ARCHITECTURE_DECISIONS.md) supersedes every Brand/Business customer-vertical requirement below. Do not use this document to reintroduce those experiences.
+> **Authoritative Current Docs:** [`README.md`](../README.md) · [`AGENTS.md`](../AGENTS.md) · [`PHASE_STATUS.md`](./PHASE_STATUS.md) · [`ARCHITECTURE_DECISIONS.md`](./ARCHITECTURE_DECISIONS.md)
+>
+> **Historical Document Notice:** This plan predates the Artist-only product consolidation (**ADR-020**) and Artist Career OS evolution (**ADR-021**). Every Brand/Business customer-vertical requirement below is retired/superseded. Do not use this document to reintroduce retired verticals; consult `README.md` and `docs/PHASE_STATUS.md` for current scope and roadmap.
 
 ---
 

@@ -133,6 +133,7 @@ export function ReleaseGrowthPlanPanel({
     try {
       const toOptNum = (v: string) => (v.trim() === "" ? undefined : Number(v));
       await api.releases.saveGrowthPlan(workspaceId, release.id, {
+        careerGoalId: gp.careerGoalId,
         targetAudiencePersona: persona.trim(),
         primaryGoal: primaryGoal.trim(),
         campaignStartDate: startDate.trim(),

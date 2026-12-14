@@ -1,7 +1,7 @@
-# KeedoHub Production Deployment, Recovery & Launch Runbook (Phase 10)
+# KeedoHub Production Deployment, Recovery & Launch Runbook
 
-> **Scope:** Authoritative operational runbook for deploying, configuring, monitoring, backing up, and rolling back **KeedoHub Creative OS** in production.  
-> **Companion Docs:** [`PHASE_STATUS.md`](./PHASE_STATUS.md) · [`ARCHITECTURE_DECISIONS.md`](./ARCHITECTURE_DECISIONS.md) · [`INTEGRATIONS_INVENTORY.md`](./INTEGRATIONS_INVENTORY.md) · [`PHASE9_PRODUCTION_RUNBOOK.md`](./PHASE9_PRODUCTION_RUNBOOK.md)
+> **Scope:** Authoritative operational runbook for deploying, configuring, monitoring, backing up, and rolling back the **KeedoHub Artist Career Operating Platform** in production.  
+> **Companion Docs:** [`PHASE_STATUS.md`](./PHASE_STATUS.md) · [`ARCHITECTURE_DECISIONS.md`](./ARCHITECTURE_DECISIONS.md) · [`INTEGRATIONS_INVENTORY.md`](./INTEGRATIONS_INVENTORY.md) · [`PRODUCTION_READINESS_CHECKLIST.md`](./PRODUCTION_READINESS_CHECKLIST.md)
 
 ---
 
@@ -67,7 +67,7 @@ All environment variables below are catalogued cleanly in `.env.example` (empty 
 ## 3. Database Schema, Migrations & Backup / Restore Procedures
 
 ### Schema Architecture
-- `PostgresStore` (`server/db/persistence.ts`) stores all **48** runtime collections (`ARRAY_COLLECTIONS` + `platform_settings`) in `kh_<collection>` JSONB tables with:
+- `PostgresStore` (`server/db/persistence.ts`) stores all **`88` array collections** (`ARRAY_COLLECTIONS`) plus **`platform_settings`** (**`89`** `kh_<collection>` JSONB tables) with:
   - Primary key `id TEXT PRIMARY KEY`
   - Workspace index `idx_kh_<collection>_workspace_id` on `workspace_id`
   - Row-Level Security policies (`kh_current_user_id()`, `kh_is_workspace_member()`)
@@ -75,7 +75,7 @@ All environment variables below are catalogued cleanly in `.env.example` (empty 
 - Note: `server/db/supabase_schema.sql` is a historical relational SQL schema **not wired** to runtime persistence. Do not apply it against the active `PostgresStore` database expecting runtime tables (`kh_*`) to map to it.
 
 ### Domain Migrations (`server/db/migrations.ts`)
-- Current migration version: **`v9`** (`runDomainMigrations`, deterministic, additive, idempotent).
+- Current migration version: **`v26`** (`runDomainMigrations`, deterministic, additive, idempotent; covers `v23` Brand OS retirement marker, `v24` Artist Artwork Studio, `v25` Artist Growth Engine, and `v26` Artist Experience).
 - Executes automatically before HTTP traffic starts inside `db.initialize()`.
 - Re-running against an already-migrated dataset yields `changed: false` and `appliedSteps: []`.
 
@@ -104,7 +104,7 @@ All environment variables below are catalogued cleanly in `.env.example` (empty 
    - Restore `KEEDOHUB_PRIVATE_AUDIO_DIR` from the matching timestamped audio archive so `AssetRecord.storageKey` references resolve cleanly.
    - Re-point `DATABASE_URL` / container and start single-replica instance; verify `GET /api/ready` returns `200` and counts in `checks.persistence.counts` match expectations.
 4. **Migration Rollback Limits:**
-   - Because `v1`–`v9` domain migrations are additive/non-destructive, rolling back the application container image generally remains compatible with migrated JSONB payloads.
+   - Because `v1`–`v26` domain migrations are additive/non-destructive, rolling back the application container image generally remains compatible with migrated JSONB payloads.
    - If a future code release introduces incompatible data mutations, **do not truncate tables live**; restore the pre-deploy `pg_dump` + audio snapshot to a clean database/volume and redeploy the previous known-good container tag.
 
 ---
@@ -163,7 +163,7 @@ None of the external providers can be verified in offline/credential-free sandbo
 ### Staging Validation & Live Cutover
 - [ ] Deploy release candidate to **staging** with live PostgreSQL + sandbox provider keys (`sk_test_`, `FLWSECK_TEST`, verified sandbox email).
 - [ ] Verify `GET /api/ready` returns `200`, `GET /server.cjs` and `GET /server.cjs.map` return `404`, and `dist/assets/*.js` loads cleanly with valid CSP headers and HSTS.
-- [ ] Run manual Playwright/browser smoke flow in staging: signup -> email verification -> Artist release cover gate + private audio upload/Range playback -> Brand DNA + moment request -> Admin QC & delivery -> Sandbox checkout & webhook confirmation -> `SIGTERM` graceful restart persistence check.
+- [ ] Run manual Playwright/browser smoke flow in staging: signup -> email verification -> Artist DNA + Career Goal -> Artist release cover gate, Launch Room & private audio upload/Range playback -> creative request + Admin QC & delivery -> retired Brand route `410 LEGACY_WORKSPACE_RETIRED` verification -> Sandbox checkout & webhook confirmation -> `SIGTERM` graceful restart persistence check.
 - [ ] Take pre-cutover PostgreSQL `pg_dump` + private audio backup snapshot.
 - [ ] Promote release image to **production** (`min=1, max=1`), verify `GET /api/health` & `GET /api/ready` (`200`), and monitor error logs, webhook traffic, and outbox health for 30 minutes.
 

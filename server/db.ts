@@ -434,6 +434,7 @@ export interface MilestoneRecord {
   projectId?: string;
   projectTitle?: string;
   releaseId?: string;
+  goalId?: string;
   title: string;
   targetDate: string;
   status: 'pending' | 'in-progress' | 'achieved' | 'postponed' | 'cancelled';
@@ -634,6 +635,7 @@ export interface ReleaseRecord {
   archiveReason?: string;
   archivedBy?: string;
   growthPlan?: {
+    careerGoalId?: string;
     targetAudiencePersona?: string;
     primaryGoal?: string;
     campaignStartDate?: string;
@@ -2126,7 +2128,7 @@ export interface GrowthInsightRecord {
   generatedAt: string;
 }
 
-export type WorkspaceGoalCategory = 'release' | 'campaign' | 'content' | 'engagement' | 'conversion' | 'custom';
+export type WorkspaceGoalCategory = 'release' | 'campaign' | 'content' | 'engagement' | 'conversion' | 'audience' | 'creative' | 'identity' | 'opportunities' | 'live' | 'custom';
 export type WorkspaceGoalStatus = 'on_track' | 'at_risk' | 'behind' | 'achieved';
 
 export interface WorkspaceGoalRecord {
@@ -2134,11 +2136,17 @@ export interface WorkspaceGoalRecord {
   workspaceId: string;
   title: string;
   category: WorkspaceGoalCategory;
-  targetMetric: 'views' | 'streams' | 'content_count' | 'engagement_rate' | 'conversions' | 'reach' | 'revenue';
+  targetMetric: 'views' | 'streams' | 'content_count' | 'engagement_rate' | 'conversions' | 'reach' | 'revenue' | 'milestones' | 'fans' | 'releases' | 'custom';
   targetValue: number;
   currentValue: number;
   unit: string;
   deadline?: string;
+  timeframe?: string;
+  targetOutcome?: string;
+  objectiveArea?: string;
+  releaseId?: string;
+  notes?: string;
+  completedAt?: string;
   entityId?: string;
   entityType?: 'release' | 'campaign' | 'platform' | 'workspace';
   status: WorkspaceGoalStatus;
@@ -2523,7 +2531,12 @@ export interface GrowthRecommendationStateRecord {
   id: string;
   workspaceId: string;
   recommendationId: string;
-  status: "active" | "completed" | "dismissed";
+  status: "active" | "snoozed" | "completed" | "dismissed";
+  snoozedUntil?: string;
+  conditionSignature?: string;
+  completedAt?: string;
+  dismissedAt?: string;
+  reopenedAt?: string;
   updatedBy?: string;
   updatedAt: string;
 }
@@ -4982,6 +4995,11 @@ export class Database {
         }
       });
     }
+    if (Array.isArray(this.data.growth_recommendation_states)) {
+      this.data.growth_recommendation_states = this.data.growth_recommendation_states.filter(
+        (s) => !(s.workspaceId === workspaceId && s.recommendationId.endsWith(`_${releaseId}`))
+      );
+    }
     this.save();
     return release;
   }
@@ -5104,10 +5122,17 @@ export class Database {
       // Cleanup workspace goals
       if (this.data.workspace_goals) {
         this.data.workspace_goals.forEach((g) => {
-          if (g.workspaceId === workspaceId && g.entityId === releaseId) {
+          if (g.workspaceId === workspaceId && (g.entityId === releaseId || g.releaseId === releaseId)) {
             delete g.entityId;
+            delete g.releaseId;
           }
         });
+      }
+      // Cleanup recommendation states anchored to this release
+      if (Array.isArray(this.data.growth_recommendation_states)) {
+        this.data.growth_recommendation_states = this.data.growth_recommendation_states.filter(
+          (s) => !(s.workspaceId === workspaceId && s.recommendationId.endsWith(`_${releaseId}`))
+        );
       }
       this.save();
     }
@@ -8072,7 +8097,14 @@ export class Database {
     const initialLen = this.data.milestones.length;
     this.data.milestones = this.data.milestones.filter((m) => !(m.id === milestoneId && m.workspaceId === workspaceId));
     const deleted = this.data.milestones.length < initialLen;
-    if (deleted) this.save();
+    if (deleted) {
+      if (Array.isArray(this.data.growth_recommendation_states)) {
+        this.data.growth_recommendation_states = this.data.growth_recommendation_states.filter(
+          (s) => !(s.workspaceId === workspaceId && s.recommendationId.endsWith(`_${milestoneId}`))
+        );
+      }
+      this.save();
+    }
     return deleted;
   }
 
@@ -8903,7 +8935,13 @@ export class Database {
     const goal = this.getWorkspaceGoalById(workspaceId, id);
     if (!goal) return undefined;
 
-    Object.assign(goal, updates, { updatedAt: new Date().toISOString() });
+    const safeUpdates = stripImmutableFields(updates);
+    if (safeUpdates.status === "achieved" && !goal.completedAt && !safeUpdates.completedAt) {
+      safeUpdates.completedAt = new Date().toISOString();
+    } else if (safeUpdates.status && safeUpdates.status !== "achieved") {
+      safeUpdates.completedAt = undefined;
+    }
+    Object.assign(goal, safeUpdates, { updatedAt: new Date().toISOString() });
     this.persist();
     return goal;
   }
@@ -8915,7 +8953,28 @@ export class Database {
       (g) => !(g.id === id && g.workspaceId === workspaceId)
     );
     const deleted = this.data.workspace_goals.length < initialLen;
-    if (deleted) this.persist();
+    if (deleted) {
+      if (Array.isArray(this.data.milestones)) {
+        this.data.milestones.forEach((m) => {
+          if (m.workspaceId === workspaceId && m.goalId === id) {
+            delete m.goalId;
+          }
+        });
+      }
+      if (Array.isArray(this.data.releases)) {
+        this.data.releases.forEach((r) => {
+          if (r.workspaceId === workspaceId && r.growthPlan?.careerGoalId === id) {
+            delete r.growthPlan.careerGoalId;
+          }
+        });
+      }
+      if (Array.isArray(this.data.growth_recommendation_states)) {
+        this.data.growth_recommendation_states = this.data.growth_recommendation_states.filter(
+          (s) => !(s.workspaceId === workspaceId && s.recommendationId.endsWith(`_${id}`))
+        );
+      }
+      this.persist();
+    }
     return deleted;
   }
 
@@ -11751,8 +11810,12 @@ export class Database {
   public upsertGrowthRecommendationState(
     workspaceId: string,
     recommendationId: string,
-    status: "active" | "completed" | "dismissed",
-    updatedBy?: string
+    status: "active" | "snoozed" | "completed" | "dismissed",
+    updatedBy?: string,
+    meta?: {
+      snoozedUntil?: string;
+      conditionSignature?: string;
+    }
   ): GrowthRecommendationStateRecord {
     if (!Array.isArray(this.data.growth_recommendation_states)) {
       this.data.growth_recommendation_states = [];
@@ -11762,9 +11825,25 @@ export class Database {
       (s) => s.workspaceId === workspaceId && s.recommendationId === recommendationId
     );
     if (existing) {
+      const prevStatus = existing.status;
       existing.status = status;
       existing.updatedBy = updatedBy;
       existing.updatedAt = now;
+      if (status === "snoozed") {
+        existing.snoozedUntil = meta?.snoozedUntil;
+      } else {
+        delete existing.snoozedUntil;
+      }
+      if (meta?.conditionSignature !== undefined) {
+        existing.conditionSignature = meta.conditionSignature;
+      }
+      if (status === "completed") {
+        existing.completedAt = now;
+      } else if (status === "dismissed") {
+        existing.dismissedAt = now;
+      } else if (status === "active" && prevStatus !== "active") {
+        existing.reopenedAt = now;
+      }
       this.persist();
       return existing;
     }
@@ -11773,6 +11852,10 @@ export class Database {
       workspaceId,
       recommendationId,
       status,
+      ...(status === "snoozed" && meta?.snoozedUntil ? { snoozedUntil: meta.snoozedUntil } : {}),
+      ...(meta?.conditionSignature !== undefined ? { conditionSignature: meta.conditionSignature } : {}),
+      ...(status === "completed" ? { completedAt: now } : {}),
+      ...(status === "dismissed" ? { dismissedAt: now } : {}),
       updatedBy,
       updatedAt: now,
     };

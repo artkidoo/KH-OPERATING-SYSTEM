@@ -426,6 +426,7 @@ export interface Milestone {
   projectId?: string;
   projectTitle?: string;
   releaseId?: string;
+  goalId?: string;
   title: string;
   targetDate: string;
   status: 'pending' | 'in-progress' | 'achieved' | 'postponed' | 'cancelled';
@@ -2824,7 +2825,7 @@ export interface GrowthInsight {
   generatedAt: string;
 }
 
-export type WorkspaceGoalCategory = 'release' | 'campaign' | 'content' | 'engagement' | 'conversion' | 'custom';
+export type WorkspaceGoalCategory = 'release' | 'campaign' | 'content' | 'engagement' | 'conversion' | 'audience' | 'creative' | 'identity' | 'opportunities' | 'live' | 'custom';
 export type WorkspaceGoalStatus = 'on_track' | 'at_risk' | 'behind' | 'achieved';
 
 export interface WorkspaceGoal {
@@ -2832,11 +2833,17 @@ export interface WorkspaceGoal {
   workspaceId: string;
   title: string;
   category: WorkspaceGoalCategory;
-  targetMetric: 'views' | 'streams' | 'content_count' | 'engagement_rate' | 'conversions' | 'reach' | 'revenue';
+  targetMetric: 'views' | 'streams' | 'content_count' | 'engagement_rate' | 'conversions' | 'reach' | 'revenue' | 'milestones' | 'fans' | 'releases' | 'custom';
   targetValue: number;
   currentValue: number;
   unit: string;
   deadline?: string;
+  timeframe?: string;
+  targetOutcome?: string;
+  objectiveArea?: string;
+  releaseId?: string;
+  notes?: string;
+  completedAt?: string;
   entityId?: string;
   entityType?: 'release' | 'campaign' | 'platform' | 'workspace';
   status: WorkspaceGoalStatus;
@@ -6102,6 +6109,7 @@ export interface ReleaseGrowthExperiment {
 }
 
 export interface ReleaseGrowthPlan {
+  careerGoalId?: string;
   targetAudiencePersona?: string;
   primaryGoal?: string;
   campaignStartDate?: string;
@@ -6470,4 +6478,247 @@ export interface FeedAnnouncementItem {
   updatedAt: string;
   createdBy?: string;
 }
+
+export interface CareerMapMilestoneItem {
+  id: string;
+  goalId?: string;
+  releaseId?: string;
+  title: string;
+  targetDate: string;
+  status: Milestone['status'];
+  completed: boolean;
+  isOverdue: boolean;
+  isApproaching: boolean;
+  notes?: string;
+}
+
+export interface CareerGoalLinkedReleaseAttribution {
+  releaseId: string;
+  title: string;
+  releaseType: string;
+  releaseDate: string;
+  status: string;
+  publicEnabled: boolean;
+  publicSlug?: string;
+  smartLinkCount: number;
+  coverReady: boolean;
+  masterAudioCount: number;
+  checklistDone: number;
+  checklistTotal: number;
+  measuredPageViews: number;
+  measuredSmartLinkClicks: number;
+  consentedFanSignups: number;
+  contentCount: number;
+  publishedContentCount: number;
+  creativeCount: number;
+  artistEnteredOutcomes: {
+    hasOutcomes: boolean;
+    streamsEntered?: number;
+    preSavesEntered?: number;
+    playlistAddsEntered?: number;
+    sharesEntered?: number;
+    actualOutcomeNotes?: string;
+  };
+}
+
+export interface CareerGoalAttributionSummary {
+  linkedReleasesCount: number;
+  activeSmartLinksCount: number;
+  measuredPageViews: number;
+  measuredSmartLinkClicks: number;
+  consentedFanSignups: number;
+  artistEnteredStreams: number;
+  artistEnteredPreSaves: number;
+  artistEnteredPlaylistAdds: number;
+  artistEnteredShares: number;
+  releasesWithOutcomesCount: number;
+  attributionBasis: string;
+}
+
+export interface CareerMapGoalView {
+  goal: WorkspaceGoal;
+  isOverdue: boolean;
+  linkedRelease: {
+    id: string;
+    title: string;
+    releaseType: string;
+    releaseDate: string;
+    status: string;
+  } | null;
+  linkedReleases: CareerGoalLinkedReleaseAttribution[];
+  attribution: CareerGoalAttributionSummary;
+  milestones: CareerMapMilestoneItem[];
+  completedMilestones: number;
+  totalMilestones: number;
+  overdueMilestones: number;
+  linkedContentCount: number;
+  linkedCreativeCount: number;
+  nextAction: ArtistNextAction | null;
+}
+
+export interface ArtistNextAction {
+  id: string;
+  title: string;
+  reason: string;
+  priority: 'urgent' | 'high' | 'medium';
+  category: 'identity' | 'release' | 'content' | 'creative' | 'goal' | 'milestone' | 'outcome' | 'audience';
+  actionLabel: string;
+  targetSection: string;
+  targetSubTab?: string;
+  targetReleaseId?: string;
+  targetGoalId?: string;
+  targetMilestoneId?: string;
+  ruleBasis: string;
+  lifecycleStatus?: 'active' | 'snoozed' | 'dismissed' | 'completed' | 'reopened';
+  snoozedUntil?: string;
+  canComplete?: boolean;
+  completionNote?: string;
+  conditionSignature?: string;
+  updatedAt?: string;
+}
+
+export interface ReleaseGrowthConnection {
+  releaseId: string;
+  title: string;
+  releaseType: string;
+  releaseDate: string;
+  status: string;
+  daysUntilRelease: number | null;
+  isPastReleaseDate: boolean;
+  linkedGoal: {
+    id: string;
+    title: string;
+    targetOutcome?: string;
+    status: WorkspaceGoalStatus;
+  } | null;
+  preLaunchChecklist: Array<{ key: string; label: string; done: boolean; targetSection: string }>;
+  remainingPreLaunchActions: string[];
+  connectedCreative: {
+    coverReady: boolean;
+    masterAudioCount: number;
+    requestsCount: number;
+    deliveredCount: number;
+    inProgressCount: number;
+    pendingReviewCount: number;
+  };
+  connectedContent: {
+    total: number;
+    ideaOrDraft: number;
+    scheduled: number;
+    published: number;
+    loggedOutcomes: number;
+  };
+  postReleaseActions: Array<{
+    id: string;
+    label: string;
+    reason: string;
+    completed: boolean;
+    targetSection: string;
+  }>;
+  recordedOutcomes: {
+    hasArtistEnteredOutcomes: boolean;
+    streamsEntered?: number;
+    preSavesEntered?: number;
+    playlistAddsEntered?: number;
+    sharesEntered?: number;
+    actualOutcomeNotes?: string;
+    updatedAt?: string;
+    measuredPageViews: number;
+    measuredSmartLinkClicks: number;
+    measuredFanSignups: number;
+  };
+  outcomeNextStep: {
+    title: string;
+    reason: string;
+    actionLabel: string;
+    targetSection: string;
+  };
+}
+
+export interface ArtistMeaningfulProgress {
+  systemDerived: {
+    goalsAchieved: number;
+    goalsActive: number;
+    goalsTotal: number;
+    careerMilestonesCompleted: number;
+    careerMilestonesTotal: number;
+    overdueMilestonesCount: number;
+    releasePrepMilestonesCompleted: number;
+    releasePrepMilestonesTotal: number;
+    creativeDeliverablesReady: number;
+    creativeWorkInProgress: number;
+    plannedContentPublished: number;
+    plannedContentScheduled: number;
+    plannedContentTotal: number;
+    releasesRegistered: number;
+    releasesWithPublicPage: number;
+    directFansConsented: number;
+    measuredPageViews30d: number;
+    measuredSmartLinkClicks30d: number;
+  };
+  artistEntered: {
+    releasesWithOutcomesLogged: number;
+    releasesTotal: number;
+    contentWithOutcomesLogged: number;
+    contentTotal: number;
+    totalStreamsEntered: number;
+    totalPreSavesEntered: number;
+    totalPlaylistAddsEntered: number;
+    totalSharesEntered: number;
+    totalPostViewsEntered: number;
+    totalPostSavesEntered: number;
+    latestOutcomeNote?: string;
+  };
+  verifiedExternal: {
+    connectedProvidersCount: number;
+    providers: Array<{
+      id: string;
+      name: string;
+      status: 'Not connected';
+      note: string;
+    }>;
+  };
+  unavailable: Array<{
+    metric: string;
+    reason: string;
+    alternative: string;
+  }>;
+}
+
+export interface ArtistGrowthIntelligence {
+  workspaceId: string;
+  artistName: string;
+  evaluatedAt: string;
+  careerMap: {
+    goals: CareerMapGoalView[];
+    unassignedMilestones: CareerMapMilestoneItem[];
+    summary: {
+      totalGoals: number;
+      activeGoals: number;
+      achievedGoals: number;
+      overdueGoals: number;
+      goalsWithoutMilestones: number;
+      totalMilestones: number;
+      completedMilestones: number;
+      overdueMilestones: number;
+    };
+    unassignedActivity: {
+      unassignedReleasesCount: number;
+      unassignedSmartLinksCount: number;
+      unassignedPageViews: number;
+      unassignedSmartLinkClicks: number;
+      unassignedFanSignups: number;
+      note: string;
+    };
+  };
+  nextActions: ArtistNextAction[];
+  managedActions: {
+    snoozed: ArtistNextAction[];
+    dismissed: ArtistNextAction[];
+    completed: ArtistNextAction[];
+  };
+  releaseConnections: ReleaseGrowthConnection[];
+  progress: ArtistMeaningfulProgress;
+}
+
 

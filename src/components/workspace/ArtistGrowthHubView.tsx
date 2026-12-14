@@ -4,6 +4,7 @@ import { useWorkspace } from "../../context/WorkspaceContext";
 import { api } from "../../services/api";
 import type {
   ArtistFan,
+  ArtistGrowthIntelligence,
   ArtistGrowthOverview,
   CuratorProfile,
   DiscoveryPlaylist,
@@ -52,6 +53,7 @@ export function ArtistGrowthHubView({
 
   // Tab 1: Growth & Attribution
   const [overview, setOverview] = useState<ArtistGrowthOverview | null>(null);
+  const [intelligence, setIntelligence] = useState<ArtistGrowthIntelligence | null>(null);
   const [attribution, setAttribution] = useState<any>(null);
   const [integrations, setIntegrations] = useState<GrowthIntegrationStatus[]>([]);
   const [loadingGrowth, setLoadingGrowth] = useState(true);
@@ -110,14 +112,16 @@ export function ArtistGrowthHubView({
     if (enhance) setEnhancingAi(true);
     else setLoadingGrowth(true);
     try {
-      const [ovRes, attrRes, intRes] = await Promise.all([
+      const [ovRes, attrRes, intRes, intelRes] = await Promise.all([
         api.growth.getOverview(activeWorkspace.id, enhance),
         api.growth.getAttribution(activeWorkspace.id),
         api.growth.getIntegrations(activeWorkspace.id),
+        api.growth.getIntelligence(activeWorkspace.id).catch(() => ({ intelligence: null })),
       ]);
       setOverview(ovRes.overview);
       setAttribution(attrRes);
       setIntegrations(intRes.integrations || []);
+      setIntelligence(intelRes.intelligence || null);
     } catch (err: any) {
       onNotify(err?.message || "Failed to load Growth Intelligence", "error");
     } finally {
@@ -541,6 +545,75 @@ export function ArtistGrowthHubView({
                           </button>
                         </form>
                       )}
+                    </div>
+                  </div>
+                )}
+
+                {intelligence && (
+                  <div className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] p-4 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <h3 className="text-xs font-bold text-[var(--bento-text)]">
+                          Career Map &amp; Meaningful Progress
+                        </h3>
+                        <p className="text-[11px] text-[var(--bento-muted)]">
+                          {intelligence.careerMap.summary.activeGoals} active objective
+                          {intelligence.careerMap.summary.activeGoals === 1 ? "" : "s"} ·{" "}
+                          {intelligence.progress.systemDerived.creativeDeliverablesReady} creative deliverable
+                          {intelligence.progress.systemDerived.creativeDeliverablesReady === 1 ? "" : "s"} ready ·{" "}
+                          {intelligence.progress.systemDerived.plannedContentPublished} post
+                          {intelligence.progress.systemDerived.plannedContentPublished === 1 ? "" : "s"} published
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => onNavigateSection("home")}
+                        className="min-h-[36px] rounded-lg border border-[var(--bento-border)] bg-[var(--bento-card)] px-3 py-1.5 text-[11px] font-bold text-[var(--bento-text)] hover:border-[var(--accent-border)] cursor-pointer"
+                      >
+                        Open Career Map
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs tabular-nums">
+                      <div className="rounded-lg border border-[var(--bento-border)] bg-[var(--bento-card)] p-2.5">
+                        <p className="text-[10px] font-mono uppercase text-[var(--bento-subtle)]">
+                          Career Objectives
+                        </p>
+                        <p className="text-sm font-bold text-[var(--bento-text)] mt-0.5">
+                          {intelligence.careerMap.summary.achievedGoals}/
+                          {intelligence.careerMap.summary.totalGoals} achieved
+                        </p>
+                      </div>
+                      <div className="rounded-lg border border-[var(--bento-border)] bg-[var(--bento-card)] p-2.5">
+                        <p className="text-[10px] font-mono uppercase text-[var(--bento-subtle)]">
+                          Milestones Done
+                        </p>
+                        <p className="text-sm font-bold text-[var(--bento-text)] mt-0.5">
+                          {intelligence.careerMap.summary.completedMilestones}/
+                          {intelligence.careerMap.summary.totalMilestones}
+                          {intelligence.careerMap.summary.overdueMilestones > 0
+                            ? ` (${intelligence.careerMap.summary.overdueMilestones} overdue)`
+                            : ""}
+                        </p>
+                      </div>
+                      <div className="rounded-lg border border-[var(--bento-border)] bg-[var(--bento-card)] p-2.5">
+                        <p className="text-[10px] font-mono uppercase text-[var(--bento-subtle)]">
+                          Artist-Entered Outcomes
+                        </p>
+                        <p className="text-sm font-bold text-[var(--bento-text)] mt-0.5">
+                          {intelligence.progress.artistEntered.releasesWithOutcomesLogged} release
+                          {intelligence.progress.artistEntered.releasesWithOutcomesLogged === 1 ? "" : "s"} logged
+                        </p>
+                      </div>
+                      <div className="rounded-lg border border-[var(--bento-border)] bg-[var(--bento-card)] p-2.5">
+                        <p className="text-[10px] font-mono uppercase text-[var(--bento-subtle)]">
+                          External Providers
+                        </p>
+                        <p className="text-sm font-bold text-[var(--bento-muted)] mt-0.5">
+                          {intelligence.progress.verifiedExternal.connectedProvidersCount === 0
+                            ? "Not Connected"
+                            : `${intelligence.progress.verifiedExternal.connectedProvidersCount} connected`}
+                        </p>
+                      </div>
                     </div>
                   </div>
                 )}

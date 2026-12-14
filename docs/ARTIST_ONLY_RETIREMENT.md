@@ -51,20 +51,21 @@ Before any production schema/data deletion or archival migration:
 
 ## Integration truth table
 
-| Capability | Repository state | Live verification |
+| **Capability** | **Repository state** | **Live verification** |
 |---|---|---|
 | Paystack and Flutterwave membership billing | Server checkout, verification, and webhook code exists; credential-gated | Not live-connected or credential-verified for this task. |
-| Gemini text generation | Server SDK adapter exists; credential-gated with non-AI fallback | No live provider response verified for this task. |
-| Spotify, Apple Music, YouTube, social, storage, email, analytics and other workspace catalog entries | Metadata/reference-only; no OAuth, provider sync, upload, publish, or messaging flow | Unsupported as a live connection. Catalog now exposes no OAuth scopes or auto-sync claims. |
-| Cloudflare R2/S3, Resend, Sentry and PostHog | No operational connector implemented in this milestone | Not available. |
+| Gemini text & Artwork Studio (`@google/genai`) | Server SDK adapter exists (`geminiClient.ts`, `artistArtworkRoutes.ts`); credential-gated with non-AI fallback | No live provider response verified for this task. |
+| Transactional email (Resend / SendGrid) | Server outbox & delivery adapter exists (`server/notifications/emailDeliveryService.ts`); credential-gated with `disabled`/`sandbox` modes | No live provider response verified for this task. |
+| Spotify, Apple Music, YouTube, social, storage, marketing email, analytics and other workspace catalog entries | Metadata/reference-only (`src/integrations/providerRegistry.ts`); no OAuth, provider sync, upload, publish, or messaging flow | Unsupported as a live connection. Catalog exposes no OAuth scopes or auto-sync claims. |
+| Cloudflare R2/S3, Sentry and PostHog | No operational connector implemented | Not available. |
 
-Server keys being configured is not proof of a successful provider connection. Payment and AI cards must be read as server capability indicators, not verified provider health.
+Server keys being configured is not proof of a successful provider connection. Payment, email, and AI readiness indicators must be read as server configuration status, not verified live provider health.
 
 ## Existing Artist experience and Release Launch Room
 
-- Regression coverage exercises Artist signup/onboarding, Artist DNA, releases, creative request lifecycle, membership, lifecycle summaries, and workspace isolation. It does not constitute a visual or accessibility audit of all five destinations.
-- “Release Launch Room” currently renames the existing release workflow; it is not evidence that collaborator coordination, fan signup/consent, promotion automation, or post-release attribution is implemented end-to-end. Do not advertise those missing capabilities.
-- No new release dashboard or speculative metrics were added in this milestone.
+- Regression coverage exercises Artist signup/onboarding, Artist DNA, releases, Launch Room 2.0, Artwork Studio, Growth Intelligence & Next Action lifecycle, Career Goal attribution, Fan CRM & public fan capture, Career Journey & Personalized Feed, creative request lifecycle, membership, and workspace isolation. It does not constitute a formal WCAG accessibility or visual audit of all five destinations.
+- **What is implemented today:** Release Launch Room (`ReleaseLaunchRoom.tsx`) provides cover-first gating, tracklist/audio coordination, persisted release milestones, linked content plans, public smart-link pages & KeedoHub-measured view/click tracking (`growth_tracking_events`), public fan signup/consent (`POST /api/public/artists/:slug/fans`), collaborator & curator discovery (`careerNetworkRoutes.ts`, `audienceDiscoveryRoutes.ts`), artist-entered outcome metrics, and release-to-career-goal attribution (`artistGrowthIntelligence.ts`).
+- **What remains unimplemented (do not claim otherwise):** Automatic social media publishing, bulk email blast campaigns, and live Spotify/Apple Music/YouTube DSP OAuth metric sync remain unsupported; destination links and artist-entered outcomes are persisted records rather than external DSP sync.
 
 ## Test baseline and environment
 
@@ -82,10 +83,10 @@ Server keys being configured is not proof of a successful provider connection. P
 
 ## Remaining work
 
-- Remove or formally re-scope the remaining admin Brand Catalog controls and dormant Brand Creative modules after confirming they have no Artist/document-template dependency. Member access is blocked; admin control endpoints remain and are not historical recovery APIs.
-- Complete a visual, keyboard-accessibility, and responsive audit of all five member destinations; current regression coverage is not a substitute for that review.
-- Perform the production inventory/backup checklist before any destructive cleanup.
-- Validate live payment and Gemini connections only with authorized credentials; Spotify, Apple Music, YouTube, object storage, email delivery, observability, and analytics connectors remain unimplemented or metadata-only.
+- Remove or formally re-scope the remaining dormant admin Brand Catalog / Brand OS server compatibility handlers and legacy types after confirming zero Artist/document-template dependency. Member access is blocked (`410`); retired endpoints are not historical recovery APIs.
+- Complete a visual, keyboard-accessibility, and responsive audit of all five member destinations (`Home`, `Creative Dept`, `My Work`, `Documents`, `Membership`); automated regression coverage is not a substitute for formal accessibility review.
+- Perform the production inventory/backup checklist (`docs/PRODUCTION_READINESS_CHECKLIST.md`) before any destructive cleanup.
+- Validate live payment, Resend/SendGrid email, and Gemini connections only with authorized staging/production credentials; Spotify, Apple Music, YouTube, R2/S3 object storage, observability, and external analytics connectors remain unimplemented or metadata-only.
 
 ## Milestone 6 dependency and production inventory
 

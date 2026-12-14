@@ -339,10 +339,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     const controller = new AbortController();
     void fetchOverviewStats();
     const timer = setInterval(() => void fetchAdminUnreadCount(controller.signal), 30000);
-    const onChanged = () => void fetchAdminUnreadCount();
+    let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+    const onChanged = () => {
+      if (debounceTimer) clearTimeout(debounceTimer);
+      debounceTimer = setTimeout(() => void fetchAdminUnreadCount(controller.signal), 300);
+    };
     window.addEventListener("keedohub:notifications-changed", onChanged);
     return () => {
       controller.abort();
+      if (debounceTimer) clearTimeout(debounceTimer);
       clearInterval(timer);
       window.removeEventListener("keedohub:notifications-changed", onChanged);
     };

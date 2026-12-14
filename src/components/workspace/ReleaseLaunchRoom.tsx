@@ -1,24 +1,29 @@
 import React, { useEffect, useMemo, useState } from "react";
 import {
+  ArrowRight,
   CalendarDays,
   Check,
+  CheckCircle2,
   Circle,
+  Compass,
   Copy,
   ExternalLink,
   FileText,
   Globe2,
-  ListChecks,
   Plus,
+  Save,
   Sparkles,
   Target,
   TrendingUp,
 } from "lucide-react";
 import { api } from "../../services/api";
 import type {
+  ArtistGrowthIntelligence,
   ArtistReleasePlan,
   ContentItem,
   Milestone,
   Release,
+  WorkspaceGoal,
 } from "../../types";
 
 type LaunchTab = "overview" | "timeline" | "creative" | "content" | "links" | "results";
@@ -41,6 +46,8 @@ export function ReleaseLaunchRoom({
   const [tab, setTab] = useState<LaunchTab>("overview");
   const [milestones, setMilestones] = useState<Milestone[]>([]);
   const [contentItems, setContentItems] = useState<ContentItem[]>([]);
+  const [goals, setGoals] = useState<WorkspaceGoal[]>([]);
+  const [intelligence, setIntelligence] = useState<ArtistGrowthIntelligence | null>(null);
   const [loading, setLoading] = useState(true);
   const [newTaskTitle, setNewTaskTitle] = useState("");
   const [newTaskDate, setNewTaskDate] = useState(release.releaseDate || "");
@@ -48,17 +55,76 @@ export function ReleaseLaunchRoom({
   const [newContentDate, setNewContentDate] = useState(release.releaseDate || "");
   const [saving, setSaving] = useState(false);
 
+  // Career Goal link state
+  const [selectedGoalId, setSelectedGoalId] = useState<string>(
+    release.growthPlan?.careerGoalId || ""
+  );
+
+  // Inline artist-entered outcome fields
+  const [streamsEntered, setStreamsEntered] = useState<string>(
+    release.growthPlan?.actualReachSummary?.streamsEntered !== undefined
+      ? String(release.growthPlan.actualReachSummary.streamsEntered)
+      : ""
+  );
+  const [preSavesEntered, setPreSavesEntered] = useState<string>(
+    release.growthPlan?.actualReachSummary?.preSavesEntered !== undefined
+      ? String(release.growthPlan.actualReachSummary.preSavesEntered)
+      : ""
+  );
+  const [playlistAddsEntered, setPlaylistAddsEntered] = useState<string>(
+    release.growthPlan?.actualReachSummary?.playlistAddsEntered !== undefined
+      ? String(release.growthPlan.actualReachSummary.playlistAddsEntered)
+      : ""
+  );
+  const [sharesEntered, setSharesEntered] = useState<string>(
+    release.growthPlan?.actualReachSummary?.sharesEntered !== undefined
+      ? String(release.growthPlan.actualReachSummary.sharesEntered)
+      : ""
+  );
+  const [outcomeNotes, setOutcomeNotes] = useState<string>(
+    release.growthPlan?.actualOutcomeNotes || ""
+  );
+
+  useEffect(() => {
+    setSelectedGoalId(release.growthPlan?.careerGoalId || "");
+    setStreamsEntered(
+      release.growthPlan?.actualReachSummary?.streamsEntered !== undefined
+        ? String(release.growthPlan.actualReachSummary.streamsEntered)
+        : ""
+    );
+    setPreSavesEntered(
+      release.growthPlan?.actualReachSummary?.preSavesEntered !== undefined
+        ? String(release.growthPlan.actualReachSummary.preSavesEntered)
+        : ""
+    );
+    setPlaylistAddsEntered(
+      release.growthPlan?.actualReachSummary?.playlistAddsEntered !== undefined
+        ? String(release.growthPlan.actualReachSummary.playlistAddsEntered)
+        : ""
+    );
+    setSharesEntered(
+      release.growthPlan?.actualReachSummary?.sharesEntered !== undefined
+        ? String(release.growthPlan.actualReachSummary.sharesEntered)
+        : ""
+    );
+    setOutcomeNotes(release.growthPlan?.actualOutcomeNotes || "");
+  }, [release.id, release.updatedAt]);
+
   const load = async () => {
     setLoading(true);
     try {
-      const [milestoneRes, contentRes] = await Promise.all([
+      const [milestoneRes, contentRes, goalsRes, intelRes] = await Promise.all([
         api.milestones.list(workspaceId, undefined, release.id),
         api.contentItems.list(workspaceId),
+        api.goals.list(workspaceId).catch(() => ({ goals: [] })),
+        api.growth.getIntelligence(workspaceId).catch(() => null),
       ]);
       setMilestones((milestoneRes.milestones || []).filter((item) => item.releaseId === release.id));
       setContentItems(
         (contentRes.contentItems || []).filter((item) => item.releaseId === release.id)
       );
+      setGoals(goalsRes.goals || []);
+      setIntelligence(intelRes?.intelligence || null);
     } catch (err: any) {
       onNotify(err?.message || "Unable to load this release workspace", "error");
     } finally {
@@ -69,6 +135,11 @@ export function ReleaseLaunchRoom({
   useEffect(() => {
     void load();
   }, [workspaceId, release.id]);
+
+  const releaseConnection = useMemo(() => {
+    if (!intelligence) return null;
+    return intelligence.releaseConnections.find((rc) => rc.releaseId === release.id) || null;
+  }, [intelligence, release.id]);
 
   const completedTasks = milestones.filter((item) => item.completed).length;
   const upcomingTasks = milestones
@@ -98,6 +169,7 @@ export function ReleaseLaunchRoom({
         title: newTaskTitle.trim(),
         targetDate: newTaskDate,
         releaseId: release.id,
+        goalId: releaseConnection?.linkedGoal?.id || selectedGoalId || undefined,
         status: "pending",
         completed: false,
       });
@@ -153,6 +225,53 @@ export function ReleaseLaunchRoom({
     }
   };
 
+  const saveLinkedCareerGoal = async (nextGoalId: string) => {
+    setSelectedGoalId(nextGoalId);
+    setSaving(true);
+    try {
+      await api.releases.saveGrowthPlan(workspaceId, release.id, {
+        careerGoalId: nextGoalId || undefined,
+      });
+      await load();
+      await onRefresh();
+      onNotify(
+        nextGoalId ? "Release connected to career objective." : "Career objective link cleared.",
+        "success"
+      );
+    } catch (err: any) {
+      onNotify(err?.message || "Unable to update linked career objective", "error");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const saveRecordedOutcomes = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSaving(true);
+    try {
+      const toOptNum = (v: string) => (v.trim() === "" ? undefined : Math.max(0, Number(v)));
+      await api.releases.saveGrowthPlan(workspaceId, release.id, {
+        careerGoalId: selectedGoalId || undefined,
+        actualOutcomeNotes: outcomeNotes.trim(),
+        actualReachSummary: {
+          streamsEntered: toOptNum(streamsEntered),
+          preSavesEntered: toOptNum(preSavesEntered),
+          playlistAddsEntered: toOptNum(playlistAddsEntered),
+          sharesEntered: toOptNum(sharesEntered),
+          entrySource: "artist_entered",
+          updatedAt: new Date().toISOString(),
+        },
+      });
+      await load();
+      await onRefresh();
+      onNotify("Release outcomes saved (artist-entered).", "success");
+    } catch (err: any) {
+      onNotify(err?.message || "Unable to save release outcomes", "error");
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const copyText = async (text: string, label: string) => {
     try {
       await navigator.clipboard.writeText(text);
@@ -175,6 +294,9 @@ export function ReleaseLaunchRoom({
     typeof window !== "undefined" && release.publicEnabled
       ? `${window.location.origin}/r/${release.publicSlug || release.title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`
       : "";
+
+  const activeGoalRecord =
+    goals.find((g) => g.id === (selectedGoalId || releaseConnection?.linkedGoal?.id)) || null;
 
   return (
     <section className="bento-card overflow-hidden" aria-label="Release Launch Room">
@@ -207,7 +329,7 @@ export function ReleaseLaunchRoom({
             role="tab"
             aria-selected={tab === item.id}
             onClick={() => setTab(item.id)}
-            className={`inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-lg px-3 text-xs font-bold ${
+            className={`inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-lg px-3 text-xs font-bold cursor-pointer ${
               tab === item.id
                 ? "bg-theme-accent text-white"
                 : "border border-[var(--bento-border)] bg-[var(--bento-bg)] text-[var(--bento-muted)]"
@@ -225,7 +347,7 @@ export function ReleaseLaunchRoom({
         <div className="p-4 sm:p-5" role="tabpanel">
           {tab === "overview" && (
             <div className="space-y-4">
-              <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 tabular-nums">
                 <div className="rounded-xl border border-[var(--bento-border)] p-3">
                   <p className="text-[10px] uppercase text-[var(--bento-subtle)]">Preparation</p>
                   <p className="mt-1 text-lg font-bold">{readiness.complete}/{readiness.total}</p>
@@ -244,19 +366,84 @@ export function ReleaseLaunchRoom({
                   <p className="mt-1 text-lg font-bold">{contentItems.length}</p>
                 </div>
               </div>
+
+              {/* Career Objective Connection */}
+              <div className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] p-3.5 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5">
+                    <Compass className="w-3.5 h-3.5 text-[var(--accent-pill-text)]" />
+                    <p className="text-xs font-bold text-[var(--bento-text)]">
+                      Connected Career Objective
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onNavigateSection?.("home")}
+                    className="text-[11px] font-bold text-[var(--accent-pill-text)] hover:underline cursor-pointer"
+                  >
+                    Open Career Map →
+                  </button>
+                </div>
+
+                {goals.length === 0 ? (
+                  <p className="text-xs text-[var(--bento-muted)]">
+                    No career goals created yet. Define an objective in Home → Career Map to connect this release to your broader roadmap.
+                  </p>
+                ) : (
+                  <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
+                    <select
+                      value={selectedGoalId}
+                      disabled={saving}
+                      onChange={(e) => void saveLinkedCareerGoal(e.target.value)}
+                      className="flex-1 min-h-10 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-input)] px-3 text-xs text-[var(--bento-text)]"
+                    >
+                      <option value="">Not linked to a career goal</option>
+                      {goals.map((g) => (
+                        <option key={g.id} value={g.id}>
+                          {g.title} ({g.status.replace("_", " ")})
+                        </option>
+                      ))}
+                    </select>
+                    {activeGoalRecord?.targetOutcome && (
+                      <span className="text-[11px] text-[var(--bento-muted)]">
+                        Target: {activeGoalRecord.targetOutcome}
+                      </span>
+                    )}
+                  </div>
+                )}
+              </div>
+
               <div className="grid gap-3 md:grid-cols-2">
-                <div className="rounded-xl border border-[var(--bento-border)] p-3.5">
+                <div className="rounded-xl border border-[var(--bento-border)] p-3.5 space-y-2">
                   <p className="text-xs font-bold">Next meaningful action</p>
                   {upcomingTasks[0] ? (
-                    <button type="button" onClick={() => setTab("timeline")} className="mt-2 text-left text-sm text-[var(--accent-pill-text)]">
+                    <button type="button" onClick={() => setTab("timeline")} className="block text-left text-sm text-[var(--accent-pill-text)] cursor-pointer">
                       {upcomingTasks[0].title} · {upcomingTasks[0].targetDate}
                     </button>
+                  ) : releaseConnection?.outcomeNextStep ? (
+                    <div className="space-y-1">
+                      <p className="text-xs font-semibold text-[var(--bento-text)]">
+                        {releaseConnection.outcomeNextStep.title}
+                      </p>
+                      <p className="text-[11px] text-[var(--bento-muted)]">
+                        {releaseConnection.outcomeNextStep.reason}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => onNavigateSection?.(releaseConnection.outcomeNextStep.targetSection)}
+                        className="text-xs font-bold text-[var(--accent-pill-text)] hover:underline cursor-pointer inline-flex items-center gap-1"
+                      >
+                        <span>{releaseConnection.outcomeNextStep.actionLabel}</span>
+                        <ArrowRight className="w-3 h-3" />
+                      </button>
+                    </div>
                   ) : (
-                    <button type="button" onClick={() => setTab("timeline")} className="mt-2 text-left text-sm text-[var(--accent-pill-text)]">
+                    <button type="button" onClick={() => setTab("timeline")} className="block text-left text-sm text-[var(--accent-pill-text)] cursor-pointer">
                       Add the next deadline for this release
                     </button>
                   )}
                 </div>
+
                 <div className="rounded-xl border border-[var(--bento-border)] p-3.5">
                   <p className="text-xs font-bold">Preparation criteria</p>
                   <div className="mt-2 space-y-1.5">
@@ -269,6 +456,53 @@ export function ReleaseLaunchRoom({
                   </div>
                 </div>
               </div>
+
+              {/* Post-Release & Rollout Follow-Through */}
+              {releaseConnection && (
+                <div className="rounded-xl border border-[var(--bento-border)] p-3.5 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-xs font-bold text-[var(--bento-text)]">
+                      Post-Release &amp; Growth Follow-Through
+                    </p>
+                    <span className="text-[10px] font-mono uppercase text-[var(--bento-subtle)] tabular-nums">
+                      {releaseConnection.postReleaseActions.filter((a) => a.completed).length}/
+                      {releaseConnection.postReleaseActions.length} completed
+                    </span>
+                  </div>
+                  <div className="divide-y divide-[var(--bento-border)]">
+                    {releaseConnection.postReleaseActions.map((act) => (
+                      <div key={act.id} className="py-2 flex items-start justify-between gap-3">
+                        <div className="flex items-start gap-2 min-w-0">
+                          {act.completed ? (
+                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0 mt-0.5" />
+                          ) : (
+                            <Circle className="w-3.5 h-3.5 text-[var(--bento-subtle)] shrink-0 mt-0.5" />
+                          )}
+                          <div className="min-w-0">
+                            <p className="text-xs font-semibold text-[var(--bento-text)]">{act.label}</p>
+                            <p className="text-[11px] text-[var(--bento-muted)]">{act.reason}</p>
+                          </div>
+                        </div>
+                        {!act.completed && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (act.id.startsWith("post_outcomes_")) {
+                                setTab("results");
+                              } else {
+                                onNavigateSection?.(act.targetSection);
+                              }
+                            }}
+                            className="text-[11px] font-bold text-[var(--accent-pill-text)] hover:underline shrink-0 cursor-pointer"
+                          >
+                            Open
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
@@ -287,7 +521,7 @@ export function ReleaseLaunchRoom({
                   onChange={(event) => setNewTaskDate(event.target.value)}
                   className="min-h-10 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-input)] px-3 text-sm"
                 />
-                <button type="button" disabled={saving || !newTaskTitle.trim()} onClick={() => void addTask()} className="min-h-10 rounded-lg bg-theme-accent px-3 text-xs font-bold disabled:opacity-50">
+                <button type="button" disabled={saving || !newTaskTitle.trim()} onClick={() => void addTask()} className="min-h-10 rounded-lg bg-theme-accent px-3 text-xs font-bold disabled:opacity-50 cursor-pointer">
                   <Plus className="mr-1 inline w-3.5 h-3.5" />Add task
                 </button>
               </div>
@@ -303,11 +537,11 @@ export function ReleaseLaunchRoom({
                       type="button"
                       disabled={saving}
                       onClick={() => void toggleTask(item)}
-                      className="flex min-h-12 w-full items-center gap-3 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] px-3 text-left"
+                      className="flex min-h-12 w-full items-center gap-3 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] px-3 text-left cursor-pointer"
                     >
                       {item.completed ? <Check className="w-4 h-4 text-emerald-500" /> : <Circle className="w-4 h-4 text-[var(--bento-subtle)]" />}
                       <span className="flex-1 text-sm font-medium">{item.title}</span>
-                      <span className="text-xs text-[var(--bento-muted)]">{item.targetDate}</span>
+                      <span className="text-xs text-[var(--bento-muted)] tabular-nums">{item.targetDate}</span>
                     </button>
                   ))}
                 </div>
@@ -317,14 +551,55 @@ export function ReleaseLaunchRoom({
 
           {tab === "creative" && (
             <div className="space-y-3">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 tabular-nums">
+                <div className="rounded-xl border border-[var(--bento-border)] p-3">
+                  <p className="text-[10px] uppercase text-[var(--bento-subtle)]">Cover Artwork</p>
+                  <p className="mt-1 text-sm font-bold text-[var(--bento-text)]">
+                    {releaseConnection?.connectedCreative.coverReady || release.coverUrl ? "Ready" : "Missing"}
+                  </p>
+                </div>
+                <div className="rounded-xl border border-[var(--bento-border)] p-3">
+                  <p className="text-[10px] uppercase text-[var(--bento-subtle)]">Master Audio</p>
+                  <p className="mt-1 text-sm font-bold text-[var(--bento-text)]">
+                    {releaseConnection?.connectedCreative.masterAudioCount ??
+                      (release.tracks?.length || (release.masterAudioAssetId ? 1 : 0))}{" "}
+                    track(s)
+                  </p>
+                </div>
+                <div className="rounded-xl border border-[var(--bento-border)] p-3">
+                  <p className="text-[10px] uppercase text-[var(--bento-subtle)]">Studio Active</p>
+                  <p className="mt-1 text-sm font-bold text-[var(--bento-text)]">
+                    {releaseConnection?.connectedCreative.inProgressCount ??
+                      ((plan?.stats.requested || 0) + (plan?.stats.inProduction || 0))}
+                  </p>
+                </div>
+                <div className="rounded-xl border border-[var(--bento-border)] p-3">
+                  <p className="text-[10px] uppercase text-[var(--bento-subtle)]">Delivered</p>
+                  <p className="mt-1 text-sm font-bold text-[var(--bento-text)]">
+                    {releaseConnection?.connectedCreative.deliveredCount ?? (plan?.stats.delivered || 0)}
+                  </p>
+                </div>
+              </div>
+
               <p className="text-xs text-[var(--bento-muted)]">
                 {plan?.stats.total
                   ? `${plan.stats.requested} requested · ${plan.stats.inProduction} in production · ${plan.stats.delivered} delivered`
                   : "No release-linked production work is currently persisted."}
               </p>
-              <button type="button" onClick={() => onNavigateSection?.("creative-department")} className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-theme-accent px-3 text-xs font-bold">
-                <Sparkles className="w-3.5 h-3.5" />Open Creative Department
-              </button>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button type="button" onClick={() => onNavigateSection?.("creative-department")} className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-theme-accent px-3 text-xs font-bold cursor-pointer">
+                  <Sparkles className="w-3.5 h-3.5" />Open Creative Department
+                </button>
+                <button type="button" onClick={() => onNavigateSection?.("artwork")} className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-3 text-xs font-bold text-[var(--bento-text)] cursor-pointer">
+                  Open Artwork Studio
+                </button>
+                {(releaseConnection?.connectedCreative.pendingReviewCount || 0) > 0 && (
+                  <button type="button" onClick={() => onNavigateSection?.("review")} className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-amber-500/45 bg-[var(--bento-elevated)] px-3 text-xs font-bold text-amber-500 cursor-pointer">
+                    Review Studio Proofs ({releaseConnection?.connectedCreative.pendingReviewCount})
+                  </button>
+                )}
+              </div>
             </div>
           )}
 
@@ -333,7 +608,7 @@ export function ReleaseLaunchRoom({
               <div className="grid gap-2 sm:grid-cols-[1fr_150px_auto]">
                 <input value={newContentTitle} onChange={(event) => setNewContentTitle(event.target.value)} placeholder="Content item title" className="min-h-10 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-input)] px-3 text-sm" />
                 <input type="date" value={newContentDate} onChange={(event) => setNewContentDate(event.target.value)} className="min-h-10 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-input)] px-3 text-sm" />
-                <button type="button" disabled={saving || !newContentTitle.trim()} onClick={() => void addContent()} className="min-h-10 rounded-lg bg-theme-accent px-3 text-xs font-bold disabled:opacity-50">
+                <button type="button" disabled={saving || !newContentTitle.trim()} onClick={() => void addContent()} className="min-h-10 rounded-lg bg-theme-accent px-3 text-xs font-bold disabled:opacity-50 cursor-pointer">
                   <Plus className="mr-1 inline w-3.5 h-3.5" />Plan content
                 </button>
               </div>
@@ -349,7 +624,7 @@ export function ReleaseLaunchRoom({
                       <p className="truncate text-sm font-medium">{item.title}</p>
                       <p className="text-[10px] text-[var(--bento-muted)]">{item.platform} · {item.status}</p>
                     </div>
-                    <span className="text-xs text-[var(--bento-muted)]">{item.scheduledDate}</span>
+                    <span className="text-xs text-[var(--bento-muted)] tabular-nums">{item.scheduledDate}</span>
                   </div>
                 ))
               )}
@@ -366,7 +641,7 @@ export function ReleaseLaunchRoom({
                 <p className="text-xs text-[var(--bento-muted)]">Public release page is not enabled.</p>
               )}
               {Object.entries(release.smartLinks || {}).filter(([, value]) => Boolean(value)).map(([platform, value]) => (
-                <button key={platform} type="button" onClick={() => void copyText(value, platform)} className="flex min-h-12 w-full items-center justify-between rounded-xl border border-[var(--bento-border)] px-3 text-sm">
+                <button key={platform} type="button" onClick={() => void copyText(value, platform)} className="flex min-h-12 w-full items-center justify-between rounded-xl border border-[var(--bento-border)] px-3 text-sm cursor-pointer">
                   <span className="capitalize">{platform}</span><Copy className="w-4 h-4" />
                 </button>
               ))}
@@ -379,25 +654,141 @@ export function ReleaseLaunchRoom({
           )}
 
           {tab === "results" && (
-            <div className="space-y-3">
+            <div className="space-y-4">
               <p className="text-xs text-[var(--bento-muted)]">
-                Only artist-entered data and explicitly tracked link/page activity are useful here. Platform-verified metrics are not claimed.
+                Only artist-entered data and explicitly measured KeedoHub link/page activity appear here. External DSP sync is not connected.
               </p>
-              <div className="grid grid-cols-2 gap-2.5">
-                {[
-                  ["Streams", release.growthPlan?.actualReachSummary?.streamsEntered],
-                  ["Pre-saves", release.growthPlan?.actualReachSummary?.preSavesEntered],
-                  ["Playlist adds", release.growthPlan?.actualReachSummary?.playlistAddsEntered],
-                  ["Shares", release.growthPlan?.actualReachSummary?.sharesEntered],
-                ].map(([label, value]) => (
-                  <div key={String(label)} className="rounded-xl border border-[var(--bento-border)] p-3">
-                    <p className="text-[10px] uppercase text-[var(--bento-subtle)]">{label}</p>
-                    <p className="mt-1 text-lg font-bold">{value !== undefined && value !== null ? String(value) : "Not entered"}</p>
+
+              {/* System-Measured KeedoHub Activity */}
+              <div className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] p-3.5 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-xs font-bold text-[var(--bento-text)]">KeedoHub Smart Link &amp; Fan Activity</p>
+                  <span className="font-mono text-[10px] uppercase text-emerald-500 font-bold">Measured</span>
+                </div>
+                <div className="grid grid-cols-3 gap-2 text-xs tabular-nums">
+                  <div>
+                    <p className="text-[10px] text-[var(--bento-subtle)]">Page Views</p>
+                    <p className="text-base font-bold text-[var(--bento-text)]">
+                      {releaseConnection?.recordedOutcomes.measuredPageViews ?? 0}
+                    </p>
                   </div>
-                ))}
+                  <div>
+                    <p className="text-[10px] text-[var(--bento-subtle)]">Link Clicks</p>
+                    <p className="text-base font-bold text-[var(--bento-text)]">
+                      {releaseConnection?.recordedOutcomes.measuredSmartLinkClicks ?? 0}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-[10px] text-[var(--bento-subtle)]">Fan Signups</p>
+                    <p className="text-base font-bold text-[var(--bento-text)]">
+                      {releaseConnection?.recordedOutcomes.measuredFanSignups ?? 0}
+                    </p>
+                  </div>
+                </div>
               </div>
-              {release.growthPlan?.actualOutcomeNotes && (
-                <div className="rounded-xl border border-[var(--bento-border)] p-3 text-sm">{release.growthPlan.actualOutcomeNotes}</div>
+
+              {/* Editable Artist-Entered Outcomes */}
+              <form onSubmit={saveRecordedOutcomes} className="rounded-xl border border-[var(--bento-border)] p-3.5 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-xs font-bold text-[var(--bento-text)]">Artist-Entered Release Outcomes</p>
+                  <span className="font-mono text-[10px] uppercase text-[var(--accent-pill-text)] font-bold">Artist-Entered</span>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 tabular-nums">
+                  <div>
+                    <label className="block text-[10px] uppercase text-[var(--bento-subtle)] mb-1">Streams</label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={streamsEntered}
+                      onChange={(e) => setStreamsEntered(e.target.value)}
+                      placeholder="Not entered"
+                      className="w-full min-h-[38px] rounded-lg border border-[var(--bento-border)] bg-[var(--bento-input)] px-2.5 text-xs text-[var(--bento-text)]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] uppercase text-[var(--bento-subtle)] mb-1">Pre-saves</label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={preSavesEntered}
+                      onChange={(e) => setPreSavesEntered(e.target.value)}
+                      placeholder="Not entered"
+                      className="w-full min-h-[38px] rounded-lg border border-[var(--bento-border)] bg-[var(--bento-input)] px-2.5 text-xs text-[var(--bento-text)]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] uppercase text-[var(--bento-subtle)] mb-1">Playlist adds</label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={playlistAddsEntered}
+                      onChange={(e) => setPlaylistAddsEntered(e.target.value)}
+                      placeholder="Not entered"
+                      className="w-full min-h-[38px] rounded-lg border border-[var(--bento-border)] bg-[var(--bento-input)] px-2.5 text-xs text-[var(--bento-text)]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] uppercase text-[var(--bento-subtle)] mb-1">Shares</label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={sharesEntered}
+                      onChange={(e) => setSharesEntered(e.target.value)}
+                      placeholder="Not entered"
+                      className="w-full min-h-[38px] rounded-lg border border-[var(--bento-border)] bg-[var(--bento-input)] px-2.5 text-xs text-[var(--bento-text)]"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-[10px] uppercase text-[var(--bento-subtle)] mb-1">
+                    Outcome &amp; Learning Notes
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={outcomeNotes}
+                    onChange={(e) => setOutcomeNotes(e.target.value)}
+                    placeholder="Record press responses, audience feedback, or what worked best during launch..."
+                    className="w-full rounded-lg border border-[var(--bento-border)] bg-[var(--bento-input)] px-2.5 py-2 text-xs text-[var(--bento-text)]"
+                  />
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] text-[var(--bento-subtle)]">
+                    External DSP sync: Not connected
+                  </span>
+                  <button
+                    type="submit"
+                    disabled={saving}
+                    className="bg-theme-accent inline-flex min-h-[38px] items-center gap-1.5 rounded-lg px-3.5 text-xs font-bold cursor-pointer disabled:opacity-50"
+                  >
+                    <Save className="w-3.5 h-3.5" />
+                    <span>{saving ? "Saving..." : "Save Outcomes"}</span>
+                  </button>
+                </div>
+              </form>
+
+              {/* Suggested Next Step Derived from Recorded Outcomes */}
+              {releaseConnection?.outcomeNextStep && (
+                <div className="rounded-xl border border-[var(--accent-border)] bg-[var(--bento-elevated)] p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                  <div className="space-y-0.5 min-w-0">
+                    <p className="font-mono text-[10px] uppercase tracking-wider font-bold text-[var(--accent-pill-text)]">
+                      Suggested Next Step From Recorded State
+                    </p>
+                    <p className="text-xs font-bold text-[var(--bento-text)]">
+                      {releaseConnection.outcomeNextStep.title}
+                    </p>
+                    <p className="text-[11px] text-[var(--bento-muted)]">
+                      {releaseConnection.outcomeNextStep.reason}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onNavigateSection?.(releaseConnection.outcomeNextStep.targetSection)}
+                    className="shrink-0 min-h-[38px] inline-flex items-center gap-1 rounded-lg bg-theme-accent px-3 text-xs font-bold cursor-pointer"
+                  >
+                    <span>{releaseConnection.outcomeNextStep.actionLabel}</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
               )}
             </div>
           )}

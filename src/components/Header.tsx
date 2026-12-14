@@ -83,11 +83,16 @@ export const Header: React.FC<HeaderProps> = ({
     }
     let cancelled = false;
     let activeController: AbortController | null = null;
+    let changeDebounceTimer: ReturnType<typeof setTimeout> | null = null;
+    let lastFetchTime = 0;
 
-    const fetchUnread = async () => {
+    const fetchUnread = async (isPoll = false) => {
       if (cancelled || !getStoredToken()) return;
       if (typeof navigator !== "undefined" && navigator.onLine === false) return;
       if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+
+      const now = Date.now();
+      if (isPoll && now - lastFetchTime < 3000) return;
 
       activeController?.abort();
       const controller = new AbortController();
@@ -101,10 +106,13 @@ export const Header: React.FC<HeaderProps> = ({
         );
         if (!cancelled && !controller.signal.aborted && res.notifications) {
           setUnreadNotifCount(res.notifications.length);
+          lastFetchTime = Date.now();
         }
       } catch (err) {
         if (cancelled || controller.signal.aborted) return;
-        const isAbort = err instanceof DOMException && err.name === "AbortError";
+        const isAbort =
+          (err instanceof DOMException && err.name === "AbortError") ||
+          (err instanceof Error && err.name === "AbortError");
         const isTransientNetwork = err instanceof TypeError;
         if (!isAbort && !isTransientNetwork) {
           console.warn("[Header] Notification poll failed:", err);
@@ -114,22 +122,28 @@ export const Header: React.FC<HeaderProps> = ({
 
     const handleVisibility = () => {
       if (document.visibilityState === "visible") {
-        void fetchUnread();
+        if (Date.now() - lastFetchTime >= 15000) {
+          void fetchUnread(false);
+        }
       }
     };
 
     const handleNotificationsChanged = () => {
-      void fetchUnread();
+      if (changeDebounceTimer) clearTimeout(changeDebounceTimer);
+      changeDebounceTimer = setTimeout(() => {
+        void fetchUnread(false);
+      }, 300);
     };
 
-    void fetchUnread();
-    const timer = setInterval(() => void fetchUnread(), 30000);
+    void fetchUnread(false);
+    const timer = setInterval(() => void fetchUnread(true), 30000);
     document.addEventListener("visibilitychange", handleVisibility);
     window.addEventListener("keedohub:notifications-changed", handleNotificationsChanged);
 
     return () => {
       cancelled = true;
       activeController?.abort();
+      if (changeDebounceTimer) clearTimeout(changeDebounceTimer);
       clearInterval(timer);
       document.removeEventListener("visibilitychange", handleVisibility);
       window.removeEventListener("keedohub:notifications-changed", handleNotificationsChanged);

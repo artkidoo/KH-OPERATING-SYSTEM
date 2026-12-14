@@ -201,6 +201,8 @@ import {
   ArtistFeedResponse,
   ArtistFeedCategory,
   FeedAnnouncementItem,
+  WorkspaceGoal,
+  ArtistGrowthIntelligence,
 } from "../types";
 import type {
   BusinessDocumentTemplate,
@@ -338,6 +340,32 @@ export interface DocumentTemplateVersionDto {
 
 const TOKEN_KEY = "keedohub_session_token";
 
+interface ClientCacheEntry {
+  etag: string;
+  data: any;
+  timestamp: number;
+}
+
+const clientEtagCache = new Map<string, ClientCacheEntry>();
+const inFlightGetRequests = new Map<string, Promise<any>>();
+
+export function invalidateClientCache(predicate?: (key: string) => boolean) {
+  if (!predicate) {
+    clientEtagCache.clear();
+    return;
+  }
+  for (const key of Array.from(clientEtagCache.keys())) {
+    if (predicate(key)) {
+      clientEtagCache.delete(key);
+    }
+  }
+}
+
+export function clearClientCache() {
+  clientEtagCache.clear();
+  inFlightGetRequests.clear();
+}
+
 export function getStoredToken(): string | null {
   try {
     return localStorage.getItem(TOKEN_KEY);
@@ -352,6 +380,7 @@ export function setStoredToken(token: string | null) {
       localStorage.setItem(TOKEN_KEY, token);
     } else {
       localStorage.removeItem(TOKEN_KEY);
+      clearClientCache();
     }
   } catch (e) {
     console.error("Failed to store token", e);
@@ -361,44 +390,144 @@ export function setStoredToken(token: string | null) {
 export const AUTH_EXPIRED_EVENT = "keedohub:auth-expired";
 
 export async function apiRequest<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
+  const method = (options.method || "GET").toUpperCase();
   const token = getStoredToken();
-  const headers: Record<string, string> = {
-    "Content-Type": "application/json",
-    ...(options.headers as Record<string, string>),
-  };
+  const isGet = method === "GET";
 
-  if (token) {
-    headers["Authorization"] = `Bearer ${token}`;
+  // For GET requests, coalesce identical in-flight requests (scoped to token + endpoint)
+  // so concurrent components or strict-mode mounts don't duplicate identical network calls
+  const coalesceKey = isGet ? `${token || "anon"}:${endpoint}` : null;
+  if (coalesceKey && inFlightGetRequests.has(coalesceKey)) {
+    const inFlight = inFlightGetRequests.get(coalesceKey)! as Promise<T>;
+    if (options.signal) {
+      if (options.signal.aborted) {
+        throw new DOMException("The user aborted a request.", "AbortError");
+      }
+      return new Promise<T>((resolve, reject) => {
+        const onAbort = () => {
+          options.signal?.removeEventListener("abort", onAbort);
+          reject(new DOMException("The user aborted a request.", "AbortError"));
+        };
+        options.signal?.addEventListener("abort", onAbort);
+        inFlight.then(
+          (res) => {
+            options.signal?.removeEventListener("abort", onAbort);
+            resolve(res);
+          },
+          (err) => {
+            options.signal?.removeEventListener("abort", onAbort);
+            reject(err);
+          }
+        );
+      });
+    }
+    return inFlight;
   }
 
-  const response = await fetch(endpoint, {
-    ...options,
-    headers,
-  });
+  const executeRequest = async (): Promise<T> => {
+    const headers: Record<string, string> = {
+      "Content-Type": "application/json",
+      ...(options.headers as Record<string, string>),
+    };
 
-  if (!response.ok) {
-    if (response.status === 401) {
-      // Invalid/expired session: clear the stored token and notify the app so
-      // the UI resets to unauthenticated and shows the login screen. We never
-      // silently substitute a different account.
-      setStoredToken(null);
-      try {
-        window.dispatchEvent(new CustomEvent(AUTH_EXPIRED_EVENT));
-      } catch {
-        /* not in a browser context */
+    if (token) {
+      headers["Authorization"] = `Bearer ${token}`;
+    }
+
+    const cacheKey = `${token || "anon"}:${endpoint}`;
+    // Attach If-None-Match if we have a valid cached entry for conditional GET
+    if (isGet && clientEtagCache.has(cacheKey)) {
+      const cached = clientEtagCache.get(cacheKey)!;
+      if (cached.etag && !headers["If-None-Match"]) {
+        headers["If-None-Match"] = cached.etag;
       }
     }
-    let errorMsg = `HTTP Error ${response.status}`;
-    try {
-      const errJson = await response.json();
-      if (errJson.error) errorMsg = errJson.error;
-    } catch {
-      // fallback
+
+    let response: Response;
+    let attempt = 0;
+    while (true) {
+      attempt++;
+      try {
+        response = await fetch(endpoint, {
+          ...options,
+          headers,
+        });
+        break;
+      } catch (fetchErr: any) {
+        // Only retry once on transient TypeError network failure for idempotent GET requests
+        const isAbort = fetchErr instanceof DOMException && fetchErr.name === "AbortError";
+        const isTransient = fetchErr instanceof TypeError;
+        const isOnline = typeof navigator === "undefined" || navigator.onLine !== false;
+        if (isGet && isTransient && !isAbort && isOnline && attempt < 2 && !options.signal?.aborted) {
+          await new Promise((r) => setTimeout(r, 200));
+          continue;
+        }
+        throw fetchErr;
+      }
     }
-    throw new Error(errorMsg);
+
+    // Handle HTTP 304 Not Modified
+    if (response.status === 304) {
+      const cached = clientEtagCache.get(cacheKey);
+      if (cached && cached.data !== undefined) {
+        return cached.data as T;
+      }
+      // If 304 was returned without a cached body, do NOT fabricate empty data.
+      throw new Error(`HTTP 304 Not Modified received without cached client data for ${endpoint}`);
+    }
+
+    if (!response.ok) {
+      if (response.status === 401) {
+        setStoredToken(null);
+        clearClientCache();
+        try {
+          window.dispatchEvent(new CustomEvent(AUTH_EXPIRED_EVENT));
+        } catch {
+          /* not in a browser context */
+        }
+      }
+      let errorMsg = `HTTP Error ${response.status}`;
+      try {
+        const errJson = await response.json();
+        if (errJson.error) errorMsg = errJson.error;
+      } catch {
+        // fallback
+      }
+      throw new Error(errorMsg);
+    }
+
+    // Parse response
+    let data: T;
+    if (response.status === 204) {
+      data = undefined as unknown as T;
+    } else {
+      data = await response.json();
+    }
+
+    // Cache successful GET response if ETag header is present
+    if (isGet) {
+      const etagHeader = response.headers.get("ETag");
+      if (etagHeader) {
+        clientEtagCache.set(cacheKey, {
+          etag: etagHeader,
+          data,
+          timestamp: Date.now(),
+        });
+      }
+    }
+
+    return data;
+  };
+
+  if (coalesceKey) {
+    const promise = executeRequest().finally(() => {
+      inFlightGetRequests.delete(coalesceKey);
+    });
+    inFlightGetRequests.set(coalesceKey, promise);
+    return promise;
   }
 
-  return response.json();
+  return executeRequest();
 }
 
 const request = apiRequest;
@@ -1691,23 +1820,29 @@ export const api = {
   },
 
   notifications: {
-    list: async (workspaceId: string) => {
-      return request<{ notifications: NotificationItem[] }>(`/api/workspaces/${workspaceId}/notifications`);
+    list: async (workspaceId: string, options?: { signal?: AbortSignal }) => {
+      return request<{ notifications: NotificationItem[] }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/notifications`,
+        options?.signal ? { signal: options.signal } : {}
+      );
     },
 
     markRead: async (workspaceId: string, notifId: string) => {
-      return request<{ success: boolean }>(`/api/workspaces/${workspaceId}/notifications/${notifId}/read`, {
+      invalidateClientCache((k) => k.includes("/notifications"));
+      return request<{ success: boolean }>(`/api/workspaces/${encodeURIComponent(workspaceId)}/notifications/${encodeURIComponent(notifId)}/read`, {
         method: "POST",
       });
     },
 
-    getPreferences: async (workspaceId: string) => {
+    getPreferences: async (workspaceId: string, options?: { signal?: AbortSignal }) => {
       return request<{ preferences: WorkspaceNotificationPreferences }>(
-        `/api/workspaces/${encodeURIComponent(workspaceId)}/notification-preferences`
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/notification-preferences`,
+        options?.signal ? { signal: options.signal } : {}
       );
     },
 
     updatePreferences: async (workspaceId: string, patch: Partial<WorkspaceNotificationPreferences>) => {
+      invalidateClientCache((k) => k.includes("/notification-preferences"));
       return request<{ preferences: WorkspaceNotificationPreferences }>(
         `/api/workspaces/${encodeURIComponent(workspaceId)}/notification-preferences`,
         {
@@ -2394,6 +2529,7 @@ export const api = {
     },
 
     markNotificationRead: async (workspaceId: string, notifId: string) => {
+      invalidateClientCache((k) => k.includes("/workflow/notifications") || k.includes("/notifications"));
       return request<{ success: boolean }>(
         `/api/workspaces/${encodeURIComponent(workspaceId)}/workflow/notifications/${encodeURIComponent(notifId)}/read`,
         { method: "POST" }
@@ -2401,6 +2537,7 @@ export const api = {
     },
 
     markNotificationResolved: async (workspaceId: string, notifId: string) => {
+      invalidateClientCache((k) => k.includes("/workflow/notifications") || k.includes("/notifications"));
       return request<{ success: boolean; notification: NotificationItem }>(
         `/api/workspaces/${encodeURIComponent(workspaceId)}/workflow/notifications/${encodeURIComponent(notifId)}/resolve`,
         { method: "POST" }
@@ -2408,6 +2545,7 @@ export const api = {
     },
 
     markAllNotificationsRead: async (workspaceId: string) => {
+      invalidateClientCache((k) => k.includes("/workflow/notifications") || k.includes("/notifications"));
       return request<{ success: boolean; count: number }>(
         `/api/workspaces/${encodeURIComponent(workspaceId)}/workflow/notifications/mark-all-read`,
         { method: "POST" }
@@ -2415,6 +2553,7 @@ export const api = {
     },
 
     dismissAllNotifications: async (workspaceId: string) => {
+      invalidateClientCache((k) => k.includes("/workflow/notifications") || k.includes("/notifications"));
       return request<{ success: boolean; count: number }>(
         `/api/workspaces/${encodeURIComponent(workspaceId)}/workflow/notifications/dismiss-all`,
         { method: "POST" }
@@ -2942,6 +3081,7 @@ export const api = {
         );
       },
       markRead: async (payload: { ids?: string[]; all?: boolean }) => {
+        invalidateClientCache((k) => k.includes("/admin/notifications"));
         return request<{ success: boolean; unreadCount: number }>(
           "/api/admin/notifications/read",
           {
@@ -4942,7 +5082,49 @@ export const api = {
     },
   },
 
+  goals: {
+    list: async (workspaceId: string, filters?: { category?: string; status?: string }) => {
+      const qs = new URLSearchParams();
+      if (filters?.category) qs.set("category", filters.category);
+      if (filters?.status) qs.set("status", filters.status);
+      const q = qs.toString() ? `?${qs.toString()}` : "";
+      return request<{ goals: WorkspaceGoal[] }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/analytics/goals${q}`
+      );
+    },
+    create: async (workspaceId: string, payload: Partial<WorkspaceGoal> & { title: string }) => {
+      return request<{ goal: WorkspaceGoal }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/analytics/goals`,
+        {
+          method: "POST",
+          body: JSON.stringify(payload),
+        }
+      );
+    },
+    update: async (workspaceId: string, goalId: string, updates: Partial<WorkspaceGoal>) => {
+      return request<{ goal: WorkspaceGoal }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/analytics/goals/${encodeURIComponent(goalId)}`,
+        {
+          method: "PUT",
+          body: JSON.stringify(updates),
+        }
+      );
+    },
+    delete: async (workspaceId: string, goalId: string) => {
+      return request<{ success: boolean }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/analytics/goals/${encodeURIComponent(goalId)}`,
+        { method: "DELETE" }
+      );
+    },
+  },
+
   growth: {
+    getIntelligence: async (workspaceId: string) => {
+      return request<{ success: boolean; intelligence: ArtistGrowthIntelligence }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/growth/intelligence`
+      );
+    },
+
     getOverview: async (workspaceId: string, enhance = false) => {
       const q = enhance ? "?enhance=true" : "";
       return request<{ success: boolean; overview: ArtistGrowthOverview }>(
@@ -4953,11 +5135,28 @@ export const api = {
     setRecommendationStatus: async (
       workspaceId: string,
       recId: string,
-      status: "active" | "completed" | "dismissed"
+      status: "active" | "snoozed" | "completed" | "dismissed",
+      snoozedUntil?: string
     ) => {
       return request<{ success: boolean; state: any }>(
         `/api/workspaces/${encodeURIComponent(workspaceId)}/growth/recommendations/${encodeURIComponent(recId)}/status`,
-        { method: "POST", body: JSON.stringify({ status }) }
+        { method: "POST", body: JSON.stringify({ status, ...(snoozedUntil ? { snoozedUntil } : {}) }) }
+      );
+    },
+
+    updateNextAction: async (
+      workspaceId: string,
+      actionId: string,
+      payload: {
+        status?: "active" | "snoozed" | "dismissed" | "completed";
+        action?: "reopen" | "snooze" | "dismiss" | "complete";
+        snoozePreset?: "tomorrow" | "one_week" | "custom";
+        snoozedUntil?: string;
+      }
+    ) => {
+      return request<{ success: boolean; state: any; intelligence: ArtistGrowthIntelligence }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/growth/next-actions/${encodeURIComponent(actionId)}`,
+        { method: "PUT", body: JSON.stringify(payload) }
       );
     },
 

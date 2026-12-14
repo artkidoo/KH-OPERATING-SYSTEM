@@ -8,6 +8,7 @@ import {
   buildContentMarkdown,
   validateHttpUrl,
 } from "../domain/artistGrowthEngine";
+import { buildArtistGrowthIntelligence } from "../domain/artistGrowthIntelligence";
 
 interface GrowthRouteDeps {
   requireAuth: (req: AuthenticatedRequest, res: Response, next: NextFunction) => any;
@@ -18,6 +19,25 @@ interface GrowthRouteDeps {
 
 export function registerGrowthEngineRoutes(apiRouter: Router, deps: GrowthRouteDeps) {
   const { requireAuth, requireWorkspaceAccess, requireWorkspaceIdentity, canEditWorkspaceContent } = deps;
+
+  apiRouter.get(
+    "/workspaces/:workspaceId/growth/intelligence",
+    requireAuth,
+    requireWorkspaceAccess,
+    requireWorkspaceIdentity("artist"),
+    (req: AuthenticatedRequest, res: Response) => {
+      try {
+        const intelligence = buildArtistGrowthIntelligence(db, req.params.workspaceId);
+        if (!intelligence) {
+          return res.status(404).json({ error: "Artist workspace intelligence unavailable" });
+        }
+        res.json({ success: true, intelligence });
+      } catch (err: any) {
+        console.error("GROWTH INTELLIGENCE ERROR:", err);
+        res.status(500).json({ error: err?.message || "Failed to load growth intelligence" });
+      }
+    }
+  );
 
   apiRouter.get(
     "/workspaces/:workspaceId/growth/overview",
@@ -48,16 +68,190 @@ export function registerGrowthEngineRoutes(apiRouter: Router, deps: GrowthRouteD
         return res.status(403).json({ error: "Forbidden: Insufficient permissions to update recommendation state" });
       }
       const status = req.body?.status;
-      if (!["active", "completed", "dismissed"].includes(status)) {
-        return res.status(400).json({ error: "status must be active, completed, or dismissed" });
+      if (!["active", "snoozed", "completed", "dismissed"].includes(status)) {
+        return res.status(400).json({ error: "status must be active, snoozed, completed, or dismissed" });
       }
+      const snoozedUntil =
+        status === "snoozed" && typeof req.body?.snoozedUntil === "string"
+          ? req.body.snoozedUntil.trim().slice(0, 40)
+          : undefined;
       const state = db.upsertGrowthRecommendationState(
         req.params.workspaceId,
         req.params.recId,
         status,
-        req.user?.id
+        req.user?.id,
+        { snoozedUntil }
       );
       res.json({ success: true, state });
+    }
+  );
+
+  apiRouter.put(
+    "/workspaces/:workspaceId/growth/next-actions/:actionId",
+    requireAuth,
+    requireWorkspaceAccess,
+    requireWorkspaceIdentity("artist"),
+    (req: AuthenticatedRequest, res: Response) => {
+      const { workspaceId, actionId } = req.params;
+      if (!canEditWorkspaceContent(req.user!, workspaceId)) {
+        return res.status(403).json({ error: "Forbidden: Insufficient permissions to update next actions" });
+      }
+      if (!actionId || actionId.length > 140 || !/^[a-zA-Z0-9_-]+$/.test(actionId)) {
+        return res.status(400).json({ error: "Invalid action identifier" });
+      }
+
+      // Validate that any entity-anchored actionId belongs to this workspace
+      const releasePrefixes = [
+        "na_release_missing_cover_",
+        "na_release_missing_audio_",
+        "na_release_no_content_",
+        "na_release_outcome_review_",
+        "na_release_link_goal_",
+      ];
+      const milestonePrefixes = ["na_overdue_milestone_", "na_approaching_milestone_"];
+      const staticIds = new Set([
+        "na_pending_studio_review",
+        "na_create_first_goal",
+        "na_incomplete_artist_dna",
+        "na_log_content_outcomes",
+        "na_audience_capture",
+      ]);
+
+      let referencedMilestoneId: string | null = null;
+      const matchedReleasePrefix = releasePrefixes.find((p) => actionId.startsWith(p));
+      const matchedMilestonePrefix = milestonePrefixes.find((p) => actionId.startsWith(p));
+
+      if (matchedReleasePrefix) {
+        const releaseId = actionId.slice(matchedReleasePrefix.length);
+        const rel = db.getReleases(workspaceId).find((r) => r.id === releaseId && !r.archived);
+        if (!rel) {
+          return res.status(404).json({ error: "Referenced release not found in this workspace" });
+        }
+      } else if (actionId.startsWith("na_goal_no_milestones_")) {
+        const goalId = actionId.slice("na_goal_no_milestones_".length);
+        const goal = db.getWorkspaceGoalById(workspaceId, goalId);
+        if (!goal) {
+          return res.status(404).json({ error: "Referenced career objective not found in this workspace" });
+        }
+      } else if (matchedMilestonePrefix) {
+        referencedMilestoneId = actionId.slice(matchedMilestonePrefix.length);
+        const ms = db.getMilestones(workspaceId).find((m) => m.id === referencedMilestoneId);
+        if (!ms) {
+          return res.status(404).json({ error: "Referenced milestone not found in this workspace" });
+        }
+      } else if (actionId.startsWith("na_overdue_content_")) {
+        const contentId = actionId.slice("na_overdue_content_".length);
+        const ci = db.getContentItems(workspaceId).find((c) => c.id === contentId);
+        if (!ci) {
+          return res.status(404).json({ error: "Referenced content item not found in this workspace" });
+        }
+      } else if (!staticIds.has(actionId)) {
+        return res.status(404).json({ error: "Next action not found in this workspace" });
+      }
+
+      const rawAction = String(req.body?.action || "").trim().toLowerCase();
+      const rawStatus = String(req.body?.status || "").trim().toLowerCase();
+      let targetStatus: "active" | "snoozed" | "dismissed" | "completed" | null = null;
+
+      if (rawAction === "reopen" || rawStatus === "active") targetStatus = "active";
+      else if (rawAction === "snooze" || rawStatus === "snoozed") targetStatus = "snoozed";
+      else if (rawAction === "dismiss" || rawStatus === "dismissed") targetStatus = "dismissed";
+      else if (rawAction === "complete" || rawStatus === "completed") targetStatus = "completed";
+
+      if (!targetStatus) {
+        return res.status(400).json({ error: "Specify a valid action/status: reopen (active), snooze (snoozed), dismiss (dismissed), or complete (completed)" });
+      }
+
+      const currentIntel = buildArtistGrowthIntelligence(db, workspaceId);
+      const allCurrent = currentIntel
+        ? [
+            ...currentIntel.nextActions,
+            ...currentIntel.managedActions.snoozed,
+            ...currentIntel.managedActions.dismissed,
+            ...currentIntel.managedActions.completed,
+          ]
+        : [];
+      const matchedAction = allCurrent.find((a) => a.id === actionId);
+
+      let resolvedSnoozeUntil: string | undefined;
+      if (targetStatus === "snoozed") {
+        const preset = String(req.body?.snoozePreset || "").trim().toLowerCase();
+        const todayUtc = new Date();
+        const todayStr = todayUtc.toISOString().slice(0, 10);
+        const addDaysIso = (days: number) => {
+          const d = new Date(Date.UTC(todayUtc.getUTCFullYear(), todayUtc.getUTCMonth(), todayUtc.getUTCDate() + days));
+          return d.toISOString().slice(0, 10);
+        };
+
+        if (preset === "tomorrow") {
+          resolvedSnoozeUntil = addDaysIso(1);
+        } else if (preset === "one_week" || preset === "week") {
+          resolvedSnoozeUntil = addDaysIso(7);
+        } else {
+          const rawUntil = String(req.body?.snoozedUntil || "").trim();
+          if (!rawUntil) {
+            return res.status(400).json({ error: "snoozedUntil date or snoozePreset ('tomorrow' | 'one_week') is required" });
+          }
+          if (!/^\d{4}-\d{2}-\d{2}$/.test(rawUntil)) {
+            return res.status(400).json({ error: "snoozedUntil must be formatted as YYYY-MM-DD" });
+          }
+          const parsedMs = Date.parse(`${rawUntil}T00:00:00Z`);
+          const maxMs = Date.parse(`${addDaysIso(365)}T00:00:00Z`);
+          if (Number.isNaN(parsedMs) || rawUntil <= todayStr || parsedMs > maxMs) {
+            return res.status(400).json({ error: "snoozedUntil must be a future date within the next 365 days" });
+          }
+          resolvedSnoozeUntil = rawUntil;
+        }
+      }
+
+      if (targetStatus === "completed") {
+        if (referencedMilestoneId) {
+          const ms = db.getMilestones(workspaceId).find((m) => m.id === referencedMilestoneId);
+          if (!ms) {
+            return res.status(404).json({ error: "Referenced milestone not found" });
+          }
+          if (!ms.completed) {
+            db.updateMilestone(ms.id, workspaceId, { completed: true, status: "achieved" });
+          }
+        } else if (matchedAction && !matchedAction.canComplete) {
+          return res.status(409).json({
+            error:
+              matchedAction.completionNote ||
+              "This action resolves automatically once the underlying workspace step is completed, or you can snooze or dismiss it.",
+          });
+        }
+      }
+
+      if (targetStatus === "active" && referencedMilestoneId) {
+        const ms = db.getMilestones(workspaceId).find((m) => m.id === referencedMilestoneId);
+        if (ms && ms.completed) {
+          db.updateMilestone(ms.id, workspaceId, { completed: false, status: "pending" });
+        }
+      }
+
+      const state = db.upsertGrowthRecommendationState(
+        workspaceId,
+        actionId,
+        targetStatus,
+        req.user?.id,
+        {
+          snoozedUntil: resolvedSnoozeUntil,
+          conditionSignature: matchedAction?.conditionSignature,
+        }
+      );
+
+      db.logActivity(
+        workspaceId,
+        req.user!.id,
+        req.user!.email,
+        "UPDATE_NEXT_ACTION_STATE",
+        "growth_action",
+        actionId,
+        `Updated next action '${actionId}' to ${targetStatus}`
+      );
+
+      const updatedIntelligence = buildArtistGrowthIntelligence(db, workspaceId);
+      res.json({ success: true, state, intelligence: updatedIntelligence });
     }
   );
 
@@ -94,6 +288,21 @@ export function registerGrowthEngineRoutes(apiRouter: Router, deps: GrowthRouteD
       };
 
       const existingPlan = release.growthPlan || {};
+
+      let resolvedCareerGoalId: string | undefined = existingPlan.careerGoalId;
+      if (b.careerGoalId !== undefined) {
+        const rawGoalId = b.careerGoalId === null ? "" : String(b.careerGoalId).trim();
+        if (!rawGoalId) {
+          resolvedCareerGoalId = undefined;
+        } else {
+          const targetGoal = db.getWorkspaceGoalById(workspaceId, rawGoalId);
+          if (!targetGoal) {
+            return res.status(404).json({ error: "Career goal not found in this workspace" });
+          }
+          resolvedCareerGoalId = targetGoal.id;
+        }
+      }
+
       const rawExperiments = Array.isArray(b.experiments) ? b.experiments : existingPlan.experiments;
       const normalizedExperiments = Array.isArray(rawExperiments)
         ? rawExperiments
@@ -133,6 +342,7 @@ export function registerGrowthEngineRoutes(apiRouter: Router, deps: GrowthRouteD
         : existingPlan.actualReachSummary;
 
       const nextGrowthPlan = {
+        careerGoalId: resolvedCareerGoalId,
         targetAudiencePersona:
           b.targetAudiencePersona !== undefined
             ? String(b.targetAudiencePersona || "").trim().slice(0, 400)

@@ -631,9 +631,6 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         setTasks(tasksRes.tasks || []);
         setCreativeMemory(memoryRes.creativeMemory || null);
         setNotifications(notifRes.notifications || []);
-        if (typeof window !== "undefined") {
-          window.dispatchEvent(new CustomEvent("keedohub:notifications-changed"));
-        }
         setActivityLogs(activityRes.activityLogs || []);
         setCreativeRequests(reqRes.requests || []);
         setBusinessDocuments(!isArtist ? docsRes.documents || [] : []);
@@ -652,7 +649,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     const promise = run();
     inFlightFetchRef.current = promise;
     return promise;
-  }, [activeWorkspace]);
+  }, [activeWorkspace?.id, activeWorkspace?.identityType]);
 
   useEffect(() => {
     if (activeWorkspace?.id) {

@@ -1,22 +1,28 @@
-# KEEDOHUB — Phase Status Tracker
+# KEEDOHUB — Current Status, Active Roadmap & Phase History
 
-> **Purpose:** Persistent, evidence-based tracker for Phases 0–10 of the KeedoHub Master Plan.  
-> **Rule:** Distinguish `Implemented`, `Partially Implemented`, `Planned`, `Blocked`, and `Unverified`. Mark items complete only with verified evidence.  
-> **Master Plan:** [`KEEDOHUB_MASTER_PLAN.md`](./KEEDOHUB_MASTER_PLAN.md) · **ADRs:** [`ARCHITECTURE_DECISIONS.md`](./ARCHITECTURE_DECISIONS.md)
+> **Purpose:** Authoritative tracker for KeedoHub's current **Artist Career Operating Platform** state, active priorities, and historical Phase 0–14 build records.  
+> **Rule:** Distinguish `Implemented in Code`, `Credential-Gated / Unverified Externally`, `Planned`, and `Retired / Archived`.  
+> **Companion Docs:** [`README.md`](../README.md) · [`AGENTS.md`](../AGENTS.md) · [`ARCHITECTURE_DECISIONS.md`](./ARCHITECTURE_DECISIONS.md) · [`ARTIST_ONLY_RETIREMENT.md`](./ARTIST_ONLY_RETIREMENT.md)
 
 ---
 
-## Current Summary
+## Current Platform Status & Active Roadmap
 
-| Metric | Value |
+| Metric | Current Truth |
 |---|---|
-| **Active / Closing Phase** | **Production Integrity, Security & Tenant Isolation Milestone** (**Verified & Completed**, Phases 0–14 preserved) |
-| **Next Approved Action** | **Provision Managed PostgreSQL & Live Infrastructure** (`DATABASE_URL`, persistent audio POSIX volume mount, strong 32+ char `SESSION_SECRET` / `KEEDOHUB_AUDIO_SIGNING_SECRET`, sandbox/live provider keys) per [`PRODUCTION_DEPLOYMENT_RUNBOOK.md`](./PRODUCTION_DEPLOYMENT_RUNBOOK.md) when deploying externally |
-| **Overall Codebase Baseline** | Vite + React + TypeScript + Express API (`server.ts`, `server/app.ts`, `server/routes.ts`, `server/billing/*`, `server/domain/*`, `server/ai/*`, `server/db/*`, `server/seo/seoService.ts`, `server/integrations/systemInventoryService.ts`); Phases 1–14 foundations hardened across fail-closed production lifecycle gating (`productionLifecycle.ts`, `db.ts`, `routes.ts`), strict workspace/identity/support isolation (`requireWorkspaceAccess` + `isFullSystemAdmin`, `getStudioDeliverableById`, `validateWorkspaceEntityReferences`), Creative Brain AI RBAC & prompt/tool bounds (`creativeBrainService.ts`, `aiRoutes.ts`), transactional `PostgresStore` `flushPersistence()` error propagation (`503 PERSISTENCE_WRITE_FAILED`) & graceful shutdown drain (`persistence.ts`), and `NODE_ENV=production` fail-fast config enforcement (`productionConfig.ts`, `server.ts`). |
+| **Product Focus** | **Artist-Only Career Operating Platform** (Brand/Business customer verticals retired under **ADR-020**) |
+| **Canonical Navigation** | **5 Member Destinations:** `Home`, `Creative Dept`, `My Work`, `Documents`, `Membership` (`Artist DNA` & settings in profile/toolbar triggers) |
+| **Schema / Migration Version** | **`v26`** (`runDomainMigrations` in `server/db/migrations.ts`, covering `v23` Brand OS retirement marker, `v24` Artwork Studio, `v25` Growth Engine, `v26` Artist Experience) |
+| **Database Layout** | `PostgresStore` (`88` array collections + `platform_settings` = `89` `kh_*` JSONB tables) when `DATABASE_URL` is configured; isolated `JsonStore` dev/test fallback |
+| **Current Verified Capabilities** | **Artist DNA**, **Artwork Studio** (`server/ai/artistArtworkRoutes.ts`), **Release Launch Room 2.0** (`ReleaseLaunchRoom.tsx`, cover-first gating), **Artist Career Map & Milestones**, **Growth Intelligence & Career Goal Attribution** (`server/domain/artistGrowthIntelligence.ts`), **Persisted Next Actions** (Dismiss/Snooze/Complete/Reopen), **Audience/Fan CRM & Public Capture**, **Playlists, Collaborations & Verified Opportunities** (`server/routes/audienceDiscoveryRoutes.ts`, `careerNetworkRoutes.ts`), **Career Journey & Personalized Feed** (`artistExperienceEngine.ts`), **Studio Production & QA**, **Governed Documents**, and **Paystack/Flutterwave Membership Billing** (`47` test files in `tests/`) |
+| **Next Approved Operational & Product Priorities** | 1. **Live Staging Provisioning:** Managed PostgreSQL (`DATABASE_URL`), persistent POSIX audio mount (`KEEDOHUB_PRIVATE_AUDIO_DIR`), ImageMagick `convert` binary, strong 32+ char secrets, and live sandbox checks for Paystack, Flutterwave, Resend/SendGrid, and Gemini (`@google/genai`) per [`PRODUCTION_DEPLOYMENT_RUNBOOK.md`](./PRODUCTION_DEPLOYMENT_RUNBOOK.md).<br>2. **Accessibility & Multi-Viewport Verification:** Complete formal WCAG keyboard/contrast review across all 5 canonical member destinations.<br>3. **Safe Post-Inventory Legacy Cleanup:** Inventory production records (`docs/PRODUCTION_READINESS_CHECKLIST.md`) before archiving or removing dormant internal Brand modules/routes.<br>4. **Optional External Connectors:** Implement real OAuth/sync adapters only where desired for metadata-only Workspace Hub providers (`docs/INTEGRATIONS_INVENTORY.md`). |
 
 ---
 
-## Phase-by-Phase Status Matrix
+## Historical Build Phase Matrix (Phases 0–14 Archive)
+
+> **Historical Note:** The matrix and phase logs below document Phases 0–14 prior to and through the Artist-only transition (`ADR-020`) and subsequent Artist Career OS milestones (`ADR-021`). Retained for engineering traceability.
+
 
 | Phase | Name | Status | Dependencies | Target Next Action |
 |---|---|---|---|---|
@@ -401,13 +407,13 @@
   5. **Frontend Bundle Code-Splitting, Request Coalescing & Modal Accessibility (`vite.config.ts`, `src/App.tsx`, `src/components/workspace/WorkspaceShell.tsx`, `CreativeDepartmentView.tsx`, `MyWorkView.tsx`, `WorkspaceContext.tsx`, modal components):**
      - Split PDF tooling into `vendor-pdf` and lazy-loaded secondary public/workspace views with `<Suspense>`, slashing `WorkspaceShell` JS from **737.42 kB -> 115.22 kB** (`-84.4%`, gzip `16.36 kB`) and `index` JS from **561.71 kB -> 344.79 kB** (`-38.6%`, gzip `59.82 kB`), eliminating all >500 kB Vite chunk warnings.
      - Added `inFlightFetchRef` coalescing in `WorkspaceContext.fetchWorkspaceData()` and `role="dialog"` / `aria-modal="true"` / `Escape`-to-close handlers on `RequestCoverArtworkModal`, `ClientReviewRoom`, `LibraryView`, `ProjectsView`, and `ReleasesView`.
-  6. **Operational Runbook (`docs/PHASE9_PRODUCTION_RUNBOOK.md`, `.env.example`):**
-     - Documented single-instance scaling boundaries, backup/restore procedures, health/readiness probes, env var checklist, migration safety, and outbox DLQ triage.
+  6. **Operational Runbook (`.env.example`, consolidated into [`PRODUCTION_DEPLOYMENT_RUNBOOK.md`](./PRODUCTION_DEPLOYMENT_RUNBOOK.md)):**
+     - Documented single-instance scaling boundaries, backup/restore procedures, health/readiness probes, env var checklist, migration safety, and outbox DLQ triage (originally drafted in the Phase 9 runbook, later superseded and merged into Phase 10's `PRODUCTION_DEPLOYMENT_RUNBOOK.md`).
 - **Verification Evidence:**
   - `npm test`: **100/100 tests passed across 19 suites (0 failures)**, including `tests/phase9.qualityScale.test.ts` (**13/13 subtests passed** in isolated `os.tmpdir()` storage).
   - Phase 9 isolated 1,000+ record synthetic benchmark: `save_1000_records=4.73ms`, paginated `/assets?limit=25&offset=50=71.9ms`, `/brand-os/plan=34.61ms`, `/search=7.5ms`.
   - `tsc --noEmit` (`npm run lint`) and `npm run build`: **passed (0 errors, 0 chunk-size warnings)**.
-  - **External Sandbox Limits:** No PostgreSQL instance, live Stripe/Paystack/Flutterwave/Resend/SendGrid/Gemini credentials, deployed Cloud Run URL, or Playwright/Chromium browser binary are present in this container sandbox; those live external integrations remain unverified in runtime and require staging/production credentials per `docs/PHASE9_PRODUCTION_RUNBOOK.md`.
+  - **External Sandbox Limits:** No PostgreSQL instance, live Stripe/Paystack/Flutterwave/Resend/SendGrid/Gemini credentials, deployed Cloud Run URL, or Playwright/Chromium browser binary are present in this container sandbox; those live external integrations remain unverified in runtime and require staging/production credentials per `docs/PRODUCTION_DEPLOYMENT_RUNBOOK.md`.
 
 ---
 

@@ -49,14 +49,26 @@ export function ProfileView({
 
   useEffect(() => {
     if (!activeWorkspace?.id) return;
+    const controller = new AbortController();
     api.notifications
-      .getPreferences(activeWorkspace.id)
-      .then((res) => setPrefs(res.preferences))
-      .catch(() => setPrefs(null));
+      .getPreferences(activeWorkspace.id, { signal: controller.signal })
+      .then((res) => {
+        if (!controller.signal.aborted) setPrefs(res.preferences);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setPrefs(null);
+      });
     api.lifecycle
       .getSummary(activeWorkspace.id)
-      .then((res) => setEmailReadiness(res.emailReadiness))
-      .catch(() => setEmailReadiness(null));
+      .then((res) => {
+        if (!controller.signal.aborted) setEmailReadiness(res.emailReadiness);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setEmailReadiness(null);
+      });
+    return () => {
+      controller.abort();
+    };
   }, [activeWorkspace?.id]);
 
   const handleSaveAccount = async (e: React.FormEvent) => {

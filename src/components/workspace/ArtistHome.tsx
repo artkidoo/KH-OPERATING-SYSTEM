@@ -4,11 +4,13 @@ import { useAuth } from "../../context/AuthContext";
 import { useMembership } from "../../hooks/useMembership";
 import { api } from "../../services/api";
 import {
+  AlertTriangle,
   ArrowRight,
   ArrowUpRight,
   Bookmark,
   Calendar,
   CheckCircle2,
+  Clock,
   Compass,
   Crown,
   Disc3,
@@ -22,8 +24,10 @@ import {
   Package,
   Palette,
   Plus,
+  RotateCcw,
   ShieldCheck,
   Sparkles,
+  Target,
   TrendingUp,
   Unlock,
   Users,
@@ -35,7 +39,9 @@ import type {
   ArtistFeedCategory,
   ArtistFeedItem,
   ArtistFeedResponse,
+  ArtistGrowthIntelligence,
   ArtistGrowthOverview,
+  ArtistNextAction,
   ArtistReleasePlan,
   ContentItem,
 } from "../../types";
@@ -72,15 +78,34 @@ export function ArtistHome({
   const [activePlan, setActivePlan] = useState<ArtistReleasePlan | null>(null);
   const [contentItems, setContentItems] = useState<ContentItem[]>([]);
   const [growthOverview, setGrowthOverview] = useState<ArtistGrowthOverview | null>(null);
+  const [growthIntelligence, setGrowthIntelligence] = useState<ArtistGrowthIntelligence | null>(null);
   const [careerJourney, setCareerJourney] = useState<ArtistCareerJourney | null>(null);
   const [feedData, setFeedData] = useState<ArtistFeedResponse | null>(null);
   const [feedCategory, setFeedCategory] = useState<ArtistFeedCategory | "all">("all");
   const [includeDismissed, setIncludeDismissed] = useState(false);
   const [experienceLoading, setExperienceLoading] = useState(false);
+  const [actionBucketTab, setActionBucketTab] = useState<"active" | "snoozed" | "dismissed" | "completed">("active");
+  const [actionUpdatingId, setActionUpdatingId] = useState<string | null>(null);
+  const [snoozeMenuActionId, setSnoozeMenuActionId] = useState<string | null>(null);
+  const [customSnoozeDate, setCustomSnoozeDate] = useState("");
 
   const activeReleases = releases.filter((r) => r.status !== "cancelled" && r.status !== "archived");
   const currentRelease = activeReleases[0] || null;
   const upcomingRelease = activeReleases[1] || currentRelease;
+
+  const refreshIntelligence = useCallback(async () => {
+    if (!activeWorkspace?.id) return;
+    try {
+      const [intelRes, journeyRes] = await Promise.all([
+        api.growth.getIntelligence(activeWorkspace.id).catch(() => null),
+        api.experience.getCareerJourney(activeWorkspace.id).catch(() => null),
+      ]);
+      if (intelRes?.intelligence) setGrowthIntelligence(intelRes.intelligence);
+      if (journeyRes?.journey) setCareerJourney(journeyRes.journey);
+    } catch {
+      // non-blocking
+    }
+  }, [activeWorkspace?.id]);
 
   const loadFeed = useCallback(
     async (
@@ -127,9 +152,10 @@ export function ArtistHome({
       }
 
       try {
-        const [itemsRes, growthRes, journeyRes, feedRes] = await Promise.all([
+        const [itemsRes, growthRes, intelRes, journeyRes, feedRes] = await Promise.all([
           api.contentItems.list(activeWorkspace.id).catch(() => ({ contentItems: [] })),
           api.growth.getOverview(activeWorkspace.id).catch(() => null),
+          api.growth.getIntelligence(activeWorkspace.id).catch(() => null),
           api.experience.getCareerJourney(activeWorkspace.id).catch(() => null),
           api.experience
             .getFeed(activeWorkspace.id, { category: feedCategory, includeDismissed })
@@ -138,6 +164,7 @@ export function ArtistHome({
         if (mounted) {
           setContentItems(itemsRes.contentItems || []);
           setGrowthOverview(growthRes?.overview || null);
+          setGrowthIntelligence(intelRes?.intelligence || null);
           setCareerJourney(journeyRes?.journey || null);
           setFeedData(feedRes?.feed || null);
         }
@@ -198,15 +225,68 @@ export function ArtistHome({
   };
 
   const handleNavigateTarget = (targetSection: string, targetSubTab?: string) => {
+    if (targetSection === "home") {
+      if (targetSubTab === "journey" || targetSubTab === "feed" || targetSubTab === "overview") {
+        setHomeTab(targetSubTab);
+      }
+      return;
+    }
     if (targetSubTab) {
       if (targetSubTab === "content-engine") {
         onNavigateSection("content");
+        return;
+      }
+      if (targetSection === "releases") {
+        onNavigateSection("releases");
         return;
       }
       onNavigateSection(targetSubTab);
       return;
     }
     onNavigateSection(targetSection || "home");
+  };
+
+  const handleOpenNextAction = (action: ArtistNextAction) => {
+    if (action.targetSection === "artwork" && setArtworkLaunchIntent && action.targetReleaseId) {
+      setArtworkLaunchIntent({ releaseId: action.targetReleaseId, purpose: "cover_artwork" });
+    }
+    handleNavigateTarget(action.targetSection, action.targetSubTab);
+  };
+
+  const handleManageNextAction = async (
+    action: ArtistNextAction,
+    payload: {
+      action: "reopen" | "snooze" | "dismiss" | "complete";
+      snoozePreset?: "tomorrow" | "one_week" | "custom";
+      snoozedUntil?: string;
+    }
+  ) => {
+    if (!activeWorkspace?.id) return;
+    setActionUpdatingId(action.id);
+    try {
+      const res = await api.growth.updateNextAction(activeWorkspace.id, action.id, payload);
+      if (res.intelligence) {
+        setGrowthIntelligence(res.intelligence);
+      }
+      setSnoozeMenuActionId(null);
+      setCustomSnoozeDate("");
+      if (payload.action === "complete") {
+        onNotify("Action completed and workspace milestone updated.", "success");
+        void refreshIntelligence();
+      } else if (payload.action === "snooze") {
+        const untilLabel = res.state?.snoozedUntil ? ` until ${res.state.snoozedUntil}` : "";
+        onNotify(`Action snoozed${untilLabel}.`, "info");
+      } else if (payload.action === "dismiss") {
+        onNotify("Action dismissed. You can reopen it anytime under Dismissed.", "info");
+      } else {
+        onNotify("Action restored to your active queue.", "success");
+        void refreshIntelligence();
+      }
+    } catch (err: any) {
+      onNotify(err?.message || "Could not update action state", "error");
+    } finally {
+      setActionUpdatingId(null);
+    }
   };
 
   const handleOpenFeedItem = (item: ArtistFeedItem) => {
@@ -384,14 +464,83 @@ export function ArtistHome({
               <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--accent-pill-text)]">
                 Right Now · Priority Focus
               </span>
-              {careerJourney && (
+              {growthIntelligence ? (
                 <span className="text-[11px] font-bold text-[var(--bento-text)] tabular-nums">
-                  {careerJourney.completedDimensions}/{careerJourney.totalDimensions} Pillars
+                  {growthIntelligence.careerMap.summary.activeGoals} active goal
+                  {growthIntelligence.careerMap.summary.activeGoals === 1 ? "" : "s"}
                 </span>
+              ) : (
+                careerJourney && (
+                  <span className="text-[11px] font-bold text-[var(--bento-text)] tabular-nums">
+                    {careerJourney.completedDimensions}/{careerJourney.totalDimensions} Pillars
+                  </span>
+                )
               )}
             </div>
 
-            {careerJourney ? (
+            {growthIntelligence?.nextActions[0] ? (
+              <>
+                <div className="space-y-1">
+                  <p className="text-[10px] font-mono uppercase tracking-wider text-[var(--bento-subtle)]">
+                    Priority: {growthIntelligence.nextActions[0].priority} · {growthIntelligence.nextActions[0].category}
+                  </p>
+                  <p className="text-sm font-bold text-[var(--bento-text)]">
+                    {growthIntelligence.nextActions[0].title}
+                  </p>
+                  <p className="text-xs text-[var(--bento-muted)] leading-relaxed">
+                    {growthIntelligence.nextActions[0].reason}
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setHomeTab("journey")}
+                    className="text-xs font-bold text-[var(--accent-pill-text)] hover:underline cursor-pointer inline-flex items-center gap-1 min-h-[36px]"
+                  >
+                    <span>Open Career Map</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleOpenNextAction(growthIntelligence.nextActions[0])}
+                    className="rounded-lg bg-theme-accent px-3 py-1.5 text-[11px] font-bold cursor-pointer min-h-[36px]"
+                  >
+                    {growthIntelligence.nextActions[0].actionLabel}
+                  </button>
+                </div>
+              </>
+            ) : growthIntelligence &&
+              (growthIntelligence.managedActions?.snoozed.length ||
+                growthIntelligence.managedActions?.dismissed.length) ? (
+              <div className="space-y-2 py-1">
+                <p className="text-sm font-bold text-[var(--bento-text)]">
+                  Active action queue is clear
+                </p>
+                <p className="text-xs text-[var(--bento-muted)] leading-relaxed">
+                  {growthIntelligence.managedActions.snoozed.length} snoozed and{" "}
+                  {growthIntelligence.managedActions.dismissed.length} dismissed action
+                  {growthIntelligence.managedActions.dismissed.length === 1 ? "" : "s"} in your queue controls below. Reopen any action or update a milestone anytime.
+                </p>
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setHomeTab("journey")}
+                    className="text-xs font-bold text-[var(--accent-pill-text)] hover:underline cursor-pointer inline-flex items-center gap-1 min-h-[36px]"
+                  >
+                    <span>Open Career Map</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActionBucketTab("snoozed")}
+                    className="rounded-lg border border-[var(--bento-border)] bg-[var(--bento-card)] px-3 py-1.5 text-[11px] font-bold text-[var(--bento-text)] cursor-pointer min-h-[36px]"
+                  >
+                    Review Snoozed / Managed
+                  </button>
+                </div>
+              </div>
+            ) : careerJourney ? (
               <>
                 <div className="space-y-1">
                   <p className="text-sm font-bold text-[var(--bento-text)]">
@@ -415,7 +564,7 @@ export function ArtistHome({
                     onClick={() => setHomeTab("journey")}
                     className="text-xs font-bold text-[var(--accent-pill-text)] hover:underline cursor-pointer inline-flex items-center gap-1 min-h-[36px]"
                   >
-                    <span>Explore 10-Pillar Journey</span>
+                    <span>Open Career Map</span>
                     <ArrowRight className="w-3.5 h-3.5" />
                   </button>
                   <button
@@ -435,7 +584,7 @@ export function ArtistHome({
             ) : (
               <div className="space-y-2 py-2">
                 <p className="text-xs text-[var(--bento-muted)]">
-                  Keep your workspace active — check your Career Journey and matched artist opportunities below.
+                  Keep your workspace active — check your Career Map and matched artist opportunities below.
                 </p>
                 <button
                   type="button"
@@ -481,8 +630,12 @@ export function ArtistHome({
                   : "border border-[var(--bento-border)] bg-[var(--bento-elevated)] text-[var(--bento-muted)] hover:text-[var(--bento-text)]"
               }`}
             >
-              Career Journey{" "}
-              {careerJourney ? `(${careerJourney.completedDimensions}/${careerJourney.totalDimensions})` : ""}
+              Career Map{" "}
+              {growthIntelligence
+                ? `(${growthIntelligence.careerMap.summary.completedMilestones}/${growthIntelligence.careerMap.summary.totalMilestones})`
+                : careerJourney
+                ? `(${careerJourney.completedDimensions}/${careerJourney.totalDimensions})`
+                : ""}
             </button>
 
             <button
@@ -522,6 +675,11 @@ export function ArtistHome({
           journey={careerJourney}
           loading={experienceLoading}
           onNavigateTarget={handleNavigateTarget}
+          workspaceId={activeWorkspace?.id}
+          intelligence={growthIntelligence}
+          releases={releases}
+          onRefreshIntelligence={refreshIntelligence}
+          onNotify={onNotify}
         />
       )}
 
@@ -655,6 +813,370 @@ export function ArtistHome({
                 <span>Open Review Room</span>
                 <ArrowRight className="w-3.5 h-3.5" />
               </button>
+            </div>
+          )}
+
+          {/* Artist Next Actions & Career Map Summary */}
+          {growthIntelligence && (
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+              <section className="lg:col-span-7 rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-5 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--bento-border)] pb-3">
+                  <div className="flex items-center gap-2">
+                    <Target className="w-4 h-4 text-[var(--accent-pill-text)]" />
+                    <h2 className="text-sm font-bold text-[var(--bento-text)]">
+                      Artist Next Actions
+                    </h2>
+                  </div>
+
+                  {/* Segmented Lifecycle Filter */}
+                  <div
+                    className="inline-flex flex-wrap items-center gap-1 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] p-1 text-[11px]"
+                    role="tablist"
+                    aria-label="Next action queue filter"
+                  >
+                    {(
+                      [
+                        { id: "active", label: "Active", count: growthIntelligence.nextActions.length },
+                        {
+                          id: "snoozed",
+                          label: "Snoozed",
+                          count: growthIntelligence.managedActions?.snoozed.length ?? 0,
+                        },
+                        {
+                          id: "dismissed",
+                          label: "Dismissed",
+                          count: growthIntelligence.managedActions?.dismissed.length ?? 0,
+                        },
+                        {
+                          id: "completed",
+                          label: "Done",
+                          count: growthIntelligence.managedActions?.completed.length ?? 0,
+                        },
+                      ] as const
+                    ).map((tab) => (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        role="tab"
+                        aria-selected={actionBucketTab === tab.id}
+                        onClick={() => setActionBucketTab(tab.id)}
+                        className={`min-h-[32px] px-2.5 py-1 rounded-lg font-bold tabular-nums whitespace-nowrap transition-colors cursor-pointer ${
+                          actionBucketTab === tab.id
+                            ? "bg-theme-accent text-white"
+                            : "text-[var(--bento-muted)] hover:text-[var(--bento-text)]"
+                        }`}
+                      >
+                        {tab.label} ({tab.count})
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {(() => {
+                  const managed = growthIntelligence.managedActions || {
+                    snoozed: [],
+                    dismissed: [],
+                    completed: [],
+                  };
+                  const visibleActions =
+                    actionBucketTab === "active"
+                      ? growthIntelligence.nextActions.slice(0, 5)
+                      : managed[actionBucketTab];
+
+                  if (visibleActions.length === 0) {
+                    return (
+                      <div className="rounded-xl border border-dashed border-[var(--bento-border)] p-5 text-center space-y-1.5">
+                        <CheckCircle2 className="w-5 h-5 text-emerald-500 mx-auto" />
+                        <p className="text-xs font-bold text-[var(--bento-text)]">
+                          {actionBucketTab === "active"
+                            ? "No active blockers in your queue"
+                            : actionBucketTab === "snoozed"
+                            ? "No snoozed actions"
+                            : actionBucketTab === "dismissed"
+                            ? "No dismissed actions"
+                            : "No completed milestone actions logged yet"}
+                        </p>
+                        <p className="text-xs text-[var(--bento-muted)]">
+                          {actionBucketTab === "active"
+                            ? "Your visible release prep, Artist DNA, and milestone items are clear or postponed."
+                            : "Actions you snooze, dismiss, or complete appear here so you stay in full control."}
+                        </p>
+                      </div>
+                    );
+                  }
+
+                  const minCustomDate = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
+
+                  return (
+                    <div className="divide-y divide-[var(--bento-border)]">
+                      {visibleActions.map((action) => {
+                        const isBusy = actionUpdatingId === action.id;
+                        const isSnoozeOpen = snoozeMenuActionId === action.id;
+
+                        return (
+                          <div key={action.id} className="py-3 first:pt-1 last:pb-1 space-y-2.5">
+                            <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2.5">
+                              <div className="min-w-0 space-y-0.5">
+                                <div className="flex flex-wrap items-center gap-2 text-[10px] font-mono uppercase tracking-wider">
+                                  <span
+                                    className={`inline-flex items-center gap-1 font-bold ${
+                                      action.priority === "urgent"
+                                        ? "text-amber-500"
+                                        : action.priority === "high"
+                                        ? "text-[var(--accent-pill-text)]"
+                                        : "text-[var(--bento-muted)]"
+                                    }`}
+                                  >
+                                    {action.priority === "urgent" ? (
+                                      <AlertTriangle className="w-3 h-3" />
+                                    ) : (
+                                      <Clock className="w-3 h-3" />
+                                    )}
+                                    <span>{action.priority}</span>
+                                  </span>
+                                  <span className="text-[var(--bento-subtle)]">·</span>
+                                  <span className="text-[var(--bento-subtle)]">{action.category}</span>
+                                  {action.snoozedUntil && actionBucketTab === "snoozed" && (
+                                    <>
+                                      <span className="text-[var(--bento-subtle)]">·</span>
+                                      <span className="text-amber-500 font-bold tabular-nums">
+                                        Snoozed until {action.snoozedUntil}
+                                      </span>
+                                    </>
+                                  )}
+                                </div>
+                                <p className="text-xs sm:text-sm font-bold text-[var(--bento-text)]">
+                                  {action.title}
+                                </p>
+                                <p className="text-[11px] text-[var(--bento-muted)] leading-snug">
+                                  {action.reason}
+                                </p>
+                              </div>
+
+                              <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                                {actionBucketTab === "active" ? (
+                                  <>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleOpenNextAction(action)}
+                                      className="min-h-[38px] inline-flex items-center justify-center gap-1 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] hover:border-[var(--accent-border)] px-3 text-xs font-bold text-[var(--bento-text)] cursor-pointer whitespace-nowrap"
+                                    >
+                                      <span>{action.actionLabel}</span>
+                                      <ArrowRight className="w-3.5 h-3.5 text-[var(--accent-pill-text)]" />
+                                    </button>
+                                    {action.canComplete && (
+                                      <button
+                                        type="button"
+                                        disabled={isBusy}
+                                        onClick={() =>
+                                          void handleManageNextAction(action, { action: "complete" })
+                                        }
+                                        aria-label={`Complete action: ${action.title}`}
+                                        title="Mark milestone complete"
+                                        className="min-h-[38px] inline-flex items-center gap-1 rounded-xl border border-emerald-500/40 bg-[var(--bento-elevated)] hover:border-emerald-500 px-2.5 text-[11px] font-bold text-emerald-500 cursor-pointer disabled:opacity-50"
+                                      >
+                                        <CheckCircle2 className="w-3.5 h-3.5" />
+                                        <span>Complete</span>
+                                      </button>
+                                    )}
+                                    <button
+                                      type="button"
+                                      disabled={isBusy}
+                                      aria-expanded={isSnoozeOpen}
+                                      aria-label={`Snooze action: ${action.title}`}
+                                      onClick={() =>
+                                        setSnoozeMenuActionId((prev) =>
+                                          prev === action.id ? null : action.id
+                                        )
+                                      }
+                                      title="Snooze for later"
+                                      className="min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] hover:border-[var(--accent-border)] px-2.5 text-[11px] font-semibold text-[var(--bento-muted)] hover:text-[var(--bento-text)] cursor-pointer disabled:opacity-50"
+                                    >
+                                      <Clock className="w-3.5 h-3.5" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={isBusy}
+                                      aria-label={`Dismiss action: ${action.title}`}
+                                      onClick={() =>
+                                        void handleManageNextAction(action, { action: "dismiss" })
+                                      }
+                                      title="Dismiss action"
+                                      className="min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] hover:border-rose-500/50 text-[var(--bento-subtle)] hover:text-rose-500 cursor-pointer disabled:opacity-50"
+                                    >
+                                      <X className="w-3.5 h-3.5" />
+                                    </button>
+                                  </>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    disabled={isBusy}
+                                    onClick={() =>
+                                      void handleManageNextAction(action, { action: "reopen" })
+                                    }
+                                    className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] hover:border-[var(--accent-border)] px-3 text-xs font-bold text-[var(--bento-text)] cursor-pointer disabled:opacity-50"
+                                  >
+                                    <RotateCcw className="w-3.5 h-3.5 text-[var(--accent-pill-text)]" />
+                                    <span>Reopen</span>
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+
+                            {actionBucketTab === "active" && isSnoozeOpen && (
+                              <div className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] p-2.5 flex flex-wrap items-center gap-2 text-[11px]">
+                                <span className="font-semibold text-[var(--bento-muted)]">
+                                  Snooze until:
+                                </span>
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() =>
+                                    void handleManageNextAction(action, {
+                                      action: "snooze",
+                                      snoozePreset: "tomorrow",
+                                    })
+                                  }
+                                  className="min-h-[34px] rounded-lg border border-[var(--bento-border)] bg-[var(--bento-card)] hover:border-[var(--accent-border)] px-2.5 font-bold text-[var(--bento-text)] cursor-pointer"
+                                >
+                                  Tomorrow
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() =>
+                                    void handleManageNextAction(action, {
+                                      action: "snooze",
+                                      snoozePreset: "one_week",
+                                    })
+                                  }
+                                  className="min-h-[34px] rounded-lg border border-[var(--bento-border)] bg-[var(--bento-card)] hover:border-[var(--accent-border)] px-2.5 font-bold text-[var(--bento-text)] cursor-pointer"
+                                >
+                                  One Week
+                                </button>
+                                <div className="flex items-center gap-1.5">
+                                  <input
+                                    type="date"
+                                    min={minCustomDate}
+                                    value={customSnoozeDate}
+                                    aria-label="Choose custom snooze date"
+                                    onChange={(e) => setCustomSnoozeDate(e.target.value)}
+                                    className="min-h-[34px] rounded-lg bg-[var(--bento-input)] border border-[var(--bento-border)] px-2 text-[11px] text-[var(--bento-text)]"
+                                  />
+                                  <button
+                                    type="button"
+                                    disabled={isBusy || !customSnoozeDate}
+                                    onClick={() =>
+                                      void handleManageNextAction(action, {
+                                        action: "snooze",
+                                        snoozePreset: "custom",
+                                        snoozedUntil: customSnoozeDate,
+                                      })
+                                    }
+                                    className="min-h-[34px] rounded-lg bg-theme-accent px-2.5 font-bold text-white cursor-pointer disabled:opacity-50"
+                                  >
+                                    Set
+                                  </button>
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  );
+                })()}
+              </section>
+
+              <section className="lg:col-span-5 rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-5 space-y-3 flex flex-col justify-between">
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between gap-2 border-b border-[var(--bento-border)] pb-3">
+                    <div className="flex items-center gap-2">
+                      <Compass className="w-4 h-4 text-[var(--accent-pill-text)]" />
+                      <h2 className="text-sm font-bold text-[var(--bento-text)]">
+                        Career Objectives
+                      </h2>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setHomeTab("journey")}
+                      className="text-xs font-bold text-[var(--accent-pill-text)] hover:underline inline-flex items-center gap-1 cursor-pointer min-h-[32px]"
+                    >
+                      <span>Manage Career Map</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+
+                  {growthIntelligence.careerMap.goals.length === 0 ? (
+                    <div className="rounded-xl border border-dashed border-[var(--bento-border)] p-5 text-center space-y-2">
+                      <p className="text-xs font-semibold text-[var(--bento-text)]">
+                        No career objectives set yet
+                      </p>
+                      <p className="text-xs text-[var(--bento-muted)]">
+                        Create your first goal in Career Map to connect releases and milestones.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => setHomeTab("journey")}
+                        className="inline-flex items-center gap-1 rounded-xl bg-theme-accent px-3.5 py-2 text-xs font-bold cursor-pointer min-h-[40px]"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>Add Career Goal</span>
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="divide-y divide-[var(--bento-border)]">
+                      {growthIntelligence.careerMap.goals.slice(0, 3).map((g) => (
+                        <div key={g.goal.id} className="py-2.5 first:pt-1 last:pb-1 space-y-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <p className="text-xs font-bold text-[var(--bento-text)] truncate">
+                              {g.goal.title}
+                            </p>
+                            <span
+                              className={`text-[10px] font-mono font-bold uppercase shrink-0 ${
+                                g.goal.status === "achieved"
+                                  ? "text-emerald-500"
+                                  : g.isOverdue || g.goal.status === "behind"
+                                  ? "text-amber-500"
+                                  : "text-[var(--bento-subtle)]"
+                              }`}
+                            >
+                              {g.goal.status.replace("_", " ")}
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-[var(--bento-muted)] tabular-nums">
+                            {g.completedMilestones}/{g.totalMilestones} milestones
+                            {g.attribution.linkedReleasesCount > 0
+                              ? ` · ${g.attribution.linkedReleasesCount} release${g.attribution.linkedReleasesCount === 1 ? "" : "s"}`
+                              : ""}
+                            {g.attribution.measuredSmartLinkClicks > 0
+                              ? ` · ${g.attribution.measuredSmartLinkClicks} link clicks`
+                              : ""}
+                            {g.goal.deadline ? ` · Due ${g.goal.deadline}` : ""}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <div className="pt-3 border-t border-[var(--bento-border)] flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--bento-muted)] tabular-nums">
+                  <span>
+                    System milestones:{" "}
+                    <strong className="text-[var(--bento-text)]">
+                      {growthIntelligence.progress.systemDerived.careerMilestonesCompleted}/
+                      {growthIntelligence.progress.systemDerived.careerMilestonesTotal}
+                    </strong>
+                  </span>
+                  <span>
+                    Artist outcomes logged:{" "}
+                    <strong className="text-[var(--bento-text)]">
+                      {growthIntelligence.progress.artistEntered.releasesWithOutcomesLogged}/
+                      {growthIntelligence.progress.artistEntered.releasesTotal}
+                    </strong>
+                  </span>
+                </div>
+              </section>
             </div>
           )}
 

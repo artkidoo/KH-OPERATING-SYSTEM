@@ -1,5 +1,7 @@
 # Milestone 7: Release Launch Room 2.0
 
+> **Historical Milestone Snapshot:** Records deliverables shipped at Milestone 7. Subsequent waves/milestones (**ADR-021**) expanded this system with public fan capture & consent (`POST /api/public/artists/:slug/fans`), Release-to-Career-Goal attribution, and persisted Next Action lifecycle management (`docs/ARTIST_ONLY_RETIREMENT.md`, `docs/PHASE_STATUS.md`). Automated social publishing and external DSP OAuth sync remain unsupported.
+
 ## Implemented
 
 - Added an internal Release Launch Room to the existing Release view.

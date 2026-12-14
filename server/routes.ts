@@ -1,7 +1,7 @@
 import crypto from "crypto";
 import { Router, Request, Response, NextFunction } from "express";
 import { db, IdentityType, MemberRole, UserRecord, SessionRecord, AssetCategory, CreativeMemoryCategory, CreativeMemoryScope, ProductionDeliverableRecord } from "./db";
-import type { AdminAuditLogRecord } from "./db";
+import type { AdminAuditLogRecord, WorkspaceGoalCategory, WorkspaceGoalRecord, WorkspaceGoalStatus } from "./db";
 import { getGeminiClient, getGeminiProviderSummary, generateGeminiContent, isGeminiConfigured } from "./ai/geminiClient";
 import {
   PUBLIC_ROUTE_DEFAULTS,
@@ -1762,14 +1762,24 @@ apiRouter.post("/workspaces/:workspaceId/milestones", requireAuth, requireWorksp
   if (!canEditWorkspaceContent(req.user!, req.params.workspaceId)) {
     return res.status(403).json({ error: "Forbidden: Insufficient permissions to create milestones" });
   }
-  const { title, targetDate, projectId, projectTitle, releaseId, status, deliverables, notes, completed, momentCategory, recurrence, linkedProductId } = req.body || {};
+  const { title, targetDate, projectId, projectTitle, releaseId, goalId, status, deliverables, notes, completed, momentCategory, recurrence, linkedProductId } = req.body || {};
   const titleCheck = validateBoundedString(title, "Milestone title", { required: true, maxLength: 200 });
   if (!titleCheck.ok || !targetDate) {
     return res.status(400).json({ error: "Milestone title and target date are required" });
   }
+  const notesCheck = validateBoundedString(notes, "Milestone notes", { maxLength: 1000 });
+  if (!notesCheck.ok) {
+    return res.status(400).json({ error: notesCheck.error });
+  }
   if (releaseId) {
     const release = db.getReleases(req.params.workspaceId).find((r) => r.id === String(releaseId));
     if (!release) return res.status(404).json({ error: "Release not found in this workspace" });
+  }
+  let resolvedGoalId: string | undefined;
+  if (goalId) {
+    const goal = db.getWorkspaceGoalById(req.params.workspaceId, String(goalId).trim());
+    if (!goal) return res.status(404).json({ error: "Career goal not found in this workspace" });
+    resolvedGoalId = goal.id;
   }
   const ws = db.getWorkspaceById(req.params.workspaceId);
   if (ws?.identityType === "brand" || momentCategory !== undefined) {
@@ -1790,10 +1800,11 @@ apiRouter.post("/workspaces/:workspaceId/milestones", requireAuth, requireWorksp
     targetDate: String(targetDate).trim(),
     projectId,
     projectTitle,
-    releaseId,
+    releaseId: releaseId ? String(releaseId).trim() : undefined,
+    goalId: resolvedGoalId,
     status: status || "pending",
-    deliverables: deliverables || [],
-    notes: notes || "",
+    deliverables: Array.isArray(deliverables) ? deliverables : [],
+    notes: notesCheck.value || "",
     completed: Boolean(completed),
     momentCategory: momentCategory && MOMENT_CATEGORIES.includes(momentCategory) ? momentCategory : (ws?.identityType === "brand" && !releaseId ? "business_milestone" : undefined),
     recurrence,
@@ -1813,6 +1824,24 @@ apiRouter.put("/workspaces/:workspaceId/milestones/:milestoneId", requireAuth, r
   }
   const body = req.body || {};
   const ws = db.getWorkspaceById(req.params.workspaceId);
+  if (body.title !== undefined) {
+    const titleCheck = validateBoundedString(body.title, "Milestone title", { required: true, maxLength: 200 });
+    if (!titleCheck.ok) {
+      return res.status(400).json({ error: titleCheck.error });
+    }
+  }
+  if (body.releaseId !== undefined && body.releaseId !== null && String(body.releaseId).trim() !== "") {
+    const release = db.getReleases(req.params.workspaceId).find((r) => r.id === String(body.releaseId).trim());
+    if (!release) {
+      return res.status(404).json({ error: "Release not found in this workspace" });
+    }
+  }
+  if (body.goalId !== undefined && body.goalId !== null && String(body.goalId).trim() !== "") {
+    const goal = db.getWorkspaceGoalById(req.params.workspaceId, String(body.goalId).trim());
+    if (!goal) {
+      return res.status(404).json({ error: "Career goal not found in this workspace" });
+    }
+  }
   if (body.targetDate !== undefined && (ws?.identityType === "brand" || existing.momentCategory)) {
     const dateCheck = validateBrandMomentDate(body.targetDate, { required: true });
     if (!dateCheck.ok) {
@@ -1826,8 +1855,21 @@ apiRouter.put("/workspaces/:workspaceId/milestones/:milestoneId", requireAuth, r
       return res.status(409).json({ error: (transitionCheck as { ok: false; error: string }).error });
     }
   }
+  const safeUpdates: Record<string, any> = {};
+  if (body.title !== undefined) safeUpdates.title = String(body.title).trim();
+  if (body.targetDate !== undefined) safeUpdates.targetDate = String(body.targetDate).trim();
+  if (body.status !== undefined) safeUpdates.status = body.status;
+  if (body.completed !== undefined) safeUpdates.completed = Boolean(body.completed);
+  if (body.notes !== undefined) safeUpdates.notes = String(body.notes || "").trim().slice(0, 1000);
+  if (body.deliverables !== undefined && Array.isArray(body.deliverables)) safeUpdates.deliverables = body.deliverables;
+  if (body.releaseId !== undefined) safeUpdates.releaseId = body.releaseId ? String(body.releaseId).trim() : undefined;
+  if (body.goalId !== undefined) safeUpdates.goalId = body.goalId ? String(body.goalId).trim() : undefined;
+  if (body.projectId !== undefined) safeUpdates.projectId = body.projectId ? String(body.projectId).trim() : undefined;
+  if (body.projectTitle !== undefined) safeUpdates.projectTitle = body.projectTitle ? String(body.projectTitle).trim() : undefined;
+  if (body.postponedReason !== undefined) safeUpdates.postponedReason = String(body.postponedReason || "").trim().slice(0, 400);
+
   try {
-    const updated = db.updateMilestone(req.params.milestoneId, req.params.workspaceId, body);
+    const updated = db.updateMilestone(req.params.milestoneId, req.params.workspaceId, safeUpdates);
     res.json({ milestone: updated });
   } catch (err: any) {
     res.status(400).json({ error: err.message || "Failed to update milestone" });
@@ -5185,6 +5227,34 @@ apiRouter.post("/workspaces/:workspaceId/radar/signals/:signalId/ask-brain", req
 });
 
 // --- Notifications & Activity Routes ---
+export function computeEntityEtag(data: unknown): string {
+  const hash = crypto.createHash("sha256").update(JSON.stringify(data)).digest("hex").slice(0, 16);
+  return `"${hash}"`;
+}
+
+export function handleConditionalGet(
+  req: Request,
+  res: Response,
+  data: unknown,
+  etag?: string
+): boolean {
+  res.setHeader("Cache-Control", "private, no-cache");
+  res.setHeader("Vary", "Authorization, Accept-Encoding");
+  const resolvedEtag = etag || computeEntityEtag(data);
+  res.setHeader("ETag", resolvedEtag);
+
+  const ifNoneMatch = req.headers["if-none-match"];
+  if (ifNoneMatch) {
+    const rawMatch = ifNoneMatch.replace(/^W\//, "").replace(/"/g, "").trim();
+    const cleanEtag = resolvedEtag.replace(/^W\//, "").replace(/"/g, "").trim();
+    if (rawMatch === cleanEtag || ifNoneMatch.includes(cleanEtag)) {
+      res.status(304).end();
+      return true;
+    }
+  }
+  return false;
+}
+
 apiRouter.get("/workspaces/:workspaceId/notifications", requireAuth, requireWorkspaceAccess, (req: AuthenticatedRequest, res: Response) => {
   const q = req.query as Record<string, any>;
   const hasPaging = q?.limit !== undefined || q?.offset !== undefined;
@@ -5194,7 +5264,7 @@ apiRouter.get("/workspaces/:workspaceId/notifications", requireAuth, requireWork
   const offset = hasPaging ? (Number.isFinite(parsedOffset) ? Math.max(0, parsedOffset) : 0) : 0;
   const notifications = db.getNotifications(req.params.workspaceId, req.user?.id, { limit, offset });
   const totalCount = db.getNotificationCount(req.params.workspaceId, req.user?.id);
-  res.json({
+  const payload = {
     notifications,
     total: totalCount,
     pagination: {
@@ -5203,7 +5273,9 @@ apiRouter.get("/workspaces/:workspaceId/notifications", requireAuth, requireWork
       offset,
       hasMore: offset + notifications.length < totalCount,
     },
-  });
+  };
+  if (handleConditionalGet(req, res, payload)) return;
+  res.json(payload);
 });
 
 apiRouter.post("/workspaces/:workspaceId/notifications/:notifId/read", requireAuth, requireWorkspaceAccess, (req: AuthenticatedRequest, res: Response) => {
@@ -5213,7 +5285,9 @@ apiRouter.post("/workspaces/:workspaceId/notifications/:notifId/read", requireAu
 
 apiRouter.get("/workspaces/:workspaceId/notification-preferences", requireAuth, requireWorkspaceAccess, (req: AuthenticatedRequest, res: Response) => {
   const preferences = db.getWorkspaceNotificationPreferences(req.params.workspaceId);
-  res.json({ preferences });
+  const payload = { preferences };
+  if (handleConditionalGet(req, res, payload)) return;
+  res.json(payload);
 });
 
 apiRouter.put("/workspaces/:workspaceId/notification-preferences", requireAuth, requireWorkspaceAccess, (req: AuthenticatedRequest, res: Response) => {
@@ -9404,6 +9478,34 @@ apiRouter.get(
   }
 );
 
+const VALID_GOAL_CATEGORIES = new Set<WorkspaceGoalCategory>([
+  "release",
+  "campaign",
+  "content",
+  "engagement",
+  "conversion",
+  "audience",
+  "creative",
+  "identity",
+  "opportunities",
+  "live",
+  "custom",
+]);
+const VALID_GOAL_STATUSES = new Set<WorkspaceGoalStatus>(["on_track", "at_risk", "behind", "achieved"]);
+const VALID_GOAL_METRICS = new Set<WorkspaceGoalRecord["targetMetric"]>([
+  "views",
+  "streams",
+  "content_count",
+  "engagement_rate",
+  "conversions",
+  "reach",
+  "revenue",
+  "milestones",
+  "fans",
+  "releases",
+  "custom",
+]);
+
 // Create a Workspace Goal
 apiRouter.post(
   "/workspaces/:workspaceId/analytics/goals",
@@ -9414,27 +9516,76 @@ apiRouter.post(
     if (!canEditWorkspaceContent(req.user!, workspaceId)) {
       return res.status(403).json({ error: "Forbidden: Insufficient permissions to create goals" });
     }
-    const { title, category, targetMetric, targetValue, currentValue, unit, deadline, entityId, entityType, status } = req.body;
-
-    if (!title || !targetMetric || targetValue === undefined) {
-      return res.status(400).json({ error: "Title, targetMetric, and targetValue are required" });
+    const body = req.body || {};
+    const titleCheck = validateBoundedString(body.title, "Goal title", { required: true, maxLength: 200 });
+    if (!titleCheck.ok) {
+      return res.status(400).json({ error: titleCheck.error });
     }
+
+    const rawMetric = body.targetMetric || "milestones";
+    const targetMetric: WorkspaceGoalRecord["targetMetric"] = VALID_GOAL_METRICS.has(rawMetric)
+      ? rawMetric
+      : "custom";
+
+    const rawTargetVal = body.targetValue !== undefined && body.targetValue !== null && body.targetValue !== ""
+      ? Number(body.targetValue)
+      : 100;
+    const rawCurrentVal = body.currentValue !== undefined && body.currentValue !== null && body.currentValue !== ""
+      ? Number(body.currentValue)
+      : 0;
+    if (!Number.isFinite(rawTargetVal) || rawTargetVal < 0 || !Number.isFinite(rawCurrentVal) || rawCurrentVal < 0) {
+      return res.status(400).json({ error: "targetValue and currentValue must be non-negative numbers" });
+    }
+
+    const category: WorkspaceGoalCategory = VALID_GOAL_CATEGORIES.has(body.category)
+      ? body.category
+      : "custom";
+    const status: WorkspaceGoalStatus = VALID_GOAL_STATUSES.has(body.status)
+      ? body.status
+      : "on_track";
+
+    const rawReleaseId =
+      body.releaseId !== undefined && body.releaseId !== null && String(body.releaseId).trim() !== ""
+        ? String(body.releaseId).trim()
+        : body.entityType === "release" && body.entityId
+        ? String(body.entityId).trim()
+        : undefined;
+    if (rawReleaseId) {
+      const release = db.getReleases(workspaceId).find((r) => r.id === rawReleaseId);
+      if (!release) {
+        return res.status(404).json({ error: "Linked release not found in this workspace" });
+      }
+    }
+
+    const targetOutcomeCheck = validateBoundedString(body.targetOutcome, "Target outcome", { maxLength: 400 });
+    const timeframeCheck = validateBoundedString(body.timeframe, "Timeframe", { maxLength: 120 });
+    const areaCheck = validateBoundedString(body.objectiveArea, "Objective area", { maxLength: 120 });
+    const notesCheck = validateBoundedString(body.notes, "Goal notes", { maxLength: 1000 });
+    if (!targetOutcomeCheck.ok) return res.status(400).json({ error: targetOutcomeCheck.error });
+    if (!timeframeCheck.ok) return res.status(400).json({ error: timeframeCheck.error });
+    if (!areaCheck.ok) return res.status(400).json({ error: areaCheck.error });
+    if (!notesCheck.ok) return res.status(400).json({ error: notesCheck.error });
 
     try {
       const goal = db.createWorkspaceGoal(workspaceId, {
-        title,
-        category: category || "custom",
+        title: titleCheck.value,
+        category,
         targetMetric,
-        targetValue: Number(targetValue),
-        currentValue: Number(currentValue || 0),
-        unit: unit || "",
-        deadline,
-        entityId,
-        entityType,
-        status: status || "on_track",
+        targetValue: rawTargetVal,
+        currentValue: rawCurrentVal,
+        unit: body.unit ? String(body.unit).trim().slice(0, 60) : targetMetric === "milestones" ? "milestones" : "",
+        deadline: body.deadline ? String(body.deadline).trim().slice(0, 40) : undefined,
+        timeframe: timeframeCheck.value || undefined,
+        targetOutcome: targetOutcomeCheck.value || undefined,
+        objectiveArea: areaCheck.value || undefined,
+        notes: notesCheck.value || undefined,
+        releaseId: rawReleaseId,
+        entityId: rawReleaseId || (body.entityId ? String(body.entityId).trim() : undefined),
+        entityType: rawReleaseId ? "release" : body.entityType,
+        status,
+        completedAt: status === "achieved" ? new Date().toISOString() : undefined,
       });
 
-      // Log activity
       db.logActivity(
         workspaceId,
         req.user!.id,
@@ -9442,7 +9593,7 @@ apiRouter.post(
         "CREATED_GOAL",
         "workspace",
         goal.id,
-        `Set target "${title}" (${goal.targetValue} ${goal.unit})`
+        `Set career goal "${goal.title}"`
       );
 
       res.status(201).json({ goal });
@@ -9463,8 +9614,85 @@ apiRouter.put(
     if (!canEditWorkspaceContent(req.user!, workspaceId)) {
       return res.status(403).json({ error: "Forbidden: Insufficient permissions to update goals" });
     }
+    const existing = db.getWorkspaceGoalById(workspaceId, goalId);
+    if (!existing) {
+      return res.status(404).json({ error: "Goal not found" });
+    }
+
+    const body = req.body || {};
+    const updates: Partial<WorkspaceGoalRecord> = {};
+
+    if (body.title !== undefined) {
+      const titleCheck = validateBoundedString(body.title, "Goal title", { required: true, maxLength: 200 });
+      if (!titleCheck.ok) return res.status(400).json({ error: titleCheck.error });
+      updates.title = titleCheck.value;
+    }
+    if (body.category !== undefined) {
+      if (!VALID_GOAL_CATEGORIES.has(body.category)) {
+        return res.status(400).json({ error: "Invalid goal category" });
+      }
+      updates.category = body.category;
+    }
+    if (body.status !== undefined) {
+      if (!VALID_GOAL_STATUSES.has(body.status)) {
+        return res.status(400).json({ error: "Invalid goal status" });
+      }
+      updates.status = body.status;
+    }
+    if (body.targetMetric !== undefined) {
+      updates.targetMetric = VALID_GOAL_METRICS.has(body.targetMetric) ? body.targetMetric : "custom";
+    }
+    if (body.targetValue !== undefined) {
+      const n = Number(body.targetValue);
+      if (!Number.isFinite(n) || n < 0) return res.status(400).json({ error: "targetValue must be a non-negative number" });
+      updates.targetValue = n;
+    }
+    if (body.currentValue !== undefined) {
+      const n = Number(body.currentValue);
+      if (!Number.isFinite(n) || n < 0) return res.status(400).json({ error: "currentValue must be a non-negative number" });
+      updates.currentValue = n;
+    }
+    if (body.unit !== undefined) updates.unit = String(body.unit || "").trim().slice(0, 60);
+    if (body.deadline !== undefined) updates.deadline = body.deadline ? String(body.deadline).trim().slice(0, 40) : undefined;
+    if (body.timeframe !== undefined) {
+      const c = validateBoundedString(body.timeframe, "Timeframe", { maxLength: 120 });
+      if (!c.ok) return res.status(400).json({ error: c.error });
+      updates.timeframe = c.value || undefined;
+    }
+    if (body.targetOutcome !== undefined) {
+      const c = validateBoundedString(body.targetOutcome, "Target outcome", { maxLength: 400 });
+      if (!c.ok) return res.status(400).json({ error: c.error });
+      updates.targetOutcome = c.value || undefined;
+    }
+    if (body.objectiveArea !== undefined) {
+      const c = validateBoundedString(body.objectiveArea, "Objective area", { maxLength: 120 });
+      if (!c.ok) return res.status(400).json({ error: c.error });
+      updates.objectiveArea = c.value || undefined;
+    }
+    if (body.notes !== undefined) {
+      const c = validateBoundedString(body.notes, "Goal notes", { maxLength: 1000 });
+      if (!c.ok) return res.status(400).json({ error: c.error });
+      updates.notes = c.value || undefined;
+    }
+    if (body.releaseId !== undefined) {
+      const rawRelId = body.releaseId ? String(body.releaseId).trim() : "";
+      if (!rawRelId) {
+        updates.releaseId = undefined;
+        if (existing.entityType === "release") {
+          updates.entityId = undefined;
+          updates.entityType = undefined;
+        }
+      } else {
+        const rel = db.getReleases(workspaceId).find((r) => r.id === rawRelId);
+        if (!rel) return res.status(404).json({ error: "Linked release not found in this workspace" });
+        updates.releaseId = rel.id;
+        updates.entityId = rel.id;
+        updates.entityType = "release";
+      }
+    }
+
     try {
-      const updated = db.updateWorkspaceGoal(workspaceId, goalId, req.body);
+      const updated = db.updateWorkspaceGoal(workspaceId, goalId, updates);
       if (!updated) {
         return res.status(404).json({ error: "Goal not found" });
       }
@@ -9749,7 +9977,9 @@ apiRouter.get(
         filtered = filtered.filter(n => n.resolved);
       }
 
-      res.json({ notifications: filtered });
+      const payload = { notifications: filtered };
+      if (handleConditionalGet(req, res, payload)) return;
+      res.json(payload);
     } catch (err: any) {
       console.error("[Workflow Notifications Error]", err);
       res.status(500).json({ error: err.message || "Failed to retrieve notifications" });
@@ -11570,7 +11800,9 @@ apiRouter.get(
     try {
       const canAccessProduction = isFullSystemAdmin(req.user!.systemRole);
       const data = db.getAdminNotifications(req.user!.id, { canAccessProduction });
-      res.json({ success: true, ...data });
+      const payload = { success: true, ...data };
+      if (handleConditionalGet(req, res, payload)) return;
+      res.json(payload);
     } catch (err: any) {
       console.error("[Admin Notifications Feed Error]", err);
       res.status(500).json({ error: "Failed to load admin notifications" });

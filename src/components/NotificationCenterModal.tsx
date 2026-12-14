@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback } from "react";
+import React, { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import {
   Bell,
   CheckCircle2,
@@ -173,6 +173,7 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
   const [savingPrefs, setSavingPrefs] = useState(false);
   const [prefsError, setPrefsError] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const activeFetchControllerRef = useRef<AbortController | null>(null);
 
   const loadNotifications = useCallback(
     async (signal?: AbortSignal) => {
@@ -185,16 +186,23 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
         try {
           setIsLoading(true);
           setLoadError(null);
-          const res = await api.admin.notifications.list();
+          const res = await api.admin.notifications.list({ signal });
           if (!signal?.aborted) {
             setAdminNotifs(res.notifications || []);
           }
         } catch (err) {
           if (signal?.aborted) return;
-          const isAbort = err instanceof DOMException && err.name === "AbortError";
+          const isAbort =
+            (err instanceof DOMException && err.name === "AbortError") ||
+            (err instanceof Error && err.name === "AbortError");
+          const isTransientNetwork = err instanceof TypeError;
           if (!isAbort) {
-            console.warn("[Notifications] Unable to load admin notifications:", err);
-            setLoadError("Unable to reach notifications right now.");
+            if (isTransientNetwork) {
+              setLoadError("Connection temporarily interrupted. Click refresh to reload.");
+            } else {
+              console.warn("[Notifications] Unable to load admin notifications:", err);
+              setLoadError("Unable to reach notifications right now.");
+            }
           }
         } finally {
           if (!signal?.aborted) setIsLoading(false);
@@ -212,10 +220,17 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
         }
       } catch (err) {
         if (signal?.aborted) return;
-        const isAbort = err instanceof DOMException && err.name === "AbortError";
+        const isAbort =
+          (err instanceof DOMException && err.name === "AbortError") ||
+          (err instanceof Error && err.name === "AbortError");
+        const isTransientNetwork = err instanceof TypeError;
         if (!isAbort) {
-          console.warn("[Notifications] Unable to load workspace notifications:", err);
-          setLoadError("Unable to reach notifications right now.");
+          if (isTransientNetwork) {
+            setLoadError("Connection temporarily interrupted. Click refresh to reload.");
+          } else {
+            console.warn("[Notifications] Unable to load workspace notifications:", err);
+            setLoadError("Unable to reach notifications right now.");
+          }
         }
       } finally {
         if (!signal?.aborted) setIsLoading(false);
@@ -224,31 +239,60 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
     [isAdminMode, workspaceId]
   );
 
-  const loadPreferences = useCallback(async () => {
+  const loadPreferences = useCallback(async (signal?: AbortSignal) => {
     if (isAdminMode || !workspaceId) return;
     try {
       setPrefsError(null);
-      const res = await api.notifications.getPreferences(workspaceId);
-      setPreferences(res.preferences);
+      const res = await api.notifications.getPreferences(workspaceId, { signal });
+      if (!signal?.aborted) {
+        setPreferences(res.preferences);
+      }
     } catch (err: unknown) {
-      setPrefsError(err instanceof Error ? err.message : "Failed to load preferences.");
+      if (signal?.aborted) return;
+      const isAbort =
+        (err instanceof DOMException && err.name === "AbortError") ||
+        (err instanceof Error && err.name === "AbortError");
+      if (!isAbort) {
+        setPrefsError(err instanceof Error ? err.message : "Failed to load preferences.");
+      }
     }
   }, [isAdminMode, workspaceId]);
 
   useEffect(() => {
     if (!isOpen) {
       setShowPreferences(false);
+      activeFetchControllerRef.current?.abort();
       return;
     }
     const controller = new AbortController();
-    if (isAdminMode) {
+    activeFetchControllerRef.current = controller;
+    void loadNotifications(controller.signal);
+    return () => {
+      controller.abort();
+    };
+  }, [isOpen, loadNotifications]);
+
+  const handleManualRefresh = () => {
+    if (isLoading) return;
+    activeFetchControllerRef.current?.abort();
+    const controller = new AbortController();
+    activeFetchControllerRef.current = controller;
+    if (showPreferences) {
+      void loadPreferences(controller.signal);
+    } else {
       void loadNotifications(controller.signal);
-    } else if (workspaceId) {
-      void loadNotifications(controller.signal);
-      void loadPreferences();
     }
-    return () => controller.abort();
-  }, [isOpen, isAdminMode, workspaceId, loadNotifications, loadPreferences]);
+  };
+
+  const handleToggleShowPreferences = () => {
+    setShowPreferences((prev) => {
+      const next = !prev;
+      if (next && !preferences) {
+        void loadPreferences();
+      }
+      return next;
+    });
+  };
 
   useEffect(() => {
     if (!isOpen) return;
@@ -511,7 +555,7 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
                 {!isAdminMode && (
                   <button
                     type="button"
-                    onClick={() => setShowPreferences((prev) => !prev)}
+                    onClick={handleToggleShowPreferences}
                     className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
                       showPreferences
                         ? "bg-theme-accent text-white"
@@ -526,7 +570,7 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
                 <button
                   id="notif-refresh-btn"
                   type="button"
-                  onClick={() => void loadNotifications()}
+                  onClick={handleManualRefresh}
                   disabled={isLoading}
                   className="p-1.5 rounded-lg text-[var(--bento-muted)] hover:text-[var(--bento-text)] hover:bg-[var(--bento-card)] transition-colors cursor-pointer"
                   title="Refresh notifications"

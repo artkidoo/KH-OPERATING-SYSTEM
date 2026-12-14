@@ -1,5 +1,7 @@
 # KEEDOHUB — Phase 14 & 14.1 Recovery, Remediation & Final Acceptance Report
 
+> **Historical Acceptance Record:** Snapshot of Phase 14 & 14.1 completion prior to the Artist-only customer consolidation (**ADR-020**) and subsequent Artist Career OS milestones (**ADR-021**). See [`README.md`](../README.md) and [`PHASE_STATUS.md`](./PHASE_STATUS.md) for current product scope.
+
 **Phase Title:** Growth, Discoverability, Portfolio CMS & Creative Studio Excellence (Phase 14 & 14.1 Remediation)  
 **Status:** `Accepted` (100% of All 14 Sections Verified · 175/175 Automated Tests Passing · `tsc --noEmit` Clean · Vite & Node Production Build Clean · Live Headless Chromium Multi-Viewport Verified · Clean Empty Database State)
 

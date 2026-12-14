@@ -35,7 +35,7 @@ All statuses begin as Prepared until evidence is supplied.
 
 - [ ] Require a reviewed reversible migration plan.
 - [ ] Confirm no migration deletes, converts, or backfills historical Brand data.
-- [ ] Confirm migration v23 is idempotent and remains non-destructive.
+- [ ] Confirm migrations `v23`–`v26` (`server/db/migrations.ts`) remain idempotent and non-destructive, preserving the `v23` Brand OS retirement marker.
 - [ ] Stage destructive cleanup separately after retention approval.
 - [ ] Document rollback, stop conditions, and audit export behavior.
 - [ ] Never run production cleanup in this repository task.
@@ -55,7 +55,7 @@ All statuses begin as Prepared until evidence is supplied.
 - [ ] Configure Paystack/Flutterwave credentials only after authorized flow validation.
 - [ ] Configure Gemini credentials only if AI features are expected.
 - [ ] Configure R2/S3 credentials, private buckets, lifecycle policies, and signed URLs if implemented.
-- [ ] Configure Resend, sender domain, DNS records, webhook signing, unsubscribe, and suppression if implemented.
+- [ ] Configure Resend/SendGrid credentials (`RESEND_API_KEY` or `SENDGRID_API_KEY`), verified `EMAIL_FROM` sender domain/DNS records (SPF/DKIM/DMARC), and delivery alerts for `server/notifications/emailDeliveryService.ts` before enabling live email delivery.
 - [ ] Register OAuth callback URLs and scopes only for providers with real supported flows.
 - [ ] Record provider credential owners and rotation procedures.
 

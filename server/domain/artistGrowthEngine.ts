@@ -11,7 +11,7 @@ export interface GrowthRecommendationItem {
   actionLabel: string;
   dataBasis: string;
   source: "gemini" | "deterministic";
-  status: "active" | "completed" | "dismissed";
+  status: "active" | "snoozed" | "completed" | "dismissed";
 }
 
 export interface PlatformTimingGuidance {
