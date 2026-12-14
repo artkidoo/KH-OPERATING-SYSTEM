@@ -157,7 +157,7 @@ describe("KeedoHub Phase 5 — Creative Intelligence & Art Direction", () => {
   it("1. Creative Memory Retrieval: enforces workspace & identity isolation, distinguishes confirmed vs inferred, detects conflicts, handles empty history, redacts secrets", async () => {
     const artistA = await signupCustomer("artist-a@keedohub.test", "artist", "Kairo Wave");
     const artistB = await signupCustomer("artist-b@keedohub.test", "artist", "Nova Echo");
-    const brandC = await signupCustomer("brand-c@keedohub.test", "brand", "VerdantRoast");
+    const artistC = await signupCustomer("artist-c@keedohub.test", "artist", "VerdantRoast");
 
     // Empty history must report emptyHistory cleanly without inventing facts
     const emptyResult = MemoryRetrievalService.retrieve(artistB.workspace.id, {
@@ -231,7 +231,7 @@ describe("KeedoHub Phase 5 — Creative Intelligence & Art Direction", () => {
       confidence: 95,
       source: "user_explicit",
     });
-    db.createCreativeMemoryItem(brandC.workspace.id, {
+    db.createCreativeMemoryItem(artistC.workspace.id, {
       category: "rule",
       scope: "workspace",
       title: "Brand C Exclusive Coffee Rule",
@@ -413,16 +413,16 @@ describe("KeedoHub Phase 5 — Creative Intelligence & Art Direction", () => {
   });
 
   it("4. Quality Rubrics & Human Authority: separates technical checks vs subjective judgments, stays advisory, supports audited human override & blocks non-admins", async () => {
-    const brand = await signupCustomer("rubric-brand@keedohub.test", "brand", "Atelier Sol");
-    const viewerUser = await signupCustomer("viewer-p5@keedohub.test", "brand", "Viewer Only");
-    db.addWorkspaceMember(brand.workspace.id, viewerUser.user.id, "viewer", "rubric@owner");
+    const artist = await signupCustomer("rubric-artist@keedohub.test", "artist", "Atelier Sol");
+    const viewerUser = await signupCustomer("viewer-p5@keedohub.test", "artist", "Viewer Only");
+    db.addWorkspaceMember(artist.workspace.id, viewerUser.user.id, "viewer", "rubric@owner");
 
     const adminToken = await loginAdmin();
 
-    // Update Brand DNA with explicit Avoid Rule
-    await apiFetch(`/api/workspaces/${brand.workspace.id}/brand-dna`, {
+    // Update Artist DNA with an explicit creative guardrail.
+    await apiFetch(`/api/workspaces/${artist.workspace.id}/artist-dna`, {
       method: "PUT",
-      token: brand.token,
+      token: artist.token,
       body: {
         industry: "hospitality_food",
         thingsToAvoid: ["cartoonish clipart", "comic sans"],
@@ -430,7 +430,7 @@ describe("KeedoHub Phase 5 — Creative Intelligence & Art Direction", () => {
     });
 
     // Viewer cannot call brief-direction preview (403)
-    const viewerRes = await apiFetch(`/api/workspaces/${brand.workspace.id}/intelligence/brief-direction`, {
+    const viewerRes = await apiFetch(`/api/workspaces/${artist.workspace.id}/intelligence/brief-direction`, {
       method: "POST",
       token: viewerUser.token,
       body: { title: "Menu Pack", briefText: "Short" },
@@ -438,9 +438,9 @@ describe("KeedoHub Phase 5 — Creative Intelligence & Art Direction", () => {
     assert.equal(viewerRes.status, 403);
 
     // Editor gets client-safe brief-direction evaluation flagging avoid rule + brief depth
-    const briefEval = await apiFetch(`/api/workspaces/${brand.workspace.id}/intelligence/brief-direction`, {
+    const briefEval = await apiFetch(`/api/workspaces/${artist.workspace.id}/intelligence/brief-direction`, {
       method: "POST",
-      token: brand.token,
+      token: artist.token,
       body: {
         title: "Seasonal Tasting Menu",
         briefText: "Use cartoonish clipart icons please",
@@ -457,9 +457,9 @@ describe("KeedoHub Phase 5 — Creative Intelligence & Art Direction", () => {
     );
 
     // Create real request + paired job
-    const reqRes = await apiFetch(`/api/workspaces/${brand.workspace.id}/creative-requests`, {
+    const reqRes = await apiFetch(`/api/workspaces/${artist.workspace.id}/creative-requests`, {
       method: "POST",
-      token: brand.token,
+      token: artist.token,
       body: {
         title: "Autumn Menu Pack",
         serviceId: "marketing_materials",
@@ -472,13 +472,13 @@ describe("KeedoHub Phase 5 — Creative Intelligence & Art Direction", () => {
 
     // Customer & support cannot access admin intelligence / art-direction / override routes
     const custIntel = await apiFetch(`/api/admin/production/jobs/${jobId}/intelligence`, {
-      token: brand.token,
+      token: artist.token,
     });
     assert.equal(custIntel.status, 403);
 
     const custOverride = await apiFetch(`/api/admin/production/jobs/${jobId}/rubric-override`, {
       method: "POST",
-      token: brand.token,
+      token: artist.token,
       body: { decision: "approved_by_human", rationale: "Unauthorized" },
     });
     assert.equal(custOverride.status, 403);

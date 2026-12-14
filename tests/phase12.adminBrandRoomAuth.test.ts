@@ -103,7 +103,7 @@ describe("Phase 12 — Admin HQ, Brand Room Studio, Blog CMS & Streamlined Auth"
         email: "ops.admin@keedohub.test",
         password: "OpsAdminPassword!99",
         fullName: "Ops Manager",
-        identityType: "brand",
+        identityType: "artist",
       },
     });
     assert.equal(adminSignup.status, 201);
@@ -115,7 +115,7 @@ describe("Phase 12 — Admin HQ, Brand Room Studio, Blog CMS & Streamlined Auth"
         email: "ops.support@keedohub.test",
         password: "SupportPassword!99",
         fullName: "Support Lead",
-        identityType: "brand",
+        identityType: "artist",
       },
     });
     assert.equal(supportSignup.status, 201);

@@ -542,3 +542,7 @@
   - `npm run build` (`vite build && esbuild server.ts ...`): **passed (exit 0)**.
   - **Scope Note:** Container sandbox has no live external PostgreSQL server running; `PostgresStore` SQL generation, `COMMIT`/`ROLLBACK` transaction handling, `flush()` `503` propagation, and `shutdown()` drain were verified against a mock `pg.Pool` harness in `tests/productionIntegrity.audit.test.ts` and `tests/phase11.stagingCutover.test.ts`.
 
+# Historical implementation record
+
+This tracker includes work completed for the retired Brand/Business customer vertical. It is retained as historical evidence, not as a statement of current product direction. ADR-020 in [`ARCHITECTURE_DECISIONS.md`](./ARCHITECTURE_DECISIONS.md) supersedes those product requirements; do not use this document to reintroduce them.
+

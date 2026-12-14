@@ -18,7 +18,6 @@ describe("KeedoHub public navigation", () => {
     const destinations = [
       ["/home", "overview"],
       ["/for-artists", "for-artists"],
-      ["/for-businesses", "for-businesses"],
       ["/about", "about"],
       ["/vision", "vision"],
       ["/story", "story"],
@@ -59,18 +58,20 @@ describe("KeedoHub public navigation", () => {
 
   it("enforces the 5-destination consolidated workspace navigation and preserves legacy route aliases", () => {
     const expectedKeys = ["home", "creative-department", "my-work", "documents", "membership"];
-    const artistNav = workspaceNavFor("artist");
-    const brandNav = workspaceNavFor("brand");
+    const artistNav = workspaceNavFor();
 
     assert.deepEqual(artistNav.map((n) => n.key), expectedKeys);
-    assert.deepEqual(brandNav.map((n) => n.key), expectedKeys);
+    assert.equal(getTabFromPath("/for-businesses"), "for-artists");
+    assert.equal(getTabFromPath("/businesses"), "for-artists");
+    assert.equal(getTabFromPath("/brand/kora-botanicals"), "for-artists");
+    assert.equal(isPublicTab("public-brand"), false);
 
     assert.equal(getTabFromPath("/creative-department"), "command-center");
     assert.equal(getSectionFromPath("/creative-department"), "creative-department");
     assert.equal(getTabFromPath("/my-work"), "command-center");
     assert.equal(getSectionFromPath("/my-work"), "my-work");
     assert.equal(getSectionFromPath("/create"), "creative-department");
-    assert.equal(getSectionFromPath("/brand"), "brand-profile");
+    assert.equal(getSectionFromPath("/brand"), "home");
     assert.equal(getSectionFromPath("/projects"), "projects");
     assert.equal(getSectionFromPath("/library"), "library");
     assert.equal(getSectionFromPath("/releases"), "releases");
@@ -79,7 +80,7 @@ describe("KeedoHub public navigation", () => {
     assert.equal(isArtistOnlyKey("asset-kits"), true);
   });
 
-  it("isolates artist vs brand document templates cleanly", () => {
+  it("keeps customer document templates Artist-only", () => {
     const epk = DOC_TEMPLATES.find((t) => t.type === "epk");
     const schedule = DOC_TEMPLATES.find((t) => t.type === "schedule");
     const pressKit = DOC_TEMPLATES.find((t) => t.type === "press_kit");
@@ -167,7 +168,7 @@ describe("KeedoHub public navigation", () => {
     }
   });
 
-  it("renders animated vector laptop on native KeedoHub HeroStudioOS surfaces, routes For artists & For businesses to pages, and avoids duplicating Header links in Footer", () => {
+  it("renders the Artist-oriented homepage hero without duplicating Header links in Footer", () => {
     const heroSource = fs.readFileSync(
       path.resolve(process.cwd(), "src/components/HeroStudioOS.tsx"),
       "utf8"
@@ -216,7 +217,6 @@ describe("KeedoHub public navigation", () => {
     for (const duplicateId of [
       "footer-link-home",
       "footer-link-artists",
-      "footer-link-businesses",
       "footer-link-portfolio",
       "footer-link-resources",
       "footer-link-journal",

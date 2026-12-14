@@ -223,7 +223,7 @@ describe("KeedoHub Phase 12.1 Verification Suite", () => {
     assert.equal(loginNew.json.user.systemRole, "super_admin");
   });
 
-  it("seeds idempotent dev Artist/Brand/BrandRoom data and resets demo users cleanly", async () => {
+  it("seeds idempotent Artist and internal editorial data without a retired Brand demo account", async () => {
     const claim = await apiFetch("/api/auth/bootstrap-owner", {
       method: "POST",
       body: {
@@ -241,7 +241,6 @@ describe("KeedoHub Phase 12.1 Verification Suite", () => {
 
     // Verify Artist login + workspace + release + deliverable v1 proof
     const artistPassword = process.env.DEV_ARTIST_PASSWORD || "KeedoArtistDev!2026";
-    const brandPassword = process.env.DEV_BRAND_PASSWORD || "KeedoBrandDev!2026";
     const artistLogin = await apiFetch("/api/auth/login", {
       method: "POST",
       body: {
@@ -260,17 +259,7 @@ describe("KeedoHub Phase 12.1 Verification Suite", () => {
     const artistBrandRoomCheck = await apiFetch("/api/admin/brand-room/assets", { token: artistLogin.json.token });
     assert.equal(artistBrandRoomCheck.status, 403);
 
-    // Verify Brand login
-    const brandLogin = await apiFetch("/api/auth/login", {
-      method: "POST",
-      body: {
-        email: firstSeed.brandEmail,
-        password: brandPassword,
-      },
-    });
-    assert.equal(brandLogin.status, 200);
-    assert.equal(brandLogin.json.workspaces[0].settings?.onboardingCompleted, true);
-    assert.equal(brandLogin.json.workspaces[0].identityType, "brand");
+    assert.equal(db.getUserByEmail("brand@keedohub.local"), undefined);
 
     // Verify Demo login uses inline PNG data URI and no Dare Balogun / Unsplash strings
     const demoRes = await apiFetch("/api/auth/demo", {
@@ -340,7 +329,7 @@ describe("KeedoHub Phase 12.1 Verification Suite", () => {
         email: "newuser-open@keedohub.test",
         password: "UserPassword!2026",
         fullName: "Open User",
-        identityType: "brand",
+        identityType: "artist",
       },
     });
     assert.equal(openSignup.status, 201);

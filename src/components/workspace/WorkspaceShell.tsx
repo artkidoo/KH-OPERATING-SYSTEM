@@ -1,6 +1,5 @@
 import React, { Suspense } from "react";
 import { ActiveTab } from "../../types";
-import { useMembership } from "../../hooks/useMembership";
 import { useAuth } from "../../context/AuthContext";
 import { useWorkspace } from "../../context/WorkspaceContext";
 import { workspaceNavFor } from "../../utils/navigation";
@@ -74,11 +73,8 @@ export type ShellSection =
   | "requests"
   | "membership"
   | "profile"
-  | "brand"
-  | "brand-profile"
   | "brand-kits"
   | "presentations"
-  | "business"
   | "documents"
   | "create";
 
@@ -135,7 +131,6 @@ export function WorkspaceShell({
   initialSection?: ShellSection;
   onSectionChange?: (s: ShellSection) => void;
 }) {
-  const { identity } = useMembership();
   const { activeWorkspace, workspaces, switchWorkspace, user } = useAuth();
   const { projects, creativeRequests, assets, refreshWorkspace } = useWorkspace();
   const [section, setSection] = React.useState<ShellSection>(initialSection);
@@ -159,7 +154,7 @@ export function WorkspaceShell({
     }
   }, [activeWorkspace?.id, workspaces, switchWorkspace]);
 
-  const nav = workspaceNavFor(identity);
+  const nav = workspaceNavFor();
 
   const quickApps: QuickAppShortcut[] = [
     { section: "releases", label: "Releases", icon: <Disc3 className="w-3.5 h-3.5" /> },
@@ -188,7 +183,7 @@ export function WorkspaceShell({
     if (s === "home") return "home";
     if (CREATIVE_SECTIONS.has(s)) return "creative-department";
     if (MY_WORK_SECTIONS.has(s)) return "my-work";
-    if (s === "documents" || s === "business") return "documents";
+    if (s === "documents") return "documents";
     if (s === "membership") return "membership";
     return s;
   };
@@ -261,7 +256,7 @@ export function WorkspaceShell({
       return crumbs;
     }
 
-    if (section === "documents" || section === "business") {
+    if (section === "documents") {
       crumbs.push({
         id: "crumb-documents",
         label: "Documents",
@@ -279,7 +274,7 @@ export function WorkspaceShell({
       return crumbs;
     }
 
-    if (section === "profile" || section === "brand-profile" || section === "brand") {
+    if (section === "profile") {
       crumbs.push({
         id: "crumb-profile",
         label: "Artist DNA & Settings",
@@ -292,8 +287,7 @@ export function WorkspaceShell({
   };
 
   const identityTarget: ShellSection = "profile";
-  const isIdentitySection =
-    section === "profile" || section === "brand-profile" || section === "brand";
+  const isIdentitySection = section === "profile";
 
   const activeProjectsCount = projects.filter((p) => p.status !== "completed").length;
   const openRequestsCount = creativeRequests.filter(
@@ -616,7 +610,7 @@ export function WorkspaceShell({
               />
             )}
 
-            {(section === "documents" || section === "business") && (
+            {(section === "documents") && (
               <DocumentsHub
                 onNotify={onNotify}
                 onNavigateSection={(sec) => navTo(sec as ShellSection)}
@@ -625,7 +619,7 @@ export function WorkspaceShell({
 
             {section === "membership" && <MembershipView onNotify={onNotify} />}
 
-            {(section === "brand-profile" || section === "brand" || section === "profile") && (
+            {(section === "profile") && (
               <div className="space-y-6">
                 <ArtistProfileView onNotify={onNotify} />
                 <ProfileView onNavigateSection={(s) => navTo(s as ShellSection)} />

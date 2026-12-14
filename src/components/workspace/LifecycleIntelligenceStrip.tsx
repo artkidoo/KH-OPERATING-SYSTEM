@@ -29,7 +29,6 @@ interface LifecycleIntelligenceStripProps {
 
 export const LifecycleIntelligenceStrip: React.FC<LifecycleIntelligenceStripProps> = ({
   workspaceId,
-  identity,
   onNavigateSection,
   onNotify,
 }) => {
@@ -85,7 +84,7 @@ export const LifecycleIntelligenceStrip: React.FC<LifecycleIntelligenceStripProp
     if (item.targetSection === "__open_onboarding__") {
       openOnboarding({
         existingWorkspaceId: workspaceId,
-        defaultIdentity: identity,
+        defaultIdentity: "artist",
       });
       return;
     }
@@ -143,7 +142,7 @@ export const LifecycleIntelligenceStrip: React.FC<LifecycleIntelligenceStripProp
             onClick={() =>
               openOnboarding({
                 existingWorkspaceId: workspaceId,
-                defaultIdentity: identity,
+                defaultIdentity: "artist",
               })
             }
             className="shrink-0 inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#FF1E1E] hover:bg-[#e01818] px-4 py-2.5 text-xs font-bold text-white transition-colors cursor-pointer whitespace-nowrap"

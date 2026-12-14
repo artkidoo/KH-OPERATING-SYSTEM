@@ -63,7 +63,7 @@ import { PlatformSettingsTab } from "./PlatformSettingsTab";
 import { DocumentTemplateManagementTab } from "./DocumentTemplateManagementTab";
 import { ProductionConfigTab } from "./ProductionConfigTab";
 import { BillingAdminTab } from "./BillingAdminTab";
-import { CreativeCatalogTab } from "./CreativeCatalogTab";
+import { ArtistArtworkAdminPanel } from "./ArtistArtworkAdminPanel";
 import { CmsAdminTab } from "./CmsAdminTab";
 import { HomepageExperienceTab } from "./HomepageExperienceTab";
 import { SeoDiscoverabilityTab } from "./SeoDiscoverabilityTab";
@@ -87,7 +87,7 @@ export type AdminSubTab =
   | "production-jobs"
   | "production-config"
   | "document-templates"
-  | "brand-catalog"
+  | "artist-artwork"
   | "brand-room"
   | "cms"
   | "homepage"
@@ -132,7 +132,7 @@ const SUB_TAB_PATH: Record<AdminSubTab, string> = {
   "production-jobs": "production-engine",
   "production-config": "services",
   "document-templates": "templates",
-  "brand-catalog": "brand-catalog",
+  "artist-artwork": "artwork",
   "brand-room": "brand-room",
   cms: "cms",
   homepage: "homepage",
@@ -538,12 +538,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             description: "Contract presets, brand guideline layouts, and business doc templates",
           },
           {
-            id: "brand-catalog",
-            label: "Artist Catalog & Artwork Engine",
-            shortLabel: "Catalog",
+            id: "artist-artwork",
+            label: "Artist Artwork Engine",
+            shortLabel: "Artwork",
             icon: <Wand2 className="w-3.5 h-3.5" />,
             description:
-              "Artist Creative Catalog directions, release artwork directions, safety & moderation",
+              "Release artwork directions, safety controls, and moderation",
           },
         ],
       },
@@ -702,7 +702,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   const safeSubTab: AdminSubTab =
     activeSubTab === "brand-room"
-      ? "brand-catalog"
+      ? "artist-artwork"
       : !canAccessProduction && PRODUCTION_ONLY_TABS.has(activeSubTab)
       ? "overview"
       : activeSubTab;
@@ -1320,8 +1320,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 onNavigateTab={(tabId) => setActiveSubTab(tabId as AdminSubTab)}
               />
             )}
-            {safeSubTab === "brand-catalog" && (
-              <CreativeCatalogTab currentUserRole={effectiveRole} onRefreshStats={fetchOverviewStats} />
+            {safeSubTab === "artist-artwork" && (
+              <ArtistArtworkAdminPanel currentUserRole={effectiveRole} onRefreshStats={fetchOverviewStats} />
             )}
             {safeSubTab === "cms" && (
               <CmsAdminTab currentUserRole={effectiveRole} onRefreshStats={fetchOverviewStats} />

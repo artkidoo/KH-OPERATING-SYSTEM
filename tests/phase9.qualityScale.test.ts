@@ -135,9 +135,9 @@ test("KeedoHub Phase 9 — Persistence Durability, Migrations & Session Hygiene"
   });
 });
 
-test("KeedoHub Phase 9 — High-Volume Pagination, Brand/Search Performance & Benchmarks", async (t) => {
-  const client = db.createUser("scale_brand_p9@test.com", "Password123!", "Scale Brand Client");
-  const ws = db.createWorkspace(client.id, "Phase 9 Scale Brand Co", "brand");
+test("KeedoHub Phase 9 — High-Volume Pagination, Artist/Search Performance & Benchmarks", async (t) => {
+  const client = db.createUser("scale_artist_p9@test.com", "Password123!", "Scale Artist Client");
+  const ws = db.createWorkspace(client.id, "Phase 9 Scale Artist Studio", "artist");
   const session = db.createSession(client.id);
   const baselineNotifCount = db.getNotifications(ws.id, client.id, { limit: 1000 }).length;
 
@@ -148,13 +148,13 @@ test("KeedoHub Phase 9 — High-Volume Pagination, Brand/Search Performance & Be
     raw.assets.push({
       id: `ast_p9_${i}`,
       workspaceId: ws.id,
-      name: `Scale Brand Asset ${i}`,
+      name: `Scale Artist Asset ${i}`,
       category: i % 2 === 0 ? "image" : "document",
       url: `/api/assets/placeholder_${i}.png`,
       size: 1024,
       mimeType: "image/png",
       status: "approved",
-      tags: ["scale", "brand"],
+      tags: ["scale", "artist"],
       createdAt: nowIso,
     });
   }
@@ -164,8 +164,8 @@ test("KeedoHub Phase 9 — High-Volume Pagination, Brand/Search Performance & Be
       id: reqId,
       workspaceId: ws.id,
       userId: client.id,
-      serviceId: "brand_identity",
-      serviceName: "Brand Collateral",
+      serviceId: "artist_identity",
+      serviceName: "Artist Identity",
       title: `Scale Brief ${i}`,
       briefDetails: `Synthetic launch brief ${i} for performance test.`,
       description: `Synthetic launch brief ${i}`,
@@ -183,9 +183,9 @@ test("KeedoHub Phase 9 — High-Volume Pagination, Brand/Search Performance & Be
       userId: client.id,
       customerName: client.fullName,
       customerEmail: client.email,
-      identity: "brand",
-      serviceId: "brand_identity",
-      serviceName: "Brand Collateral",
+      identity: "artist",
+      serviceId: "artist_identity",
+      serviceName: "Artist Identity",
       status: "IN_PRODUCTION",
       version: 1,
       deliverables: [],
@@ -282,13 +282,13 @@ test("KeedoHub Phase 9 — High-Volume Pagination, Brand/Search Performance & Be
     assert.equal(jobPage.data.jobs.length, 40);
     assert.equal(jobPage.data.pagination.hasMore, false);
 
-    const tBrand = performance.now();
-    const brandPlan = await apiJson(`/api/workspaces/${ws.id}/brand-os/plan`, {
+    const tArtist = performance.now();
+    const artistDna = await apiJson(`/api/workspaces/${ws.id}/artist-dna`, {
       token: session.token,
     });
-    const brandPlanMs = Math.round((performance.now() - tBrand) * 100) / 100;
-    assert.equal(brandPlan.status, 200);
-    assert.ok(brandPlan.data.plan);
+    const artistDnaMs = Math.round((performance.now() - tArtist) * 100) / 100;
+    assert.equal(artistDna.status, 200);
+    assert.ok(artistDna.data.artistDNA);
 
     const tSearch = performance.now();
     const searchRes = await apiJson(`/api/workspaces/${ws.id}/search?q=Scale`, {
@@ -299,10 +299,10 @@ test("KeedoHub Phase 9 — High-Volume Pagination, Brand/Search Performance & Be
     assert.ok(searchRes.data.results.length > 0);
 
     console.info(
-      `[Phase9 Benchmark] save_1000_records=${saveMs}ms assets_page=${assetsMs}ms brand_plan=${brandPlanMs}ms search=${searchMs}ms`
+      `[Phase9 Benchmark] save_1000_records=${saveMs}ms assets_page=${assetsMs}ms artist_dna=${artistDnaMs}ms search=${searchMs}ms`
     );
     assert.ok(saveMs < 1500, `Unexpected slow snapshot save (${saveMs}ms)`);
-    assert.ok(assetsMs < 500 && brandPlanMs < 1000 && searchMs < 500);
+    assert.ok(assetsMs < 500 && artistDnaMs < 1000 && searchMs < 500);
   });
 });
 
@@ -757,9 +757,9 @@ test("KeedoHub Phase 9 — Final Safety Audit Checks (SQL Batching, Worker Recov
     const artistWs = db.createWorkspace(artistUser.id, "Audit Artist Label", "artist");
     const artistSess = db.createSession(artistUser.id);
 
-    const brandUser = db.createUser("audit_brand@test.com", "Password123!", "Audit Brand");
-    const brandWs = db.createWorkspace(brandUser.id, "Audit Brand Corp", "brand");
-    const brandSess = db.createSession(brandUser.id);
+    const otherArtist = db.createUser("audit_other_artist@test.com", "Password123!", "Other Artist");
+    const otherArtistWs = db.createWorkspace(otherArtist.id, "Other Artist Studio", "artist");
+    const otherArtistSess = db.createSession(otherArtist.id);
 
     // Seed > 1000 notifications in artistWs to confirm uncapped totalCount
     const raw = (db as any).data;
@@ -797,16 +797,16 @@ test("KeedoHub Phase 9 — Final Safety Audit Checks (SQL Batching, Worker Recov
     assert.equal(edgeHigh.data.pagination.limit, 250);
     assert.equal(edgeHigh.data.pagination.hasMore, false);
 
-    // Cross-workspace isolation: brandSess cannot paginate artistWs
+    // Cross-workspace isolation: another Artist cannot paginate this workspace.
     const crossTenant = await apiJson(`/api/workspaces/${artistWs.id}/notifications?limit=10`, {
-      token: brandSess.token,
+      token: otherArtistSess.token,
     });
     assert.equal(crossTenant.status, 403);
-    const brandOwnNotifs = await apiJson(`/api/workspaces/${brandWs.id}/notifications?limit=10`, {
-      token: brandSess.token,
+    const otherArtistNotifs = await apiJson(`/api/workspaces/${otherArtistWs.id}/notifications?limit=10`, {
+      token: otherArtistSess.token,
     });
-    assert.equal(brandOwnNotifs.status, 200);
-    assert.equal(brandOwnNotifs.data.notifications.some((n: any) => n.workspaceId === artistWs.id), false);
+    assert.equal(otherArtistNotifs.status, 200);
+    assert.equal(otherArtistNotifs.data.notifications.some((n: any) => n.workspaceId === artistWs.id), false);
 
     // Audio playback live authorization revocation: upload WAV, mint token for member, then remove member & verify 403
     const memberUser = db.createUser("audit_member@test.com", "Password123!", "Audit Member");

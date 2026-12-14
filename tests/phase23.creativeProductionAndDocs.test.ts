@@ -140,7 +140,7 @@ describe("Phase 23 — Creative Brain Orchestration, 6-State Provenance & 20 Bes
   });
 
   it("1. Creative Brain Orchestration: honest execution routing, idempotency, failure recovery, cancellation & admin-only cost telemetry", async () => {
-    const brand = await signupCustomer("brand-p23@keedohub.test", "brand", "Solstice Atelier");
+    const artist = await signupCustomer("artist-p23@keedohub.test", "artist", "Solstice Atelier");
     const adminToken = await loginAdmin();
 
     // Honest route classification across the 3 execution classes
@@ -158,9 +158,9 @@ describe("Phase 23 — Creative Brain Orchestration, 6-State Provenance & 20 Bes
     );
 
     // Client triggers orchestration with idempotency key; costMetrics must be redacted from client payload
-    const runRes1 = await apiFetch(`/api/workspaces/${brand.workspace.id}/brain/orchestrate`, {
+    const runRes1 = await apiFetch(`/api/workspaces/${artist.workspace.id}/brain/orchestrate`, {
       method: "POST",
-      token: brand.token,
+      token: artist.token,
       body: {
         title: "Autumn Product Launch Teaser Copy",
         serviceId: "social_copy",
@@ -176,9 +176,9 @@ describe("Phase 23 — Creative Brain Orchestration, 6-State Provenance & 20 Bes
     assert.ok(Array.isArray(runRes1.json.run.stageLogs) && runRes1.json.run.stageLogs.length >= 7);
 
     // Replay with exact same idempotencyKey returns existing run without spawning duplicate
-    const runRes2 = await apiFetch(`/api/workspaces/${brand.workspace.id}/brain/orchestrate`, {
+    const runRes2 = await apiFetch(`/api/workspaces/${artist.workspace.id}/brain/orchestrate`, {
       method: "POST",
-      token: brand.token,
+      token: artist.token,
       body: {
         title: "Autumn Product Launch Teaser Copy",
         serviceId: "social_copy",
@@ -190,7 +190,7 @@ describe("Phase 23 — Creative Brain Orchestration, 6-State Provenance & 20 Bes
     assert.equal(runRes2.json.run.id, runRes1.json.run.id);
 
     // Admin simulates a stage failure, inspects telemetry, then retries cleanly to completion
-    const failRunRes = await apiFetch(`/api/workspaces/${brand.workspace.id}/brain/orchestrate`, {
+    const failRunRes = await apiFetch(`/api/workspaces/${artist.workspace.id}/brain/orchestrate`, {
       method: "POST",
       token: adminToken,
       body: {
@@ -206,12 +206,12 @@ describe("Phase 23 — Creative Brain Orchestration, 6-State Provenance & 20 Bes
 
     // Non-admin blocked from admin orchestration queue
     const clientAdminList = await apiFetch("/api/admin/production/orchestration/runs", {
-      token: brand.token,
+      token: artist.token,
     });
     assert.equal(clientAdminList.status, 403);
 
     // Admin inspects runs & cost telemetry summary
-    const adminRunsRes = await apiFetch(`/api/admin/production/orchestration/runs?workspaceId=${brand.workspace.id}`, {
+    const adminRunsRes = await apiFetch(`/api/admin/production/orchestration/runs?workspaceId=${artist.workspace.id}`, {
       token: adminToken,
     });
     assert.equal(adminRunsRes.status, 200);
@@ -232,19 +232,19 @@ describe("Phase 23 — Creative Brain Orchestration, 6-State Provenance & 20 Bes
 
     // Start a failed run and verify clean cancellation, plus rejection of cancelling completed run
     const cancelCompleted = await apiFetch(
-      `/api/workspaces/${brand.workspace.id}/brain/runs/${retryRes.json.run.id}/cancel`,
-      { method: "POST", token: brand.token, body: { reason: "Too late" } }
+      `/api/workspaces/${artist.workspace.id}/brain/runs/${retryRes.json.run.id}/cancel`,
+      { method: "POST", token: artist.token, body: { reason: "Too late" } }
     );
     assert.equal(cancelCompleted.status, 409);
 
-    const failForCancel = await apiFetch(`/api/workspaces/${brand.workspace.id}/brain/orchestrate`, {
+    const failForCancel = await apiFetch(`/api/workspaces/${artist.workspace.id}/brain/orchestrate`, {
       method: "POST",
       token: adminToken,
       body: { title: "Draft To Cancel", simulateFailureAtStage: "planning" },
     });
     const cancelOk = await apiFetch(
-      `/api/workspaces/${brand.workspace.id}/brain/runs/${failForCancel.json.run.id}/cancel`,
-      { method: "POST", token: brand.token, body: { reason: "Superseded brief" } }
+      `/api/workspaces/${artist.workspace.id}/brain/runs/${failForCancel.json.run.id}/cancel`,
+      { method: "POST", token: artist.token, body: { reason: "Superseded brief" } }
     );
     assert.equal(cancelOk.status, 200);
     assert.equal(cancelOk.json.run.status, "cancelled");

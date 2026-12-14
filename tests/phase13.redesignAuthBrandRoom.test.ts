@@ -84,18 +84,18 @@ describe("Phase 13 — Admin HQ Auth, Temporary Dev Demo Sandbox & Expanded Bran
     assert.equal(res.json?.adminDemoEnabled, true);
   });
 
-  it("seeds admin, artist, brand dev accounts, 16 Brand Room collections, and 36 assets idempotently", async () => {
+  it("seeds admin, Artist, and internal editorial data without a Brand demo account", async () => {
     const first = await seedDevelopmentData();
     assert.equal(first.seededAdmin, true);
     assert.equal(first.seededArtist, true);
-    assert.equal(first.seededBrand, true);
+    assert.equal(db.getUserByEmail("brand@keedohub.local"), undefined);
     assert.equal(first.seededBrandRoomCollections, 16);
     assert.equal(first.seededBrandRoomAssets, 36);
 
     const second = await seedDevelopmentData();
     assert.equal(second.seededAdmin, false);
     assert.equal(second.seededArtist, false);
-    assert.equal(second.seededBrand, false);
+    assert.equal(db.getUserByEmail("brand@keedohub.local"), undefined);
     assert.equal(second.seededBrandRoomCollections, 0);
     assert.equal(second.seededBrandRoomAssets, 0);
 
@@ -103,7 +103,7 @@ describe("Phase 13 — Admin HQ Auth, Temporary Dev Demo Sandbox & Expanded Bran
     assert.equal(db.getBrandRoomAssets().length, 36);
   });
 
-  it("allows seeded dev admin, artist, and brand login via standard /api/auth/login", async () => {
+  it("allows seeded dev admin and Artist login, with no retired Brand demo credentials", async () => {
     const adminLogin = await apiFetch("/api/auth/login", {
       method: "POST",
       body: { email: "admin@keedohub.local", password: process.env.DEV_ADMIN_PASSWORD || "KeedoAdminDev!2026" },
@@ -121,17 +121,14 @@ describe("Phase 13 — Admin HQ Auth, Temporary Dev Demo Sandbox & Expanded Bran
     assert.ok(artistLogin.json?.workspaces?.length > 0);
     assert.equal(artistLogin.json?.workspaces?.[0]?.identityType, "artist");
 
-    const brandLogin = await apiFetch("/api/auth/login", {
+    const retiredLogin = await apiFetch("/api/auth/login", {
       method: "POST",
-      body: { email: "brand@keedohub.local", password: process.env.DEV_BRAND_PASSWORD || "KeedoBrandDev!2026" },
+      body: { email: "brand@keedohub.local", password: "retired-demo-password" },
     });
-    assert.equal(brandLogin.status, 200);
-    assert.equal(brandLogin.json?.user?.systemRole, "user");
-    assert.ok(brandLogin.json?.workspaces?.length > 0);
-    assert.equal(brandLogin.json?.workspaces?.[0]?.identityType, "brand");
+    assert.equal(retiredLogin.status, 401);
   });
 
-  it("keeps /api/auth/demo blocked for admin/super_admin/support while allowing artist and brand", async () => {
+  it("keeps /api/auth/demo blocked for privileged roles and retired identities", async () => {
     for (const role of ["admin", "super_admin", "support"]) {
       const blocked = await apiFetch("/api/auth/demo", { method: "POST", body: { demoType: role } });
       assert.equal(blocked.status, 403);
@@ -143,9 +140,7 @@ describe("Phase 13 — Admin HQ Auth, Temporary Dev Demo Sandbox & Expanded Bran
     assert.equal(artistDemo.json?.user?.isDemo, true);
 
     const brandDemo = await apiFetch("/api/auth/demo", { method: "POST", body: { demoType: "brand" } });
-    assert.equal(brandDemo.status, 201);
-    assert.equal(brandDemo.json?.user?.systemRole, "user");
-    assert.equal(brandDemo.json?.user?.isDemo, true);
+    assert.equal(brandDemo.status, 400);
   });
 
   it("issues sandboxed Admin Demo via /api/auth/demo/admin and enforces sandbox mutation isolation", async () => {
@@ -236,6 +231,6 @@ describe("Phase 13 — Admin HQ Auth, Temporary Dev Demo Sandbox & Expanded Bran
     assert.ok(summary.removedUsers >= 1);
     assert.ok(db.getUserByEmail("admin@keedohub.local"));
     assert.ok(db.getUserByEmail("artist@keedohub.local"));
-    assert.ok(db.getUserByEmail("brand@keedohub.local"));
+    assert.equal(db.getUserByEmail("brand@keedohub.local"), undefined);
   });
 });

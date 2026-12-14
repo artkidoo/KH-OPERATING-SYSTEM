@@ -380,10 +380,10 @@ describe("Phase 7 — Membership & Customer Experience", () => {
     assert.equal(repeatVerifyRes.json.subscription.currentPeriodEnd, periodEndAfterFirst);
   });
 
-  it("3. Flutterwave checkout & verify activates Brand Pro", async () => {
+  it("3. Flutterwave checkout & verify activates Artist Pro", async () => {
     process.env.FLW_SECRET_KEY = "FLWSECK_TEST-phase7";
     process.env.FLW_SECRET_HASH = "flw_hash_phase7";
-    const brand = await signupCustomer("brand-flw@keedohub.test", "brand", "Nova Apparel");
+    const artist = await signupCustomer("artist-flw@keedohub.test", "artist", "Nova Waves");
 
     let txRef = "";
     let expectedAmount = 0;
@@ -414,7 +414,7 @@ describe("Phase 7 — Membership & Customer Experience", () => {
               status: "successful",
               amount: expectedAmount,
               currency: "USD",
-              meta: { workspaceId: brand.workspace.id },
+              meta: { workspaceId: artist.workspace.id },
             },
           }),
         };
@@ -422,11 +422,11 @@ describe("Phase 7 — Membership & Customer Experience", () => {
       throw new Error(`Unexpected FLW URL: ${url}`);
     });
 
-    const checkoutRes = await apiFetch(`/api/workspaces/${brand.workspace.id}/billing/checkout`, {
+    const checkoutRes = await apiFetch(`/api/workspaces/${artist.workspace.id}/billing/checkout`, {
       method: "POST",
-      token: brand.token,
+      token: artist.token,
       body: {
-        planCode: "brand_pro",
+        planCode: "artist_pro",
         billingInterval: "annual",
         currency: "USD",
         provider: "flutterwave",
@@ -435,14 +435,14 @@ describe("Phase 7 — Membership & Customer Experience", () => {
     assert.equal(checkoutRes.status, 201);
     assert.ok(checkoutRes.json.authorizationUrl.includes("flutterwave.com"));
 
-    const verifyRes = await apiFetch(`/api/workspaces/${brand.workspace.id}/billing/verify`, {
+    const verifyRes = await apiFetch(`/api/workspaces/${artist.workspace.id}/billing/verify`, {
       method: "POST",
-      token: brand.token,
+      token: artist.token,
       body: { reference: checkoutRes.json.reference },
     });
     assert.equal(verifyRes.status, 200);
     assert.equal(verifyRes.json.verified, true);
-    assert.equal(verifyRes.json.entitlements.effectivePlanCode, "brand_pro");
+    assert.equal(verifyRes.json.entitlements.effectivePlanCode, "artist_pro");
     assert.equal(verifyRes.json.entitlements.effectiveTier, "pro");
   });
 
@@ -703,18 +703,17 @@ describe("Phase 7 — Membership & Customer Experience", () => {
     assert.equal(reqsAfter.json.requests.length, 4);
   });
 
-  it("6. Onboarding idempotency, Brand mainOffer persistence, profile edit guard, and email verification", async () => {
-    const brandUser = await signupCustomer("brand-onb@keedohub.test", "brand", "Sora");
-    const key = "onb_idemp_brand_test_1";
+  it("6. Artist onboarding idempotency, profile edit guard, and email verification", async () => {
+    const artistUser = await signupCustomer("artist-onb@keedohub.test", "artist", "Sora Waves");
+    const key = "onb_idemp_artist_test_1";
 
     const firstOnb = await apiFetch("/api/onboarding/initialize", {
       method: "POST",
-      token: brandUser.token,
+      token: artistUser.token,
       body: {
-        identityType: "brand",
-        name: "Sora Beauty",
-        genreOrNiche: "Skincare & Beauty",
-        mainOffer: "Botanical Night Serum",
+        identityType: "artist",
+        name: "Sora Waves",
+        genreOrNiche: "Alt R&B",
         idempotencyKey: key,
       },
     });
@@ -724,34 +723,30 @@ describe("Phase 7 — Membership & Customer Experience", () => {
     // Repeating with the same idempotencyKey returns the existing workspace without duplicating
     const secondOnb = await apiFetch("/api/onboarding/initialize", {
       method: "POST",
-      token: brandUser.token,
+      token: artistUser.token,
       body: {
-        identityType: "brand",
-        name: "Sora Beauty",
-        genreOrNiche: "Skincare & Beauty",
-        mainOffer: "Botanical Night Serum",
+        identityType: "artist",
+        name: "Sora Waves",
+        genreOrNiche: "Alt R&B",
         idempotencyKey: key,
       },
     });
     assert.equal(secondOnb.status, 200);
     assert.equal(secondOnb.json.workspace.id, createdWsId);
 
-    const productsRes = await apiFetch(`/api/workspaces/${createdWsId}/products`, {
-      token: brandUser.token,
-    });
-    assert.ok(productsRes.json.products.some((p: any) => p.name === "Botanical Night Serum"));
+    assert.equal(secondOnb.json.workspace.identityType, "artist");
 
     // Profile PATCH allows fullName and blocks systemRole/emailVerified escalation
     const badProfile = await apiFetch("/api/auth/me", {
       method: "PATCH",
-      token: brandUser.token,
+      token: artistUser.token,
       body: { systemRole: "super_admin", emailVerified: true },
     });
     assert.equal(badProfile.status, 403);
 
     const goodProfile = await apiFetch("/api/auth/me", {
       method: "PATCH",
-      token: brandUser.token,
+      token: artistUser.token,
       body: { fullName: "Sora Adebayo" },
     });
     assert.equal(goodProfile.status, 200);
@@ -760,7 +755,7 @@ describe("Phase 7 — Membership & Customer Experience", () => {
     // Email verification flow
     const reqVerif = await apiFetch("/api/auth/verification/request", {
       method: "POST",
-      token: brandUser.token,
+      token: artistUser.token,
     });
     assert.equal(reqVerif.status, 201);
     assert.ok(reqVerif.json.verificationTokenPreview);

@@ -884,19 +884,12 @@ describe("KeedoHub Phase 3 — Artist Release OS & Cover-First Gating", () => {
     const artistA = await signupArtist("artist7a@keedohub.test", "Artist Alpha");
     const artistB = await signupArtist("artist7b@keedohub.test", "Artist Beta");
 
-    const brandRes = await apiFetch("/api/auth/signup", {
-      method: "POST",
-      body: {
-        email: "brand7@keedohub.test",
-        password: "ValidPassword!2026",
-        fullName: "Brand Co",
-        identityType: "brand",
-        workspaceName: "Brand Co Studio",
-      },
-    });
-    assert.equal(brandRes.status, 201);
-    const brandToken = brandRes.json.token as string;
-    const brandWsId = brandRes.json.workspaces[0].id as string;
+    const legacyWorkspace = db.createWorkspace(
+      artistB.user.id,
+      "Historical Brand workspace",
+      "brand",
+      "Retained legacy record."
+    );
 
     const wsA = artistA.workspace.id;
     const relRes = await apiFetch(`/api/workspaces/${wsA}/releases`, {
@@ -934,18 +927,18 @@ describe("KeedoHub Phase 3 — Artist Release OS & Cover-First Gating", () => {
     assert.equal((await apiFetch(`/api/workspaces/${wsA}/releases/${relId}/ai-recommendations`, { token: artistB.token })).status, 403);
     assert.equal((await apiFetch(`/api/workspaces/${wsA}/artist-dna`, { token: artistB.token })).status, 403);
 
-    // 7c. Brand workspace cannot hit Artist Release OS routes or create_release tool -> 403
-    assert.equal((await apiFetch(`/api/workspaces/${brandWsId}/releases`, { token: brandToken })).status, 403);
-    assert.equal((await apiFetch(`/api/workspaces/${brandWsId}/artist-dna`, { token: brandToken })).status, 403);
+    // 7c. Preserved legacy workspace cannot hit Artist Release OS routes or AI tools -> 410.
+    assert.equal((await apiFetch(`/api/workspaces/${legacyWorkspace.id}/releases`, { token: artistB.token })).status, 410);
+    assert.equal((await apiFetch(`/api/workspaces/${legacyWorkspace.id}/artist-dna`, { token: artistB.token })).status, 410);
     assert.equal(
       (
         await apiFetch(`/api/ai/creative-brain/action`, {
           method: "POST",
-          token: brandToken,
-          body: { workspaceId: brandWsId, toolName: "create_release", args: { title: "Brand Single" } },
+          token: artistB.token,
+          body: { workspaceId: legacyWorkspace.id, toolName: "create_release", args: { title: "Legacy Single" } },
         })
       ).status,
-      403
+      410
     );
 
     // 7d. Intra-workspace RBAC (viewer vs client)

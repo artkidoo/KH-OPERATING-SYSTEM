@@ -120,7 +120,7 @@ describe("KEEDOHUB PHASE 2 — ARTIST PRODUCT & OPERATIONS TRANSFORMATION", () =
   });
 
   it("enforces 5-destination workspace navigation and retires Brand Room & legacy Brand UI surfaces", () => {
-    const navKeys = workspaceNavFor("artist").map((n) => n.key);
+    const navKeys = workspaceNavFor().map((n) => n.key);
     assert.deepEqual(navKeys, ["home", "creative-department", "my-work", "documents", "membership"]);
 
     const shellSrc = fs.readFileSync(path.resolve(process.cwd(), "src/components/workspace/WorkspaceShell.tsx"), "utf8");

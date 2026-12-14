@@ -10,8 +10,8 @@ export function getBrandCreativeCatalogMetadata() {
   return { total: 0 };
 }
 
-export function isCreativeCollectionAvailable(...args: any[]) {
-  return true;
+export function isCreativeCollectionAvailable(_collection: unknown) {
+  return false;
 }
 
 export function buildMemberCatalogView(...args: any[]) {

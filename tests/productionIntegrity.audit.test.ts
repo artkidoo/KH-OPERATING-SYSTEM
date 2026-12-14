@@ -269,7 +269,8 @@ describe("KeedoHub Production Integrity, Security & Tenant Isolation", () => {
   describe("Phase C: Tenant Isolation, RBAC & Redaction", () => {
     it("blocks cross-workspace entity lookups/mutations and strips internal notes/drafts for support", async () => {
       const wsA = await signup("tenant-a@keedohub.test", "artist", "Tenant A");
-      const wsB = await signup("tenant-b@keedohub.test", "brand", "Tenant B");
+      const wsB = await signup("tenant-b@keedohub.test", "artist", "Tenant B");
+      const legacyWsB = db.createWorkspace(wsB.user.id, "Historical Tenant B Workspace", "brand");
 
       // Create entities in Workspace A
       const projA = db.createProject(wsA.workspace.id, {
@@ -334,8 +335,8 @@ describe("KeedoHub Production Integrity, Security & Tenant Isolation", () => {
       });
       assert.equal(crossApproval.status, 404);
 
-      // Cross-tenant projectId in Brand Moment rejected
-      const crossMoment = await apiFetch(`/api/workspaces/${wsB.workspace.id}/brand-os/moments`, {
+      // Retired customer routes remain inaccessible even for a retained workspace owner.
+      const retiredMoment = await apiFetch(`/api/workspaces/${legacyWsB.id}/brand-os/moments`, {
         method: "POST",
         token: wsB.token,
         body: {
@@ -344,7 +345,7 @@ describe("KeedoHub Production Integrity, Security & Tenant Isolation", () => {
           projectId: projA.id,
         },
       });
-      assert.equal(crossMoment.status, 404);
+      assert.equal(retiredMoment.status, 410);
 
       // Brand workspace cannot reference releaseId in content-items
       const crossReleaseContent = await apiFetch(`/api/workspaces/${wsB.workspace.id}/content-items`, {
@@ -358,7 +359,7 @@ describe("KeedoHub Production Integrity, Security & Tenant Isolation", () => {
           releaseId: relA.id,
         },
       });
-      assert.equal(crossReleaseContent.status, 403);
+      assert.equal(crossReleaseContent.status, 404);
 
       // Non-member support system role MUST NOT bypass workspace membership, and workspace members get redacted jobs
       const adminToken = await loginAdmin();
@@ -442,7 +443,14 @@ describe("KeedoHub Production Integrity, Security & Tenant Isolation", () => {
   describe("Phase D: Creative Brain RBAC & Tool Security", () => {
     it("blocks viewer prefix actions and memory candidate writes, and validates workspace/identity refs", async () => {
       const ownerArtist = await signup("brain-artist@keedohub.test", "artist", "Brain Artist");
-      const ownerBrand = await signup("brain-brand@keedohub.test", "brand", "Brain Brand");
+      const ownerBrand = {
+        ...ownerArtist,
+        workspace: db.createWorkspace(
+          ownerArtist.user.id,
+          "Historical Brain Workspace",
+          "brand"
+        ),
+      };
 
       const viewerSignup = await signup("brain-viewer@keedohub.test", "artist", "Viewer");
       db.addWorkspaceMember(ownerArtist.workspace.id, {
@@ -590,7 +598,7 @@ describe("KeedoHub Production Integrity, Security & Tenant Isolation", () => {
           email: "pg-ok@keedohub.test",
           password: "ValidPassword!2026",
           fullName: "PG OK",
-          identityType: "brand",
+          identityType: "artist",
         },
       });
       assert.equal(recoveredSignup.status, 201);

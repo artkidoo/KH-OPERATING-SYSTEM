@@ -97,7 +97,7 @@ describe("KEEDOHUB — PHASE 24: CULTURE, DISCOVERY & GROWTH ENGINE", () => {
         email: "support24@keedohub.test",
         password: "SupportUser!2026",
         fullName: "Phase 24 Support",
-        identityType: "brand",
+        identityType: "artist",
       },
     });
     assert.equal(supportSignup.status, 201);
@@ -136,7 +136,7 @@ describe("KEEDOHUB — PHASE 24: CULTURE, DISCOVERY & GROWTH ENGINE", () => {
         email: "brand24@keedohub.test",
         password: "BrandUser!2026",
         fullName: "Verve Studio Labs",
-        identityType: "brand",
+        identityType: "artist",
       },
     });
     assert.equal(brandSignup.status, 201);
@@ -551,7 +551,7 @@ describe("KEEDOHUB — PHASE 24: CULTURE, DISCOVERY & GROWTH ENGINE", () => {
       });
       assert.equal(unauthSave.status, 401);
 
-      // Cross-tenant save (Brand trying to save into Artist workspace) -> 403/404
+      // Cross-tenant save (another Artist workspace) -> 403/404
       const crossSave = await apiFetch(`/api/workspaces/${artistWorkspaceId}/culture/tools/save`, {
         method: "POST",
         token: brandToken,

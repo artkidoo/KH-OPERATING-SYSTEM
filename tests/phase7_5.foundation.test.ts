@@ -170,15 +170,15 @@ describe("KeedoHub Pre-Phase-8 Refinement Foundation", () => {
     assert.equal(relRes.status, 201);
     artistReleaseId = relRes.json.release.id;
 
-    // Create Brand user & workspace
+    // Create a second Artist workspace to verify tenant isolation.
     const bSignup = await apiJson("/api/auth/signup", {
       method: "POST",
       body: {
-        email: "brand-audio-p75@keedohub.test",
+        email: "artist-audio-outsider-p75@keedohub.test",
         password: "StrongPassword123!",
         fullName: "Kofi Studio",
-        workspaceName: "Kofi Retail",
-        identityType: "brand",
+        workspaceName: "Kofi Studio",
+        identityType: "artist",
       },
     });
     assert.equal(bSignup.status, 201);
@@ -288,7 +288,7 @@ describe("KeedoHub Pre-Phase-8 Refinement Foundation", () => {
   });
 
   it("enforces Artist-only permissions, magic-byte validation, private storage, and signed Range playback", async () => {
-    // 1. Brand workspace cannot upload release audio
+    // 1. A different Artist cannot access a release by guessing its ID.
     const brandAttempt = await uploadAudioRaw({
       workspaceId: brandWorkspaceId,
       releaseId: artistReleaseId,
@@ -297,7 +297,7 @@ describe("KeedoHub Pre-Phase-8 Refinement Foundation", () => {
       contentType: "audio/wav",
       buffer: makeValidWavBuffer(),
     });
-    assert.equal(brandAttempt.status, 403);
+    assert.equal(brandAttempt.status, 404);
 
     // 2. Viewer role cannot upload release audio
     const viewerAttempt = await uploadAudioRaw({

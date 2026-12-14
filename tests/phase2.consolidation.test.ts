@@ -60,14 +60,14 @@ async function resetTestDatabase() {
   resetRateLimitBuckets();
 }
 
-async function signupCustomer(email: string, identityType: "artist" | "brand", name: string) {
+async function signupCustomer(email: string, name: string) {
   const res = await apiFetch("/api/auth/signup", {
     method: "POST",
     body: {
       email,
       password: "ValidPassword!2026",
       fullName: name,
-      identityType,
+      identityType: "artist",
       workspaceName: `${name} Space`,
     },
   });
@@ -136,7 +136,7 @@ describe("KeedoHub Phase 2 — Domain & Workflow Consolidation", () => {
 
   describe("1. Request ↔ Production Job 1:1 Lifecycle, Transitions, Single Revision Count & Idempotent Delivery", () => {
     it("creates paired creative_request + production_job and enforces valid state transitions (409 on invalid/terminal)", async () => {
-      const artist = await signupCustomer("artist-p2@example.com", "artist", "Nova Artist");
+      const artist = await signupCustomer("artist-p2@example.com", "Nova Artist");
       const adminToken = await loginAdmin();
 
       const projRes = await apiFetch(`/api/workspaces/${artist.workspace.id}/projects`, {
@@ -316,7 +316,7 @@ describe("KeedoHub Phase 2 — Domain & Workflow Consolidation", () => {
     });
 
     it("rejects delivery and revisions on CANCELLED jobs", async () => {
-      const brand = await signupCustomer("brand-cancel@example.com", "brand", "Apex Brand");
+      const brand = await signupCustomer("artist-cancel@example.com", "Apex Artist");
       const adminToken = await loginAdmin();
 
       const createReq = await apiFetch(`/api/workspaces/${brand.workspace.id}/creative-requests`, {
@@ -359,20 +359,20 @@ describe("KeedoHub Phase 2 — Domain & Workflow Consolidation", () => {
     });
 
     it("pairs studio quote approval with a canonical creative_request and production_job", async () => {
-      const brand = await signupCustomer("brand-quote@example.com", "brand", "Studio Quote Brand");
+      const brand = await signupCustomer("artist-quote@example.com", "Studio Quote Artist");
       const adminToken = await loginAdmin();
 
       const srRes = await apiFetch(`/api/workspaces/${brand.workspace.id}/studio/requests`, {
         method: "POST",
         token: brand.token,
         body: {
-          serviceId: "brand_identity",
-          serviceName: "Brand Identity",
-          title: "Brand Kit Expansion",
+          serviceId: "cover-art",
+          serviceName: "Cover Artwork",
+          title: "Debut Single Cover",
           brief: {
-            objective: "Refresh brand system",
-            targetAudience: "Enterprise buyers",
-            requiredDeliverables: ["Logo Suite", "Brand Guidelines PDF"],
+            objective: "Create a distinctive release cover",
+            targetAudience: "Listeners of alternative R&B",
+            requiredDeliverables: ["Single cover artwork"],
           },
         },
       });
@@ -405,7 +405,7 @@ describe("KeedoHub Phase 2 — Domain & Workflow Consolidation", () => {
 
   describe("2. Legacy Campaign Deprecation & Idempotent Migration to Projects", () => {
     it("blocks legacy campaign writes with 410 and migrates campaign records idempotently", async () => {
-      const brand = await signupCustomer("brand-mig@example.com", "brand", "Migrate Brand");
+      const brand = await signupCustomer("legacy-campaign-owner@example.com", "Campaign Owner");
       const wsId = brand.workspace.id;
 
       // Campaign writes must return 410
@@ -498,10 +498,16 @@ describe("KeedoHub Phase 2 — Domain & Workflow Consolidation", () => {
     });
   });
 
-  describe("3. Strict Artist vs Brand Domain Separation", () => {
-    it("blocks cross-identity routes with 403 and isolates overview, Radar, and AI context", async () => {
-      const artist = await signupCustomer("artist-sep@example.com", "artist", "Echo Artist");
-      const brand = await signupCustomer("brand-sep@example.com", "brand", "Kinetix Brand");
+  describe("3. Artist-only workspace boundary", () => {
+    it("blocks preserved legacy workspaces while keeping Artist routes operational", async () => {
+      const artist = await signupCustomer("artist-sep@example.com", "Echo Artist");
+      const legacyWorkspace = db.createWorkspace(
+        artist.user.id,
+        "Preserved legacy workspace",
+        "brand",
+        "Historical workspace retained for recovery."
+      );
+      db.updateBrandDNA(legacyWorkspace.id, { identity: "Historical Identity" });
 
       // Artist blocked from Brand routes
       for (const route of [
@@ -511,19 +517,21 @@ describe("KeedoHub Phase 2 — Domain & Workflow Consolidation", () => {
         `/api/workspaces/${artist.workspace.id}/business-documents`,
       ]) {
         const res = await apiFetch(route, { token: artist.token });
-        assert.equal(res.status, 403, `Artist workspace should get 403 on ${route}`);
+        assert.equal(res.status, 403, `Artist workspace should reject retired route ${route}`);
       }
 
-      // Brand blocked from Artist routes
+      // Preserved non-Artist records cannot use either Artist or retired Brand APIs.
       for (const route of [
-        `/api/workspaces/${brand.workspace.id}/releases`,
-        `/api/workspaces/${brand.workspace.id}/artist-dna`,
+        `/api/workspaces/${legacyWorkspace.id}/releases`,
+        `/api/workspaces/${legacyWorkspace.id}/artist-dna`,
+        `/api/workspaces/${legacyWorkspace.id}/brand-core`,
+        `/api/workspaces/${legacyWorkspace.id}/business-documents`,
       ]) {
-        const res = await apiFetch(route, { token: brand.token });
-        assert.equal(res.status, 403, `Brand workspace should get 403 on ${route}`);
+        const res = await apiFetch(route, { token: artist.token });
+        assert.equal(res.status, 410, `Legacy workspace should get 410 on ${route}`);
       }
 
-      // AI identity-specific routes enforce 403 cross-identity
+      // The Artist workspace cannot invoke the retired Brand campaign route.
       const artistBrandAi = await apiFetch("/api/ai/campaign-builder", {
         method: "POST",
         token: artist.token,
@@ -531,14 +539,7 @@ describe("KeedoHub Phase 2 — Domain & Workflow Consolidation", () => {
       });
       assert.equal(artistBrandAi.status, 403);
 
-      const brandArtistAi = await apiFetch("/api/ai/epk-bio", {
-        method: "POST",
-        token: brand.token,
-        body: { workspaceId: brand.workspace.id, artistName: "Test" },
-      });
-      assert.equal(brandArtistAi.status, 403);
-
-      // Overview and DB getters respect strict separation (no lazy brandCore on Artist)
+      // Artist overview and DNA remain available; historical workspace data stays intact.
       const artistOverview = await apiFetch(`/api/workspaces/${artist.workspace.id}/overview`, {
         token: artist.token,
       });
@@ -546,107 +547,70 @@ describe("KeedoHub Phase 2 — Domain & Workflow Consolidation", () => {
       assert.equal(artistOverview.json.brandCore, undefined);
       assert.equal(artistOverview.json.stats.totalReleases >= 0, true);
 
-      const brandOverview = await apiFetch(`/api/workspaces/${brand.workspace.id}/overview`, {
-        token: brand.token,
+      const legacyOverview = await apiFetch(`/api/workspaces/${legacyWorkspace.id}/overview`, {
+        token: artist.token,
       });
-      assert.equal(brandOverview.status, 200);
-      assert.equal(brandOverview.json.latestRelease, null);
-      assert.equal(brandOverview.json.stats.totalReleases, 0);
+      assert.equal(legacyOverview.status, 410);
 
       assert.equal(db.getBrandCore(artist.workspace.id), undefined);
-      assert.equal(db.getArtistDNA(brand.workspace.id), null);
+      assert.equal(db.getArtistDNA(legacyWorkspace.id), null);
+      assert.equal(db.getBrandDNA(legacyWorkspace.id)?.identity, "Historical Identity");
 
-      // Creative Brain context & Creative Radar stay identity-isolated
+      // Creative Brain context remains Artist-scoped.
       const artistBrainCtx = compileWorkspaceContext(artist.workspace.id);
       assert.equal(artistBrainCtx.workspace.identityType, "artist");
       assert.equal(artistBrainCtx.brandCore, undefined);
 
       const radarService = new CreativeRadarService();
-      const brandRadar = await radarService.evaluateWorkspace(brand.workspace.id);
-      assert.equal(
-        brandRadar.signals.some((s) => s.entityType === "release"),
-        false,
-        "Brand radar must never emit Artist release signals"
-      );
+      await radarService.evaluateWorkspace(artist.workspace.id);
     });
   });
 
-  describe("4. Brand Core ↔ Brand DNA Sync, Creative Memory Sync, Migrations & Workspace Cascade Cleanup", () => {
-    it("bidirectionally synchronizes Brand Core ↔ Brand DNA and Creative Memory ↔ memory items", async () => {
-      const brand = await signupCustomer("brand-sync@example.com", "brand", "Lumen Brand");
-      const wsId = brand.workspace.id;
-
-      // Update Brand Core -> reflects in Brand DNA
-      const corePut = await apiFetch(`/api/workspaces/${wsId}/brand-core`, {
-        method: "PUT",
-        token: brand.token,
-        body: {
-          brandName: "Lumen Studio Goods",
-          industry: "Industrial Design",
-          positioning: {
-            positioningStatement: "Tactile objects built to outlast trends.",
-          },
-          audience: {
-            primaryICP: "Architects and design collectors",
-          },
-        },
-      });
-      assert.equal(corePut.status, 200);
-
-      const dnaGet = await apiFetch(`/api/workspaces/${wsId}/brand-dna`, { token: brand.token });
-      assert.equal(dnaGet.status, 200);
-      assert.equal(dnaGet.json.brandDNA.identity, "Lumen Studio Goods");
-      assert.equal(dnaGet.json.brandDNA.positioning, "Tactile objects built to outlast trends.");
-      assert.equal(dnaGet.json.brandDNA.audience, "Architects and design collectors");
-
-      // Update Brand DNA -> reflects back in Brand Core
-      const dnaPut = await apiFetch(`/api/workspaces/${wsId}/brand-dna`, {
-        method: "PUT",
-        token: brand.token,
-        body: {
-          identity: "Lumen Collective",
-          positioning: "Precision design objects for modern spaces.",
-          voice: "Restrained, Architectural",
-        },
-      });
-      assert.equal(dnaPut.status, 200);
-
-      const coreGet = await apiFetch(`/api/workspaces/${wsId}/brand-core`, { token: brand.token });
-      assert.equal(coreGet.json.brandCore.brandName, "Lumen Collective");
-      assert.equal(
-        coreGet.json.brandCore.positioning?.positioningStatement,
-        "Precision design objects for modern spaces."
+  describe("4. Artist creative memory and historical workspace retention", () => {
+    it("keeps Artist memory operational while preserving historical DNA behind the retirement boundary", async () => {
+      const artist = await signupCustomer("artist-memory@example.com", "Kairo Wave");
+      const legacy = db.createWorkspace(
+        artist.user.id,
+        "Historical workspace",
+        "brand",
+        "Retained legacy record."
       );
-      assert.deepEqual(coreGet.json.brandCore.voiceAndTone?.traits, ["Restrained", "Architectural"]);
-
-      // Update Creative Memory summary -> generates deterministic structured creative_memory_items without duplication
-      await apiFetch(`/api/workspaces/${wsId}/creative-memory`, {
-        method: "PUT",
-        token: brand.token,
-        body: {
-          coreNarrative: "Minimalist hardware craft from Lagos to Zurich.",
-          toneTraits: ["Precise", "Warm", "Editorial"],
-          visualRules: ["Grid symmetry", "Matte obsidian surfaces"],
-        },
+      db.updateBrandDNA(legacy.id, {
+        identity: "Historical Identity",
+        positioning: "Kept for audit and recovery.",
       });
-      await apiFetch(`/api/workspaces/${wsId}/creative-memory`, {
-        method: "PUT",
-        token: brand.token,
-        body: {
-          coreNarrative: "Updated narrative: Minimalist craft built globally.",
-          toneTraits: ["Precise", "Warm", "Editorial"],
-          visualRules: ["Grid symmetry", "Matte obsidian surfaces"],
-        },
-      });
+      const legacyDNA = structuredClone(db.getBrandDNA(legacy.id));
 
-      const items = db.getCreativeMemoryItems(wsId);
+      const retiredRead = await apiFetch(`/api/workspaces/${legacy.id}/brand-dna`, {
+        token: artist.token,
+      });
+      assert.equal(retiredRead.status, 410);
+
+      for (const coreNarrative of [
+        "Minimalist artist identity from Lagos to Zurich.",
+        "Updated artist narrative: built to last.",
+      ]) {
+        const memoryUpdate = await apiFetch(`/api/workspaces/${artist.workspace.id}/creative-memory`, {
+          method: "PUT",
+          token: artist.token,
+          body: {
+            coreNarrative,
+            toneTraits: ["Precise", "Warm", "Editorial"],
+            visualRules: ["Grid symmetry", "Matte obsidian surfaces"],
+          },
+        });
+        assert.equal(memoryUpdate.status, 200);
+      }
+
+      const items = db.getCreativeMemoryItems(artist.workspace.id);
       const narrativeItems = items.filter((i) => i.metadata?.originKey === "summary:narrative");
       assert.equal(narrativeItems.length, 1);
-      assert.equal(narrativeItems[0].content, "Updated narrative: Minimalist craft built globally.");
+      assert.equal(narrativeItems[0].content, "Updated artist narrative: built to last.");
+      assert.deepEqual(db.getBrandDNA(legacy.id), legacyDNA);
     });
 
     it("runs repeatable non-destructive domain migrations and cleanly cascades workspace deletion", async () => {
-      const artist = await signupCustomer("artist-mig2@example.com", "artist", "Migration Artist");
+      const artist = await signupCustomer("artist-mig2@example.com", "Migration Artist");
       const wsId = artist.workspace.id;
 
       // Inject legacy data directly into DB store (orphan request without job + cross-identity core pollution)

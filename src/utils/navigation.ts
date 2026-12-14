@@ -10,7 +10,6 @@ import { ActiveTab } from "../types";
 export const PUBLIC_TABS: ActiveTab[] = [
   "overview",
   "for-artists",
-  "for-businesses",
   "how-it-works",
   "portfolio",
   "journal",
@@ -29,7 +28,6 @@ export const PUBLIC_TABS: ActiveTab[] = [
   "forum",
   "public-artist",
   "public-release",
-  "public-brand",
 ];
 
 export function isPublicTab(tab: string | ActiveTab): boolean {
@@ -47,23 +45,13 @@ export const ARTIST_WORKSPACE_NAV: { key: string; label: string; tab: ActiveTab 
   { key: "membership", label: "Membership", tab: "command-center" },
 ];
 
-export const BRAND_WORKSPACE_NAV: { key: string; label: string; tab: ActiveTab }[] = [
-  { key: "home", label: "Home", tab: "command-center" },
-  { key: "creative-department", label: "Creative Dept", tab: "command-center" },
-  { key: "my-work", label: "My Work", tab: "command-center" },
-  { key: "documents", label: "Documents", tab: "command-center" },
-  { key: "membership", label: "Membership", tab: "command-center" },
-];
-
-// Artist-only tools — Brand workspaces must never see these.
-// Acceptance test: Brand cannot access Artist Releases, Artist DNA, artist-only tools.
 export const ARTIST_ONLY_KEYS = [
   "releases",
   "music",
   "artwork",
   "asset-kits",
   "artist-os",
-  "brand_dna_artist",
+  "artist-dna",
 ];
 
 export function isArtistOnlyKey(key: string | undefined | null): boolean {
@@ -71,8 +59,8 @@ export function isArtistOnlyKey(key: string | undefined | null): boolean {
   return ARTIST_ONLY_KEYS.includes(key);
 }
 
-export function workspaceNavFor(identityType: string | undefined | null): { key: string; label: string; tab: ActiveTab }[] {
-  return identityType === "brand" ? BRAND_WORKSPACE_NAV : ARTIST_WORKSPACE_NAV;
+export function workspaceNavFor(): { key: string; label: string; tab: ActiveTab }[] {
+  return ARTIST_WORKSPACE_NAV;
 }
 
 export const WORKSPACE_TABS: ActiveTab[] = [
@@ -141,7 +129,6 @@ export function getTabFromPath(path: string): ActiveTab {
     "/studio/visuals",
     "/studio/audio-inspector",
     "/studio/loudness-radar",
-    "/studio/brand",
     "/studio/artist",
     "/studio/music",
     "/studio/motion",
@@ -171,7 +158,7 @@ export function getTabFromPath(path: string): ActiveTab {
     return "public-release";
   }
   if (/^\/brand\/[^/]+$/.test(normalized)) {
-    return "public-brand";
+    return "for-artists";
   }
   switch (normalized) {
     case "/for-artists":
@@ -179,7 +166,7 @@ export function getTabFromPath(path: string): ActiveTab {
       return "for-artists";
     case "/for-businesses":
     case "/businesses":
-      return "for-businesses";
+      return "for-artists";
     case "/how-it-works":
     case "/howitworks":
       return "how-it-works";
@@ -233,7 +220,6 @@ export function getTabFromPath(path: string): ActiveTab {
         normalized.startsWith("/releases") ||
         normalized.startsWith("/artwork") ||
         normalized.startsWith("/asset-kits") ||
-        normalized.startsWith("/brand") ||
         normalized.startsWith("/marketing") ||
         normalized.startsWith("/projects") ||
         normalized.startsWith("/library") ||
@@ -314,9 +300,7 @@ export function getPathFromTab(tab: ActiveTab | string, section?: string): strin
       if (section === "artwork") return "/artwork";
       if (section === "asset-kits" || section === "content" || section === "creative") return "/asset-kits";
       if (section === "marketing" || section === "brand-kits" || section === "presentations") return "/marketing";
-      if (section === "brand") return "/brand";
-      if (section === "brand-profile") return "/brand-profile";
-      if (section === "documents" || section === "business") return "/documents";
+      if (section === "documents") return "/documents";
       if (section === "create") return "/create";
       if (section === "requests") return "/requests";
       if (section === "membership") return "/membership";
@@ -331,8 +315,6 @@ export function getPathFromTab(tab: ActiveTab | string, section?: string): strin
       return "/workspace";
     case "artist-os":
       return "/music";
-    case "brand-os":
-      return "/brand";
     case "project-console":
       return "/projects";
     case "resource-vault":
@@ -361,8 +343,6 @@ export function getPathFromTab(tab: ActiveTab | string, section?: string): strin
       return "/forum";
     case "for-artists":
       return "/for-artists";
-    case "for-businesses":
-      return "/for-businesses";
     case "how-it-works":
       return "/how-it-works";
     case "about":
@@ -397,11 +377,6 @@ export function getPathFromTab(tab: ActiveTab | string, section?: string): strin
         return window.location.pathname;
       }
       return "/r/showcase";
-    case "public-brand":
-      if (typeof window !== "undefined" && /^\/brand\/[^/]+/i.test(window.location.pathname)) {
-        return window.location.pathname;
-      }
-      return "/brand/showcase";
     default:
       return "/home";
   }
@@ -431,11 +406,6 @@ export function getSectionFromPath(path: string): string {
       return "artwork";
     case "/asset-kits":
       return "asset-kits";
-    case "/brand":
-      // /brand alias consolidated into /brand-profile.
-      return "brand-profile";
-    case "/brand-profile":
-      return "brand-profile";
     case "/marketing":
       return "marketing";
     case "/brand-kits":

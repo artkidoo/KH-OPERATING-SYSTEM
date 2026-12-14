@@ -839,7 +839,7 @@ export function DocumentsHub({
                             type="button"
                             onClick={() => {
                               setInspectTemplate(null);
-                              onNavigateSection(isArtist ? "profile" : "brand-profile");
+                              onNavigateSection("profile");
                             }}
                             className="inline-flex items-center gap-1 underline font-semibold shrink-0"
                           >

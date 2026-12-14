@@ -1,26 +1,27 @@
-# KEEDOHUB — The Creative Infrastructure for Artists and Businesses
+# KEEDOHUB — The Career Operating Platform for Music Artists
 
 > **System Architect:** Ojo Abdulkareem — Keedohub Studio  
-> *A world-class creative partner and outsourced creative department for artists and businesses.*
+> *One connected platform for artist identity, creative production, release execution, audience relationships, and career development.*
 
 ---
 
 ## Detailed Documentation
 
-- **[Master Plan & Product Constitution](docs/KEEDOHUB_MASTER_PLAN.md)** — Authoritative product vision, Artist/Brand/Studio goals, creative quality principles, canonical lifecycle, preservation rules, and Phases 0–10 roadmap.
+- **[Master Plan & Product Constitution](docs/KEEDOHUB_MASTER_PLAN.md)** — Historical roadmap; the Artist-only product constitution in ADR-020 supersedes its retired customer-vertical sections.
 - **[Phase Status Tracker](docs/PHASE_STATUS.md)** — Persistent phase tracker with verified implementation evidence, test coverage, and external-environment caveats across Phases 0–10.
 - **[Production Deployment & Launch Runbook](docs/PRODUCTION_DEPLOYMENT_RUNBOOK.md)** — Authoritative Phase 10 environment inventory, PostgreSQL backup/restore, staging sandbox verification, observability, and launch/rollback checklist.
-- **[Architecture Decisions Record (ADR)](docs/ARCHITECTURE_DECISIONS.md)** — Durable architectural decisions (`ADR-001` through `ADR-016`) and legacy documentation reconciliations.
+- **[Architecture Decisions Record (ADR)](docs/ARCHITECTURE_DECISIONS.md)** — Durable architectural decisions, including the Artist-only retirement boundary in ADR-020.
 - **[Integrations Inventory](docs/INTEGRATIONS_INVENTORY.md)** — Factual audit of live credential-gated gateways vs metadata-only workspace connector registries.
+- **[Artist-Only Retirement Record](docs/ARTIST_ONLY_RETIREMENT.md)** — Active route boundaries, historical data handling, production inventory checklist, integration truth table, and remaining gaps.
 - **[Legacy Blueprint Spec (v2.0)](KEEDOHUB_BLUEPRINT_SPEC.md)** — Historical technical specification; superseded wherever it conflicts with `docs/KEEDOHUB_MASTER_PLAN.md` and `docs/ARCHITECTURE_DECISIONS.md`.
 
 ---
 
 ## What Is KeedoHub?
 
-**KeedoHub is the Creative Infrastructure for Artists and Businesses.**
+**KeedoHub is an Artist Career Operating Platform.**
 
-It is a creative operations and production platform combining creative intelligence, personalized planning, AI-assisted workflows, professional production, human creative direction and quality control, membership, delivery, and ongoing creative support.
+Artists can build their identity, organize creative production, plan and execute releases, cultivate an owned audience, and develop their career through one connected workspace.
 
 KeedoHub operates like an **outsourced creative department**, not:
 - A DIY design editor or Canva clone
@@ -31,31 +32,31 @@ KeedoHub operates like an **outsourced creative department**, not:
 
 ## Core Architecture & Operating Model
 
-### One Workspace, Two Customer Experiences, Internal Studio Operations
+### One Artist Workspace, Internal Studio Operations
 
 ```text
-                             KEEDOHUB
-                                │
-             ┌──────────────────┴──────────────────┐
-             │                                     │
-    CUSTOMER WORKSPACE                   ADMIN / STUDIO OPS
-   (Single WorkspaceShell)              (Internal Production)
-             │                                     │
-      ┌──────┴──────┐                     ┌────────┴────────┐
-      │             │                     │                 │
-   ARTIST         BRAND               PRODUCTION         CREATIVE &
- EXPERIENCE     EXPERIENCE              QUEUE            AUDIO QA
+                         KEEDOHUB
+                            │
+             ┌──────────────┴──────────────┐
+             │                             │
+    ARTIST WORKSPACE                ADMIN / STUDIO OPS
+   (Single WorkspaceShell)          (Internal Production)
+             │                             │
+      ┌──────┴──────┐              ┌───────┴────────┐
+      │             │              │                │
+  CAREER &       RELEASES       PRODUCTION      CREATIVE &
+  IDENTITY       & CREATIVE        QUEUE          AUDIO QA
 ```
 
-- **Artist & Brand** are the two primary customer experiences inside one shared `WorkspaceShell` (`src/components/workspace/WorkspaceShell.tsx`), isolated at routing, navigation, UI state, API validation, and persistence layers.
+- The member workspace has five primary destinations: **Home**, **Creative Department**, **My Work**, **Documents**, and **Membership**. Artist DNA and account settings remain available without adding primary tabs.
 - **Admin / Studio** (`AdminDashboard`, `ProductionCenter`, and internal production services) is the internal production and operations side—not a third customer product and not a customer-facing DIY editor.
 
 ### Canonical Product Lifecycle (Target End-to-End Model)
 
 ```text
-Customer Identity / Creative DNA
+Artist Identity / Artist DNA
    ↓
-Need, Release, or Business Moment
+Release, creative request, or career goal
    ↓
 Creative Strategy and Brief
    ↓
@@ -79,10 +80,6 @@ Schedule, Share, Notify, and Learn
 ### Artist Experience
 - **Implemented Today:** Workspace home, `ArtistProfileView`, `ReleasesView` / `ReleaseBuilder`, `AssetKitsView`, `ProjectsView`, `RequestsView`, and workspace-scoped `LibraryView`.
 - **Target Evolution (Phases 2–5):** Cover-artwork-first milestone gating (brief, production, review, and approval before unlocking downstream release assets), personalized release-cycle planning (teasers, countdowns, captions, posting recommendations, reminders, sharing), and continuous creative learning without repeating stale compositions.
-
-### Brand Experience
-- **Implemented Today:** Workspace home, `BrandProfileView`, `BrandMarketingView` / `BrandKitsView` / `BrandPresentationsView`, `DocumentsHub`, `ProjectsView`, `RequestsView`, and workspace-scoped `LibraryView` (with `BrandGuardNotice` blocking artist-only tools).
-- **Target Evolution (Phases 2–5):** Brand DNA token/palette/typography injection directly into deliverables, industry-aware ongoing creative planning around real business moments (launches, offers, promotions, events, seasonal opportunities), and distinct art-direction families instead of recolored templates.
 
 ### Studio Operations & Creative Quality
 - **Implemented Today:** `AdminDashboard`, `ProductionCenter`, `creative_requests` / `production_jobs` / `studio_*` routes, Creative Memory & Radar services, and `/removed` (`RemovedTools.tsx`) wall for retired DIY tools.
@@ -116,7 +113,7 @@ KH-OPERATING-SYSTEM/
 │   ├── components/
 │   │   ├── workspace/              # WorkspaceShell, WorkspaceHome, ProjectsView, ReleasesView, LibraryView, etc.
 │   │   ├── artist/                 # ArtistOperatingEnvironment
-│   │   ├── brand/                  # BrandProfileView, BrandMarketingView, BrandKitsView, BrandPresentationsView
+│   │   ├── brand/                  # Retained legacy modules; unavailable to customer workspaces
 │   │   ├── admin/                  # AdminDashboard, OpsConsole, production/platform tabs
 │   │   ├── RequestsView.tsx        # Creative Requests view
 │   │   ├── MembershipView.tsx      # Membership & tier view

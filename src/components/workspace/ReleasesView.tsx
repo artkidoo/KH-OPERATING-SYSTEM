@@ -1067,13 +1067,13 @@ export function ReleasesView({
         <div className="min-w-0">
           <div className="inline-flex items-center gap-2 font-mono text-[10px] font-bold tracking-[0.18em] text-[var(--accent-pill-text)] uppercase mb-1">
             <span className="h-[1px] w-4 bg-[var(--accent-color)]" />
-            <span>Artist Release Command Center</span>
+            <span>Artist Release Launch Room</span>
           </div>
           <h1 className="text-xl sm:text-2xl md:text-3xl font-bold text-[var(--bento-text)]">
-            Releases &amp; Rollout Studio
+            Release Launch Room
           </h1>
           <p className="text-xs md:text-sm text-[var(--bento-muted)]">
-            Organize tracks, upload or commission cover artwork, shape each release&apos;s rollout stage by stage, and manage smart links.
+            Coordinate release assets, rollout stages, per-release creative direction, growth experiments, and public smart links in one workspace.
           </p>
         </div>
 

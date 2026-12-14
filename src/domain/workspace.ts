@@ -44,10 +44,6 @@ export function isArtistWorkspace(identity: string | undefined | null): boolean 
   return identity === 'artist';
 }
 
-export function isBrandWorkspace(identity: string | undefined | null): boolean {
-  return identity === 'brand';
-}
-
 /** Default project sections for Artist workspaces. */
 export function defaultProjectSections(_identity: string = 'artist'): string[] {
   return [
@@ -63,7 +59,7 @@ export function defaultProjectSections(_identity: string = 'artist'): string[] {
   ];
 }
 
-/** Customer-facing workspace nav for Artist workspaces. */
-export function workspaceNav(_identity: string = 'artist'): string[] {
-  return ['home', 'projects', 'music', 'content', 'library', 'requests', 'membership', 'profile'];
+/** Canonical Artist workspace destinations. */
+export function workspaceNav(): string[] {
+  return ['home', 'creative-department', 'my-work', 'documents', 'membership'];
 }

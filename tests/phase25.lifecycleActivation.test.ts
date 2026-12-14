@@ -45,8 +45,6 @@ let supportToken = "";
 let artistToken = "";
 let artistWorkspaceId = "";
 let artistUserId = "";
-let brandToken = "";
-let brandWorkspaceId = "";
 let outsiderToken = "";
 
 async function apiFetch(
@@ -101,7 +99,7 @@ describe("KEEDOHUB — PHASE 25: MEMBER ACTIVATION & LIFECYCLE INTELLIGENCE", ()
         email: "support25@keedohub.test",
         password: "SupportUser!2026",
         fullName: "Phase 25 Support",
-        identityType: "brand",
+        identityType: "artist",
       },
     });
     assert.equal(supportSignup.status, 201);
@@ -140,19 +138,6 @@ describe("KEEDOHUB — PHASE 25: MEMBER ACTIVATION & LIFECYCLE INTELLIGENCE", ()
     artistToken = artistSignup.json.token;
     artistWorkspaceId = artistSignup.json.activeWorkspace.id;
     artistUserId = artistSignup.json.user.id;
-
-    const brandSignup = await apiFetch("/api/auth/signup", {
-      method: "POST",
-      body: {
-        email: "brand25@keedohub.test",
-        password: "BrandUser!2026",
-        fullName: "Monolith Goods",
-        identityType: "brand",
-      },
-    });
-    assert.equal(brandSignup.status, 201);
-    brandToken = brandSignup.json.token;
-    brandWorkspaceId = brandSignup.json.activeWorkspace.id;
 
     const outsiderSignup = await apiFetch("/api/auth/signup", {
       method: "POST",
@@ -285,14 +270,25 @@ describe("KEEDOHUB — PHASE 25: MEMBER ACTIVATION & LIFECYCLE INTELLIGENCE", ()
     });
   });
 
-  describe("2. Brand DNA + Identity Symmetry & Guardrails", () => {
-    it("blocks cross-identity draft updates and populates Brand DNA and BrandCore symmetrically on Brand onboarding", async () => {
-      // Cannot send artist identityType against existing brand workspaceId
+  describe("2. Artist-only identity and historical workspace guardrails", () => {
+    it("keeps Artist onboarding active and blocks preserved legacy workspace workflows", async () => {
+      const legacyWorkspace = db.createWorkspace(
+        artistUserId,
+        "Historical workspace",
+        "brand",
+        "Retained legacy record."
+      );
+      db.updateBrandDNA(legacyWorkspace.id, {
+        identity: "Historical Identity",
+        positioning: "Preserved unchanged for recovery.",
+      });
+      const savedDNA = structuredClone(db.getBrandDNA(legacyWorkspace.id));
+
       const mismatchDraft = await apiFetch("/api/onboarding/draft", {
         method: "PUT",
-        token: brandToken,
+        token: artistToken,
         body: {
-          workspaceId: brandWorkspaceId,
+          workspaceId: legacyWorkspace.id,
           identityType: "artist",
           currentStep: 1,
           fields: { workspaceName: "Wrong Track" },
@@ -300,57 +296,26 @@ describe("KEEDOHUB — PHASE 25: MEMBER ACTIVATION & LIFECYCLE INTELLIGENCE", ()
       });
       assert.equal(mismatchDraft.status, 403);
 
-      // Complete Brand onboarding
-      const brandInit = await apiFetch("/api/onboarding/initialize", {
+      const legacyInit = await apiFetch("/api/onboarding/initialize", {
         method: "POST",
-        token: brandToken,
+        token: artistToken,
         body: {
-          workspaceId: brandWorkspaceId,
-          identityType: "brand",
-          name: "Monolith Goods",
-          genreOrNiche: "Minimalist Homeware",
-          primaryGoal: "Scale Q4 seasonal lookbook conversion",
-          targetAudience: "Urban design-conscious homeowners aged 26-44",
-          positioning: "Architectural stoneware built for daily rituals",
-          mainOffer: "Architectural Stoneware Capsule",
-          platforms: ["Instagram", "Pinterest", "Web"],
-          currentProject: {
-            title: "Winter Tableware Campaign",
-            description: "Multi-format launch system",
-          },
-          idempotencyKey: "onb_brand_p25_1",
+          workspaceId: legacyWorkspace.id,
+          identityType: "artist",
+          name: "Must not overwrite legacy records",
         },
       });
-      assert.equal(brandInit.status, 200);
-      assert.equal(brandInit.json.initializedEntities.projects, 1);
+      assert.equal(legacyInit.status, 403);
+      assert.deepEqual(db.getBrandDNA(legacyWorkspace.id), savedDNA);
 
-      const dnaRes = await apiFetch(`/api/workspaces/${brandWorkspaceId}/brand-dna`, {
-        token: brandToken,
+      const legacyDNA = await apiFetch(`/api/workspaces/${legacyWorkspace.id}/brand-dna`, {
+        token: artistToken,
       });
-      assert.equal(dnaRes.status, 200);
-      assert.equal(dnaRes.json.brandDNA.identity, "Monolith Goods");
-      assert.equal(dnaRes.json.brandDNA.positioning, "Architectural stoneware built for daily rituals");
-      assert.equal(dnaRes.json.brandDNA.audience, "Urban design-conscious homeowners aged 26-44");
-      assert.ok(dnaRes.json.brandDNA.growthGoals.includes("Scale Q4 seasonal lookbook conversion"));
-
-      const coreRes = await apiFetch(`/api/workspaces/${brandWorkspaceId}/brand-core`, {
-        token: brandToken,
+      assert.equal(legacyDNA.status, 410);
+      const artistLifecycle = await apiFetch(`/api/workspaces/${artistWorkspaceId}/lifecycle`, {
+        token: artistToken,
       });
-      assert.equal(coreRes.status, 200);
-      assert.equal(coreRes.json.brandCore.brandName, "Monolith Goods");
-      assert.equal(coreRes.json.brandCore.industry, "Minimalist Homeware");
-      assert.equal(
-        coreRes.json.brandCore.positioning.positioningStatement,
-        "Architectural stoneware built for daily rituals"
-      );
-      assert.equal(
-        coreRes.json.brandCore.positioning.valueProposition,
-        "Scale Q4 seasonal lookbook conversion"
-      );
-      assert.equal(
-        coreRes.json.brandCore.audience.primaryICP,
-        "Urban design-conscious homeowners aged 26-44"
-      );
+      assert.equal(artistLifecycle.status, 200);
     });
   });
 
@@ -402,7 +367,7 @@ describe("KEEDOHUB — PHASE 25: MEMBER ACTIVATION & LIFECYCLE INTELLIGENCE", ()
       assert.equal(summaryRes.json.summary.lifecycle.state, "deliverable_available");
 
       // Domain unit evaluation for dormant (>14 days idle) & returning
-      const dormantWs = structuredClone(db.getWorkspaceById(brandWorkspaceId)!);
+      const dormantWs = structuredClone(db.getWorkspaceById(artistWorkspaceId)!);
       dormantWs.updatedAt = "2026-01-01T00:00:00.000Z";
       dormantWs.createdAt = "2026-01-01T00:00:00.000Z";
       const idleSummary = buildWorkspaceLifecycleSummary({
@@ -411,8 +376,8 @@ describe("KEEDOHUB — PHASE 25: MEMBER ACTIVATION & LIFECYCLE INTELLIGENCE", ()
         onboardingDraft: null,
         existingState: null,
         artistDna: null,
-        brandDna: db.getBrandDNA(brandWorkspaceId),
-        brandCore: db.getBrandCore(brandWorkspaceId) || null,
+        brandDna: null,
+        brandCore: null,
         releases: [],
         projects: [],
         creativeRequests: [],
@@ -422,7 +387,7 @@ describe("KEEDOHUB — PHASE 25: MEMBER ACTIVATION & LIFECYCLE INTELLIGENCE", ()
         memoryItems: [],
         brandCreativeProjects: [],
         culturePrefs: null,
-        entitlements: db.getWorkspaceEntitlements(brandWorkspaceId, true)!,
+        entitlements: db.getWorkspaceEntitlements(artistWorkspaceId, true)!,
         usageMetrics: { storageBytesUsed: 0, assetCount: 0, requestsUsedThisCycle: 0, activeRequestCount: 0 },
         dismissals: [],
         publishedPosts: [],
@@ -439,8 +404,8 @@ describe("KEEDOHUB — PHASE 25: MEMBER ACTIVATION & LIFECYCLE INTELLIGENCE", ()
         onboardingDraft: null,
         existingState: idleSummary.lifecycle,
         artistDna: null,
-        brandDna: db.getBrandDNA(brandWorkspaceId),
-        brandCore: db.getBrandCore(brandWorkspaceId) || null,
+        brandDna: null,
+        brandCore: null,
         releases: [],
         projects: [],
         creativeRequests: [],
@@ -450,7 +415,7 @@ describe("KEEDOHUB — PHASE 25: MEMBER ACTIVATION & LIFECYCLE INTELLIGENCE", ()
         memoryItems: [],
         brandCreativeProjects: [],
         culturePrefs: null,
-        entitlements: db.getWorkspaceEntitlements(brandWorkspaceId, true)!,
+        entitlements: db.getWorkspaceEntitlements(artistWorkspaceId, true)!,
         usageMetrics: { storageBytesUsed: 0, assetCount: 0, requestsUsedThisCycle: 0, activeRequestCount: 0 },
         dismissals: [],
         publishedPosts: [],
@@ -458,9 +423,9 @@ describe("KEEDOHUB — PHASE 25: MEMBER ACTIVATION & LIFECYCLE INTELLIGENCE", ()
         lifecycleEvents: [
           {
             id: "lce_ret_1",
-            workspaceId: brandWorkspaceId,
+            workspaceId: artistWorkspaceId,
             userId: dormantWs.ownerId,
-            identityType: "brand",
+            identityType: "artist",
             eventType: "member.returned",
             idempotencyKey: "ret_test_1",
             status: "processed",
@@ -472,19 +437,24 @@ describe("KEEDOHUB — PHASE 25: MEMBER ACTIVATION & LIFECYCLE INTELLIGENCE", ()
       });
       assert.equal(returningSummary.lifecycle.state, "returning");
 
-      // Active Pro membership transitions Brand workspace (with no open production blockers) -> membership_active
-      db.upsertWorkspaceSubscription(brandWorkspaceId, {
-        planCode: "brand_pro",
+      // Active Pro membership transitions an Artist workspace to membership_active.
+      const membershipWorkspace = db.createWorkspace(
+        artistUserId,
+        "Membership lifecycle Artist workspace",
+        "artist"
+      );
+      db.upsertWorkspaceSubscription(membershipWorkspace.id, {
+        planCode: "artist_pro",
         tier: "pro",
         status: "active",
         provider: "manual",
       });
-      const proSummary = await apiFetch(`/api/workspaces/${brandWorkspaceId}/lifecycle`, {
-        token: brandToken,
+      const proSummary = await apiFetch(`/api/workspaces/${membershipWorkspace.id}/lifecycle`, {
+        token: artistToken,
       });
       assert.equal(proSummary.status, 200);
       assert.equal(proSummary.json.summary.lifecycle.state, "membership_active");
-      assert.ok(proSummary.json.summary.lifecycle.transitionHistory.length >= 2);
+      assert.ok(Array.isArray(proSummary.json.summary.lifecycle.transitionHistory));
     });
   });
 

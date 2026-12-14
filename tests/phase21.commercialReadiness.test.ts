@@ -68,22 +68,22 @@ async function resetTestDatabase() {
   resetRateLimitBuckets();
 }
 
-async function signupCustomer(email: string, identityType: "artist" | "brand", name: string) {
+async function signupArtist(email: string, name: string) {
   const res = await apiFetch("/api/auth/signup", {
     method: "POST",
     body: {
       email,
       password: "ValidPassword!2026",
       fullName: name,
-      identityType,
-      workspaceName: `${name} ${identityType === "brand" ? "Brand" : "Records"}`,
+      identityType: "artist",
+      workspaceName: `${name} Records`,
     },
   });
   assert.equal(res.status, 201, `Signup failed: ${JSON.stringify(res.json)}`);
   return {
     token: res.json.token as string,
     user: res.json.user as { id: string; email: string; fullName: string },
-    workspace: res.json.workspaces[0] as { id: string; identityType: "artist" | "brand"; name: string },
+    workspace: res.json.workspaces[0] as { id: string; identityType: "artist"; name: string },
   };
 }
 
@@ -150,7 +150,7 @@ describe("Phase 21 — Commercial Readiness & Lifecycle Integration", () => {
 
   it("1. Paystack Cycle 2+ recurring renewal & payment failure grace webhook flow + Admin webhook logs", async () => {
     process.env.PAYSTACK_SECRET_KEY = "sk_test_phase21_paystack";
-    const customer = await signupCustomer("brand-renew@keedohub.test", "brand", "Solaris");
+    const customer = await signupArtist("artist-renew@keedohub.test", "Solaris");
     const adminToken = await loginAdmin();
 
     // Seed initial checkout + verify with Paystack returning subscription_code & customer_code
@@ -198,7 +198,7 @@ describe("Phase 21 — Commercial Readiness & Lifecycle Integration", () => {
       method: "POST",
       token: customer.token,
       body: {
-        planCode: "brand_pro",
+        planCode: "artist_pro",
         billingInterval: "monthly",
         currency: "NGN",
         provider: "paystack",
@@ -304,7 +304,7 @@ describe("Phase 21 — Commercial Readiness & Lifecycle Integration", () => {
   it("2. Flutterwave recurring renewal + subscription.cancelled + customer cancel & resume persistence", async () => {
     process.env.FLW_SECRET_KEY = "FLWSECK_TEST_P21";
     process.env.FLW_SECRET_HASH = "flw_hash_p21";
-    const customer = await signupCustomer("artist-flw@keedohub.test", "artist", "Nova");
+    const customer = await signupArtist("artist-flw@keedohub.test", "Nova");
 
     // Seed verified initial Flutterwave checkout via webhook or verify
     setBillingHttpTransport(async (url, _init) => {
@@ -448,7 +448,7 @@ describe("Phase 21 — Commercial Readiness & Lifecycle Integration", () => {
   it("3. Dynamic Admin catalog pricing & quotas persist and enforce checkout + request limits immediately", async () => {
     process.env.PAYSTACK_SECRET_KEY = "sk_test_phase21_catalog";
     const adminToken = await loginAdmin();
-    const brandUser = await signupCustomer("brand-quota@keedohub.test", "brand", "Kite");
+    const artistUser = await signupArtist("artist-quota@keedohub.test", "Kite");
 
     const catalogUpdate = await apiFetch("/api/admin/billing/catalog", {
       method: "PUT",
@@ -456,7 +456,7 @@ describe("Phase 21 — Commercial Readiness & Lifecycle Integration", () => {
       body: {
         planConfigs: [
           {
-            plan: "brand_pro",
+            plan: "artist_pro",
             pricing: {
               monthlyNGN: 42000,
               monthlyUSD: 29,
@@ -464,7 +464,7 @@ describe("Phase 21 — Commercial Readiness & Lifecycle Integration", () => {
             generations: 120,
           },
           {
-            plan: "brand_free",
+            plan: "artist_free",
             productionRequests: 1,
           },
         ],
@@ -474,9 +474,9 @@ describe("Phase 21 — Commercial Readiness & Lifecycle Integration", () => {
 
     await db.reloadFromActiveStore();
 
-    const publicCatalog = await apiFetch("/api/membership/catalog?identityType=brand");
+    const publicCatalog = await apiFetch("/api/membership/catalog?identityType=artist");
     assert.equal(publicCatalog.status, 200);
-    const proPlan = publicCatalog.json.plans.find((p: any) => p.plan === "brand_pro");
+    const proPlan = publicCatalog.json.plans.find((p: any) => p.plan === "artist_pro");
     assert.equal(proPlan.pricing.monthlyNGN, 42000);
     assert.equal(proPlan.pricing.monthlyUSD, 29);
 
@@ -498,30 +498,30 @@ describe("Phase 21 — Commercial Readiness & Lifecycle Integration", () => {
       };
     });
 
-    const customCheckout = await apiFetch(`/api/workspaces/${brandUser.workspace.id}/billing/checkout`, {
+    const customCheckout = await apiFetch(`/api/workspaces/${artistUser.workspace.id}/billing/checkout`, {
       method: "POST",
-      token: brandUser.token,
-      body: { planCode: "brand_pro", billingInterval: "monthly", currency: "NGN", provider: "paystack" },
+      token: artistUser.token,
+      body: { planCode: "artist_pro", billingInterval: "monthly", currency: "NGN", provider: "paystack" },
     });
     assert.equal(customCheckout.status, 201);
     assert.equal(customCheckout.json.transaction.amount, 42000);
 
-    // Enforced production brief limit of 1 from updated brand_free catalog config
-    const req1 = await apiFetch(`/api/workspaces/${brandUser.workspace.id}/creative-requests`, {
+    // Enforced production brief limit of 1 from updated artist_free catalog config
+    const req1 = await apiFetch(`/api/workspaces/${artistUser.workspace.id}/creative-requests`, {
       method: "POST",
-      token: brandUser.token,
+      token: artistUser.token,
       body: {
-        title: "Initial Identity Deck",
-        requestType: "brand_identity",
-        serviceName: "brand_identity",
-        briefDetails: "Executive identity deck brief for Kite Brand.",
+        title: "Initial Cover Artwork",
+        requestType: "artwork",
+        serviceName: "cover artwork",
+        briefDetails: "Debut single cover artwork brief for Kite.",
       },
     });
     assert.equal(req1.status, 201);
 
-    const req2 = await apiFetch(`/api/workspaces/${brandUser.workspace.id}/creative-requests`, {
+    const req2 = await apiFetch(`/api/workspaces/${artistUser.workspace.id}/creative-requests`, {
       method: "POST",
-      token: brandUser.token,
+      token: artistUser.token,
       body: {
         title: "Second Brief Over Cap",
         requestType: "presentation",
@@ -543,14 +543,14 @@ describe("Phase 21 — Commercial Readiness & Lifecycle Integration", () => {
     assert.equal(ready.json.status, "ready");
     assert.ok(ready.json.checks?.productionRequirements);
 
-    const ownerA = await signupCustomer("tenant-a@keedohub.test", "brand", "TenantA");
-    const ownerB = await signupCustomer("tenant-b@keedohub.test", "brand", "TenantB");
+    const ownerA = await signupArtist("tenant-a@keedohub.test", "TenantA");
+    const ownerB = await signupArtist("tenant-b@keedohub.test", "TenantB");
 
     // Unauthenticated rejected
     const unauth = await apiFetch(`/api/workspaces/${ownerA.workspace.id}/membership`);
     assert.equal(unauth.status, 401);
 
-    // Cross-tenant access blocked on billing, brand studio, and asset library
+    // Cross-tenant access blocked on billing, retired studio routes, and asset library
     const crossBilling = await apiFetch(`/api/workspaces/${ownerA.workspace.id}/billing/cancel`, {
       method: "POST",
       token: ownerB.token,

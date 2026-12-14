@@ -254,7 +254,7 @@ describe("Phase 13.1 — Brand Studio Engine, Official Brand Kit, Illustrations 
     assert.equal(updateRes.json.asset.scheduledDate, "2026-12-22");
   });
 
-  it("allows 1-click Admin, Artist, and Brand demo login in non-prod and blocks all three in NODE_ENV=production", async () => {
+  it("allows Admin and Artist demos in non-prod while rejecting retired Brand identities", async () => {
     const adminDemo = await apiFetch("/api/auth/demo/admin", { method: "POST" });
     assert.equal(adminDemo.status, 201);
     assert.equal(adminDemo.json?.user?.systemRole, "admin");
@@ -263,7 +263,7 @@ describe("Phase 13.1 — Brand Studio Engine, Official Brand Kit, Illustrations 
     assert.equal(artistDemo.status, 201);
 
     const brandDemo = await apiFetch("/api/auth/demo", { method: "POST", body: { demoType: "brand" } });
-    assert.equal(brandDemo.status, 201);
+    assert.equal(brandDemo.status, 400);
 
     const prevEnv = process.env.NODE_ENV;
     process.env.NODE_ENV = "production";

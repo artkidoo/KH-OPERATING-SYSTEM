@@ -13,7 +13,7 @@ import {
   BookmarkCheck,
   Megaphone,
 } from "lucide-react";
-import { IdentityType, OnboardingPayload } from "../../types";
+import { OnboardingPayload } from "../../types";
 import { useAuth } from "../../context/AuthContext";
 import { api } from "../../services/api";
 import { readPendingPublicHandoff } from "../../utils/publicHandoff";
@@ -59,7 +59,6 @@ export const OnboardingModal: React.FC = () => {
   } = useAuth();
 
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
-  const [selectedIdentity, setSelectedIdentity] = useState<IdentityType>("artist");
   const [artistFocus, setArtistFocus] = useState<"release" | "rollout">("release");
   const [workspaceName, setWorkspaceName] = useState("");
   const [genreOrNiche, setGenreOrNiche] = useState("");
@@ -102,15 +101,12 @@ export const OnboardingModal: React.FC = () => {
 
     let cancelled = false;
     const targetWsId = onboardingOptions.existingWorkspaceId || activeWorkspace?.id;
-    const defaultId: IdentityType = "artist";
     let restored = false;
 
     const applyFields = (
       saved: Record<string, any>,
-      _identityFallback: IdentityType,
       stepValue?: number
     ) => {
-      setSelectedIdentity("artist");
       if (saved.artistFocus === "rollout" || saved.artistFocus === "release") {
         setArtistFocus(saved.artistFocus);
       }
@@ -145,7 +141,7 @@ export const OnboardingModal: React.FC = () => {
       if (raw) {
         const saved = JSON.parse(raw);
         if (saved && typeof saved === "object") {
-          applyFields(saved, defaultId, saved.step);
+          applyFields(saved, saved.step);
           restored = true;
         }
       }
@@ -154,7 +150,7 @@ export const OnboardingModal: React.FC = () => {
     }
 
     if (!restored) {
-      applyFields({}, defaultId, 1);
+      applyFields({}, 1);
     }
 
     setDraftRestored(restored);
@@ -167,7 +163,7 @@ export const OnboardingModal: React.FC = () => {
           if (cancelled) return;
           const serverDraft = res.draft;
           if (serverDraft && !serverDraft.completed && serverDraft.fields) {
-            applyFields(serverDraft.fields, "artist", serverDraft.currentStep);
+            applyFields(serverDraft.fields, serverDraft.currentStep);
             setDraftRestored(true);
           }
           hasHydratedRef.current = true;
@@ -208,7 +204,6 @@ export const OnboardingModal: React.FC = () => {
         draftStorageKey,
         JSON.stringify({
           step,
-          selectedIdentity: "artist",
           ...currentDraftFields,
         })
       );
@@ -281,7 +276,6 @@ export const OnboardingModal: React.FC = () => {
       );
       const data = res.interpreted;
 
-      setSelectedIdentity("artist");
       if (data.suggestedGenreOrNiche) setGenreOrNiche(data.suggestedGenreOrNiche);
       if (data.suggestedGoal) setPrimaryGoal(data.suggestedGoal);
       if (data.suggestedPlatforms && data.suggestedPlatforms.length > 0) {
@@ -370,13 +364,13 @@ export const OnboardingModal: React.FC = () => {
     setIsSkipping(true);
     try {
       const targetWsId = onboardingOptions.existingWorkspaceId || activeWorkspace?.id;
-      const wsMatchesIdentity =
+      const wsMatchesArtistWorkspace =
         targetWsId &&
-        (!activeWorkspace || activeWorkspace.id !== targetWsId || activeWorkspace.identityType === selectedIdentity);
+        (!activeWorkspace || activeWorkspace.id !== targetWsId || activeWorkspace.identityType === "artist");
       if (user && !isDemo) {
         await api.workspaces.skipOnboarding({
-          workspaceId: wsMatchesIdentity ? targetWsId : undefined,
-          identityType: selectedIdentity,
+          workspaceId: wsMatchesArtistWorkspace ? targetWsId : undefined,
+          identityType: "artist",
           currentStep: step,
           fields: currentDraftFields,
         });
@@ -532,7 +526,6 @@ export const OnboardingModal: React.FC = () => {
                       type="button"
                       id={opt.focus === "release" ? "identity-choice-artist" : "artist-focus-rollout"}
                       onClick={() => {
-                        setSelectedIdentity("artist");
                         setArtistFocus(opt.focus);
                       }}
                       className={`p-3.5 sm:p-5 rounded-2xl border text-left transition-all duration-200 flex flex-col justify-between gap-3 cursor-pointer group ${

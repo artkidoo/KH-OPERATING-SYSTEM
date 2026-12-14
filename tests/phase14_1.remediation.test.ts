@@ -229,7 +229,11 @@ describe("KEEDOHUB — PHASE 14.1: VERIFIED REMEDIATION & FINAL ACCEPTANCE", () 
           allowedCheckMethods.has(item.healthCheckMethod),
           `Unexpected healthCheckMethod "${item.healthCheckMethod}" on ${item.id}`
         );
-        assert.ok(Array.isArray(item.capabilities) && item.capabilities.length > 0);
+        assert.ok(Array.isArray(item.capabilities));
+        assert.ok(
+          item.capabilities.length > 0 || item.operationalState === "Metadata Only",
+          `Only metadata-only services may omit capabilities (${item.id})`
+        );
         assert.equal(typeof item.remediationGuidance, "string");
       }
 

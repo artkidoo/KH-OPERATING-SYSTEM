@@ -1,7 +1,5 @@
 import crypto from "node:crypto";
 import type {
-  BrandCoreRecord,
-  BrandDNARecord,
   CreativeMemoryItemRecord,
   DatabaseSchema,
   ProductionDeliverableRecord,
@@ -31,11 +29,6 @@ import {
   createInitialHomepageExperienceState,
   normalizeHomepageExperienceState,
 } from "../domain/homepageManager";
-import {
-  DEFAULT_BRAND_CREATIVE_COLLECTIONS,
-  DEFAULT_BRAND_CREATIVE_TEMPLATES,
-} from "../domain/brandCreativeCatalog";
-import { PHASE19_COLLECTIONS, PHASE19_TEMPLATES } from "../domain/brandCreativeSupply";
 import {
   DEFAULT_CULTURE_CHALLENGES,
   DEFAULT_CULTURE_DROPS,
@@ -203,10 +196,7 @@ export function runDomainMigrations(data: DatabaseSchema): MigrationReport {
   for (const ws of data.workspaces || []) {
     const raw = String((ws as any).identityType || "").toLowerCase().trim();
     if (raw !== "artist" && raw !== "brand") {
-      const musicHints = ["artist", "musician", "singer", "rapper", "producer", "dj", "band"];
-      ws.identityType = musicHints.some((h) => raw.includes(h)) ? "artist" : "brand";
-      stats.normalizedWorkspaces += 1;
-      changed = true;
+      continue;
     }
   }
   if (stats.normalizedWorkspaces > 0) {
@@ -380,136 +370,6 @@ export function runDomainMigrations(data: DatabaseSchema): MigrationReport {
     appliedSteps.push("reconcile_requests_and_production_jobs");
   }
 
-  // 5. Non-destructive Brand Core <-> Brand DNA reconciliation (strictly Brand workspaces)
-  for (const ws of data.workspaces || []) {
-    if (ws.identityType !== "brand") continue;
-    const core = (data.brand_cores || []).find((b) => b.workspaceId === ws.id);
-    const dna = (data.brand_dna || []).find((d) => d.workspaceId === ws.id);
-    if (core && dna) {
-      let rowChanged = false;
-      if (!dna.identity && core.brandName) { dna.identity = core.brandName; rowChanged = true; }
-      if (!dna.businessCategory && core.industry) { dna.businessCategory = core.industry; rowChanged = true; }
-      if (!dna.positioning && core.positioning?.positioningStatement) {
-        dna.positioning = core.positioning.positioningStatement;
-        rowChanged = true;
-      }
-      if (!dna.valueProposition && core.positioning?.valueProposition) {
-        dna.valueProposition = core.positioning.valueProposition;
-        rowChanged = true;
-      }
-      if (!dna.audience && core.audience?.primaryICP) {
-        dna.audience = core.audience.primaryICP;
-        rowChanged = true;
-      }
-      if (!dna.voice && core.voiceAndTone?.traits?.length) {
-        dna.voice = core.voiceAndTone.traits.join(", ");
-        rowChanged = true;
-      }
-      if ((!dna.thingsToAvoid || dna.thingsToAvoid.length === 0) && core.voiceAndTone?.dontSay?.length) {
-        dna.thingsToAvoid = [...core.voiceAndTone.dontSay];
-        rowChanged = true;
-      }
-      if (!core.brandName && dna.identity) { core.brandName = dna.identity; rowChanged = true; }
-      if (!core.industry && dna.businessCategory) { core.industry = dna.businessCategory; rowChanged = true; }
-      if (!core.positioning?.positioningStatement && dna.positioning) {
-        core.positioning = { ...core.positioning, positioningStatement: dna.positioning };
-        rowChanged = true;
-      }
-      if (!core.positioning?.valueProposition && dna.valueProposition) {
-        core.positioning = { ...core.positioning, valueProposition: dna.valueProposition };
-        rowChanged = true;
-      }
-      if (!core.audience?.primaryICP && dna.audience) {
-        core.audience = { ...core.audience, primaryICP: dna.audience };
-        rowChanged = true;
-      }
-      if (rowChanged) {
-        stats.syncedBrandRecords += 1;
-        changed = true;
-      }
-    } else if (core && !dna) {
-      const createdDna: BrandDNARecord = {
-        id: "bdna_" + crypto.randomUUID().substring(0, 8),
-        workspaceId: ws.id,
-        identity: core.brandName || ws.name,
-        positioning: core.positioning?.positioningStatement || "",
-        businessCategory: core.industry || ws.genreOrNiche || "",
-        audience: core.audience?.primaryICP || "",
-        valueProposition: core.positioning?.valueProposition || "",
-        offers: [],
-        voice: core.voiceAndTone?.traits?.join(", ") || "",
-        visualIdentity: core.visualDirection?.imageryGuidelines || core.visualDirection?.moodSummary || "",
-        competitivePositioning: (core.positioning?.competitorDifferentiators || []).join("; "),
-        contentPillars: [],
-        growthGoals: [],
-        businessModel: "",
-        marketingPriorities: [],
-        platforms: [],
-        preferences: {},
-        thingsToAvoid: core.voiceAndTone?.dontSay || [],
-        createdAt: core.updatedAt || new Date().toISOString(),
-        updatedAt: core.updatedAt || new Date().toISOString(),
-      };
-      data.brand_dna.push(createdDna);
-      stats.syncedBrandRecords += 1;
-      changed = true;
-    } else if (dna && !core) {
-      const createdCore: BrandCoreRecord = {
-        id: "bc_" + crypto.randomUUID().substring(0, 8),
-        workspaceId: ws.id,
-        brandName: dna.identity || ws.name,
-        tagline: ws.bio || `${dna.identity || ws.name} Brand Architecture`,
-        industry: dna.businessCategory || ws.genreOrNiche || "Creative Business",
-        identityType: "brand",
-        archetype: "Ruler / Architect",
-        logoAssets: { primaryLogoUrl: ws.avatarUrl || "" },
-        colorPalette: [
-          { name: "Brand Accent", hex: "#EF4444", role: "Primary Interactive" },
-          { name: "Canvas Neutral", hex: "#09090B", role: "Background Canvas" },
-        ],
-        typographyPairing: {
-          heading: "Space Grotesk (Bold 800)",
-          body: "Plus Jakarta Sans (Medium 500)",
-          monospace: "JetBrains Mono",
-        },
-        visualDirection: {
-          aestheticKeywords: ["High Contrast", "Clean Geometry"],
-          moodSummary: dna.visualIdentity || "",
-          imageryGuidelines: dna.visualIdentity || "",
-          dos: [],
-          donts: [],
-        },
-        voiceAndTone: {
-          traits: dna.voice ? dna.voice.split(",").map((s) => s.trim()).filter(Boolean) : [],
-          doSay: [],
-          dontSay: dna.thingsToAvoid || [],
-          vocabulary: [],
-          communicationPrinciples: [],
-        },
-        audience: {
-          primaryICP: dna.audience || "",
-          targetSegments: [],
-          painPoints: [],
-          coreDesires: [],
-        },
-        positioning: {
-          marketCategory: dna.businessCategory || "Creative Business",
-          valueProposition: dna.valueProposition || "",
-          uniqueSellingPoints: [],
-          competitorDifferentiators: dna.competitivePositioning ? [dna.competitivePositioning] : [],
-          positioningStatement: dna.positioning || "",
-        },
-        updatedAt: dna.updatedAt || new Date().toISOString(),
-      };
-      data.brand_cores.push(createdCore);
-      stats.syncedBrandRecords += 1;
-      changed = true;
-    }
-  }
-  if (stats.syncedBrandRecords > 0) {
-    appliedSteps.push("reconcile_brand_core_and_dna");
-  }
-
   // 6. Deterministic Creative Memory legacy backfill -> creative_memory_items (idempotent via metadata.originKey)
   const defaultBoilerplateNarratives = new Set([
     "Building distinct creative vision with high-impact production and consistency.",
@@ -662,10 +522,8 @@ export function runDomainMigrations(data: DatabaseSchema): MigrationReport {
     appliedSteps.push("reconcile_artist_release_links");
   }
 
-  // 8. Phase 4: Idempotent Brand Creative Department OS normalization & link reconciliation
-  const brandWorkspaceIds = new Set(
-    (data.workspaces || []).filter((w) => w.identityType === "brand").map((w) => w.id)
-  );
+  // Retired workspace records stay intact for audit/recovery; no longer normalize them.
+  const brandWorkspaceIds = new Set<string>();
 
   for (const dna of data.brand_dna || []) {
     if (!brandWorkspaceIds.has(dna.workspaceId)) continue;
@@ -1055,28 +913,6 @@ export function runDomainMigrations(data: DatabaseSchema): MigrationReport {
         revisions: 5,
         pricing: { monthlyUSD: 19, annualUSD: 190, monthlyNGN: 25000, annualNGN: 250000 },
       },
-      {
-        plan: "brand_free",
-        label: "Brand Free",
-        blurb: "Workspace, library, basic documents.",
-        storageMB: 2048,
-        generations: 20,
-        exports: 20,
-        productionRequests: 3,
-        revisions: 2,
-        pricing: { monthlyUSD: 0, annualUSD: 0, monthlyNGN: 0, annualNGN: 0 },
-      },
-      {
-        plan: "brand_pro",
-        label: "Brand Pro",
-        blurb: "Advanced library, documents, sharing, collaboration.",
-        storageMB: 51200,
-        generations: 1000,
-        exports: 1000,
-        productionRequests: 100,
-        revisions: 5,
-        pricing: { monthlyUSD: 49, annualUSD: 490, monthlyNGN: 65000, annualNGN: 650000 },
-      },
     ];
     let configsChanged = false;
     const nextConfigs = [...existingConfigs];
@@ -1101,15 +937,15 @@ export function runDomainMigrations(data: DatabaseSchema): MigrationReport {
   const nowIso = new Date().toISOString();
   let backfilledSubs = 0;
   for (const ws of data.workspaces || []) {
+    if (ws.identityType !== "artist") continue;
     const legacyTier = (ws.settings as any)?.membershipTier;
     if (legacyTier === "pro" && !subs.some((s) => s.workspaceId === ws.id)) {
-      const identity = ws.identityType === "brand" ? "brand" : "artist";
       subs.push({
         id: "sub_" + crypto.randomUUID().substring(0, 8),
         workspaceId: ws.id,
         userId: ws.ownerId,
-        identityType: identity,
-        planCode: identity === "brand" ? "brand_pro" : "artist_pro",
+        identityType: "artist",
+        planCode: "artist_pro",
         tier: "pro",
         status: "active",
         provider: "legacy_migration",
@@ -1253,8 +1089,8 @@ export function runDomainMigrations(data: DatabaseSchema): MigrationReport {
       siteUrl: "https://keedohub.com.ng",
       organizationName: "KeedoHub",
       organizationLocation: "Lagos, Nigeria",
-      defaultTitle: "KeedoHub — Creative Operating System for Music Artists & Brands",
-      defaultDescription: "Dedicated creative department for independent artists and modern brands in Lagos, Nigeria and worldwide.",
+      defaultTitle: "KeedoHub — Career Operating Platform for Music Artists",
+      defaultDescription: "Build your artist identity, organize creative production, execute releases, and cultivate your audience with KeedoHub.",
       googleSiteVerification: "",
       ga4MeasurementId: "",
       metaKeywords: ["creative department", "music artist release os", "brand dna", "lagos creative agency", "album cover artwork"],
@@ -1438,35 +1274,6 @@ export function runDomainMigrations(data: DatabaseSchema): MigrationReport {
     (data.platform_settings as any)?.brandCreativeCatalogInitialized
   );
   if (!catalogInitialized) {
-    const existingColIds = new Set(
-      ((data as any).brand_creative_collections || []).map((c: any) => c.id)
-    );
-    for (const seedCol of DEFAULT_BRAND_CREATIVE_COLLECTIONS) {
-      if (!existingColIds.has(seedCol.id)) {
-        (data as any).brand_creative_collections.push({
-          ...seedCol,
-          targetObjectives: [...seedCol.targetObjectives],
-          recommendedIndustries: [...seedCol.recommendedIndustries],
-        });
-      }
-    }
-
-    const existingTplIds = new Set(
-      ((data as any).brand_creative_templates || []).map((t: any) => t.id)
-    );
-    for (const seedTpl of DEFAULT_BRAND_CREATIVE_TEMPLATES) {
-      if (!existingTplIds.has(seedTpl.id)) {
-        (data as any).brand_creative_templates.push({
-          ...seedTpl,
-          supportedFormats: [...seedTpl.supportedFormats],
-          supportedTreatments: [...seedTpl.supportedTreatments],
-          recommendedIndustries: [...seedTpl.recommendedIndustries],
-          defaultCopy: { ...seedTpl.defaultCopy },
-          versionHistory: seedTpl.versionHistory ? [...seedTpl.versionHistory] : [],
-        });
-      }
-    }
-
     (data.platform_settings as any).brandCreativeCatalogInitialized = true;
     v16Touched = true;
   }
@@ -1505,14 +1312,6 @@ export function runDomainMigrations(data: DatabaseSchema): MigrationReport {
   }
 
   if (!(data.platform_settings as any).brandCreativeSupplyInitialized_v19) {
-    const collectionIds = new Set(data.brand_creative_collections.map((c) => c.id));
-    const templateIds = new Set(data.brand_creative_templates.map((t) => t.id));
-    for (const collection of PHASE19_COLLECTIONS) {
-      if (!collectionIds.has(collection.id)) data.brand_creative_collections.push(structuredClone(collection));
-    }
-    for (const template of PHASE19_TEMPLATES) {
-      if (!templateIds.has(template.id)) data.brand_creative_templates.push(structuredClone(template));
-    }
     (data.platform_settings as any).brandCreativeSupplyInitialized_v19 = true;
     changed = true;
     appliedSteps.push("migrate_v18_creative_supply");
@@ -1629,6 +1428,7 @@ export function runDomainMigrations(data: DatabaseSchema): MigrationReport {
     );
     const nowIso = new Date().toISOString();
     for (const ws of data.workspaces || []) {
+      if (ws.identityType !== "artist") continue;
       if (existingStateByWs.has(ws.id)) continue;
       const onboardingCompleted = Boolean((ws.settings as any)?.onboardingCompleted);
       const hasSub = (data.subscriptions || []).some(
@@ -1643,13 +1443,13 @@ export function runDomainMigrations(data: DatabaseSchema): MigrationReport {
         id: `lcs_${ws.id}`,
         workspaceId: ws.id,
         userId: ws.ownerId,
-        identityType: ws.identityType === "brand" ? "brand" : "artist",
+        identityType: "artist",
         state: initialState,
         activationScore: onboardingCompleted ? 50 : 0,
         isActivated: onboardingCompleted || hasSub,
         activatedAt: onboardingCompleted || hasSub ? ws.updatedAt || ws.createdAt || nowIso : undefined,
         milestonesCompleted: onboardingCompleted
-          ? [ws.identityType === "brand" ? "brand_core_identity" : "artist_core_identity"]
+          ? ["artist_core_identity"]
           : [],
         lastTransitionReason: "Initialized baseline lifecycle state via v21 migration.",
         stateEnteredAt: ws.updatedAt || ws.createdAt || nowIso,
@@ -1775,62 +1575,10 @@ export function runDomainMigrations(data: DatabaseSchema): MigrationReport {
   }
 
   if (!(data.platform_settings as any).brandOsReconstructionInitialized_v23) {
-    let v23Touched = false;
-    const usedSlugs = new Set<string>();
-    for (const ws of data.workspaces || []) {
-      if (ws.slug) usedSlugs.add(ws.slug.toLowerCase());
-    }
-    for (const dna of data.brand_dna || []) {
-      if ((dna as any).publicSlug) {
-        usedSlugs.add(String((dna as any).publicSlug).toLowerCase());
-      }
-    }
-    for (const ws of data.workspaces || []) {
-      if (ws.identityType !== "brand") continue;
-      let existingDna = (data.brand_dna || []).find((d: any) => d.workspaceId === ws.id);
-      if (!existingDna) {
-        const core = (data.brand_cores || []).find((c: any) => c.workspaceId === ws.id);
-        const newDna: any = {
-          id: `bdna_${crypto.randomUUID().slice(0, 8)}`,
-          workspaceId: ws.id,
-          identityType: "brand",
-          identity: ws.name,
-          businessCategory: ws.genreOrNiche || core?.industry || "creative_agency",
-          publicEnabled: false,
-          createdAt: new Date().toISOString(),
-          updatedAt: new Date().toISOString(),
-        };
-        if (!Array.isArray(data.brand_dna)) data.brand_dna = [];
-        data.brand_dna.push(newDna);
-        existingDna = newDna;
-        v23Touched = true;
-      }
-      const dnaAny = existingDna as any;
-      if (!dnaAny.publicSlug) {
-        const base =
-          (dnaAny.identity || ws.name || "brand")
-            .toLowerCase()
-            .replace(/[^a-z0-9]+/g, "-")
-            .replace(/^-|-$/g, "")
-            .slice(0, 44) || "brand";
-        const suffix = ws.id.replace(/[^a-z0-9]/gi, "").slice(-5).toLowerCase() || "01";
-        let candidate = `${base}-${suffix}`;
-        while (usedSlugs.has(candidate)) {
-          candidate = `${base}-${crypto.randomUUID().slice(0, 4)}`;
-        }
-        usedSlugs.add(candidate);
-        dnaAny.publicSlug = candidate;
-        if (typeof dnaAny.publicEnabled !== "boolean") {
-          dnaAny.publicEnabled = false;
-        }
-        v23Touched = true;
-      }
-    }
-
+    // Retired Brand records are retained unchanged; do not generate DNA or public slugs.
     (data.platform_settings as any).brandOsReconstructionInitialized_v23 = true;
     changed = true;
-    appliedSteps.push("migrate_v23_brand_os_reconstruction");
-    if (v23Touched) stats.syncedBrandRecords += 1;
+    appliedSteps.push("retire_brand_os_migration_v23_without_data_changes");
   }
 
   // ---- Migration v24: Phase 28 Artist Illustrated Artwork Studio (idempotent) ----

@@ -132,7 +132,7 @@ export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({
                 Operations Command Center
               </h1>
               <p className="text-xs sm:text-sm text-[var(--bento-muted)] max-w-xl leading-relaxed">
-                Orchestrate artist release production queues, Creative Catalog directions, public CMS publishing, and workspace billing from a single control plane.
+                Orchestrate artist release production, public CMS publishing, artwork review, document approvals, and workspace billing from a single control plane.
               </p>
             </div>
 
@@ -140,11 +140,11 @@ export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({
             <div className="flex flex-wrap items-center gap-2 pt-1">
               <button
                 type="button"
-                onClick={() => onNavigateTab("brand-catalog")}
+                onClick={() => onNavigateTab("artist-artwork")}
                 className="px-3.5 py-2 rounded-xl bg-theme-accent text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer hover:opacity-95 whitespace-nowrap"
               >
                 <Sparkles className="w-3.5 h-3.5" />
-                <span>Artist Catalog &amp; Artwork</span>
+                <span>Artist Artwork Engine</span>
               </button>
               <button
                 type="button"
@@ -341,11 +341,11 @@ export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({
           <div className="divide-y divide-[var(--bento-border)] text-xs">
             <button
               type="button"
-              onClick={() => onNavigateTab("brand-catalog")}
+              onClick={() => onNavigateTab("artist-artwork")}
               className="workspace-os-row w-full py-2.5 px-1.5 flex items-center justify-between rounded-lg cursor-pointer"
             >
               <div className="text-left">
-                <span className="text-[var(--bento-text)] font-medium block">Published Catalog Directions</span>
+                <span className="text-[var(--bento-text)] font-medium block">Artwork Directions</span>
                 <span className="text-[10px] text-emerald-500 tabular-nums">
                   {catalog?.totalProductsServices ?? 0} offerings · Artist creative supply
                 </span>

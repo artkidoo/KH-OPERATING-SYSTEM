@@ -393,7 +393,7 @@ describe("KeedoHub Phase 1 Security & Production Foundations", () => {
       });
       const userB = await apiFetch("/api/auth/signup", {
         method: "POST",
-        body: { email: "aib@example.com", password: "ValidPassword!2026", fullName: "AI User B", identityType: "brand" },
+        body: { email: "aib@example.com", password: "ValidPassword!2026", fullName: "AI User B", identityType: "artist" },
       });
 
       const wsA = userA.json.activeWorkspace.id;
@@ -403,16 +403,16 @@ describe("KeedoHub Phase 1 Security & Production Foundations", () => {
       const crossBrain = await apiFetch("/api/ai/creative-brain", {
         method: "POST",
         token: userA.json.token,
-        body: { workspaceId: wsB, message: "Read other brand data" },
+        body: { workspaceId: wsB, message: "Read another artist's data" },
       });
       assert.equal(crossBrain.status, 403);
 
-      const crossStrategy = await apiFetch("/api/ai/brand-strategy", {
+      const crossBrainAgain = await apiFetch("/api/ai/creative-brain", {
         method: "POST",
         token: userA.json.token,
-        body: { workspaceId: wsB, prompt: "Strategy" },
+        body: { workspaceId: wsB, message: "Read another artist's private workspace" },
       });
-      assert.equal(crossStrategy.status, 403);
+      assert.equal(crossBrainAgain.status, 403);
 
       // Oversized input rejected with 400
       const oversizedTitle = "X".repeat(250);
@@ -431,14 +431,6 @@ describe("KeedoHub Phase 1 Security & Production Foundations", () => {
       });
       assert.equal(epkOk.status, 200);
       assert.ok(epkOk.json.data?.bioShort);
-
-      const brandCoreOk = await apiFetch("/api/ai/brand-strategy", {
-        method: "POST",
-        token: userB.json.token,
-        body: { workspaceId: wsB, brandName: "Studio B", industry: "Design" },
-      });
-      assert.equal(brandCoreOk.status, 200);
-      assert.ok(brandCoreOk.json.data?.brandTagline);
 
       // Rate limiting triggers 429 when exceeded
       const adminLogin = await apiFetch("/api/auth/login", {
@@ -911,13 +903,14 @@ describe("KeedoHub Phase 1 Security & Production Foundations", () => {
       });
       assert.equal(viewerInit.status, 403);
 
-      // Owner cannot switch identityType from artist to brand via onboarding
+      // Artist onboarding rejects attempts to change workspace identity.
       const flipIdentity = await apiFetch("/api/onboarding/initialize", {
         method: "POST",
         token: owner.json.token,
         body: { workspaceId: wsId, identityType: "brand", name: "Actually A Brand" },
       });
-      assert.equal(flipIdentity.status, 403);
+      assert.equal(flipIdentity.status, 400);
+      assert.equal(db.getWorkspaceById(wsId)?.identityType, "artist");
 
       // Valid same-identity onboarding succeeds
       const validInit = await apiFetch("/api/onboarding/initialize", {
@@ -1109,6 +1102,108 @@ describe("KeedoHub Phase 1 Security & Production Foundations", () => {
       assert.equal(/\bfetch\s*\(/.test(integrationsSrc), false, "integrationService must not use raw unauthenticated fetch()");
       assert.match(analyticsSrc, /\bapiRequest\b/);
       assert.match(integrationsSrc, /\bapiRequest\b/);
+    });
+  });
+
+  describe("Artist-only workspace contract", () => {
+    it("rejects new retired identities, hides preserved legacy workspaces, and keeps Artist routes operational", async () => {
+      const retiredSignup = await apiFetch("/api/auth/signup", {
+        method: "POST",
+        body: {
+          email: "retired-vertical@example.test",
+          password: "ValidPassword!2026",
+          fullName: "Retired Vertical",
+          identityType: "brand",
+        },
+      });
+      assert.equal(retiredSignup.status, 400);
+
+      const signup = await apiFetch("/api/auth/signup", {
+        method: "POST",
+        body: {
+          email: "artist-only@example.test",
+          password: "ValidPassword!2026",
+          fullName: "Artist Only",
+        },
+      });
+      assert.equal(signup.status, 201);
+      assert.equal(signup.json.activeWorkspace.identityType, "artist");
+
+      const userId = signup.json.user.id;
+      const legacyWorkspace = db.createWorkspace(
+        userId,
+        "Preserved legacy workspace",
+        "brand",
+        "Historical record retained for audit."
+      );
+
+      const listed = await apiFetch("/api/workspaces", { token: signup.json.token });
+      assert.equal(listed.status, 200);
+      assert.ok(listed.json.workspaces.length > 0);
+      assert.ok(listed.json.workspaces.every((workspace: any) => workspace.identityType === "artist"));
+
+      const blocked = await apiFetch(`/api/workspaces/${legacyWorkspace.id}/overview`, {
+        token: signup.json.token,
+      });
+      assert.equal(blocked.status, 410);
+      assert.equal(blocked.json.code, "LEGACY_WORKSPACE_RETIRED");
+
+      const retiredStrategy = await apiFetch("/api/ai/brand-strategy", {
+        method: "POST",
+        token: signup.json.token,
+        body: { workspaceId: legacyWorkspace.id, brandName: "Retired Customer" },
+      });
+      assert.equal(retiredStrategy.status, 410);
+
+      const unscopedStrategy = await apiFetch("/api/ai/brand-strategy", {
+        method: "POST",
+        token: signup.json.token,
+        body: { brandName: "Unscoped Customer" },
+      });
+      assert.equal(unscopedStrategy.status, 400);
+
+      const artistOverview = await apiFetch(
+        `/api/workspaces/${signup.json.activeWorkspace.id}/overview`,
+        { token: signup.json.token }
+      );
+      assert.equal(artistOverview.status, 200);
+
+      const brandDemo = await apiFetch("/api/auth/demo", {
+        method: "POST",
+        body: { demoType: "brand" },
+      });
+      assert.equal(brandDemo.status, 400);
+    });
+
+    it("does not mutate or generate retired Brand records during domain migrations", async () => {
+      const legacyWorkspace = db.createWorkspace(
+        "legacy_migration_owner",
+        "Preserved legacy workspace",
+        "brand",
+        "Historical record retained for audit."
+      );
+      db.updateBrandDNA(legacyWorkspace.id, {
+        identity: "Historical Identity",
+        businessCategory: "historical_category",
+      });
+      const beforeDNA = structuredClone(db.getBrandDNA(legacyWorkspace.id));
+      const data = (db as any).data;
+      const beforeCatalogCounts = [
+        data.brand_creative_collections.length,
+        data.brand_creative_templates.length,
+      ];
+
+      const { runDomainMigrations } = await import("../server/db/migrations");
+      runDomainMigrations(data);
+
+      assert.deepEqual(db.getBrandDNA(legacyWorkspace.id), beforeDNA);
+      assert.deepEqual(
+        [
+          data.brand_creative_collections.length,
+          data.brand_creative_templates.length,
+        ],
+        beforeCatalogCounts
+      );
     });
   });
 });

@@ -38,6 +38,7 @@ let artistToken = "";
 let brandToken = "";
 let artistWorkspaceId = "";
 let brandWorkspaceId = "";
+let historicalWorkspaceId = "";
 
 async function apiFetch(
   route: string,
@@ -75,6 +76,12 @@ describe("Phase 15 — Central Document Governance, Art-Directed System & Approv
       "Support Reviewer"
     );
     db.updateUserSystemRole(supportUser.id, "support");
+    const documentAdmin = db.createUser(
+      "document-admin@keedohub.test",
+      "DocumentAdminPassword!2026",
+      "Document Admin"
+    );
+    db.updateUserSystemRole(documentAdmin.id, "super_admin");
 
     const app = createApiApp();
     await new Promise<void>((resolve) => {
@@ -86,8 +93,8 @@ describe("Phase 15 — Central Document Governance, Art-Directed System & Approv
     const adminLogin = await apiFetch("/api/auth/login", {
       method: "POST",
       body: {
-        email: "admin@keedohub.local",
-        password: process.env.DEV_ADMIN_PASSWORD || "KeedoAdminDev!2026",
+        email: "document-admin@keedohub.test",
+        password: "DocumentAdminPassword!2026",
       },
     });
     assert.equal(adminLogin.status, 200);
@@ -114,16 +121,25 @@ describe("Phase 15 — Central Document Governance, Art-Directed System & Approv
     artistToken = artistLogin.json.token;
     artistWorkspaceId = artistLogin.json.workspaces?.[0]?.id;
 
-    const brandLogin = await apiFetch("/api/auth/login", {
+    const historicalBrandWorkspace = db.createWorkspace(
+      artistLogin.json.user.id,
+      "Historical Brand Workspace",
+      "brand"
+    );
+    historicalWorkspaceId = historicalBrandWorkspace.id;
+
+    const otherArtist = await apiFetch("/api/auth/signup", {
       method: "POST",
       body: {
-        email: "brand@keedohub.local",
-        password: "KeedoBrandDev!2026",
+        email: "other-artist-doc@keedohub.test",
+        password: "OtherArtistPassword!2026",
+        fullName: "Other Artist",
+        identityType: "artist",
       },
     });
-    assert.equal(brandLogin.status, 200);
-    brandToken = brandLogin.json.token;
-    brandWorkspaceId = brandLogin.json.workspaces?.[0]?.id;
+    assert.equal(otherArtist.status, 201);
+    brandToken = otherArtist.json.token;
+    brandWorkspaceId = otherArtist.json.workspaces[0].id;
   });
 
   after(async () => {
@@ -203,7 +219,7 @@ describe("Phase 15 — Central Document Governance, Art-Directed System & Approv
     });
   });
 
-  it("enforces strict Artist vs Brand audience isolation", async () => {
+  it("keeps Artist documents available and retires historical workspace document access", async () => {
     const artistCat = await apiFetch(`/api/workspaces/${artistWorkspaceId}/document-catalog`, {
       token: artistToken,
     });
@@ -215,15 +231,10 @@ describe("Phase 15 — Central Document Governance, Art-Directed System & Approv
       "Brand-only templates must not appear in Artist workspace catalog"
     );
 
-    const brandCat = await apiFetch(`/api/workspaces/${brandWorkspaceId}/document-catalog`, {
-      token: brandToken,
+    const historicalCatalog = await apiFetch(`/api/workspaces/${historicalWorkspaceId}/document-catalog`, {
+      token: artistToken,
     });
-    assert.equal(brandCat.status, 200);
-    assert.ok(brandCat.json.templates.some((t: any) => t.id === "brand-company-profile"));
-    assert.ok(
-      !brandCat.json.templates.some((t: any) => t.id === "artist-epk"),
-      "Artist-only templates must not appear in Brand workspace catalog"
-    );
+    assert.equal(historicalCatalog.status, 410);
 
     // Artist attempting to request Brand-only template directly returns 403
     const crossAudienceArtistReq = await apiFetch(
@@ -236,16 +247,16 @@ describe("Phase 15 — Central Document Governance, Art-Directed System & Approv
     );
     assert.equal(crossAudienceArtistReq.status, 403);
 
-    // Brand attempting to request Artist-only EPK returns 403
-    const crossAudienceBrandReq = await apiFetch(
-      `/api/workspaces/${brandWorkspaceId}/document-requests`,
+    // Historical workspaces cannot submit document requests after retirement.
+    const retiredWorkspaceReq = await apiFetch(
+      `/api/workspaces/${historicalWorkspaceId}/document-requests`,
       {
         method: "POST",
-        token: brandToken,
+        token: artistToken,
         body: { templateId: "artist-epk" },
       }
     );
-    assert.equal(crossAudienceBrandReq.status, 403);
+    assert.equal(retiredWorkspaceReq.status, 410);
   });
 
   it("verifies full request workflow, needs_information loop, approval generation, version pinning, and download security", async () => {

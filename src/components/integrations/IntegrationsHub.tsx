@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import {
-  CheckCircle2,
   AlertTriangle,
   RefreshCw,
   Radio,
@@ -40,7 +39,6 @@ import {
   IntegrationProviderDefinition,
   IntegrationProviderId,
   IntegrationSyncLog,
-  IntegrationsHealthOverview,
 } from '../../types';
 import {
   INTEGRATION_CATEGORIES,
@@ -65,7 +63,6 @@ export const IntegrationsHub: React.FC<IntegrationsHubProps> = ({
 
   const [connections, setConnections] = useState<IntegrationConnection[]>([]);
   const [syncLogs, setSyncLogs] = useState<IntegrationSyncLog[]>([]);
-  const [health, setHealth] = useState<IntegrationsHealthOverview | null>(null);
   const [capabilities, setCapabilities] = useState<IntegrationServerCapabilities | null>(null);
   const [loading, setLoading] = useState(true);
   const [selectedCategory, setSelectedCategory] = useState<IntegrationCategory | 'all'>('all');
@@ -76,21 +73,9 @@ export const IntegrationsHub: React.FC<IntegrationsHubProps> = ({
   const [inspectingConnection, setInspectingConnection] = useState<IntegrationConnection | null>(null);
   const [confirmDisconnectId, setConfirmDisconnectId] = useState<string | null>(null);
   const [showLogsDrawer, setShowLogsDrawer] = useState(false);
-  const [syncingId, setSyncingId] = useState<string | null>(null);
-  const [testingId, setTestingId] = useState<string | null>(null);
-  const [diagnosticResult, setDiagnosticResult] = useState<{
-    healthy: boolean;
-    requiresExternalCredentials?: boolean;
-    latencyMs: number;
-    message: string;
-    checkedAt: string;
-  } | null>(null);
 
   // Connect form state
   const [connectIdentifier, setConnectIdentifier] = useState('');
-  const [selectedScopes, setSelectedScopes] = useState<string[]>([]);
-  const [connectFrequency, setConnectFrequency] = useState<'manual' | 'hourly' | 'daily' | 'realtime'>('manual');
-  const [connectEnvironment, setConnectEnvironment] = useState<'production' | 'sandbox'>('production');
   const [connectingSubmitting, setConnectingSubmitting] = useState(false);
 
   const loadData = async () => {
@@ -99,7 +84,6 @@ export const IntegrationsHub: React.FC<IntegrationsHubProps> = ({
       const state = await integrationService.fetchWorkspaceState(workspaceId);
       setConnections(state.connections);
       setSyncLogs(state.logs);
-      setHealth(state.health);
       setCapabilities(state.capabilities);
     } catch (err) {
       console.error('[IntegrationsHub] Failed to load data', err);
@@ -189,9 +173,6 @@ export const IntegrationsHub: React.FC<IntegrationsHubProps> = ({
   const handleOpenConnectModal = (provider: IntegrationProviderDefinition) => {
     setActiveModalProvider(provider);
     setConnectIdentifier('');
-    setSelectedScopes(provider.availableScopes.filter((s) => s.isDefault).map((s) => s.id));
-    setConnectFrequency('manual');
-    setConnectEnvironment('production');
   };
 
   const handleSubmitConnect = async (e: React.FormEvent) => {
@@ -208,9 +189,9 @@ export const IntegrationsHub: React.FC<IntegrationsHubProps> = ({
         workspaceId,
         providerId: activeModalProvider.id,
         accountIdentifier: connectIdentifier,
-        grantedScopes: selectedScopes,
-        syncFrequency: connectFrequency,
-        environment: connectEnvironment,
+        grantedScopes: [],
+        syncFrequency: 'manual',
+        environment: 'production',
       });
 
       onNotify(
@@ -251,39 +232,7 @@ export const IntegrationsHub: React.FC<IntegrationsHubProps> = ({
     }
   };
 
-  const handleTestConnection = async (connectionId: string) => {
-    try {
-      setTestingId(connectionId);
-      setDiagnosticResult(null);
-      const res = await integrationService.testConnection(workspaceId, connectionId);
-      setDiagnosticResult(res);
-      onNotify(
-        res.healthy ? 'Handshake check succeeded.' : 'External provider credentials required for live handshake.',
-        res.healthy ? 'success' : 'info'
-      );
-    } catch {
-      onNotify('Failed to execute diagnostic check', 'error');
-    } finally {
-      setTestingId(null);
-    }
-  };
-
-  const handleSyncNow = async (connectionId: string, providerName: string) => {
-    try {
-      setSyncingId(connectionId);
-      const res = await integrationService.syncNow(workspaceId, connectionId);
-      onNotify(res.message || `${providerName} sync unavailable without external credentials.`, res.success ? 'success' : 'info');
-      await loadData();
-    } catch (err: any) {
-      onNotify(err.message || 'Sync operation failed', 'error');
-    } finally {
-      setSyncingId(null);
-    }
-  };
-
-  const readinessScore = health?.launchReadinessScore ?? 0;
-  const activeCount = health?.activeConnected ?? 0;
-  const metadataSavedCount = connections.filter((c) => c.status === 'configuring').length;
+  const metadataSavedCount = connections.filter((connection) => connection.status !== 'disconnected').length;
 
   return (
     <div className="w-full max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-6 animate-fadeIn">
@@ -299,37 +248,24 @@ export const IntegrationsHub: React.FC<IntegrationsHubProps> = ({
               Integrations Hub
             </h1>
             <p className="text-sm text-[var(--bento-muted)] leading-relaxed">
-              Manage external connector references for DSPs, social platforms, cloud vaults, and payments.
-              External OAuth flows require server credentials before live data synchronization can run.
+              Save artist-facing provider references. These entries do not authenticate accounts, sync data, or transfer files.
             </p>
           </div>
 
           {/* Honest Readiness Card */}
           <div className="rounded-2xl bg-[var(--bento-elevated)] border border-[var(--bento-border)] p-4 sm:p-5 flex flex-col gap-3 min-w-[280px]">
             <div className="flex items-center justify-between text-xs font-medium text-[var(--bento-muted)]">
-              <span>Live Channel Sync</span>
-              <span
-                className={`font-bold flex items-center gap-1 ${
-                  activeCount > 0 ? 'text-emerald-500' : 'text-amber-500'
-                }`}
-              >
-                {activeCount > 0 ? <CheckCircle2 size={13} /> : <AlertTriangle size={13} />}
-                {activeCount > 0 ? 'Live Connected' : 'Credentials Required'}
+              <span>External Provider Sync</span>
+              <span className="font-bold flex items-center gap-1 text-amber-500">
+                <AlertTriangle size={13} />
+                Not implemented
               </span>
             </div>
 
             <div>
               <div className="flex items-end justify-between mb-1.5">
-                <span className="text-2xl font-black text-[var(--bento-text)]">{readinessScore}%</span>
-                <span className="text-xs text-[var(--bento-muted)]">
-                  {activeCount} live · {metadataSavedCount} metadata saved
-                </span>
-              </div>
-              <div className="w-full bg-[var(--bento-card)] border border-[var(--bento-border)] rounded-full h-2 overflow-hidden">
-                <div
-                  className="bg-theme-accent h-full rounded-full transition-all duration-500"
-                  style={{ width: `${readinessScore}%` }}
-                />
+                <span className="text-2xl font-black text-[var(--bento-text)]">{metadataSavedCount}</span>
+                <span className="text-xs text-[var(--bento-muted)]">saved references</span>
               </div>
             </div>
 
@@ -372,9 +308,9 @@ export const IntegrationsHub: React.FC<IntegrationsHubProps> = ({
             <p className="text-[var(--bento-muted)] leading-relaxed">
               {capabilities?.billingProviders && capabilities.billingProviders.length > 0
                 ? capabilities.billingProviders
-                    .map((p) => `${p.label}: ${p.configured ? 'Configured' : 'Needs env key'}`)
+                    .map((p) => `${p.label}: ${p.configured ? 'Server key configured; flow unverified' : 'Needs server key'}`)
                     .join(' · ')
-                : 'Paystack & Flutterwave membership billing run via server env configuration.'}
+                : 'Paystack and Flutterwave membership endpoints are credential-gated; live provider flows are not verified here.'}
             </p>
           </div>
 
@@ -386,7 +322,7 @@ export const IntegrationsHub: React.FC<IntegrationsHubProps> = ({
             <p className="text-[var(--bento-muted)] leading-relaxed">
               {capabilities
                 ? capabilities.geminiConfigured
-                  ? 'Active via server GEMINI_API_KEY.'
+                  ? 'Server API key configured; live provider responses are not verified here.'
                   : 'Server GEMINI_API_KEY not configured (deterministic fallback active).'
                 : 'Server-side @google/genai integration.'}
             </p>
@@ -398,7 +334,7 @@ export const IntegrationsHub: React.FC<IntegrationsHubProps> = ({
               External Provider Connectors
             </span>
             <p className="text-[var(--bento-muted)] leading-relaxed">
-              Service → Connector Metadata → KeedoHub. External OAuth/API credentials are required before live ingestion runs.
+              Provider authentication and sync are not implemented in this catalog.
             </p>
           </div>
         </div>
@@ -467,8 +403,6 @@ export const IntegrationsHub: React.FC<IntegrationsHubProps> = ({
         {filteredProviders.map((provider) => {
           const conn = connectionByProviderId.get(provider.id);
           const hasRecord = Boolean(conn && conn.status !== 'disconnected');
-          const isLiveConnected = conn?.status === 'connected';
-          const isSyncing = syncingId === conn?.id;
 
           return (
             <div
@@ -491,17 +425,12 @@ export const IntegrationsHub: React.FC<IntegrationsHubProps> = ({
                     <div>
                       <h3 className="text-sm font-bold text-[var(--bento-text)] tracking-tight">{provider.name}</h3>
                       <span className="text-[11px] text-[var(--bento-muted)]">
-                        {provider.badge || (provider.authType ? provider.authType.toUpperCase() : 'OAUTH')}
+                        Metadata only
                       </span>
                     </div>
                   </div>
 
-                  {isLiveConnected ? (
-                    <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 border border-emerald-500/30">
-                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                      Connected
-                    </span>
-                  ) : hasRecord ? (
+                  {hasRecord ? (
                     <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30">
                       Metadata Saved
                     </span>
@@ -512,7 +441,9 @@ export const IntegrationsHub: React.FC<IntegrationsHubProps> = ({
                   )}
                 </div>
 
-                <p className="text-xs text-[var(--bento-muted)] line-clamp-2 leading-relaxed">{provider.description}</p>
+                <p className="text-xs text-[var(--bento-muted)] line-clamp-2 leading-relaxed">
+                  Metadata only. Saving a reference does not authenticate, upload, publish, or sync with this provider.
+                </p>
               </div>
 
               <div className="mt-4 pt-4 border-t border-[var(--bento-border)] space-y-3">
@@ -525,11 +456,11 @@ export const IntegrationsHub: React.FC<IntegrationsHubProps> = ({
                     <div className="flex items-center justify-between text-[var(--bento-muted)]">
                       <span>Status</span>
                       <span className="text-amber-600 dark:text-amber-300 font-medium">
-                        {isLiveConnected ? 'Live Sync Active' : 'Needs External Credentials'}
+                        Metadata only — no provider connection
                       </span>
                     </div>
                     <div className="flex items-center justify-between text-[var(--bento-muted)]">
-                      <span>Target Entities</span>
+                      <span>Planned targets</span>
                       <span className="text-[var(--bento-text)] capitalize">
                         {provider.targetEntities.join(', ')}
                       </span>
@@ -537,8 +468,7 @@ export const IntegrationsHub: React.FC<IntegrationsHubProps> = ({
                   </div>
                 ) : (
                   <div className="flex items-center justify-between text-[11px] text-[var(--bento-muted)] px-1">
-                    <span>Targets: {provider.targetEntities.join(', ')}</span>
-                    <span>{provider.availableScopes.length} scopes</span>
+                    <span>Planned targets: {provider.targetEntities.join(', ')}</span>
                   </div>
                 )}
 
@@ -546,22 +476,10 @@ export const IntegrationsHub: React.FC<IntegrationsHubProps> = ({
                   {hasRecord && conn ? (
                     <>
                       <button
-                        id={`btn-sync-${conn.id}`}
-                        type="button"
-                        onClick={() => handleSyncNow(conn.id, provider.name)}
-                        disabled={isSyncing}
-                        className="flex-1 py-2 px-3 rounded-xl text-xs font-semibold bg-[var(--bento-elevated)] hover:bg-[var(--bento-card-hover)] border border-[var(--bento-border)] text-[var(--bento-text)] flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50 cursor-pointer"
-                      >
-                        <RefreshCw size={13} className={isSyncing ? 'animate-spin' : ''} />
-                        <span>{isSyncing ? 'Checking...' : 'Check Sync'}</span>
-                      </button>
-
-                      <button
                         id={`btn-inspect-${conn.id}`}
                         type="button"
                         onClick={() => {
                           setInspectingConnection(conn);
-                          setDiagnosticResult(null);
                           setConfirmDisconnectId(null);
                         }}
                         className="py-2 px-3 rounded-xl text-xs font-medium bg-[var(--bento-elevated)] hover:bg-[var(--bento-card-hover)] text-[var(--bento-text)] border border-[var(--bento-border)] transition-colors cursor-pointer"
@@ -661,72 +579,9 @@ export const IntegrationsHub: React.FC<IntegrationsHubProps> = ({
               </div>
 
               <div className="space-y-2">
-                <label className="text-xs font-semibold text-[var(--bento-text)] block">
-                  Intended Permission Scopes
-                </label>
-                <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
-                  {activeModalProvider.availableScopes.map((scope) => {
-                    const isChecked = selectedScopes.includes(scope.id);
-                    return (
-                      <label
-                        key={scope.id}
-                        className={`flex items-start gap-3 p-2.5 rounded-xl border cursor-pointer transition-colors ${
-                          isChecked
-                            ? 'bg-[var(--bento-elevated)] border-[var(--accent-border)] text-[var(--bento-text)]'
-                            : 'bg-[var(--bento-bg)] border-[var(--bento-border)] text-[var(--bento-muted)]'
-                        }`}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={isChecked}
-                          onChange={(e) => {
-                            if (e.target.checked) {
-                              setSelectedScopes((prev) => [...prev, scope.id]);
-                            } else {
-                              setSelectedScopes((prev) => prev.filter((id) => id !== scope.id));
-                            }
-                          }}
-                          className="mt-0.5 rounded border-[var(--bento-border)] accent-[var(--accent-color)]"
-                        />
-                        <div className="text-xs">
-                          <div className="font-semibold text-[var(--bento-text)]">{scope.name}</div>
-                          <div className="text-[11px] text-[var(--bento-muted)] leading-tight">{scope.description}</div>
-                          <div className="text-[10px] font-mono text-[var(--bento-subtle)] mt-0.5">{scope.id}</div>
-                        </div>
-                      </label>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1.5">
-                  <label className="text-xs font-semibold text-[var(--bento-text)] block">Intended Sync Cadence</label>
-                  <select
-                    id="select-sync-cadence"
-                    value={connectFrequency}
-                    onChange={(e: any) => setConnectFrequency(e.target.value)}
-                    className="w-full bg-[var(--bento-input)] border border-[var(--bento-border)] rounded-xl px-3 py-2 text-xs text-[var(--bento-text)] focus:outline-none focus:border-[var(--accent-color)]"
-                  >
-                    <option value="manual">Manual on Demand</option>
-                    <option value="hourly">Hourly Automated</option>
-                    <option value="daily">Daily Snapshot</option>
-                    <option value="realtime">Realtime Webhook</option>
-                  </select>
-                </div>
-
-                <div className="space-y-1.5">
-                  <label className="text-xs font-semibold text-[var(--bento-text)] block">Environment</label>
-                  <select
-                    id="select-sync-env"
-                    value={connectEnvironment}
-                    onChange={(e: any) => setConnectEnvironment(e.target.value)}
-                    className="w-full bg-[var(--bento-input)] border border-[var(--bento-border)] rounded-xl px-3 py-2 text-xs text-[var(--bento-text)] focus:outline-none focus:border-[var(--accent-color)]"
-                  >
-                    <option value="production">Live Production</option>
-                    <option value="sandbox">Sandbox / Staging</option>
-                  </select>
-                </div>
+                <p className="rounded-xl bg-[var(--bento-bg)] border border-[var(--bento-border)] p-3 text-xs text-[var(--bento-muted)]">
+                  No permissions or sync schedule are requested. This only saves a reference in KeedoHub.
+                </p>
               </div>
 
               <div className="pt-3 flex items-center justify-end gap-2.5">
@@ -740,7 +595,7 @@ export const IntegrationsHub: React.FC<IntegrationsHubProps> = ({
                 <button
                   id="btn-submit-authorize-provider"
                   type="submit"
-                  disabled={connectingSubmitting || selectedScopes.length === 0}
+                  disabled={connectingSubmitting}
                   className="px-5 py-2 rounded-xl text-xs font-bold bg-theme-accent text-white flex items-center gap-2 transition-colors disabled:opacity-50 cursor-pointer"
                 >
                   {connectingSubmitting && <RefreshCw size={13} className="animate-spin" />}
@@ -773,48 +628,9 @@ export const IntegrationsHub: React.FC<IntegrationsHubProps> = ({
               </button>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs">
-              <div className="bg-[var(--bento-bg)] rounded-xl p-3 border border-[var(--bento-border)]">
-                <span className="text-[var(--bento-muted)] block text-[11px]">State</span>
-                <span className="font-semibold text-amber-500 capitalize flex items-center gap-1 mt-0.5">
-                  {inspectingConnection.status === 'configuring' ? 'Needs Credentials' : inspectingConnection.status}
-                </span>
-              </div>
-              <div className="bg-[var(--bento-bg)] rounded-xl p-3 border border-[var(--bento-border)]">
-                <span className="text-[var(--bento-muted)] block text-[11px]">Live Syncs</span>
-                <span className="font-semibold font-mono mt-0.5 block">{inspectingConnection.syncCount} runs</span>
-              </div>
-              <div className="bg-[var(--bento-bg)] rounded-xl p-3 border border-[var(--bento-border)]">
-                <span className="text-[var(--bento-muted)] block text-[11px]">Cadence</span>
-                <span className="font-semibold capitalize mt-0.5 block">{inspectingConnection.syncFrequency}</span>
-              </div>
-            </div>
-
-            <div className="space-y-2">
-              <span className="text-xs font-semibold block">Configured Scopes</span>
-              <div className="flex flex-wrap gap-1.5">
-                {inspectingConnection.grantedScopes.map((scope) => (
-                  <span
-                    key={scope}
-                    className="px-2.5 py-1 rounded-lg bg-[var(--bento-bg)] text-[var(--bento-muted)] border border-[var(--bento-border)] font-mono text-[11px]"
-                  >
-                    {scope}
-                  </span>
-                ))}
-              </div>
-            </div>
-
-            {diagnosticResult && (
-              <div className="bg-[var(--bento-elevated)] border border-[var(--bento-border)] rounded-2xl p-3.5 space-y-1.5 text-xs">
-                <div className="flex items-center justify-between">
-                  <span className="font-semibold">Server Capability Check</span>
-                  <span className={`font-mono font-bold ${diagnosticResult.healthy ? 'text-emerald-500' : 'text-amber-500'}`}>
-                    {diagnosticResult.healthy ? `${diagnosticResult.latencyMs} ms` : 'Credentials Required'}
-                  </span>
-                </div>
-                <p className="text-[var(--bento-muted)]">{diagnosticResult.message}</p>
-              </div>
-            )}
+            <p className="rounded-xl bg-[var(--bento-bg)] border border-[var(--bento-border)] p-3 text-xs text-[var(--bento-muted)]">
+              This record stores an account reference only. KeedoHub has not authenticated this provider or run syncs.
+            </p>
 
             {confirmDisconnectId === inspectingConnection.id ? (
               <div className="rounded-2xl border border-red-500/30 bg-red-500/10 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
@@ -838,17 +654,6 @@ export const IntegrationsHub: React.FC<IntegrationsHubProps> = ({
               </div>
             ) : (
               <div className="flex flex-col sm:flex-row items-center gap-2 pt-2 border-t border-[var(--bento-border)]">
-                <button
-                  id="btn-test-connection"
-                  type="button"
-                  onClick={() => handleTestConnection(inspectingConnection.id)}
-                  disabled={testingId === inspectingConnection.id}
-                  className="w-full sm:w-auto flex-1 py-2 px-3 rounded-xl text-xs font-semibold bg-[var(--bento-elevated)] hover:bg-[var(--bento-card-hover)] border border-[var(--bento-border)] flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-                >
-                  <Activity size={13} />
-                  <span>{testingId === inspectingConnection.id ? 'Checking...' : 'Check Server Status'}</span>
-                </button>
-
                 {inspectingConnection.status === 'disconnected' && (
                   <button
                     id="btn-reconnect-provider"

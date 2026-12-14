@@ -12,7 +12,6 @@ import {
   NotificationItem,
   ActivityLog,
   CreativeRequest,
-  IdentityType,
   Folder,
   Milestone,
   TaskItem,
@@ -354,7 +353,7 @@ interface WorkspaceContextType {
 
   // Actions
   fetchWorkspaceData: () => Promise<void>;
-  createNewWorkspace: (data: { name: string; identityType: IdentityType; bio?: string; genreOrNiche?: string; avatarUrl?: string }) => Promise<Workspace>;
+  createNewWorkspace: (data: { name: string; identityType: "artist"; bio?: string; genreOrNiche?: string; avatarUrl?: string }) => Promise<Workspace>;
   updateCurrentWorkspace: (updates: Partial<Workspace>) => Promise<void>;
   
   // Projects
@@ -691,7 +690,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     setSearchResults([]);
   };
 
-  const createNewWorkspace = async (data: { name: string; identityType: IdentityType; bio?: string; genreOrNiche?: string; avatarUrl?: string }) => {
+  const createNewWorkspace = async (data: { name: string; identityType: "artist"; bio?: string; genreOrNiche?: string; avatarUrl?: string }) => {
     const res = await api.workspaces.create(data);
     await refreshUserData();
     return res.workspace;

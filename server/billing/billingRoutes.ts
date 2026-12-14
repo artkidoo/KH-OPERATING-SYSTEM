@@ -324,12 +324,17 @@ export function registerBillingRoutes(apiRouter: Router, deps: BillingRouteDeps)
   // 1. Public Membership Catalog & Honest Payment Provider Status
   apiRouter.get("/membership/catalog", (req: Request, res: Response) => {
     const rawIdentity = req.query.identityType;
-    if (rawIdentity !== undefined && rawIdentity !== "artist" && rawIdentity !== "brand") {
-      return res.status(400).json({ error: "identityType query must be 'artist' or 'brand'" });
+    if (rawIdentity === "brand") {
+      return res.status(410).json({
+        error: "Brand membership plans are retired.",
+        code: "LEGACY_PRODUCT_RETIRED",
+      });
     }
-    const identityFilter = rawIdentity === "artist" || rawIdentity === "brand" ? rawIdentity : undefined;
+    if (rawIdentity !== undefined && rawIdentity !== "artist") {
+      return res.status(400).json({ error: "identityType query must be 'artist'" });
+    }
     const ps = db.getPlatformSettings();
-    const plans = buildMergedPlanCatalog(ps.planConfigs, identityFilter);
+    const plans = buildMergedPlanCatalog(ps.planConfigs, "artist");
     const providers = getPaymentProviderStatuses();
     res.json({
       plans,

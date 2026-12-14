@@ -98,7 +98,7 @@ describe("Phase 17 — Homepage Experience Manager, Switchable Variants & Shared
         email: "support.p17@keedohub.test",
         password: "SupportPassword!17",
         fullName: "Support Staff",
-        identityType: "brand",
+        identityType: "artist",
       },
     });
     assert.equal(supportSignup.status, 201);

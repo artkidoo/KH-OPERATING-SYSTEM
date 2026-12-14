@@ -13,7 +13,6 @@ import type {
 
 const DEV_SEED_ADMIN_EMAIL = "admin@keedohub.local";
 const DEV_SEED_ARTIST_EMAIL = "artist@keedohub.local";
-const DEV_SEED_BRAND_EMAIL = "brand@keedohub.local";
 
 // CRC32 lookup for valid PNG chunk encoding
 const CRC_TABLE = (() => {
@@ -136,12 +135,10 @@ export function makeInlineArtworkPngDataUri(
 export interface DevSeedSummary {
   seededAdmin: boolean;
   seededArtist: boolean;
-  seededBrand: boolean;
   seededBrandRoomCollections: number;
   seededBrandRoomAssets: number;
   adminEmail: string;
   artistEmail: string;
-  brandEmail: string;
 }
 
 interface SeedCollectionSpec {
@@ -1429,160 +1426,10 @@ function ensureArtistSeeded(coverPng: string, promoPng: string): boolean {
   return true;
 }
 
-function ensureBrandSeeded(brandPng: string): boolean {
-  const existingBrand = db.getUserByEmail(DEV_SEED_BRAND_EMAIL);
-  if (existingBrand) {
-    if (existingBrand.systemRole !== "user") {
-      db.updateUserSystemRole(existingBrand.id, "user");
-    }
-    if (existingBrand.status !== "active") {
-      db.updateUserStatus(existingBrand.id, "active");
-    }
-    const existingWorkspaces = db.getWorkspacesForUser(existingBrand.id);
-    if (existingWorkspaces.length > 0) {
-      return false;
-    }
-  }
-
-  const devBrandPass = process.env.DEV_BRAND_PASSWORD || "KeedoBrandDev!2026";
-  const brandUser = existingBrand || db.createUser(DEV_SEED_BRAND_EMAIL, devBrandPass, "Nadia Okafor");
-  db.updateUserSystemRole(brandUser.id, "user");
-  db.updateUserStatus(brandUser.id, "active");
-  brandUser.emailVerified = true;
-  brandUser.emailVerifiedAt = brandUser.emailVerifiedAt || new Date().toISOString();
-
-  const brandWs = db.createWorkspace(
-    brandUser.id,
-    "Kinetix Design Labs",
-    "brand",
-    "Independent product design consultancy shipping visual systems and flagship brand guidelines.",
-    "technology_saas",
-    brandPng
-  );
-  brandWs.settings = {
-    ...(brandWs.settings || {}),
-    onboardingCompleted: true,
-    defaultCurrency: "USD",
-  };
-  db.updateDefaultWorkspaceId(brandUser.id, brandWs.id);
-
-  db.upsertWorkspaceSubscription(brandWs.id, { userId: brandUser.id, tier: "free" });
-
-  db.updateBrandDNA(brandWs.id, {
-    identity: "Kinetix Design Labs",
-    positioning: "Architectural brand systems and product launch kits for ambitious tech teams.",
-    businessCategory: "technology_saas",
-    audience: "Seed-to-Series-B founders and Heads of Brand",
-    valueProposition: "Unified visual identity, decks, and campaign assets delivered without agency bloat.",
-    voice: "Architectural, crisp, confident, devoid of filler",
-    contentPillars: ["System Design", "Launch Case Studies", "Founder Guidelines"],
-    growthGoals: ["Expand quarterly brand retainer clients", "Ship flagship v2 web identity"],
-  });
-
-  const brandProject = db.createProject(brandWs.id, {
-    title: "Q4 Rebrand & Investor Deck Rollout",
-    description: "Core vector system, pitch deck templates, and customer announcement collateral.",
-    category: "brand",
-    status: "in-progress",
-    priority: "high",
-    budget: 1200,
-    currency: "USD",
-    deadline: new Date(Date.now() + 21 * 86400000).toISOString().split("T")[0],
-    tags: ["brand", "identity", "deck"],
-    tasks: [
-      { id: "tsk_br_1", text: "Review vector logo grid v1", completed: false, priority: "high", status: "review" },
-      { id: "tsk_br_2", text: "Sign off Q4 Company Profile PDF", completed: false, priority: "medium", status: "in-progress" },
-    ],
-  });
-
-  db.createProduct(brandWs.id, {
-    name: "Flagship Brand Architecture Kit",
-    type: "service",
-    tagline: "Complete identity tokens, typography hierarchy & pitch deck.",
-    description: "Turnkey 3-week brand foundation package.",
-    category: "brand_system",
-    pricing: { amount: 2400, currency: "USD", billingInterval: "one_time" },
-    targetAudience: "B2B SaaS Founders",
-    keyFeatures: ["Vector Logo Suite", "Figma Design Tokens", "20-Slide Deck"],
-    benefits: ["Ship cohesive launches 4x faster"],
-    uniqueSellingPoints: ["Backed by persistent Brand DNA memory"],
-    status: "active",
-  });
-
-  db.createMilestone(brandWs.id, {
-    title: "Q4 Flagship Brand Unveiling",
-    targetDate: new Date(Date.now() + 25 * 86400000).toISOString().split("T")[0],
-    status: "in-progress",
-    completed: false,
-    momentCategory: "product_launch",
-    recurrence: "one_time",
-    notes: "Coordinate social announcement assets with investor deck PDF.",
-  });
-
-  db.createBusinessDocument(brandWs.id, {
-    documentType: "company_profile",
-    status: "draft",
-    title: "Kinetix Design Labs — Capabilities & Profile",
-    content: {
-      html: "<p>Kinetix Design Labs builds structured design systems and investor-ready visual infrastructure.</p>",
-    },
-  });
-
-  db.createAsset(brandWs.id, {
-    name: "Kinetix Primary Geometric Mark",
-    category: "brand",
-    url: brandPng,
-    size: 164000,
-    mimeType: "image/png",
-    tags: ["logo", "vector", "brand"],
-    metadata: { approved: true },
-    projectId: brandProject.id,
-    assetKind: "visual",
-    visibility: "workspace_shared",
-  });
-
-  const brandReq = db.createCreativeRequest(brandWs.id, {
-    userId: brandUser.id,
-    projectId: brandProject.id,
-    serviceId: "brand_identity",
-    serviceName: "Brand Identity System & Vector Suite",
-    budget: 450,
-    currency: "USD",
-    deadline: new Date(Date.now() + 14 * 86400000).toISOString().split("T")[0],
-    briefDetails: "Ultramarine & bone design tokens, vector logomark suite, and executive PDF guidelines.",
-    status: "review",
-    title: "Kinetix Identity System & Guidelines",
-    requestType: "brand asset",
-    lifecycleStatus: "CLIENT_REVIEW",
-    assignedStudio: "brand_asset",
-    assignedProducer: "KeedoHub Studio Director",
-    priority: "high",
-    clientVisibleNotes: "Logo suite v1 and color tokens uploaded for review.",
-  });
-
-  const brandJob = db.getProductionJobByRequestId(brandReq.id);
-  if (brandJob && brandJob.deliverables[0]) {
-    db.addDeliverableVersion(brandJob.id, brandJob.deliverables[0].id, {
-      title: "Kinetix Vector Marks v1 Proof",
-      previewUrl: brandPng,
-      fileUrl: brandPng,
-      fileType: "image/png",
-      fileSize: "1.42 MB",
-      notes: "Primary geometric mark and grid proportions ready for sign-off.",
-      uploadedBy: "KeedoHub Studio Director",
-      status: "client_review",
-    });
-  }
-
-  return true;
-}
-
 /**
  * Idempotently seeds realistic non-production development data:
  * - Local Dev Super Admin account (`admin@keedohub.local`) — STRICTLY non-production
  * - Standard Artist account (`artist@keedohub.local`) with releases, project, deliverables, docs, notifications
- * - Standard Brand account (`brand@keedohub.local`) with Brand Core/DNA, products, moments, deliverables, docs
- * - Rich KeedoHub Brand Room collection catalog (7 curated collections, 22 art-directed assets across all layouts & palettes)
  */
 export async function seedDevelopmentData(options: { forceProd?: boolean } = {}): Promise<DevSeedSummary> {
   const isProd = (process.env.NODE_ENV || "").toLowerCase().trim() === "production";
@@ -1594,14 +1441,11 @@ export async function seedDevelopmentData(options: { forceProd?: boolean } = {})
 
   let seededAdmin = false;
   let seededArtist = false;
-  let seededBrand = false;
   let seededBrandRoomCollections = 0;
   let seededBrandRoomAssets = 0;
 
   const coverPng = makeInlineArtworkPngDataUri([11, 12, 18], [26, 18, 34], [225, 29, 72]);
   const promoPng = makeInlineArtworkPngDataUri([15, 23, 42], [17, 24, 39], [245, 158, 11]);
-  const brandPng = makeInlineArtworkPngDataUri([8, 18, 38], [16, 30, 58], [37, 99, 235]);
-
   // 1. Seed Non-Production Local Super Admin (`admin@keedohub.local`)
   if (!isProd) {
     const existingAdmin = db.getUserByEmail(DEV_SEED_ADMIN_EMAIL);
@@ -1619,10 +1463,7 @@ export async function seedDevelopmentData(options: { forceProd?: boolean } = {})
   // 2. Seed / Repair Artist Workspace Account (`artist@keedohub.local`)
   seededArtist = ensureArtistSeeded(coverPng, promoPng);
 
-  // 3. Seed / Repair Brand Workspace Account (`brand@keedohub.local`)
-  seededBrand = ensureBrandSeeded(brandPng);
-
-  // 4. Idempotently Seed Internal KeedoHub Brand Room Collections (7 Series) & 22 Assets
+  // Seed the existing KeedoHub editorial catalog for internal publishing only.
   const existingCollections = db.getBrandRoomCollections();
   const collectionMap = new Map<string, string>(
     existingCollections.map((c) => [c.name.toLowerCase().trim(), c.id])
@@ -1760,12 +1601,10 @@ export async function seedDevelopmentData(options: { forceProd?: boolean } = {})
   return {
     seededAdmin,
     seededArtist,
-    seededBrand,
     seededBrandRoomCollections,
     seededBrandRoomAssets,
     adminEmail: DEV_SEED_ADMIN_EMAIL,
     artistEmail: DEV_SEED_ARTIST_EMAIL,
-    brandEmail: DEV_SEED_BRAND_EMAIL,
   };
 }
 

@@ -89,7 +89,7 @@ describe("KEEDOHUB — PHASE 24.1: KH / CULTURE EDITORIAL EXPERIENCE & POLISH", 
         email: "support241@keedohub.test",
         password: "SupportUser!2026",
         fullName: "Phase 24.1 Support",
-        identityType: "brand",
+        identityType: "artist",
       },
     });
     assert.equal(supportSignup.status, 201);

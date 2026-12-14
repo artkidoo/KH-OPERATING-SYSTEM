@@ -2097,27 +2097,6 @@ export interface BrandCore {
   updatedAt: string;
 }
 
-export interface BrandStrategy {
-  brandTagline: string;
-  brandArchetype: string;
-  voiceAndTone: {
-    traits: string[];
-    doSay: string[];
-    dontSay: string[];
-  };
-  colorPalette: BrandColor[];
-  typographyPairing: {
-    heading: string;
-    body: string;
-    monospace: string;
-  };
-  marketPositioningStatement: string;
-  launchSprint: {
-    day: string;
-    task: string;
-  }[];
-}
-
 export interface EPKData {
   artistName: string;
   genre: string;

@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useState, useEffect, ReactNode, useCallback } from "react";
-import { User, Workspace, IdentityType, OnboardingPayload } from "../types";
+import { User, Workspace, OnboardingPayload } from "../types";
 import { api, getStoredToken, setStoredToken, AUTH_EXPIRED_EVENT } from "../services/api";
 import {
   clearPendingPublicHandoff,
@@ -9,8 +9,21 @@ import {
 
 interface OnboardingModalOptions {
   isNewAccount?: boolean;
-  defaultIdentity?: IdentityType;
+  defaultIdentity?: "artist";
   existingWorkspaceId?: string;
+}
+
+function artistWorkspacesOnly(workspaces: Workspace[] | null | undefined): Workspace[] {
+  return (workspaces || []).filter((workspace) => workspace.identityType === "artist");
+}
+
+function activeArtistWorkspace(
+  candidate: Workspace | null | undefined,
+  workspaces: Workspace[],
+  defaultWorkspaceId?: string
+): Workspace | null {
+  if (candidate?.identityType === "artist") return candidate;
+  return workspaces.find((workspace) => workspace.id === defaultWorkspaceId) || workspaces[0] || null;
 }
 
 interface AuthContextType {
@@ -27,14 +40,14 @@ interface AuthContextType {
   closeOnboarding: () => void;
   completeOnboarding: (payload: OnboardingPayload) => Promise<Workspace>;
   login: (credentials: { email: string; password: string }) => Promise<User>;
-  demoLogin: (demoType: "artist" | "brand") => Promise<User>;
+  demoLogin: () => Promise<User>;
   demoAdminLogin: () => Promise<User>;
   claimOwnerAdmin: (data: { email: string; password: string; fullName: string }) => Promise<User>;
   signup: (data: {
     email: string;
     password: string;
     fullName: string;
-    identityType?: IdentityType;
+    identityType?: "artist";
     workspaceName?: string;
     bio?: string;
     genreOrNiche?: string;
@@ -74,8 +87,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       const res = await api.auth.me();
       setUser(res.user);
-      setWorkspaces(res.workspaces);
-      setActiveWorkspace(res.activeWorkspace);
+      const artistWorkspaces = artistWorkspacesOnly(res.workspaces);
+      setWorkspaces(artistWorkspaces);
+      setActiveWorkspace(activeArtistWorkspace(res.activeWorkspace, artistWorkspaces, res.user.defaultWorkspaceId));
       setToken(getStoredToken());
       setIsDemo(Boolean(res.isDemo || res.user?.email?.toLowerCase().endsWith("@keedohub.demo")));
     } catch (err) {
@@ -133,6 +147,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const completeOnboarding = async (payload: OnboardingPayload): Promise<Workspace> => {
     const res = await api.workspaces.initializeOnboarding(payload);
     const initializedWs = res.workspace;
+    if (initializedWs.identityType !== "artist") {
+      throw new Error("KeedoHub onboarding only supports Artist workspaces.");
+    }
 
     // Refresh workspaces list and set newly configured workspace as active
     setWorkspaces((prev) => {
@@ -155,12 +172,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       const res = await api.auth.login(credentials);
       setUser(res.user);
-      setWorkspaces(res.workspaces);
-      setActiveWorkspace(res.activeWorkspace);
+      const artistWorkspaces = artistWorkspacesOnly(res.workspaces);
+      setWorkspaces(artistWorkspaces);
+      const activeWorkspace = activeArtistWorkspace(res.activeWorkspace, artistWorkspaces, res.user.defaultWorkspaceId);
+      setActiveWorkspace(activeWorkspace);
       setToken(getStoredToken());
       const demoFlag = Boolean(res.isDemo);
       setIsDemo(demoFlag);
-      void syncPendingHandoffIfAny(res.activeWorkspace?.id, demoFlag);
+      void syncPendingHandoffIfAny(activeWorkspace?.id, demoFlag);
       return res.user;
     } finally {
       setIsLoading(false);
@@ -168,13 +187,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   // Demo preview mode - creates temporary session with sample data (customer identities only)
-  const demoLogin = async (demoType: "artist" | "brand"): Promise<User> => {
+  const demoLogin = async (): Promise<User> => {
     setIsLoading(true);
     try {
-      const res = await api.auth.demo(demoType);
+      const res = await api.auth.demo("artist");
       setUser(res.user);
-      setWorkspaces([res.workspace]);
-      setActiveWorkspace(res.workspace);
+      setWorkspaces(artistWorkspacesOnly([res.workspace]));
+      setActiveWorkspace(activeArtistWorkspace(res.workspace, artistWorkspacesOnly([res.workspace])));
       setToken(getStoredToken());
       // Mark as demo in state for UI labeling
       setIsDemo(true);
@@ -193,8 +212,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       const res = await api.auth.demoAdmin();
       setUser(res.user);
-      setWorkspaces(res.workspaces || []);
-      setActiveWorkspace(res.activeWorkspace || null);
+      const artistWorkspaces = artistWorkspacesOnly(res.workspaces);
+      setWorkspaces(artistWorkspaces);
+      setActiveWorkspace(activeArtistWorkspace(res.activeWorkspace, artistWorkspaces, res.user?.defaultWorkspaceId));
       setToken(getStoredToken());
       setIsDemo(true);
       return res.user;
@@ -215,8 +235,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       const res = await api.auth.claimInitialOwner(data);
       setUser(res.user);
-      setWorkspaces(res.workspaces || []);
-      setActiveWorkspace(res.activeWorkspace || null);
+      const artistWorkspaces = artistWorkspacesOnly(res.workspaces);
+      setWorkspaces(artistWorkspaces);
+      setActiveWorkspace(activeArtistWorkspace(res.activeWorkspace, artistWorkspaces, res.user?.defaultWorkspaceId));
       setToken(getStoredToken());
       setIsDemo(false);
       return res.user;
@@ -229,7 +250,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     email: string;
     password: string;
     fullName: string;
-    identityType?: IdentityType;
+    identityType?: "artist";
     workspaceName?: string;
     bio?: string;
     genreOrNiche?: string;
@@ -252,8 +273,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           : {}),
       });
       setUser(res.user);
-      setWorkspaces(res.workspaces);
-      setActiveWorkspace(res.activeWorkspace);
+      const artistWorkspaces = artistWorkspacesOnly(res.workspaces);
+      setWorkspaces(artistWorkspaces);
+      setActiveWorkspace(activeArtistWorkspace(res.activeWorkspace, artistWorkspaces, res.user.defaultWorkspaceId));
       setToken(getStoredToken());
       setIsDemo(false);
 
@@ -264,7 +286,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // Trigger progressive setup wizard for newly registered user
       setOnboardingOptions({
         isNewAccount: true,
-        defaultIdentity: data.identityType || pendingHandoff?.track || "artist",
+        defaultIdentity: "artist",
         existingWorkspaceId: res.activeWorkspace?.id,
       });
       setIsOnboardingOpen(true);
@@ -297,10 +319,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       const res = await api.auth.me();
       setUser(res.user);
-      setWorkspaces(res.workspaces);
-      if (res.activeWorkspace) {
-        setActiveWorkspace(res.activeWorkspace);
-      }
+      const artistWorkspaces = artistWorkspacesOnly(res.workspaces);
+      setWorkspaces(artistWorkspaces);
+      setActiveWorkspace(activeArtistWorkspace(res.activeWorkspace, artistWorkspaces, res.user.defaultWorkspaceId));
       setToken(getStoredToken());
       setIsDemo(Boolean(res.isDemo || res.user?.email?.toLowerCase().endsWith("@keedohub.demo")));
     } catch (err) {
@@ -311,6 +332,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   const updateActiveWorkspace = (updated: Workspace) => {
+    if (updated.identityType !== "artist") {
+      throw new Error("KeedoHub only supports Artist workspaces.");
+    }
     setActiveWorkspace(updated);
     setWorkspaces((prev) => prev.map((w) => (w.id === updated.id ? updated : w)));
   };

@@ -158,16 +158,12 @@ export const integrationService = {
       category: provider.category,
       name: `${provider.name} Configuration`,
       status: 'configuring',
-      connectedAt: new Date().toISOString(),
       accountIdentifier: safeIdentifier,
-      grantedScopes:
-        params.grantedScopes.length > 0
-          ? params.grantedScopes
-          : provider.availableScopes.filter((s) => s.isDefault).map((s) => s.id),
-      syncFrequency: params.syncFrequency,
+      grantedScopes: [],
+      syncFrequency: 'manual',
       lastSyncStatus: 'idle',
       syncCount: 0,
-      environment: params.environment || 'production',
+      environment: 'production',
       metadata: {
         connectionMethod: provider.authType,
         capabilityMode: 'metadata_only',

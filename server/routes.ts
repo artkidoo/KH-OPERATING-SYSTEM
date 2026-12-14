@@ -492,20 +492,22 @@ export function requireWorkspaceAccess(req: AuthenticatedRequest, res: Response,
     return res.status(403).json({ error: "Forbidden: Workspace is suspended" });
   }
 
-  // Workspace owner or super/system administrator
-  if (
+  const hasWorkspaceAccess =
     req.user.systemRole === "super_admin" ||
     req.user.systemRole === "admin" ||
-    wsExists.ownerId === req.user.id
-  ) {
-    return next();
-  }
-
-  const memberships = db.getWorkspacesForUser(req.user.id);
-  const hasAccess = memberships.some((w) => w.id === workspaceId);
-  if (!hasAccess) {
+    wsExists.ownerId === req.user.id ||
+    db.getWorkspacesForUser(req.user.id).some((w) => w.id === workspaceId);
+  if (!hasWorkspaceAccess) {
     return res.status(403).json({ error: "Forbidden: You do not have access to this workspace" });
   }
+
+  if (wsExists.identityType !== "artist") {
+    return res.status(410).json({
+      error: "This legacy workspace type is retired. Its records are preserved and are not available through the Artist platform.",
+      code: "LEGACY_WORKSPACE_RETIRED",
+    });
+  }
+
   next();
 }
 
@@ -854,8 +856,8 @@ apiRouter.post("/auth/signup", authRateLimit, async (req: Request, res: Response
     return res.status(400).json({ error: "Password must be between 8 and 256 characters" });
   }
 
-  if (identityType !== undefined && identityType !== "artist" && identityType !== "brand") {
-    return res.status(400).json({ error: "Invalid identityType. Use 'artist' or 'brand'." });
+  if (identityType !== undefined && identityType !== "artist") {
+    return res.status(400).json({ error: "KeedoHub accounts are for artists only." });
   }
   const wsNameCheck = validateBoundedString(workspaceName, "workspaceName", { maxLength: 120 });
   if (!wsNameCheck.ok) {
@@ -876,8 +878,8 @@ apiRouter.post("/auth/signup", authRateLimit, async (req: Request, res: Response
     const session = db.createSession(user.id);
     
     // Create initial workspace for new user
-    const initialType: IdentityType = identityType || "artist";
-    const initialName = wsNameCheck.value || `${nameCheck.value.split(" ")[0]}'s ${initialType.charAt(0).toUpperCase() + initialType.slice(1)} OS`;
+    const initialType: IdentityType = "artist";
+    const initialName = wsNameCheck.value || `${nameCheck.value.split(" ")[0]}'s Artist OS`;
     const workspace = db.createWorkspace(user.id, initialName, initialType, bioCheck.value, nicheCheck.value);
     db.recordLifecycleEvent({
       userId: user.id,
@@ -945,7 +947,7 @@ apiRouter.post("/auth/login", authRateLimit, (req: Request, res: Response) => {
 
   db.recordUserLogin(user.id);
   const session = db.createSession(user.id);
-  const workspaces = db.getWorkspacesForUser(user.id);
+  const workspaces = db.getWorkspacesForUser(user.id).filter((workspace) => workspace.identityType === "artist");
   const activeWorkspace = workspaces.find((w) => w.id === user.defaultWorkspaceId) || workspaces[0] || null;
 
   res.json({
@@ -971,7 +973,7 @@ apiRouter.post("/auth/login", authRateLimit, (req: Request, res: Response) => {
 
 apiRouter.get("/auth/me", requireAuth, (req: AuthenticatedRequest, res: Response) => {
   const user = req.user!;
-  const workspaces = db.getWorkspacesForUser(user.id);
+  const workspaces = db.getWorkspacesForUser(user.id).filter((workspace) => workspace.identityType === "artist");
   const activeWorkspace = workspaces.find((w) => w.id === user.defaultWorkspaceId) || workspaces[0] || null;
   const isDemoSession = Boolean(user.email?.toLowerCase().endsWith("@keedohub.demo"));
 
@@ -1114,16 +1116,13 @@ apiRouter.post("/auth/demo", authRateLimit, async (req: Request, res: Response) 
     });
   }
 
-  if (demoType !== "artist" && demoType !== "brand") {
-    return res.status(400).json({ error: "Invalid demo type. Use 'artist' or 'brand'." });
+  if (demoType !== "artist") {
+    return res.status(400).json({ error: "KeedoHub demos are for artists only." });
   }
 
   try {
-    const isArtist = demoType === "artist";
-    const demoName = isArtist ? "Demo Artist" : "Demo Brand";
-    const demoEmail = isArtist
-      ? `demo.artist.${Date.now()}.${crypto.randomBytes(3).toString("hex")}@keedohub.demo`
-      : `demo.brand.${Date.now()}.${crypto.randomBytes(3).toString("hex")}@keedohub.demo`;
+    const demoName = "Demo Artist";
+    const demoEmail = `demo.artist.${Date.now()}.${crypto.randomBytes(3).toString("hex")}@keedohub.demo`;
 
     const demoPassword = crypto.randomBytes(24).toString("hex");
     const createdDemoUser = db.createUser(demoEmail, demoPassword, demoName);
@@ -1136,15 +1135,12 @@ apiRouter.post("/auth/demo", authRateLimit, async (req: Request, res: Response) 
     const session = db.createSession(persistedDemoUser.id);
 
     // Create demo workspace
-    const workspaceName = isArtist ? "Demo Artist Workspace" : "Demo Brand Workspace";
     const demoWorkspace = db.createWorkspace(
       persistedDemoUser.id,
-      workspaceName,
-      isArtist ? "artist" : "brand",
-      isArtist 
-        ? "Independent artist pushing creative boundaries."
-        : "Modern brand streamlining creative production.",
-      isArtist ? "Afro-Fusion" : "Technology",
+      "Demo Artist Workspace",
+      "artist",
+      "Independent artist pushing creative boundaries.",
+      "Afro-Fusion",
       "",
     );
     
@@ -1155,21 +1151,18 @@ apiRouter.post("/auth/demo", authRateLimit, async (req: Request, res: Response) 
     // Seed demo data (self-contained inline artwork — zero external hotlinks)
     const demoCoverPng = makeInlineArtworkPngDataUri([11, 12, 18], [28, 16, 36], [225, 29, 72]);
     const demoPromoPng = makeInlineArtworkPngDataUri([16, 24, 39], [28, 25, 42], [245, 158, 11]);
-    const demoBrandPng = makeInlineArtworkPngDataUri([8, 18, 38], [16, 30, 58], [37, 99, 235]);
-
-    if (isArtist) {
-      const project = db.createProject(demoWorkspace.id, {
-        title: "Midnight in Lagos 2026 Rollout",
-        description: "New Afrobeats single with full creative package",
-        category: "music",
-        status: "in-progress",
-        priority: "high",
-        budget: 0,
-        currency: "USD",
-        deadline: "2026-11-30",
-        tags: ["release", "music"],
-        tasks: [],
-      });
+    const project = db.createProject(demoWorkspace.id, {
+      title: "Midnight in Lagos 2026 Rollout",
+      description: "New Afrobeats single with full creative package",
+      category: "music",
+      status: "in-progress",
+      priority: "high",
+      budget: 0,
+      currency: "USD",
+      deadline: "2026-11-30",
+      tags: ["release", "music"],
+      tasks: [],
+    });
       
       db.createRelease(demoWorkspace.id, {
         title: "Midnight in Lagos",
@@ -1205,166 +1198,62 @@ apiRouter.post("/auth/demo", authRateLimit, async (req: Request, res: Response) 
         metadata: { approved: false },
       });
 
-      db.createBusinessDocument(demoWorkspace.id, {
-        documentType: "company_letter",
-        status: "draft",
-        title: "Midnight in Lagos — Demo Producer Split Sheet",
-        content: { html: "<p>Sample split sheet for Midnight in Lagos single release.</p>" },
-      });
-      
-      db.createCreativeRequest(demoWorkspace.id, {
-        userId: persistedDemoUser.id,
-        serviceId: "cover-art",
-        serviceName: "Cover Artwork",
-        budget: 50,
-        currency: "USD",
-        deadline: "Flexible",
-        briefDetails: "Professional cover artwork for single release",
-        status: "completed",
-        title: "Album Cover Request",
-        requestType: "artwork",
-        lifecycleStatus: "COMPLETED",
-        membershipEntitlement: "artist_free",
-        priority: "medium",
-      });
+    db.createCreativeRequest(demoWorkspace.id, {
+      userId: persistedDemoUser.id,
+      serviceId: "cover-art",
+      serviceName: "Cover Artwork",
+      budget: 50,
+      currency: "USD",
+      deadline: "Flexible",
+      briefDetails: "Professional cover artwork for single release",
+      status: "completed",
+      title: "Album Cover Request",
+      requestType: "artwork",
+      lifecycleStatus: "COMPLETED",
+      membershipEntitlement: "artist_free",
+      priority: "medium",
+    });
 
       // Paired canonical request + active Production Job for Client Review Room demo
-      const activeArtistReq = db.createCreativeRequest(demoWorkspace.id, {
-        userId: persistedDemoUser.id,
-        projectId: project.id,
-        serviceId: "cover-art",
-        serviceName: "Master Cover Artwork & Single Packaging",
-        budget: 280,
-        currency: "USD",
-        deadline: "2026-11-25",
-        briefDetails: "High-impact 3000x3000px single packaging artwork and social kit.",
-        status: "review",
-        title: "Master Cover Artwork & Single Packaging",
-        requestType: "artwork",
-        lifecycleStatus: "CLIENT_REVIEW",
-        membershipEntitlement: "artist_free",
-        assignedStudio: "artwork",
-        assignedProducer: "KeedoHub Studio Director",
-        priority: "high",
+    const activeArtistReq = db.createCreativeRequest(demoWorkspace.id, {
+      userId: persistedDemoUser.id,
+      projectId: project.id,
+      serviceId: "cover-art",
+      serviceName: "Master Cover Artwork & Single Packaging",
+      budget: 280,
+      currency: "USD",
+      deadline: "2026-11-25",
+      briefDetails: "High-impact 3000x3000px single packaging artwork and social kit.",
+      status: "review",
+      title: "Master Cover Artwork & Single Packaging",
+      requestType: "artwork",
+      lifecycleStatus: "CLIENT_REVIEW",
+      membershipEntitlement: "artist_free",
+      assignedStudio: "artwork",
+      assignedProducer: "KeedoHub Studio Director",
+      priority: "high",
+      clientVisibleNotes: "Version 1 sleeve concept is now ready for your review. Please inspect lighting, title typography, and let us know if revisions are required.",
+    });
+    const seededArtistJob = db.getProductionJobByRequestId(activeArtistReq.id);
+    if (seededArtistJob) {
+      db.updateProductionJob(seededArtistJob.id, {
+        dueDate: new Date(Date.now() + 10 * 86400000).toISOString().split("T")[0],
         clientVisibleNotes: "Version 1 sleeve concept is now ready for your review. Please inspect lighting, title typography, and let us know if revisions are required.",
       });
-      const seededArtistJob = db.getProductionJobByRequestId(activeArtistReq.id);
-      if (seededArtistJob) {
-        db.updateProductionJob(seededArtistJob.id, {
-          dueDate: new Date(Date.now() + 10 * 86400000).toISOString().split("T")[0],
-          clientVisibleNotes: "Version 1 sleeve concept is now ready for your review. Please inspect lighting, title typography, and let us know if revisions are required.",
+      if (seededArtistJob.deliverables[0]) {
+        db.addDeliverableVersion(seededArtistJob.id, seededArtistJob.deliverables[0].id, {
+          title: "Midnight in Lagos — Cover v1 Proof",
+          previewUrl: demoCoverPng,
+          fileUrl: demoCoverPng,
+          fileType: "image/png",
+          fileSize: "1.84 MB",
+          notes: "Studio proof v1 prepared for client review.",
+          uploadedBy: "KeedoHub Studio Director",
+          status: "client_review",
         });
-        if (seededArtistJob.deliverables[0]) {
-          db.addDeliverableVersion(seededArtistJob.id, seededArtistJob.deliverables[0].id, {
-            title: "Midnight in Lagos — Cover v1 Proof",
-            previewUrl: demoCoverPng,
-            fileUrl: demoCoverPng,
-            fileType: "image/png",
-            fileSize: "1.84 MB",
-            notes: "Studio proof v1 prepared for client review.",
-            uploadedBy: "KeedoHub Studio Director",
-            status: "client_review",
-          });
-        }
-      }
-    } else {
-      const project = db.createProject(demoWorkspace.id, {
-        title: "Brand Refresh 2026",
-        description: "Complete brand identity update",
-        category: "brand",
-        status: "in-progress",
-        priority: "high",
-        budget: 0,
-        currency: "USD",
-        deadline: new Date(Date.now() + 18 * 86400000).toISOString().split("T")[0],
-        tags: ["brand", "identity"],
-        tasks: [],
-      });
-      
-      db.createBrandDNA(demoWorkspace.id, {
-        identity: "Demo Brand Co.",
-        positioning: "Premium design solutions for forward-thinking companies",
-        businessCategory: "Technology",
-        audience: "Young professionals, 25-40",
-        valueProposition: "Building the future, beautifully.",
-        contentPillars: ["Design", "Technology", "Innovation"],
-        growthGoals: ["Expand into new markets", "Grow client base"],
-      });
-      
-      db.createBusinessDocument(demoWorkspace.id, {
-        documentType: "company_profile",
-        status: "draft",
-        title: "Demo Brand Co. - Company Profile",
-        content: { html: "<p>Welcome to Demo Brand Co.</p>" },
-      });
-      
-      db.createAsset(demoWorkspace.id, {
-        name: "Brand Logo",
-        category: "brand",
-        url: demoBrandPng,
-        size: 164000,
-        mimeType: "image/png",
-        tags: ["logo", "brand"],
-        metadata: { approved: true, favorite: true },
-      });
-      
-      db.createCreativeRequest(demoWorkspace.id, {
-        userId: persistedDemoUser.id,
-        serviceId: "brand_identity",
-        serviceName: "Brand Identity",
-        budget: 500,
-        currency: "USD",
-        deadline: new Date(Date.now() + 7 * 86400000).toISOString().split("T")[0],
-        briefDetails: "Complete brand identity package",
-        status: "completed",
-        title: "Brand Identity Package",
-        requestType: "brand asset",
-        lifecycleStatus: "COMPLETED",
-        membershipEntitlement: "brand_free",
-        priority: "high",
-      });
-
-      // Paired canonical request + active Production Job for Client Review Room demo
-      const activeBrandReq = db.createCreativeRequest(demoWorkspace.id, {
-        userId: persistedDemoUser.id,
-        projectId: project.id,
-        serviceId: "brand_identity",
-        serviceName: "Brand Identity System & Vector Suite",
-        budget: 450,
-        currency: "USD",
-        deadline: new Date(Date.now() + 14 * 86400000).toISOString().split("T")[0],
-        briefDetails: "Executive brand guidelines, vector marks, and typography tokens.",
-        status: "review",
-        title: "Brand Identity System & Vector Suite",
-        requestType: "brand asset",
-        lifecycleStatus: "CLIENT_REVIEW",
-        membershipEntitlement: "brand_free",
-        assignedStudio: "brand_asset",
-        assignedProducer: "KeedoHub Studio Director",
-        priority: "high",
-        clientVisibleNotes: "Brand guidelines v1 is ready for executive review. You may approve or submit specific revision feedback directly.",
-      });
-      const seededBrandJob = db.getProductionJobByRequestId(activeBrandReq.id);
-      if (seededBrandJob) {
-        db.updateProductionJob(seededBrandJob.id, {
-          dueDate: new Date(Date.now() + 14 * 86400000).toISOString().split("T")[0],
-          clientVisibleNotes: "Brand guidelines v1 is ready for executive review. You may approve or submit specific revision feedback directly.",
-        });
-        if (seededBrandJob.deliverables[0]) {
-          db.addDeliverableVersion(seededBrandJob.id, seededBrandJob.deliverables[0].id, {
-            title: "Brand Identity System v1 Proof",
-            previewUrl: demoBrandPng,
-            fileUrl: demoBrandPng,
-            fileType: "image/png",
-            fileSize: "1.42 MB",
-            notes: "Vector mark system and token sheet v1 ready for review.",
-            uploadedBy: "KeedoHub Studio Director",
-            status: "client_review",
-          });
-        }
       }
     }
-    
+
     db.save();
     
     res.status(201).json({
@@ -1473,8 +1362,8 @@ apiRouter.post("/onboarding/initialize", requireAuth, (req: AuthenticatedRequest
     enablePublicHub,
   } = req.body || {};
 
-  if (identityType !== "artist" && identityType !== "brand") {
-    return res.status(400).json({ error: "Valid identityType ('artist' or 'brand') and name are required for onboarding setup" });
+  if (identityType !== "artist") {
+    return res.status(400).json({ error: "Artist identity and name are required for onboarding setup." });
   }
   const nameCheck = validateBoundedString(name, "name", { required: true, maxLength: 160 });
   if (!nameCheck.ok) {
@@ -1563,86 +1452,63 @@ apiRouter.post("/onboarding/initialize", requireAuth, (req: AuthenticatedRequest
 });
 
 apiRouter.post("/onboarding/interpret", requireAuth, requireOptionalWorkspaceAccess, aiRateLimit, async (req: AuthenticatedRequest, res: Response) => {
-  const { prompt, currentIdentity } = req.body || {};
+  const { prompt } = req.body || {};
   const promptCheck = validateBoundedString(prompt, "prompt", { required: true, maxLength: 4000 });
   if (!promptCheck.ok) {
     return res.status(400).json({ error: promptCheck.error });
   }
 
   const p = promptCheck.value.toLowerCase();
-  let detectedIdentity: IdentityType = currentIdentity === "brand" ? "brand" : "artist";
-
-  if (p.includes("song") || p.includes("album") || p.includes("single") || p.includes("track") || p.includes("artist") || p.includes("producer") || p.includes("music") || p.includes("stream") || p.includes("spotify") || p.includes("ep") || p.includes("rap") || p.includes("pop") || p.includes("drill") || p.includes("rock") || p.includes("r&b") || p.includes("afrobeats")) {
-    detectedIdentity = "artist";
-  } else {
-    detectedIdentity = "brand";
-  }
-
-  // Extract smart fields
-  let extractedName = "";
-  let extractedGenreOrNiche = "";
-  let extractedGoal = prompt.trim();
-  let extractedMilestone: any = {};
-
-  if (detectedIdentity === "artist") {
-    if (p.includes("drill")) extractedGenreOrNiche = "UK Drill";
-    else if (p.includes("afrobeats") || p.includes("afrobeat")) extractedGenreOrNiche = "Afrobeats";
-    else if (p.includes("hip-hop") || p.includes("rap") || p.includes("hip hop")) extractedGenreOrNiche = "Hip-Hop";
-    else if (p.includes("indie") || p.includes("indie pop")) extractedGenreOrNiche = "Indie Pop";
-    else if (p.includes("r&b") || p.includes("rnb")) extractedGenreOrNiche = "R&B / Soul";
-    else if (p.includes("electronic") || p.includes("house") || p.includes("techno") || p.includes("edm")) extractedGenreOrNiche = "Electronic";
-    else extractedGenreOrNiche = "Contemporary Music";
-
-    extractedMilestone = {
-      title: p.includes("ep") ? "Debut EP" : p.includes("album") ? "New Album" : "Lead Single",
-      format: p.includes("ep") ? "EP" : p.includes("album") ? "Album" : "Single",
-      targetDate: new Date(Date.now() + 21 * 86400000).toISOString().split("T")[0],
-    };
-  } else {
-    const canonicalIndustry = normalizeBrandIndustry(p);
-    const industryDef = getIndustryDefinition(canonicalIndustry);
-    extractedGenreOrNiche = industryDef.label;
-
-    const firstMoment = industryDef.typicalMoments[0];
-    extractedMilestone = {
-      title: firstMoment?.title || "Business Moment & Launch Readiness",
-      category: firstMoment?.category || "business_milestone",
-      targetDate: new Date(Date.now() + 30 * 86400000).toISOString().split("T")[0],
-      goal: firstMoment?.rationale || "Align Brand DNA, core collateral, and promotional assets",
-    };
-  }
+  const extractedGenreOrNiche = p.includes("drill")
+    ? "UK Drill"
+    : p.includes("afrobeats") || p.includes("afrobeat")
+      ? "Afrobeats"
+      : p.includes("hip-hop") || p.includes("rap") || p.includes("hip hop")
+        ? "Hip-Hop"
+        : p.includes("indie")
+          ? "Indie Pop"
+          : p.includes("r&b") || p.includes("rnb")
+            ? "R&B / Soul"
+            : p.includes("electronic") || p.includes("house") || p.includes("techno") || p.includes("edm")
+              ? "Electronic"
+              : "Contemporary Music";
+  const extractedMilestone = {
+    title: p.includes("ep") ? "Debut EP" : p.includes("album") ? "New Album" : "Lead Single",
+    format: p.includes("ep") ? "EP" : p.includes("album") ? "Album" : "Single",
+    targetDate: new Date(Date.now() + 21 * 86400000).toISOString().split("T")[0],
+  };
 
   res.json({
     interpreted: {
-      identityType: detectedIdentity,
+      identityType: "artist",
       suggestedGenreOrNiche: extractedGenreOrNiche,
-      suggestedGoal: extractedGoal,
+      suggestedGoal: promptCheck.value,
       suggestedMilestone: extractedMilestone,
-      suggestedPlatforms: detectedIdentity === "artist" 
-        ? ["spotify", "instagram", "tiktok", "youtube"] 
-        : ["instagram", "linkedin", "website", "google business"],
-      reasoning: `Extracted ${detectedIdentity.toUpperCase()} operational framework from natural language context.`,
+      suggestedPlatforms: ["spotify", "instagram", "tiktok", "youtube"],
+      reasoning: "Structured for an Artist workspace.",
     },
   });
 });
 
 apiRouter.get("/workspaces", requireAuth, (req: AuthenticatedRequest, res: Response) => {
-  const workspaces = db.getWorkspacesForUser(req.user!.id);
+  const workspaces = db
+    .getWorkspacesForUser(req.user!.id)
+    .filter((workspace) => workspace.identityType === "artist");
   res.json({ workspaces });
 });
 
 apiRouter.post("/workspaces", requireAuth, (req: AuthenticatedRequest, res: Response) => {
   const { name, identityType, bio, genreOrNiche, avatarUrl } = req.body || {};
   const nameCheck = validateBoundedString(name, "Workspace name", { required: true, maxLength: 160 });
-  if (!nameCheck.ok || (identityType !== "artist" && identityType !== "brand")) {
-    return res.status(400).json({ error: "Workspace name and valid identityType ('artist' or 'brand') are required" });
+  if (!nameCheck.ok || (identityType !== undefined && identityType !== "artist")) {
+    return res.status(400).json({ error: "Workspace name is required and workspaces are Artist-only." });
   }
   const avatarCheck = validateAssetUrlField(avatarUrl, "avatarUrl");
   if (!avatarCheck.ok) {
     return res.status(400).json({ error: avatarCheck.error });
   }
   try {
-    const ws = db.createWorkspace(req.user!.id, nameCheck.value, identityType, bio, genreOrNiche, avatarCheck.value);
+    const ws = db.createWorkspace(req.user!.id, nameCheck.value, "artist", bio, genreOrNiche, avatarCheck.value);
     res.status(201).json({ workspace: { ...ws, role: "owner" } });
   } catch (err: any) {
     res.status(400).json({ error: err.message || "Failed to create workspace" });
@@ -8850,7 +8716,7 @@ apiRouter.get("/ai/creative-brain/recommendations", requireAuth, requireWorkspac
 });
 
 // --- AI Brand Strategy & Positioning Architect (Strictly Brand-scoped when workspaceId provided) ---
-apiRouter.post("/ai/brand-strategy", requireAuth, requireOptionalWorkspaceAccess, requireOptionalWorkspaceIdentity("brand"), aiRateLimit, async (req: AuthenticatedRequest, res: Response) => {
+apiRouter.post("/ai/brand-strategy", requireAuth, requireWorkspaceAccess, requireWorkspaceIdentity("brand"), aiRateLimit, async (req: AuthenticatedRequest, res: Response) => {
   const { workspaceId, prompt, focusArea, brandName, industry, brandVibe, targetAudience, primaryGoal } = req.body || {};
 
   const promptCheck = validateBoundedString(prompt, "prompt", { maxLength: 3000 });
@@ -16136,7 +16002,22 @@ apiRouter.post(
   }
 );
 
-// --- Admin Governance: Member Brand Creative Catalog ---
+// Retired admin Brand Creative Catalog control plane.
+// This prefix intentionally executes before legacy exact handlers and returns
+// 410 without reading or mutating any Brand catalog records.
+apiRouter.use(
+  "/admin/brand-catalog",
+  requireAuth,
+  requireAdmin(["super_admin", "admin", "support"]),
+  (_req: AuthenticatedRequest, res: Response) => {
+    res.status(410).json({
+      error: "Retired product capability",
+      code: "LEGACY_ADMIN_BRAND_CATALOG_RETIRED",
+    });
+  }
+);
+
+// --- Legacy Brand catalog handlers below are unreachable behind the retirement middleware ---
 
 apiRouter.get(
   "/admin/brand-catalog/overview",

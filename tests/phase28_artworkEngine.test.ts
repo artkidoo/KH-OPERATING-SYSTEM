@@ -8,6 +8,13 @@ import crypto from "node:crypto";
 import { execFileSync } from "node:child_process";
 import type { AddressInfo } from "node:net";
 
+let hasImageMagick = true;
+try {
+  execFileSync("convert", ["-version"], { stdio: "ignore" });
+} catch {
+  hasImageMagick = false;
+}
+
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "keedohub-phase28-artwork-"));
 const tempDbPath = path.join(tempDir, "phase28_artwork_db.json");
 const tempAudioDir = path.join(tempDir, "private_audio");
@@ -205,7 +212,12 @@ describe("KEEDOHUB PHASE 28 — ILLUSTRATED ARTWORK ENGINE & STUDIO", () => {
   it("1. Enforces auth, Artist-only boundary, cross-tenant isolation, and private reference storage", async () => {
     const artistA = await signupUser("artist-a-p28@keedohub.test", "Temson", "artist");
     const artistB = await signupUser("artist-b-p28@keedohub.test", "Rival", "artist");
-    const brandUser = await signupUser("brand-p28@keedohub.test", "Acme Brand", "brand");
+    const legacyWorkspace = db.createWorkspace(
+      artistB.user.id,
+      "Historical Brand",
+      "brand",
+      "Preserved legacy workspace."
+    );
 
     // Unauthenticated blocked
     const unauthRes = await apiFetch(
@@ -213,22 +225,22 @@ describe("KEEDOHUB PHASE 28 — ILLUSTRATED ARTWORK ENGINE & STUDIO", () => {
     );
     assert.equal(unauthRes.status, 401);
 
-    // Brand workspace strictly rejected (403)
+    // Preserved non-Artist workspace is unavailable through Artist APIs.
     const brandOverview = await apiFetch(
-      `/api/workspaces/${brandUser.workspace.id}/artist-artwork/overview`,
-      { token: brandUser.token }
+      `/api/workspaces/${legacyWorkspace.id}/artist-artwork/overview`,
+      { token: artistB.token }
     );
-    assert.equal(brandOverview.status, 403);
+    assert.equal(brandOverview.status, 410);
 
     const brandCreate = await apiFetch(
-      `/api/workspaces/${brandUser.workspace.id}/artist-artwork/projects`,
+      `/api/workspaces/${legacyWorkspace.id}/artist-artwork/projects`,
       {
         method: "POST",
-        token: brandUser.token,
+        token: artistB.token,
         body: { title: "Brand Attempt" },
       }
     );
-    assert.equal(brandCreate.status, 403);
+    assert.equal(brandCreate.status, 410);
 
     // Artist A creates project & uploads private reference
     const createRes = await apiFetch(
@@ -604,7 +616,10 @@ describe("KEEDOHUB PHASE 28 — ILLUSTRATED ARTWORK ENGINE & STUDIO", () => {
     assert.equal(approveRes.json.project.approvedRevisionId, rev2Id);
   });
 
-  it("5. Masters verified 3000×3000 PNG with typography, text-free JPEG, Library save & Release cover attachment", async () => {
+  it(
+    "5. Masters verified 3000×3000 PNG with typography, text-free JPEG, Library save & Release cover attachment",
+    { skip: hasImageMagick ? false : "ImageMagick convert is required for raster export" },
+    async () => {
     const artist = await signupUser("master-p28@keedohub.test", "Kelechi", "artist");
     const wsId = artist.workspace.id;
 
@@ -645,7 +660,8 @@ describe("KEEDOHUB PHASE 28 — ILLUSTRATED ARTWORK ENGINE & STUDIO", () => {
           estimatedCostUsd: 0.04,
         };
       },
-    });
+      }
+    );
 
     const relRes = await apiFetch(`/api/workspaces/${wsId}/releases`, {
       method: "POST",

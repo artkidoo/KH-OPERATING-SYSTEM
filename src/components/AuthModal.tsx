@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { useAuth } from "../context/AuthContext";
 import { api } from "../services/api";
-import { IdentityType, User } from "../types";
+import { User } from "../types";
 import {
   X,
   Sparkles,
@@ -22,7 +22,7 @@ interface AuthModalProps {
   onClose: () => void;
   onSuccess?: (user?: User) => void;
   initialMode?: "login" | "signup";
-  initialIdentity?: "artist" | "brand";
+  initialIdentity?: "artist";
   adminContext?: boolean;
 }
 
@@ -44,7 +44,7 @@ export function AuthModal({
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [fullName, setFullName] = useState("");
-  const [identityType] = useState<IdentityType>("artist");
+  const identityType = "artist" as const;
   const [showHelpNote, setShowHelpNote] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [successNotice, setSuccessNotice] = useState<string | null>(null);
@@ -248,7 +248,7 @@ export function AuthModal({
     setError(null);
     setSuccessNotice(null);
     try {
-      const demoUser = type === "admin" ? await demoAdminLogin() : await demoLogin("artist");
+      const demoUser = type === "admin" ? await demoAdminLogin() : await demoLogin();
       onSuccess?.(demoUser);
       onClose();
     } catch (err: any) {

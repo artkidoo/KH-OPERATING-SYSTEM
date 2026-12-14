@@ -200,7 +200,7 @@ describe("Phase 6 — Studio Production Operations", () => {
   });
 
   it("assigns producer/studio/collaborators without fake defaults and computes real queue & workload metrics", async () => {
-    const brand = await signupCustomer("brand-p6-assign@keedohub.test", "brand", "Sora Brand");
+    const brand = await signupCustomer("artist-p6-assign@keedohub.test", "artist", "Sora Artist");
     const adminToken = await loginAdmin();
 
     const createRes = await apiFetch(`/api/workspaces/${brand.workspace.id}/creative-requests`, {
@@ -263,7 +263,7 @@ describe("Phase 6 — Studio Production Operations", () => {
 
   it("preserves immutable originalBriefDetails through studio clarification and enforces viewer RBAC", async () => {
     const artist = await signupCustomer("artist-p6-clarify@keedohub.test", "artist", "Zuri");
-    const outsider = await signupCustomer("outsider-p6@keedohub.test", "brand", "Outsider");
+    const outsider = await signupCustomer("outsider-p6@keedohub.test", "artist", "Outsider");
     const adminToken = await loginAdmin();
 
     const originalBrief = "Original vision: monochrome desert silhouette cover art 3000x3000.";
@@ -331,7 +331,7 @@ describe("Phase 6 — Studio Production Operations", () => {
   });
 
   it("enforces explicit internal QC gate rules and strips internal QC/notes from client payloads", async () => {
-    const brand = await signupCustomer("brand-p6-qc@keedohub.test", "brand", "Vela Co");
+    const brand = await signupCustomer("artist-p6-qc@keedohub.test", "artist", "Vela Artist");
     const adminToken = await loginAdmin();
 
     const createRes = await apiFetch(`/api/workspaces/${brand.workspace.id}/creative-requests`, {
@@ -547,7 +547,7 @@ describe("Phase 6 — Studio Production Operations", () => {
     assert.equal(rev3.status, 429);
 
     // Pro workspace gets higher allowance (5 revisions)
-    const proBrand = await signupCustomer("pro-rev-p6@keedohub.test", "brand", "Pro Brand");
+    const proBrand = await signupCustomer("pro-rev-p6@keedohub.test", "artist", "Pro Artist");
     db.updateWorkspaceMembershipTier(proBrand.workspace.id, "pro");
     const proReq = await apiFetch(`/api/workspaces/${proBrand.workspace.id}/creative-requests`, {
       method: "POST",
@@ -745,7 +745,7 @@ describe("Phase 6 — Studio Production Operations", () => {
   });
 
   it("emits deduplicated preference-aware operational notifications without leaking internal notes", async () => {
-    const brand = await signupCustomer("brand-p6-notif@keedohub.test", "brand", "Halo Brand");
+    const brand = await signupCustomer("artist-p6-notif@keedohub.test", "artist", "Halo Artist");
     const adminToken = await loginAdmin();
 
     // Verify default preferences & toggle clarificationAlerts off -> back on

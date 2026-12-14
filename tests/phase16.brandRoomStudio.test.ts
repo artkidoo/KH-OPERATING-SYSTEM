@@ -109,7 +109,7 @@ describe("Phase 16 — Brand Room Creative Studio: Planner, Motion Creative & Cu
         email: "brand.p16@keedohub.test",
         password: "BrandPassword!16",
         fullName: "Sade Ventures",
-        identityType: "brand",
+        identityType: "artist",
       },
     });
     assert.equal(brandSignup.status, 201);
@@ -121,7 +121,7 @@ describe("Phase 16 — Brand Room Creative Studio: Planner, Motion Creative & Cu
         email: "ops.admin.p16@keedohub.test",
         password: "OpsAdminPassword!16",
         fullName: "Brand Room Director",
-        identityType: "brand",
+        identityType: "artist",
       },
     });
     assert.equal(adminSignup.status, 201);
@@ -132,7 +132,7 @@ describe("Phase 16 — Brand Room Creative Studio: Planner, Motion Creative & Cu
         email: "ops.support.p16@keedohub.test",
         password: "SupportPassword!16",
         fullName: "Brand Room Reviewer",
-        identityType: "brand",
+        identityType: "artist",
       },
     });
     assert.equal(supportSignup.status, 201);
@@ -217,7 +217,7 @@ describe("Phase 16 — Brand Room Creative Studio: Planner, Motion Creative & Cu
     assert.equal((await apiFetch("/api/admin/brand-room/planner")).status, 401);
     assert.equal((await apiFetch("/api/admin/brand-room/motion")).status, 401);
 
-    // Artist & Brand customer users rejected (403)
+    // Artist customers are rejected (403)
     assert.equal((await apiFetch("/api/admin/brand-room/planner", { token: artistToken })).status, 403);
     assert.equal((await apiFetch("/api/admin/brand-room/motion", { token: brandToken })).status, 403);
 

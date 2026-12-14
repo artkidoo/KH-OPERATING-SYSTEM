@@ -4,6 +4,8 @@
 > **Repository:** `artkidoo/KH-OPERATING-SYSTEM`  
 > **Companion Documents:** [`README.md`](../README.md) · [`PHASE_STATUS.md`](./PHASE_STATUS.md) · [`ARCHITECTURE_DECISIONS.md`](./ARCHITECTURE_DECISIONS.md) · [`KEEDOHUB_BLUEPRINT_SPEC.md`](../KEEDOHUB_BLUEPRINT_SPEC.md)
 
+> **Historical document notice:** This roadmap predates the Artist-only product decision. ADR-020 in [`ARCHITECTURE_DECISIONS.md`](./ARCHITECTURE_DECISIONS.md) supersedes every Brand/Business customer-vertical requirement below. Do not use this document to reintroduce those experiences.
+
 ---
 
 ## 1. Product Constitution & Vision

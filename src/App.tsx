@@ -207,8 +207,7 @@ function MainAppContent() {
       if (params.get("view") === "membership" || params.get("billingCallback") === "1") {
         return "command-center";
       }
-      const tab = getTabFromPath(window.location.pathname);
-      return tab === "for-businesses" || tab === "public-brand" ? "for-artists" : tab;
+      return getTabFromPath(window.location.pathname);
     }
     return "overview";
   });
@@ -224,10 +223,10 @@ function MainAppContent() {
   });
   const [isCommandOpen, setIsCommandOpen] = useState(false);
   const [isBriefOpen, setIsBriefOpen] = useState(false);
-  const [briefProjectType, setBriefProjectType] = useState<"artist" | "brand">("artist");
+  const [briefProjectType, setBriefProjectType] = useState<"artist">("artist");
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [authModalMode, setAuthModalMode] = useState<"login" | "signup">("login");
-  const [authIdentity, setAuthIdentity] = useState<"artist" | "brand">("artist");
+  const [authIdentity, setAuthIdentity] = useState<"artist">("artist");
   const [authSuccessDestination, setAuthSuccessDestination] = useState<"membership" | null>(null);
   const authEntryActive = useRef(false);
   const authEntryRedirect = useRef<string | null>(null);
@@ -256,11 +255,8 @@ function MainAppContent() {
     "requests",
     "membership",
     "profile",
-    "brand",
-    "brand-profile",
     "brand-kits",
     "presentations",
-    "business",
     "documents",
     "create",
   ];
@@ -276,14 +272,9 @@ function MainAppContent() {
     if (tab === "workspace-hub" || (tab as string) === "workspace" || (tab as string) === "creative-radar") {
       resolvedTab = "command-center";
       targetSection = targetSection || "home";
-    } else if (tab === "for-businesses" || tab === "public-brand") {
-      resolvedTab = "for-artists";
     } else if (tab === "artist-os" || tab === "artist-brain") {
       resolvedTab = "command-center";
       targetSection = targetSection || "releases";
-    } else if (tab === "brand-os") {
-      resolvedTab = "command-center";
-      targetSection = targetSection || "profile";
     } else if (tab === "project-console" || (tab as string) === "workflow") {
       resolvedTab = "command-center";
       targetSection = targetSection || "projects";
@@ -344,21 +335,11 @@ function MainAppContent() {
   // Sync with browser back/forward buttons
   React.useEffect(() => {
     const handlePopState = (e: PopStateEvent) => {
-      const rawTab = (e.state && e.state.tab) || getTabFromPath(window.location.pathname);
-      const tab =
-        rawTab === "for-businesses" || rawTab === "public-brand" ? "for-artists" : rawTab;
+      const tab = (e.state && e.state.tab) || getTabFromPath(window.location.pathname);
       const rawSection =
         (e.state && e.state.section) || (getSectionFromPath(window.location.pathname) as ShellSection);
-      const section =
-        rawSection === "brand" ||
-        rawSection === "brand-profile" ||
-        rawSection === "brand-kits" ||
-        rawSection === "presentations" ||
-        rawSection === "business"
-          ? ("profile" as ShellSection)
-          : rawSection;
-      if (section) {
-        setWorkspaceSection(section);
+      if (rawSection) {
+        setWorkspaceSection(rawSection);
       }
       setActiveTabState(tab);
       window.scrollTo({ top: 0, behavior: "smooth" });
@@ -465,12 +446,7 @@ function MainAppContent() {
                   return;
                 }
                 const redirectedTab = getTabFromPath(targetUrl.pathname);
-                setActiveTab(
-                  redirectedTab === "for-businesses" || redirectedTab === "public-brand"
-                    ? "for-artists"
-                    : redirectedTab,
-                  getSectionFromPath(targetUrl.pathname) as ShellSection
-                );
+                setActiveTab(redirectedTab, getSectionFromPath(targetUrl.pathname) as ShellSection);
                 return;
               }
               if (authSuccessDestination) {
@@ -537,11 +513,11 @@ function MainAppContent() {
                   <HomepageRouter
                     setActiveTab={setActiveTab}
                     openBriefModal={(identity) => {
-                      setBriefProjectType(identity);
+                      setBriefProjectType("artist");
                       setIsBriefOpen(true);
                     }}
                     openSignup={(identity, destination) => {
-                      setAuthIdentity(identity);
+                      setAuthIdentity("artist");
                       setAuthModalMode("signup");
                       setAuthSuccessDestination(destination || null);
                       setIsAuthModalOpen(true);
@@ -553,7 +529,7 @@ function MainAppContent() {
                   <JournalPage
                     onNavigateTab={(tab: string) => setActiveTab(tab as ActiveTab)}
                     onOpenAuth={(mode, defaultIdentity) => {
-                      if (defaultIdentity) setAuthIdentity(defaultIdentity);
+                      setAuthIdentity("artist");
                       setAuthModalMode(mode || "signup");
                       setIsAuthModalOpen(true);
                     }}
@@ -564,7 +540,7 @@ function MainAppContent() {
                   <PortfolioPage
                     onNavigateTab={setActiveTab}
                     openBriefModal={(identity) => {
-                      if (identity) setBriefProjectType(identity);
+                      setBriefProjectType("artist");
                       setIsBriefOpen(true);
                     }}
                   />
@@ -574,11 +550,11 @@ function MainAppContent() {
                   <ForArtistsPage
                     onNavigateTab={setActiveTab}
                     openBriefModal={(identity) => {
-                      setBriefProjectType(identity);
+                      setBriefProjectType("artist");
                       setIsBriefOpen(true);
                     }}
                     openSignup={(identity, destination) => {
-                      setAuthIdentity(identity);
+                      setAuthIdentity("artist");
                       setAuthModalMode("signup");
                       setAuthSuccessDestination(destination || null);
                       setIsAuthModalOpen(true);
@@ -591,7 +567,6 @@ function MainAppContent() {
                 {(activeTab === "command-center" ||
               activeTab === "workspace-hub" ||
               activeTab === "artist-os" ||
-              activeTab === "brand-os" ||
               activeTab === "project-console" ||
               activeTab === "resource-vault" ||
               activeTab === "requests" ||

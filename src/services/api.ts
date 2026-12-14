@@ -15,7 +15,6 @@ import {
   Campaign,
   BrandCore,
   ProductService,
-  BrandStrategy,
   ContentItem,
   CreativeMemory,
   CreativeMemoryItem,
@@ -2109,13 +2108,6 @@ export const api = {
         `/api/workspaces/${encodeURIComponent(workspaceId)}/brain/runs/${encodeURIComponent(runId)}/cancel`,
         { method: "POST", body: JSON.stringify({ reason }) }
       );
-    },
-
-    brandStrategy: async (workspaceId: string, prompt?: string, focusArea?: string) => {
-      return request<{ strategy: any }>("/api/ai/brand-strategy", {
-        method: "POST",
-        body: JSON.stringify({ workspaceId, prompt, focusArea }),
-      });
     },
 
     /** @deprecated campaign-first AI builder; project-first flows replace it. Kept for legacy reads. */
@@ -4532,81 +4524,6 @@ export const api = {
         method: "POST",
         body: JSON.stringify(payload),
       });
-    },
-  },
-
-  adminBrandCatalog: {
-    getOverview: async () => {
-      return request<{
-        collections: BrandCreativeCollection[];
-        templates: BrandCreativeTemplate[];
-        metadata: any;
-        stats: {
-          totalCollections: number;
-          publishedCollections: number;
-          totalTemplates: number;
-          publishedTemplates: number;
-          stagingOrDraftTemplates: number;
-          proTemplates: number;
-        };
-        auditLogs: AdminAuditLogItem[];
-      }>(`/api/admin/brand-catalog/overview`);
-    },
-
-    createCollection: async (payload: Partial<BrandCreativeCollection>) => {
-      return request<{ success: boolean; collection: BrandCreativeCollection }>(
-        `/api/admin/brand-catalog/collections`,
-        { method: "POST", body: JSON.stringify(payload) }
-      );
-    },
-
-    updateCollection: async (id: string, payload: Partial<BrandCreativeCollection>) => {
-      return request<{ success: boolean; collection: BrandCreativeCollection }>(
-        `/api/admin/brand-catalog/collections/${encodeURIComponent(id)}`,
-        { method: "PATCH", body: JSON.stringify(payload) }
-      );
-    },
-
-    deleteCollection: async (id: string) => {
-      return request<{ success: boolean; retiredInsteadOfDeleted?: boolean }>(
-        `/api/admin/brand-catalog/collections/${encodeURIComponent(id)}`,
-        { method: "DELETE" }
-      );
-    },
-
-    createTemplate: async (payload: Partial<BrandCreativeTemplate> & { versionNote?: string }) => {
-      return request<{ success: boolean; template: BrandCreativeTemplate }>(
-        `/api/admin/brand-catalog/templates`,
-        { method: "POST", body: JSON.stringify(payload) }
-      );
-    },
-
-    updateTemplate: async (
-      id: string,
-      payload: Partial<BrandCreativeTemplate> & { versionNote?: string }
-    ) => {
-      return request<{ success: boolean; template: BrandCreativeTemplate }>(
-        `/api/admin/brand-catalog/templates/${encodeURIComponent(id)}`,
-        { method: "PATCH", body: JSON.stringify(payload) }
-      );
-    },
-
-    transitionStatus: async (
-      id: string,
-      status: BrandCreativeTemplateStatus,
-      note?: string
-    ) => {
-      return request<{ success: boolean; template: BrandCreativeTemplate }>(
-        `/api/admin/brand-catalog/templates/${encodeURIComponent(id)}/status`,
-        { method: "POST", body: JSON.stringify({ status, note }) }
-      );
-    },
-
-    deleteTemplate: async (id: string) => {
-      return request<{ success: boolean; retiredInsteadOfDeleted?: boolean }>(
-        `/api/admin/brand-catalog/templates/${encodeURIComponent(id)}`,
-        { method: "DELETE" }
-      );
     },
   },
 
