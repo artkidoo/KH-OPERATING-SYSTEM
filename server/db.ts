@@ -8023,9 +8023,12 @@ export class Database {
   }
 
   // --- Milestones ---
-  public getMilestones(workspaceId: string, projectId?: string): MilestoneRecord[] {
+  public getMilestones(workspaceId: string, projectId?: string, releaseId?: string): MilestoneRecord[] {
     return this.data.milestones.filter(
-      (m) => m.workspaceId === workspaceId && (!projectId || m.projectId === projectId)
+      (m) =>
+        m.workspaceId === workspaceId &&
+        (!projectId || m.projectId === projectId) &&
+        (!releaseId || m.releaseId === releaseId)
     );
   }
 

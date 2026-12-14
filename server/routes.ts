@@ -1750,7 +1750,11 @@ apiRouter.delete("/workspaces/:workspaceId/folders/:folderId", requireAuth, requ
 
 // --- Milestones Routes ---
 apiRouter.get("/workspaces/:workspaceId/milestones", requireAuth, requireWorkspaceAccess, (req: AuthenticatedRequest, res: Response) => {
-  const milestones = db.getMilestones(req.params.workspaceId, req.query.projectId as string | undefined);
+  const milestones = db.getMilestones(
+    req.params.workspaceId,
+    req.query.projectId as string | undefined,
+    req.query.releaseId as string | undefined
+  );
   res.json({ milestones });
 });
 
@@ -1762,6 +1766,10 @@ apiRouter.post("/workspaces/:workspaceId/milestones", requireAuth, requireWorksp
   const titleCheck = validateBoundedString(title, "Milestone title", { required: true, maxLength: 200 });
   if (!titleCheck.ok || !targetDate) {
     return res.status(400).json({ error: "Milestone title and target date are required" });
+  }
+  if (releaseId) {
+    const release = db.getReleases(req.params.workspaceId).find((r) => r.id === String(releaseId));
+    if (!release) return res.status(404).json({ error: "Release not found in this workspace" });
   }
   const ws = db.getWorkspaceById(req.params.workspaceId);
   if (ws?.identityType === "brand" || momentCategory !== undefined) {

@@ -52,6 +52,7 @@ import {
   useDelayedLoading,
 } from "../skeletons/ModuleSkeletons";
 import { ReleaseGrowthPlanPanel } from "./ReleaseGrowthPlanPanel";
+import { ReleaseLaunchRoom } from "./ReleaseLaunchRoom";
 
 const STAGE_META: { id: CanonicalRolloutStage; label: string; subtitle: string }[] = [
   { id: "foundation", label: "Foundation", subtitle: "Artwork, messaging, creative direction" },
@@ -1372,6 +1373,15 @@ export function ReleasesView({
                     </div>
                   </div>
                 </div>
+
+                <ReleaseLaunchRoom
+                  workspaceId={activeWorkspace?.id || ""}
+                  release={selectedRelease}
+                  plan={activeReleasePlan}
+                  onNotify={onNotify}
+                  onNavigateSection={onNavigateSection}
+                  onRefresh={refreshWorkspace}
+                />
 
                 {/* Recommended Next Action Strip */}
                 {(activeReleasePlan?.releaseBlueprint?.recommendedNextAction || releasePlan?.releaseBlueprint?.recommendedNextAction) && (

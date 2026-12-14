@@ -746,9 +746,12 @@ export const api = {
   },
 
   milestones: {
-    list: async (workspaceId: string, projectId?: string) => {
-      const url = projectId
-        ? `/api/workspaces/${workspaceId}/milestones?projectId=${encodeURIComponent(projectId)}`
+    list: async (workspaceId: string, projectId?: string, releaseId?: string) => {
+      const params = new URLSearchParams();
+      if (projectId) params.set("projectId", projectId);
+      if (releaseId) params.set("releaseId", releaseId);
+      const url = params.size
+        ? `/api/workspaces/${workspaceId}/milestones?${params.toString()}`
         : `/api/workspaces/${workspaceId}/milestones`;
       return request<{ milestones: Milestone[] }>(url);
     },
