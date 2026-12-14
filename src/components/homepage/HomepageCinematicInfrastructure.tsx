@@ -89,8 +89,13 @@ export const HomepageCinematicInfrastructure: React.FC<HomepageVariantProps> = (
   const showSection = (id: HomepageVariantConfig["featuredSections"][number]) =>
     variantConfig.featuredSections.includes(id);
 
-  const headline = variantConfig.artistHeadline;
+  const headline = /artists?.*business|brand/i.test(variantConfig.artistHeadline)
+    ? "Turn every master release into a lasting visual campaign."
+    : variantConfig.artistHeadline;
   const subheadline = variantConfig.artistSubheadline;
+  const heroEyebrow = /artists?.*business|brand/i.test(variantConfig.heroEyebrow)
+    ? "CREATIVE INFRASTRUCTURE FOR MUSIC ARTISTS"
+    : variantConfig.heroEyebrow;
 
   const hasLivePortfolio = Boolean(
     sharedContent?.portfolio && sharedContent.portfolio.length > 0
@@ -128,7 +133,7 @@ export const HomepageCinematicInfrastructure: React.FC<HomepageVariantProps> = (
             <div className="flex items-center gap-3 min-w-0">
               <span className="w-6 h-[2px] bg-[#991B1B] shrink-0" />
               <span className="font-mono text-[10px] sm:text-[11px] font-bold uppercase tracking-[0.22em] text-[var(--bento-muted)] truncate">
-                {variantConfig.heroEyebrow}
+                {heroEyebrow}
               </span>
             </div>
 

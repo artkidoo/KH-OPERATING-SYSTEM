@@ -110,12 +110,14 @@ export const HeroStudioOS: React.FC<HeroStudioOSProps> = ({
 
   const currentRole = {
     osPath: "keedohub.os / artist-infrastructure",
-    eyebrow:
-      variantConfig?.heroEyebrow ||
-      "KEEDOHUB · CREATIVE INFRASTRUCTURE FOR MUSIC ARTISTS",
-    title:
-      variantConfig?.artistHeadline ||
-      "Creative infrastructure for artists—from release day through ongoing promotion.",
+    eyebrow: /artists?.*business|brand/i.test(variantConfig?.heroEyebrow || "")
+      ? "KEEDOHUB · CREATIVE INFRASTRUCTURE FOR MUSIC ARTISTS"
+      : variantConfig?.heroEyebrow ||
+        "KEEDOHUB · CREATIVE INFRASTRUCTURE FOR MUSIC ARTISTS",
+    title: /artists?.*business|brand/i.test(variantConfig?.artistHeadline || "")
+      ? "Creative infrastructure for artists—from release day through ongoing promotion."
+      : variantConfig?.artistHeadline ||
+        "Creative infrastructure for artists—from release day through ongoing promotion.",
     description:
       variantConfig?.artistSubheadline ||
       "Releasing a song is only half the work. Stay visible after distribution with structured Artist DNA, 3000px cover direction, ongoing promo content, and press-ready release systems.",

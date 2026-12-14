@@ -80,7 +80,9 @@ export const HomepageExperimentalCulture: React.FC<HomepageVariantProps> = ({
   const showSection = (id: HomepageVariantConfig["featuredSections"][number]) =>
     variantConfig.featuredSections.includes(id);
 
-  const headline = variantConfig.artistHeadline;
+  const headline = /artists?.*business|brand/i.test(variantConfig.artistHeadline)
+    ? "Distribution puts your song online. Visual culture keeps it alive."
+    : variantConfig.artistHeadline;
   const subheadline = variantConfig.artistSubheadline;
 
   const tickerPhrases = useMemo(() => {

@@ -244,9 +244,9 @@ export const EditorialThumbnail: React.FC<EditorialThumbnailProps> = ({
           <g aria-hidden="true">
             <rect x="768" y="132" width="368" height="292" fill="none" stroke={rule} strokeWidth="1.5" />
             {Array.from({ length: 13 }, (_, idx) => {
-              const h = 42 + (((seed >> (idx % 12)) + idx * 37) % 185);
+              const h = Math.max(42, Math.min(185, 42 + (((seed >> (idx % 12)) + idx * 37) % 185)));
               const x = 794 + idx * 25;
-              const y = 392 - h;
+              const y = Math.max(132, 392 - h);
               const highlight = idx === 5 || idx === 9;
               return (
                 <rect

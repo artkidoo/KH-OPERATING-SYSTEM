@@ -360,7 +360,7 @@ export const Header: React.FC<HeaderProps> = ({
                 id="header-notification-center-btn"
                 type="button"
                 onClick={() => setIsNotificationModalOpen(true)}
-                className="relative w-8 h-8 sm:w-9 sm:h-9 rounded-xl text-[var(--bento-muted)] hover:text-[var(--bento-text)] hover:bg-[var(--bento-elevated)] transition-colors cursor-pointer flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-pill-text)]"
+                className="hidden sm:flex relative w-8 h-8 sm:w-9 sm:h-9 rounded-xl text-[var(--bento-muted)] hover:text-[var(--bento-text)] hover:bg-[var(--bento-elevated)] transition-colors cursor-pointer items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-pill-text)]"
                 title={
                   user
                     ? unreadNotifCount > 0
@@ -390,7 +390,7 @@ export const Header: React.FC<HeaderProps> = ({
                 id="header-theme-toggle-btn"
                 type="button"
                 onClick={toggleThemeMode}
-                className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl text-[var(--bento-muted)] hover:text-[var(--bento-text)] hover:bg-[var(--bento-elevated)] transition-colors cursor-pointer flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-pill-text)]"
+                className="hidden sm:flex w-8 h-8 sm:w-9 sm:h-9 rounded-xl text-[var(--bento-muted)] hover:text-[var(--bento-text)] hover:bg-[var(--bento-elevated)] transition-colors cursor-pointer items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-pill-text)]"
                 title={themeMode === "dark" ? "Switch to light mode" : "Switch to dark mode"}
                 aria-label={themeMode === "dark" ? "Switch to light mode" : "Switch to dark mode"}
                 aria-pressed={themeMode === "light"}
@@ -407,7 +407,7 @@ export const Header: React.FC<HeaderProps> = ({
                 id="header-studio-theme-btn"
                 type="button"
                 onClick={() => setIsThemeModalOpen(true)}
-                className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl text-[var(--bento-muted)] hover:text-[var(--accent-pill-text)] hover:bg-[var(--bento-elevated)] transition-colors cursor-pointer flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-pill-text)]"
+                className="hidden sm:flex w-8 h-8 sm:w-9 sm:h-9 rounded-xl text-[var(--bento-muted)] hover:text-[var(--accent-pill-text)] hover:bg-[var(--bento-elevated)] transition-colors cursor-pointer items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-pill-text)]"
                 title="Studio theme palette"
                 aria-label="Open studio theme palette"
                 aria-haspopup="dialog"

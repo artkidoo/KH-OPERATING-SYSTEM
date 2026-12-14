@@ -109,3 +109,39 @@ Server keys being configured is not proof of a successful provider connection. P
 No production database inventory or backup evidence is available in this repository environment. Before production migration or archival work, an operator must inventory PostgreSQL schema versions and retained workspaces, verify a restorable backup, test restoration in isolation, export historical rows with referential and audit metadata, obtain retention approval, and stage a reversible migration plan.
 
 Additional production blockers include: authorized payment credentials and webhook configuration, Gemini credentials, persistent object storage configuration, OAuth callback URLs and scopes, Resend or equivalent email configuration, TLS, monitoring/error reporting, rate-limit tuning, privacy/consent and data-retention decisions. No live provider or restore claim is asserted here.
+
+## Milestone 6.1 legacy and verification record
+
+### Legacy route handlers
+
+- Workspace-family prefix guards now execute before Brand Core, Brand DNA, Brand OS, business-document, and Brand Creative handler registrations. Legacy workspaces receive `410 LEGACY_WORKSPACE_RETIRED`; Artist workspaces receive `403 ARTIST_BRAND_ROUTE_UNAVAILABLE`; unknown workspaces receive `404`.
+- `/admin/brand-catalog/*` is guarded before every collection/template mutation and lookup with `410 LEGACY_ADMIN_BRAND_CATALOG_RETIRED`.
+- The exact legacy Brand implementations remain registered only as source-level compatibility code behind prefix retirement middleware. They have no active client imports or navigation entry and cannot perform writes through these prefixes.
+- Internal `/api/admin/brand-room/*` and `/api/admin/cms/*` routes remain because they operate KeedoHub-owned editorial infrastructure, not customer workspaces.
+
+### Browser verification
+
+Real Playwright browser verification completed against the built server:
+
+| Viewport | Result |
+|---|---|
+| 360×800 | No document overflow; no negative SVG rect heights; stale Artist/Business copy absent |
+| 390×844 | No document overflow; no negative SVG rect heights; stale Artist/Business copy absent |
+| 768×1024 | No document overflow; no negative SVG rect heights; stale Artist/Business copy absent |
+| 1440×900 | No document overflow; no negative SVG rect heights; stale Artist/Business copy absent |
+
+The browser exposed and the implementation corrected:
+
+- The public hero no longer renders stale “Artists and Businesses” positioning text.
+- Editorial-thumbnail SVG bars no longer emit negative heights.
+- Mobile header utility controls use mobile-safe sizing and no longer create the 360px header overflow.
+- Artist workspace mobile navigation was rendered with the five canonical destinations.
+
+Automated axe/WCAG tooling is not installed in this repository. Browser snapshots were used to verify landmarks, headings, control names, dialog presence, keyboard-focus behavior where exercised, and responsive layout. This is not a WCAG certification.
+
+### Performance
+
+- Admin Dashboard: 479.37 kB.
+- `vendor-pdf`: 667.52 kB, isolated into a separate chunk.
+- Artist routes do not import the admin dashboard directly; it remains route-lazy-loaded.
+- Further splitting was not applied because the PDF vendor chunk is isolated and the admin dashboard is already below the 500 kB threshold.

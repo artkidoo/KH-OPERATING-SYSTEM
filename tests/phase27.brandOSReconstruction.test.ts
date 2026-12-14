@@ -138,6 +138,17 @@ test("Artist-only retirement boundary preserves historical Brand records", async
     });
     assert.equal(retiredAdminCatalog.status, 410);
 
+    const alternateBrandDna = await apiFetch(`/api/workspaces/${legacy.id}/brand-dna/alternate`, {
+      token: artist.token,
+    });
+    assert.equal(alternateBrandDna.status, 410);
+
+    const alternateBrandCreative = await apiFetch(
+      `/api/workspaces/${legacy.id}/brand-creative/alternate/export`,
+      { token: artist.token }
+    );
+    assert.equal(alternateBrandCreative.status, 410);
+
     const retiredMutation = await apiFetch(`/api/workspaces/${legacy.id}`, {
       method: "DELETE",
       token: artist.token,

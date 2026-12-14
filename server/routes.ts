@@ -3200,6 +3200,23 @@ apiRouter.get("/workspaces/:workspaceId/releases/:releaseId/ai-recommendations",
 apiRouter.post("/workspaces/:workspaceId/releases/:releaseId/ai-recommendations", requireAuth, requireWorkspaceAccess, requireWorkspaceIdentity("artist"), handleReleaseAiRecommendations);
 
 // --- Brand Core Routes (Strictly Brand Workspaces) ---
+apiRouter.use(
+  "/workspaces/:workspaceId/brand-core",
+  requireAuth,
+  requireWorkspaceAccess,
+  (req: AuthenticatedRequest, res: Response) => {
+    const workspace = db.getWorkspaceById(req.params.workspaceId);
+    if (!workspace) return res.status(404).json({ error: "Workspace not found" });
+    return res.status(workspace.identityType === "brand" ? 410 : 403).json({
+      error: workspace.identityType === "brand"
+        ? "Legacy Brand workspace capability is retired"
+        : "Retired Brand workspace capability",
+      code: workspace.identityType === "brand"
+        ? "LEGACY_WORKSPACE_RETIRED"
+        : "ARTIST_BRAND_ROUTE_UNAVAILABLE",
+    });
+  }
+);
 apiRouter.get("/workspaces/:workspaceId/brand-core", requireAuth, requireWorkspaceAccess, requireWorkspaceIdentity("brand"), (req: AuthenticatedRequest, res: Response) => {
   const brandCore = db.getBrandCore(req.params.workspaceId);
   res.json({ brandCore });
@@ -3316,7 +3333,25 @@ const handleUpdateArtistDna = (req: AuthenticatedRequest, res: Response) => {
 apiRouter.put("/workspaces/:workspaceId/artist-dna", requireAuth, requireWorkspaceAccess, requireWorkspaceIdentity("artist"), handleUpdateArtistDna);
 apiRouter.patch("/workspaces/:workspaceId/artist-dna", requireAuth, requireWorkspaceAccess, requireWorkspaceIdentity("artist"), handleUpdateArtistDna);
 
-// --- Brand DNA Routes (Strictly Brand Workspaces) ---
+function retireLegacyWorkspaceRoute(req: AuthenticatedRequest, res: Response) {
+  const workspace = db.getWorkspaceById(req.params.workspaceId);
+  if (!workspace) return res.status(404).json({ error: "Workspace not found" });
+  return res.status(workspace.identityType === "brand" ? 410 : 403).json({
+    error: workspace.identityType === "brand"
+      ? "Legacy Brand workspace capability is retired"
+      : "Retired Brand workspace capability",
+    code: workspace.identityType === "brand"
+      ? "LEGACY_WORKSPACE_RETIRED"
+      : "ARTIST_BRAND_ROUTE_UNAVAILABLE",
+  });
+}
+
+apiRouter.use("/workspaces/:workspaceId/brand-dna", requireAuth, requireWorkspaceAccess, retireLegacyWorkspaceRoute);
+apiRouter.use("/workspaces/:workspaceId/brand-os", requireAuth, requireWorkspaceAccess, retireLegacyWorkspaceRoute);
+apiRouter.use("/workspaces/:workspaceId/business-documents", requireAuth, requireWorkspaceAccess, retireLegacyWorkspaceRoute);
+apiRouter.use("/workspaces/:workspaceId/brand-creative", requireAuth, requireWorkspaceAccess, retireLegacyWorkspaceRoute);
+
+// --- Retained legacy Brand DNA handlers are unreachable behind the retirement guard ---
 apiRouter.get("/workspaces/:workspaceId/brand-dna", requireAuth, requireWorkspaceAccess, requireWorkspaceIdentity("brand"), (req: AuthenticatedRequest, res: Response) => {
   const dna = db.getBrandDNA(req.params.workspaceId);
   res.json({ brandDNA: dna });
