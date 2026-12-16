@@ -1,8 +1,7 @@
 // ============================================================
-// WORKSPACE NAVIGATION — Brand OS rebuild (Phase 3)
-// Brand is: "Everything my brand needs to look professional and ready."
-// KeedoHub is the creative partner — not a generic business manager.
-// Brand cannot access artist-only tools (guarded in WorkspaceShell).
+// WORKSPACE NAVIGATION — Artist-Only Platform (ADR-020)
+// 5 canonical destinations: Home, Creative Dept, My Work, Documents, Membership
+// Artist DNA remains accessible via sidebar/toolbar identity trigger.
 // ============================================================
 
 import { ActiveTab } from "../types";

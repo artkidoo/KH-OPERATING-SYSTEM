@@ -1074,6 +1074,15 @@ export const api = {
       );
     },
 
+    createEditorialDraft: async (workspaceId: string, releaseId: string) => {
+      return request<{ success: boolean; post: CmsBlogPost; message: string }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/releases/${encodeURIComponent(releaseId)}/editorial-draft`,
+        {
+          method: "POST",
+        }
+      );
+    },
+
     uploadCover: async (
       workspaceId: string,
       releaseId: string,

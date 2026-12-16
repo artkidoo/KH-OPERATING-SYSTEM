@@ -39,15 +39,6 @@ import {
   Sparkles,
   Fingerprint,
   ArrowRight,
-  Disc3,
-  Package,
-  ShieldCheck,
-  LibraryBig,
-  Wand2,
-  Calendar,
-  Palette,
-  TrendingUp,
-  Users,
 } from "lucide-react";
 
 export type ShellSection =
@@ -114,12 +105,6 @@ const MY_WORK_SECTIONS = new Set<ShellSection>([
   "library",
 ]);
 
-interface QuickAppShortcut {
-  section: ShellSection;
-  label: string;
-  icon: React.ReactNode;
-}
-
 export function WorkspaceShell({
   onNotify,
   onNavigateTab,
@@ -132,7 +117,7 @@ export function WorkspaceShell({
   onSectionChange?: (s: ShellSection) => void;
 }) {
   const { activeWorkspace, workspaces, switchWorkspace, user } = useAuth();
-  const { projects, creativeRequests, assets, refreshWorkspace } = useWorkspace();
+  const { projects, creativeRequests, assets } = useWorkspace();
   const [section, setSection] = React.useState<ShellSection>(initialSection);
   const [openProject, setOpenProject] = React.useState<string | null>(null);
 
@@ -155,17 +140,6 @@ export function WorkspaceShell({
   }, [activeWorkspace?.id, workspaces, switchWorkspace]);
 
   const nav = workspaceNavFor();
-
-  const quickApps: QuickAppShortcut[] = [
-    { section: "releases", label: "Releases", icon: <Disc3 className="w-3.5 h-3.5" /> },
-    { section: "artwork", label: "Artwork Studio", icon: <Palette className="w-3.5 h-3.5" /> },
-    { section: "growth", label: "Growth Hub", icon: <TrendingUp className="w-3.5 h-3.5" /> },
-    { section: "fans", label: "Fan CRM", icon: <Users className="w-3.5 h-3.5" /> },
-    { section: "asset-kits", label: "Career Kits", icon: <Package className="w-3.5 h-3.5" /> },
-    { section: "review", label: "Review Room", icon: <ShieldCheck className="w-3.5 h-3.5" /> },
-    { section: "library", label: "Asset Library", icon: <LibraryBig className="w-3.5 h-3.5" /> },
-    { section: "profile", label: "Artist DNA", icon: <Fingerprint className="w-3.5 h-3.5" /> },
-  ];
 
   const goProjects = (id?: string) => {
     if (id) setOpenProject(id);
@@ -367,12 +341,12 @@ export function WorkspaceShell({
               </div>
             </div>
 
-            {/* System Core */}
+            {/* System Core — 5 Canonical Destinations */}
             <div className="space-y-1">
               <p className="px-2.5 pb-1 font-mono text-[9px] font-semibold uppercase tracking-[0.16em] text-[var(--bento-subtle)]">
-                System
+                Workspace
               </p>
-              <nav aria-label="Workspace Navigation" className="space-y-0.5">
+              <nav aria-label="Workspace Navigation" className="space-y-1">
                 {nav.map((n) => {
                   const isSelected = currentGroup === n.key;
                   return (
@@ -380,10 +354,10 @@ export function WorkspaceShell({
                       key={n.key}
                       type="button"
                       onClick={() => navTo(n.key as ShellSection)}
-                      className={`w-full flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-bold cursor-pointer transition-colors ${
+                      className={`w-full flex items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-bold cursor-pointer transition-colors ${
                         isSelected
-                          ? "bg-theme-accent shadow-xs"
-                          : "text-[var(--bento-muted)] hover:bg-[var(--bento-elevated)]/55 hover:text-[var(--bento-text)]"
+                          ? "bg-theme-accent text-white"
+                          : "text-[var(--bento-muted)] hover:bg-[var(--bento-elevated)] hover:text-[var(--bento-text)]"
                       }`}
                     >
                       {ICONS[n.key] || null}
@@ -393,38 +367,6 @@ export function WorkspaceShell({
                 })}
               </nav>
             </div>
-
-            {/* 1-Click OS App Shortcuts */}
-            <div className="pt-3 border-t border-[var(--bento-border)] space-y-1">
-              <p className="px-2.5 pb-1 font-mono text-[9px] font-semibold uppercase tracking-[0.16em] text-[var(--bento-subtle)]">
-                Studio Apps
-              </p>
-              <div className="space-y-0.5">
-                {quickApps.map((app) => {
-                  const isAppActive = section === app.section;
-                  return (
-                    <button
-                      key={app.section}
-                      type="button"
-                      onClick={() => navTo(app.section)}
-                      className={`w-full flex items-center justify-between gap-2 rounded-lg px-3 py-1.5 text-[11px] font-semibold cursor-pointer transition-colors ${
-                        isAppActive
-                          ? "text-[var(--accent-pill-text)] bg-[var(--accent-light)]"
-                          : "text-[var(--bento-muted)] hover:text-[var(--bento-text)] hover:bg-[var(--bento-elevated)]/40"
-                      }`}
-                    >
-                      <span className="flex items-center gap-2 min-w-0">
-                        <span className="text-[var(--accent-pill-text)] shrink-0 opacity-85">
-                          {app.icon}
-                        </span>
-                        <span className="truncate">{app.label}</span>
-                      </span>
-                      <ChevronRight className="w-3 h-3 opacity-40 shrink-0" />
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
           </div>
 
           {/* Account & Creative DNA Footer Trigger */}
@@ -432,7 +374,7 @@ export function WorkspaceShell({
             <button
               type="button"
               onClick={() => navTo(identityTarget)}
-              className={`w-full flex items-center gap-2.5 rounded-xl px-3 py-2 text-left transition-colors cursor-pointer ${
+              className={`w-full flex items-center gap-2.5 rounded-lg px-3 py-2 text-left transition-colors cursor-pointer ${
                 isIdentitySection
                   ? "bg-[var(--accent-light)] border border-[var(--accent-border)] text-[var(--accent-pill-text)]"
                   : "border border-[var(--bento-border)] bg-[var(--bento-elevated)] text-[var(--bento-text)] hover:border-[var(--accent-border)] hover:bg-[var(--bento-card-hover)]"
@@ -559,27 +501,7 @@ export function WorkspaceShell({
             </div>
           </div>
 
-          {/* Mobile / Tablet Horizontal Quick-Jump App Bar (<1024px) */}
-          <div className="lg:hidden flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
-            {quickApps.map((app) => {
-              const isAppActive = section === app.section;
-              return (
-                <button
-                  key={app.section}
-                  type="button"
-                  onClick={() => navTo(app.section)}
-                  className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
-                    isAppActive
-                      ? "bg-[var(--accent-light)] border-[var(--accent-border)] text-[var(--accent-pill-text)]"
-                      : "bg-[var(--bento-elevated)] border-[var(--bento-border)] text-[var(--bento-muted)] hover:text-[var(--bento-text)] hover:bg-[var(--bento-card-hover)]"
-                  }`}
-                >
-                  {app.icon}
-                  <span>{app.label}</span>
-                </button>
-              );
-            })}
-          </div>
+          {/* Route Content (5 Canonical Destinations + Artist DNA via mobile bottom nav & toolbar) */}
 
           {/* Route Content */}
           {section === "home" && (
@@ -672,7 +594,7 @@ export function WorkspaceShell({
               <button
                 type="button"
                 onClick={() => navTo("requests")}
-                className="w-full px-3.5 py-2.5 rounded-xl bg-theme-accent text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                className="w-full px-3.5 py-2.5 rounded-lg bg-theme-accent text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
               >
                 <span>Submit Studio Brief</span>
                 <ArrowRight className="w-3.5 h-3.5" />
@@ -680,7 +602,7 @@ export function WorkspaceShell({
               <button
                 type="button"
                 onClick={() => navTo("review")}
-                className="w-full px-3.5 py-2 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] text-xs font-semibold text-[var(--bento-text)] hover:bg-[var(--bento-card-hover)] hover:border-[var(--accent-border)] transition-colors cursor-pointer"
+                className="w-full px-3.5 py-2 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-elevated)] text-xs font-semibold text-[var(--bento-text)] hover:bg-[var(--bento-card-hover)] hover:border-[var(--accent-border)] transition-colors cursor-pointer"
               >
                 Open Review Room
               </button>

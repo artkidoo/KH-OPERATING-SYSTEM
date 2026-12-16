@@ -1651,29 +1651,62 @@ function escapeXmlText(input: unknown): string {
     .replace(/'/g, "&apos;");
 }
 
-function wrapEditorialSvgLines(text: string, maxChars = 28, maxLines = 3): string[] {
-  const words = sanitizePlainText(text, 200).split(/\s+/).filter(Boolean);
-  if (words.length === 0) return ["KH / CULTURE"];
+function wrapLinesStrictlySvg(words: string[], maxChars: number): string[] {
   const lines: string[] = [];
   let current = "";
   for (const w of words) {
+    if (w.length > maxChars) {
+      if (current) {
+        lines.push(current);
+        current = "";
+      }
+      for (let i = 0; i < w.length; i += maxChars) {
+        lines.push(w.slice(i, i + maxChars));
+      }
+      continue;
+    }
     const next = current ? `${current} ${w}` : w;
     if (next.length <= maxChars) {
       current = next;
     } else {
       if (current) lines.push(current);
       current = w;
-      if (lines.length === maxLines - 1) break;
     }
   }
-  const usedCount = lines.join(" ").split(/\s+/).filter(Boolean).length;
-  const remaining = words.slice(usedCount).join(" ");
-  if (remaining) {
-    lines.push(remaining.length > maxChars + 3 ? `${remaining.slice(0, maxChars).trim()}...` : remaining);
-  } else if (current && lines.length < maxLines) {
-    lines.push(current);
+  if (current) lines.push(current);
+  return lines;
+}
+
+function buildAdaptiveSvgTitleLayout(text: string): {
+  lines: string[];
+  fontSize: number;
+  lineHeight: number;
+} {
+  const words = sanitizePlainText(text, 220).split(/\s+/).filter(Boolean);
+  if (words.length === 0) return { lines: ["KH / CULTURE"], fontSize: 48, lineHeight: 56 };
+
+  const tiers: Array<{ maxChars: number; maxLines: number; fontSize: number; lineHeight: number }> = [
+    { maxChars: 18, maxLines: 3, fontSize: 46, lineHeight: 54 },
+    { maxChars: 22, maxLines: 4, fontSize: 40, lineHeight: 48 },
+    { maxChars: 26, maxLines: 5, fontSize: 34, lineHeight: 41 },
+    { maxChars: 31, maxLines: 5, fontSize: 30, lineHeight: 36 },
+  ];
+
+  for (const tier of tiers) {
+    const wrapped = wrapLinesStrictlySvg(words, tier.maxChars);
+    if (wrapped.length <= tier.maxLines) {
+      return { lines: wrapped, fontSize: tier.fontSize, lineHeight: tier.lineHeight };
+    }
   }
-  return lines.slice(0, maxLines);
+
+  const fallback = tiers[tiers.length - 1];
+  const all = wrapLinesStrictlySvg(words, fallback.maxChars);
+  const clamped = all.slice(0, fallback.maxLines);
+  if (all.length > fallback.maxLines) {
+    const lastIdx = clamped.length - 1;
+    clamped[lastIdx] = `${clamped[lastIdx].slice(0, Math.max(8, fallback.maxChars - 3)).trim()}...`;
+  }
+  return { lines: clamped, fontSize: fallback.fontSize, lineHeight: fallback.lineHeight };
 }
 
 function hashSlugSeed(input: string): number {
@@ -1691,20 +1724,50 @@ export function buildDeterministicEditorialSvg(post: Pick<
 >): string {
   const seed = hashSlugSeed(post.slug || post.title || "keedohub");
   const franchiseMeta = CULTURE_FRANCHISES.find((f) => f.id === post.franchise);
-  const kicker = (franchiseMeta?.name || post.pillarLabel || "KH / CULTURE").toUpperCase();
-  const lines = wrapEditorialSvgLines(post.title, 22, 3);
-  const authorName = sanitizePlainText(post.author?.name || "KeedoHub Editorial", 50);
+  const rawKicker = (franchiseMeta?.name || post.pillarLabel || "KH / CULTURE").toUpperCase();
+  const kicker = rawKicker.length > 26 ? `${rawKicker.slice(0, 24).trim()}...` : rawKicker;
+  const titleLayout = buildAdaptiveSvgTitleLayout(post.title);
+  const authorName = sanitizePlainText(post.author?.name || "KeedoHub Editorial", 32);
   const readTime = sanitizePlainText(post.readTime || "5 min read", 24);
 
-  // Dark oxblood / burgundy red palette matching Pro Creative OS card aesthetic
-  const bg = "#260E11";
-  const surface = "#361519";
-  const ink = "#FAFAFA";
-  const muted = "#D4B6B9";
-  const rule = "#682228";
-  const accent = "#E03E3E";
+  // Obsidian, Deep Black, Charcoal, and Warm Ivory editorial monograph palettes
+  const palettes = [
+    {
+      bg: "#080808",
+      surface: "#171717",
+      ink: "#FAFAFA",
+      muted: "#A1A1AA",
+      rule: "#252525",
+      accent: "#FF1E1E",
+    },
+    {
+      bg: "#0B0B0B",
+      surface: "#171717",
+      ink: "#F1EEE7",
+      muted: "#B5B0A4",
+      rule: "#2A2A2A",
+      accent: "#FF1E1E",
+    },
+    {
+      bg: "#171717",
+      surface: "#252525",
+      ink: "#FAFAFA",
+      muted: "#A1A1AA",
+      rule: "#333333",
+      accent: "#FF1E1E",
+    },
+    {
+      bg: "#F1EEE7",
+      surface: "#E4DFD4",
+      ink: "#080808",
+      muted: "#52525A",
+      rule: "#CFC8BA",
+      accent: "#D91616",
+    },
+  ];
+  const { bg, surface, ink, muted, rule, accent } = palettes[seed % palettes.length];
 
-  // Variant geometric motif based on franchise / seed
+  // Variant geometric motif strictly bounded inside right artwork column (x: 750..1136, y: 120..510)
   const motifKind =
     post.franchise === "opportunity_radar"
       ? "radar"
@@ -1721,87 +1784,84 @@ export function buildDeterministicEditorialSvg(post: Pick<
   let motifSvg = "";
   if (motifKind === "radar") {
     motifSvg = `
-      <circle cx="965" cy="275" r="210" fill="none" stroke="${rule}" stroke-width="1.5"/>
-      <circle cx="965" cy="275" r="145" fill="none" stroke="${rule}" stroke-width="1.5" stroke-dasharray="6 8"/>
-      <circle cx="965" cy="275" r="82" fill="none" stroke="${accent}" stroke-width="2"/>
-      <line x1="740" y1="275" x2="1190" y2="275" stroke="${rule}" stroke-width="1"/>
-      <line x1="965" y1="50" x2="965" y2="500" stroke="${rule}" stroke-width="1"/>
-      <circle cx="1024" cy="216" r="10" fill="${accent}"/>
+      <circle cx="945" cy="315" r="175" fill="none" stroke="${rule}" stroke-width="1.5"/>
+      <circle cx="945" cy="315" r="120" fill="none" stroke="${rule}" stroke-width="1.5" stroke-dasharray="6 8"/>
+      <circle cx="945" cy="315" r="66" fill="none" stroke="${accent}" stroke-width="2"/>
+      <line x1="755" y1="315" x2="1135" y2="315" stroke="${rule}" stroke-width="1"/>
+      <line x1="945" y1="125" x2="945" y2="505" stroke="${rule}" stroke-width="1"/>
+      <circle cx="998" cy="262" r="10" fill="${accent}"/>
     `;
   } else if (motifKind === "wave") {
-    const bars = Array.from({ length: 14 }, (_, idx) => {
-      const h = 36 + (((seed >> (idx % 12)) + idx * 37) % 190);
-      const x = 790 + idx * 24;
-      const y = 370 - h;
-      const fill = idx === 6 || idx === 10 ? accent : surface;
-      const stroke = idx === 6 || idx === 10 ? accent : rule;
+    const bars = Array.from({ length: 13 }, (_, idx) => {
+      const h = Math.max(40, Math.min(220, 40 + (((seed >> (idx % 12)) + idx * 37) % 200)));
+      const x = 786 + idx * 25;
+      const y = Math.max(150, 450 - h);
+      const fill = idx === 5 || idx === 9 ? accent : surface;
+      const stroke = idx === 5 || idx === 9 ? accent : rule;
       return `<rect x="${x}" y="${y}" width="14" height="${h}" fill="${fill}" stroke="${stroke}" stroke-width="1"/>`;
     }).join("");
     motifSvg = `
-      <rect x="765" y="120" width="375" height="295" fill="none" stroke="${rule}" stroke-width="1.5"/>
+      <rect x="760" y="135" width="376" height="340" fill="none" stroke="${rule}" stroke-width="1.5"/>
       ${bars}
     `;
   } else if (motifKind === "swiss_grid") {
     motifSvg = `
-      <rect x="790" y="96" width="340" height="340" fill="${surface}" stroke="${rule}" stroke-width="1.5"/>
-      <line x1="903" y1="96" x2="903" y2="436" stroke="${rule}" stroke-width="1.2"/>
-      <line x1="1016" y1="96" x2="1016" y2="436" stroke="${rule}" stroke-width="1.2"/>
-      <line x1="790" y1="209" x2="1130" y2="209" stroke="${rule}" stroke-width="1.2"/>
-      <line x1="790" y1="322" x2="1130" y2="322" stroke="${rule}" stroke-width="1.2"/>
-      <rect x="903" y="209" width="113" height="113" fill="${accent}"/>
-      <circle cx="846" cy="152" r="24" fill="${ink}"/>
+      <rect x="786" y="150" width="324" height="324" fill="${surface}" stroke="${rule}" stroke-width="1.5"/>
+      <line x1="894" y1="150" x2="894" y2="474" stroke="${rule}" stroke-width="1.2"/>
+      <line x1="1002" y1="150" x2="1002" y2="474" stroke="${rule}" stroke-width="1.2"/>
+      <line x1="786" y1="258" x2="1110" y2="258" stroke="${rule}" stroke-width="1.2"/>
+      <line x1="786" y1="366" x2="1110" y2="366" stroke="${rule}" stroke-width="1.2"/>
+      <rect x="894" y="258" width="108" height="108" fill="${accent}"/>
+      <circle cx="840" cy="204" r="22" fill="${ink}"/>
     `;
   } else if (motifKind === "monolith") {
     motifSvg = `
-      <polygon points="820,440 980,95 1140,440" fill="${surface}" stroke="${rule}" stroke-width="1.5"/>
-      <rect x="870" y="190" width="210" height="210" fill="none" stroke="${accent}" stroke-width="2"/>
-      <rect x="935" y="255" width="80" height="80" fill="${accent}"/>
+      <polygon points="786,474 948,144 1110,474" fill="${surface}" stroke="${rule}" stroke-width="1.5"/>
+      <rect x="846" y="230" width="204" height="204" fill="none" stroke="${accent}" stroke-width="2"/>
+      <rect x="910" y="294" width="76" height="76" fill="${accent}"/>
     `;
   } else {
     motifSvg = `
-      <rect x="780" y="100" width="350" height="330" fill="${surface}" stroke="${rule}" stroke-width="1.5"/>
-      <line x1="780" y1="185" x2="1130" y2="185" stroke="${rule}" stroke-width="1"/>
-      <line x1="955" y1="100" x2="955" y2="430" stroke="${rule}" stroke-width="1"/>
-      <circle cx="955" cy="285" r="95" fill="none" stroke="${accent}" stroke-width="2"/>
-      <circle cx="955" cy="285" r="14" fill="${accent}"/>
+      <rect x="776" y="148" width="344" height="328" fill="${surface}" stroke="${rule}" stroke-width="1.5"/>
+      <line x1="776" y1="230" x2="1120" y2="230" stroke="${rule}" stroke-width="1"/>
+      <line x1="948" y1="148" x2="948" y2="476" stroke="${rule}" stroke-width="1"/>
+      <circle cx="948" cy="332" r="90" fill="none" stroke="${accent}" stroke-width="2"/>
+      <circle cx="948" cy="332" r="14" fill="${accent}"/>
     `;
   }
 
-  const titleStartY = lines.length === 1 ? 265 : lines.length === 2 ? 232 : 204;
-  const titleSvg = lines
+  const contentMidY = 315;
+  const totalBlockHeight = (titleLayout.lines.length - 1) * titleLayout.lineHeight;
+  const firstBaselineY = Math.round(contentMidY - totalBlockHeight / 2 + titleLayout.fontSize * 0.32);
+
+  const titleSvg = titleLayout.lines
     .map(
       (line, idx) =>
-        `<text x="64" y="${titleStartY + idx * 62}" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="48" font-weight="800" letter-spacing="-1.1" fill="${ink}">${escapeXmlText(
+        `<text x="60" y="${firstBaselineY + idx * titleLayout.lineHeight}" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="${titleLayout.fontSize}" font-weight="800" letter-spacing="-0.8" fill="${ink}">${escapeXmlText(
           line
         )}</text>`
     )
     .join("\n  ");
 
   return `<?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" width="1200" height="630" role="img" aria-label="${escapeXmlText(
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" preserveAspectRatio="xMidYMid meet" width="1200" height="630" role="img" aria-label="${escapeXmlText(
     post.title
   )}">
-  <defs>
-    <linearGradient id="kh-og-bg-${seed}" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#2E1115"/>
-      <stop offset="100%" stop-color="#1D0A0C"/>
-    </linearGradient>
-  </defs>
-  <rect width="1200" height="630" fill="url(#kh-og-bg-${seed})"/>
-  <rect x="20" y="20" width="1160" height="590" rx="18" fill="none" stroke="${rule}" stroke-width="2"/>
-  <line x1="64" y1="92" x2="1136" y2="92" stroke="${rule}" stroke-width="1.5"/>
-  <line x1="64" y1="538" x2="1136" y2="538" stroke="${rule}" stroke-width="1.5"/>
+  <rect width="1200" height="630" fill="${bg}"/>
+  <rect x="20" y="20" width="1160" height="590" rx="8" fill="none" stroke="${rule}" stroke-width="2"/>
+  <line x1="60" y1="92" x2="1140" y2="92" stroke="${rule}" stroke-width="1.5"/>
+  <line x1="60" y1="538" x2="1140" y2="538" stroke="${rule}" stroke-width="1.5"/>
   ${motifSvg}
-  <rect x="64" y="42" width="14" height="14" fill="${accent}"/>
-  <text x="90" y="55" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="16" font-weight="700" letter-spacing="3.2" fill="${ink}">KH / CULTURE</text>
-  <text x="1136" y="55" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="15" font-weight="700" letter-spacing="2.4" fill="${accent}">${escapeXmlText(
+  <rect x="60" y="42" width="14" height="14" fill="${accent}"/>
+  <text x="86" y="55" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="16" font-weight="700" letter-spacing="3.2" fill="${ink}">KH / CULTURE</text>
+  <text x="1140" y="55" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="15" font-weight="700" letter-spacing="2" fill="${accent}">${escapeXmlText(
     kicker
   )}</text>
   ${titleSvg}
-  <text x="64" y="582" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="16" font-weight="600" letter-spacing="1.2" fill="${muted}">BY ${escapeXmlText(
+  <text x="60" y="582" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="16" font-weight="600" letter-spacing="1.1" fill="${muted}">BY ${escapeXmlText(
     authorName.toUpperCase()
   )}</text>
-  <text x="1136" y="582" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="16" font-weight="700" letter-spacing="1.5" fill="${ink}">${escapeXmlText(
+  <text x="1140" y="582" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="16" font-weight="700" letter-spacing="1.4" fill="${ink}">${escapeXmlText(
     readTime.toUpperCase()
   )}</text>
 </svg>`;

@@ -114,10 +114,8 @@ export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({
 
   return (
     <div className="space-y-5 animate-fadeIn">
-      {/* Transparent Vector-Led Admin Command OS Hero Stage */}
+      {/* Solid Editorial Admin Command OS Hero Stage */}
       <section className="workspace-os-stage relative overflow-hidden p-5 sm:p-7">
-        <div className="pointer-events-none absolute inset-0 bg-bento-grid opacity-25" />
-
         <div className="relative z-10 grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
           <div className="lg:col-span-7 space-y-4">
             <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] font-bold tracking-[0.2em] text-[var(--accent-pill-text)] uppercase">
@@ -141,7 +139,7 @@ export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({
               <button
                 type="button"
                 onClick={() => onNavigateTab("artist-artwork")}
-                className="px-3.5 py-2 rounded-xl bg-theme-accent text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer hover:opacity-95 whitespace-nowrap"
+                className="px-3.5 py-2 rounded-md bg-theme-accent text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer hover:opacity-95 whitespace-nowrap"
               >
                 <Sparkles className="w-3.5 h-3.5" />
                 <span>Artist Artwork Engine</span>
@@ -149,7 +147,7 @@ export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({
               <button
                 type="button"
                 onClick={() => onNavigateTab("operations")}
-                className="px-3.5 py-2 rounded-xl border border-[var(--bento-border)] bg-transparent hover:bg-[var(--bento-elevated)]/45 text-xs font-bold text-[var(--bento-text)] inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                className="px-3.5 py-2 rounded-md border border-[var(--bento-border)] bg-[var(--bento-bg)] hover:border-[var(--accent-border)] text-xs font-bold text-[var(--bento-text)] inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
               >
                 <Factory className="w-3.5 h-3.5 text-[var(--accent-pill-text)]" />
                 <span>Pipeline</span>
@@ -157,21 +155,21 @@ export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({
               <button
                 type="button"
                 onClick={() => onNavigateTab("cms")}
-                className="px-3.5 py-2 rounded-xl border border-[var(--bento-border)] bg-transparent hover:bg-[var(--bento-elevated)]/45 text-xs font-semibold text-[var(--bento-text)] cursor-pointer whitespace-nowrap"
+                className="px-3.5 py-2 rounded-md border border-[var(--bento-border)] bg-[var(--bento-bg)] hover:border-[var(--accent-border)] text-xs font-semibold text-[var(--bento-text)] cursor-pointer whitespace-nowrap"
               >
                 Public CMS
               </button>
               <button
                 type="button"
                 onClick={() => onNavigateTab("seo")}
-                className="px-3.5 py-2 rounded-xl border border-[var(--bento-border)] bg-transparent hover:bg-[var(--bento-elevated)]/45 text-xs font-semibold text-[var(--bento-text)] cursor-pointer whitespace-nowrap"
+                className="px-3.5 py-2 rounded-md border border-[var(--bento-border)] bg-[var(--bento-bg)] hover:border-[var(--accent-border)] text-xs font-semibold text-[var(--bento-text)] cursor-pointer whitespace-nowrap"
               >
                 SEO Audit
               </button>
               <button
                 type="button"
                 onClick={() => onNavigateTab("systems-inventory")}
-                className="px-3.5 py-2 rounded-xl border border-[var(--bento-border)] bg-transparent hover:bg-[var(--bento-elevated)]/45 text-xs font-semibold text-[var(--bento-text)] cursor-pointer whitespace-nowrap"
+                className="px-3.5 py-2 rounded-md border border-[var(--bento-border)] bg-[var(--bento-bg)] hover:border-[var(--accent-border)] text-xs font-semibold text-[var(--bento-text)] cursor-pointer whitespace-nowrap"
               >
                 Inventory
               </button>
@@ -179,7 +177,7 @@ export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({
                 type="button"
                 onClick={onRefresh}
                 disabled={loading}
-                className="px-3 py-2 rounded-xl border border-[var(--bento-border)] bg-transparent hover:bg-[var(--bento-elevated)]/45 text-xs font-semibold text-[var(--bento-muted)] hover:text-[var(--bento-text)] inline-flex items-center gap-1.5 transition-colors disabled:opacity-50 cursor-pointer whitespace-nowrap"
+                className="px-3 py-2 rounded-md border border-[var(--bento-border)] bg-[var(--bento-bg)] hover:border-[var(--accent-border)] text-xs font-semibold text-[var(--bento-muted)] hover:text-[var(--bento-text)] inline-flex items-center gap-1.5 transition-colors disabled:opacity-50 cursor-pointer whitespace-nowrap"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin text-[var(--accent-pill-text)]" : ""}`} />
                 <span>Refresh</span>
@@ -486,18 +484,19 @@ export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({
               const numericCount = typeof count === "number" ? count : Number(count) || 0;
               const total = stats.totalWorkspaces || 1;
               const percent = Math.round((numericCount / total) * 100);
-              const barColor = type === "artist" ? "bg-[var(--accent-color)]" : "bg-blue-500";
+              const barColor = type === "artist" ? "bg-[var(--accent-color)]" : "bg-[var(--bento-subtle)]";
+              const label = type === "artist" ? "Artist OS" : "Legacy Brand (Retired)";
               return (
                 <div key={type} className="space-y-1.5">
                   <div className="flex items-center justify-between text-xs">
-                    <span className="capitalize font-semibold text-[var(--bento-text)]">{type} OS</span>
+                    <span className="font-semibold text-[var(--bento-text)]">{label}</span>
                     <span className="text-[var(--bento-muted)] font-mono tabular-nums">
                       {numericCount} ({percent}%)
                     </span>
                   </div>
-                  <div className="w-full h-1.5 rounded-full bg-[var(--bento-border)] overflow-hidden">
+                  <div className="w-full h-1.5 rounded-sm bg-[var(--bento-border)] overflow-hidden">
                     <div
-                      className={`h-full rounded-full ${barColor}`}
+                      className={`h-full rounded-sm ${barColor}`}
                       style={{ width: `${Math.max(percent, numericCount > 0 ? 4 : 0)}%` }}
                     />
                   </div>

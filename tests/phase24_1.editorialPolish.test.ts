@@ -300,6 +300,16 @@ describe("KEEDOHUB — PHASE 24.1: KH / CULTURE EDITORIAL EXPERIENCE & POLISH", 
         pillarLabel: "Design Futures",
       });
       assert.match(deterministicSvg, /Architectural &lt;Signal&gt; &amp; Form/);
+      assert.match(deterministicSvg, /preserveAspectRatio="xMidYMid meet"/);
+
+      const longTitleSvg = buildDeterministicEditorialSvg({
+        slug: "long-title-regression",
+        title: "How Independent Music Artists Turn Release Launch Rooms Into Multi-Quarter Career Momentum",
+        franchise: "next_up",
+        pillarLabel: "Artist Release Craft",
+      });
+      assert.match(longTitleSvg, /Multi-Quarter/);
+      assert.match(longTitleSvg, /Momentum/);
     });
   });
 

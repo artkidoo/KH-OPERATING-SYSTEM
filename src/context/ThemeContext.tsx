@@ -4,18 +4,18 @@ import { ColorTheme, ThemeMode, ThemeOption } from "../types";
 export const THEME_OPTIONS: ThemeOption[] = [
   {
     id: "keedohub-red",
-    name: "Crimson",
-    tagline: "Deep Studio Crimson",
-    primaryColor: "#991B1B",
-    secondaryColor: "#7F1D1D",
-    badgeBg: "rgba(153, 27, 27, 0.18)",
-    badgeText: "#DC2626",
-    glowColor: "rgba(153, 27, 27, 0.34)",
+    name: "Signal Red",
+    tagline: "Obsidian & Signal Red",
+    primaryColor: "#FF1E1E",
+    secondaryColor: "#DC1414",
+    badgeBg: "rgba(255, 30, 30, 0.14)",
+    badgeText: "#FF3B3B",
+    glowColor: "rgba(255, 30, 30, 0.25)",
   },
   {
     id: "flame-gold",
     name: "Amber",
-    tagline: "Deep Burnt Amber",
+    tagline: "Warm Studio Amber",
     primaryColor: "#B45309",
     secondaryColor: "#92400E",
     badgeBg: "rgba(180, 83, 9, 0.18)",
@@ -66,7 +66,7 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     } catch {
       // ignore
     }
-    return "keedohub-red"; // Default brand color is Crimson
+    return "keedohub-red"; // Default brand accent is Signal Red
   });
 
   const [themeMode, setThemeModeState] = useState<ThemeMode>(() => {
@@ -78,7 +78,7 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     } catch {
       // ignore
     }
-    return "dark"; // Default is sleek dark mode
+    return "dark"; // Default is Obsidian dark mode
   });
 
   const setColorTheme = (theme: ColorTheme) => {
@@ -122,13 +122,13 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
     const themeMeta = document.querySelector('meta[name="theme-color"]');
     if (themeMeta) {
-      themeMeta.setAttribute("content", activeConfig.primaryColor);
+      themeMeta.setAttribute("content", themeMode === "dark" ? "#080808" : "#F1EEE7");
     }
 
     const favicon = document.querySelector('link[rel="icon"]');
     if (favicon) {
       const accentHex = encodeURIComponent(activeConfig.primaryColor);
-      const monoHex = encodeURIComponent(themeMode === "dark" ? "#FFFFFF" : "#09090B");
+      const monoHex = encodeURIComponent(themeMode === "dark" ? "#F1EEE7" : "#080808");
       favicon.setAttribute(
         "href",
         `data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='110 115 295 220'%3E%3Cpath d='M 120 126 H 226 L 126 226 L 226 326 H 120 Z' fill='${accentHex}'/%3E%3Cpath d='M 180 226 L 286 126 V 202 H 346 V 126 H 396 V 326 H 346 V 250 H 286 V 326 Z' fill='${monoHex}'/%3E%3C/svg%3E`

@@ -53,7 +53,7 @@ export function CreativeBrainProvider({ children }: { children: ReactNode }) {
     {
       id: "init_msg",
       sender: "brain",
-      text: "Hi, I’m KH Chat.\n\nI help you understand your Artist OS or Brand OS, identify what is missing, and choose the next Keedohub action. What are you working on?",
+      text: "Hi, I’m KH Chat.\n\nI help you organize your Artist OS, spot release blockers, and choose your next career action. What are you working on?",
       timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
       suggestedActions: [
         { label: "Show my next step", actionTab: "overview" },
@@ -64,16 +64,13 @@ export function CreativeBrainProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!workspace?.id) return;
-    const isArtist = workspace.identityType === "artist";
     setMessages([{
       id: `init_${workspace.id}`,
       sender: "brain",
-      text: isArtist
-        ? "Hi, I’m KH Chat.\n\nI understand your Artist OS and can help with releases, artwork, content, promotion, and the next action in your workspace."
-        : "Hi, I’m KH Chat.\n\nI understand your Brand OS and can help identify missing business foundations, documents, digital presence, marketing, sales, and the next action for your business.",
+      text: "Hi, I’m KH Chat.\n\nI understand your Artist OS and can help with releases, artwork, content, promotion, and the next action in your workspace.",
       timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
     }]);
-  }, [workspace?.id, workspace?.identityType]);
+  }, [workspace?.id]);
 
   const openBrain = () => setIsOpen(true);
   const closeBrain = () => setIsOpen(false);
@@ -99,32 +96,19 @@ export function CreativeBrainProvider({ children }: { children: ReactNode }) {
       }
     } catch {
       // Graceful fallback for offline / preview transitions
-      const fallbackRecs: CreativeBrainRecommendation[] = [];
-      if (workspace.identityType === 'artist') {
-        fallbackRecs.push({
-          id: `rec_fallback_art`,
+      const fallbackRecs: CreativeBrainRecommendation[] = [
+        {
+          id: "rec_fallback_art",
           title: "Complete 3000x3000px Cover Artwork",
           category: "Release Blocker",
           priority: "high",
           whatIsMissing: "High-resolution master cover visual",
-          whyItMatters: "DSP platforms require strict 3000x3000px uncompressed artwork",
-          recommendedAction: "Request from KeedoHub Studio",
-          actionTab: "studio",
-          actionLabel: "Request Cover Design",
-        });
-      } else {
-        fallbackRecs.push({
-          id: `rec_fallback_brand`,
-          title: "Establish Brand Visual Direction",
-          category: "Project Blocker",
-          priority: "high",
-          whatIsMissing: "Brand design tokens & brand kit assets",
-          whyItMatters: "Visual consistency drives audience trust and brand conversion",
-          recommendedAction: "Define in Brand OS",
-          actionTab: "brand-os",
-          actionLabel: "Open Brand OS",
-        });
-      }
+          whyItMatters: "DSP platforms require crisp 3000x3000px square master artwork",
+          recommendedAction: "Open Artwork Studio",
+          actionTab: "command-center",
+          actionLabel: "Prepare Cover Direction",
+        },
+      ];
       setRecommendations(fallbackRecs);
     } finally {
       setIsLoadingRecs(false);
@@ -268,14 +252,11 @@ export function CreativeBrainProvider({ children }: { children: ReactNode }) {
   };
 
   const clearHistory = () => {
-    const isArtist = workspace?.identityType === "artist";
     setMessages([
       {
         id: "reset_msg",
         sender: "brain",
-        text: isArtist
-          ? "Your KH Chat context is refreshed.\n\nI’m ready to help with the next step in your Artist OS."
-          : "Your KH Chat context is refreshed.\n\nI’m ready to help with the next step in your Brand OS.",
+        text: "Your KH Chat context is refreshed.\n\nI’m ready to help with the next step in your Artist OS.",
         timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
       },
     ]);

@@ -223,8 +223,8 @@ export const CultureArticleView: React.FC<CultureArticleViewProps> = ({
         </div>
 
         {/* Cover Photography / Deterministic Editorial Cover */}
-        <figure className="rounded-2xl overflow-hidden border border-[var(--bento-border)] bg-[var(--bento-elevated)]">
-          <EditorialThumbnail article={article} aspectClassName="aspect-[16/8]" lazy={false} />
+        <figure className="rounded-lg overflow-hidden border border-[var(--bento-border)] bg-[var(--bento-elevated)]">
+          <EditorialThumbnail article={article} aspectClassName="aspect-[16/10]" lazy={false} />
           {article.coverCaption && (
             <figcaption className="px-4 py-2.5 border-t border-[var(--bento-border)] bg-[var(--bento-card)] font-mono text-[11px] text-[var(--bento-muted)]">
               {article.coverCaption}

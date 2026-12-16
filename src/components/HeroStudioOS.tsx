@@ -5,7 +5,6 @@ import {
   HomepageVariantConfig,
   PortfolioCaseStudy,
 } from "../types";
-import { useTheme } from "../context/ThemeContext";
 import { useAuth } from "../context/AuthContext";
 import { api } from "../services/api";
 import {
@@ -14,8 +13,9 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
-  Megaphone,
-  Music2,
+  Compass,
+  Disc3,
+  Headphones,
   Send,
 } from "lucide-react";
 import {
@@ -24,11 +24,17 @@ import {
   hasNoticeBanner,
   navigateToJournalSlug,
   navigateToPortfolioSlug,
-  resolveHomepageJournalCards,
   resolveHomepagePlanPair,
   resolveHomepagePortfolioCards,
 } from "./homepage/HomepageSharedHelpers";
 import { EditorialThumbnail } from "./culture/EditorialThumbnail";
+import { HeroCareerSystemVector } from "./homepage/HeroCareerSystemVector";
+import {
+  HOMEPAGE_CARD_BASE,
+  HOMEPAGE_CARD_INTERACTIVE,
+  HOMEPAGE_GRIDS,
+  HomepageSectionHeader,
+} from "./homepage/HomepageGridSystem";
 import {
   MembershipGridSkeleton,
   ResourceCardGridSkeleton,
@@ -43,6 +49,89 @@ interface HeroStudioOSProps {
   sharedContent?: HomepageSharedContentBundle;
 }
 
+const GROWTH_SYSTEM_STEPS = [
+  {
+    num: "01",
+    stage: "Release",
+    title: "Structure Release Architecture",
+    detail:
+      "Lock metadata, tracks, WAV masters, split sheets, and rollout dates inside the Release Launch Room.",
+  },
+  {
+    num: "02",
+    stage: "Create",
+    title: "Produce Artwork & Promo Kits",
+    detail:
+      "Generate 3000×3000 DSP-ready cover direction, visualizers, and press assets matched to your Artist DNA.",
+  },
+  {
+    num: "03",
+    stage: "Promote",
+    title: "Sustain Content Cadence",
+    detail:
+      "Plan hooks, teasers, and post-drop storytelling inside the Content Engine so momentum continues past week one.",
+  },
+  {
+    num: "04",
+    stage: "Discover",
+    title: "Reach Curators & Listeners",
+    detail:
+      "Publish opt-in release showcases, pitch directly to verified curators, and answer vetted industry calls.",
+  },
+  {
+    num: "05",
+    stage: "Grow",
+    title: "Convert Direct Audience",
+    detail:
+      "Build consented fan relationships, organize collaborator pitches, and follow clear next career actions.",
+  },
+];
+
+const INFRASTRUCTURE_CAPABILITIES = [
+  {
+    code: "01",
+    title: "Artist Identity & DNA",
+    summary:
+      "Unify stage positioning, genre palette, sonic references, biography variants, visual guardrails, and press kit anchors in one living record.",
+    outputs: "Sonic profile · Visual mood · Press bio · EPK base",
+  },
+  {
+    code: "02",
+    title: "Release Launch Room",
+    summary:
+      "Manage singles, EPs, and albums across every stage—from pre-release cover approval through release-day delivery and follow-through.",
+    outputs: "7-Pillar readiness · Tracklist & WAV vault · Timeline",
+  },
+  {
+    code: "03",
+    title: "Artwork & Creative Production",
+    summary:
+      "Commission studio-managed cover art and campaign deliverables or develop visual directions in Artwork Studio with full revision history.",
+    outputs: "3000×3000 sRGB masters · Motion loops · Review rooms",
+  },
+  {
+    code: "04",
+    title: "Content Engine",
+    summary:
+      "Turn each track into structured pre-save teasers, acoustic cuts, behind-the-stem breakdowns, and calendar-ready promo angles.",
+    outputs: "Release calendar · Gap detector · Platform hooks",
+  },
+  {
+    code: "05",
+    title: "Promotional Planning & Documents",
+    summary:
+      "Generate and store essential career paperwork—producer split sheets, management agreements, pitch decks, and electronic press kits.",
+    outputs: "Split sheets · EPK dossiers · Contracts & pitches",
+  },
+  {
+    code: "06",
+    title: "Career Management & Next Actions",
+    summary:
+      "Surface prioritized career tasks, review deliverables in the Client Review Room, and track curator submissions and fan signups cleanly.",
+    outputs: "Career map · Client Review Room · Fan CRM",
+  },
+];
+
 export const HeroStudioOS: React.FC<HeroStudioOSProps> = ({
   setActiveTab,
   openBriefModal,
@@ -51,22 +140,24 @@ export const HeroStudioOS: React.FC<HeroStudioOSProps> = ({
   variantConfig,
   sharedContent,
 }) => {
-  const { currentThemeConfig } = useTheme();
   const { user, workspaces, activeWorkspace, switchWorkspace } = useAuth();
   const activeRole = "artist" as const;
   const [blogPage, setBlogPage] = useState(0);
-  const itemsPerPage = 2;
-  const blogPosts = useMemo(
-    () => resolveHomepageJournalCards(sharedContent?.journalPosts, 12),
-    [sharedContent?.journalPosts]
-  );
+  const itemsPerPage = 3;
+
+  // Real published KH / CULTURE posts only — omit legacy customer brand articles and never show placeholders when CMS returns []
+  const blogPosts = useMemo(() => {
+    const source = Array.isArray(sharedContent?.journalPosts) ? sharedContent.journalPosts : [];
+    return source.filter((p) => p.pillar !== "brand");
+  }, [sharedContent?.journalPosts]);
+
   const totalPages = Math.max(1, Math.ceil(blogPosts.length / itemsPerPage));
   const currentBlogPosts = blogPosts.slice(blogPage * itemsPerPage, (blogPage + 1) * itemsPerPage);
+
   const [fetchedPortfolio, setFetchedPortfolio] = useState<PortfolioCaseStudy[]>([]);
   const [portfolioResolved, setPortfolioResolved] = useState<boolean>(
     sharedContent?.portfolio !== undefined
   );
-  const [selectedStageTile, setSelectedStageTile] = useState(0);
 
   const rawPortfolio =
     sharedContent?.portfolio !== undefined ? sharedContent.portfolio : fetchedPortfolio;
@@ -100,6 +191,24 @@ export const HeroStudioOS: React.FC<HeroStudioOSProps> = ({
     [rawPortfolio, activeRole]
   );
 
+  const discoveredArtists = useMemo(
+    () => (Array.isArray(sharedContent?.discoveredArtists) ? sharedContent.discoveredArtists : []),
+    [sharedContent?.discoveredArtists]
+  );
+
+  const discoveredReleases = useMemo(
+    () => (Array.isArray(sharedContent?.discoveredReleases) ? sharedContent.discoveredReleases : []),
+    [sharedContent?.discoveredReleases]
+  );
+
+  const publishedOpportunities = useMemo(
+    () =>
+      Array.isArray(sharedContent?.publishedOpportunities)
+        ? sharedContent.publishedOpportunities
+        : [],
+    [sharedContent?.publishedOpportunities]
+  );
+
   const { freePlan, proPlan } = useMemo(
     () => resolveHomepagePlanPair(sharedContent?.membershipPlans, activeRole),
     [sharedContent?.membershipPlans, activeRole]
@@ -108,795 +217,869 @@ export const HeroStudioOS: React.FC<HeroStudioOSProps> = ({
   const showSection = (id: HomepageVariantConfig["featuredSections"][number]) =>
     !variantConfig?.featuredSections?.length || variantConfig.featuredSections.includes(id);
 
-  const currentRole = {
-    osPath: "keedohub.os / artist-infrastructure",
+  const heroCopy = {
     eyebrow: /artists?.*business|brand/i.test(variantConfig?.heroEyebrow || "")
-      ? "KEEDOHUB · CREATIVE INFRASTRUCTURE FOR MUSIC ARTISTS"
-      : variantConfig?.heroEyebrow ||
-        "KEEDOHUB · CREATIVE INFRASTRUCTURE FOR MUSIC ARTISTS",
-    title: /artists?.*business|brand/i.test(variantConfig?.artistHeadline || "")
-      ? "Creative infrastructure for artists—from release day through ongoing promotion."
-      : variantConfig?.artistHeadline ||
-        "Creative infrastructure for artists—from release day through ongoing promotion.",
-    description:
+      ? "KEEDOHUB — ARTIST CAREER OPERATING PLATFORM"
+      : variantConfig?.heroEyebrow || "KEEDOHUB — YOUR MUSIC CAREER, IN MOTION",
+    headline: /artists?.*business|brand/i.test(variantConfig?.artistHeadline || "")
+      ? "Your music career, in motion."
+      : variantConfig?.artistHeadline || "Your music career, in motion.",
+    subheadline:
       variantConfig?.artistSubheadline ||
-      "Releasing a song is only half the work. Stay visible after distribution with structured Artist DNA, 3000px cover direction, ongoing promo content, and press-ready release systems.",
-    stageCode: "ARTIST RELEASE OS",
-    stageFocus: "Release Readiness & Post-Drop Promotion",
-    stageTiles: [
-      {
-        code: "01",
-        title: "Artist DNA",
-        detail: "Bio, sound & visual direction",
-        output: "Locked bio, sonic tags, visual palette & press positioning",
-      },
-      {
-        code: "02",
-        title: "Cover 3000px",
-        detail: "DSP release artwork",
-        output: "Uncompressed 3000×3000px sRGB cover art + sleeve variants",
-      },
-      {
-        code: "03",
-        title: "Post-Drop Promo",
-        detail: "Content angles & rollout kits",
-        output: "Spotify 9:16 Canvas loops, lyric clips & post-release ideas",
-      },
-      {
-        code: "04",
-        title: "Press & Vault",
-        detail: "EPKs, masters & split sheets",
-        output: "Signed split sheets, WAV masters, stems & EPK press kit",
-      },
-    ],
+      "The Artist Career Operating Platform for independent music artists. Structure your Artist DNA, prepare releases, produce 3000px cover artwork and promo campaigns, discover opportunities, and grow real audiences.",
+    primaryCta: user ? "Open Artist Workspace" : variantConfig?.primaryCtaLabel || "Start as an Artist",
+    secondaryCta: "Explore Music & Artists",
   };
 
-  const handleOpenWorkspace = (identity: "artist" | "brand" = "artist") => {
+  const handleOpenWorkspace = () => {
     if (!user) {
       openSignup("artist");
       return;
     }
     const targetWs = workspaces.find((w) => w.identityType === "artist") || workspaces[0];
-    if (!targetWs && activeWorkspace && activeWorkspace.identityType !== identity) {
-      openBriefModal("artist");
-      return;
-    }
-    if (targetWs) {
+    if (targetWs && (!activeWorkspace || activeWorkspace.id !== targetWs.id)) {
       switchWorkspace(targetWs.id);
     }
     setActiveTab("command-center");
   };
 
-  const activeTile = currentRole.stageTiles[selectedStageTile] || currentRole.stageTiles[0];
-  const primaryCtaText = user ? "Open Artist Workspace" : "Open Artist Workspace";
-  const secondaryCtaText = "Start Release Brief";
+  const handleNavigatePublicArtist = (slug: string) => {
+    if (typeof window !== "undefined") {
+      window.history.pushState({ tab: "public-artist", slug }, "", `/artist/${encodeURIComponent(slug)}`);
+    }
+    setActiveTab("public-artist");
+  };
+
+  const handleNavigatePublicRelease = (slug: string) => {
+    if (typeof window !== "undefined") {
+      window.history.pushState({ tab: "public-release", slug }, "", `/r/${encodeURIComponent(slug)}`);
+    }
+    setActiveTab("public-release");
+  };
+
+  const hasDiscoveryItems =
+    discoveredArtists.length > 0 || discoveredReleases.length > 0 || portfolioCards.length > 0;
 
   return (
-    <div
-      data-homepage-variant="studio_os_classic"
-      className="relative overflow-x-clip pt-1 sm:pt-3 pb-8 sm:pb-12"
-    >
-      {/* Subtle architectural background grid & ambient glow */}
-      <div className="pointer-events-none absolute inset-0 bg-bento-grid opacity-30" />
-      <div
-        className="pointer-events-none absolute top-1/4 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[300px] sm:w-[560px] h-[300px] sm:h-[560px] rounded-full blur-[110px] sm:blur-[140px] opacity-10"
-        style={{ backgroundColor: currentThemeConfig.primaryColor }}
-      />
+    <div className="space-y-14 sm:space-y-20 pb-14 sm:pb-20 text-left">
+      {/* Shared CMS Notice Banner */}
+      {hasNoticeBanner(sharedContent) && (
+        <div className="bg-[var(--bento-card)] border border-[var(--bento-border)] rounded-lg px-4 py-2.5 flex items-center justify-between gap-3 text-xs font-mono text-[var(--bento-text)]">
+          <span className="truncate">{sharedContent?.systemNoticeBanner?.text}</span>
+          <span className="shrink-0 text-[10px] uppercase tracking-[0.18em] text-[#FF1E1E] font-bold">
+            Notice
+          </span>
+        </div>
+      )}
 
-      <div className="relative z-10 space-y-5 sm:space-y-8">
-        {/* Shared CMS Notice Banner */}
-        {hasNoticeBanner(sharedContent) && (
-          <div className="workspace-os-panel border-[var(--accent-border)] bg-[var(--accent-light)] px-3.5 py-2 flex items-center justify-between gap-3 text-xs font-mono text-[var(--bento-text)]">
-            <span className="truncate">{sharedContent?.systemNoticeBanner?.text}</span>
-            <span className="shrink-0 text-[10px] font-bold uppercase tracking-wider text-[var(--accent-pill-text)]">
-              Update
+      {/* =================================================================
+          A. HERO — Immediate Value, Audience Clarity, Custom Vector Visual
+         ================================================================= */}
+      {showSection("hero") && (
+        <section
+          aria-labelledby="homepage-hero-heading"
+          className="border border-[var(--bento-border)] bg-[var(--bento-card)] rounded-lg overflow-hidden"
+        >
+          {/* Editorial Top Strip */}
+          <div className="px-5 sm:px-8 py-3 border-b border-[var(--bento-border)] bg-[var(--bento-bg)] flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <span className="w-2 h-2 bg-[#FF1E1E] inline-block shrink-0" aria-hidden="true" />
+              <span className="font-mono text-[10px] sm:text-[11px] font-bold uppercase tracking-[0.18em] text-[var(--bento-muted)]">
+                {heroCopy.eyebrow}
+              </span>
+            </div>
+            <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-[var(--bento-subtle)]">
+              For Independent Music Artists &amp; Listeners
             </span>
           </div>
-        )}
 
-        {/* Crisp Transparent Animated Vector Creative Workstation (Direct SVG, theme-adaptive) */}
-        <svg
-          role="img"
-          aria-label="Animated vector creative workstation laptop"
-          viewBox="0 0 380 232"
-          fill="none"
-          xmlns="http://www.w3.org/2000/svg"
-          className="kh-vector-laptop mx-auto block w-full max-w-[360px] sm:max-w-[400px] h-auto select-none my-1 sm:my-2 pointer-events-none"
-        >
-          {/* Subtle precision corner registration marks */}
-          <path d="M18 14 H28 M18 14 V24" stroke="var(--bento-subtle)" strokeOpacity="0.45" strokeWidth="1.2" strokeLinecap="round" />
-          <path d="M362 14 H352 M362 14 V24" stroke="var(--bento-subtle)" strokeOpacity="0.45" strokeWidth="1.2" strokeLinecap="round" />
-
-          {/* Vector Laptop Lid / Outer Shell */}
-          <rect
-            x="48"
-            y="14"
-            width="284"
-            height="182"
-            rx="12"
-            fill="transparent"
-            stroke="var(--bento-border)"
-            strokeWidth="2"
-          />
-          {/* Inner Display Viewport */}
-          <rect
-            x="58"
-            y="24"
-            width="264"
-            height="162"
-            rx="6"
-            fill="transparent"
-            stroke="var(--bento-border)"
-            strokeWidth="1"
-          />
-
-          {/* Top App Toolbar Line */}
-          <line x1="58" y1="42" x2="322" y2="42" stroke="var(--bento-border)" strokeWidth="1" />
-          <circle cx="69" cy="33" r="2.2" fill="var(--accent-color)" />
-          <circle cx="77" cy="33" r="2.2" fill="var(--bento-subtle)" fillOpacity="0.6" />
-          <circle cx="85" cy="33" r="2.2" fill="var(--bento-subtle)" fillOpacity="0.4" />
-          <rect x="148" y="30" width="84" height="6" rx="3" fill="var(--bento-muted)" fillOpacity="0.22" />
-          <rect x="292" y="29" width="20" height="8" rx="4" fill="var(--accent-color)" fillOpacity="0.85" />
-
-          {/* Left Layer Stack Panel */}
-          <line x1="112" y1="42" x2="112" y2="164" stroke="var(--bento-border)" strokeWidth="1" />
-          <rect x="66" y="54" width="38" height="10" rx="3" fill="var(--accent-color)" fillOpacity="0.16" stroke="var(--accent-color)" strokeOpacity="0.55" strokeWidth="0.9" />
-          <rect x="70" y="57.5" width="22" height="3" rx="1.5" fill="var(--bento-text)" fillOpacity="0.85" />
-          <rect x="66" y="70" width="38" height="10" rx="3" fill="transparent" stroke="var(--bento-border)" strokeWidth="0.8" />
-          <rect x="70" y="73.5" width="26" height="3" rx="1.5" fill="var(--bento-muted)" fillOpacity="0.55" className="kh-vec-layer-pulse" />
-          <rect x="66" y="86" width="38" height="10" rx="3" fill="transparent" stroke="var(--bento-border)" strokeWidth="0.8" />
-          <rect x="70" y="89.5" width="18" height="3" rx="1.5" fill="var(--bento-muted)" fillOpacity="0.45" />
-          <rect x="66" y="102" width="38" height="10" rx="3" fill="transparent" stroke="var(--bento-border)" strokeWidth="0.8" />
-          <rect x="70" y="105.5" width="28" height="3" rx="1.5" fill="var(--bento-muted)" fillOpacity="0.35" />
-
-          {/* Center Vector Artboard */}
-          <rect
-            x="124"
-            y="52"
-            width="136"
-            height="102"
-            rx="6"
-            fill="transparent"
-            stroke="var(--bento-border)"
-            strokeWidth="1.2"
-          />
-          {/* Artboard Grid Guides */}
-          <line x1="192" y1="52" x2="192" y2="154" stroke="var(--bento-border)" strokeDasharray="3 3" strokeWidth="0.8" />
-          <line x1="124" y1="103" x2="260" y2="103" stroke="var(--bento-border)" strokeDasharray="3 3" strokeWidth="0.8" />
-
-          {/* Left Cover / Identity Composition Frame inside Artboard */}
-          <rect
-            x="134"
-            y="64"
-            width="54"
-            height="54"
-            rx="4"
-            fill="transparent"
-            stroke="var(--bento-border)"
-            strokeWidth="1"
-          />
-          {/* Animated Rotating Orbital Vector Geometry */}
-          <g className="kh-vec-orbit">
-            <circle
-              cx="161"
-              cy="91"
-              r="16"
-              stroke="var(--bento-text)"
-              strokeOpacity="0.7"
-              strokeWidth="1.2"
-              strokeDasharray="18 6"
-            />
-            <circle cx="177" cy="91" r="2.3" fill="var(--accent-color)" />
-          </g>
-          <circle cx="161" cy="91" r="5" fill="var(--accent-color)" />
-
-          {/* Animated Vector Bezier Curve Drawing */}
-          <path
-            d="M196 112 C206 72, 224 72, 234 94 C240 107, 246 80, 252 68"
-            stroke="var(--accent-color)"
-            strokeWidth="2"
-            strokeLinecap="round"
-            className="kh-vec-draw"
-          />
-          <circle cx="196" cy="112" r="2.2" fill="var(--bento-text)" />
-          <circle cx="252" cy="68" r="2.2" fill="var(--accent-color)" />
-
-          {/* Artboard Typography Placeholder Lines */}
-          <rect x="196" y="124" width="48" height="5" rx="2.5" fill="var(--bento-text)" fillOpacity="0.85" />
-          <rect x="196" y="133" width="34" height="3.5" rx="1.75" fill="var(--bento-muted)" fillOpacity="0.55" />
-          <rect x="134" y="126" width="40" height="4" rx="2" fill="var(--bento-muted)" fillOpacity="0.45" />
-          <rect x="134" y="134" width="28" height="3" rx="1.5" fill="var(--bento-muted)" fillOpacity="0.3" />
-
-          {/* Right Vector Inspector Panel */}
-          <line x1="270" y1="42" x2="270" y2="164" stroke="var(--bento-border)" strokeWidth="1" />
-          <rect x="278" y="54" width="36" height="18" rx="3" fill="transparent" stroke="var(--bento-border)" strokeWidth="0.9" />
-          <rect x="282" y="59" width="8" height="8" rx="2" fill="var(--accent-color)" />
-          <rect x="293" y="59" width="8" height="8" rx="2" fill="var(--bento-text)" fillOpacity="0.8" />
-          <rect x="304" y="59" width="6" height="8" rx="1.5" fill="var(--bento-muted)" fillOpacity="0.4" />
-          <rect x="278" y="80" width="36" height="4" rx="2" fill="var(--bento-muted)" fillOpacity="0.5" />
-          <rect x="278" y="88" width="28" height="4" rx="2" fill="var(--bento-muted)" fillOpacity="0.3" />
-          <rect x="278" y="100" width="36" height="24" rx="3" fill="transparent" stroke="var(--bento-border)" strokeWidth="0.9" />
-          <path d="M283 116 L291 109 L298 114 L308 106" stroke="var(--accent-color)" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
-
-          {/* Bottom Timeline Strip inside Vector Screen */}
-          <line x1="58" y1="164" x2="322" y2="164" stroke="var(--bento-border)" strokeWidth="1" />
-          <rect x="72" y="172" width="164" height="4" rx="2" fill="var(--bento-border)" strokeOpacity="0.7" />
-          <g className="kh-vec-playhead">
-            <rect x="72" y="172" width="32" height="4" rx="2" fill="var(--accent-color)" />
-            <circle cx="104" cy="174" r="3" fill="var(--bento-text)" />
-          </g>
-          <rect x="252" y="171" width="56" height="6" rx="3" fill="var(--bento-muted)" fillOpacity="0.3" />
-
-          {/* Vector Laptop Aluminum Unibody Base */}
-          <path
-            d="M22 198 H358 C362 198 364 202 362 205 L351 212 C348 214 344 215 339 215 H41 C36 215 32 214 29 212 L18 205 C16 202 18 198 22 198 Z"
-            fill="transparent"
-            stroke="var(--bento-border)"
-            strokeWidth="1.6"
-          />
-          {/* Thumb Opening Notch */}
-          <path
-            d="M164 198 H216 V201 C216 202.5 214.5 203.5 213 203.5 H167 C165.5 203.5 164 202.5 164 201 V198 Z"
-            fill="transparent"
-            stroke="var(--bento-border)"
-            strokeWidth="1"
-          />
-        </svg>
-
-        {/* Hero Matrix: Transparent Frosted OS Windows */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5 items-stretch">
-          {/* Left OS Window: Track Toggle, Value Prop, Concise CTAs */}
-          <div className="lg:col-span-7 workspace-os-glass p-4 sm:p-7 flex flex-col justify-between space-y-5 text-left relative overflow-hidden">
-            <div className="space-y-4 relative z-10">
-              {/* Top OS Window Header Bar */}
-              <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-[var(--bento-border)] font-mono text-[10px] text-[var(--bento-muted)]">
-                <div className="flex items-center gap-2 min-w-0">
-                  <span className="h-2 w-2 rounded-full bg-[var(--accent-color)] shrink-0" />
-                  <span className="truncate font-bold text-[var(--bento-text)]">
-                    {currentRole.osPath}
-                  </span>
-                </div>
-                <span className="shrink-0 uppercase tracking-wider text-[var(--accent-pill-text)] font-bold">
-                  Artist Release OS
-                </span>
-              </div>
-
-              {/* Artist Workflow Focus Pills (No Role Switcher) */}
-              <div className="workspace-os-panel flex flex-wrap items-center justify-between gap-2 px-3 py-2 font-mono text-[10px]">
-                <span className="uppercase tracking-wider font-bold text-[var(--accent-pill-text)]">
-                  Built Exclusively for Music Artists
-                </span>
-                <span className="text-[var(--bento-muted)]">
-                  Releases · Post-Drop Promo · Visuals · EPKs
-                </span>
-              </div>
-
-              <div className="space-y-2.5 pt-1">
-                <div className="flex items-center gap-2 font-mono text-[10px] sm:text-[11px] font-bold uppercase tracking-[0.18em] text-[var(--accent-pill-text)]">
-                  <span className="h-[2px] w-4 bg-theme-accent shrink-0" />
-                  <span>{currentRole.eyebrow}</span>
-                </div>
-                <h1 className="font-['Space_Grotesk'] text-2xl sm:text-4xl lg:text-[42px] font-bold tracking-tight text-[var(--bento-text)] leading-[1.08] [text-wrap:balance]">
-                  {currentRole.title}
+          <div className="grid grid-cols-1 lg:grid-cols-12 items-stretch">
+            {/* Left: Direct Positioning + Primary & Secondary CTAs */}
+            <div className="lg:col-span-7 p-6 sm:p-10 lg:p-12 flex flex-col justify-between gap-8 border-b lg:border-b-0 lg:border-r border-[var(--bento-border)]">
+              <div className="space-y-5">
+                <h1
+                  id="homepage-hero-heading"
+                  className="font-['Space_Grotesk'] text-3xl sm:text-5xl xl:text-[3.5rem] font-extrabold tracking-tight text-[var(--bento-text)] leading-[1.03] max-w-2xl"
+                >
+                  {heroCopy.headline}
                 </h1>
-                <p className="text-xs sm:text-sm md:text-base text-[var(--bento-muted)] max-w-xl leading-relaxed">
-                  {currentRole.description}
+
+                <p className="text-sm sm:text-base text-[var(--bento-muted)] max-w-xl leading-relaxed">
+                  {heroCopy.subheadline}
+                </p>
+
+                {/* Clarity bar answering What / Who / Problems Solved / Why Join */}
+                <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3 pt-4 border-t border-[var(--bento-border)]">
+                  <div>
+                    <dt className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#FF1E1E] font-bold">
+                      Who it is for
+                    </dt>
+                    <dd className="text-xs text-[var(--bento-text)] mt-1 leading-snug">
+                      Independent &amp; emerging recording artists—plus listeners discovering new releases.
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#FF1E1E] font-bold">
+                      What it solves
+                    </dt>
+                    <dd className="text-xs text-[var(--bento-text)] mt-1 leading-snug">
+                      Replaces scattered release docs, stalled post-drop promo, and disconnected creative briefs.
+                    </dd>
+                  </div>
+                </dl>
+              </div>
+
+              <div className="space-y-4">
+                <div className="flex flex-wrap items-center gap-3">
+                  <button
+                    id="hero-primary-artist-cta"
+                    type="button"
+                    onClick={handleOpenWorkspace}
+                    className="inline-flex items-center gap-2 px-5 py-3 rounded-md bg-theme-accent text-white font-['Space_Grotesk'] font-bold text-sm hover:opacity-95 transition-opacity cursor-pointer"
+                  >
+                    <span>{heroCopy.primaryCta}</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </button>
+
+                  <button
+                    id="hero-secondary-discover-cta"
+                    type="button"
+                    onClick={() => setActiveTab("trending")}
+                    className="inline-flex items-center gap-2 px-5 py-3 rounded-md border border-[var(--bento-border)] bg-[var(--bento-bg)] hover:bg-[var(--bento-elevated)] text-[var(--bento-text)] font-['Space_Grotesk'] font-semibold text-sm transition-colors cursor-pointer"
+                  >
+                    <Headphones className="w-4 h-4 text-[#FF1E1E]" />
+                    <span>{heroCopy.secondaryCta}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => openBriefModal("artist")}
+                    className="inline-flex items-center gap-1.5 px-3 py-3 text-xs font-mono font-semibold uppercase tracking-wider text-[var(--bento-muted)] hover:text-[var(--bento-text)] transition-colors cursor-pointer"
+                  >
+                    <Send className="w-3.5 h-3.5" />
+                    <span>Submit Studio Brief</span>
+                  </button>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-[11px] font-mono text-[var(--bento-subtle)]">
+                  <span>100% Artist Ownership</span>
+                  <span aria-hidden="true">/</span>
+                  <span>3000×3000 DSP Cover Spec</span>
+                  <span aria-hidden="true">/</span>
+                  <span>Managed Production &amp; Direct Fan Lists</span>
+                </div>
+              </div>
+            </div>
+
+            {/* Right: Custom Editorial Vector Illustration (RELEASE -> GROW) */}
+            <div className="lg:col-span-5 bg-[#080808] text-[#F1EEE7] flex flex-col justify-between">
+              <div className="flex-1 flex items-center justify-center bg-[#080808]">
+                <HeroCareerSystemVector />
+              </div>
+
+              <div className="p-5 sm:p-6 border-t border-[#252525] bg-[#0B0B0B] space-y-2.5">
+                <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-[0.16em] text-[#A1A1AA]">
+                  <span>ONE CAREER SYSTEM</span>
+                  <span className="text-[#FF1E1E] font-bold">RELEASE → GROW</span>
+                </div>
+                <p className="text-xs text-[#F1EEE7] leading-relaxed">
+                  Unite Artist DNA, Launch Room timelines, visual production, ongoing promo content, curator outreach, and fan capture—without leaving your release hub.
                 </p>
               </div>
             </div>
-
-            <div className="space-y-3 relative z-10">
-              <div className="grid grid-cols-2 gap-2.5">
-                <button
-                  id="hero-primary-cta-btn"
-                  type="button"
-                  onClick={() => handleOpenWorkspace(activeRole)}
-                  className="flex min-h-11 min-w-0 items-center justify-center gap-1.5 px-3 sm:px-5 py-2.5 rounded-xl bg-theme-accent font-bold text-xs sm:text-sm font-['Space_Grotesk'] shadow-sm transition-opacity hover:opacity-95 cursor-pointer"
-                >
-                  <span className="truncate">{primaryCtaText}</span>
-                  <ArrowRight className="w-3.5 h-3.5 shrink-0" />
-                </button>
-
-                <button
-                  id="hero-request-brief-btn"
-                  type="button"
-                  onClick={() => openBriefModal(activeRole)}
-                  className="workspace-os-panel flex min-h-11 min-w-0 items-center justify-center gap-1.5 px-3 sm:px-5 py-2.5 text-[var(--bento-text)] font-semibold text-xs sm:text-sm hover:border-[var(--accent-border)] transition-colors cursor-pointer"
-                >
-                  <Send className="w-3.5 h-3.5 shrink-0 text-[var(--accent-pill-text)]" />
-                  <span className="truncate">{secondaryCtaText}</span>
-                </button>
-              </div>
-            </div>
           </div>
+        </section>
+      )}
 
-          {/* Right Stage: Transparent Creative Studio Matrix OS (Interactive Tile Readout, Blinking Green Indicator) */}
-          <div className="lg:col-span-5 workspace-os-glass p-4 sm:p-6 flex flex-col justify-between gap-4 relative overflow-hidden">
-            {/* Clean architectural top index */}
-            <div className="flex items-center justify-between gap-2 border-b border-[var(--bento-border)] pb-3">
-              <div>
-                <div className="font-mono text-[10px] font-bold uppercase tracking-[0.18em] text-[var(--accent-pill-text)]">
-                  {currentRole.stageCode}
-                </div>
-                <div className="font-['Space_Grotesk'] text-sm sm:text-base font-bold text-[var(--bento-text)] mt-0.5">
-                  {currentRole.stageFocus}
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setActiveTab("resources")}
-                className="inline-flex items-center gap-1 rounded-lg border border-[var(--bento-border)] bg-transparent px-2.5 py-1.5 font-mono text-[10px] font-semibold text-[var(--bento-text)] hover:border-[var(--accent-border)] transition-colors cursor-pointer shrink-0 whitespace-nowrap"
-              >
-                <span>Pathways</span>
-                <ArrowUpRight className="w-3 h-3" />
-              </button>
-            </div>
+      {/* =================================================================
+          B. THE ARTIST GROWTH SYSTEM — Normalized 2 -> 3 -> 5 Responsive Grid
+         ================================================================= */}
+      {showSection("workflow") && (
+        <section id="post-release-momentum" aria-labelledby="growth-system-heading" className="space-y-6">
+          <HomepageSectionHeader
+            kicker="01 / THE ARTIST GROWTH SYSTEM"
+            title="Release → Create → Promote → Discover → Grow"
+            headingId="growth-system-heading"
+            description="Distribution gets your song on streaming platforms. KeedoHub powers the creative and promotional infrastructure around every release."
+          />
 
-            {/* Transparent 2x2 Creative OS Matrix */}
-            <div className="grid grid-cols-2 gap-2.5 flex-1">
-              {currentRole.stageTiles.map((tile, idx) => {
-                const isFocused = selectedStageTile === idx;
-                return (
-                  <button
-                    key={tile.code}
-                    type="button"
-                    onClick={() => setSelectedStageTile(idx)}
-                    className={`rounded-xl border p-3 sm:p-3.5 flex flex-col justify-between gap-2 text-left transition-colors duration-150 cursor-pointer relative overflow-hidden ${
-                      isFocused
-                        ? "border-emerald-500/50 bg-emerald-500/[0.06] shadow-xs"
-                        : "bg-transparent border-[var(--bento-border)] hover:border-[var(--accent-border)] workspace-os-row"
-                    }`}
-                  >
-                    <div className="flex items-center justify-between font-mono text-[10px] text-[var(--bento-subtle)]">
-                      <span className="text-[var(--accent-pill-text)] font-bold tabular-nums">
-                        {tile.code}
-                      </span>
-                      <span
-                        aria-hidden="true"
-                        className={`h-2 w-2 rounded-full ${
-                          isFocused ? "bg-emerald-500 kh-green-blink" : "bg-[var(--bento-border)]"
-                        }`}
-                      />
-                    </div>
-                    <div>
-                      <div className="font-['Space_Grotesk'] text-xs sm:text-sm font-bold text-[var(--bento-text)] leading-snug">
-                        {tile.title}
-                      </div>
-                      <p className="text-[11px] text-[var(--bento-muted)] mt-0.5 leading-snug">
-                        {tile.detail}
-                      </p>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* Live Selected Module Output Readout */}
-            <div className="workspace-os-panel px-3 py-2.5 flex items-center justify-between gap-2 text-[11px]">
-              <div className="min-w-0">
-                <span className="font-mono text-[9px] font-bold uppercase tracking-wider text-emerald-500 block">
-                  Module {activeTile.code} Output
-                </span>
-                <span className="text-[var(--bento-text)] font-medium block truncate">
-                  {activeTile.output}
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={() => handleOpenWorkspace(activeRole)}
-                className="text-[var(--accent-pill-text)] font-mono text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer shrink-0 whitespace-nowrap hover:underline"
-              >
-                <span>Open</span>
-                <ArrowRight className="w-3 h-3" />
-              </button>
-            </div>
-          </div>
-        </div>
-
-        {/* Artist Creative Infrastructure Pillars: Release Preparation vs Post-Release Momentum */}
-        {showSection("tracks") && (
-          <div id="homepage-visitor-path" className="space-y-5 sm:space-y-7">
-            <section className="grid grid-cols-1 md:grid-cols-2 gap-3.5 sm:gap-5">
-              <article
-                id="artists"
-                className="workspace-os-glass scroll-mt-28 p-4 sm:p-6 text-left flex flex-col justify-between space-y-4"
+          <div className={HOMEPAGE_GRIDS.growthSystem}>
+            {GROWTH_SYSTEM_STEPS.map((item, idx) => (
+              <div
+                key={item.num}
+                className={`${HOMEPAGE_CARD_BASE} p-4 sm:p-5 gap-4 hover:bg-[var(--bento-card-hover)] ${
+                  idx === GROWTH_SYSTEM_STEPS.length - 1
+                    ? "col-span-2 md:col-span-2 lg:col-span-1"
+                    : ""
+                }`}
               >
                 <div className="space-y-2.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 sm:gap-3 min-w-0">
-                      <span className="flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-xl border border-[var(--accent-border)] bg-[var(--accent-light)] text-[var(--accent-pill-text)] shrink-0">
-                        <Music2 className="h-4 w-4" />
-                      </span>
-                      <div className="min-w-0">
-                        <p className="font-mono text-[9px] sm:text-[10px] font-bold uppercase tracking-wider text-[var(--accent-pill-text)]">
-                          RELEASE INFRASTRUCTURE
-                        </p>
-                        <h2 className="font-['Space_Grotesk'] text-base sm:text-xl font-bold text-[var(--bento-text)] leading-tight truncate">
-                          Release Preparation &amp; Visuals
-                        </h2>
-                      </div>
-                    </div>
-                    <span className="hidden sm:inline font-mono text-[10px] text-[var(--bento-subtle)] tabular-nums">
-                      01
+                  <div className="flex items-center justify-between font-mono text-[11px] font-bold">
+                    <span className="text-[#FF1E1E]">{item.num}</span>
+                    <span className="uppercase tracking-[0.14em] text-[var(--bento-subtle)]">
+                      {item.stage}
                     </span>
                   </div>
-                  <p className="text-xs leading-relaxed text-[var(--bento-muted)]">
-                    Organize Artist DNA, upload release audio, lock 3000×3000 DSP cover direction, and keep every file ready before drop day.
-                  </p>
-                  <ul className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-xs text-[var(--bento-text)]">
-                    {[
-                      "3000×3000 cover artwork",
-                      "Audio player & release cards",
-                      "Press kit & artist bio",
-                      "Approved master asset vault",
-                    ].map((item) => (
-                      <li key={item} className="flex items-start gap-1.5">
-                        <Check className="mt-0.5 h-3 w-3 shrink-0 text-[var(--accent-pill-text)]" />
-                        <span className="leading-tight">{item}</span>
-                      </li>
-                    ))}
-                  </ul>
+                  <h3 className="font-['Space_Grotesk'] text-sm sm:text-base font-bold text-[var(--bento-text)] leading-snug">
+                    {item.title}
+                  </h3>
                 </div>
+                <p className="text-xs text-[var(--bento-muted)] leading-relaxed">{item.detail}</p>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* =================================================================
+          C. CREATIVE INFRASTRUCTURE — Normalized 2 -> 3 Responsive Grid
+         ================================================================= */}
+      {showSection("capabilities") && (
+        <section id="capabilities" aria-labelledby="infrastructure-heading" className="space-y-6">
+          <HomepageSectionHeader
+            kicker="02 / CREATIVE INFRASTRUCTURE"
+            title="Every core workflow an independent artist needs"
+            headingId="infrastructure-heading"
+            action={
+              <button
+                type="button"
+                onClick={() => setActiveTab("for-artists")}
+                className="inline-flex items-center gap-1.5 text-xs font-mono font-bold uppercase tracking-wider text-[var(--bento-text)] hover:text-[#FF1E1E] transition-colors cursor-pointer"
+              >
+                <span>Inspect Artist Workflows</span>
+                <ArrowUpRight className="w-3.5 h-3.5" />
+              </button>
+            }
+          />
+
+          <div className={HOMEPAGE_GRIDS.infrastructure}>
+            {INFRASTRUCTURE_CAPABILITIES.map((cap) => (
+              <div key={cap.code} className={`${HOMEPAGE_CARD_BASE} p-4 sm:p-6 gap-4`}>
+                <div className="space-y-2">
+                  <div className="font-mono text-[11px] font-bold text-[#FF1E1E]">{cap.code}</div>
+                  <h3 className="font-['Space_Grotesk'] text-sm sm:text-lg font-bold text-[var(--bento-text)] leading-snug">
+                    {cap.title}
+                  </h3>
+                  <p className="text-xs sm:text-sm text-[var(--bento-muted)] leading-relaxed">
+                    {cap.summary}
+                  </p>
+                </div>
+                <div className="pt-3 border-t border-[var(--bento-border)] font-mono text-[10px] uppercase tracking-wider text-[var(--bento-subtle)]">
+                  {cap.outputs}
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* =================================================================
+          D. ARTIST DISCOVERY — Normalized 2 -> 4 Responsive Card Grids
+         ================================================================= */}
+      {showSection("portfolio") && (
+        <section id="discovery" aria-labelledby="discovery-heading" className="space-y-6">
+          <HomepageSectionHeader
+            kicker="03 / ARTIST DISCOVERY"
+            title="Artists, releases & approved visual direction"
+            headingId="discovery-heading"
+            action={
+              <div className="flex items-center gap-4">
                 <button
                   type="button"
-                  onClick={() => handleOpenWorkspace("artist")}
-                  className="inline-flex w-full sm:w-fit min-h-10 items-center justify-center gap-1.5 rounded-xl bg-theme-accent px-4 py-2 text-xs font-bold transition-opacity hover:opacity-95 cursor-pointer"
+                  onClick={() => setActiveTab("trending")}
+                  className="inline-flex items-center gap-1.5 text-xs font-mono font-bold uppercase tracking-wider text-[var(--bento-text)] hover:text-[#FF1E1E] transition-colors cursor-pointer"
                 >
-                  <span className="truncate">{user ? "Open Artist OS" : "Enter Artist OS"}</span>
-                  <ArrowRight className="h-3.5 w-3.5 shrink-0" />
+                  <span>Open Discovery Network</span>
+                  <ArrowUpRight className="w-3.5 h-3.5" />
                 </button>
-              </article>
-
-              <article
-                id="post-release-momentum"
-                className="workspace-os-glass scroll-mt-28 p-4 sm:p-6 text-left flex flex-col justify-between space-y-4"
-              >
-                <div className="space-y-2.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 sm:gap-3 min-w-0">
-                      <span className="flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-xl border border-amber-500/25 bg-amber-500/10 text-amber-500 shrink-0">
-                        <Megaphone className="h-4 w-4" />
-                      </span>
-                      <div className="min-w-0">
-                        <p className="font-mono text-[9px] sm:text-[10px] font-bold uppercase tracking-wider text-amber-500">
-                          AFTER DISTRIBUTION
-                        </p>
-                        <h2 className="font-['Space_Grotesk'] text-base sm:text-xl font-bold text-[var(--bento-text)] leading-tight truncate">
-                          Ongoing Promotion &amp; Momentum
-                        </h2>
-                      </div>
-                    </div>
-                    <span className="hidden sm:inline font-mono text-[10px] text-[var(--bento-subtle)] tabular-nums">
-                      02
-                    </span>
-                  </div>
-                  <p className="text-xs leading-relaxed text-[var(--bento-muted)]">
-                    Most releases fade days after distribution. Turn every track into ongoing visual hooks, lyric teasers, press kits, and studio deliverables.
-                  </p>
-                  <ul className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-xs text-[var(--bento-text)]">
-                    {[
-                      "Ongoing promo angles",
-                      "Teasers, Canvas & lyric kits",
-                      "EPKs & live press pages",
-                      "Managed production requests",
-                    ].map((item) => (
-                      <li key={item} className="flex items-start gap-1.5">
-                        <Check className="mt-0.5 h-3 w-3 shrink-0 text-amber-500" />
-                        <span className="leading-tight">{item}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
                 <button
                   type="button"
-                  onClick={() => setActiveTab("for-artists")}
-                  className="workspace-os-panel inline-flex w-full sm:w-fit min-h-10 items-center justify-center gap-1.5 px-4 py-2 text-xs font-bold text-[var(--bento-text)] hover:border-[var(--accent-border)] transition-colors cursor-pointer"
+                  onClick={() => setActiveTab("portfolio")}
+                  className="inline-flex items-center gap-1.5 text-xs font-mono font-bold uppercase tracking-wider text-[var(--bento-muted)] hover:text-[var(--bento-text)] transition-colors cursor-pointer"
                 >
-                  <span className="truncate">See How It Works</span>
-                  <ArrowRight className="h-3.5 w-3.5 shrink-0" />
+                  <span>Portfolio</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
                 </button>
-              </article>
-            </section>
+              </div>
+            }
+          />
 
-            {/* Portfolio Showcase: Transparent Stage + Frosted Glass Cards */}
-            {showSection("portfolio") && portfolioResolved && portfolioCards.length > 0 && (
-              <section
-                id="studio-specimens"
-                className="workspace-os-stage bg-bento-grid scroll-mt-28 p-4 sm:p-7 text-left space-y-4 sm:space-y-5"
-              >
-                <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
-                  <div className="max-w-2xl space-y-1.5">
-                    <div className="flex items-center gap-2 font-mono text-[10px] font-bold uppercase tracking-[0.18em] text-[var(--accent-pill-text)]">
-                      <span className="h-[2px] w-4 bg-theme-accent shrink-0" />
-                      <span>CLIENT-APPROVED PORTFOLIO</span>
-                    </div>
-                    <h2 className="font-['Space_Grotesk'] text-xl font-bold text-[var(--bento-text)] sm:text-3xl [text-wrap:balance]">
-                      Selected Studio Work
-                    </h2>
-                    <p className="text-xs sm:text-sm leading-relaxed text-[var(--bento-muted)]">
-                      Published projects cleared by client approval and confidentiality guardrails.
-                    </p>
+          {!portfolioResolved && !hasDiscoveryItems ? (
+            <ResourceCardGridSkeleton count={4} />
+          ) : hasDiscoveryItems ? (
+            <div className="space-y-8">
+              {/* Public Opted-In Releases */}
+              {discoveredReleases.length > 0 && (
+                <div className="space-y-3">
+                  <div className="font-mono text-[10px] uppercase tracking-[0.16em] text-[var(--bento-subtle)]">
+                    Public Releases
                   </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => setActiveTab("portfolio")}
-                      className="workspace-os-panel inline-flex min-h-10 items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-[var(--bento-text)] hover:border-[var(--accent-border)] transition-colors cursor-pointer whitespace-nowrap"
-                    >
-                      <span>View Portfolio</span>
-                      <ArrowRight className="w-3.5 h-3.5 text-[var(--accent-pill-text)]" />
-                    </button>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4">
-                  {portfolioCards.map((item) => {
-                    const isHighlightedTrack = item.track === activeRole;
-                    return (
-                      <article
-                        key={item.id}
-                        onClick={() => navigateToPortfolioSlug(item.slug, setActiveTab)}
-                        className={`workspace-os-glass group cursor-pointer overflow-hidden flex flex-col justify-between ${
-                          isHighlightedTrack ? "border-[var(--accent-border)]" : ""
+                  <div className={HOMEPAGE_GRIDS.discoveryFour}>
+                    {discoveredReleases.map((rel, idx) => (
+                      <button
+                        key={rel.id}
+                        type="button"
+                        onClick={() => handleNavigatePublicRelease(rel.slug)}
+                        className={`${HOMEPAGE_CARD_INTERACTIVE} overflow-hidden group ${
+                          discoveredReleases.length % 2 === 1 && idx === discoveredReleases.length - 1
+                            ? "col-span-2 lg:col-span-1"
+                            : ""
                         }`}
                       >
-                        <div className="bg-bento-grid p-2 sm:p-2.5 border-b border-[var(--bento-border)]">
-                          <div className="aspect-[4/3] w-full overflow-hidden rounded-xl border border-[var(--bento-border)]">
-                            <img
-                              src={item.image}
-                              alt={item.alt}
-                              referrerPolicy="no-referrer"
-                              className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
-                            />
+                        <div className="w-full">
+                          <div className="aspect-[16/10] w-full bg-[var(--bento-elevated)] border-b border-[var(--bento-border)] overflow-hidden flex items-center justify-center">
+                            {rel.coverUrl ? (
+                              <img
+                                src={rel.coverUrl}
+                                alt={`${rel.title} cover`}
+                                className="w-full h-full object-cover object-center transition-transform duration-500 group-hover:scale-[1.03]"
+                                loading="lazy"
+                              />
+                            ) : (
+                              <Disc3 className="w-7 h-7 text-[#FF1E1E]" />
+                            )}
                           </div>
-                        </div>
-                        <div className="p-3 sm:p-4 space-y-1.5 flex-1 flex flex-col justify-between text-left">
-                          <div className="space-y-1">
-                            <span className="block font-mono text-[9px] sm:text-[10px] font-bold uppercase tracking-wider text-[var(--accent-pill-text)] truncate">
-                              {item.tag}
-                            </span>
-                            <h3 className="font-['Space_Grotesk'] text-xs sm:text-sm font-bold text-[var(--bento-text)] line-clamp-2">
-                              {item.title}
+                          <div className="p-4 space-y-1.5">
+                            <div className="font-mono text-[10px] uppercase tracking-wider text-[#FF1E1E] font-bold truncate">
+                              {rel.releaseType} · {rel.genre || "Music"}
+                            </div>
+                            <h3 className="font-['Space_Grotesk'] text-sm font-bold text-[var(--bento-text)] leading-snug line-clamp-1 group-hover:text-[var(--accent-pill-text)]">
+                              {rel.title}
                             </h3>
-                            <p className="text-[10.5px] sm:text-xs leading-snug text-[var(--bento-muted)] line-clamp-2">
-                              {item.subtitle}
+                            <p className="text-xs text-[var(--bento-muted)] truncate">
+                              {rel.artistName}
                             </p>
                           </div>
-                          <div className="pt-1.5 text-[9px] sm:text-[10px] font-mono text-[var(--bento-subtle)] uppercase flex items-center justify-between gap-1">
-                            <span className="truncate">{item.badgeText}</span>
-                            <ArrowRight className="w-3 h-3 shrink-0 opacity-60 group-hover:opacity-100" />
-                          </div>
                         </div>
-                      </article>
-                    );
-                  })}
-                </div>
-              </section>
-            )}
-
-            {/* Blog Dispatches: 2-Post Pagination with Transparent OS Stage & Frosted Cards */}
-            {showSection("capabilities") && (
-              <section
-                id="creative-resources"
-                className="workspace-os-stage bg-bento-grid scroll-mt-28 p-4 sm:p-7 text-left space-y-4 sm:space-y-5"
-              >
-                <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
-                  <div className="max-w-2xl space-y-1.5">
-                    <div className="flex items-center gap-2 font-mono text-[10px] font-bold uppercase tracking-[0.18em] text-[var(--accent-pill-text)]">
-                      <span className="h-[2px] w-4 bg-theme-accent shrink-0" />
-                      <span>CREATIVE PATHWAYS</span>
-                    </div>
-                    <h2 className="font-['Space_Grotesk'] text-xl font-bold text-[var(--bento-text)] sm:text-3xl [text-wrap:balance]">
-                      Latest Blog Dispatches &amp; Essays
-                    </h2>
-                    <p className="text-xs sm:text-sm leading-relaxed text-[var(--bento-muted)]">
-                      Explore release architecture, design systems, and editorial intelligence from KeedoHub.
-                    </p>
+                        <div className="w-full px-4 py-2.5 border-t border-[var(--bento-border)] flex items-center justify-between font-mono text-[10px] text-[var(--bento-subtle)]">
+                          <span>Open Release</span>
+                          <ArrowUpRight className="w-3.5 h-3.5 group-hover:text-[#FF1E1E]" />
+                        </div>
+                      </button>
+                    ))}
                   </div>
+                </div>
+              )}
 
-                  <div className="flex items-center gap-2 self-start sm:self-auto">
-                    <span className="font-mono text-xs text-[var(--bento-subtle)] tabular-nums mr-1">
-                      Page {blogPage + 1} of {totalPages}
-                    </span>
+              {/* Active Opt-In Artist Profiles */}
+              {discoveredArtists.length > 0 && (
+                <div className="space-y-3">
+                  <div className="font-mono text-[10px] uppercase tracking-[0.16em] text-[var(--bento-subtle)]">
+                    Active Artist Profiles
+                  </div>
+                  <div className={HOMEPAGE_GRIDS.discoveryFour}>
+                    {discoveredArtists.map((artist, idx) => (
+                      <button
+                        key={artist.workspaceId}
+                        type="button"
+                        onClick={() => handleNavigatePublicArtist(artist.slug)}
+                        className={`${HOMEPAGE_CARD_INTERACTIVE} p-4 sm:p-5 gap-3 group ${
+                          discoveredArtists.length % 2 === 1 && idx === discoveredArtists.length - 1
+                            ? "col-span-2 lg:col-span-1"
+                            : ""
+                        }`}
+                      >
+                        <div className="space-y-1.5 min-w-0">
+                          <div className="font-mono text-[10px] uppercase tracking-wider text-[#FF1E1E] font-bold truncate">
+                            {artist.genre || "Independent Artist"}
+                          </div>
+                          <h3 className="font-['Space_Grotesk'] text-sm sm:text-base font-bold text-[var(--bento-text)] truncate group-hover:text-[var(--accent-pill-text)]">
+                            {artist.stageName}
+                          </h3>
+                          <p className="text-xs text-[var(--bento-muted)] truncate">
+                            {artist.location || "Public Roster"}
+                          </p>
+                        </div>
+                        <div className="pt-2.5 border-t border-[var(--bento-border)] flex items-center justify-between font-mono text-[10px] text-[var(--bento-subtle)]">
+                          <span>
+                            {artist.releasesCount} {artist.releasesCount === 1 ? "release" : "releases"}
+                          </span>
+                          <ArrowUpRight className="w-3.5 h-3.5 group-hover:text-[#FF1E1E]" />
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Approved Studio Portfolio Work */}
+              {portfolioCards.length > 0 && (
+                <div className={HOMEPAGE_GRIDS.discoveryFour}>
+                  {portfolioCards.map((item, idx) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => navigateToPortfolioSlug(item.slug, setActiveTab)}
+                      className={`${HOMEPAGE_CARD_INTERACTIVE} overflow-hidden group ${
+                        portfolioCards.length % 2 === 1 && idx === portfolioCards.length - 1
+                          ? "col-span-2 lg:col-span-1"
+                          : ""
+                      }`}
+                    >
+                      <div className="w-full">
+                        <div className="aspect-[16/10] w-full overflow-hidden bg-[var(--bento-bg)] border-b border-[var(--bento-border)]">
+                          <img
+                            src={item.image}
+                            alt={item.alt}
+                            className="w-full h-full object-cover object-center transition-transform duration-500 group-hover:scale-[1.03]"
+                            loading="lazy"
+                          />
+                        </div>
+                        <div className="p-4 space-y-1.5">
+                          <div className="font-mono text-[10px] uppercase tracking-wider text-[#FF1E1E] font-bold truncate">
+                            {item.tag}
+                          </div>
+                          <h3 className="font-['Space_Grotesk'] text-sm font-bold text-[var(--bento-text)] leading-snug line-clamp-2">
+                            {item.title}
+                          </h3>
+                          <p className="text-xs text-[var(--bento-muted)] line-clamp-2 leading-relaxed">
+                            {item.subtitle}
+                          </p>
+                        </div>
+                      </div>
+                      <div className="w-full px-4 py-2.5 border-t border-[var(--bento-border)] flex items-center justify-between font-mono text-[10px] text-[var(--bento-subtle)]">
+                        <span>View Case Study</span>
+                        <ArrowRight className="w-3 h-3 group-hover:text-[#FF1E1E]" />
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className={`${HOMEPAGE_CARD_BASE} p-6 sm:p-8 sm:flex-row sm:items-center gap-6`}>
+              <div className="space-y-2 max-w-xl">
+                <div className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#FF1E1E] font-bold">
+                  Real Opt-In Roster
+                </div>
+                <h3 className="font-['Space_Grotesk'] text-lg font-bold text-[var(--bento-text)]">
+                  KeedoHub showcases only verified, opted-in artists and releases
+                </h3>
+                <p className="text-xs sm:text-sm text-[var(--bento-muted)] leading-relaxed">
+                  We never display fabricated profiles or invented stream metrics. Publish your Artist DNA or enable public showcase on a scheduled release to appear across KeedoHub Discovery.
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setActiveTab("trending")}
+                  className="px-4 py-2.5 rounded-md border border-[var(--bento-border)] bg-[var(--bento-bg)] hover:bg-[var(--bento-elevated)] text-xs font-bold text-[var(--bento-text)] transition-colors cursor-pointer"
+                >
+                  Browse Discovery
+                </button>
+                <button
+                  type="button"
+                  onClick={handleOpenWorkspace}
+                  className="px-4 py-2.5 rounded-md bg-theme-accent text-white text-xs font-bold hover:opacity-95 transition-opacity cursor-pointer"
+                >
+                  Publish Artist Profile
+                </button>
+              </div>
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* =================================================================
+          E. KH CULTURE — Normalized 2 -> 3 Editorial Grid (Real Content Only)
+         ================================================================= */}
+      {showSection("journal") && (
+        <section id="kh-culture" aria-labelledby="culture-heading" className="space-y-6">
+          <HomepageSectionHeader
+            kicker="04 / KH CULTURE"
+            title="Culture, Craft & Release Intelligence"
+            headingId="culture-heading"
+            action={
+              <div className="flex items-center gap-3">
+                {blogPosts.length > itemsPerPage && (
+                  <div className="flex items-center gap-1.5">
                     <button
                       type="button"
-                      disabled={blogPage === 0}
-                      onClick={() => setBlogPage((p) => Math.max(0, p - 1))}
-                      aria-label="Previous page"
-                      className="workspace-os-panel p-2 text-[var(--bento-text)] hover:border-[var(--accent-border)] cursor-pointer disabled:opacity-40 transition-colors"
+                      onClick={() => setBlogPage((prev) => (prev - 1 + totalPages) % totalPages)}
+                      className="w-8 h-8 rounded border border-[var(--bento-border)] bg-[var(--bento-card)] hover:border-[var(--accent-border)] text-[var(--bento-text)] flex items-center justify-center transition-colors cursor-pointer"
+                      aria-label="Previous articles"
                     >
                       <ChevronLeft className="w-4 h-4" />
                     </button>
                     <button
                       type="button"
-                      disabled={blogPage >= totalPages - 1}
-                      onClick={() => setBlogPage((p) => Math.min(totalPages - 1, p + 1))}
-                      aria-label="Next page"
-                      className="workspace-os-panel p-2 text-[var(--bento-text)] hover:border-[var(--accent-border)] cursor-pointer disabled:opacity-40 transition-colors"
+                      onClick={() => setBlogPage((prev) => (prev + 1) % totalPages)}
+                      className="w-8 h-8 rounded border border-[var(--bento-border)] bg-[var(--bento-card)] hover:border-[var(--accent-border)] text-[var(--bento-text)] flex items-center justify-center transition-colors cursor-pointer"
+                      aria-label="Next articles"
                     >
                       <ChevronRight className="w-4 h-4" />
                     </button>
                   </div>
-                </div>
-
-                {isLoading ? (
-                  <ResourceCardGridSkeleton />
-                ) : (
-                  <div className="grid grid-cols-2 gap-2.5 sm:gap-6">
-                    {currentBlogPosts.map((post) => (
-                      <article
-                        key={post.id}
-                        onClick={() => navigateToJournalSlug(post.slug, setActiveTab)}
-                        className="workspace-os-glass group cursor-pointer overflow-hidden flex flex-col justify-between"
-                      >
-                        <div>
-                          <div className="overflow-hidden border-b border-[var(--bento-border)]">
-                            <EditorialThumbnail
-                              article={post}
-                              aspectClassName="aspect-[16/10]"
-                              imgClassName="transition-transform duration-500 group-hover:scale-[1.02] motion-reduce:transform-none"
-                            />
-                          </div>
-                          <div className="p-3 sm:p-5 space-y-1.5 sm:space-y-2">
-                            <div className="flex items-center justify-between gap-2 font-mono text-[9px] sm:text-[10px] uppercase tracking-wider text-[var(--accent-pill-text)]">
-                              <span className="font-bold truncate">{post.pillarLabel}</span>
-                              <span className="text-[var(--bento-subtle)] shrink-0 tabular-nums">
-                                {post.readTime}
-                              </span>
-                            </div>
-                            <h3 className="font-['Space_Grotesk'] text-xs sm:text-base font-bold text-[var(--bento-text)] group-hover:text-[var(--accent-pill-text)] transition-colors line-clamp-2">
-                              {post.title}
-                            </h3>
-                            <p className="text-[11px] sm:text-xs text-[var(--bento-muted)] line-clamp-2 leading-relaxed">
-                              {post.excerpt}
-                            </p>
-                          </div>
-                        </div>
-                        <div className="px-3 sm:px-5 py-2.5 sm:py-3 border-t border-[var(--bento-border)] flex items-center justify-between gap-2 font-mono text-[9px] sm:text-[10px] text-[var(--bento-muted)]">
-                          <span className="truncate">KeedoHub · {post.publishedAt}</span>
-                          <span className="text-[var(--accent-pill-text)] font-bold inline-flex items-center gap-1 shrink-0 whitespace-nowrap">
-                            <span>Read Essay</span>
-                            <ArrowRight className="w-3 h-3" />
-                          </span>
-                        </div>
-                      </article>
-                    ))}
-                  </div>
                 )}
-              </section>
-            )}
+                <button
+                  type="button"
+                  onClick={() => setActiveTab("journal")}
+                  className="inline-flex items-center gap-1.5 text-xs font-mono font-bold uppercase tracking-wider text-[var(--bento-text)] hover:text-[#FF1E1E] transition-colors cursor-pointer"
+                >
+                  <span>Open KH / CULTURE</span>
+                  <ArrowUpRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            }
+          />
 
-            {/* Membership Grid: Transparent Stage + Frosted Free / Dark-Red Accent Pro */}
-            {showSection("membership") && (
-              <section
-                id="membership"
-                className="workspace-os-stage bg-bento-grid scroll-mt-28 p-4 sm:p-7 text-left space-y-4 sm:space-y-5"
-              >
-                <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
-                  <div className="max-w-2xl space-y-1.5">
-                    <div className="flex items-center gap-2 font-mono text-[10px] font-bold uppercase tracking-[0.18em] text-[var(--accent-pill-text)]">
-                      <span className="h-[2px] w-4 bg-theme-accent shrink-0" />
-                      <span>MEMBERSHIP</span>
-                    </div>
-                    <h2 className="font-['Space_Grotesk'] text-xl font-bold text-[var(--bento-text)] sm:text-3xl [text-wrap:balance]">
-                      Workspace Plans
-                    </h2>
-                    <p className="text-xs sm:text-sm leading-relaxed text-[var(--bento-muted)]">
-                      Start free with core workspace organization. Upgrade for priority studio support and higher quotas.
-                    </p>
-                  </div>
+          {isLoading ? (
+            <ResourceCardGridSkeleton count={3} />
+          ) : currentBlogPosts.length > 0 ? (
+            <div className={HOMEPAGE_GRIDS.editorialThree}>
+              {currentBlogPosts.map((post, idx) => (
+                <article
+                  key={post.id}
+                  className={`${HOMEPAGE_CARD_BASE} hover:border-[var(--accent-border)] overflow-hidden group ${
+                    currentBlogPosts.length === 3 && idx === 0
+                      ? "col-span-2 lg:col-span-1"
+                      : ""
+                  }`}
+                >
                   <button
                     type="button"
-                    onClick={() =>
-                      user ? setActiveTab("membership") : openSignup(activeRole, "membership")
-                    }
-                    className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-xl bg-theme-accent px-4 py-2 text-xs font-bold transition-opacity hover:opacity-95 cursor-pointer self-start sm:self-auto whitespace-nowrap"
+                    onClick={() => navigateToJournalSlug(post.slug, setActiveTab)}
+                    className="text-left block w-full cursor-pointer flex-1"
                   >
-                    <span>{user ? "Membership" : "Compare Plans"}</span>
-                    <ArrowRight className="w-3.5 h-3.5" />
+                    <div className="border-b border-[var(--bento-border)] overflow-hidden">
+                      <EditorialThumbnail
+                        article={post}
+                        aspectClassName="aspect-[16/10]"
+                        imgClassName="transition-transform duration-500 group-hover:scale-[1.02]"
+                      />
+                    </div>
+                    <div className="p-4 sm:p-5 space-y-2">
+                      <div className="flex items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-wider">
+                        <span className="text-[#FF1E1E] font-bold truncate">
+                          {post.pillarLabel}
+                        </span>
+                        <span className="text-[var(--bento-subtle)] shrink-0">{post.readTime}</span>
+                      </div>
+                      <h3 className="font-['Space_Grotesk'] text-sm sm:text-base font-bold text-[var(--bento-text)] leading-snug line-clamp-2 group-hover:text-[var(--accent-pill-text)] transition-colors">
+                        {post.title}
+                      </h3>
+                      <p className="text-xs text-[var(--bento-muted)] line-clamp-2 leading-relaxed">
+                        {post.excerpt}
+                      </p>
+                    </div>
+                  </button>
+                  <div className="px-4 sm:px-5 py-3 border-t border-[var(--bento-border)] flex items-center justify-between text-[11px] font-mono text-[var(--bento-subtle)]">
+                    <span className="truncate">{post.author?.name || "KeedoHub Editorial"}</span>
+                    <button
+                      type="button"
+                      onClick={() => navigateToJournalSlug(post.slug, setActiveTab)}
+                      className="text-[var(--bento-text)] hover:text-[#FF1E1E] font-bold inline-flex items-center gap-1 cursor-pointer shrink-0"
+                    >
+                      <span>Read</span>
+                      <ArrowRight className="w-3 h-3" />
+                    </button>
+                  </div>
+                </article>
+              ))}
+            </div>
+          ) : (
+            <div className={`${HOMEPAGE_CARD_BASE} p-6 sm:flex-row sm:items-center gap-4`}>
+              <div className="space-y-1">
+                <div className="font-['Space_Grotesk'] text-base font-bold text-[var(--bento-text)]">
+                  Editorial dispatches &amp; release playbooks live in KH / CULTURE
+                </div>
+                <p className="text-xs text-[var(--bento-muted)]">
+                  Read verified release intelligence, creative autopsies, and artist tooling guides published by KeedoHub Editorial.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActiveTab("journal")}
+                className="px-4 py-2 rounded-md border border-[var(--bento-border)] bg-[var(--bento-bg)] hover:bg-[var(--bento-elevated)] text-xs font-bold text-[var(--bento-text)] cursor-pointer shrink-0"
+              >
+                Visit KH / CULTURE
+              </button>
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* =================================================================
+          F. OPPORTUNITIES — Normalized Responsive Grid
+         ================================================================= */}
+      <section id="opportunities" aria-labelledby="opportunities-heading" className="space-y-6">
+        <HomepageSectionHeader
+          kicker="05 / OPPORTUNITIES & CURATORS"
+          title="Find verified opportunities, curators & collaborators"
+          headingId="opportunities-heading"
+          action={
+            <div className="flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                onClick={handleOpenWorkspace}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md bg-theme-accent text-white text-xs font-bold hover:opacity-95 transition-opacity cursor-pointer"
+              >
+                <Compass className="w-3.5 h-3.5" />
+                <span>Open Opportunities</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab("journal")}
+                className="inline-flex items-center gap-1.5 text-xs font-mono font-bold uppercase tracking-wider text-[var(--bento-muted)] hover:text-[var(--bento-text)] transition-colors cursor-pointer"
+              >
+                <span>Opportunity Radar</span>
+                <ArrowUpRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          }
+        />
+
+        {publishedOpportunities.length > 0 ? (
+          <div
+            className={
+              publishedOpportunities.length >= 4
+                ? HOMEPAGE_GRIDS.discoveryFour
+                : HOMEPAGE_GRIDS.editorialThree
+            }
+          >
+            {publishedOpportunities.map((opp, idx) => (
+              <div
+                key={opp.id}
+                className={`${HOMEPAGE_CARD_BASE} p-4 sm:p-6 gap-4 ${
+                  publishedOpportunities.length % 2 === 1 && idx === 0
+                    ? "col-span-2 lg:col-span-1"
+                    : ""
+                }`}
+              >
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-wider">
+                    <span className="text-[#FF1E1E] font-bold truncate">
+                      {opp.opportunityType.replace(/_/g, " ")}
+                    </span>
+                    <span className="text-[var(--bento-subtle)] shrink-0 truncate">
+                      {opp.organizationName}
+                    </span>
+                  </div>
+                  <h3 className="font-['Space_Grotesk'] text-sm sm:text-base font-bold text-[var(--bento-text)] leading-snug">
+                    {opp.title}
+                  </h3>
+                  <p className="text-xs text-[var(--bento-muted)] line-clamp-3 leading-relaxed">
+                    {opp.summary}
+                  </p>
+                </div>
+                <div className="pt-3 border-t border-[var(--bento-border)] flex items-center justify-between font-mono text-[10px] uppercase tracking-wider text-[var(--bento-subtle)]">
+                  <span>
+                    {opp.deadline
+                      ? `Deadline ${opp.deadline.slice(0, 10)}`
+                      : opp.location || "Open Call"}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleOpenWorkspace}
+                    className="text-[var(--bento-text)] hover:text-[#FF1E1E] font-bold cursor-pointer"
+                  >
+                    Apply →
                   </button>
                 </div>
-
-                {isLoading ? (
-                  <MembershipGridSkeleton />
-                ) : (
-                  <div className="grid grid-cols-2 gap-2.5 sm:gap-5">
-                    {/* Free Plan */}
-                    <div className="workspace-os-glass p-3.5 sm:p-6 flex flex-col justify-between text-left space-y-3">
-                      <div className="space-y-2.5">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-mono text-[9px] sm:text-[10px] font-bold uppercase tracking-wider text-[var(--bento-subtle)] truncate">
-                            {freePlan.label}
-                          </span>
-                          <span className="font-mono text-[9px] sm:text-[10px] font-bold text-[var(--bento-text)] tabular-nums shrink-0">
-                            {formatMonthlyPriceSummary(freePlan)}
-                          </span>
-                        </div>
-                        <h3 className="font-['Space_Grotesk'] text-sm sm:text-xl font-bold text-[var(--bento-text)] leading-tight">
-                          Free Workspace
-                        </h3>
-                        <p className="text-[11px] sm:text-xs text-[var(--bento-muted)] line-clamp-2">
-                          {freePlan.blurb}
-                        </p>
-                        <div className="pt-2 border-t border-[var(--bento-border)] space-y-1.5 text-[10.5px] sm:text-xs text-[var(--bento-muted)]">
-                          <div className="flex items-start gap-1.5">
-                            <Check className="mt-0.5 h-3 w-3 shrink-0 text-emerald-500" />
-                            <span>{formatStorageQuotaLabel(freePlan.storageMB)} library storage</span>
-                          </div>
-                          <div className="flex items-start gap-1.5">
-                            <Check className="mt-0.5 h-3 w-3 shrink-0 text-emerald-500" />
-                            <span>
-                              {freePlan.productionRequests} requests · {freePlan.revisions} revisions
-                            </span>
-                          </div>
-                          <div className="flex items-start gap-1.5">
-                            <Check className="mt-0.5 h-3 w-3 shrink-0 text-emerald-500" />
-                            <span>Curated release &amp; promo templates</span>
-                          </div>
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => handleOpenWorkspace(activeRole)}
-                        className="workspace-os-panel w-full min-h-10 py-2 px-3 hover:border-[var(--accent-border)] text-xs font-bold text-[var(--bento-text)] flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
-                      >
-                        <span className="truncate">{user ? "Open Free" : "Start Free"}</span>
-                        <ArrowRight className="w-3.5 h-3.5 shrink-0" />
-                      </button>
-                    </div>
-
-                    {/* Pro Plan */}
-                    <div className="workspace-os-glass p-3.5 sm:p-6 flex flex-col justify-between text-left space-y-3 border-[var(--accent-border)] bg-[var(--accent-light)]">
-                      <div className="space-y-2.5">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-mono text-[9px] sm:text-[10px] font-bold uppercase tracking-wider text-[var(--accent-pill-text)] truncate">
-                            {proPlan.label}
-                          </span>
-                          <span className="font-mono text-[9px] sm:text-[10px] font-bold text-[var(--accent-pill-text)] tabular-nums shrink-0">
-                            {formatMonthlyPriceSummary(proPlan)}
-                          </span>
-                        </div>
-                        <h3 className="font-['Space_Grotesk'] text-sm sm:text-xl font-bold text-[var(--bento-text)] leading-tight">
-                          Pro Creative OS
-                        </h3>
-                        <p className="text-[11px] sm:text-xs text-[var(--bento-muted)] line-clamp-2">
-                          {proPlan.blurb}
-                        </p>
-                        <div className="pt-2 border-t border-[var(--accent-border)]/40 space-y-1.5 text-[10.5px] sm:text-xs text-[var(--bento-text)]">
-                          <div className="flex items-start gap-1.5">
-                            <Check className="mt-0.5 h-3 w-3 shrink-0 text-[var(--accent-pill-text)]" />
-                            <span>{formatStorageQuotaLabel(proPlan.storageMB)} library vault</span>
-                          </div>
-                          <div className="flex items-start gap-1.5">
-                            <Check className="mt-0.5 h-3 w-3 shrink-0 text-[var(--accent-pill-text)]" />
-                            <span>
-                              {proPlan.productionRequests} requests · {proPlan.revisions} revisions
-                            </span>
-                          </div>
-                          <div className="flex items-start gap-1.5">
-                            <Check className="mt-0.5 h-3 w-3 shrink-0 text-[var(--accent-pill-text)]" />
-                            <span>Priority studio &amp; full exports</span>
-                          </div>
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          user ? setActiveTab("membership") : openSignup(activeRole, "membership")
-                        }
-                        className="w-full min-h-10 py-2 px-3 rounded-xl bg-theme-accent hover:opacity-95 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-opacity shadow-sm"
-                      >
-                        <span className="truncate">{user ? "Manage Pro" : "Go Pro"}</span>
-                        <ArrowRight className="w-3.5 h-3.5 shrink-0" />
-                      </button>
-                    </div>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className={HOMEPAGE_GRIDS.editorialThree}>
+            {[
+              {
+                code: "01",
+                type: "Verified Playlist Submissions",
+                desc: "Pitch ready tracks from your Release Launch Room to verified editorial and independent curators with clear genre fit and feedback loops.",
+                note: "Direct Launch Room Pitch",
+              },
+              {
+                code: "02",
+                type: "Editorial, Sync & Festival Calls",
+                desc: "Track vetted sync briefs, live showcase applications, and artist grants curated by KeedoHub Growth & Culture without pay-for-placement promises.",
+                note: "Vetted Eligibility",
+              },
+              {
+                code: "03",
+                type: "Collaborator Discovery",
+                desc: "Mark your Artist DNA open for collaborations across vocals, production, mixing, songwriting, and visual direction.",
+                note: "Opt-In Artist Network",
+              },
+            ].map((row, idx) => (
+              <div
+                key={row.type}
+                className={`${HOMEPAGE_CARD_BASE} p-4 sm:p-6 gap-4 ${
+                  idx === 2 ? "col-span-2 lg:col-span-1" : ""
+                }`}
+              >
+                <div className="space-y-2">
+                  <div className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#FF1E1E] font-bold">
+                    {row.code} · {row.type}
                   </div>
-                )}
-              </section>
-            )}
+                  <p className="text-xs sm:text-sm text-[var(--bento-muted)] leading-relaxed">
+                    {row.desc}
+                  </p>
+                </div>
+                <div className="pt-3 border-t border-[var(--bento-border)] font-mono text-[10px] uppercase tracking-wider text-[var(--bento-subtle)]">
+                  {row.note}
+                </div>
+              </div>
+            ))}
           </div>
         )}
-      </div>
+      </section>
+
+      {/* =================================================================
+          G. MEMBERSHIP — Normalized 2-Column Comparison Grid (Mobile + Desktop)
+         ================================================================= */}
+      {showSection("membership") && (
+        <section id="membership" aria-labelledby="membership-heading" className="space-y-6">
+          <HomepageSectionHeader
+            kicker="06 / MEMBERSHIP"
+            title="Transparent plans built for your release pace"
+            headingId="membership-heading"
+            description="Start free with full Release Launch Room & Artist DNA tooling. Upgrade to Artist Pro when your rollout demands higher studio throughput and vault capacity."
+          />
+
+          {isLoading ? (
+            <MembershipGridSkeleton />
+          ) : (
+            <div className={HOMEPAGE_GRIDS.membershipTwo}>
+              {/* Artist Free */}
+              <div className={`${HOMEPAGE_CARD_BASE} p-4 sm:p-7 gap-5`}>
+                <div className="space-y-3 sm:space-y-4">
+                  <div className="flex flex-col sm:flex-row sm:items-baseline justify-between gap-1 sm:gap-3">
+                    <div>
+                      <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-[var(--bento-subtle)] block">
+                        STARTER TIER
+                      </span>
+                      <h3 className="font-['Space_Grotesk'] text-base sm:text-xl font-bold text-[var(--bento-text)] mt-0.5">
+                        {freePlan.label}
+                      </h3>
+                    </div>
+                    <div className="font-['Space_Grotesk'] text-lg sm:text-2xl font-extrabold text-[var(--bento-text)]">
+                      {formatMonthlyPriceSummary(freePlan)}
+                    </div>
+                  </div>
+                  <p className="text-[11px] sm:text-sm text-[var(--bento-muted)] leading-relaxed">
+                    {freePlan.blurb}
+                  </p>
+                  <ul className="space-y-2 pt-3 border-t border-[var(--bento-border)] text-[11px] sm:text-xs text-[var(--bento-text)]">
+                    <li className="flex items-start gap-2">
+                      <Check className="w-3.5 h-3.5 text-[#FF1E1E] shrink-0 mt-0.5" />
+                      <span>{formatStorageQuotaLabel(freePlan.storageMB)} Master &amp; Asset Vault</span>
+                    </li>
+                    <li className="flex items-start gap-2">
+                      <Check className="w-3.5 h-3.5 text-[#FF1E1E] shrink-0 mt-0.5" />
+                      <span>Up to {freePlan.productionRequests} studio briefs / cycle</span>
+                    </li>
+                    <li className="flex items-start gap-2">
+                      <Check className="w-3.5 h-3.5 text-[#FF1E1E] shrink-0 mt-0.5" />
+                      <span>{freePlan.revisions} revision rounds per deliverable</span>
+                    </li>
+                    <li className="flex items-start gap-2">
+                      <Check className="w-3.5 h-3.5 text-[#FF1E1E] shrink-0 mt-0.5" />
+                      <span>Artist DNA, Launch Room &amp; EPK tools</span>
+                    </li>
+                  </ul>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => openSignup("artist")}
+                  className="w-full py-2.5 px-3 sm:px-4 rounded-md border border-[var(--bento-border)] bg-[var(--bento-bg)] hover:bg-[var(--bento-elevated)] text-[11px] sm:text-xs font-['Space_Grotesk'] font-bold text-[var(--bento-text)] transition-colors cursor-pointer"
+                >
+                  Start with Artist Free
+                </button>
+              </div>
+
+              {/* Artist Pro */}
+              <div className={`${HOMEPAGE_CARD_BASE} bg-[var(--bento-bg)] p-4 sm:p-7 gap-5`}>
+                <div className="space-y-3 sm:space-y-4">
+                  <div className="flex flex-col sm:flex-row sm:items-baseline justify-between gap-1 sm:gap-3">
+                    <div>
+                      <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#FF1E1E] font-bold block">
+                        RECOMMENDED · PRO
+                      </span>
+                      <h3 className="font-['Space_Grotesk'] text-base sm:text-xl font-bold text-[var(--bento-text)] mt-0.5">
+                        {proPlan.label}
+                      </h3>
+                    </div>
+                    <div className="font-['Space_Grotesk'] text-lg sm:text-2xl font-extrabold text-[var(--bento-text)]">
+                      {formatMonthlyPriceSummary(proPlan)}
+                    </div>
+                  </div>
+                  <p className="text-[11px] sm:text-sm text-[var(--bento-muted)] leading-relaxed">
+                    {proPlan.blurb}
+                  </p>
+                  <ul className="space-y-2 pt-3 border-t border-[var(--bento-border)] text-[11px] sm:text-xs text-[var(--bento-text)]">
+                    <li className="flex items-start gap-2">
+                      <Check className="w-3.5 h-3.5 text-[#FF1E1E] shrink-0 mt-0.5" />
+                      <span>{formatStorageQuotaLabel(proPlan.storageMB)} release &amp; stem vault</span>
+                    </li>
+                    <li className="flex items-start gap-2">
+                      <Check className="w-3.5 h-3.5 text-[#FF1E1E] shrink-0 mt-0.5" />
+                      <span>Up to {proPlan.productionRequests} managed studio requests</span>
+                    </li>
+                    <li className="flex items-start gap-2">
+                      <Check className="w-3.5 h-3.5 text-[#FF1E1E] shrink-0 mt-0.5" />
+                      <span>{proPlan.revisions} revisions + priority QA turnaround</span>
+                    </li>
+                    <li className="flex items-start gap-2">
+                      <Check className="w-3.5 h-3.5 text-[#FF1E1E] shrink-0 mt-0.5" />
+                      <span>Unlimited Fan CRM &amp; curator pitches</span>
+                    </li>
+                  </ul>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => openSignup("artist", "membership")}
+                  className="w-full py-2.5 px-3 sm:px-4 rounded-md bg-theme-accent text-white text-[11px] sm:text-xs font-['Space_Grotesk'] font-bold hover:opacity-95 transition-opacity cursor-pointer"
+                >
+                  Upgrade to {proPlan.label}
+                </button>
+              </div>
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* =================================================================
+          H. FINAL CTA — Obsidian & Warm Ivory Invitation
+         ================================================================= */}
+      <section
+        aria-labelledby="final-cta-heading"
+        className="border border-[#252525] bg-[#0B0B0B] text-[#F1EEE7] rounded-lg p-6 sm:p-10 flex flex-col lg:flex-row lg:items-center justify-between gap-6"
+      >
+        <div className="space-y-2 max-w-2xl">
+          <div className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#FF1E1E] font-bold">
+            READY FOR YOUR NEXT RELEASE
+          </div>
+          <h2
+            id="final-cta-heading"
+            className="font-['Space_Grotesk'] text-2xl sm:text-3xl font-extrabold text-[#F1EEE7] tracking-tight"
+          >
+            Put your music career in motion.
+          </h2>
+          <p className="text-xs sm:text-sm text-[#A1A1AA] leading-relaxed">
+            Set up your Artist DNA in minutes, launch your next single or EP inside the Launch Room, and build durable creative momentum beyond drop day.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-3 shrink-0">
+          <button
+            type="button"
+            onClick={handleOpenWorkspace}
+            className="inline-flex items-center gap-2 px-5 py-3 rounded-md bg-theme-accent text-white font-['Space_Grotesk'] font-bold text-sm hover:opacity-95 transition-opacity cursor-pointer"
+          >
+            <span>{user ? "Go to Workspace" : "Create Artist Workspace"}</span>
+            <ArrowRight className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab("journal")}
+            className="inline-flex items-center gap-2 px-5 py-3 rounded-md border border-[#252525] bg-[#171717] hover:bg-[#252525] text-[#F1EEE7] font-['Space_Grotesk'] font-semibold text-sm transition-colors cursor-pointer"
+          >
+            <span>Explore KH / CULTURE</span>
+          </button>
+        </div>
+      </section>
     </div>
   );
 };

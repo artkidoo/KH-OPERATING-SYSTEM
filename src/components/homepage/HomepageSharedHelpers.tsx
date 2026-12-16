@@ -11,7 +11,6 @@ import coverArtSpecimen from "../../assets/images/cover_art_direction_1796392256
 import releaseCampaignSpecimen from "../../assets/images/release_campaign_system_1796392257820.jpg";
 import brandIdentitySpecimen from "../../assets/images/brand_identity_system_1796392258397.jpg";
 import executiveDossierSpecimen from "../../assets/images/executive_dossier_system_1796392258545.jpg";
-import { JOURNAL_ARTICLES } from "../../data/journalArticlesData";
 
 export const SPECIMEN_ASSETS = {
   coverArt: coverArtSpecimen,
@@ -83,8 +82,13 @@ export function resolveHomepageJournalCards(
   posts: CmsBlogPost[] | undefined,
   limit = 3
 ): ResolvedJournalCard[] {
-  if (Array.isArray(posts) && posts.length > 0) {
-    return posts.slice(0, limit).map((p) => ({
+  if (!Array.isArray(posts) || posts.length === 0) {
+    return [];
+  }
+  return posts
+    .filter((p) => p.pillar !== "brand" && p.status !== "draft")
+    .slice(0, limit)
+    .map((p) => ({
       id: p.id,
       slug: p.slug,
       pillar: p.pillar,
@@ -102,20 +106,6 @@ export function resolveHomepageJournalCards(
       author: p.author || { name: "KeedoHub Editorial", role: "Editorial", initials: "KH" },
       viewCount: typeof p.viewCount === "number" ? p.viewCount : 0,
     }));
-  }
-  return JOURNAL_ARTICLES.slice(0, limit).map((a) => ({
-    id: a.id,
-    slug: a.slug,
-    pillar: a.pillar,
-    pillarLabel: a.pillarLabel,
-    title: a.title,
-    excerpt: a.excerpt,
-    readTime: a.readTime,
-    publishedAt: a.publishedAt,
-    thumbnailSvg: (a.thumbnailSvg as "release" | "dsp" | "brand" | "ai") || "release",
-    author: a.author,
-    viewCount: 0,
-  }));
 }
 
 export function resolveHomepageStudios(

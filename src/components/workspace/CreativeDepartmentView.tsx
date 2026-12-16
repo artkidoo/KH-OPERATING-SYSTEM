@@ -153,17 +153,17 @@ export function CreativeDepartmentView({
   return (
     <div className="space-y-5">
       {/* Unified Artist Creative Department Header Tabs */}
-      <div className="workspace-os-glass rounded-2xl p-2.5 sm:p-3 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
+      <div className="workspace-os-glass rounded-lg p-2.5 sm:p-3 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
         <div className="flex flex-wrap items-center gap-1.5">
           {subTabs.map((t) => (
             <button
               key={t.id}
               type="button"
               onClick={() => setArtistTab(t.id)}
-              className={`flex items-center gap-1.5 rounded-xl px-2.5 sm:px-3 py-2 text-[11px] sm:text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+              className={`flex items-center gap-1.5 rounded-md px-2.5 sm:px-3 py-2 text-[11px] sm:text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
                 artistTab === t.id
-                  ? "bg-theme-accent text-white shadow-xs"
-                  : "bg-[var(--bento-elevated)] text-[var(--bento-muted)] hover:text-[var(--bento-text)] hover:bg-[var(--bento-card-hover)] border border-[var(--bento-border)]"
+                  ? "bg-theme-accent text-white"
+                  : "bg-[var(--bento-bg)] text-[var(--bento-muted)] hover:text-[var(--bento-text)] hover:border-[var(--accent-border)] border border-[var(--bento-border)]"
               }`}
             >
               {t.icon}
@@ -182,7 +182,7 @@ export function CreativeDepartmentView({
         <button
           type="button"
           onClick={() => onNavigateSection("profile")}
-          className="flex items-center justify-center sm:justify-start gap-1.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] hover:bg-[var(--bento-card-hover)] px-3 py-2 text-xs font-semibold text-[var(--bento-text)] hover:border-[var(--accent-border)] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+          className="flex items-center justify-center sm:justify-start gap-1.5 rounded-md border border-[var(--bento-border)] bg-[var(--bento-bg)] hover:bg-[var(--bento-card-hover)] px-3 py-2 text-xs font-semibold text-[var(--bento-text)] hover:border-[var(--accent-border)] transition-colors cursor-pointer whitespace-nowrap shrink-0"
         >
           <Fingerprint className="w-3.5 h-3.5 text-[var(--accent-pill-text)]" />
           <span>Artist DNA</span>

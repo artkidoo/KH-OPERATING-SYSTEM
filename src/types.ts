@@ -5006,6 +5006,44 @@ export interface HomepageSharedContentBundle {
   };
   featuredPromotions?: NativePromotionCampaign[];
   radarHighlights?: CultureRadarItem[];
+  discoveredArtists?: Array<{
+    workspaceId: string;
+    slug: string;
+    name: string;
+    stageName: string;
+    genre: string;
+    subgenre?: string;
+    location?: string;
+    bio?: string;
+    visualMood?: string;
+    followerCount: number;
+    releasesCount: number;
+    openToCollaborations?: boolean;
+  }>;
+  discoveredReleases?: Array<{
+    id: string;
+    slug: string;
+    title: string;
+    artistName: string;
+    artistPublicSlug?: string;
+    releaseType: string;
+    genre: string;
+    mood?: string;
+    releaseDate: string;
+    coverUrl?: string;
+    streamingLink?: string;
+    preSaveLink?: string;
+  }>;
+  publishedOpportunities?: Array<{
+    id: string;
+    title: string;
+    organizationName: string;
+    opportunityType: string;
+    summary: string;
+    location?: string;
+    deadline?: string;
+    genres: string[];
+  }>;
 }
 
 export interface PublicHomepageBundle {

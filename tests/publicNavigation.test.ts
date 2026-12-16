@@ -199,9 +199,21 @@ describe("KeedoHub public navigation", () => {
         `HeroStudioOS should not contain obsolete/unwanted code (${obsoleteToken})`
       );
     }
-    assert.equal(heroSource.includes("kh-vector-laptop"), true);
-    assert.equal(heroSource.includes("kh-vec-draw"), true);
-    assert.equal(heroSource.includes("kh-green-blink"), true);
+    for (const obsoleteHeroElement of [
+      "kh-vector-laptop",
+      "kh-green-blink",
+      "For Businesses",
+    ]) {
+      assert.equal(
+        heroSource.includes(obsoleteHeroElement),
+        false,
+        `HeroStudioOS should not reintroduce obsolete laptop/blink/business UI (${obsoleteHeroElement})`
+      );
+    }
+    assert.equal(heroSource.includes("HeroCareerSystemVector"), true);
+    assert.equal(heroSource.includes("hero_music_editorial"), false);
+    assert.equal(heroSource.includes('id="post-release-momentum"'), true);
+    assert.equal(heroSource.includes("Explore Music & Artists"), true);
 
     const headerSource = fs.readFileSync(
       path.resolve(process.cwd(), "src/components/Header.tsx"),

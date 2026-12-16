@@ -31,11 +31,11 @@ export const EditorialArticleCard: React.FC<EditorialArticleCardProps> = ({
           type="button"
           onClick={() => onSelect(article)}
           aria-label={`Read ${article.title}`}
-          className="md:col-span-5 text-left cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-red-500 overflow-hidden"
+          className="md:col-span-5 text-left cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-red-500 overflow-hidden bg-[#080808] flex items-center"
         >
           <EditorialThumbnail
             article={article}
-            aspectClassName="aspect-[16/10] md:h-full md:aspect-auto min-h-[200px]"
+            aspectClassName="aspect-[16/10]"
             imgClassName="transition-transform duration-500 group-hover:scale-[1.02] motion-reduce:transform-none"
           />
         </button>

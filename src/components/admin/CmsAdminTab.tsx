@@ -1157,7 +1157,7 @@ export const CmsAdminTab: React.FC<CmsAdminTabProps> = ({ currentUserRole, onRef
                   >
                     <div className="flex items-start gap-3">
                       <div className="w-20 shrink-0 rounded-lg overflow-hidden border border-theme-main">
-                        <EditorialThumbnail article={post} aspectClassName="aspect-[4/3]" />
+                        <EditorialThumbnail article={post} aspectClassName="aspect-[16/10]" />
                       </div>
                       <div className="min-w-0 flex-1 space-y-1">
                         <div className="flex items-center justify-between gap-2">
@@ -1552,7 +1552,7 @@ export const CmsAdminTab: React.FC<CmsAdminTabProps> = ({ currentUserRole, onRef
                             thumbnailStyle,
                             coverCaption,
                           }}
-                          aspectClassName="aspect-[16/9]"
+                          aspectClassName="aspect-[16/10]"
                           lazy={false}
                         />
                       </div>
@@ -1574,7 +1574,7 @@ export const CmsAdminTab: React.FC<CmsAdminTabProps> = ({ currentUserRole, onRef
                             coverImageKey,
                             thumbnailSvg,
                           }}
-                          aspectClassName="aspect-[16/9]"
+                          aspectClassName="aspect-[16/10]"
                           lazy={false}
                           forceGenerated
                         />

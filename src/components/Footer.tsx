@@ -23,15 +23,15 @@ export const Footer: React.FC<FooterProps> = ({ setActiveTab, openBriefModal }) 
     >
       <div className="w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-4">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-6 items-start">
-          {/* Brand Identity + Direct Studio Desk */}
+          {/* Platform Identity + Direct Studio Desk */}
           <div className="lg:col-span-5 space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <KeedohubLogo size="sm" showText={true} badge="OS" />
+              <KeedohubLogo size="sm" showText={true} />
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
                   onClick={openBriefModal}
-                  className="px-3 py-1.5 rounded-lg bg-theme-accent text-white font-bold text-[11px] font-['Space_Grotesk'] inline-flex items-center gap-1.5 shadow-xs hover:opacity-95 transition-opacity cursor-pointer"
+                  className="px-3 py-1.5 rounded-md bg-theme-accent text-white font-bold text-[11px] font-['Space_Grotesk'] inline-flex items-center gap-1.5 hover:opacity-95 transition-opacity cursor-pointer"
                 >
                   <Send className="w-3 h-3" />
                   <span>Share brief</span>
@@ -40,7 +40,7 @@ export const Footer: React.FC<FooterProps> = ({ setActiveTab, openBriefModal }) 
                   href={publicContact.whatsappHref}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="px-2.5 py-1.5 rounded-lg bg-[var(--bento-input)] hover:bg-[var(--bento-card-hover)] text-[var(--bento-text)] text-[11px] font-medium border border-[var(--bento-border)] inline-flex items-center gap-1 transition-colors cursor-pointer"
+                  className="px-2.5 py-1.5 rounded-md bg-[var(--bento-card)] hover:bg-[var(--bento-elevated)] text-[var(--bento-text)] text-[11px] font-medium border border-[var(--bento-border)] inline-flex items-center gap-1 transition-colors cursor-pointer"
                   title="Chat on WhatsApp"
                   aria-label="Chat on WhatsApp"
                 >
@@ -51,7 +51,7 @@ export const Footer: React.FC<FooterProps> = ({ setActiveTab, openBriefModal }) 
             </div>
 
             <p className="text-[11px] text-[var(--bento-muted)] leading-relaxed max-w-md">
-              Creative infrastructure for music artists: release systems, cover direction, ongoing promo content, and managed studio production.
+              Your Music Career, In Motion — release readiness, cover direction, promotional momentum, opportunity discovery, and managed studio production for independent music artists.
             </p>
 
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-mono text-[var(--bento-muted)]">

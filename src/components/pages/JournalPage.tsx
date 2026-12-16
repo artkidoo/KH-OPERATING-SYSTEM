@@ -365,6 +365,7 @@ export const JournalPage: React.FC<JournalPageProps> = ({ onOpenAuth, onNavigate
 
   const filteredArticles = articles
     .filter((article) => {
+      if (article.pillar === "brand") return false;
       const matchesPillar = selectedPillar === "all" || article.pillar === selectedPillar;
       const matchesFranchise =
         selectedFranchise === "all" || article.franchise === selectedFranchise;
@@ -620,11 +621,11 @@ export const JournalPage: React.FC<JournalPageProps> = ({ onOpenAuth, onNavigate
                       type="button"
                       onClick={() => openArticle(leadArticle)}
                       aria-label={`Read lead dossier ${leadArticle.title}`}
-                      className="md:col-span-7 text-left cursor-pointer bg-bento-grid overflow-hidden group focus:outline-none focus-visible:ring-2 focus-visible:ring-red-500"
+                      className="md:col-span-7 text-left cursor-pointer bg-[#080808] overflow-hidden group focus:outline-none focus-visible:ring-2 focus-visible:ring-red-500 flex items-center"
                     >
                       <EditorialThumbnail
                         article={leadArticle}
-                        aspectClassName="aspect-[16/10] md:h-full md:aspect-auto min-h-[250px]"
+                        aspectClassName="aspect-[16/10]"
                         lazy={false}
                         imgClassName="transition-transform duration-500 group-hover:scale-[1.02] motion-reduce:transform-none"
                       />
@@ -722,8 +723,8 @@ export const JournalPage: React.FC<JournalPageProps> = ({ onOpenAuth, onNavigate
                               onClick={() => openArticle(item)}
                               className="workspace-os-row w-full py-3 first:pt-1 last:pb-1 px-1.5 rounded-lg text-left flex items-start gap-3 group cursor-pointer focus:outline-none focus-visible:underline"
                             >
-                              <div className="w-20 shrink-0 rounded-lg overflow-hidden border border-[var(--bento-border)]">
-                                <EditorialThumbnail article={item} aspectClassName="aspect-[4/3]" />
+                              <div className="w-24 shrink-0 rounded-lg overflow-hidden border border-[var(--bento-border)]">
+                                <EditorialThumbnail article={item} aspectClassName="aspect-[16/10]" />
                               </div>
                               <div className="min-w-0 flex-1 space-y-1">
                                 <div className="font-mono text-[9px] uppercase tracking-wider text-[var(--accent-pill-text)] font-bold truncate tabular-nums">

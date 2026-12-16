@@ -3249,6 +3249,111 @@ const handleReleaseAiRecommendations = (req: AuthenticatedRequest, res: Response
 apiRouter.get("/workspaces/:workspaceId/releases/:releaseId/ai-recommendations", requireAuth, requireWorkspaceAccess, requireWorkspaceIdentity("artist"), handleReleaseAiRecommendations);
 apiRouter.post("/workspaces/:workspaceId/releases/:releaseId/ai-recommendations", requireAuth, requireWorkspaceAccess, requireWorkspaceIdentity("artist"), handleReleaseAiRecommendations);
 
+apiRouter.post(
+  "/workspaces/:workspaceId/releases/:releaseId/editorial-draft",
+  requireAuth,
+  requireWorkspaceAccess,
+  requireWorkspaceIdentity("artist"),
+  async (req: AuthenticatedRequest, res: Response) => {
+    if (!canEditWorkspaceContent(req.user!, req.params.workspaceId)) {
+      return res.status(403).json({ error: "Forbidden: Insufficient permissions to generate editorial drafts" });
+    }
+    const { workspaceId, releaseId } = req.params;
+    const release = db.getReleases(workspaceId).find((r) => r.id === releaseId);
+    if (!release) {
+      return res.status(404).json({ error: "Release not found" });
+    }
+    if (release.archived || release.status === "archived" || release.status === "cancelled") {
+      return res.status(409).json({ error: "Archived or cancelled releases cannot create spotlight drafts." });
+    }
+
+    const cleanTitle = sanitizePlainText(release.title || "", 120);
+    const cleanArtist = sanitizePlainText(release.artistName || "", 90);
+    const cleanStory = sanitizeMultilineText(release.songStory || "", 2400);
+    const cleanNotes = sanitizeMultilineText(release.creativeNotes || "", 1200);
+    const cleanGenre = sanitizePlainText(release.genre || "", 60);
+    const hasCover = Boolean(release.coverUrl && release.coverUrl.trim());
+    const hasNarrativeOrGenre = cleanStory.length >= 12 || cleanGenre.length >= 2;
+
+    if (cleanTitle.length < 2 || cleanArtist.length < 2 || (!hasCover && !hasNarrativeOrGenre)) {
+      return res.status(400).json({
+        error: "Add release cover art or a song story/genre before creating a KH Culture spotlight draft.",
+      });
+    }
+
+    const slug = `release-spotlight-${release.id.replace(/[^a-zA-Z0-9_-]/g, "")}`.slice(0, 88);
+    const releaseLabel = sanitizePlainText(release.releaseType || "Single", 30);
+    const dateLabel = sanitizePlainText(release.releaseDate || "Upcoming Release", 40);
+    const trackCount = Array.isArray(release.tracks)
+      ? release.tracks.length
+      : release.masterAudioAssetId || release.audioAssetId
+      ? 1
+      : 0;
+    const publicReleaseLink =
+      release.publicEnabled && release.publicSlug
+        ? `/r/${sanitizePlainText(release.publicSlug, 80)}`
+        : undefined;
+
+    const excerpt = cleanStory
+      ? `${cleanArtist} introduces "${cleanTitle}" (${releaseLabel}${cleanGenre ? ` · ${cleanGenre}` : ""}): ${cleanStory.slice(0, 220)}`
+      : `${cleanArtist} prepares "${cleanTitle}" (${releaseLabel}${cleanGenre ? ` · ${cleanGenre}` : ""}) for release on ${dateLabel}.`;
+
+    const paragraphs: string[] = [
+      `${cleanArtist} is preparing "${cleanTitle}" (${releaseLabel}${cleanGenre ? `, ${cleanGenre}` : ""}), scheduled for ${dateLabel}${trackCount > 0 ? ` across ${trackCount} registered track${trackCount === 1 ? "" : "s"}` : ""}.`,
+      ...(cleanStory ? [cleanStory] : []),
+      ...(cleanNotes ? [`Creative Direction Notes: ${cleanNotes}`] : []),
+      ...(publicReleaseLink ? [`Official Release Page: ${publicReleaseLink}`] : []),
+    ];
+
+    const draftPayload = {
+      slug,
+      pillar: "artist" as const,
+      pillarLabel: "Artist Operating System",
+      title: `${cleanArtist} — "${cleanTitle}" Release Spotlight`,
+      subtitle: `${releaseLabel}${cleanGenre ? ` · ${cleanGenre}` : ""} · ${dateLabel}`,
+      readTime: "3 min read",
+      publishedAt: dateLabel,
+      thumbnailSvg: "release" as const,
+      author: { name: "KeedoHub", role: "Editorial Draft", initials: "KH" },
+      tags: ["Next Up", cleanGenre || "Independent Music", releaseLabel].filter(Boolean).slice(0, 6),
+      excerpt,
+      content: paragraphs,
+      takeaways: [
+        `Artist: ${cleanArtist}`,
+        `Release format: ${releaseLabel}${cleanGenre ? ` (${cleanGenre})` : ""}`,
+        "Status: Draft saved from Release Launch Room — requires editorial approval before publication.",
+      ],
+      ctaText: "Explore Artist Profile",
+      ctaAction: "artist_signup" as const,
+      featured: false,
+      status: "draft" as const,
+      franchise: "next_up" as const,
+      contentType: "community" as const,
+      editorialStage: "draft" as const,
+      coverImageKey: "lead_release" as const,
+      ...(hasCover ? { coverImageUrl: release.coverUrl!.trim(), thumbnailStyle: "editorial_photo" as const } : { thumbnailStyle: "generated" as const }),
+    };
+
+    try {
+      const existing = db.getCmsBlogPostBySlug(slug, false);
+      const post = existing
+        ? db.updateCmsBlogPost(existing.id, { ...draftPayload, status: "draft", editorialStage: "draft" })
+        : db.createCmsBlogPost(draftPayload);
+
+      await db.flushPersistence();
+      return res.json({
+        success: true,
+        post,
+        message: "Saved as a KH Culture editorial draft. An editor can review and publish it from Admin CMS.",
+      });
+    } catch (err: any) {
+      return res.status(503).json({
+        error: err?.message || "Could not persist editorial draft right now.",
+      });
+    }
+  }
+);
+
 // --- Brand Core Routes (Strictly Brand Workspaces) ---
 apiRouter.use(
   "/workspaces/:workspaceId/brand-core",

@@ -5,7 +5,7 @@ import { resolveCultureCoverImage } from "./cultureAssets";
 const FRANCHISE_LABELS: Record<CultureFranchiseId, string> = {
   the_creative_autopsy: "THE CREATIVE AUTOPSY",
   next_up: "NEXT UP",
-  fix_this_brand: "FIX THIS BRAND",
+  fix_this_brand: "IDENTITY & VISUAL AUDIT",
   kh_creative_challenge: "KH CREATIVE CHALLENGE",
   opportunity_radar: "OPPORTUNITY RADAR",
   creative_drop: "CREATIVE DROP",
@@ -40,32 +40,82 @@ function hashSlugSeed(input: string): number {
   return h >>> 0;
 }
 
-function wrapTitleLines(title: string, maxChars = 26, maxLines = 3): string[] {
-  const words = String(title || "KH / CULTURE")
-    .trim()
-    .split(/\s+/)
-    .filter(Boolean);
-  if (words.length === 0) return ["KH / CULTURE"];
+interface AdaptiveTitleLayout {
+  lines: string[];
+  fontSize: number;
+  lineHeight: number;
+}
+
+function wrapLinesStrictly(words: string[], maxChars: number): string[] {
   const lines: string[] = [];
   let current = "";
-  for (const w of words) {
-    const candidate = current ? `${current} ${w}` : w;
+
+  for (const rawWord of words) {
+    // Split oversized single words safely only if they exceed safe column width
+    if (rawWord.length > maxChars) {
+      if (current) {
+        lines.push(current);
+        current = "";
+      }
+      for (let i = 0; i < rawWord.length; i += maxChars) {
+        lines.push(rawWord.slice(i, i + maxChars));
+      }
+      continue;
+    }
+
+    const candidate = current ? `${current} ${rawWord}` : rawWord;
     if (candidate.length <= maxChars) {
       current = candidate;
     } else {
       if (current) lines.push(current);
-      current = w;
-      if (lines.length === maxLines - 1) break;
+      current = rawWord;
     }
   }
-  const used = lines.join(" ").split(/\s+/).filter(Boolean).length;
-  const remainder = words.slice(used).join(" ");
-  if (remainder) {
-    lines.push(remainder.length > maxChars + 3 ? `${remainder.slice(0, maxChars).trim()}...` : remainder);
-  } else if (current && lines.length < maxLines) {
-    lines.push(current);
+  if (current) lines.push(current);
+  return lines;
+}
+
+/**
+ * Dynamically selects font scale and wrap width so short, medium, and long
+ * article titles fit cleanly inside the 640px left column without clipping.
+ */
+function buildAdaptiveTitleLayout(title: string): AdaptiveTitleLayout {
+  const clean = String(title || "KH / CULTURE").trim().replace(/\s+/g, " ");
+  const words = clean.split(" ").filter(Boolean);
+  if (words.length === 0) {
+    return { lines: ["KH / CULTURE"], fontSize: 48, lineHeight: 58 };
   }
-  return lines.slice(0, maxLines);
+
+  const tiers: Array<{ maxChars: number; maxLines: number; fontSize: number; lineHeight: number }> = [
+    { maxChars: 18, maxLines: 3, fontSize: 48, lineHeight: 58 },
+    { maxChars: 22, maxLines: 4, fontSize: 42, lineHeight: 52 },
+    { maxChars: 26, maxLines: 5, fontSize: 36, lineHeight: 45 },
+    { maxChars: 31, maxLines: 6, fontSize: 31, lineHeight: 39 },
+  ];
+
+  for (const tier of tiers) {
+    const wrapped = wrapLinesStrictly(words, tier.maxChars);
+    if (wrapped.length <= tier.maxLines) {
+      return {
+        lines: wrapped,
+        fontSize: tier.fontSize,
+        lineHeight: tier.lineHeight,
+      };
+    }
+  }
+
+  const fallbackTier = tiers[tiers.length - 1];
+  const allLines = wrapLinesStrictly(words, fallbackTier.maxChars);
+  const clamped = allLines.slice(0, fallbackTier.maxLines);
+  if (allLines.length > fallbackTier.maxLines) {
+    const lastIdx = clamped.length - 1;
+    clamped[lastIdx] = `${clamped[lastIdx].slice(0, Math.max(8, fallbackTier.maxChars - 3)).trim()}...`;
+  }
+  return {
+    lines: clamped,
+    fontSize: fallbackTier.fontSize,
+    lineHeight: fallbackTier.lineHeight,
+  };
 }
 
 export interface EditorialThumbnailProps {
@@ -118,18 +168,49 @@ export const EditorialThumbnail: React.FC<EditorialThumbnailProps> = ({
 
   const generatedSpec = useMemo(() => {
     const seed = hashSlugSeed(article.slug || article.title || "kh-culture");
-    const franchiseLabel =
+    const rawFranchise =
       (article.franchise && FRANCHISE_LABELS[article.franchise]) ||
       String(article.pillarLabel || "KH / CULTURE").toUpperCase();
-    const lines = wrapTitleLines(article.title, 22, 3);
+    const franchiseLabel = rawFranchise.length > 26 ? `${rawFranchise.slice(0, 24).trim()}...` : rawFranchise;
+    const titleLayout = buildAdaptiveTitleLayout(article.title);
 
-    // Dark oxblood / burgundy red palette matching Pro Creative OS card aesthetic
-    const bg = "#260E11";
-    const surface = "#361519";
-    const ink = "#FAFAFA";
-    const muted = "#D4B6B9";
-    const rule = "#682228";
-    const accent = "#E03E3E";
+    // Obsidian, Deep Black, Charcoal, and Warm Ivory editorial monograph palettes
+    const palettes = [
+      {
+        bg: "#080808",
+        surface: "#171717",
+        ink: "#FAFAFA",
+        muted: "#A1A1AA",
+        rule: "#252525",
+        accent: "#FF1E1E",
+      },
+      {
+        bg: "#0B0B0B",
+        surface: "#171717",
+        ink: "#F1EEE7",
+        muted: "#B5B0A4",
+        rule: "#2A2A2A",
+        accent: "#FF1E1E",
+      },
+      {
+        bg: "#171717",
+        surface: "#252525",
+        ink: "#FAFAFA",
+        muted: "#A1A1AA",
+        rule: "#333333",
+        accent: "#FF1E1E",
+      },
+      {
+        bg: "#F1EEE7",
+        surface: "#E4DFD4",
+        ink: "#080808",
+        muted: "#52525A",
+        rule: "#CFC8BA",
+        accent: "#D91616",
+      },
+    ];
+    const palette = palettes[seed % palettes.length];
+    const { bg, surface, ink, muted, rule, accent } = palette;
 
     const titleLower = (article.title || "").toLowerCase();
     const motif =
@@ -150,10 +231,14 @@ export const EditorialThumbnail: React.FC<EditorialThumbnailProps> = ({
         : "swiss_grid";
 
     const issueIndex = String((seed % 89) + 10).padStart(2, "0");
+    const authorText = `BY ${(article.author?.name || "KEEDOHUB EDITORIAL").toUpperCase()}`;
+    const safeAuthorText = authorText.length > 34 ? `${authorText.slice(0, 31).trim()}...` : authorText;
+
     return {
       seed,
       franchiseLabel,
-      lines,
+      titleLayout,
+      safeAuthorText,
       bg,
       surface,
       ink,
@@ -163,7 +248,7 @@ export const EditorialThumbnail: React.FC<EditorialThumbnailProps> = ({
       motif,
       issueIndex,
     };
-  }, [article.slug, article.title, article.franchise, article.pillarLabel, article.pillar]);
+  }, [article.slug, article.title, article.franchise, article.pillarLabel, article.author?.name]);
 
   if (hasValidUpload && article.coverImageUrl) {
     return (
@@ -175,7 +260,7 @@ export const EditorialThumbnail: React.FC<EditorialThumbnailProps> = ({
           decoding="async"
           referrerPolicy="no-referrer"
           onError={() => setUploadedFailed(true)}
-          className={`w-full h-full object-cover ${imgClassName}`}
+          className={`w-full h-full object-cover object-center ${imgClassName}`}
         />
       </div>
     );
@@ -190,63 +275,77 @@ export const EditorialThumbnail: React.FC<EditorialThumbnailProps> = ({
           loading={lazy ? "lazy" : "eager"}
           decoding="async"
           onError={() => setPhotoFailed(true)}
-          className={`w-full h-full object-cover ${imgClassName}`}
+          className={`w-full h-full object-cover object-center ${imgClassName}`}
         />
       </div>
     );
   }
 
-  const { bg, surface, ink, muted, rule, accent, motif, lines, franchiseLabel, seed, issueIndex } =
-    generatedSpec;
-  const titleStartY = lines.length === 1 ? 265 : lines.length === 2 ? 232 : 204;
+  const {
+    bg,
+    surface,
+    ink,
+    muted,
+    rule,
+    accent,
+    motif,
+    titleLayout,
+    franchiseLabel,
+    safeAuthorText,
+    seed,
+    issueIndex,
+  } = generatedSpec;
+
+  // Content area vertically spans y=114..636 (height 522); vertically center multi-line headline cleanly
+  const contentMidY = 375;
+  const totalBlockHeight = (titleLayout.lines.length - 1) * titleLayout.lineHeight;
+  const firstBaselineY = Math.round(contentMidY - totalBlockHeight / 2 + titleLayout.fontSize * 0.32);
 
   return (
-    <div className={`relative w-full overflow-hidden ${aspectClassName} ${className}`}>
+    <div
+      style={{ backgroundColor: bg }}
+      className={`relative w-full overflow-hidden ${aspectClassName} ${className}`}
+    >
       <svg
         xmlns="http://www.w3.org/2000/svg"
-        viewBox="0 0 1200 630"
-        preserveAspectRatio="xMidYMid slice"
+        viewBox="0 0 1200 750"
+        preserveAspectRatio="xMidYMid meet"
         role="img"
         aria-label={article.title}
         className={`w-full h-full block ${imgClassName}`}
       >
-        <defs>
-          <linearGradient id={`kh-thumb-bg-${seed}`} x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0%" stopColor="#2E1115" />
-            <stop offset="100%" stopColor="#1D0A0C" />
-          </linearGradient>
-        </defs>
-        <rect width="1200" height="630" fill={`url(#kh-thumb-bg-${seed})`} />
-        <rect x="20" y="20" width="1160" height="590" rx="18" fill="none" stroke={rule} strokeWidth="2" />
-        <line x1="64" y1="94" x2="1136" y2="94" stroke={rule} strokeWidth="1.5" />
-        <line x1="64" y1="536" x2="1136" y2="536" stroke={rule} strokeWidth="1.5" />
+        <rect width="1200" height="750" fill={bg} />
+        <rect x="24" y="24" width="1152" height="702" rx="8" fill="none" stroke={rule} strokeWidth="2" />
+        <line x1="60" y1="104" x2="1140" y2="104" stroke={rule} strokeWidth="1.5" />
+        <line x1="60" y1="646" x2="1140" y2="646" stroke={rule} strokeWidth="1.5" />
 
+        {/* Bounded Right-Side Geometric Artwork Zone (x: 750..1136, y: 136..614) */}
         {motif === "radar" && (
           <g aria-hidden="true">
-            <circle cx="965" cy="295" r="205" fill="none" stroke={rule} strokeWidth="1.5" />
+            <circle cx="945" cy="375" r="188" fill="none" stroke={rule} strokeWidth="1.5" />
             <circle
-              cx="965"
-              cy="295"
-              r="142"
+              cx="945"
+              cy="375"
+              r="130"
               fill="none"
               stroke={rule}
               strokeWidth="1.5"
               strokeDasharray="6 8"
             />
-            <circle cx="965" cy="295" r="78" fill="none" stroke={accent} strokeWidth="2" />
-            <line x1="740" y1="295" x2="1190" y2="295" stroke={rule} strokeWidth="1" />
-            <line x1="965" y1="70" x2="965" y2="520" stroke={rule} strokeWidth="1" />
-            <circle cx="1024" cy="236" r="10" fill={accent} />
+            <circle cx="945" cy="375" r="72" fill="none" stroke={accent} strokeWidth="2" />
+            <line x1="746" y1="375" x2="1140" y2="375" stroke={rule} strokeWidth="1" />
+            <line x1="945" y1="168" x2="945" y2="582" stroke={rule} strokeWidth="1" />
+            <circle cx="1002" cy="318" r="10" fill={accent} />
           </g>
         )}
 
         {motif === "wave" && (
           <g aria-hidden="true">
-            <rect x="768" y="132" width="368" height="292" fill="none" stroke={rule} strokeWidth="1.5" />
+            <rect x="760" y="185" width="376" height="380" fill="none" stroke={rule} strokeWidth="1.5" />
             {Array.from({ length: 13 }, (_, idx) => {
-              const h = Math.max(42, Math.min(185, 42 + (((seed >> (idx % 12)) + idx * 37) % 185)));
-              const x = 794 + idx * 25;
-              const y = Math.max(132, 392 - h);
+              const h = Math.max(48, Math.min(260, 48 + (((seed >> (idx % 12)) + idx * 41) % 240)));
+              const x = 786 + idx * 25;
+              const y = Math.max(210, 520 - h);
               const highlight = idx === 5 || idx === 9;
               return (
                 <rect
@@ -266,105 +365,108 @@ export const EditorialThumbnail: React.FC<EditorialThumbnailProps> = ({
 
         {motif === "swiss_grid" && (
           <g aria-hidden="true">
-            <rect x="795" y="122" width="336" height="336" fill={surface} stroke={rule} strokeWidth="1.5" />
-            <line x1="907" y1="122" x2="907" y2="458" stroke={rule} strokeWidth="1.2" />
-            <line x1="1019" y1="122" x2="1019" y2="458" stroke={rule} strokeWidth="1.2" />
-            <line x1="795" y1="234" x2="1131" y2="234" stroke={rule} strokeWidth="1.2" />
-            <line x1="795" y1="346" x2="1131" y2="346" stroke={rule} strokeWidth="1.2" />
-            <rect x="907" y="234" width="112" height="112" fill={accent} />
-            <circle cx="851" cy="178" r="24" fill={ink} />
+            <rect x="780" y="207" width="336" height="336" fill={surface} stroke={rule} strokeWidth="1.5" />
+            <line x1="892" y1="207" x2="892" y2="543" stroke={rule} strokeWidth="1.2" />
+            <line x1="1004" y1="207" x2="1004" y2="543" stroke={rule} strokeWidth="1.2" />
+            <line x1="780" y1="319" x2="1116" y2="319" stroke={rule} strokeWidth="1.2" />
+            <line x1="780" y1="431" x2="1116" y2="431" stroke={rule} strokeWidth="1.2" />
+            <rect x="892" y="319" width="112" height="112" fill={accent} />
+            <circle cx="836" cy="263" r="24" fill={ink} />
           </g>
         )}
 
         {motif === "monolith" && (
           <g aria-hidden="true">
-            <polygon points="810,458 972,118 1134,458" fill={surface} stroke={rule} strokeWidth="1.5" />
-            <rect x="866" y="206" width="212" height="212" fill="none" stroke={accent} strokeWidth="2" />
-            <rect x="932" y="272" width="80" height="80" fill={accent} />
+            <polygon points="784,548 948,188 1112,548" fill={surface} stroke={rule} strokeWidth="1.5" />
+            <rect x="842" y="286" width="212" height="212" fill="none" stroke={accent} strokeWidth="2" />
+            <rect x="908" y="352" width="80" height="80" fill={accent} />
           </g>
         )}
 
         {motif === "specimen" && (
           <g aria-hidden="true">
-            <rect x="786" y="124" width="346" height="328" fill={surface} stroke={rule} strokeWidth="1.5" />
-            <line x1="786" y1="210" x2="1132" y2="210" stroke={rule} strokeWidth="1" />
-            <line x1="959" y1="124" x2="959" y2="452" stroke={rule} strokeWidth="1" />
-            <circle cx="959" cy="300" r="94" fill="none" stroke={accent} strokeWidth="2" />
-            <circle cx="959" cy="300" r="14" fill={accent} />
+            <rect x="774" y="198" width="348" height="354" fill={surface} stroke={rule} strokeWidth="1.5" />
+            <line x1="774" y1="286" x2="1122" y2="286" stroke={rule} strokeWidth="1" />
+            <line x1="948" y1="198" x2="948" y2="552" stroke={rule} strokeWidth="1" />
+            <circle cx="948" cy="396" r="96" fill="none" stroke={accent} strokeWidth="2" />
+            <circle cx="948" cy="396" r="14" fill={accent} />
           </g>
         )}
 
         {motif === "document" && (
           <g aria-hidden="true">
-            <rect x="830" y="118" width="270" height="340" fill={surface} stroke={rule} strokeWidth="1.5" rx="4" />
-            <rect x="860" y="150" width="120" height="12" fill={accent} rx="2" />
-            <line x1="860" y1="190" x2="1070" y2="190" stroke={rule} strokeWidth="2" strokeDasharray="4 4" />
-            <line x1="860" y1="220" x2="1040" y2="220" stroke={rule} strokeWidth="2" />
-            <line x1="860" y1="250" x2="1010" y2="250" stroke={rule} strokeWidth="2" />
-            <rect x="860" y="290" width="210" height="110" fill={bg} stroke={rule} strokeWidth="1" />
-            <circle cx="910" cy="345" r="22" fill={accent} />
+            <rect x="812" y="182" width="276" height="386" fill={surface} stroke={rule} strokeWidth="1.5" rx="4" />
+            <rect x="844" y="218" width="128" height="12" fill={accent} rx="2" />
+            <line x1="844" y1="262" x2="1056" y2="262" stroke={rule} strokeWidth="2" strokeDasharray="4 4" />
+            <line x1="844" y1="294" x2="1028" y2="294" stroke={rule} strokeWidth="2" />
+            <line x1="844" y1="326" x2="996" y2="326" stroke={rule} strokeWidth="2" />
+            <rect x="844" y="372" width="212" height="136" fill={bg} stroke={rule} strokeWidth="1" />
+            <circle cx="904" cy="440" r="24" fill={accent} />
           </g>
         )}
 
-        <rect x="64" y="42" width="14" height="14" fill={accent} />
+        {/* Top Editorial Masthead Row */}
+        <rect x="60" y="52" width="14" height="14" fill={accent} />
         <text
-          x="90"
-          y="55"
+          x="86"
+          y="65"
           fontFamily="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace"
           fontSize="16"
           fontWeight="700"
-          letterSpacing="3.2"
+          letterSpacing="3"
           fill={ink}
         >
           KH / CULTURE · NO.{issueIndex}
         </text>
         <text
-          x="1136"
-          y="55"
+          x="1140"
+          y="65"
           textAnchor="end"
           fontFamily="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace"
           fontSize="15"
           fontWeight="700"
-          letterSpacing="2.4"
+          letterSpacing="2"
           fill={accent}
         >
           {franchiseLabel}
         </text>
 
-        {lines.map((line, idx) => (
+        {/* Left Safe Typography Column (x: 60..710, vertically centered) */}
+        {titleLayout.lines.map((line, idx) => (
           <text
             key={idx}
-            x="64"
-            y={titleStartY + idx * 62}
+            x="60"
+            y={firstBaselineY + idx * titleLayout.lineHeight}
             fontFamily="Space Grotesk, system-ui, -apple-system, sans-serif"
-            fontSize="48"
+            fontSize={titleLayout.fontSize}
             fontWeight="800"
-            letterSpacing="-1.1"
+            letterSpacing="-0.8"
             fill={ink}
           >
             {line}
           </text>
         ))}
 
+        {/* Bottom Attribution Row */}
         <text
-          x="64"
-          y="580"
+          x="60"
+          y="694"
           fontFamily="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace"
           fontSize="16"
           fontWeight="600"
-          letterSpacing="1.2"
+          letterSpacing="1.1"
           fill={muted}
         >
-          BY {(article.author?.name || "KEEDOHUB EDITORIAL").toUpperCase()}
+          {safeAuthorText}
         </text>
         <text
-          x="1136"
-          y="580"
+          x="1140"
+          y="694"
           textAnchor="end"
           fontFamily="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace"
           fontSize="16"
           fontWeight="700"
-          letterSpacing="1.5"
+          letterSpacing="1.4"
           fill={ink}
         >
           {(article.readTime || "5 MIN READ").toUpperCase()}

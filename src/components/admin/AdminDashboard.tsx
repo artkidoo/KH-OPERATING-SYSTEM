@@ -103,12 +103,11 @@ export type AdminSubTab =
 
 export type AdminDomainId =
   | "overview"
-  | "people"
+  | "artists"
   | "operations"
-  | "creative"
   | "growth"
-  | "business"
-  | "system";
+  | "finance"
+  | "platform";
 
 const SUB_TAB_PATH: Record<AdminSubTab, string> = {
   operations: "command-center",
@@ -355,7 +354,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   const alertsCount = stats?.operationalAlerts?.length || 0;
 
-  // Compact 7-Domain Information Architecture consolidating all 28 capabilities
+  // Consolidated 6-Domain Operational Architecture (Overview, Artists & Workspaces, Studio Operations, Growth & Culture, Finance & Membership, Platform & Security)
   const domainHubs: DomainHub[] = useMemo(
     () => [
       {
@@ -375,10 +374,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         ],
       },
       {
-        id: "people",
-        label: "People",
+        id: "artists",
+        label: "Artists & Workspaces",
         icon: <Users className="w-4 h-4" />,
-        summary: "Accounts, staff governance, Artist workspaces, and tenant health",
+        summary: "Artist accounts, staff governance, workspaces, and lifecycle activation",
         defaultTab: "users",
         badge: stats ? `${stats.totalUsers}` : undefined,
         items: [
@@ -396,21 +395,21 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             shortLabel: "Workspaces",
             icon: <HardDrive className="w-3.5 h-3.5" />,
             badge: stats ? `${stats.totalWorkspaces}` : undefined,
-            description: "Storage quotas, suspension governance, and tenant workspace overview",
+            description: "Storage quotas, suspension governance, and artist workspace overview",
           },
           {
             id: "customers",
-            label: "Tenant Directory",
+            label: "Artist Directory",
             shortLabel: "Directory",
             icon: <Eye className="w-3.5 h-3.5" />,
-            description: "Cross-tenant customer & workspace inspection roster",
+            description: "Cross-tenant artist & workspace inspection roster",
           },
           {
             id: "workspaces",
             label: "Workspace Summary",
             shortLabel: "Summary",
             icon: <Layers className="w-3.5 h-3.5" />,
-            description: "Active Artist OS & Brand OS workspace health breakdown",
+            description: "Active Artist OS workspace health and storage breakdown",
           },
           {
             id: "lifecycle-command",
@@ -423,9 +422,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       },
       {
         id: "operations",
-        label: "Operations",
+        label: "Studio Operations",
         icon: <Factory className="w-4 h-4" />,
-        summary: "Requests, studio pipeline, QC review, deliveries, and bottleneck alerts",
+        summary: "Studio pipeline, requests, QC review, audio QA, asset vault & artwork engine",
         defaultTab: "operations",
         badge: alertsCount > 0 ? `${alertsCount}` : undefined,
         items: [
@@ -443,7 +442,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             shortLabel: "Requests",
             icon: <FolderOpen className="w-3.5 h-3.5" />,
             productionOnly: true,
-            description: "Client project and asset briefs awaiting studio triage",
+            description: "Artist project and asset briefs awaiting studio triage",
           },
           {
             id: "projects",
@@ -451,7 +450,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             shortLabel: "Projects",
             icon: <Boxes className="w-3.5 h-3.5" />,
             productionOnly: true,
-            description: "Active Artist and Brand production initiatives",
+            description: "Active artist release and creative production initiatives",
           },
           {
             id: "queue",
@@ -467,7 +466,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             shortLabel: "QC & Review",
             icon: <Clock className="w-3.5 h-3.5" />,
             productionOnly: true,
-            description: "Proof reviews, quality checks, and client approvals",
+            description: "Proof reviews, quality checks, and artist approvals",
           },
           {
             id: "deliveries",
@@ -494,15 +493,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             productionOnly: true,
             description: "Deliverable version orchestration and client sign-off control",
           },
-        ],
-      },
-      {
-        id: "creative",
-        label: "Creative",
-        icon: <Layers className="w-4 h-4" />,
-        summary: "Services catalog, document templates, creative engines, audio QA & asset vault",
-        defaultTab: "studio",
-        items: [
           {
             id: "studio",
             label: "Creative Engines",
@@ -540,23 +530,22 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             label: "Documents & Templates",
             shortLabel: "Documents",
             icon: <FileText className="w-3.5 h-3.5" />,
-            description: "Contract presets, brand guideline layouts, and business doc templates",
+            description: "Contract presets, split sheets, press kits, and artist agreement templates",
           },
           {
             id: "artist-artwork",
             label: "Artist Artwork Engine",
             shortLabel: "Artwork",
             icon: <Wand2 className="w-3.5 h-3.5" />,
-            description:
-              "Release artwork directions, safety controls, and moderation",
+            description: "Release artwork directions, safety controls, and moderation",
           },
         ],
       },
       {
         id: "growth",
-        label: "Growth",
+        label: "Growth & Culture",
         icon: <Megaphone className="w-4 h-4" />,
-        summary: "Public CMS, Journal publishing, Homepage Experience & SEO",
+        summary: "Public CMS, KH Culture publishing, Homepage Experience, Discovery & SEO",
         defaultTab: "cms",
         items: [
           {
@@ -571,16 +560,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             label: "Homepage Experience",
             shortLabel: "Homepage",
             icon: <Globe className="w-3.5 h-3.5" />,
-            description:
-              "Preview, customize, publish & safely revert KeedoHub's switchable homepage architectures",
+            description: "Preview, customize, publish & safely revert KeedoHub's switchable homepage architectures",
           },
           {
             id: "growth-discovery",
             label: "Growth & Discovery Ops",
             shortLabel: "Discovery Ops",
             icon: <Compass className="w-3.5 h-3.5" />,
-            description:
-              "Verified artist opportunities, playlist curator approvals, moderation reports & growth quotas",
+            description: "Verified artist opportunities, playlist curator approvals, moderation reports & growth quotas",
           },
           {
             id: "seo",
@@ -592,10 +579,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         ],
       },
       {
-        id: "business",
-        label: "Business",
+        id: "finance",
+        label: "Finance & Membership",
         icon: <Briefcase className="w-4 h-4" />,
-        summary: "Subscriptions, Paystack/Flutterwave reconciliation, and customer support",
+        summary: "Subscriptions, Paystack/Flutterwave reconciliation, and artist support",
         defaultTab: "billing",
         badge: stats && stats.openSupportTickets > 0 ? `${stats.openSupportTickets}` : undefined,
         items: [
@@ -612,15 +599,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             shortLabel: "Support",
             icon: <LifeBuoy className="w-3.5 h-3.5" />,
             badge: stats && stats.openSupportTickets > 0 ? `${stats.openSupportTickets}` : undefined,
-            description: "Customer tickets, billing questions, and operator resolutions",
+            description: "Artist support tickets, billing questions, and operator resolutions",
           },
         ],
       },
       {
-        id: "system",
-        label: "System",
+        id: "platform",
+        label: "Platform & Security",
         icon: <Settings className="w-4 h-4" />,
-        summary: "Integrations, outbox retries, audit logs, feature flags, health & settings",
+        summary: "Audit logs, inventory, outbox retries, feature flags, health & settings",
         defaultTab: "activity",
         badge:
           stats?.operationalQueues && stats.operationalQueues.outboxFailed > 0
@@ -671,7 +658,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             label: "Platform Settings",
             shortLabel: "Settings",
             icon: <Settings className="w-3.5 h-3.5" />,
-            description: "Global upload ceilings, branding, and maintenance governance",
+            description: "Global upload ceilings, platform branding, and maintenance governance",
           },
           {
             id: "search",
@@ -911,10 +898,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       <div className="pointer-events-none fixed inset-0 bg-bento-dots opacity-25 z-0" />
 
       {/* SINGLE COMPACT OS TOP COMMAND BAR (56px) */}
-      <header
-        className="sticky top-0 z-40 h-14 border-b border-[var(--bento-border)] backdrop-blur-xl px-3 sm:px-5 flex items-center justify-between gap-2 sm:gap-4 shrink-0"
-        style={{ backgroundColor: "color-mix(in srgb, var(--bento-card) 42%, transparent)" }}
-      >
+      <header className="sticky top-0 z-40 h-14 border-b border-[var(--bento-border)] bg-[var(--bento-card)] px-3 sm:px-5 flex items-center justify-between gap-2 sm:gap-4 shrink-0">
         <div className="flex items-center gap-2.5 min-w-0">
           <button
             onClick={() => setIsMobileDrawerOpen(true)}
@@ -1058,10 +1042,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           sidebarCollapsed ? "is-collapsed" : ""
         }`}
       >
-        {/* TRANSPARENT FROSTED 7-DOMAIN OS SIDEBAR */}
+        {/* 6-DOMAIN OS SIDEBAR */}
         <aside
           id="admin-sidebar"
-          className="w-full min-w-0 flex flex-col h-[calc(100vh-56px)] sticky top-[56px] overflow-hidden z-20"
+          className="w-full min-w-0 flex flex-col h-[calc(100vh-56px)] sticky top-[56px] overflow-hidden z-20 bg-[var(--bento-bg)] border-r border-[var(--bento-border)]"
         >
           <div className="px-3 py-2.5 border-b border-[var(--bento-border)] flex items-center justify-between gap-2">
             {!sidebarCollapsed && (
@@ -1207,11 +1191,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           className="w-full min-w-0 h-[calc(100vh-56px)] overflow-y-auto flex flex-col"
         >
           {/* CONTEXTUAL DOMAIN HEADER & HORIZONTAL SUB-NAVIGATION */}
-          <div
-            className="border-b border-[var(--bento-border)] backdrop-blur-md px-4 sm:px-6 lg:px-8 pt-3 pb-2.5 space-y-2.5 shrink-0"
-            style={{ backgroundColor: "color-mix(in srgb, var(--bento-card) 26%, transparent)" }}
-          >
-            {/* Mobile Compact 7-Domain Strip (Visible < md when sidebar hidden) */}
+          <div className="border-b border-[var(--bento-border)] bg-[var(--bento-card)] px-4 sm:px-6 lg:px-8 pt-3 pb-2.5 space-y-2.5 shrink-0">
+            {/* Mobile Compact 6-Domain Strip (Visible < md when sidebar hidden) */}
             <div className="flex md:hidden items-center gap-1.5 overflow-x-auto pb-1 scrollbar-thin">
               {visibleDomains.map((hub) => {
                 const isHubActive = activeDomain.id === hub.id;
@@ -1513,7 +1494,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         </div>
       )}
 
-      {/* MOBILE DRAWER (Compact 7 Domains + Accordion Expand) */}
+      {/* MOBILE DRAWER (Compact 6 Domains + Accordion Expand) */}
       {isMobileDrawerOpen && (
         <div
           role="dialog"
@@ -1522,14 +1503,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           className="fixed inset-0 z-50 flex md:hidden"
         >
           <div
-            className="fixed inset-0 bg-black/65 backdrop-blur-sm transition-opacity"
+            className="fixed inset-0 bg-black/75 transition-opacity"
             onClick={() => setIsMobileDrawerOpen(false)}
           />
 
-          <div
-            className="relative w-72 max-w-[85vw] backdrop-blur-xl border-r border-[var(--bento-border)] flex flex-col h-full shadow-2xl z-10"
-            style={{ backgroundColor: "color-mix(in srgb, var(--bento-bg) 88%, transparent)" }}
-          >
+          <div className="relative w-72 max-w-[85vw] bg-[var(--bento-bg)] border-r border-[var(--bento-border)] flex flex-col h-full shadow-2xl z-10">
             <div className="p-4 border-b border-[var(--bento-border)] flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <KeedohubLogo showText={false} size="xs" animateOnHover={false} />
@@ -1537,7 +1515,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   <h3 className="text-xs font-bold font-['Space_Grotesk'] text-[var(--bento-text)]">
                     ADMIN OS DOMAINS
                   </h3>
-                  <p className="text-[10px] text-[var(--bento-muted)]">7 Operational Hubs</p>
+                  <p className="text-[10px] text-[var(--bento-muted)]">6 Operational Groups</p>
                 </div>
               </div>
               <button

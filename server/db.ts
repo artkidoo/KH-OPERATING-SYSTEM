@@ -11390,6 +11390,76 @@ export class Database {
       categories: Array.isArray(s.categories) ? s.categories : [],
     }));
 
+    const discoveredArtists = this.getAllWorkspaces()
+      .filter((ws) => ws.status !== "suspended" && ws.identityType !== "brand")
+      .map((ws) => {
+        const dna = this.getArtistDNA(ws.id);
+        if (!dna?.publicEnabled) return null;
+        const pubReleases = this.getReleases(ws.id).filter(
+          (r) => r.publicEnabled && !r.archived && r.status !== "draft" && r.status !== "cancelled"
+        );
+        return {
+          workspaceId: ws.id,
+          slug: dna.publicSlug || ws.slug || ws.id,
+          name: dna.artistName || ws.name,
+          stageName: dna.stageName || dna.artistName || ws.name,
+          genre: dna.genre || "",
+          subgenre: dna.subgenre,
+          location: dna.location,
+          bio: dna.bio,
+          visualMood: dna.creativeDirection?.visualMood || "",
+          followerCount: this.getArtistFollowCount(ws.id),
+          releasesCount: pubReleases.length,
+          openToCollaborations: Boolean(dna.openToCollaborations),
+        };
+      })
+      .filter((a): a is NonNullable<typeof a> => Boolean(a))
+      .slice(0, 4);
+
+    const discoveredReleases = this.getAllReleases()
+      .filter(
+        (r) =>
+          r.publicEnabled &&
+          !r.archived &&
+          r.status !== "draft" &&
+          r.status !== "cancelled" &&
+          r.status !== "archived"
+      )
+      .map((r) => {
+        const ws = this.getWorkspaceById(r.workspaceId);
+        if (ws?.status === "suspended") return null;
+        const dna = this.getArtistDNA(r.workspaceId);
+        return {
+          id: r.id,
+          slug: r.publicSlug || r.id,
+          title: r.title,
+          artistName: dna?.stageName || dna?.artistName || r.artistName || ws?.name || "Artist",
+          artistPublicSlug: dna?.publicEnabled ? dna.publicSlug || ws?.slug : undefined,
+          releaseType: r.releaseType || "Single",
+          genre: r.genre || dna?.genre || "",
+          mood: dna?.creativeDirection?.visualMood || "",
+          releaseDate: r.releaseDate || "",
+          coverUrl: r.coverUrl || undefined,
+          streamingLink: r.streamingLink || undefined,
+          preSaveLink: r.preSaveLink || undefined,
+        };
+      })
+      .filter((r): r is NonNullable<typeof r> => Boolean(r))
+      .slice(0, 4);
+
+    const publishedOpportunities = this.getArtistOpportunities({ publishedOnly: true })
+      .slice(0, 4)
+      .map((o) => ({
+        id: o.id,
+        title: o.title,
+        organizationName: o.organizer,
+        opportunityType: o.opportunityType,
+        summary: o.summary,
+        location: o.location,
+        deadline: o.deadline,
+        genres: Array.isArray(o.genres) ? o.genres : [],
+      }));
+
     return {
       activeVariantId: effectiveId,
       variantConfig,
@@ -11418,6 +11488,9 @@ export class Database {
           }
         ),
         radarHighlights: this.getCultureRadarItems(true).slice(0, 4),
+        discoveredArtists,
+        discoveredReleases,
+        publishedOpportunities,
       },
     };
   }

@@ -131,13 +131,13 @@ export const HomepageCinematicInfrastructure: React.FC<HomepageVariantProps> = (
           {/* Top Architectural Telemetry Header */}
           <div className="px-4 sm:px-7 py-3 border-b border-[var(--bento-border)] flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
-              <span className="w-6 h-[2px] bg-[#991B1B] shrink-0" />
+              <span className="w-6 h-[2px] bg-[#FF1E1E] shrink-0" />
               <span className="font-mono text-[10px] sm:text-[11px] font-bold uppercase tracking-[0.22em] text-[var(--bento-muted)] truncate">
                 {heroEyebrow}
               </span>
             </div>
 
-            <div className="font-mono text-[10px] uppercase tracking-wider font-bold text-[#991B1B]">
+            <div className="font-mono text-[10px] uppercase tracking-wider font-bold text-[#FF1E1E]">
               ARTIST INFRASTRUCTURE · RELEASE &amp; PROMO OS
             </div>
           </div>
@@ -147,7 +147,7 @@ export const HomepageCinematicInfrastructure: React.FC<HomepageVariantProps> = (
             {/* Left Architectural Column (6 cols) */}
             <div className="lg:col-span-6 p-5 sm:p-8 lg:p-10 flex flex-col justify-between gap-6 border-b lg:border-b-0 lg:border-r border-[var(--bento-border)]">
               <div className="space-y-5">
-                <div className="font-mono text-[10px] uppercase tracking-[0.2em] text-[#991B1B] font-bold">
+                <div className="font-mono text-[10px] uppercase tracking-[0.2em] text-[#FF1E1E] font-bold">
                   ARTIST RELEASE &amp; PROMO INFRASTRUCTURE
                 </div>
 
@@ -166,7 +166,7 @@ export const HomepageCinematicInfrastructure: React.FC<HomepageVariantProps> = (
                     id="hero-primary-cta-btn"
                     type="button"
                     onClick={() => handleOpenWorkspace("artist")}
-                    className="inline-flex min-h-11 items-center gap-2 bg-[#991B1B] px-5 py-2.5 text-xs sm:text-sm font-bold text-white hover:bg-[#e01818] transition-colors cursor-pointer"
+                    className="inline-flex min-h-11 items-center gap-2 bg-[#FF1E1E] px-5 py-2.5 text-xs sm:text-sm font-bold text-white hover:bg-[#DC1414] transition-colors cursor-pointer"
                   >
                     <span>
                       {user
@@ -180,9 +180,9 @@ export const HomepageCinematicInfrastructure: React.FC<HomepageVariantProps> = (
                     id="hero-request-brief-btn"
                     type="button"
                     onClick={() => openBriefModal("artist")}
-                    className="inline-flex min-h-11 items-center gap-2 border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-5 py-2.5 text-xs sm:text-sm font-bold text-[var(--bento-text)] hover:border-[#991B1B] transition-colors cursor-pointer"
+                    className="inline-flex min-h-11 items-center gap-2 border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-5 py-2.5 text-xs sm:text-sm font-bold text-[var(--bento-text)] hover:border-[#FF1E1E] transition-colors cursor-pointer"
                   >
-                    <Send className="w-3.5 h-3.5 text-[#991B1B]" />
+                    <Send className="w-3.5 h-3.5 text-[#FF1E1E]" />
                     <span>{variantConfig.secondaryCtaLabel || "Start Release Brief"}</span>
                   </button>
                 </div>
@@ -198,12 +198,12 @@ export const HomepageCinematicInfrastructure: React.FC<HomepageVariantProps> = (
             </div>
 
             {/* Right Cinema Stage Viewport (6 cols) */}
-            <div className="lg:col-span-6 dark-surface-preserve bg-[#08080A] text-white p-5 sm:p-7 flex flex-col justify-between gap-4 relative">
+            <div className="lg:col-span-6 bg-[#0B0B0B] text-white p-5 sm:p-7 flex flex-col justify-between gap-4 relative">
               {activeStageItem ? (
                 <>
                   <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-[0.18em] text-zinc-400">
                     <span>PRODUCTION STAGE · 0{(stageIndex % portfolioCards.length) + 1}</span>
-                    <span className="text-[#991B1B] font-bold">{activeStageItem.badgeText}</span>
+                    <span className="text-[#FF1E1E] font-bold">{activeStageItem.badgeText}</span>
                   </div>
 
                   <div
@@ -233,14 +233,14 @@ export const HomepageCinematicInfrastructure: React.FC<HomepageVariantProps> = (
 
                     <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/55 to-transparent p-4 flex items-end justify-between gap-3">
                       <div className="min-w-0">
-                        <div className="font-mono text-[10px] uppercase tracking-wider text-[#991B1B]">
+                        <div className="font-mono text-[10px] uppercase tracking-wider text-[#FF1E1E]">
                           {activeStageItem.tag}
                         </div>
                         <div className="font-['Space_Grotesk'] text-base sm:text-lg font-bold text-white truncate">
                           {activeStageItem.title}
                         </div>
                       </div>
-                      <span className="shrink-0 w-8 h-8 border border-white/25 flex items-center justify-center group-hover:border-[#991B1B] group-hover:bg-[#991B1B] transition-colors">
+                      <span className="shrink-0 w-8 h-8 border border-white/25 flex items-center justify-center group-hover:border-[#FF1E1E] group-hover:bg-[#FF1E1E] transition-colors">
                         <ArrowUpRight className="w-4 h-4 text-white" />
                       </span>
                     </div>
@@ -256,12 +256,12 @@ export const HomepageCinematicInfrastructure: React.FC<HomepageVariantProps> = (
                           onClick={() => setStageIndex(idx)}
                           className={`text-left p-2 border transition-colors cursor-pointer ${
                             active
-                              ? "border-[#991B1B] bg-white/10"
+                              ? "border-[#FF1E1E] bg-white/10"
                               : "border-white/10 bg-white/[0.03] hover:border-white/30"
                           }`}
                         >
                           <div className="font-mono text-[9px] text-zinc-400 uppercase">
-                            0{idx + 1} · {item.track === "artist" ? "Artist" : "Brand"}
+                            0{idx + 1} · {item.track === "artist" ? "Artist" : "Release"}
                           </div>
                           <div className="text-[11px] font-semibold text-white truncate mt-0.5">
                             {item.title}
@@ -275,7 +275,7 @@ export const HomepageCinematicInfrastructure: React.FC<HomepageVariantProps> = (
                 <>
                   <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-[0.18em] text-zinc-400">
                     <span>STUDIO SYSTEM ARCHITECTURE</span>
-                    <span className="text-[#991B1B] font-bold">
+                    <span className="text-[#FF1E1E] font-bold">
                       ARTIST OS
                     </span>
                   </div>
@@ -285,7 +285,7 @@ export const HomepageCinematicInfrastructure: React.FC<HomepageVariantProps> = (
                         key={cap.studio}
                         className="border border-white/15 bg-white/[0.03] p-4 flex flex-col justify-between gap-2"
                       >
-                        <div className="font-mono text-[10px] text-[#991B1B] font-bold">
+                        <div className="font-mono text-[10px] text-[#FF1E1E] font-bold">
                           0{idx + 1} · {cap.studio.replace("_", " ").toUpperCase()}
                         </div>
                         <div>
@@ -304,7 +304,7 @@ export const HomepageCinematicInfrastructure: React.FC<HomepageVariantProps> = (
                     <button
                       type="button"
                       onClick={() => setActiveTab("resources")}
-                      className="text-white hover:text-[#991B1B] inline-flex items-center gap-1 cursor-pointer font-bold"
+                      className="text-white hover:text-[#FF1E1E] inline-flex items-center gap-1 cursor-pointer font-bold"
                     >
                       <span>EXPLORE PATHWAYS</span>
                       <ArrowUpRight className="w-3.5 h-3.5" />
@@ -326,8 +326,8 @@ export const HomepageCinematicInfrastructure: React.FC<HomepageVariantProps> = (
               <div className="space-y-4">
                 <div className="flex items-center justify-between border-b border-[var(--bento-border)] pb-3">
                   <div className="flex items-center gap-2.5">
-                    <Music2 className="w-4 h-4 text-[#991B1B]" />
-                    <span className="font-mono text-[10px] font-bold uppercase tracking-[0.2em] text-[#991B1B]">
+                    <Music2 className="w-4 h-4 text-[#FF1E1E]" />
+                    <span className="font-mono text-[10px] font-bold uppercase tracking-[0.2em] text-[#FF1E1E]">
                       01 · For Artists &amp; Labels
                     </span>
                   </div>
@@ -347,7 +347,7 @@ export const HomepageCinematicInfrastructure: React.FC<HomepageVariantProps> = (
                     "Split Sheet & Catalog Readiness",
                   ].map((pt) => (
                     <li key={pt} className="flex items-center gap-2">
-                      <Check className="w-3.5 h-3.5 text-[#991B1B] shrink-0" />
+                      <Check className="w-3.5 h-3.5 text-[#FF1E1E] shrink-0" />
                       <span>{pt}</span>
                     </li>
                   ))}
@@ -357,10 +357,10 @@ export const HomepageCinematicInfrastructure: React.FC<HomepageVariantProps> = (
                 <button
                   type="button"
                   onClick={() => handleOpenWorkspace("artist")}
-                  className="inline-flex items-center gap-2 border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-4 py-2 text-xs font-bold text-[var(--bento-text)] hover:border-[#991B1B] transition-colors cursor-pointer"
+                  className="inline-flex items-center gap-2 border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-4 py-2 text-xs font-bold text-[var(--bento-text)] hover:border-[#FF1E1E] transition-colors cursor-pointer"
                 >
                   <span>{user ? "Open Artist Workspace" : "Launch Artist Workspace"}</span>
-                  <ArrowRight className="w-3.5 h-3.5 text-[#991B1B]" />
+                  <ArrowRight className="w-3.5 h-3.5 text-[#FF1E1E]" />
                 </button>
               </div>
             </article>
@@ -372,8 +372,8 @@ export const HomepageCinematicInfrastructure: React.FC<HomepageVariantProps> = (
               <div className="space-y-4">
                 <div className="flex items-center justify-between border-b border-[var(--bento-border)] pb-3">
                   <div className="flex items-center gap-2.5">
-                    <Megaphone className="w-4 h-4 text-[#991B1B]" />
-                    <span className="font-mono text-[10px] font-bold uppercase tracking-[0.2em] text-[#991B1B]">
+                    <Megaphone className="w-4 h-4 text-[#FF1E1E]" />
+                    <span className="font-mono text-[10px] font-bold uppercase tracking-[0.2em] text-[#FF1E1E]">
                       02 · Post-Release Promotion &amp; Momentum
                     </span>
                   </div>
@@ -393,7 +393,7 @@ export const HomepageCinematicInfrastructure: React.FC<HomepageVariantProps> = (
                     "Dedicated Studio Governance",
                   ].map((pt) => (
                     <li key={pt} className="flex items-center gap-2">
-                      <Check className="w-3.5 h-3.5 text-[#991B1B] shrink-0" />
+                      <Check className="w-3.5 h-3.5 text-[#FF1E1E] shrink-0" />
                       <span>{pt}</span>
                     </li>
                   ))}
@@ -403,10 +403,10 @@ export const HomepageCinematicInfrastructure: React.FC<HomepageVariantProps> = (
                 <button
                   type="button"
                   onClick={() => setActiveTab("for-artists")}
-                  className="inline-flex items-center gap-2 border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-4 py-2 text-xs font-bold text-[var(--bento-text)] hover:border-[#991B1B] transition-colors cursor-pointer"
+                  className="inline-flex items-center gap-2 border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-4 py-2 text-xs font-bold text-[var(--bento-text)] hover:border-[#FF1E1E] transition-colors cursor-pointer"
                 >
                   <span>Explore Artist Workflow</span>
-                  <ArrowRight className="w-3.5 h-3.5 text-[#991B1B]" />
+                  <ArrowRight className="w-3.5 h-3.5 text-[#FF1E1E]" />
                 </button>
               </div>
             </article>
@@ -418,7 +418,7 @@ export const HomepageCinematicInfrastructure: React.FC<HomepageVariantProps> = (
           <section className="border border-[var(--bento-border)] bg-[var(--bento-card)]">
             <div className="px-5 sm:px-7 py-4 border-b border-[var(--bento-border)] flex flex-wrap items-center justify-between gap-3">
               <div>
-                <div className="font-mono text-[10px] font-bold uppercase tracking-[0.2em] text-[#991B1B]">
+                <div className="font-mono text-[10px] font-bold uppercase tracking-[0.2em] text-[#FF1E1E]">
                   Studio Capabilities Matrix
                 </div>
                 <h2 className="font-['Space_Grotesk'] text-xl sm:text-2xl font-bold text-[var(--bento-text)] mt-1">
@@ -428,9 +428,9 @@ export const HomepageCinematicInfrastructure: React.FC<HomepageVariantProps> = (
               <button
                 type="button"
                 onClick={() => setActiveTab("resources")}
-                className="inline-flex items-center gap-1.5 font-mono text-xs font-bold text-[var(--bento-text)] hover:text-[#991B1B] cursor-pointer"
+                className="inline-flex items-center gap-1.5 font-mono text-xs font-bold text-[var(--bento-text)] hover:text-[#FF1E1E] cursor-pointer"
               >
-                <Layers className="w-3.5 h-3.5 text-[#991B1B]" />
+                <Layers className="w-3.5 h-3.5 text-[#FF1E1E]" />
                 <span>Explore Resource Pathways</span>
                 <ArrowRight className="w-3.5 h-3.5" />
               </button>
@@ -441,7 +441,7 @@ export const HomepageCinematicInfrastructure: React.FC<HomepageVariantProps> = (
                   <div className="space-y-2.5">
                     <div className="flex items-center justify-between font-mono text-[10px] text-[var(--bento-muted)]">
                       <span>DEPT 0{idx + 1}</span>
-                      <span className="uppercase text-[#991B1B]">{cap.studio.replace("_", " ")}</span>
+                      <span className="uppercase text-[#FF1E1E]">{cap.studio.replace("_", " ")}</span>
                     </div>
                     <h3 className="font-['Space_Grotesk'] text-base font-bold text-[var(--bento-text)]">
                       {cap.label}
@@ -464,7 +464,7 @@ export const HomepageCinematicInfrastructure: React.FC<HomepageVariantProps> = (
           <section id="studio-specimens" className="space-y-4">
             <div className="flex flex-wrap items-end justify-between gap-3">
               <div>
-                <div className="font-mono text-[10px] font-bold uppercase tracking-[0.2em] text-[#991B1B]">
+                <div className="font-mono text-[10px] font-bold uppercase tracking-[0.2em] text-[#FF1E1E]">
                   Client-Approved Archive
                 </div>
                 <h2 className="font-['Space_Grotesk'] text-2xl sm:text-3xl font-bold text-[var(--bento-text)] mt-1">
@@ -474,10 +474,10 @@ export const HomepageCinematicInfrastructure: React.FC<HomepageVariantProps> = (
               <button
                 type="button"
                 onClick={() => setActiveTab("portfolio")}
-                className="inline-flex items-center gap-1.5 border border-[var(--bento-border)] bg-[var(--bento-card)] px-4 py-2 text-xs font-bold text-[var(--bento-text)] hover:border-[#991B1B] transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1.5 border border-[var(--bento-border)] bg-[var(--bento-card)] px-4 py-2 text-xs font-bold text-[var(--bento-text)] hover:border-[#FF1E1E] transition-colors cursor-pointer"
               >
                 <span>Open Full Archive</span>
-                <ArrowRight className="w-3.5 h-3.5 text-[#991B1B]" />
+                <ArrowRight className="w-3.5 h-3.5 text-[#FF1E1E]" />
               </button>
             </div>
 
@@ -485,7 +485,7 @@ export const HomepageCinematicInfrastructure: React.FC<HomepageVariantProps> = (
               {portfolioCards[0] && (
                 <article
                   onClick={() => navigateToPortfolioSlug(portfolioCards[0].slug, setActiveTab)}
-                  className="lg:col-span-7 group cursor-pointer border border-[var(--bento-border)] bg-[var(--bento-card)] overflow-hidden flex flex-col justify-between hover:border-[#991B1B] transition-colors"
+                  className="lg:col-span-7 group cursor-pointer border border-[var(--bento-border)] bg-[var(--bento-card)] overflow-hidden flex flex-col justify-between hover:border-[#FF1E1E] transition-colors"
                 >
                   <div className="aspect-[16/10] w-full overflow-hidden bg-black border-b border-[var(--bento-border)]">
                     <img
@@ -499,7 +499,7 @@ export const HomepageCinematicInfrastructure: React.FC<HomepageVariantProps> = (
                     />
                   </div>
                   <div className="p-5 sm:p-6 space-y-2">
-                    <div className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#991B1B]">
+                    <div className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#FF1E1E]">
                       {portfolioCards[0].tag}
                     </div>
                     <h3 className="font-['Space_Grotesk'] text-lg sm:text-xl font-bold text-[var(--bento-text)]">
@@ -517,7 +517,7 @@ export const HomepageCinematicInfrastructure: React.FC<HomepageVariantProps> = (
                   <article
                     key={card.id}
                     onClick={() => navigateToPortfolioSlug(card.slug, setActiveTab)}
-                    className="group cursor-pointer border border-[var(--bento-border)] bg-[var(--bento-card)] p-3.5 flex items-center gap-4 hover:border-[#991B1B] transition-colors"
+                    className="group cursor-pointer border border-[var(--bento-border)] bg-[var(--bento-card)] p-3.5 flex items-center gap-4 hover:border-[#FF1E1E] transition-colors"
                   >
                     <div className="w-24 sm:w-28 aspect-[4/3] shrink-0 overflow-hidden bg-black border border-[var(--bento-border)]">
                       <img
@@ -527,7 +527,7 @@ export const HomepageCinematicInfrastructure: React.FC<HomepageVariantProps> = (
                       />
                     </div>
                     <div className="min-w-0 flex-1 space-y-1">
-                      <div className="font-mono text-[9px] font-bold uppercase tracking-wider text-[#991B1B] truncate">
+                      <div className="font-mono text-[9px] font-bold uppercase tracking-wider text-[#FF1E1E] truncate">
                         {card.tag}
                       </div>
                       <h3 className="font-['Space_Grotesk'] text-sm font-bold text-[var(--bento-text)] truncate">
@@ -537,7 +537,7 @@ export const HomepageCinematicInfrastructure: React.FC<HomepageVariantProps> = (
                         {card.subtitle}
                       </p>
                     </div>
-                    <ArrowRight className="w-4 h-4 text-[var(--bento-muted)] group-hover:text-[#991B1B] shrink-0" />
+                    <ArrowRight className="w-4 h-4 text-[var(--bento-muted)] group-hover:text-[#FF1E1E] shrink-0" />
                   </article>
                 ))}
               </div>
@@ -547,17 +547,17 @@ export const HomepageCinematicInfrastructure: React.FC<HomepageVariantProps> = (
 
         {/* Production Pipeline Workflow */}
         {showSection("workflow") && (
-          <section className="dark-surface-preserve bg-[#0A0A0D] text-white border border-white/15 p-6 sm:p-8 space-y-5">
+          <section className="bg-[#0B0B0B] text-white border border-white/15 p-6 sm:p-8 space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <div className="font-mono text-[10px] font-bold uppercase tracking-[0.2em] text-[#991B1B]">
+                <div className="font-mono text-[10px] font-bold uppercase tracking-[0.2em] text-[#FF1E1E]">
                   Operational Workflow
                 </div>
                 <h2 className="font-['Space_Grotesk'] text-xl sm:text-2xl font-bold text-white mt-1">
                   How Every Project Ships Inside KeedoHub
                 </h2>
               </div>
-              <Disc3 className="w-5 h-5 text-[#991B1B]" />
+              <Disc3 className="w-5 h-5 text-[#FF1E1E]" />
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
               {[
@@ -583,7 +583,7 @@ export const HomepageCinematicInfrastructure: React.FC<HomepageVariantProps> = (
                 },
               ].map((s) => (
                 <div key={s.step} className="border-t border-white/15 pt-4 space-y-2">
-                  <div className="font-mono text-xs font-bold text-[#991B1B]">{s.step}</div>
+                  <div className="font-mono text-xs font-bold text-[#FF1E1E]">{s.step}</div>
                   <div className="font-['Space_Grotesk'] text-sm font-bold text-white">{s.title}</div>
                   <p className="text-xs text-zinc-400 leading-relaxed">{s.body}</p>
                 </div>
@@ -597,7 +597,7 @@ export const HomepageCinematicInfrastructure: React.FC<HomepageVariantProps> = (
           <section className="space-y-4">
             <div className="flex flex-wrap items-end justify-between gap-3">
               <div>
-                <div className="font-mono text-[10px] font-bold uppercase tracking-[0.2em] text-[#991B1B]">
+                <div className="font-mono text-[10px] font-bold uppercase tracking-[0.2em] text-[#FF1E1E]">
                   KeedoHub Intelligence Journal
                 </div>
                 <h2 className="font-['Space_Grotesk'] text-xl sm:text-2xl font-bold text-[var(--bento-text)] mt-1">
@@ -607,10 +607,10 @@ export const HomepageCinematicInfrastructure: React.FC<HomepageVariantProps> = (
               <button
                 type="button"
                 onClick={() => setActiveTab("journal")}
-                className="inline-flex items-center gap-1.5 font-mono text-xs font-bold text-[var(--bento-text)] hover:text-[#991B1B] cursor-pointer"
+                className="inline-flex items-center gap-1.5 font-mono text-xs font-bold text-[var(--bento-text)] hover:text-[#FF1E1E] cursor-pointer"
               >
                 <span>Read All Dispatches</span>
-                <ArrowRight className="w-3.5 h-3.5 text-[#991B1B]" />
+                <ArrowRight className="w-3.5 h-3.5 text-[#FF1E1E]" />
               </button>
             </div>
             <div className="grid grid-cols-2 md:grid-cols-3 gap-3 sm:gap-4">
@@ -618,22 +618,22 @@ export const HomepageCinematicInfrastructure: React.FC<HomepageVariantProps> = (
                 <article
                   key={article.id}
                   onClick={() => navigateToJournalSlug(article.slug, setActiveTab)}
-                  className="group cursor-pointer border border-[var(--bento-border)] bg-[var(--bento-card)] overflow-hidden flex flex-col justify-between hover:border-[#991B1B] transition-colors"
+                  className="group cursor-pointer border border-[var(--bento-border)] bg-[var(--bento-card)] overflow-hidden flex flex-col justify-between hover:border-[#FF1E1E] transition-colors"
                 >
                   <div>
                     <div className="border-b border-[var(--bento-border)] overflow-hidden">
                       <EditorialThumbnail
                         article={article}
-                        aspectClassName="aspect-[16/9]"
+                        aspectClassName="aspect-[16/10]"
                         imgClassName="transition-transform duration-500 group-hover:scale-[1.02] motion-reduce:transform-none"
                       />
                     </div>
                     <div className="p-5 space-y-2">
-                      <div className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#991B1B] tabular-nums">
+                      <div className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#FF1E1E] tabular-nums">
                         {article.pillarLabel} · {article.readTime}
                         {(article.viewCount || 0) > 0 ? ` · ${article.viewCount?.toLocaleString()} reads` : ""}
                       </div>
-                      <h3 className="font-['Space_Grotesk'] text-base font-bold text-[var(--bento-text)] group-hover:text-[#991B1B] transition-colors line-clamp-2">
+                      <h3 className="font-['Space_Grotesk'] text-base font-bold text-[var(--bento-text)] group-hover:text-[#FF1E1E] transition-colors line-clamp-2">
                         {article.title}
                       </h3>
                       <p className="text-xs text-[var(--bento-muted)] line-clamp-2">
@@ -656,7 +656,7 @@ export const HomepageCinematicInfrastructure: React.FC<HomepageVariantProps> = (
           <section id="membership" className="space-y-4">
             <div className="flex flex-wrap items-end justify-between gap-3">
               <div>
-                <div className="font-mono text-[10px] font-bold uppercase tracking-[0.2em] text-[#991B1B]">
+                <div className="font-mono text-[10px] font-bold uppercase tracking-[0.2em] text-[#FF1E1E]">
                   Membership Allocation · Artist Plans
                 </div>
                 <h2 className="font-['Space_Grotesk'] text-xl sm:text-2xl font-bold text-[var(--bento-text)] mt-1">
@@ -666,14 +666,14 @@ export const HomepageCinematicInfrastructure: React.FC<HomepageVariantProps> = (
               <button
                 type="button"
                 onClick={() => openSignup(activeRole, "membership")}
-                className="inline-flex items-center gap-1.5 font-mono text-xs font-bold text-[#991B1B] hover:underline cursor-pointer"
+                className="inline-flex items-center gap-1.5 font-mono text-xs font-bold text-[#FF1E1E] hover:underline cursor-pointer"
               >
                 <span>Compare Plans</span>
                 <ArrowRight className="w-3.5 h-3.5" />
               </button>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6">
+            <div className="grid grid-cols-2 gap-3 sm:gap-5">
               {[freePlan, proPlan].map((plan, idx) => {
                 const isPro = idx === 1;
                 return (
@@ -681,13 +681,13 @@ export const HomepageCinematicInfrastructure: React.FC<HomepageVariantProps> = (
                     key={plan.plan}
                     className={`p-6 sm:p-7 border flex flex-col justify-between gap-5 ${
                       isPro
-                        ? "dark-surface-preserve bg-[#0B0B0E] text-white border-[#991B1B]"
+                        ? "bg-[#0B0B0B] text-white border-[#FF1E1E]"
                         : "bg-[var(--bento-card)] border-[var(--bento-border)] text-[var(--bento-text)]"
                     }`}
                   >
                     <div className="space-y-3">
                       <div className="flex items-center justify-between">
-                        <span className="font-mono text-[10px] font-bold uppercase tracking-[0.2em] text-[#991B1B]">
+                        <span className="font-mono text-[10px] font-bold uppercase tracking-[0.2em] text-[#FF1E1E]">
                           {isPro ? "PRO STUDIO ALLOCATION" : "FOUNDATION ALLOCATION"}
                         </span>
                         <span className="font-mono text-sm font-bold">
@@ -721,8 +721,8 @@ export const HomepageCinematicInfrastructure: React.FC<HomepageVariantProps> = (
                       onClick={() => openSignup(activeRole, "membership")}
                       className={`w-full min-h-10 font-bold text-xs px-4 py-2.5 flex items-center justify-center gap-2 transition-colors cursor-pointer ${
                         isPro
-                          ? "bg-[#991B1B] text-white hover:bg-[#7F1D1D]"
-                          : "border border-[var(--bento-border)] bg-[var(--bento-elevated)] hover:border-[#991B1B]"
+                          ? "bg-[#FF1E1E] text-white hover:bg-[#DC1414]"
+                          : "border border-[var(--bento-border)] bg-[var(--bento-elevated)] hover:border-[#FF1E1E]"
                       }`}
                     >
                       <span>{isPro ? `Upgrade to ${plan.label}` : `Start with ${plan.label}`}</span>

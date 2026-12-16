@@ -67,7 +67,7 @@ export const WorkspaceCulturePulse: React.FC<WorkspaceCulturePulseProps> = ({
                 className="workspace-os-row rounded-xl border border-[var(--bento-border)] p-3.5 flex items-start gap-3 justify-between"
               >
                 {rec.kind === "article" && (
-                  <div className="w-20 shrink-0 rounded-lg overflow-hidden border border-[var(--bento-border)]">
+                  <div className="w-24 shrink-0 rounded-lg overflow-hidden border border-[var(--bento-border)]">
                     <EditorialThumbnail
                       article={{
                         slug: rec.slugOrId,
@@ -82,7 +82,7 @@ export const WorkspaceCulturePulse: React.FC<WorkspaceCulturePulseProps> = ({
                         readTime: "Dispatch",
                         author: { name: "KeedoHub", role: "Editorial", initials: "KH" },
                       }}
-                      aspectClassName="aspect-[4/3]"
+                      aspectClassName="aspect-[16/10]"
                       forceGenerated
                     />
                   </div>

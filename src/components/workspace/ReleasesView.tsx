@@ -2230,21 +2230,51 @@ export function ReleasesView({
                       {/* Left 2 cols: Hooks + Smart Links */}
                       <div className="md:col-span-2 space-y-3">
                         <div className="space-y-1.5">
-                          <div className="flex items-center justify-between">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
                             <span className="text-[11px] font-bold text-[var(--bento-text)]">
                               Launch Captions &amp; Promo Hooks
                             </span>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                navigator.clipboard?.writeText(pressSnippetText);
-                                onNotify("Press snippet copied.", "success");
-                              }}
-                              className="inline-flex items-center gap-1 text-[11px] font-bold text-[var(--accent-pill-text)] cursor-pointer"
-                            >
-                              <Copy className="w-3 h-3" />
-                              <span>Copy Press Snippet</span>
-                            </button>
+                            <div className="flex flex-wrap items-center gap-3">
+                              {activeWorkspace?.id && (
+                                <button
+                                  type="button"
+                                  disabled={blueprintSaving}
+                                  onClick={async () => {
+                                    if (!activeWorkspace?.id || !selectedRelease?.id) return;
+                                    setBlueprintSaving(true);
+                                    try {
+                                      const res = await api.releases.createEditorialDraft(
+                                        activeWorkspace.id,
+                                        selectedRelease.id
+                                      );
+                                      onNotify(res.message, "success");
+                                    } catch (err: any) {
+                                      onNotify(
+                                        err?.message || "Add cover art or song story first to draft a spotlight.",
+                                        "error"
+                                      );
+                                    } finally {
+                                      setBlueprintSaving(false);
+                                    }
+                                  }}
+                                  className="inline-flex items-center gap-1 text-[11px] font-bold text-[var(--bento-text)] hover:text-[var(--accent-pill-text)] cursor-pointer disabled:opacity-50"
+                                >
+                                  <FileText className="w-3 h-3 text-[var(--accent-pill-text)]" />
+                                  <span>Save KH Culture Draft</span>
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  navigator.clipboard?.writeText(pressSnippetText);
+                                  onNotify("Press snippet copied.", "success");
+                                }}
+                                className="inline-flex items-center gap-1 text-[11px] font-bold text-[var(--accent-pill-text)] cursor-pointer"
+                              >
+                                <Copy className="w-3 h-3" />
+                                <span>Copy Press Snippet</span>
+                              </button>
+                            </div>
                           </div>
                           <div className="space-y-1.5">
                             {generatedHooks.map((hook, i) => (

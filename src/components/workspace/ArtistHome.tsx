@@ -401,8 +401,8 @@ export function ArtistHome({
 
   return (
     <div className="workspace-page space-y-5 max-w-6xl mx-auto">
-      {/* 1. Solid Branded Artist Command Stage */}
-      <section className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-5 sm:p-6">
+      {/* 1. Solid Editorial Artist Command Stage */}
+      <section className="rounded-lg border border-[var(--bento-border)] bg-[var(--bento-card)] p-5 sm:p-6">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-center">
           <div className="lg:col-span-7 space-y-3.5">
             <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] font-bold tracking-[0.18em] text-[var(--accent-pill-text)] uppercase">
@@ -432,7 +432,7 @@ export function ArtistHome({
               <button
                 type="button"
                 onClick={primaryAction.onClick}
-                className="bg-theme-accent inline-flex items-center justify-center gap-1.5 rounded-xl px-4 py-2.5 text-xs font-bold shadow-sm transition-all cursor-pointer whitespace-nowrap min-h-[44px]"
+                className="bg-theme-accent inline-flex items-center justify-center gap-1.5 rounded-md px-4 py-2.5 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap min-h-[44px]"
               >
                 <Plus className="w-4 h-4 shrink-0" />
                 <span>{primaryAction.label}</span>
@@ -441,7 +441,7 @@ export function ArtistHome({
               <button
                 type="button"
                 onClick={() => onNavigateSection("creative-department")}
-                className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] hover:border-[var(--accent-border)] px-4 py-2.5 text-xs font-bold text-[var(--bento-text)] transition-colors cursor-pointer whitespace-nowrap min-h-[44px]"
+                className="inline-flex items-center justify-center gap-1.5 rounded-md border border-[var(--bento-border)] bg-[var(--bento-bg)] hover:border-[var(--accent-border)] px-4 py-2.5 text-xs font-bold text-[var(--bento-text)] transition-colors cursor-pointer whitespace-nowrap min-h-[44px]"
               >
                 <Palette className="w-4 h-4 text-[var(--accent-pill-text)] shrink-0" />
                 <span>Creative Dept</span>
@@ -450,7 +450,7 @@ export function ArtistHome({
               <button
                 type="button"
                 onClick={() => onNavigateSection("profile")}
-                className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] hover:border-[var(--accent-border)] px-3.5 py-2.5 text-xs font-semibold text-[var(--bento-text)] transition-colors cursor-pointer whitespace-nowrap min-h-[44px]"
+                className="inline-flex items-center justify-center gap-1.5 rounded-md border border-[var(--bento-border)] bg-[var(--bento-bg)] hover:border-[var(--accent-border)] px-3.5 py-2.5 text-xs font-semibold text-[var(--bento-text)] transition-colors cursor-pointer whitespace-nowrap min-h-[44px]"
               >
                 <Fingerprint className="w-4 h-4 text-[var(--accent-pill-text)] shrink-0" />
                 <span>Artist DNA</span>
@@ -458,8 +458,8 @@ export function ArtistHome({
             </div>
           </div>
 
-          {/* Right Priority Command Card */}
-          <div className="lg:col-span-5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] p-4 sm:p-5 space-y-3">
+          {/* Right Priority Command Rail */}
+          <div className="lg:col-span-5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] p-4 sm:p-5 space-y-3">
             <div className="flex items-center justify-between gap-2 border-b border-[var(--bento-border)] pb-2.5">
               <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--accent-pill-text)]">
                 Right Now · Priority Focus
@@ -504,7 +504,7 @@ export function ArtistHome({
                   <button
                     type="button"
                     onClick={() => handleOpenNextAction(growthIntelligence.nextActions[0])}
-                    className="rounded-lg bg-theme-accent px-3 py-1.5 text-[11px] font-bold cursor-pointer min-h-[36px]"
+                    className="rounded-md bg-theme-accent px-3 py-1.5 text-[11px] font-bold cursor-pointer min-h-[36px]"
                   >
                     {growthIntelligence.nextActions[0].actionLabel}
                   </button>
@@ -534,7 +534,7 @@ export function ArtistHome({
                   <button
                     type="button"
                     onClick={() => setActionBucketTab("snoozed")}
-                    className="rounded-lg border border-[var(--bento-border)] bg-[var(--bento-card)] px-3 py-1.5 text-[11px] font-bold text-[var(--bento-text)] cursor-pointer min-h-[36px]"
+                    className="rounded-md border border-[var(--bento-border)] bg-[var(--bento-card)] px-3 py-1.5 text-[11px] font-bold text-[var(--bento-text)] cursor-pointer min-h-[36px]"
                   >
                     Review Snoozed / Managed
                   </button>
@@ -551,7 +551,7 @@ export function ArtistHome({
                   </p>
                 </div>
 
-                <div className="h-1.5 w-full rounded-full bg-[var(--bento-card)] border border-[var(--bento-border)] overflow-hidden">
+                <div className="h-1.5 w-full rounded-sm bg-[var(--bento-card)] border border-[var(--bento-border)] overflow-hidden">
                   <div
                     className="h-full bg-[var(--accent-color)] transition-all duration-500"
                     style={{ width: `${Math.max(5, careerJourney.overallCompletionPct)}%` }}
@@ -575,7 +575,7 @@ export function ArtistHome({
                         careerJourney.currentFocus.targetSubTab
                       )
                     }
-                    className="rounded-lg bg-theme-accent px-3 py-1.5 text-[11px] font-bold cursor-pointer min-h-[36px]"
+                    className="rounded-md bg-theme-accent px-3 py-1.5 text-[11px] font-bold cursor-pointer min-h-[36px]"
                   >
                     {careerJourney.currentFocus.actionLabel}
                   </button>
@@ -610,10 +610,10 @@ export function ArtistHome({
               role="tab"
               aria-selected={homeTab === "overview"}
               onClick={() => setHomeTab("overview")}
-              className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer min-h-[42px] ${
+              className={`px-3.5 py-2 rounded-md text-xs font-bold transition-colors cursor-pointer min-h-[42px] ${
                 homeTab === "overview"
                   ? "bg-theme-accent text-white"
-                  : "border border-[var(--bento-border)] bg-[var(--bento-elevated)] text-[var(--bento-muted)] hover:text-[var(--bento-text)]"
+                  : "border border-[var(--bento-border)] bg-[var(--bento-bg)] text-[var(--bento-muted)] hover:text-[var(--bento-text)]"
               }`}
             >
               Command Center
@@ -624,10 +624,10 @@ export function ArtistHome({
               role="tab"
               aria-selected={homeTab === "journey"}
               onClick={() => setHomeTab("journey")}
-              className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer min-h-[42px] tabular-nums ${
+              className={`px-3.5 py-2 rounded-md text-xs font-bold transition-colors cursor-pointer min-h-[42px] tabular-nums ${
                 homeTab === "journey"
                   ? "bg-theme-accent text-white"
-                  : "border border-[var(--bento-border)] bg-[var(--bento-elevated)] text-[var(--bento-muted)] hover:text-[var(--bento-text)]"
+                  : "border border-[var(--bento-border)] bg-[var(--bento-bg)] text-[var(--bento-muted)] hover:text-[var(--bento-text)]"
               }`}
             >
               Career Map{" "}
@@ -643,10 +643,10 @@ export function ArtistHome({
               role="tab"
               aria-selected={homeTab === "feed"}
               onClick={() => setHomeTab("feed")}
-              className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer min-h-[42px] tabular-nums ${
+              className={`px-3.5 py-2 rounded-md text-xs font-bold transition-colors cursor-pointer min-h-[42px] tabular-nums ${
                 homeTab === "feed"
                   ? "bg-theme-accent text-white"
-                  : "border border-[var(--bento-border)] bg-[var(--bento-elevated)] text-[var(--bento-muted)] hover:text-[var(--bento-text)]"
+                  : "border border-[var(--bento-border)] bg-[var(--bento-bg)] text-[var(--bento-muted)] hover:text-[var(--bento-text)]"
               }`}
             >
               For You Feed {feedData ? `(${feedData.categoryCounts.all})` : ""}
@@ -709,7 +709,7 @@ export function ArtistHome({
           />
 
           {/* Grounded Workspace Snapshot + Quick Navigation */}
-          <section className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-5 space-y-4">
+          <section className="rounded-lg border border-[var(--bento-border)] bg-[var(--bento-card)] p-5 space-y-4">
             <div className="grid grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-[var(--bento-border)] gap-y-3 sm:gap-y-0 pb-4 border-b border-[var(--bento-border)]">
               <button
                 type="button"
@@ -769,7 +769,7 @@ export function ArtistHome({
               </button>
             </div>
 
-            {/* Compact Studio Shortcuts */}
+            {/* Direct Tool Launch Strip */}
             <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
               {quickLaunchItems.map((item) => {
                 const IconComp = item.icon;
@@ -778,7 +778,7 @@ export function ArtistHome({
                     key={item.id}
                     type="button"
                     onClick={() => onNavigateSection(item.id)}
-                    className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] hover:border-[var(--accent-border)] p-3 text-left flex items-center gap-2.5 transition-colors cursor-pointer min-h-[48px]"
+                    className="rounded-md border border-[var(--bento-border)] bg-[var(--bento-bg)] hover:border-[var(--accent-border)] p-3 text-left flex items-center gap-2.5 transition-colors cursor-pointer min-h-[48px]"
                   >
                     <IconComp className="w-4 h-4 text-[var(--accent-pill-text)] shrink-0" />
                     <div className="min-w-0">
@@ -793,7 +793,7 @@ export function ArtistHome({
 
           {/* Pending Studio Review Callout */}
           {pendingReviewCount > 0 && (
-            <div className="rounded-2xl border border-amber-500/45 bg-[var(--bento-card)] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="rounded-lg border border-amber-500/45 bg-[var(--bento-card)] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="flex items-center gap-3 min-w-0">
                 <ShieldCheck className="w-5 h-5 text-amber-500 shrink-0" />
                 <div className="min-w-0">
@@ -808,7 +808,7 @@ export function ArtistHome({
               <button
                 type="button"
                 onClick={() => onNavigateSection("review")}
-                className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-theme-accent px-4 py-2.5 text-xs font-bold shrink-0 cursor-pointer min-h-[44px]"
+                className="inline-flex items-center justify-center gap-1.5 rounded-md bg-theme-accent px-4 py-2.5 text-xs font-bold shrink-0 cursor-pointer min-h-[44px]"
               >
                 <span>Open Review Room</span>
                 <ArrowRight className="w-3.5 h-3.5" />
@@ -819,7 +819,7 @@ export function ArtistHome({
           {/* Artist Next Actions & Career Map Summary */}
           {growthIntelligence && (
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-              <section className="lg:col-span-7 rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-5 space-y-3">
+              <section className="lg:col-span-7 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-card)] p-5 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--bento-border)] pb-3">
                   <div className="flex items-center gap-2">
                     <Target className="w-4 h-4 text-[var(--accent-pill-text)]" />
@@ -1088,7 +1088,7 @@ export function ArtistHome({
                 })()}
               </section>
 
-              <section className="lg:col-span-5 rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-5 space-y-3 flex flex-col justify-between">
+              <section className="lg:col-span-5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-card)] p-5 space-y-3 flex flex-col justify-between">
                 <div className="space-y-3">
                   <div className="flex items-center justify-between gap-2 border-b border-[var(--bento-border)] pb-3">
                     <div className="flex items-center gap-2">
@@ -1183,7 +1183,7 @@ export function ArtistHome({
           {/* Active Release & Studio Work Row */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             {/* Active Release Card */}
-            <section className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-5 space-y-4">
+            <section className="rounded-lg border border-[var(--bento-border)] bg-[var(--bento-card)] p-5 space-y-4">
               <div className="flex items-center justify-between gap-2 border-b border-[var(--bento-border)] pb-3">
                 <div className="flex items-center gap-2">
                   <Disc3 className="w-4 h-4 text-[var(--accent-pill-text)]" />
@@ -1199,7 +1199,7 @@ export function ArtistHome({
               {currentRelease ? (
                 <div className="space-y-4">
                   <div className="flex gap-4 items-start">
-                    <div className="w-20 h-20 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] overflow-hidden shrink-0">
+                    <div className="w-20 h-20 rounded-md border border-[var(--bento-border)] bg-[var(--bento-bg)] overflow-hidden shrink-0">
                       {activeCoverUrl ? (
                         <img
                           src={activeCoverUrl}
@@ -1243,7 +1243,7 @@ export function ArtistHome({
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-3 divide-x divide-[var(--bento-border)] rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] py-2.5 text-center tabular-nums">
+                  <div className="grid grid-cols-3 divide-x divide-[var(--bento-border)] rounded-md border border-[var(--bento-border)] bg-[var(--bento-bg)] py-2.5 text-center tabular-nums">
                     <div>
                       <p className="text-base font-bold text-emerald-600 dark:text-emerald-400">{deliveredCount}</p>
                       <p className="text-[10px] font-mono text-[var(--bento-subtle)] uppercase">Ready</p>
@@ -1262,7 +1262,7 @@ export function ArtistHome({
                     <button
                       type="button"
                       onClick={() => onNavigateSection("releases")}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-theme-accent px-3.5 py-2 text-xs font-bold cursor-pointer min-h-[40px]"
+                      className="inline-flex items-center gap-1.5 rounded-md bg-theme-accent px-3.5 py-2 text-xs font-bold cursor-pointer min-h-[40px]"
                     >
                       <span>Open Release Plan</span>
                       <ArrowRight className="w-3.5 h-3.5" />
@@ -1270,7 +1270,7 @@ export function ArtistHome({
                     <button
                       type="button"
                       onClick={() => onNavigateSection("artwork")}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-3.5 py-2 text-xs font-bold text-[var(--bento-text)] hover:border-[var(--accent-border)] cursor-pointer min-h-[40px]"
+                      className="inline-flex items-center gap-1.5 rounded-md border border-[var(--bento-border)] bg-[var(--bento-bg)] px-3.5 py-2 text-xs font-bold text-[var(--bento-text)] hover:border-[var(--accent-border)] cursor-pointer min-h-[40px]"
                     >
                       <Palette className="w-3.5 h-3.5 text-[var(--accent-pill-text)]" />
                       <span>Artwork Studio</span>
@@ -1278,7 +1278,7 @@ export function ArtistHome({
                   </div>
                 </div>
               ) : (
-                <div className="rounded-xl border border-dashed border-[var(--bento-border)] p-6 text-center space-y-2.5">
+                <div className="rounded-md border border-dashed border-[var(--bento-border)] p-6 text-center space-y-2.5">
                   <Calendar className="w-6 h-6 text-[var(--bento-subtle)] mx-auto" />
                   <p className="text-xs font-semibold text-[var(--bento-text)]">No active release registered yet</p>
                   <p className="text-xs text-[var(--bento-muted)]">
@@ -1287,7 +1287,7 @@ export function ArtistHome({
                   <button
                     type="button"
                     onClick={() => onNavigateSection("releases")}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-theme-accent px-4 py-2 text-xs font-bold cursor-pointer min-h-[44px]"
+                    className="inline-flex items-center gap-1.5 rounded-md bg-theme-accent px-4 py-2 text-xs font-bold cursor-pointer min-h-[44px]"
                   >
                     <Plus className="w-3.5 h-3.5" />
                     <span>Register First Release</span>
@@ -1297,7 +1297,7 @@ export function ArtistHome({
             </section>
 
             {/* Studio Requests & Active Projects Summary */}
-            <section className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-5 space-y-4">
+            <section className="rounded-lg border border-[var(--bento-border)] bg-[var(--bento-card)] p-5 space-y-4">
               <div className="flex items-center justify-between gap-2 border-b border-[var(--bento-border)] pb-3">
                 <div className="flex items-center gap-2">
                   <FolderKanban className="w-4 h-4 text-[var(--accent-pill-text)]" />
@@ -1316,7 +1316,7 @@ export function ArtistHome({
               </div>
 
               {outstandingRequests.length === 0 && activeProjects.length === 0 ? (
-                <div className="rounded-xl border border-dashed border-[var(--bento-border)] p-6 text-center space-y-2">
+                <div className="rounded-md border border-dashed border-[var(--bento-border)] p-6 text-center space-y-2">
                   <CheckCircle2 className="w-6 h-6 text-emerald-500 mx-auto" />
                   <p className="text-xs font-semibold text-[var(--bento-text)]">Studio queue is clear</p>
                   <p className="text-xs text-[var(--bento-muted)]">
@@ -1376,7 +1376,7 @@ export function ArtistHome({
           </div>
 
           {/* Personalized Feed Preview ("Why Return Today?") */}
-          <section className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-5 space-y-4">
+          <section className="rounded-lg border border-[var(--bento-border)] bg-[var(--bento-card)] p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--bento-border)] pb-3">
               <div className="space-y-0.5">
                 <div className="flex items-center gap-2">
@@ -1417,7 +1417,7 @@ export function ArtistHome({
                 {topFeedPreview.map((item) => (
                   <article
                     key={item.id}
-                    className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] p-4 flex flex-col justify-between gap-3"
+                    className="rounded-md border border-[var(--bento-border)] bg-[var(--bento-bg)] p-4 flex flex-col justify-between gap-3"
                   >
                     <div className="space-y-1.5">
                       <div className="flex items-start justify-between gap-2">
@@ -1429,7 +1429,7 @@ export function ArtistHome({
                             type="button"
                             onClick={() => void handleToggleSaveFeedItem(item.id, !item.isSaved)}
                             aria-label={item.isSaved ? "Unsave" : "Save"}
-                            className={`p-1 rounded-lg cursor-pointer ${
+                            className={`p-1 rounded-md cursor-pointer ${
                               item.isSaved
                                 ? "text-[var(--accent-pill-text)]"
                                 : "text-[var(--bento-subtle)] hover:text-[var(--bento-text)]"
@@ -1441,7 +1441,7 @@ export function ArtistHome({
                             type="button"
                             onClick={() => void handleDismissFeedItem(item.id, "dismissed")}
                             aria-label="Dismiss recommendation"
-                            className="p-1 rounded-lg text-[var(--bento-subtle)] hover:text-rose-500 cursor-pointer"
+                            className="p-1 rounded-md text-[var(--bento-subtle)] hover:text-rose-500 cursor-pointer"
                           >
                             <X className="w-3.5 h-3.5" />
                           </button>
@@ -1482,7 +1482,7 @@ export function ArtistHome({
           </section>
 
           {/* Recent Studio Deliveries */}
-          <section className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-5 space-y-4">
+          <section className="rounded-lg border border-[var(--bento-border)] bg-[var(--bento-card)] p-5 space-y-4">
             <div className="flex items-center justify-between gap-2 border-b border-[var(--bento-border)] pb-3">
               <div>
                 <h2 className="text-sm font-bold text-[var(--bento-text)]">Recent Studio Deliveries</h2>
@@ -1501,7 +1501,7 @@ export function ArtistHome({
             </div>
 
             {recentDeliveries.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-[var(--bento-border)] p-5 text-center text-xs text-[var(--bento-muted)]">
+              <div className="rounded-md border border-dashed border-[var(--bento-border)] p-5 text-center text-xs text-[var(--bento-muted)]">
                 Completed artwork and visual assets will appear here once delivered into your Library.
               </div>
             ) : (
@@ -1509,9 +1509,9 @@ export function ArtistHome({
                 {recentDeliveries.map((asset) => (
                   <div
                     key={asset.id}
-                    className="group rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] p-2.5 space-y-2 hover:border-[var(--accent-border)] transition-colors"
+                    className="group rounded-md border border-[var(--bento-border)] bg-[var(--bento-bg)] p-2.5 space-y-2 hover:border-[var(--accent-border)] transition-colors"
                   >
-                    <div className="w-full aspect-square rounded-lg border border-[var(--bento-border)] bg-[var(--bento-card)] overflow-hidden relative">
+                    <div className="w-full aspect-square rounded-sm border border-[var(--bento-border)] bg-[var(--bento-card)] overflow-hidden relative">
                       {asset.url ? (
                         <img
                           src={asset.url}
