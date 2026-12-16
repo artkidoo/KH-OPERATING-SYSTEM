@@ -143,12 +143,14 @@ export const HeroStudioOS: React.FC<HeroStudioOSProps> = ({
   const { user, workspaces, activeWorkspace, switchWorkspace } = useAuth();
   const activeRole = "artist" as const;
   const [blogPage, setBlogPage] = useState(0);
-  const itemsPerPage = 3;
+  const itemsPerPage = 2;
 
   // Real published KH / CULTURE posts only — omit legacy customer brand articles and never show placeholders when CMS returns []
+  // The first lead/big blog card has been removed from the homepage culture section per design request, displaying a balanced 2-column editorial grid.
   const blogPosts = useMemo(() => {
     const source = Array.isArray(sharedContent?.journalPosts) ? sharedContent.journalPosts : [];
-    return source.filter((p) => p.pillar !== "brand");
+    const valid = source.filter((p) => p.pillar !== "brand");
+    return valid.length > 1 ? valid.slice(1) : valid;
   }, [sharedContent?.journalPosts]);
 
   const totalPages = Math.max(1, Math.ceil(blogPosts.length / itemsPerPage));
@@ -724,17 +726,13 @@ export const HeroStudioOS: React.FC<HeroStudioOSProps> = ({
           />
 
           {isLoading ? (
-            <ResourceCardGridSkeleton count={3} />
+            <ResourceCardGridSkeleton count={2} />
           ) : currentBlogPosts.length > 0 ? (
-            <div className={HOMEPAGE_GRIDS.editorialThree}>
-              {currentBlogPosts.map((post, idx) => (
+            <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:gap-5">
+              {currentBlogPosts.map((post) => (
                 <article
                   key={post.id}
-                  className={`${HOMEPAGE_CARD_BASE} hover:border-[var(--accent-border)] overflow-hidden group ${
-                    currentBlogPosts.length === 3 && idx === 0
-                      ? "col-span-2 lg:col-span-1"
-                      : ""
-                  }`}
+                  className={`${HOMEPAGE_CARD_BASE} hover:border-[var(--accent-border)] overflow-hidden group`}
                 >
                   <button
                     type="button"

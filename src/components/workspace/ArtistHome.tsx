@@ -1469,18 +1469,18 @@ export function ArtistHome({
                 </button>
               </div>
             ) : (
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              <div className="grid grid-cols-2 md:grid-cols-3 gap-2.5 sm:gap-3">
                 {topFeedPreview.map((item) => (
                   <article
                     key={item.id}
-                    className="rounded-md border border-[var(--bento-border)] bg-[var(--bento-bg)] p-4 flex flex-col justify-between gap-3"
+                    className="rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] p-3 sm:p-4 flex flex-col justify-between gap-2.5 sm:gap-3"
                   >
-                    <div className="space-y-1.5">
-                      <div className="flex items-start justify-between gap-2">
-                        <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--accent-pill-text)]">
+                    <div className="space-y-1 sm:space-y-1.5">
+                      <div className="flex items-start justify-between gap-1.5">
+                        <span className="font-mono text-[9px] sm:text-[10px] font-bold uppercase tracking-wider text-[var(--accent-pill-text)] truncate">
                           {item.categoryLabel}
                         </span>
-                        <div className="flex items-center gap-1">
+                        <div className="flex items-center gap-0.5 sm:gap-1 shrink-0">
                           <button
                             type="button"
                             onClick={() => void handleToggleSaveFeedItem(item.id, !item.isSaved)}
@@ -1503,10 +1503,10 @@ export function ArtistHome({
                           </button>
                         </div>
                       </div>
-                      <h3 className="text-xs sm:text-sm font-bold text-[var(--bento-text)] line-clamp-2">
+                      <h3 className="text-xs sm:text-sm font-bold text-[var(--bento-text)] line-clamp-2 leading-snug">
                         {item.title}
                       </h3>
-                      <p className="text-[11px] text-[var(--bento-muted)] line-clamp-2">
+                      <p className="text-[10px] sm:text-[11px] text-[var(--bento-muted)] line-clamp-2 leading-relaxed">
                         {item.whyRecommended}
                       </p>
                     </div>
@@ -1516,19 +1516,19 @@ export function ArtistHome({
                         href={item.externalUrl}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 text-xs font-bold text-[var(--accent-pill-text)] hover:underline w-fit min-h-[36px]"
+                        className="inline-flex items-center gap-1 text-[11px] sm:text-xs font-bold text-[var(--accent-pill-text)] hover:underline w-fit min-h-[32px] sm:min-h-[36px]"
                       >
-                        <span>{item.ctaLabel}</span>
-                        <ArrowUpRight className="w-3.5 h-3.5" />
+                        <span className="truncate">{item.ctaLabel}</span>
+                        <ArrowUpRight className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
                       </a>
                     ) : (
                       <button
                         type="button"
                         onClick={() => handleOpenFeedItem(item)}
-                        className="inline-flex items-center gap-1 text-xs font-bold text-[var(--accent-pill-text)] hover:underline w-fit cursor-pointer min-h-[36px]"
+                        className="inline-flex items-center gap-1 text-[11px] sm:text-xs font-bold text-[var(--accent-pill-text)] hover:underline w-fit cursor-pointer min-h-[32px] sm:min-h-[36px]"
                       >
-                        <span>{item.ctaLabel}</span>
-                        <ArrowRight className="w-3.5 h-3.5" />
+                        <span className="truncate">{item.ctaLabel}</span>
+                        <ArrowRight className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
                       </button>
                     )}
                   </article>

@@ -255,28 +255,36 @@ export const LifecycleIntelligenceStrip: React.FC<LifecycleIntelligenceStripProp
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div
+                className={`grid grid-cols-2 ${
+                  showActivationChecklist ? "md:grid-cols-2" : "md:grid-cols-2 lg:grid-cols-4"
+                } gap-2.5 sm:gap-3`}
+              >
                 {summary.guidance.slice(0, 4).map((item) => (
                   <div
                     key={item.id}
-                    className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-3.5 flex flex-col justify-between gap-3"
+                    className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-3 sm:p-3.5 flex flex-col justify-between gap-2.5 sm:gap-3"
                   >
                     <div className="space-y-1">
-                      <div className="flex items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-wider">
-                        <span className="font-bold text-[var(--accent-pill-text)]">
+                      <div className="flex items-center justify-between gap-2 font-mono text-[9px] sm:text-[10px] uppercase tracking-wider">
+                        <span className="font-bold text-[var(--accent-pill-text)] truncate">
                           {item.badge || item.category}
                         </span>
                       </div>
-                      <h4 className="text-xs font-bold text-[var(--bento-text)]">{item.title}</h4>
-                      <p className="text-[11px] text-[var(--bento-muted)] leading-relaxed">
+                      <h4 className="text-xs font-bold text-[var(--bento-text)] leading-snug line-clamp-2">
+                        {item.title}
+                      </h4>
+                      <p className="text-[10px] sm:text-[11px] text-[var(--bento-muted)] leading-relaxed line-clamp-3">
                         {item.summary}
                       </p>
-                      <p className="text-[10px] font-mono text-[var(--bento-subtle)] pt-0.5">
-                        Why: {item.reason}
-                      </p>
+                      {item.reason && (
+                        <p className="text-[9px] sm:text-[10px] font-mono text-[var(--bento-subtle)] pt-0.5 line-clamp-2">
+                          Why: {item.reason}
+                        </p>
+                      )}
                     </div>
 
-                    <div className="flex items-center justify-between gap-2 pt-2 border-t border-[var(--bento-border)]">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 pt-2 border-t border-[var(--bento-border)]">
                       {item.targetTab === "journal" ? (
                         <a
                           href={
@@ -284,31 +292,31 @@ export const LifecycleIntelligenceStrip: React.FC<LifecycleIntelligenceStripProp
                               ? `/journal/${encodeURIComponent(item.targetSlug)}`
                               : "/journal"
                           }
-                          className="inline-flex items-center gap-1 text-xs font-bold text-[var(--accent-pill-text)] hover:underline"
+                          className="inline-flex items-center gap-1 text-[11px] sm:text-xs font-bold text-[var(--accent-pill-text)] hover:underline truncate"
                         >
-                          <span>{item.ctaLabel}</span>
-                          <ArrowUpRight className="w-3.5 h-3.5" />
+                          <span className="truncate">{item.ctaLabel}</span>
+                          <ArrowUpRight className="w-3.5 h-3.5 shrink-0" />
                         </a>
                       ) : (
                         <button
                           type="button"
                           onClick={() => handleGuidanceAction(item)}
-                          className="inline-flex items-center gap-1 text-xs font-bold text-[var(--accent-pill-text)] hover:underline cursor-pointer"
+                          className="inline-flex items-center gap-1 text-[11px] sm:text-xs font-bold text-[var(--accent-pill-text)] hover:underline cursor-pointer truncate"
                         >
-                          <span>{item.ctaLabel}</span>
-                          <ArrowRight className="w-3.5 h-3.5" />
+                          <span className="truncate">{item.ctaLabel}</span>
+                          <ArrowRight className="w-3.5 h-3.5 shrink-0" />
                         </button>
                       )}
 
                       {item.dismissible && (
-                        <div className="flex items-center gap-2 text-[10px] text-[var(--bento-subtle)]">
+                        <div className="flex items-center gap-1.5 sm:gap-2 text-[9px] sm:text-[10px] text-[var(--bento-subtle)] shrink-0">
                           <button
                             type="button"
                             disabled={busyId === item.id}
                             onClick={() => void handleDismiss(item.id, "snoozed", 7)}
                             className="hover:text-[var(--bento-text)] cursor-pointer disabled:opacity-50"
                           >
-                            Snooze 7d
+                            Snooze
                           </button>
                           <button
                             type="button"
