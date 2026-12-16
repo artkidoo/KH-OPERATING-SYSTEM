@@ -452,7 +452,7 @@ export function ProjectsView({
           </span>
           <h1 className="text-2xl font-bold text-[var(--bento-text)] tracking-tight">Creative Projects</h1>
           <p className="text-xs text-[var(--bento-muted)] mt-0.5">
-            Every release, brand identity, creative asset, and agency request lives inside a project.
+            Every release, visual identity, creative asset, and studio brief lives inside a project.
           </p>
         </div>
 
@@ -566,7 +566,7 @@ export function ProjectsView({
                   type="text"
                   value={newTitle}
                   onChange={(e) => setNewTitle(e.target.value)}
-                  placeholder="e.g. LIGHT (or Brand Refresh)"
+                  placeholder="e.g. LIGHT — Single Rollout"
                   className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-sm text-[var(--bento-text)] focus:outline-none focus:border-[var(--accent-color)]"
                 />
               </div>

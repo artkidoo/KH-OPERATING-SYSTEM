@@ -622,6 +622,13 @@ export function ArtistProfileView({
               placeholder="Apple Music Artist URL"
               className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)]"
             />
+            <input
+              type="text"
+              value={youtubeMusic}
+              onChange={(e) => setYoutubeMusic(e.target.value)}
+              placeholder="YouTube Music Artist / Channel URL"
+              className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)]"
+            />
             <div className="grid grid-cols-2 gap-2">
               <input
                 type="text"

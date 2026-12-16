@@ -521,7 +521,7 @@ export const Header: React.FC<HeaderProps> = ({
                             className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-xl text-xs text-[var(--bento-text)] hover:bg-[var(--bento-elevated)] transition-colors cursor-pointer"
                           >
                             <Radio className="w-3.5 h-3.5 text-emerald-500" />
-                            <span>Integrations</span>
+                            <span>Connected Music</span>
                           </button>
 
                           <button

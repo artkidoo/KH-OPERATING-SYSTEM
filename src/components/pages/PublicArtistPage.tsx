@@ -472,20 +472,30 @@ export const PublicArtistPage: React.FC<{
         {/* Streaming & Social Links */}
         {(streamingEntries.length > 0 || socialEntries.length > 0 || featuredLinks.length > 0) && (
           <div className="pt-2 flex flex-wrap gap-2.5">
-            {streamingEntries.map(([platform, href]) => (
-              <a
-                key={`stream-${platform}`}
-                href={href}
-                target="_blank"
-                rel="noopener noreferrer"
-                onClick={() => handleTrackOutbound(platform)}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-red-900/40 bg-red-950/20 hover:bg-red-950/40 text-xs font-bold text-red-200 transition-colors capitalize"
-              >
-                <Headphones className="w-3.5 h-3.5 text-red-400" />
-                {platform}
-                <ArrowUpRight className="w-3 h-3" />
-              </a>
-            ))}
+            {streamingEntries.map(([platform, href]) => {
+              const displayLabel =
+                platform === "appleMusic"
+                  ? "Apple Music"
+                  : platform === "youtubeMusic"
+                  ? "YouTube Music"
+                  : platform === "spotify"
+                  ? "Spotify"
+                  : platform;
+              return (
+                <a
+                  key={`stream-${platform}`}
+                  href={href}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() => handleTrackOutbound(platform)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-red-900/40 bg-red-950/20 hover:bg-red-950/40 text-xs font-bold text-red-200 transition-colors capitalize"
+                >
+                  <Headphones className="w-3.5 h-3.5 text-red-400" />
+                  {displayLabel}
+                  <ArrowUpRight className="w-3 h-3" />
+                </a>
+              );
+            })}
             {socialEntries.map(([platform, href]) => (
               <a
                 key={`social-${platform}`}

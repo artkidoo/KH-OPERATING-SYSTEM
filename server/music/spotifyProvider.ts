@@ -1,0 +1,428 @@
+import type { Request } from "express";
+import { buildProviderCallbackUri } from "./cryptoStore";
+import {
+  MusicProviderError,
+  NormalizedArtistProfile,
+  NormalizedCatalogItem,
+  NormalizedPlaylistResult,
+  ProviderEnvironmentReadiness,
+} from "./types";
+
+export const SPOTIFY_DEFAULT_SCOPES = [
+  "user-read-email",
+  "user-read-private",
+  "playlist-modify-public",
+  "playlist-modify-private",
+];
+
+export const SPOTIFY_OPTIONAL_SCOPES = ["user-top-read"];
+
+export interface SpotifyEnvConfig {
+  clientId: string;
+  clientSecret: string;
+  tierMode: "personal" | "business";
+  allowlistEmails: string[];
+  configured: boolean;
+}
+
+export function getSpotifyConfig(env: NodeJS.ProcessEnv = process.env): SpotifyEnvConfig {
+  const clientId = (env.SPOTIFY_CLIENT_ID || "").trim();
+  const clientSecret = (env.SPOTIFY_CLIENT_SECRET || "").trim();
+  const rawTier = (env.SPOTIFY_APP_TIER || "personal").trim().toLowerCase();
+  const tierMode: "personal" | "business" = rawTier === "business" ? "business" : "personal";
+  const allowlistEmails = (env.SPOTIFY_PERSONAL_ALLOWLIST_EMAILS || "")
+    .split(",")
+    .map((e) => e.trim().toLowerCase())
+    .filter(Boolean);
+
+  return {
+    clientId,
+    clientSecret,
+    tierMode,
+    allowlistEmails,
+    configured: Boolean(clientId && clientSecret),
+  };
+}
+
+export function isSpotifyUserAllowedInCurrentTier(
+  userEmail: string,
+  env: NodeJS.ProcessEnv = process.env
+): { allowed: boolean; reason?: string } {
+  const cfg = getSpotifyConfig(env);
+  if (cfg.tierMode === "business") {
+    return { allowed: true };
+  }
+  const normalizedEmail = (userEmail || "").trim().toLowerCase();
+  if (cfg.allowlistEmails.length > 0) {
+    if (cfg.allowlistEmails.includes(normalizedEmail)) {
+      return { allowed: true };
+    }
+    return {
+      allowed: false,
+      reason:
+        "Spotify is currently running in Personal Development Mode and is restricted to allowlisted developer/tester accounts (up to 5 users). Add the artist email to SPOTIFY_PERSONAL_ALLOWLIST_EMAILS or switch SPOTIFY_APP_TIER=business once Spotify Extended Quota approval is granted.",
+    };
+  }
+  if ((env.NODE_ENV || "").toLowerCase().trim() === "production") {
+    return {
+      allowed: false,
+      reason:
+        "Spotify is set to Personal Development Mode in production without an allowlist. Configure SPOTIFY_PERSONAL_ALLOWLIST_EMAILS for internal QA or enable SPOTIFY_APP_TIER=business after Spotify Business approval.",
+    };
+  }
+  return { allowed: true };
+}
+
+export function getSpotifyReadiness(req?: Request, env: NodeJS.ProcessEnv = process.env): ProviderEnvironmentReadiness {
+  const cfg = getSpotifyConfig(env);
+  const missingEnvVars: string[] = [];
+  if (!cfg.clientId) missingEnvVars.push("SPOTIFY_CLIENT_ID");
+  if (!cfg.clientSecret) missingEnvVars.push("SPOTIFY_CLIENT_SECRET");
+
+  return {
+    provider: "spotify",
+    displayName: "Spotify",
+    configured: cfg.configured,
+    authMethod: "oauth2_pkce",
+    tierMode: cfg.tierMode,
+    publicProductionAllowed: cfg.configured && cfg.tierMode === "business",
+    missingEnvVars,
+    redirectUri: buildProviderCallbackUri("spotify", req, env),
+    capabilities: [
+      "Server-side Authorization Code + PKCE OAuth with AES-256-GCM encrypted refresh tokens",
+      "Official Spotify catalogue lookup for albums, singles, tracks, and artists (capped at 8–10 results per query)",
+      "Public & private Spotify playlist creation and track additions",
+      "Optional user-top-read scope for personal top tracks/artists (never Spotify for Artists streams)",
+    ],
+    limitations: [
+      "Does not provide Spotify for Artists stream counts, listener demographics, or payout reports.",
+      cfg.tierMode === "personal"
+        ? "Personal Tier (Development Mode): requires an active Spotify Premium developer account, limits access to max 5 allowlisted users, caps search results, and restricts bulk metadata/artist top tracks endpoints until KYB-verified Business Tier approval."
+        : "Business Tier active: public rollout subject to Spotify KYB terms and per-account Web API rate/quota limits.",
+    ],
+    honestDisclosure:
+      cfg.tierMode === "personal"
+        ? "Spotify Personal Tier (Development Mode): restricted to allowlisted accounts (max 5 users, active Spotify Premium developer account required) and blocked from public multi-user rollout until Spotify Business Tier approval."
+        : "Spotify Business Tier configured; OAuth tokens remain scoped and AES-256-GCM encrypted per workspace.",
+    quotaStatus: cfg.tierMode === "personal" ? "limited" : "normal",
+  };
+}
+
+export function buildSpotifyAuthorizeUrl(params: {
+  state: string;
+  codeChallenge: string;
+  redirectUri: string;
+  scopes?: string[];
+  env?: NodeJS.ProcessEnv;
+}): string {
+  const cfg = getSpotifyConfig(params.env);
+  if (!cfg.configured) {
+    throw new MusicProviderError({
+      message: "Spotify OAuth is not configured (SPOTIFY_CLIENT_ID / SPOTIFY_CLIENT_SECRET missing).",
+      code: "PROVIDER_NOT_CONFIGURED",
+      statusCode: 503,
+      provider: "spotify",
+    });
+  }
+  const url = new URL("https://accounts.spotify.com/authorize");
+  url.searchParams.set("response_type", "code");
+  url.searchParams.set("client_id", cfg.clientId);
+  url.searchParams.set("redirect_uri", params.redirectUri);
+  url.searchParams.set("scope", (params.scopes?.length ? params.scopes : SPOTIFY_DEFAULT_SCOPES).join(" "));
+  url.searchParams.set("state", params.state);
+  url.searchParams.set("code_challenge_method", "S256");
+  url.searchParams.set("code_challenge", params.codeChallenge);
+  url.searchParams.set("show_dialog", "true");
+  return url.toString();
+}
+
+export async function exchangeSpotifyCode(params: {
+  code: string;
+  redirectUri: string;
+  codeVerifier: string;
+  env?: NodeJS.ProcessEnv;
+}): Promise<{
+  accessToken: string;
+  refreshToken?: string;
+  expiresIn: number;
+  scope: string;
+  tokenType: string;
+}> {
+  const cfg = getSpotifyConfig(params.env);
+  if (!cfg.configured) {
+    throw new MusicProviderError({
+      message: "Spotify credentials are missing on the server.",
+      code: "PROVIDER_NOT_CONFIGURED",
+      statusCode: 503,
+      provider: "spotify",
+    });
+  }
+
+  const body = new URLSearchParams({
+    grant_type: "authorization_code",
+    code: params.code,
+    redirect_uri: params.redirectUri,
+    client_id: cfg.clientId,
+    code_verifier: params.codeVerifier,
+  });
+
+  const basic = Buffer.from(`${cfg.clientId}:${cfg.clientSecret}`).toString("base64");
+  const resp = await fetch("https://accounts.spotify.com/api/token", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/x-www-form-urlencoded",
+      Authorization: `Basic ${basic}`,
+    },
+    body: body.toString(),
+  });
+
+  const data: any = await resp.json().catch(() => ({}));
+  if (!resp.ok || !data?.access_token) {
+    throw new MusicProviderError({
+      message: data?.error_description || data?.error || "Spotify token exchange failed.",
+      code: resp.status === 401 ? "AUTH_EXPIRED" : "UPSTREAM_ERROR",
+      statusCode: resp.status === 400 ? 400 : 502,
+      provider: "spotify",
+    });
+  }
+
+  return {
+    accessToken: data.access_token,
+    refreshToken: data.refresh_token,
+    expiresIn: Number(data.expires_in) || 3600,
+    scope: String(data.scope || ""),
+    tokenType: String(data.token_type || "Bearer"),
+  };
+}
+
+export async function refreshSpotifyToken(
+  refreshToken: string,
+  env: NodeJS.ProcessEnv = process.env
+): Promise<{
+  accessToken: string;
+  refreshToken?: string;
+  expiresIn: number;
+  scope?: string;
+}> {
+  const cfg = getSpotifyConfig(env);
+  if (!cfg.configured) {
+    throw new MusicProviderError({
+      message: "Spotify credentials are missing on the server.",
+      code: "PROVIDER_NOT_CONFIGURED",
+      statusCode: 503,
+      provider: "spotify",
+    });
+  }
+
+  const body = new URLSearchParams({
+    grant_type: "refresh_token",
+    refresh_token: refreshToken,
+    client_id: cfg.clientId,
+  });
+  const basic = Buffer.from(`${cfg.clientId}:${cfg.clientSecret}`).toString("base64");
+  const resp = await fetch("https://accounts.spotify.com/api/token", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/x-www-form-urlencoded",
+      Authorization: `Basic ${basic}`,
+    },
+    body: body.toString(),
+  });
+
+  const data: any = await resp.json().catch(() => ({}));
+  if (!resp.ok || !data?.access_token) {
+    throw new MusicProviderError({
+      message: data?.error_description || "Spotify refresh token expired or was revoked. Reconnect Spotify.",
+      code: "AUTH_EXPIRED",
+      statusCode: 401,
+      provider: "spotify",
+    });
+  }
+
+  return {
+    accessToken: data.access_token,
+    refreshToken: data.refresh_token || refreshToken,
+    expiresIn: Number(data.expires_in) || 3600,
+    scope: typeof data.scope === "string" ? data.scope : undefined,
+  };
+}
+
+export async function spotifyApiFetch<T = any>(
+  url: string,
+  accessToken: string,
+  init?: RequestInit
+): Promise<T> {
+  const resp = await fetch(url, {
+    ...init,
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      "Content-Type": "application/json",
+      ...(init?.headers || {}),
+    },
+  });
+
+  if (resp.status === 429) {
+    const retryAfter = Number(resp.headers.get("retry-after") || "30") || 30;
+    const rateBody: any = await resp.json().catch(() => ({}));
+    const isQuotaExceeded =
+      String(rateBody?.reason || rateBody?.error?.reason || "").toUpperCase() === "QUOTA_EXCEEDED";
+    throw new MusicProviderError({
+      message: isQuotaExceeded
+        ? `Spotify API quota exceeded for this developer account. Retry after ${retryAfter} seconds or attach your open.spotify.com link manually.`
+        : `Spotify rate limit reached. Please retry after ${retryAfter} seconds.`,
+      code: isQuotaExceeded ? "QUOTA_EXCEEDED" : "RATE_LIMITED",
+      statusCode: 429,
+      provider: "spotify",
+      retryAfterSeconds: retryAfter,
+    });
+  }
+
+  const body: any = await resp.json().catch(() => ({}));
+  if (resp.status === 401) {
+    throw new MusicProviderError({
+      message: "Spotify authorization expired. Reconnect or refresh your Spotify session.",
+      code: "AUTH_EXPIRED",
+      statusCode: 401,
+      provider: "spotify",
+    });
+  }
+  if (resp.status === 403) {
+    const msg = String(body?.error?.message || "Spotify rejected this request (insufficient scope or Personal Development Mode allowlist restriction).");
+    throw new MusicProviderError({
+      message: msg,
+      code: msg.toLowerCase().includes("developer") || msg.toLowerCase().includes("registered") ? "ALLOWLIST_RESTRICTED" : "INSUFFICIENT_SCOPE",
+      statusCode: 403,
+      provider: "spotify",
+    });
+  }
+  if (!resp.ok) {
+    throw new MusicProviderError({
+      message: body?.error?.message || `Spotify API error (${resp.status})`,
+      code: "UPSTREAM_ERROR",
+      statusCode: resp.status >= 400 && resp.status < 500 ? resp.status : 502,
+      provider: "spotify",
+    });
+  }
+
+  return body as T;
+}
+
+export async function fetchSpotifyProfile(accessToken: string): Promise<NormalizedArtistProfile> {
+  const me: any = await spotifyApiFetch("https://api.spotify.com/v1/me", accessToken);
+  return {
+    provider: "spotify",
+    externalId: String(me.id || ""),
+    name: String(me.display_name || me.id || "Spotify Artist"),
+    handle: me.id ? `@${me.id}` : undefined,
+    url: me.external_urls?.spotify,
+    avatarUrl: Array.isArray(me.images) && me.images[0]?.url ? me.images[0].url : undefined,
+    countryOrStorefront: me.country,
+    followersCount: typeof me.followers?.total === "number" ? me.followers.total : undefined,
+  };
+}
+
+export async function searchSpotifyCatalog(
+  accessToken: string,
+  query: string,
+  kind: "track" | "album" | "artist" = "track"
+): Promise<NormalizedCatalogItem[]> {
+  const url = new URL("https://api.spotify.com/v1/search");
+  url.searchParams.set("q", query.trim().slice(0, 120));
+  url.searchParams.set("type", kind);
+  url.searchParams.set("limit", "8");
+
+  const res: any = await spotifyApiFetch(url.toString(), accessToken);
+  const results: NormalizedCatalogItem[] = [];
+
+  if (kind === "track" && Array.isArray(res?.tracks?.items)) {
+    for (const t of res.tracks.items) {
+      results.push({
+        provider: "spotify",
+        kind: "track",
+        externalId: String(t.id),
+        uri: t.uri,
+        title: String(t.name || "Untitled Track"),
+        artistName: Array.isArray(t.artists) ? t.artists.map((a: any) => a.name).join(", ") : "",
+        url: String(t.external_urls?.spotify || `https://open.spotify.com/track/${t.id}`),
+        releaseDate: t.album?.release_date,
+        coverUrl: t.album?.images?.[0]?.url,
+        isrc: t.external_ids?.isrc,
+      });
+    }
+  } else if (kind === "album" && Array.isArray(res?.albums?.items)) {
+    for (const a of res.albums.items) {
+      results.push({
+        provider: "spotify",
+        kind: a.album_type === "single" ? "single" : "album",
+        externalId: String(a.id),
+        uri: a.uri,
+        title: String(a.name || "Untitled Release"),
+        artistName: Array.isArray(a.artists) ? a.artists.map((ar: any) => ar.name).join(", ") : "",
+        url: String(a.external_urls?.spotify || `https://open.spotify.com/album/${a.id}`),
+        releaseDate: a.release_date,
+        coverUrl: a.images?.[0]?.url,
+        trackCount: a.total_tracks,
+      });
+    }
+  } else if (kind === "artist" && Array.isArray(res?.artists?.items)) {
+    for (const ar of res.artists.items) {
+      results.push({
+        provider: "spotify",
+        kind: "artist",
+        externalId: String(ar.id),
+        uri: ar.uri,
+        title: String(ar.name || "Artist"),
+        artistName: String(ar.name || "Artist"),
+        url: String(ar.external_urls?.spotify || `https://open.spotify.com/artist/${ar.id}`),
+        coverUrl: ar.images?.[0]?.url,
+      });
+    }
+  }
+
+  return results;
+}
+
+export async function createSpotifyPlaylist(
+  accessToken: string,
+  spotifyUserId: string,
+  params: { name: string; description?: string; isPublic: boolean; trackUris?: string[] }
+): Promise<NormalizedPlaylistResult> {
+  const created: any = await spotifyApiFetch(
+    `https://api.spotify.com/v1/users/${encodeURIComponent(spotifyUserId)}/playlists`,
+    accessToken,
+    {
+      method: "POST",
+      body: JSON.stringify({
+        name: params.name.trim().slice(0, 100),
+        description: (params.description || "Created with KeedoHub Connected Music").trim().slice(0, 300),
+        public: Boolean(params.isPublic),
+      }),
+    }
+  );
+
+  const validUris = (params.trackUris || [])
+    .map((u) => String(u).trim())
+    .filter((u) => /^spotify:track:[A-Za-z0-9]+$/.test(u))
+    .slice(0, 50);
+
+  if (validUris.length > 0 && created?.id) {
+    await spotifyApiFetch(
+      `https://api.spotify.com/v1/playlists/${encodeURIComponent(created.id)}/tracks`,
+      accessToken,
+      {
+        method: "POST",
+        body: JSON.stringify({ uris: validUris }),
+      }
+    );
+  }
+
+  return {
+    provider: "spotify",
+    playlistId: String(created.id),
+    title: String(created.name || params.name),
+    description: created.description,
+    url: created.external_urls?.spotify,
+    isPublic: Boolean(created.public ?? params.isPublic),
+    addedCount: validUris.length,
+  };
+}

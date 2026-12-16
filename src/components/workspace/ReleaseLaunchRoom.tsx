@@ -12,6 +12,7 @@ import {
   Globe2,
   Plus,
   Save,
+  ShieldCheck,
   Sparkles,
   Target,
   TrendingUp,
@@ -24,10 +25,13 @@ import type {
   ContentItem,
   Milestone,
   Release,
+  ReleaseDistributionReadinessReport,
   WorkspaceGoal,
 } from "../../types";
+import { ReleaseDestinationsPanel } from "./ReleaseDestinationsPanel";
+import { ReleaseDistributionReadinessPanel } from "./ReleaseDistributionReadinessPanel";
 
-type LaunchTab = "overview" | "timeline" | "creative" | "content" | "links" | "results";
+type LaunchTab = "overview" | "readiness" | "timeline" | "creative" | "content" | "links" | "results";
 
 export function ReleaseLaunchRoom({
   workspaceId,
@@ -56,6 +60,7 @@ export function ReleaseLaunchRoom({
     title?: string;
     updatedAt?: string;
   } | null>(null);
+  const [preflightReport, setPreflightReport] = useState<ReleaseDistributionReadinessReport | null>(null);
   const [loading, setLoading] = useState(true);
   const [newTaskTitle, setNewTaskTitle] = useState("");
   const [newTaskDate, setNewTaskDate] = useState(release.releaseDate || "");
@@ -132,12 +137,13 @@ export function ReleaseLaunchRoom({
   const load = async () => {
     setLoading(true);
     try {
-      const [milestoneRes, contentRes, goalsRes, intelRes, spotlightRes] = await Promise.all([
+      const [milestoneRes, contentRes, goalsRes, intelRes, spotlightRes, readinessRes] = await Promise.all([
         api.milestones.list(workspaceId, undefined, release.id),
         api.contentItems.list(workspaceId),
         api.goals.list(workspaceId).catch(() => ({ goals: [] })),
         api.growth.getIntelligence(workspaceId).catch(() => null),
         api.releases.getEditorialDraftStatus(workspaceId, release.id).catch(() => null),
+        api.releases.getDistributionReadiness(workspaceId, release.id).catch(() => null),
       ]);
       setMilestones((milestoneRes.milestones || []).filter((item) => item.releaseId === release.id));
       setContentItems(
@@ -145,6 +151,7 @@ export function ReleaseLaunchRoom({
       );
       setGoals(goalsRes.goals || []);
       setIntelligence(intelRes?.intelligence || null);
+      setPreflightReport(readinessRes?.report || null);
       if (spotlightRes) {
         setSpotlightStatus({
           status: spotlightRes.status ?? "none",
@@ -365,6 +372,7 @@ export function ReleaseLaunchRoom({
 
   const tabs: { id: LaunchTab; label: string; icon: React.ReactNode }[] = [
     { id: "overview", label: "Overview", icon: <Target className="w-3.5 h-3.5" /> },
+    { id: "readiness", label: "Distribution Readiness", icon: <ShieldCheck className="w-3.5 h-3.5" /> },
     { id: "timeline", label: "Timeline", icon: <CalendarDays className="w-3.5 h-3.5" /> },
     { id: "creative", label: "Creative", icon: <Sparkles className="w-3.5 h-3.5" /> },
     { id: "content", label: "Content", icon: <FileText className="w-3.5 h-3.5" /> },
@@ -448,6 +456,49 @@ export function ReleaseLaunchRoom({
                   <p className="mt-1 text-lg font-bold">{contentItems.length}</p>
                 </div>
               </div>
+
+              {preflightReport && (
+                <div className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="space-y-0.5 min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <ShieldCheck className="w-3.5 h-3.5 text-[var(--accent-pill-text)]" />
+                      <p className="text-xs font-bold text-[var(--bento-text)]">
+                        Distribution Readiness Preflight
+                      </p>
+                      <span
+                        className={`rounded px-1.5 py-0.5 text-[10px] font-bold uppercase ${
+                          preflightReport.overallStatus === "ready"
+                            ? "bg-emerald-500/15 text-emerald-500"
+                            : preflightReport.overallStatus === "needs_attention"
+                            ? "bg-rose-500/15 text-rose-400"
+                            : "bg-amber-500/15 text-amber-400"
+                        }`}
+                      >
+                        {preflightReport.overallStatus === "ready"
+                          ? "Ready"
+                          : preflightReport.overallStatus === "needs_attention"
+                          ? "Needs attention"
+                          : preflightReport.overallStatus === "requires_confirmation"
+                          ? "Requires confirmation"
+                          : "Not assessed"}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-[var(--bento-muted)] tabular-nums">
+                      {preflightReport.counts.ready}/{preflightReport.counts.total} checks ready ·{" "}
+                      {preflightReport.counts.needs_attention} needing attention ·{" "}
+                      {preflightReport.counts.requires_confirmation} requiring confirmation (preparation only).
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setTab("readiness")}
+                    className="shrink-0 min-h-9 inline-flex items-center gap-1.5 rounded-lg border border-[var(--accent-border)] bg-[var(--bento-bg)] px-3 text-xs font-bold text-[var(--bento-text)] cursor-pointer hover:bg-[var(--accent-light)]"
+                  >
+                    <span>Inspect Readiness</span>
+                    <ArrowRight className="w-3.5 h-3.5 text-[var(--accent-pill-text)]" />
+                  </button>
+                </div>
+              )}
 
               {/* Career Objective Connection */}
               <div className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] p-3.5 space-y-2.5">
@@ -671,6 +722,20 @@ export function ReleaseLaunchRoom({
             </div>
           )}
 
+          {tab === "readiness" && (
+            <ReleaseDistributionReadinessPanel
+              workspaceId={workspaceId}
+              release={release}
+              onNotify={onNotify}
+              onNavigateSection={navigateWithReleaseContext}
+              onSelectReleaseTab={(nextTab) => setTab(nextTab)}
+              onRefresh={async () => {
+                await load();
+                await onRefresh();
+              }}
+            />
+          )}
+
           {tab === "timeline" && (
             <div className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -826,7 +891,16 @@ export function ReleaseLaunchRoom({
           )}
 
           {tab === "links" && (
-            <div className="space-y-3">
+            <div className="space-y-4">
+              <ReleaseDestinationsPanel
+                workspaceId={workspaceId}
+                release={release}
+                onNotify={onNotify}
+                onUpdated={async () => {
+                  await load();
+                  await onRefresh();
+                }}
+              />
               {release.publicEnabled && shareUrl ? (
                 <a href={`/r/${release.publicSlug || ""}`} target="_blank" rel="noreferrer" className="flex min-h-12 items-center justify-between rounded-xl border border-[var(--bento-border)] px-3 text-sm">
                   Public release page <ExternalLink className="w-4 h-4" />
@@ -834,16 +908,13 @@ export function ReleaseLaunchRoom({
               ) : (
                 <p className="text-xs text-[var(--bento-muted)]">Public release page is not enabled.</p>
               )}
-              {Object.entries(release.smartLinks || {}).filter(([, value]) => Boolean(value)).map(([platform, value]) => (
-                <button key={platform} type="button" onClick={() => void copyText(value, platform)} className="flex min-h-12 w-full items-center justify-between rounded-xl border border-[var(--bento-border)] px-3 text-sm cursor-pointer">
-                  <span className="capitalize">{platform}</span><Copy className="w-4 h-4" />
-                </button>
-              ))}
-              {Object.values(release.smartLinks || {}).every((value) => !value) && (
-                <p className="rounded-xl border border-dashed border-[var(--bento-border)] p-4 text-xs text-[var(--bento-muted)]">
-                  No verified destination references are persisted. Add links above; this interface does not claim provider synchronization.
-                </p>
-              )}
+              {Object.entries(release.smartLinks || {})
+                .filter(([platform, value]) => Boolean(value) && !["spotify", "appleMusic", "youtubeMusic"].includes(platform))
+                .map(([platform, value]) => (
+                  <button key={platform} type="button" onClick={() => void copyText(value, platform)} className="flex min-h-12 w-full items-center justify-between rounded-xl border border-[var(--bento-border)] px-3 text-sm cursor-pointer">
+                    <span className="capitalize">{platform}</span><Copy className="w-4 h-4" />
+                  </button>
+                ))}
             </div>
           )}
 

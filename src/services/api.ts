@@ -73,6 +73,12 @@ import {
   IntegrationConnection,
   IntegrationSyncLog,
   IntegrationsHealthOverview,
+  ConnectedMusicDashboardState,
+  ConnectedMusicConnectionView,
+  ConnectedMusicCatalogItem,
+  ConnectedMusicProviderReadiness,
+  MusicProviderId,
+  ReleaseDestinationPlatform,
   ClientBriefDirectionAssist,
   AdminJobIntelligenceReport,
   WorkspaceNotificationPreferences,
@@ -1210,7 +1216,15 @@ export const api = {
       workspaceId: string,
       releaseId: string,
       trackId: string,
-      updates: { title?: string; trackNumber?: number; notes?: string; isrc?: string }
+      updates: {
+        title?: string;
+        trackNumber?: number;
+        notes?: string;
+        isrc?: string;
+        explicitContent?: "clean" | "explicit" | "unknown";
+        isrcSource?: "artist_supplied" | "distributor_assigned" | "verified";
+        isrcConfirmed?: boolean;
+      }
     ) => {
       return request<{ track: any; release: Release }>(
         `/api/workspaces/${encodeURIComponent(workspaceId)}/releases/${encodeURIComponent(releaseId)}/tracks/${encodeURIComponent(trackId)}`,
@@ -1241,6 +1255,26 @@ export const api = {
     getPlan: async (workspaceId: string, releaseId: string) => {
       return request<{ plan: ArtistReleasePlan }>(
         `/api/workspaces/${encodeURIComponent(workspaceId)}/releases/${encodeURIComponent(releaseId)}/plan`
+      );
+    },
+
+    getDistributionReadiness: async (
+      workspaceId: string,
+      releaseId: string,
+      profileId?: string
+    ) => {
+      const qs = profileId ? `?profile=${encodeURIComponent(profileId)}` : "";
+      return request<{
+        report: import("../types").ReleaseDistributionReadinessReport;
+        permissions: { canEditRelease: boolean; canManageRights: boolean };
+      }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/releases/${encodeURIComponent(releaseId)}/distribution-readiness${qs}`
+      );
+    },
+
+    getDistributionProfiles: async (workspaceId: string) => {
+      return request<{ profiles: import("../types").DistributorRequirementProfile[] }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/distribution/profiles`
       );
     },
 
@@ -3151,10 +3185,33 @@ export const api = {
           aiProvider: { configured: boolean; activeTextModel: string };
           emailHealth: any;
           outboxRecords: any[];
+          connectedMusic?: {
+            generatedAt: string;
+            appOrigin: string;
+            encryptionKeyConfigured: boolean;
+            providers: Array<ConnectedMusicProviderReadiness & { connectedWorkspacesCount: number; errorOrExpiredCount: number }>;
+            recentEvents: Array<{
+              id: string;
+              workspaceId: string;
+              provider: MusicProviderId | "system";
+              action: string;
+              status: "success" | "error" | "info";
+              message: string;
+              createdAt: string;
+            }>;
+          };
           socialAutoPublishSupported: boolean;
           socialAutoPublishNote: string;
         };
       }>("/api/admin/integrations/summary");
+    },
+
+    getConnectedMusicDiagnostics: async () => {
+      return request<{
+        success: boolean;
+        diagnostics: any;
+        expectedCallbacks: Record<string, string>;
+      }>("/api/admin/connected-music/diagnostics");
     },
 
     cms: {
@@ -5763,6 +5820,131 @@ export const api = {
     evaluateReturnNudges: async (workspaceId: string) => {
       return request<{ success: boolean; createdCount: number; suppressedReason?: string; notifications: NotificationItem[] }>(
         `/api/workspaces/${encodeURIComponent(workspaceId)}/notifications/evaluate-return`,
+        { method: "POST" }
+      );
+    },
+  },
+
+  connectedMusic: {
+    getDashboard: async (workspaceId: string) => {
+      return request<{ success: boolean } & ConnectedMusicDashboardState>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/connected-music`
+      );
+    },
+
+    startOAuth: async (workspaceId: string, provider: "spotify" | "youtube_music", scopes?: string[]) => {
+      return request<{
+        success: boolean;
+        provider: MusicProviderId;
+        authorizeUrl: string;
+        redirectUri: string;
+        expiresAt: string;
+      }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/connected-music/${encodeURIComponent(provider)}/oauth/start`,
+        {
+          method: "POST",
+          body: JSON.stringify(scopes ? { scopes } : {}),
+        }
+      );
+    },
+
+    getAppleMusicKitConfig: async (workspaceId: string) => {
+      return request<{
+        success: boolean;
+        developerToken: string;
+        expiresAt: string;
+        storefront: string;
+        appName: string;
+      }>(`/api/workspaces/${encodeURIComponent(workspaceId)}/connected-music/apple_music/musickit-config`);
+    },
+
+    completeAppleMusicKit: async (
+      workspaceId: string,
+      payload: { musicUserToken: string; storefront?: string }
+    ) => {
+      return request<{ success: boolean; connection: ConnectedMusicConnectionView }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/connected-music/apple_music/musickit-complete`,
+        {
+          method: "POST",
+          body: JSON.stringify(payload),
+        }
+      );
+    },
+
+    disconnect: async (workspaceId: string, provider: MusicProviderId) => {
+      return request<{ success: boolean; connection: ConnectedMusicConnectionView }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/connected-music/${encodeURIComponent(provider)}/disconnect`,
+        { method: "POST" }
+      );
+    },
+
+    verify: async (workspaceId: string, provider: MusicProviderId) => {
+      return request<{ success: boolean; connection: ConnectedMusicConnectionView }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/connected-music/${encodeURIComponent(provider)}/verify`,
+        { method: "POST" }
+      );
+    },
+
+    searchCatalog: async (
+      workspaceId: string,
+      provider: MusicProviderId,
+      query: string,
+      kind: "track" | "album" | "artist" = "track"
+    ) => {
+      const sp = new URLSearchParams({ q: query, kind });
+      return request<{ success: boolean; provider: MusicProviderId; items: ConnectedMusicCatalogItem[] }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/connected-music/${encodeURIComponent(provider)}/search?${sp.toString()}`
+      );
+    },
+
+    createPlaylist: async (
+      workspaceId: string,
+      provider: MusicProviderId,
+      payload: { title: string; description?: string; isPublic?: boolean; itemIds?: string[] }
+    ) => {
+      return request<{
+        success: boolean;
+        playlist: {
+          provider: MusicProviderId;
+          playlistId: string;
+          title: string;
+          description?: string;
+          url?: string;
+          isPublic: boolean;
+          addedCount: number;
+        };
+      }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/connected-music/${encodeURIComponent(provider)}/playlists`,
+        {
+          method: "POST",
+          body: JSON.stringify(payload),
+        }
+      );
+    },
+
+    attachReleaseDestination: async (
+      workspaceId: string,
+      releaseId: string,
+      payload: {
+        platform: ReleaseDestinationPlatform;
+        url: string;
+        source?: "artist_supplied" | "provider_verified";
+        externalId?: string;
+        titleMatched?: string;
+      }
+    ) => {
+      return request<{ success: boolean; release: Release }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/connected-music/releases/${encodeURIComponent(releaseId)}/attach-destination`,
+        {
+          method: "POST",
+          body: JSON.stringify(payload),
+        }
+      );
+    },
+
+    generateReleaseCampaignDrafts: async (workspaceId: string, releaseId: string) => {
+      return request<{ success: boolean; drafts: ContentItem[] }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/connected-music/releases/${encodeURIComponent(releaseId)}/campaign-drafts`,
         { method: "POST" }
       );
     },

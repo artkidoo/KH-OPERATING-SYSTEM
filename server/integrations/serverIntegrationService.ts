@@ -52,11 +52,19 @@ export interface IntegrationServerCapabilities {
 const connectionsStore = new Map<string, ServerIntegrationConnection[]>();
 const syncLogsStore = new Map<string, ServerIntegrationSyncLog[]>();
 
+import { getSpotifyConfig } from "../music/spotifyProvider";
+import { getAppleMusicConfig } from "../music/appleMusicProvider";
+import { getYouTubeConfig } from "../music/youtubeMusicProvider";
+
 export const serverIntegrationService = {
   getCapabilities(): IntegrationServerCapabilities {
+    const anyMusicConfigured =
+      getSpotifyConfig().configured ||
+      getAppleMusicConfig().configured ||
+      getYouTubeConfig().configured;
     return {
       workspaceConnectorsMode: 'metadata_only',
-      externalOAuthConfigured: false,
+      externalOAuthConfigured: anyMusicConfigured,
       geminiConfigured: isGeminiConfigured(),
       billingProviders: getPaymentProviderStatuses(),
     };

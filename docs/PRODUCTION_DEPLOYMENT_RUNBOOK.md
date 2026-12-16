@@ -63,6 +63,10 @@ All environment variables below are catalogued cleanly in `.env.example` (empty 
 | `FLW_SECRET_KEY` | Required for Flutterwave | **Yes** | Unset | Server secret for Flutterwave v3 checkout and transaction verification. |
 | `FLW_SECRET_HASH` | Required with `FLW_SECRET_KEY` | **Yes** | Unset | Secret hash for Flutterwave `verif-hash` webhook validation. Must be set whenever `FLW_SECRET_KEY` is present in production. |
 | `FLW_PUBLIC_KEY` | Optional | No | Unset | Public key metadata (never used for server verification). |
+| `CONNECTED_MUSIC_TOKEN_ENCRYPTION_KEY` | Recommended with Connected Music | **Yes** | Unset (falls back in dev only) | 32+ char AES-256-GCM key protecting stored Spotify, Apple Music, and YouTube Music provider tokens. |
+| `SPOTIFY_CLIENT_ID` / `SPOTIFY_CLIENT_SECRET` / `SPOTIFY_APP_TIER` | Optional | **Secret** | `personal` | Spotify OAuth 2.0 + PKCE credentials (`personal` enforces `SPOTIFY_PERSONAL_ALLOWLIST_EMAILS`). |
+| `APPLE_MUSIC_TEAM_ID` / `APPLE_MUSIC_KEY_ID` / `APPLE_MUSIC_PRIVATE_KEY` | Optional | **Private Key** | Unset | Apple MusicKit ES256 JWT signing configuration for Developer Tokens. |
+| `YOUTUBE_CLIENT_ID` / `YOUTUBE_CLIENT_SECRET` | Optional | **Secret** | Unset | Google OAuth 2.0 + YouTube Data API v3 credentials for YouTube Music links & playlists. |
 | `KEEDOHUB_JSON_DB_PATH` | Test/Dev Only | No | `./data/keedohub_db.json` | Custom JSON file path for isolated dev/test runs. Forbidden as `DB_ENGINE=json` in production. |
 
 ---
@@ -181,5 +185,5 @@ None of the external providers can be verified in offline/credential-free sandbo
 
 1. **Single-Replica Persistence:** `PostgresStore` uses in-memory snapshot state + full transactional `UNNEST` snapshot replacement on save; multi-instance auto-scaling is unsafe until normalized per-row SQL repositories and Redis/DB distributed locks are built.
 2. **POSIX Audio Volume:** Private master audio requires a persistent POSIX mount (`KEEDOHUB_PRIVATE_AUDIO_DIR`) rather than stateless S3/GCS signed object storage.
-3. **Workspace Integrations Hub (25 Providers):** All 25 connectors in `src/integrations/providerRegistry.ts` remain **metadata-only configuration registries** (not live OAuth/sync connectors); see [`INTEGRATIONS_INVENTORY.md`](./INTEGRATIONS_INVENTORY.md).
+3. **Connected Music Integrations (3 Canonical Music Providers):** Spotify, Apple Music, and YouTube Music connectors live in `server/music/*` and `src/integrations/providerRegistry.ts` (25 legacy non-music catalog entries retired). Live external calls are credential-gated (`SPOTIFY_*`, `APPLE_MUSIC_*`, `YOUTUBE_*`); see [`INTEGRATIONS.md`](./INTEGRATIONS.md) and [`INTEGRATIONS_INVENTORY.md`](./INTEGRATIONS_INVENTORY.md).
 4. **Live Environment Verification Pending:** PostgreSQL live execution, payment/email/Gemini API live calls, real reverse proxy TLS termination, and headless Chromium E2E against staging must be executed inside the target staging infrastructure where those binaries and credentials exist.

@@ -531,6 +531,7 @@ export interface ReleaseTrackRecord {
   uploadedAt: string;
   durationSeconds?: number;
   isrc?: string;
+  explicitContent?: 'clean' | 'explicit' | 'unknown';
 }
 
 export interface ReleaseCoverMetadata {
@@ -591,6 +592,21 @@ export interface ReleaseRecord {
   tracks?: ReleaseTrackRecord[];
   upc?: string;
   isrc?: string;
+  explicitContent?: 'clean' | 'explicit' | 'unknown';
+  primaryLanguage?: string;
+  identifierMetadata?: {
+    upcSource?: 'artist_supplied' | 'distributor_assigned' | 'verified';
+    upcConfirmed?: boolean;
+    isrcSource?: 'artist_supplied' | 'distributor_assigned' | 'verified';
+    isrcConfirmed?: boolean;
+    tracks?: Record<
+      string,
+      {
+        isrcSource?: 'artist_supplied' | 'distributor_assigned' | 'verified';
+        isrcConfirmed?: boolean;
+      }
+    >;
+  };
   narrative?: string;
   marketingBudget?: number;
   currency?: string;
@@ -612,6 +628,14 @@ export interface ReleaseRecord {
   streamingLink?: string;
   preSaveLink?: string;
   smartLinks?: Record<string, string>;
+  destinationMetadata?: Record<string, {
+    url: string;
+    source: "artist_supplied" | "provider_verified";
+    verificationStatus: "unverified" | "verified" | "mismatch";
+    externalId?: string;
+    titleMatched?: string;
+    lastCheckedAt?: string;
+  }>;
   referenceImages?: string[];
   creativeNotes?: string;
   visualDirectionOverride?: {
@@ -2751,6 +2775,48 @@ export interface ModerationReportRecord {
   createdAt: string;
 }
 
+export type ConnectedMusicProviderId = "spotify" | "apple_music" | "youtube_music";
+
+export interface ConnectedMusicConnectionRecord {
+  id: string;
+  workspaceId: string;
+  userId: string;
+  provider: ConnectedMusicProviderId;
+  status: "connected" | "disconnected" | "expired" | "revoked" | "error" | "config_required";
+  authMethod: "oauth2_pkce" | "musickit_jwt" | "google_oauth2";
+  accountDisplayName?: string;
+  accountHandle?: string;
+  externalAccountId?: string;
+  externalProfileUrl?: string;
+  avatarUrl?: string;
+  countryOrStorefront?: string;
+  grantedScopes: string[];
+  tierMode?: "personal" | "business";
+  encryptedPayload?: string;
+  tokenExpiresAt?: string;
+  hasRefreshToken?: boolean;
+  connectedAt?: string;
+  lastVerifiedAt?: string;
+  lastSyncAt?: string;
+  lastErrorCode?: string;
+  lastErrorMessage?: string;
+  metadata?: Record<string, any>;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ConnectedMusicEventRecord {
+  id: string;
+  workspaceId: string;
+  userId?: string;
+  provider: ConnectedMusicProviderId | "system";
+  action: string;
+  status: "success" | "error" | "info";
+  message: string;
+  details?: Record<string, any>;
+  createdAt: string;
+}
+
 export interface DatabaseSchema {
   users: UserRecord[];
   sessions: SessionRecord[];
@@ -2840,6 +2906,8 @@ export interface DatabaseSchema {
   artist_opportunity_applications: ArtistOpportunityApplicationRecord[];
   growth_tracking_events: GrowthTrackingEventRecord[];
   moderation_reports: ModerationReportRecord[];
+  connected_music_connections: ConnectedMusicConnectionRecord[];
+  connected_music_events: ConnectedMusicEventRecord[];
   platform_settings: PlatformSettingsRecord;
 }
 
@@ -4295,7 +4363,7 @@ export class Database {
     workspaceId: string,
     releaseId: string,
     trackId: string,
-    patch: { title?: string; isrc?: string; durationSeconds?: number; trackNumber?: number }
+    patch: { title?: string; isrc?: string; durationSeconds?: number; trackNumber?: number; explicitContent?: 'clean' | 'explicit' | 'unknown' }
   ): ReleaseRecord {
     const release = (this.data.releases || []).find((r) => r.id === releaseId && r.workspaceId === workspaceId);
     if (!release) throw new Error("Release not found");
@@ -4309,6 +4377,9 @@ export class Database {
     }
     if (typeof patch.isrc === "string") {
       updated.isrc = patch.isrc.trim().slice(0, 32) || undefined;
+    }
+    if (patch.explicitContent === "clean" || patch.explicitContent === "explicit" || patch.explicitContent === "unknown") {
+      updated.explicitContent = patch.explicitContent;
     }
     if (typeof patch.durationSeconds === "number" && Number.isFinite(patch.durationSeconds) && patch.durationSeconds > 0) {
       updated.durationSeconds = Math.round(patch.durationSeconds);
@@ -15891,6 +15962,110 @@ export class Database {
       outboxHealth,
       optedOutWorkspaces,
     });
+  }
+
+  // --- Connected Music Connections & Audit Events ---
+  public getConnectedMusicConnections(workspaceId: string): ConnectedMusicConnectionRecord[] {
+    if (!Array.isArray(this.data.connected_music_connections)) {
+      this.data.connected_music_connections = [];
+    }
+    return this.data.connected_music_connections
+      .filter((c) => c.workspaceId === workspaceId)
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  }
+
+  public getConnectedMusicConnection(
+    workspaceId: string,
+    provider: ConnectedMusicProviderId
+  ): ConnectedMusicConnectionRecord | undefined {
+    if (!Array.isArray(this.data.connected_music_connections)) {
+      this.data.connected_music_connections = [];
+    }
+    return this.data.connected_music_connections.find(
+      (c) => c.workspaceId === workspaceId && c.provider === provider
+    );
+  }
+
+  public getAllConnectedMusicConnections(): ConnectedMusicConnectionRecord[] {
+    return this.data.connected_music_connections || [];
+  }
+
+  public upsertConnectedMusicConnection(
+    workspaceId: string,
+    provider: ConnectedMusicProviderId,
+    record: Omit<ConnectedMusicConnectionRecord, "id" | "workspaceId" | "provider" | "createdAt" | "updatedAt"> & {
+      id?: string;
+    }
+  ): ConnectedMusicConnectionRecord {
+    if (!Array.isArray(this.data.connected_music_connections)) {
+      this.data.connected_music_connections = [];
+    }
+    const now = new Date().toISOString();
+    const existingIdx = this.data.connected_music_connections.findIndex(
+      (c) => c.workspaceId === workspaceId && c.provider === provider
+    );
+    if (existingIdx >= 0) {
+      const existing = this.data.connected_music_connections[existingIdx];
+      const next: ConnectedMusicConnectionRecord = {
+        ...existing,
+        ...record,
+        id: existing.id,
+        workspaceId,
+        provider,
+        createdAt: existing.createdAt,
+        updatedAt: now,
+      };
+      for (const key of [
+        "encryptedPayload",
+        "tokenExpiresAt",
+        "lastErrorCode",
+        "lastErrorMessage",
+      ] as const) {
+        if (record[key] === undefined && key in record) {
+          delete (next as any)[key];
+        }
+      }
+      this.data.connected_music_connections[existingIdx] = next;
+      this.persist();
+      return next;
+    }
+
+    const created: ConnectedMusicConnectionRecord = {
+      id: record.id || `cmc_${provider}_${crypto.randomUUID().slice(0, 8)}`,
+      workspaceId,
+      provider,
+      ...record,
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.data.connected_music_connections.unshift(created);
+    this.persist();
+    return created;
+  }
+
+  public recordConnectedMusicEvent(
+    event: Omit<ConnectedMusicEventRecord, "id" | "createdAt">
+  ): ConnectedMusicEventRecord {
+    if (!Array.isArray(this.data.connected_music_events)) {
+      this.data.connected_music_events = [];
+    }
+    const item: ConnectedMusicEventRecord = {
+      id: `cme_${crypto.randomUUID().slice(0, 10)}`,
+      ...event,
+      createdAt: new Date().toISOString(),
+    };
+    this.data.connected_music_events.unshift(item);
+    if (this.data.connected_music_events.length > 2000) {
+      this.data.connected_music_events = this.data.connected_music_events.slice(0, 2000);
+    }
+    this.persist();
+    return item;
+  }
+
+  public getConnectedMusicEvents(workspaceId?: string, limit = 50): ConnectedMusicEventRecord[] {
+    const items = this.data.connected_music_events || [];
+    const filtered = workspaceId ? items.filter((e) => e.workspaceId === workspaceId) : items;
+    return filtered.slice(0, limit);
   }
 }
 

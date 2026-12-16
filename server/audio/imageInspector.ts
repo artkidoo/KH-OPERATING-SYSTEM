@@ -2,7 +2,17 @@ import crypto from "crypto";
 import fs from "fs";
 import path from "path";
 
+import zlib from "zlib";
+
 export type SupportedCoverImageExtension = ".png" | ".jpg" | ".webp";
+
+export type ColorProfileClassification =
+  | "srgb"
+  | "rgb_untagged"
+  | "non_srgb_icc"
+  | "cmyk"
+  | "grayscale"
+  | "unknown";
 
 export interface CoverImageInspectionResult {
   ok: boolean;
@@ -14,6 +24,9 @@ export interface CoverImageInspectionResult {
   aspectRatio?: number;
   sizeBytes: number;
   sha256?: string;
+  colorSpace?: "RGB" | "RGBA" | "CMYK" | "GRAYSCALE" | "INDEXED" | "UNKNOWN";
+  colorProfileStatus?: ColorProfileClassification;
+  iccProfileName?: string;
   meetsSquareMaster: boolean;
   warnings: string[];
   technicalErrors: string[];
@@ -147,6 +160,269 @@ function parseWebpDimensions(buf: Buffer): { width: number; height: number } | n
   return null;
 }
 
+function classifyIccBuffer(
+  icc: Buffer,
+  embeddedName?: string
+): {
+  colorSpace: "RGB" | "CMYK" | "GRAYSCALE" | "UNKNOWN";
+  colorProfileStatus: ColorProfileClassification;
+  iccProfileName?: string;
+} {
+  if (!Buffer.isBuffer(icc) || icc.length === 0) {
+    return { colorSpace: "UNKNOWN", colorProfileStatus: "unknown", iccProfileName: embeddedName };
+  }
+  const asciiScan = icc.toString("latin1").toLowerCase();
+  const nameLower = String(embeddedName || "").toLowerCase();
+  if (asciiScan.includes("srgb") || asciiScan.includes("iec61966") || nameLower.includes("srgb")) {
+    return { colorSpace: "RGB", colorProfileStatus: "srgb", iccProfileName: embeddedName || "sRGB" };
+  }
+  if (icc.length < 32) {
+    return { colorSpace: "UNKNOWN", colorProfileStatus: "unknown", iccProfileName: embeddedName };
+  }
+  const colorSpaceTag = icc.subarray(16, 20).toString("ascii");
+
+  let profileLabel = embeddedName || "";
+  if (!profileLabel) {
+    if (asciiScan.includes("iec61966") || asciiScan.includes("srgb")) profileLabel = "sRGB IEC61966-2.1";
+    else if (asciiScan.includes("display p3") || asciiScan.includes("apple p3")) profileLabel = "Display P3";
+    else if (asciiScan.includes("adobe rgb")) profileLabel = "Adobe RGB (1998)";
+    else if (colorSpaceTag === "CMYK") profileLabel = "Embedded CMYK ICC";
+  }
+
+  if (colorSpaceTag === "CMYK" || asciiScan.includes("cmyk")) {
+    return {
+      colorSpace: "CMYK",
+      colorProfileStatus: "cmyk",
+      iccProfileName: profileLabel || "CMYK ICC Profile",
+    };
+  }
+  if (colorSpaceTag === "GRAY") {
+    return {
+      colorSpace: "GRAYSCALE",
+      colorProfileStatus: "grayscale",
+      iccProfileName: profileLabel || "Grayscale ICC Profile",
+    };
+  }
+  if (
+    colorSpaceTag === "RGB " ||
+    nameLower.includes("srgb") ||
+    asciiScan.includes("srgb") ||
+    asciiScan.includes("iec61966")
+  ) {
+    if (
+      nameLower.includes("srgb") ||
+      asciiScan.includes("srgb") ||
+      asciiScan.includes("iec61966")
+    ) {
+      return {
+        colorSpace: "RGB",
+        colorProfileStatus: "srgb",
+        iccProfileName: profileLabel || "sRGB",
+      };
+    }
+    return {
+      colorSpace: "RGB",
+      colorProfileStatus: "non_srgb_icc",
+      iccProfileName: profileLabel || "Non-sRGB RGB ICC",
+    };
+  }
+
+  return { colorSpace: "UNKNOWN", colorProfileStatus: "unknown", iccProfileName: profileLabel || undefined };
+}
+
+function inspectPngColorProfile(buf: Buffer): {
+  colorSpace: CoverImageInspectionResult["colorSpace"];
+  colorProfileStatus: ColorProfileClassification;
+  iccProfileName?: string;
+} {
+  if (buf.length < 33) {
+    return { colorSpace: "UNKNOWN", colorProfileStatus: "unknown" };
+  }
+  const ihdrColorType = buf[25];
+  let colorSpace: CoverImageInspectionResult["colorSpace"] =
+    ihdrColorType === 0 || ihdrColorType === 4
+      ? "GRAYSCALE"
+      : ihdrColorType === 2
+      ? "RGB"
+      : ihdrColorType === 6
+      ? "RGBA"
+      : ihdrColorType === 3
+      ? "INDEXED"
+      : "UNKNOWN";
+
+  if (colorSpace === "GRAYSCALE") {
+    return { colorSpace, colorProfileStatus: "grayscale" };
+  }
+
+  let offset = 8;
+  while (offset + 12 <= buf.length) {
+    const length = buf.readUInt32BE(offset);
+    const chunkType = buf.subarray(offset + 4, offset + 8).toString("ascii");
+    const dataStart = offset + 8;
+    const dataEnd = Math.min(buf.length, dataStart + length);
+
+    if (chunkType === "sRGB") {
+      return {
+        colorSpace,
+        colorProfileStatus: "srgb",
+        iccProfileName: "sRGB (PNG sRGB chunk)",
+      };
+    }
+
+    if (chunkType === "iCCP" && dataEnd > dataStart + 3) {
+      const nullIdx = buf.indexOf(0x00, dataStart);
+      if (nullIdx !== -1 && nullIdx + 2 < dataEnd) {
+        const profileName = buf.subarray(dataStart, nullIdx).toString("latin1").trim();
+        const compressed = buf.subarray(nullIdx + 2, dataEnd);
+        try {
+          const iccBuf = zlib.inflateSync(compressed);
+          const classified = classifyIccBuffer(iccBuf, profileName);
+          return {
+            colorSpace:
+              classified.colorSpace === "CMYK"
+                ? "CMYK"
+                : classified.colorSpace === "GRAYSCALE"
+                ? "GRAYSCALE"
+                : colorSpace,
+            colorProfileStatus: classified.colorProfileStatus,
+            iccProfileName: classified.iccProfileName || profileName,
+          };
+        } catch {
+          const fallbackSrgb = profileName.toLowerCase().includes("srgb");
+          return {
+            colorSpace,
+            colorProfileStatus: fallbackSrgb ? "srgb" : "non_srgb_icc",
+            iccProfileName: profileName || undefined,
+          };
+        }
+      }
+    }
+
+    if (chunkType === "IDAT" || chunkType === "IEND") break;
+    const next = offset + 12 + length;
+    if (next <= offset) break;
+    offset = next;
+  }
+
+  return {
+    colorSpace,
+    colorProfileStatus:
+      colorSpace === "RGB" || colorSpace === "RGBA" || colorSpace === "INDEXED"
+        ? "rgb_untagged"
+        : "unknown",
+  };
+}
+
+function inspectJpegColorProfile(buf: Buffer): {
+  colorSpace: CoverImageInspectionResult["colorSpace"];
+  colorProfileStatus: ColorProfileClassification;
+  iccProfileName?: string;
+} {
+  let offset = 2;
+  let numComponents: number | undefined;
+  const iccChunks: Array<{ seq: number; data: Buffer }> = [];
+
+  while (offset + 3 < buf.length) {
+    if (buf[offset] !== 0xff) {
+      offset += 1;
+      continue;
+    }
+    const marker = buf[offset + 1];
+    if (marker === 0x00 || (marker >= 0xd0 && marker <= 0xd9)) {
+      if (marker === 0xd9 || marker === 0xda) break; // SOS / EOI
+      offset += 2;
+      continue;
+    }
+    if (offset + 4 >= buf.length) break;
+    const segmentLen = buf.readUInt16BE(offset + 2);
+    if (segmentLen < 2) break;
+    const bodyStart = offset + 4;
+    const bodyEnd = Math.min(buf.length, offset + 2 + segmentLen);
+
+    if (marker === 0xe2 && bodyEnd - bodyStart > 14) {
+      if (buf.subarray(bodyStart, bodyStart + 12).toString("ascii") === "ICC_PROFILE\0") {
+        const seq = buf[bodyStart + 12];
+        iccChunks.push({ seq, data: buf.subarray(bodyStart + 14, bodyEnd) });
+      }
+    }
+
+    const isSof =
+      (marker >= 0xc0 && marker <= 0xc3) ||
+      (marker >= 0xc5 && marker <= 0xc7) ||
+      (marker >= 0xc9 && marker <= 0xcb) ||
+      (marker >= 0xcd && marker <= 0xcf);
+    if (isSof && bodyStart + 5 < bodyEnd) {
+      numComponents = buf[bodyStart + 5];
+    }
+
+    offset += 2 + segmentLen;
+  }
+
+  if (numComponents === 4) {
+    return {
+      colorSpace: "CMYK",
+      colorProfileStatus: "cmyk",
+      iccProfileName: "JPEG 4-Channel CMYK",
+    };
+  }
+  if (numComponents === 1) {
+    return {
+      colorSpace: "GRAYSCALE",
+      colorProfileStatus: "grayscale",
+    };
+  }
+
+  if (iccChunks.length > 0) {
+    iccChunks.sort((a, b) => a.seq - b.seq);
+    const mergedIcc = Buffer.concat(iccChunks.map((c) => c.data));
+    const classified = classifyIccBuffer(mergedIcc);
+    return {
+      colorSpace:
+        classified.colorSpace === "CMYK"
+          ? "CMYK"
+          : classified.colorSpace === "GRAYSCALE"
+          ? "GRAYSCALE"
+          : "RGB",
+      colorProfileStatus: classified.colorProfileStatus,
+      iccProfileName: classified.iccProfileName,
+    };
+  }
+
+  if (numComponents === 3) {
+    return {
+      colorSpace: "RGB",
+      colorProfileStatus: "rgb_untagged",
+    };
+  }
+  return { colorSpace: "UNKNOWN", colorProfileStatus: "unknown" };
+}
+
+function inspectWebpColorProfile(buf: Buffer): {
+  colorSpace: CoverImageInspectionResult["colorSpace"];
+  colorProfileStatus: ColorProfileClassification;
+  iccProfileName?: string;
+} {
+  let offset = 12;
+  while (offset + 8 <= buf.length) {
+    const chunkId = buf.subarray(offset, offset + 4).toString("ascii");
+    const chunkSize = buf.readUInt32LE(offset + 4);
+    const dataStart = offset + 8;
+    const dataEnd = Math.min(buf.length, dataStart + chunkSize);
+    if (chunkId === "ICCP" && dataEnd > dataStart + 32) {
+      const classified = classifyIccBuffer(buf.subarray(dataStart, dataEnd));
+      return {
+        colorSpace: classified.colorSpace === "UNKNOWN" ? "RGB" : classified.colorSpace,
+        colorProfileStatus: classified.colorProfileStatus,
+        iccProfileName: classified.iccProfileName,
+      };
+    }
+    const next = dataStart + chunkSize + (chunkSize % 2);
+    if (next <= offset) break;
+    offset = next;
+  }
+  return { colorSpace: "RGB", colorProfileStatus: "rgb_untagged" };
+}
+
 export function decodeCoverDataUri(raw: string):
   | { ok: true; buffer: Buffer; declaredMime: string }
   | { ok: false; error: string } {
@@ -231,17 +507,24 @@ export function inspectCoverImageBuffer(
   let ext: SupportedCoverImageExtension | undefined;
   let mimeType: "image/png" | "image/jpeg" | "image/webp" | undefined;
   let dims: { width: number; height: number } | null = null;
+  let colorMeta: {
+    colorSpace?: CoverImageInspectionResult["colorSpace"];
+    colorProfileStatus?: ColorProfileClassification;
+    iccProfileName?: string;
+  } = {};
 
   if (buf.length >= 8 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) {
     format = "PNG";
     ext = ".png";
     mimeType = "image/png";
     dims = parsePngDimensions(buf);
+    colorMeta = inspectPngColorProfile(buf);
   } else if (buf.length >= 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) {
     format = "JPEG";
     ext = ".jpg";
     mimeType = "image/jpeg";
     dims = parseJpegDimensions(buf);
+    colorMeta = inspectJpegColorProfile(buf);
   } else if (
     buf.length >= 12 &&
     buf.subarray(0, 4).toString("ascii") === "RIFF" &&
@@ -251,6 +534,7 @@ export function inspectCoverImageBuffer(
     ext = ".webp";
     mimeType = "image/webp";
     dims = parseWebpDimensions(buf);
+    colorMeta = inspectWebpColorProfile(buf);
   }
 
   if (!format || !ext || !mimeType) {
@@ -317,6 +601,16 @@ export function inspectCoverImageBuffer(
     );
   }
 
+  if (colorMeta.colorProfileStatus === "cmyk") {
+    warnings.push("Artwork uses CMYK color space. Distributors require RGB/sRGB artwork.");
+  } else if (colorMeta.colorProfileStatus === "non_srgb_icc") {
+    warnings.push(
+      `Artwork embeds a non-sRGB ICC profile (${colorMeta.iccProfileName || "wide gamut"}); convert to sRGB before distribution.`
+    );
+  } else if (colorMeta.colorProfileStatus === "grayscale") {
+    warnings.push("Artwork is encoded in grayscale rather than RGB/sRGB.");
+  }
+
   const sha256 = crypto.createHash("sha256").update(buf).digest("hex");
   const meetsSquareMaster = isSquare && width >= 3000 && height >= 3000;
 
@@ -330,10 +624,59 @@ export function inspectCoverImageBuffer(
     aspectRatio,
     sizeBytes: buf.length,
     sha256,
+    colorSpace: colorMeta.colorSpace,
+    colorProfileStatus: colorMeta.colorProfileStatus,
+    iccProfileName: colorMeta.iccProfileName,
     meetsSquareMaster,
     warnings,
     technicalErrors,
   };
+}
+
+export function inspectStoredCoverFile(
+  storageKeyOrUrl?: string | null,
+  expectedSha256?: string
+): (CoverImageInspectionResult & { fileExists: boolean; sha256Matches?: boolean }) | null {
+  if (!storageKeyOrUrl || typeof storageKeyOrUrl !== "string") return null;
+  let candidate = storageKeyOrUrl.trim();
+  if (candidate.startsWith("/uploads/covers/")) {
+    candidate = candidate.slice("/uploads/covers/".length);
+  }
+  const fullPath = resolveStoredCoverPath(candidate);
+  if (!fullPath || !fs.existsSync(fullPath)) {
+    return {
+      ok: false,
+      fileExists: false,
+      sizeBytes: 0,
+      meetsSquareMaster: false,
+      warnings: [],
+      technicalErrors: ["Cover artwork file is missing from cover storage."],
+    };
+  }
+  try {
+    const buf = fs.readFileSync(fullPath);
+    const inspected = inspectCoverImageBuffer(buf);
+    const sha256Matches =
+      expectedSha256 && inspected.sha256 ? inspected.sha256 === expectedSha256 : undefined;
+    if (sha256Matches === false) {
+      inspected.technicalErrors.push("Stored cover artwork SHA-256 hash does not match upload record.");
+      inspected.ok = false;
+    }
+    return {
+      ...inspected,
+      fileExists: true,
+      sha256Matches,
+    };
+  } catch (err: any) {
+    return {
+      ok: false,
+      fileExists: true,
+      sizeBytes: 0,
+      meetsSquareMaster: false,
+      warnings: [],
+      technicalErrors: [err?.message || "Unable to read stored cover artwork file."],
+    };
+  }
 }
 
 export function storeCoverImageBuffer(params: {

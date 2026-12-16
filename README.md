@@ -134,6 +134,7 @@ Key variables from `.env.example`:
 - `PAYSTACK_SECRET_KEY` / `FLW_SECRET_KEY`: Payment gateway credentials.
 - `GEMINI_API_KEY`: Server-side Gemini AI credential.
 - `RESEND_API_KEY` / `SENDGRID_API_KEY`: Transactional email credentials.
+- `SPOTIFY_CLIENT_ID` / `APPLE_MUSIC_KEY_ID` / `YOUTUBE_CLIENT_ID` & `CONNECTED_MUSIC_TOKEN_ENCRYPTION_KEY`: Optional Connected Music OAuth & MusicKit credentials (see [`docs/INTEGRATIONS.md`](docs/INTEGRATIONS.md)).
 
 ---
 
@@ -186,6 +187,8 @@ Key variables from `.env.example`:
 - **[Current Status & Roadmap](docs/PHASE_STATUS.md)**
 - **[Architecture Decisions Record (ADR)](docs/ARCHITECTURE_DECISIONS.md)**
 - **[Production Deployment Runbook](docs/PRODUCTION_DEPLOYMENT_RUNBOOK.md)**
+- **[Connected Music Architecture & OAuth Setup](docs/INTEGRATIONS.md)**
+- **[KH Distribution Readiness & Partner Architecture](docs/KH_DISTRIBUTION_READINESS.md)**
 - **[Integrations Inventory](docs/INTEGRATIONS_INVENTORY.md)**
 - **[Artist-Only Retirement Record](docs/ARTIST_ONLY_RETIREMENT.md)**
 - **[Production Readiness & Restore Checklist](docs/PRODUCTION_READINESS_CHECKLIST.md)**

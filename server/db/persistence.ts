@@ -108,6 +108,8 @@ const ARRAY_COLLECTIONS = [
   "artist_opportunity_applications",
   "growth_tracking_events",
   "moderation_reports",
+  "connected_music_connections",
+  "connected_music_events",
 ] as const;
 
 export type ArrayCollectionKey = (typeof ARRAY_COLLECTIONS)[number];
@@ -206,6 +208,8 @@ export function createEmptyDatabase(): DatabaseSchema {
     artist_opportunity_applications: [],
     growth_tracking_events: [],
     moderation_reports: [],
+    connected_music_connections: [],
+    connected_music_events: [],
     platform_settings: {
       id: "global",
       maintenanceMode: false,

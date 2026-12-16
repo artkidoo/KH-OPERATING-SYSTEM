@@ -1,25 +1,30 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { INTEGRATION_PROVIDERS } from "../src/integrations/providerRegistry";
+import { INTEGRATION_CATEGORIES, INTEGRATION_PROVIDERS } from "../src/integrations/providerRegistry";
 
-describe("metadata-only provider catalog", () => {
-  it("does not advertise live connections, OAuth scopes, or automatic sync for any catalog entry", () => {
-    assert.ok(INTEGRATION_PROVIDERS.length > 0);
-    for (const provider of INTEGRATION_PROVIDERS) {
-      assert.equal(provider.supportsAutoSync, false, `${provider.id} must not advertise live sync`);
-      assert.deepEqual(provider.availableScopes, [], `${provider.id} must not request unsupported scopes`);
-      assert.equal(provider.badge, "Metadata only");
-      assert.match(provider.description, /does not authenticate/i);
-    }
+describe("Connected Music provider registry", () => {
+  it("contains strictly the 3 canonical music platforms (spotify, apple_music, youtube_music) with zero non-music clutter", () => {
+    assert.equal(INTEGRATION_PROVIDERS.length, 3);
+    assert.deepEqual(
+      INTEGRATION_PROVIDERS.map((p) => p.id),
+      ["spotify", "apple_music", "youtube_music"]
+    );
+    assert.equal(INTEGRATION_CATEGORIES.length, 1);
+    assert.equal(INTEGRATION_CATEGORIES[0].id, "music_dsp");
   });
 
-  it("keeps public music references discoverable without implying private analytics access", () => {
-    for (const providerId of ["spotify", "apple_music", "youtube", "youtube_music"] as const) {
-      const provider = INTEGRATION_PROVIDERS.find((item) => item.id === providerId);
-      assert.ok(provider, `${providerId} must remain discoverable as a metadata reference`);
-      assert.equal(provider.supportsAutoSync, false);
-      assert.deepEqual(provider.availableScopes, []);
-      assert.equal(provider.badge, "Metadata only");
+  it("exposes explicit OAuth/MusicKit scopes and honest platform limitations for every music platform", () => {
+    for (const provider of INTEGRATION_PROVIDERS) {
+      assert.equal(provider.category, "music_dsp");
+      assert.ok(provider.availableScopes.length >= 2, `${provider.id} must declare explicit scopes`);
+      assert.ok(provider.limitationsSummary && provider.limitationsSummary.length > 0, `${provider.id} must declare limitations`);
+      assert.ok(provider.capabilitiesSummary && provider.capabilitiesSummary.length > 0, `${provider.id} must declare capabilities`);
     }
+
+    const yt = INTEGRATION_PROVIDERS.find((p) => p.id === "youtube_music");
+    assert.ok(yt?.limitationsSummary?.some((l) => /YouTube Data API v3/i.test(l)));
+
+    const sp = INTEGRATION_PROVIDERS.find((p) => p.id === "spotify");
+    assert.ok(sp?.limitationsSummary?.some((l) => /Spotify for Artists/i.test(l)));
   });
 });

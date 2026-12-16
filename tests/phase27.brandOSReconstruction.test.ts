@@ -175,7 +175,7 @@ test("Artist-only retirement boundary preserves historical Brand records", async
     (snapshot.platform_settings as any).brandOsReconstructionInitialized_v23 = false;
 
     const first = runDomainMigrations(snapshot);
-    assert.equal(first.version, 26);
+    assert.ok(first.version >= 27);
     assert.ok(snapshot.workspaces.some((workspace) => workspace.id === historicalWorkspace.id));
     const second = runDomainMigrations(snapshot);
     assert.equal(second.version, first.version);

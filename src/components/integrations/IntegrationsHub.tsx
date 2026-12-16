@@ -1,289 +1,520 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
-  RefreshCw,
-  Radio,
-  HardDrive,
-  ShieldCheck,
-  Zap,
-  Lock,
-  Activity,
   ArrowRight,
-  X,
+  CheckCircle2,
   Clock,
-  BarChart3,
-  CreditCard,
-  Mail,
-  Share2,
-  Music,
-  Youtube,
-  Globe,
-  FolderArchive,
-  Cloud,
-  Send,
-  Smartphone,
-  PieChart,
-  Coins,
-  Wallet,
-  Headphones,
   Disc,
-  Twitter,
-  Linkedin,
-  Instagram,
-  Sliders,
+  ExternalLink,
+  Link2,
+  ListMusic,
+  Lock,
+  Music,
+  Plus,
+  Radio,
+  RefreshCw,
+  Search,
+  ShieldCheck,
+  Sparkles,
+  Unlink,
+  X,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
+import { api } from '../../services/api';
 import {
-  IntegrationCategory,
-  IntegrationConnection,
-  IntegrationProviderDefinition,
-  IntegrationProviderId,
-  IntegrationSyncLog,
+  ConnectedMusicCatalogItem,
+  ConnectedMusicConnectionView,
+  ConnectedMusicDashboardState,
+  ConnectedMusicProviderReadiness,
+  MusicProviderId,
+  Release,
+  ReleaseDestinationPlatform,
 } from '../../types';
-import {
-  INTEGRATION_CATEGORIES,
-  INTEGRATION_PROVIDERS,
-  getProviderById,
-} from '../../integrations/providerRegistry';
-import {
-  integrationService,
-  type IntegrationServerCapabilities,
-} from '../../integrations/integrationService';
+import { getProviderById } from '../../integrations/providerRegistry';
 
 interface IntegrationsHubProps {
   onNotify?: (msg: string, type?: 'success' | 'error' | 'info') => void;
-  onNavigateTab?: (tab: any) => void;
+  onNavigateTab?: (tab: any, section?: any) => void;
+}
+
+declare global {
+  interface Window {
+    MusicKit?: {
+      configure: (opts: {
+        developerToken: string;
+        app: { name: string; build: string };
+      }) => Promise<any> | any;
+      getInstance: () => {
+        authorize: () => Promise<string>;
+        storefrontId?: string;
+        musicUserToken?: string;
+      };
+    };
+  }
+}
+
+let musicKitScriptPromise: Promise<void> | null = null;
+function loadAppleMusicKitScript(): Promise<void> {
+  if (typeof window === 'undefined') {
+    return Promise.reject(new Error('MusicKit requires a browser environment.'));
+  }
+  if (window.MusicKit) return Promise.resolve();
+  if (musicKitScriptPromise) return musicKitScriptPromise;
+
+  musicKitScriptPromise = new Promise((resolve, reject) => {
+    const existing = document.querySelector<HTMLScriptElement>(
+      'script[src="https://js-cdn.music.apple.com/musickit/v3/musickit.js"]'
+    );
+    if (existing) {
+      existing.addEventListener('load', () => resolve(), { once: true });
+      existing.addEventListener(
+        'error',
+        () => reject(new Error('Failed to load Apple MusicKit JS SDK.')),
+        { once: true }
+      );
+      return;
+    }
+    const script = document.createElement('script');
+    script.src = 'https://js-cdn.music.apple.com/musickit/v3/musickit.js';
+    script.async = true;
+    script.onload = () => resolve();
+    script.onerror = () => {
+      musicKitScriptPromise = null;
+      reject(new Error('Unable to load Apple MusicKit JS SDK from Apple CDN.'));
+    };
+    document.head.appendChild(script);
+  });
+
+  return musicKitScriptPromise;
+}
+
+function mapProviderToDestinationPlatform(provider: MusicProviderId): ReleaseDestinationPlatform {
+  if (provider === 'apple_music') return 'appleMusic';
+  if (provider === 'youtube_music') return 'youtubeMusic';
+  return 'spotify';
 }
 
 export const IntegrationsHub: React.FC<IntegrationsHubProps> = ({
   onNotify = (_msg?: string, _type?: 'success' | 'error' | 'info') => {},
+  onNavigateTab,
 }) => {
   const { activeWorkspace } = useAuth();
   const workspaceId = activeWorkspace?.id || 'default_workspace';
 
-  const [connections, setConnections] = useState<IntegrationConnection[]>([]);
-  const [syncLogs, setSyncLogs] = useState<IntegrationSyncLog[]>([]);
-  const [capabilities, setCapabilities] = useState<IntegrationServerCapabilities | null>(null);
+  const [dashboard, setDashboard] = useState<ConnectedMusicDashboardState | null>(null);
+  const [releases, setReleases] = useState<Release[]>([]);
   const [loading, setLoading] = useState(true);
-  const [selectedCategory, setSelectedCategory] = useState<IntegrationCategory | 'all'>('all');
+  const [busyProvider, setBusyProvider] = useState<MusicProviderId | null>(null);
+  const [confirmDisconnect, setConfirmDisconnect] = useState<MusicProviderId | null>(null);
+  const [scopeModalProvider, setScopeModalProvider] = useState<MusicProviderId | null>(null);
+  const [showEventsDrawer, setShowEventsDrawer] = useState(false);
+
+  // Catalogue search & release attachment
+  const [searchProvider, setSearchProvider] = useState<MusicProviderId>('spotify');
+  const [searchKind, setSearchKind] = useState<'track' | 'album' | 'artist'>('track');
   const [searchQuery, setSearchQuery] = useState('');
+  const [searching, setSearching] = useState(false);
+  const [catalogResults, setCatalogResults] = useState<ConnectedMusicCatalogItem[]>([]);
+  const [selectedReleaseId, setSelectedReleaseId] = useState<string>('');
+  const [attachingItemId, setAttachingItemId] = useState<string | null>(null);
 
-  // Modals & Panels
-  const [activeModalProvider, setActiveModalProvider] = useState<IntegrationProviderDefinition | null>(null);
-  const [inspectingConnection, setInspectingConnection] = useState<IntegrationConnection | null>(null);
-  const [confirmDisconnectId, setConfirmDisconnectId] = useState<string | null>(null);
-  const [showLogsDrawer, setShowLogsDrawer] = useState(false);
+  // Playlist builder
+  const [playlistProvider, setPlaylistProvider] = useState<MusicProviderId>('spotify');
+  const [playlistTitle, setPlaylistTitle] = useState('');
+  const [playlistDescription, setPlaylistDescription] = useState('');
+  const [playlistIsPublic, setPlaylistIsPublic] = useState(true);
+  const [selectedTrackIds, setSelectedTrackIds] = useState<string[]>([]);
+  const [creatingPlaylist, setCreatingPlaylist] = useState(false);
+  const [createdPlaylistResult, setCreatedPlaylistResult] = useState<{
+    provider: MusicProviderId;
+    title: string;
+    url?: string;
+    addedCount: number;
+  } | null>(null);
 
-  // Connect form state
-  const [connectIdentifier, setConnectIdentifier] = useState('');
-  const [connectingSubmitting, setConnectingSubmitting] = useState(false);
+  const oauthTimerRef = useRef<number | null>(null);
+  const oauthListenerRef = useRef<((e: MessageEvent) => void) | null>(null);
 
-  const loadData = async () => {
+  const cleanupOAuthListeners = useCallback(() => {
+    if (oauthTimerRef.current !== null) {
+      window.clearInterval(oauthTimerRef.current);
+      oauthTimerRef.current = null;
+    }
+    if (oauthListenerRef.current) {
+      window.removeEventListener('message', oauthListenerRef.current);
+      oauthListenerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => cleanupOAuthListeners();
+  }, [cleanupOAuthListeners]);
+
+  const loadData = useCallback(async () => {
     try {
       setLoading(true);
-      const state = await integrationService.fetchWorkspaceState(workspaceId);
-      setConnections(state.connections);
-      setSyncLogs(state.logs);
-      setCapabilities(state.capabilities);
-    } catch (err) {
-      console.error('[IntegrationsHub] Failed to load data', err);
+      const [musicData, relRes] = await Promise.all([
+        api.connectedMusic.getDashboard(workspaceId),
+        api.releases.list(workspaceId).catch(() => ({ releases: [] as Release[] })),
+      ]);
+      setDashboard({
+        providers: musicData.providers || [],
+        connections: musicData.connections || [],
+        events: musicData.events || [],
+        entitlements: musicData.entitlements,
+        archivedLegacyCount: musicData.archivedLegacyCount || 0,
+      });
+      const activeReleases = (relRes.releases || []).filter((r) => !r.archivedAt);
+      setReleases(activeReleases);
+      if (activeReleases.length > 0 && !selectedReleaseId) {
+        setSelectedReleaseId(activeReleases[0].id);
+      }
+
+      const firstConnected = (musicData.connections || []).find((c) => c.status === 'connected');
+      if (firstConnected) {
+        setSearchProvider(firstConnected.provider);
+        setPlaylistProvider(firstConnected.provider);
+      }
+    } catch (err: any) {
+      onNotify(err?.message || 'Unable to load Connected Music status.', 'error');
     } finally {
       setLoading(false);
     }
-  };
+  }, [workspaceId, onNotify, selectedReleaseId]);
 
   useEffect(() => {
     loadData();
   }, [workspaceId]);
 
-  const renderProviderIcon = (iconName: string, size = 20, color?: string) => {
-    const props = { size, style: color ? { color } : undefined, className: 'shrink-0' };
-    switch (iconName) {
-      case 'Youtube':
-        return <Youtube {...props} />;
-      case 'Instagram':
-        return <Instagram {...props} />;
-      case 'Share2':
-        return <Share2 {...props} />;
-      case 'Globe':
-        return <Globe {...props} />;
-      case 'Twitter':
-        return <Twitter {...props} />;
-      case 'Linkedin':
-        return <Linkedin {...props} />;
-      case 'Radio':
-        return <Radio {...props} />;
-      case 'Music':
-        return <Music {...props} />;
-      case 'Headphones':
-        return <Headphones {...props} />;
-      case 'Disc':
-        return <Disc {...props} />;
-      case 'HardDrive':
-        return <HardDrive {...props} />;
-      case 'FolderArchive':
-        return <FolderArchive {...props} />;
-      case 'Cloud':
-        return <Cloud {...props} />;
-      case 'Mail':
-        return <Mail {...props} />;
-      case 'Send':
-        return <Send {...props} />;
-      case 'Smartphone':
-        return <Smartphone {...props} />;
-      case 'BarChart3':
-        return <BarChart3 {...props} />;
-      case 'PieChart':
-        return <PieChart {...props} />;
-      case 'Activity':
-        return <Activity {...props} />;
-      case 'CreditCard':
-        return <CreditCard {...props} />;
-      case 'Coins':
-        return <Coins {...props} />;
-      case 'Wallet':
-        return <Wallet {...props} />;
-      case 'ShieldCheck':
-        return <ShieldCheck {...props} />;
-      default:
-        return <Zap {...props} />;
-    }
-  };
-
-  const filteredProviders = useMemo(() => {
-    return INTEGRATION_PROVIDERS.filter((provider) => {
-      const matchCategory = selectedCategory === 'all' || provider.category === selectedCategory;
-      const matchSearch =
-        searchQuery === '' ||
-        provider.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        provider.description.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        provider.badge?.toLowerCase().includes(searchQuery.toLowerCase());
-      return matchCategory && matchSearch;
-    });
-  }, [selectedCategory, searchQuery]);
-
-  const connectionByProviderId = useMemo(() => {
-    const map = new Map<string, IntegrationConnection>();
-    connections.forEach((c) => {
-      map.set(c.providerId, c);
-    });
+  const connectionByProvider = useMemo(() => {
+    const map = new Map<MusicProviderId, ConnectedMusicConnectionView>();
+    (dashboard?.connections || []).forEach((conn) => map.set(conn.provider, conn));
     return map;
-  }, [connections]);
+  }, [dashboard]);
 
-  const handleOpenConnectModal = (provider: IntegrationProviderDefinition) => {
-    setActiveModalProvider(provider);
-    setConnectIdentifier('');
+  const connectedProviders = useMemo(() => {
+    return (dashboard?.connections || []).filter((c) => c.status === 'connected');
+  }, [dashboard]);
+
+  const renderProviderIcon = (provider: MusicProviderId, size = 20) => {
+    const color =
+      provider === 'spotify' ? '#1DB954' : provider === 'apple_music' ? '#FA243C' : '#FF1E1E';
+    if (provider === 'spotify') return <Radio size={size} style={{ color }} />;
+    if (provider === 'apple_music') return <Music size={size} style={{ color }} />;
+    return <Disc size={size} style={{ color }} />;
   };
 
-  const handleSubmitConnect = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!activeModalProvider) return;
-    if (!connectIdentifier.trim()) {
-      onNotify('Please specify an account identifier or handle.', 'error');
-      return;
-    }
-
+  const handleOAuthConnect = async (provider: 'spotify' | 'youtube_music') => {
+    cleanupOAuthListeners();
+    setBusyProvider(provider);
     try {
-      setConnectingSubmitting(true);
-      await integrationService.connectProvider({
-        workspaceId,
-        providerId: activeModalProvider.id,
-        accountIdentifier: connectIdentifier,
-        grantedScopes: [],
-        syncFrequency: 'manual',
-        environment: 'production',
-      });
-
-      onNotify(
-        `${activeModalProvider.name} metadata saved. External OAuth/API credentials are required before live sync.`,
-        'info'
+      const start = await api.connectedMusic.startOAuth(workspaceId, provider);
+      const popup = window.open(
+        start.authorizeUrl,
+        `keedohub_oauth_${provider}`,
+        'width=540,height=720,menubar=no,toolbar=no,status=no'
       );
-      setActiveModalProvider(null);
+
+      if (!popup) {
+        setBusyProvider(null);
+        onNotify(
+          'Popup blocked by browser. Please allow popups for this site and try connecting again.',
+          'error'
+        );
+        return;
+      }
+
+      const handleMessage = async (event: MessageEvent) => {
+        if (event.origin !== window.location.origin) return;
+        if (event.source && event.source !== popup) return;
+        const payload = event.data;
+        if (!payload || payload.provider !== provider) return;
+
+        if (payload.type === 'OAUTH_AUTH_SUCCESS') {
+          cleanupOAuthListeners();
+          setBusyProvider(null);
+          onNotify(
+            payload.message || `${provider === 'spotify' ? 'Spotify' : 'YouTube Music'} account connected.`,
+            'success'
+          );
+          await loadData();
+        } else if (payload.type === 'OAUTH_AUTH_ERROR') {
+          cleanupOAuthListeners();
+          setBusyProvider(null);
+          onNotify(
+            payload.message || payload.error || 'Authorization was not completed.',
+            'error'
+          );
+          await loadData();
+        }
+      };
+
+      oauthListenerRef.current = handleMessage;
+      window.addEventListener('message', handleMessage);
+
+      oauthTimerRef.current = window.setInterval(() => {
+        if (popup.closed) {
+          cleanupOAuthListeners();
+          setBusyProvider(null);
+          void loadData();
+        }
+      }, 500);
+    } catch (err: any) {
+      setBusyProvider(null);
+      onNotify(err?.message || `Unable to start ${provider} authorization.`, 'error');
+    }
+  };
+
+  const handleAppleMusicConnect = async () => {
+    setBusyProvider('apple_music');
+    try {
+      const config = await api.connectedMusic.getAppleMusicKitConfig(workspaceId);
+      await loadAppleMusicKitScript();
+      if (!window.MusicKit) {
+        throw new Error('Apple MusicKit JS failed to initialize in this browser.');
+      }
+      await window.MusicKit.configure({
+        developerToken: config.developerToken,
+        app: {
+          name: config.appName || 'KeedoHub',
+          build: '1.0.0',
+        },
+      });
+      const instance = window.MusicKit.getInstance();
+      const musicUserToken = await instance.authorize();
+      if (!musicUserToken) {
+        throw new Error('Apple Music authorization was cancelled or returned no Music User Token.');
+      }
+      await api.connectedMusic.completeAppleMusicKit(workspaceId, {
+        musicUserToken,
+        storefront: instance.storefrontId || config.storefront || 'us',
+      });
+      onNotify('Apple Music connected cleanly via MusicKit.', 'success');
       await loadData();
     } catch (err: any) {
-      onNotify(err.message || 'Failed to save connector metadata', 'error');
+      onNotify(
+        err?.message ||
+          'Apple MusicKit configuration or authorization could not complete.',
+        'error'
+      );
     } finally {
-      setConnectingSubmitting(false);
+      setBusyProvider(null);
     }
   };
 
-  const handleDisconnect = async (connectionId: string, providerName: string) => {
+  const handleVerify = async (provider: MusicProviderId) => {
+    setBusyProvider(provider);
     try {
-      await integrationService.disconnectProvider(workspaceId, connectionId);
-      onNotify(`${providerName} connector disabled.`, 'info');
-      setConfirmDisconnectId(null);
-      setInspectingConnection(null);
-      await loadData();
-    } catch {
-      onNotify('Failed to disable connector', 'error');
-    }
-  };
-
-  const handleReconnect = async (connectionId: string, providerName: string) => {
-    try {
-      const updated = await integrationService.reconnectProvider(workspaceId, connectionId);
-      onNotify(`${providerName} metadata record re-enabled.`, 'info');
-      if (inspectingConnection && inspectingConnection.id === connectionId) {
-        setInspectingConnection(updated);
+      const res = await api.connectedMusic.verify(workspaceId, provider);
+      if (res.connection.status === 'connected') {
+        onNotify(`${getProviderById(provider)?.name || provider} session verified.`, 'success');
+      } else {
+        onNotify(res.connection.lastErrorMessage || 'Connection requires re-authorization.', 'error');
       }
       await loadData();
-    } catch {
-      onNotify('Failed to re-enable connector metadata', 'error');
+    } catch (err: any) {
+      onNotify(err?.message || 'Verification failed.', 'error');
+    } finally {
+      setBusyProvider(null);
     }
   };
 
-  const metadataSavedCount = connections.filter((connection) => connection.status !== 'disconnected').length;
+  const handleDisconnect = async (provider: MusicProviderId) => {
+    setBusyProvider(provider);
+    try {
+      await api.connectedMusic.disconnect(workspaceId, provider);
+      setConfirmDisconnect(null);
+      onNotify(`${getProviderById(provider)?.name || provider} disconnected.`, 'info');
+      await loadData();
+    } catch (err: any) {
+      onNotify(err?.message || 'Failed to disconnect provider.', 'error');
+    } finally {
+      setBusyProvider(null);
+    }
+  };
+
+  const handleCatalogSearch = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!searchQuery.trim()) {
+      onNotify('Enter a track, album, or artist name to look up.', 'error');
+      return;
+    }
+    setSearching(true);
+    try {
+      const res = await api.connectedMusic.searchCatalog(
+        workspaceId,
+        searchProvider,
+        searchQuery.trim(),
+        searchKind
+      );
+      setCatalogResults(res.items || []);
+      if ((res.items || []).length === 0) {
+        onNotify('No official catalogue matches returned for that query.', 'info');
+      }
+    } catch (err: any) {
+      onNotify(err?.message || 'Catalogue search failed.', 'error');
+    } finally {
+      setSearching(false);
+    }
+  };
+
+  const handleAttachCatalogResult = async (item: ConnectedMusicCatalogItem) => {
+    if (!selectedReleaseId) {
+      onNotify('Create or select a release before attaching destination links.', 'error');
+      return;
+    }
+    setAttachingItemId(item.externalId);
+    try {
+      const platform = mapProviderToDestinationPlatform(item.provider);
+      await api.connectedMusic.attachReleaseDestination(workspaceId, selectedReleaseId, {
+        platform,
+        url: item.url,
+        source: 'provider_verified',
+        externalId: item.externalId,
+        titleMatched: `${item.title} — ${item.artistName}`,
+      });
+      onNotify(`Attached verified link to release.`, 'success');
+      await loadData();
+    } catch (err: any) {
+      onNotify(err?.message || 'Failed to attach release destination.', 'error');
+    } finally {
+      setAttachingItemId(null);
+    }
+  };
+
+  const togglePlaylistItem = (id: string) => {
+    setSelectedTrackIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
+
+  const handleCreatePlaylist = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!playlistTitle.trim()) {
+      onNotify('Enter a playlist title.', 'error');
+      return;
+    }
+    setCreatingPlaylist(true);
+    try {
+      const res = await api.connectedMusic.createPlaylist(workspaceId, playlistProvider, {
+        title: playlistTitle.trim(),
+        description: playlistDescription.trim() || undefined,
+        isPublic: playlistIsPublic,
+        itemIds: selectedTrackIds.length > 0 ? selectedTrackIds : undefined,
+      });
+      setCreatedPlaylistResult({
+        provider: res.playlist.provider,
+        title: res.playlist.title,
+        url: res.playlist.url,
+        addedCount: res.playlist.addedCount,
+      });
+      setPlaylistTitle('');
+      setPlaylistDescription('');
+      setSelectedTrackIds([]);
+      onNotify(`Created playlist "${res.playlist.title}".`, 'success');
+      await loadData();
+    } catch (err: any) {
+      onNotify(err?.message || 'Playlist creation failed.', 'error');
+    } finally {
+      setCreatingPlaylist(false);
+    }
+  };
+
+  const getStatusBadge = (
+    conn: ConnectedMusicConnectionView | undefined,
+    readiness: ConnectedMusicProviderReadiness
+  ) => {
+    if (!readiness.configured && (!conn || conn.status === 'disconnected')) {
+      return (
+        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[11px] font-semibold bg-amber-500/10 text-amber-400 border border-amber-500/25">
+          <AlertTriangle size={11} />
+          Not Configured
+        </span>
+      );
+    }
+    if (!conn || conn.status === 'disconnected') {
+      return (
+        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[11px] font-medium bg-[var(--bento-elevated)] text-[var(--bento-muted)] border border-[var(--bento-border)]">
+          Ready to Connect
+        </span>
+      );
+    }
+    if (conn.status === 'connected') {
+      return (
+        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[11px] font-semibold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
+          <CheckCircle2 size={11} />
+          Connected
+        </span>
+      );
+    }
+    return (
+      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[11px] font-semibold bg-red-500/15 text-red-400 border border-red-500/30">
+        <AlertTriangle size={11} />
+        {conn.status === 'expired' ? 'Expired' : 'Attention Required'}
+      </span>
+    );
+  };
+
+  const inspectProviderDef = scopeModalProvider ? getProviderById(scopeModalProvider) : null;
+  const inspectProviderReadiness = scopeModalProvider
+    ? dashboard?.providers.find((p) => p.provider === scopeModalProvider)
+    : null;
+  const inspectProviderConn = scopeModalProvider ? connectionByProvider.get(scopeModalProvider) : undefined;
 
   return (
     <div className="w-full max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-6 animate-fadeIn">
-      {/* Header Bento Banner */}
+      {/* Header Banner */}
       <div className="bento-card p-6 sm:p-8 space-y-6">
-        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-6">
+        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-6">
           <div className="space-y-2 max-w-2xl">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-semibold tracking-wide bg-[var(--accent-light)] text-[var(--accent-pill-text)] border border-[var(--accent-border)]">
-              <ShieldCheck size={14} />
-              <span>WORKSPACE CONNECTIONS & RUNTIME STATUS</span>
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-md text-[11px] font-mono uppercase tracking-wider bg-[var(--accent-light)] text-[var(--accent-pill-text)] border border-[var(--accent-border)]">
+              <Radio size={13} />
+              <span>RELEASE → CREATE → PROMOTE → DISCOVER → GROW</span>
             </div>
             <h1 className="font-['Space_Grotesk'] text-2xl sm:text-3xl font-bold tracking-tight text-[var(--bento-text)]">
-              Integrations Hub
+              Connected Music
             </h1>
             <p className="text-sm text-[var(--bento-muted)] leading-relaxed">
-              Save artist-facing provider references. These entries do not authenticate accounts, sync data, or transfer files.
+              Connect your official Spotify, Apple Music, and YouTube Music accounts to verify release links,
+              search DSP catalogues, and build fan playlists. Every KeedoHub release workflow still operates
+              cleanly with zero connected accounts.
             </p>
           </div>
 
-          {/* Honest Readiness Card */}
-          <div className="rounded-2xl bg-[var(--bento-elevated)] border border-[var(--bento-border)] p-4 sm:p-5 flex flex-col gap-3 min-w-[280px]">
+          <div className="rounded-2xl bg-[var(--bento-elevated)] border border-[var(--bento-border)] p-4 sm:p-5 flex flex-col gap-3 min-w-[290px]">
             <div className="flex items-center justify-between text-xs font-medium text-[var(--bento-muted)]">
-              <span>External Provider Sync</span>
-              <span className="font-bold flex items-center gap-1 text-amber-500">
-                <AlertTriangle size={13} />
-                Not implemented
+              <span>Connected Platforms</span>
+              <span className="font-bold text-[var(--bento-text)]">
+                {connectedProviders.length} / 3 active
               </span>
             </div>
 
-            <div>
-              <div className="flex items-end justify-between mb-1.5">
-                <span className="text-2xl font-black text-[var(--bento-text)]">{metadataSavedCount}</span>
-                <span className="text-xs text-[var(--bento-muted)]">saved references</span>
+            {dashboard?.entitlements && (
+              <div className="flex items-center justify-between text-xs">
+                <span className="text-[var(--bento-muted)]">Monthly Playlist Pushes</span>
+                <span className="font-mono font-semibold text-[var(--bento-text)]">
+                  {dashboard.entitlements.monthlyPlaylistPushLimit === null
+                    ? `${dashboard.entitlements.monthlyPlaylistPushesUsed} / Unlimited (Pro)`
+                    : `${dashboard.entitlements.monthlyPlaylistPushesUsed} / ${dashboard.entitlements.monthlyPlaylistPushLimit} (Free)`}
+                </span>
               </div>
-            </div>
+            )}
 
             <div className="pt-2 border-t border-[var(--bento-border)] flex items-center justify-between text-xs">
               <button
-                id="btn-view-sync-logs"
+                id="btn-view-music-events"
                 type="button"
-                onClick={() => setShowLogsDrawer(true)}
+                onClick={() => setShowEventsDrawer(true)}
                 className="text-[var(--bento-muted)] hover:text-[var(--bento-text)] flex items-center gap-1.5 transition-colors cursor-pointer"
               >
                 <Clock size={13} />
-                <span>Audit Logs</span>
+                <span>Activity Log</span>
                 <span className="px-1.5 py-0.5 rounded bg-[var(--bento-card)] border border-[var(--bento-border)] text-[10px] font-mono">
-                  {syncLogs.length}
+                  {dashboard?.events.length || 0}
                 </span>
               </button>
               <button
-                id="btn-refresh-telemetry"
+                id="btn-refresh-connected-music"
                 type="button"
                 onClick={loadData}
                 disabled={loading}
@@ -296,119 +527,49 @@ export const IntegrationsHub: React.FC<IntegrationsHubProps> = ({
           </div>
         </div>
 
-        {/* Truthful Server Runtime Capabilities */}
-        <div className="pt-5 border-t border-[var(--bento-border)] grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
-          <div className="rounded-xl bg-[var(--bento-bg)] border border-[var(--bento-border)] p-3.5 space-y-1">
-            <div className="flex items-center justify-between">
-              <span className="font-bold text-[var(--bento-text)] flex items-center gap-1.5">
-                <CreditCard size={14} className="text-[var(--accent-pill-text)]" />
-                Membership Billing Gateways
-              </span>
-            </div>
-            <p className="text-[var(--bento-muted)] leading-relaxed">
-              {capabilities?.billingProviders && capabilities.billingProviders.length > 0
-                ? capabilities.billingProviders
-                    .map((p) => `${p.label}: ${p.configured ? 'Server key configured; flow unverified' : 'Needs server key'}`)
-                    .join(' · ')
-                : 'Paystack and Flutterwave membership endpoints are credential-gated; live provider flows are not verified here.'}
-            </p>
-          </div>
-
-          <div className="rounded-xl bg-[var(--bento-bg)] border border-[var(--bento-border)] p-3.5 space-y-1">
-            <span className="font-bold text-[var(--bento-text)] flex items-center gap-1.5">
-              <Zap size={14} className="text-amber-500" />
-              Creative Intelligence (Gemini)
+        {/* Manual-first reassurance & quick links */}
+        <div className="rounded-xl bg-[var(--bento-bg)] border border-[var(--bento-border)] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 text-xs">
+          <div className="flex items-start gap-2.5 text-[var(--bento-muted)]">
+            <ShieldCheck size={16} className="text-emerald-400 shrink-0 mt-0.5" />
+            <span>
+              <strong className="text-[var(--bento-text)]">Zero-lock-in guarantee:</strong> Tokens are encrypted with AES-256-GCM on the server, never exposed to your browser or AI models, and manual release links always work even with 0 streaming accounts connected.
             </span>
-            <p className="text-[var(--bento-muted)] leading-relaxed">
-              {capabilities
-                ? capabilities.geminiConfigured
-                  ? 'Server API key configured; live provider responses are not verified here.'
-                  : 'Server GEMINI_API_KEY not configured (deterministic fallback active).'
-                : 'Server-side @google/genai integration.'}
-            </p>
           </div>
-
-          <div className="rounded-xl bg-[var(--bento-bg)] border border-[var(--bento-border)] p-3.5 space-y-1">
-            <span className="font-bold text-[var(--bento-text)] flex items-center gap-1.5">
-              <Activity size={14} className="text-blue-500" />
-              External Provider Connectors
-            </span>
-            <p className="text-[var(--bento-muted)] leading-relaxed">
-              Provider authentication and sync are not implemented in this catalog.
-            </p>
-          </div>
-        </div>
-      </div>
-
-      {/* Category Navigation Pills */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div className="flex items-center gap-2 overflow-x-auto pb-2 md:pb-0 scrollbar-none">
-          <button
-            id="tab-category-all"
-            type="button"
-            onClick={() => setSelectedCategory('all')}
-            className={`px-3.5 py-1.5 rounded-full text-xs font-medium whitespace-nowrap transition-all cursor-pointer ${
-              selectedCategory === 'all'
-                ? 'bg-theme-accent text-white font-bold shadow-xs'
-                : 'bg-[var(--bento-card)] text-[var(--bento-muted)] hover:text-[var(--bento-text)] border border-[var(--bento-border)]'
-            }`}
-          >
-            All Providers ({INTEGRATION_PROVIDERS.length})
-          </button>
-          {INTEGRATION_CATEGORIES.map((cat) => {
-            const count = INTEGRATION_PROVIDERS.filter((p) => p.category === cat.id).length;
-            const isSelected = selectedCategory === cat.id;
-            return (
+          {onNavigateTab && (
+            <div className="flex items-center gap-2 shrink-0">
               <button
-                key={cat.id}
-                id={`tab-category-${cat.id}`}
                 type="button"
-                onClick={() => setSelectedCategory(cat.id)}
-                className={`px-3.5 py-1.5 rounded-full text-xs font-medium whitespace-nowrap transition-all cursor-pointer ${
-                  isSelected
-                    ? 'bg-theme-accent text-white font-bold shadow-xs'
-                    : 'bg-[var(--bento-card)] text-[var(--bento-muted)] hover:text-[var(--bento-text)] border border-[var(--bento-border)]'
-                }`}
+                onClick={() => onNavigateTab('command-center', 'releases')}
+                className="px-3 py-1.5 rounded-lg bg-[var(--bento-elevated)] hover:bg-[var(--bento-card-hover)] border border-[var(--bento-border)] text-[var(--bento-text)] font-semibold transition-colors cursor-pointer"
               >
-                {cat.name} ({count})
+                Releases
               </button>
-            );
-          })}
-        </div>
-
-        {/* Search Box */}
-        <div className="relative w-full md:w-64">
-          <input
-            id="input-search-providers"
-            type="text"
-            placeholder="Search integrations..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full bg-[var(--bento-card)] border border-[var(--bento-border)] rounded-xl px-3.5 py-1.5 text-xs text-[var(--bento-text)] placeholder-[var(--bento-subtle)] focus:outline-none focus:border-[var(--accent-color)] transition-colors"
-          />
-          {searchQuery && (
-            <button
-              type="button"
-              onClick={() => setSearchQuery('')}
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--bento-muted)] hover:text-[var(--bento-text)] cursor-pointer"
-            >
-              <X size={13} />
-            </button>
+              <button
+                type="button"
+                onClick={() => onNavigateTab('command-center', 'growth')}
+                className="px-3 py-1.5 rounded-lg bg-[var(--bento-elevated)] hover:bg-[var(--bento-card-hover)] border border-[var(--bento-border)] text-[var(--bento-text)] font-semibold transition-colors cursor-pointer"
+              >
+                Growth Hub
+              </button>
+            </div>
           )}
         </div>
       </div>
 
-      {/* Provider Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-        {filteredProviders.map((provider) => {
-          const conn = connectionByProviderId.get(provider.id);
-          const hasRecord = Boolean(conn && conn.status !== 'disconnected');
+      {/* 3 Music Platform Cards */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+        {(dashboard?.providers || []).map((readiness) => {
+          const providerId = readiness.provider;
+          const providerDef = getProviderById(providerId);
+          const conn = connectionByProvider.get(providerId);
+          const isConnected = conn?.status === 'connected';
+          const isBusy = busyProvider === providerId;
 
           return (
             <div
-              key={provider.id}
-              id={`card-provider-${provider.id}`}
-              className="bento-card p-5 flex flex-col justify-between transition-all"
+              key={providerId}
+              id={`card-provider-${providerId}`}
+              className="bento-card p-5 flex flex-col justify-between space-y-4"
             >
               <div className="space-y-3">
                 <div className="flex items-start justify-between gap-3">
@@ -416,334 +577,513 @@ export const IntegrationsHub: React.FC<IntegrationsHubProps> = ({
                     <div
                       className="w-11 h-11 rounded-xl flex items-center justify-center border"
                       style={{
-                        backgroundColor: `${provider.accentColor}15`,
-                        borderColor: `${provider.accentColor}40`,
+                        backgroundColor: `${providerDef?.accentColor || '#FF1E1E'}15`,
+                        borderColor: `${providerDef?.accentColor || '#FF1E1E'}40`,
                       }}
                     >
-                      {renderProviderIcon(provider.icon, 22, provider.accentColor)}
+                      {renderProviderIcon(providerId, 22)}
                     </div>
                     <div>
-                      <h3 className="text-sm font-bold text-[var(--bento-text)] tracking-tight">{provider.name}</h3>
-                      <span className="text-[11px] text-[var(--bento-muted)]">
-                        Metadata only
-                      </span>
+                      <h2 className="text-base font-bold text-[var(--bento-text)] tracking-tight">
+                        {readiness.displayName}
+                      </h2>
+                      <div className="flex items-center gap-1.5 text-[11px] text-[var(--bento-muted)]">
+                        <span>{providerDef?.badge}</span>
+                        {readiness.tierMode && (
+                          <span className="px-1.5 py-0.2 rounded bg-[var(--bento-elevated)] border border-[var(--bento-border)] font-mono text-[10px]">
+                            {readiness.tierMode === 'business' ? 'Business Tier' : 'Personal Dev Mode'}
+                          </span>
+                        )}
+                      </div>
                     </div>
                   </div>
-
-                  {hasRecord ? (
-                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30">
-                      Metadata Saved
-                    </span>
-                  ) : (
-                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-[var(--bento-elevated)] text-[var(--bento-muted)] border border-[var(--bento-border)]">
-                      Not Connected
-                    </span>
-                  )}
+                  {getStatusBadge(conn, readiness)}
                 </div>
 
-                <p className="text-xs text-[var(--bento-muted)] line-clamp-2 leading-relaxed">
-                  Metadata only. Saving a reference does not authenticate, upload, publish, or sync with this provider.
+                <p className="text-xs text-[var(--bento-muted)] leading-relaxed">
+                  {providerDef?.description}
                 </p>
-              </div>
 
-              <div className="mt-4 pt-4 border-t border-[var(--bento-border)] space-y-3">
-                {hasRecord && conn ? (
-                  <div className="space-y-1.5 bg-[var(--bento-bg)] rounded-xl p-2.5 border border-[var(--bento-border)] text-[11px]">
-                    <div className="flex items-center justify-between text-[var(--bento-muted)]">
-                      <span>Saved Reference</span>
-                      <span className="font-mono text-[var(--bento-text)]">{conn.accountIdentifier || 'acct_***saved'}</span>
-                    </div>
-                    <div className="flex items-center justify-between text-[var(--bento-muted)]">
-                      <span>Status</span>
-                      <span className="text-amber-600 dark:text-amber-300 font-medium">
-                        Metadata only — no provider connection
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between text-[var(--bento-muted)]">
-                      <span>Planned targets</span>
-                      <span className="text-[var(--bento-text)] capitalize">
-                        {provider.targetEntities.join(', ')}
-                      </span>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="flex items-center justify-between text-[11px] text-[var(--bento-muted)] px-1">
-                    <span>Planned targets: {provider.targetEntities.join(', ')}</span>
+                {/* Honest disclosure box */}
+                <div className="rounded-xl bg-[var(--bento-bg)] border border-[var(--bento-border)] p-3 text-[11px] text-[var(--bento-muted)] leading-relaxed">
+                  {readiness.honestDisclosure}
+                </div>
+
+                {!readiness.configured && readiness.missingEnvVars.length > 0 && (
+                  <div className="rounded-xl bg-amber-500/10 border border-amber-500/25 p-2.5 text-[11px] text-amber-300">
+                    Missing server configuration: {readiness.missingEnvVars.join(', ')}
                   </div>
                 )}
 
-                <div className="flex items-center gap-2 pt-1">
-                  {hasRecord && conn ? (
-                    <>
+                {isConnected && conn && (
+                  <div className="rounded-xl bg-[var(--bento-elevated)] border border-[var(--bento-border)] p-3 space-y-1.5 text-[11px]">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[var(--bento-muted)]">Authorized Account</span>
+                      <span className="font-semibold text-[var(--bento-text)] truncate max-w-[160px]">
+                        {conn.accountDisplayName || conn.accountHandle || conn.externalAccountId || 'Connected'}
+                      </span>
+                    </div>
+                    {conn.countryOrStorefront && (
+                      <div className="flex items-center justify-between">
+                        <span className="text-[var(--bento-muted)]">Region / Storefront</span>
+                        <span className="font-mono uppercase text-[var(--bento-text)]">
+                          {conn.countryOrStorefront}
+                        </span>
+                      </div>
+                    )}
+                    <div className="flex items-center justify-between">
+                      <span className="text-[var(--bento-muted)]">Granted Scopes</span>
+                      <span className="font-mono text-[var(--bento-text)]">
+                        {conn.grantedScopes.length}
+                      </span>
+                    </div>
+                    {conn.externalProfileUrl && (
+                      <div className="pt-1 flex justify-end">
+                        <a
+                          href={conn.externalProfileUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 text-[var(--accent-pill-text)] hover:underline"
+                        >
+                          <span>Open Profile</span>
+                          <ExternalLink size={11} />
+                        </a>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {conn?.lastErrorMessage && conn.status !== 'connected' && conn.status !== 'disconnected' && (
+                  <div className="rounded-xl bg-red-500/10 border border-red-500/30 p-2.5 text-[11px] text-red-300">
+                    {conn.lastErrorMessage}
+                  </div>
+                )}
+              </div>
+
+              <div className="pt-3 border-t border-[var(--bento-border)] space-y-2">
+                {confirmDisconnect === providerId ? (
+                  <div className="rounded-xl border border-red-500/30 bg-red-500/10 p-2.5 flex items-center justify-between gap-2 text-xs">
+                    <span className="text-red-200">Disconnect {readiness.displayName}?</span>
+                    <div className="flex items-center gap-1.5">
                       <button
-                        id={`btn-inspect-${conn.id}`}
                         type="button"
-                        onClick={() => {
-                          setInspectingConnection(conn);
-                          setConfirmDisconnectId(null);
-                        }}
-                        className="py-2 px-3 rounded-xl text-xs font-medium bg-[var(--bento-elevated)] hover:bg-[var(--bento-card-hover)] text-[var(--bento-text)] border border-[var(--bento-border)] transition-colors cursor-pointer"
-                        title="Manage connector configuration"
+                        onClick={() => setConfirmDisconnect(null)}
+                        className="px-2.5 py-1 rounded-lg bg-[var(--bento-card)] border border-[var(--bento-border)] text-[11px] font-semibold cursor-pointer"
                       >
-                        <Sliders size={14} />
+                        Cancel
                       </button>
-                    </>
-                  ) : (
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => handleDisconnect(providerId)}
+                        className="px-2.5 py-1 rounded-lg bg-red-600 text-white text-[11px] font-bold cursor-pointer disabled:opacity-50"
+                      >
+                        Confirm
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex items-center gap-2">
+                    {isConnected ? (
+                      <>
+                        <button
+                          id={`btn-verify-${providerId}`}
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => handleVerify(providerId)}
+                          className="flex-1 py-2 px-3 rounded-xl text-xs font-semibold bg-[var(--bento-elevated)] hover:bg-[var(--bento-card-hover)] border border-[var(--bento-border)] text-[var(--bento-text)] flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                        >
+                          <RefreshCw size={13} className={isBusy ? 'animate-spin' : ''} />
+                          <span>Verify</span>
+                        </button>
+                        <button
+                          id={`btn-disconnect-${providerId}`}
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => setConfirmDisconnect(providerId)}
+                          className="py-2 px-3 rounded-xl text-xs font-semibold bg-red-500/10 hover:bg-red-500/20 text-red-400 border border-red-500/30 flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                        >
+                          <Unlink size={13} />
+                          <span>Disconnect</span>
+                        </button>
+                      </>
+                    ) : (
+                      <button
+                        id={`btn-connect-${providerId}`}
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() =>
+                          providerId === 'apple_music'
+                            ? handleAppleMusicConnect()
+                            : handleOAuthConnect(providerId)
+                        }
+                        className="flex-1 py-2.5 px-3 rounded-xl text-xs font-bold bg-theme-accent text-white flex items-center justify-center gap-1.5 transition-all cursor-pointer disabled:opacity-50"
+                      >
+                        {isBusy && <RefreshCw size={13} className="animate-spin" />}
+                        <span>
+                          {providerId === 'apple_music'
+                            ? 'Authorize Apple MusicKit'
+                            : `Connect ${readiness.displayName}`}
+                        </span>
+                        <ArrowRight size={13} />
+                      </button>
+                    )}
+
                     <button
-                      id={`btn-connect-${provider.id}`}
                       type="button"
-                      onClick={() => handleOpenConnectModal(provider)}
-                      className="w-full py-2 px-3 rounded-xl text-xs font-bold bg-theme-accent text-white flex items-center justify-center gap-1.5 transition-all cursor-pointer"
+                      onClick={() => setScopeModalProvider(providerId)}
+                      title="Scopes & Platform Limitations"
+                      aria-label={`${readiness.displayName} scopes and platform limitations`}
+                      className="min-h-10 py-2 px-3 rounded-xl text-xs bg-[var(--bento-elevated)] hover:bg-[var(--bento-card-hover)] border border-[var(--bento-border)] text-[var(--bento-muted)] hover:text-[var(--bento-text)] cursor-pointer"
                     >
-                      <span>Configure {provider.name.split(' ')[0]}</span>
-                      <ArrowRight size={13} />
+                      <Lock size={14} />
                     </button>
-                  )}
-                </div>
+                  </div>
+                )}
               </div>
             </div>
           );
         })}
       </div>
 
-      {/* MODAL: Configure Connector Metadata */}
-      {activeModalProvider && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm animate-fadeIn">
-          <div className="relative w-full max-w-lg bg-[var(--bento-card)] border border-[var(--bento-border)] rounded-3xl p-6 sm:p-7 shadow-2xl space-y-5 max-h-[90vh] overflow-y-auto text-[var(--bento-text)]">
-            <div className="flex items-start justify-between gap-4">
-              <div className="flex items-center gap-3">
-                <div
-                  className="w-12 h-12 rounded-2xl flex items-center justify-center border"
-                  style={{
-                    backgroundColor: `${activeModalProvider.accentColor}20`,
-                    borderColor: `${activeModalProvider.accentColor}50`,
-                  }}
-                >
-                  {renderProviderIcon(activeModalProvider.icon, 24, activeModalProvider.accentColor)}
-                </div>
-                <div>
-                  <h2 className="text-lg font-bold tracking-tight">
-                    Configure {activeModalProvider.name}
-                  </h2>
-                  <p className="text-xs text-[var(--bento-muted)]">{activeModalProvider.description}</p>
-                </div>
-              </div>
-              <button
-                id="btn-close-connect-modal"
-                type="button"
-                onClick={() => setActiveModalProvider(null)}
-                className="text-[var(--bento-muted)] hover:text-[var(--bento-text)] p-1 rounded-lg hover:bg-[var(--bento-elevated)] cursor-pointer"
-              >
-                <X size={18} />
-              </button>
+      {/* Catalogue Search & Release Attach + Playlist Campaign Builder */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        {/* Catalogue Search & Attach to Release */}
+        <div className="lg:col-span-7 bento-card p-6 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <h2 className="text-base font-bold text-[var(--bento-text)] flex items-center gap-2">
+                <Search size={16} className="text-[var(--accent-pill-text)]" />
+                <span>Catalogue Lookup & Release Link Attach</span>
+              </h2>
+              <p className="text-xs text-[var(--bento-muted)]">
+                Search official tracks, albums, or artist profiles on a connected platform and attach verified links directly to your release.
+              </p>
             </div>
-
-            <div className="bg-[var(--bento-elevated)] border border-[var(--bento-border)] rounded-2xl p-3.5 flex items-start gap-3 text-xs">
-              <Lock size={16} className="text-amber-500 shrink-0 mt-0.5" />
-              <div>
-                <span className="font-bold text-[var(--bento-text)] block mb-0.5">
-                  Metadata Configuration Only
-                </span>
-                <span className="text-[var(--bento-muted)] leading-relaxed">
-                  Saving this form stores your workspace channel handle and desired scopes. External OAuth/API credentials
-                  must be configured on the server before live data synchronization activates.
-                </span>
-              </div>
-            </div>
-
-            <form onSubmit={handleSubmitConnect} className="space-y-4">
-              <div className="space-y-1.5">
-                <label className="text-xs font-semibold text-[var(--bento-text)] block">
-                  Account Identifier / Channel Handle
-                </label>
-                <input
-                  id="input-account-identifier"
-                  type="text"
-                  required
-                  placeholder={
-                    activeModalProvider.category === 'social'
-                      ? '@your_handle or Channel ID'
-                      : activeModalProvider.category === 'payments'
-                      ? 'Merchant ID or Reference'
-                      : activeModalProvider.category === 'music_dsp'
-                      ? 'Artist profile URL or ID'
-                      : 'Account or Workspace Reference'
-                  }
-                  value={connectIdentifier}
-                  onChange={(e) => setConnectIdentifier(e.target.value)}
-                  className="w-full bg-[var(--bento-input)] border border-[var(--bento-border)] rounded-xl px-3.5 py-2.5 text-xs text-[var(--bento-text)] placeholder-[var(--bento-subtle)] focus:outline-none focus:border-[var(--accent-color)] font-mono"
-                />
-                <span className="text-[11px] text-[var(--bento-muted)]">
-                  Never enter API secrets or passwords here; identifiers are masked when saved.
-                </span>
-              </div>
-
-              <div className="space-y-2">
-                <p className="rounded-xl bg-[var(--bento-bg)] border border-[var(--bento-border)] p-3 text-xs text-[var(--bento-muted)]">
-                  No permissions or sync schedule are requested. This only saves a reference in KeedoHub.
-                </p>
-              </div>
-
-              <div className="pt-3 flex items-center justify-end gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => setActiveModalProvider(null)}
-                  className="px-4 py-2 rounded-xl text-xs font-medium text-[var(--bento-muted)] hover:text-[var(--bento-text)] bg-[var(--bento-elevated)] transition-colors cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  id="btn-submit-authorize-provider"
-                  type="submit"
-                  disabled={connectingSubmitting}
-                  className="px-5 py-2 rounded-xl text-xs font-bold bg-theme-accent text-white flex items-center gap-2 transition-colors disabled:opacity-50 cursor-pointer"
-                >
-                  {connectingSubmitting && <RefreshCw size={13} className="animate-spin" />}
-                  <span>Save Connector Metadata</span>
-                </button>
-              </div>
-            </form>
           </div>
-        </div>
-      )}
 
-      {/* MODAL: Inspect Connector Configuration */}
-      {inspectingConnection && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm animate-fadeIn">
-          <div className="relative w-full max-w-lg bg-[var(--bento-card)] border border-[var(--bento-border)] rounded-3xl p-6 sm:p-7 shadow-2xl space-y-5 max-h-[90vh] overflow-y-auto text-[var(--bento-text)]">
-            <div className="flex items-start justify-between gap-4">
-              <div>
-                <span className="text-[11px] font-semibold text-[var(--bento-muted)] tracking-wide uppercase">
-                  Connector Configuration & Status
-                </span>
-                <h2 className="text-lg font-bold tracking-tight">{inspectingConnection.name}</h2>
-              </div>
-              <button
-                id="btn-close-inspect-modal"
-                type="button"
-                onClick={() => setInspectingConnection(null)}
-                className="text-[var(--bento-muted)] hover:text-[var(--bento-text)] p-1 rounded-lg hover:bg-[var(--bento-elevated)] cursor-pointer"
+          <form onSubmit={handleCatalogSearch} className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+            <select
+              value={searchProvider}
+              onChange={(e) => setSearchProvider(e.target.value as MusicProviderId)}
+              className="sm:col-span-3 bg-[var(--bento-input)] border border-[var(--bento-border)] rounded-xl px-3 py-2 text-xs text-[var(--bento-text)]"
+            >
+              <option value="spotify">Spotify</option>
+              <option value="apple_music">Apple Music</option>
+              <option value="youtube_music">YouTube Music</option>
+            </select>
+            <select
+              value={searchKind}
+              onChange={(e) => setSearchKind(e.target.value as 'track' | 'album' | 'artist')}
+              className="sm:col-span-2 bg-[var(--bento-input)] border border-[var(--bento-border)] rounded-xl px-3 py-2 text-xs text-[var(--bento-text)]"
+            >
+              <option value="track">Track</option>
+              <option value="album">Album</option>
+              <option value="artist">Artist</option>
+            </select>
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search artist, single, or album..."
+              className="sm:col-span-5 bg-[var(--bento-input)] border border-[var(--bento-border)] rounded-xl px-3.5 py-2 text-xs text-[var(--bento-text)] placeholder-[var(--bento-subtle)]"
+            />
+            <button
+              type="submit"
+              disabled={searching}
+              className="sm:col-span-2 py-2 px-3 rounded-xl text-xs font-bold bg-theme-accent text-white flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+            >
+              {searching ? <RefreshCw size={13} className="animate-spin" /> : <Search size={13} />}
+              <span>Search</span>
+            </button>
+          </form>
+
+          {releases.length > 0 && (
+            <div className="flex items-center gap-2 text-xs">
+              <span className="text-[var(--bento-muted)] shrink-0">Target Release:</span>
+              <select
+                value={selectedReleaseId}
+                onChange={(e) => setSelectedReleaseId(e.target.value)}
+                className="flex-1 bg-[var(--bento-bg)] border border-[var(--bento-border)] rounded-lg px-2.5 py-1.5 text-xs text-[var(--bento-text)]"
               >
-                <X size={18} />
-              </button>
+                {releases.map((rel) => (
+                  <option key={rel.id} value={rel.id}>
+                    {rel.title} ({rel.releaseType})
+                  </option>
+                ))}
+              </select>
             </div>
+          )}
 
-            <p className="rounded-xl bg-[var(--bento-bg)] border border-[var(--bento-border)] p-3 text-xs text-[var(--bento-muted)]">
-              This record stores an account reference only. KeedoHub has not authenticated this provider or run syncs.
-            </p>
-
-            {confirmDisconnectId === inspectingConnection.id ? (
-              <div className="rounded-2xl border border-red-500/30 bg-red-500/10 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
-                <span>Disable {inspectingConnection.name}?</span>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setConfirmDisconnectId(null)}
-                    className="px-3 py-1.5 rounded-lg bg-[var(--bento-card)] border border-[var(--bento-border)] font-semibold cursor-pointer"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleDisconnect(inspectingConnection.id, inspectingConnection.name)}
-                    className="px-3 py-1.5 rounded-lg bg-red-600 text-white font-bold cursor-pointer"
-                  >
-                    Confirm Disable
-                  </button>
-                </div>
+          <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
+            {catalogResults.length === 0 ? (
+              <div className="rounded-xl bg-[var(--bento-bg)] border border-[var(--bento-border)] p-6 text-center text-xs text-[var(--bento-muted)]">
+                Connect a platform above and run a catalogue search to attach official DSP destination links without guessing URLs.
               </div>
             ) : (
-              <div className="flex flex-col sm:flex-row items-center gap-2 pt-2 border-t border-[var(--bento-border)]">
-                {inspectingConnection.status === 'disconnected' && (
-                  <button
-                    id="btn-reconnect-provider"
-                    type="button"
-                    onClick={() => handleReconnect(inspectingConnection.id, inspectingConnection.name)}
-                    className="w-full sm:w-auto flex-1 py-2 px-3 rounded-xl text-xs font-semibold bg-[var(--bento-elevated)] hover:bg-[var(--bento-card-hover)] border border-[var(--bento-border)] flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+              catalogResults.map((item) => {
+                const isSelectedForPlaylist = selectedTrackIds.includes(item.externalId);
+                return (
+                  <div
+                    key={`${item.provider}-${item.externalId}`}
+                    className="rounded-xl bg-[var(--bento-bg)] border border-[var(--bento-border)] p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
                   >
-                    <RefreshCw size={13} />
-                    <span>Re-enable</span>
-                  </button>
-                )}
+                    <div className="flex items-center gap-3 min-w-0">
+                      {item.coverUrl ? (
+                        <img
+                          src={item.coverUrl}
+                          alt={item.title}
+                          className="w-10 h-10 rounded-lg object-cover border border-[var(--bento-border)] shrink-0"
+                        />
+                      ) : (
+                        <div className="w-10 h-10 rounded-lg bg-[var(--bento-elevated)] border border-[var(--bento-border)] flex items-center justify-center shrink-0">
+                          {renderProviderIcon(item.provider, 16)}
+                        </div>
+                      )}
+                      <div className="min-w-0">
+                        <div className="font-semibold text-[var(--bento-text)] truncate">{item.title}</div>
+                        <div className="text-[11px] text-[var(--bento-muted)] truncate">
+                          {item.artistName} · {item.kind}
+                        </div>
+                      </div>
+                    </div>
 
-                <button
-                  id="btn-disconnect-provider"
-                  type="button"
-                  onClick={() => setConfirmDisconnectId(inspectingConnection.id)}
-                  className="w-full sm:w-auto py-2 px-3 rounded-xl text-xs font-semibold bg-red-500/10 hover:bg-red-500/20 text-red-500 border border-red-500/30 transition-colors cursor-pointer"
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => togglePlaylistItem(item.externalId)}
+                        className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border cursor-pointer ${
+                          isSelectedForPlaylist
+                            ? 'bg-[var(--accent-light)] text-[var(--accent-pill-text)] border-[var(--accent-border)]'
+                            : 'bg-[var(--bento-elevated)] text-[var(--bento-muted)] border-[var(--bento-border)]'
+                        }`}
+                      >
+                        {isSelectedForPlaylist ? 'In Playlist Draft' : '+ Playlist'}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={attachingItemId === item.externalId || !selectedReleaseId}
+                        onClick={() => handleAttachCatalogResult(item)}
+                        className="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-theme-accent text-white flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                      >
+                        <Link2 size={11} />
+                        <span>{attachingItemId === item.externalId ? 'Saving...' : 'Attach'}</span>
+                      </button>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </div>
+
+        {/* Playlist Campaign Builder */}
+        <div className="lg:col-span-5 bento-card p-6 space-y-4">
+          <div>
+            <h2 className="text-base font-bold text-[var(--bento-text)] flex items-center gap-2">
+              <ListMusic size={16} className="text-[var(--accent-pill-text)]" />
+              <span>Playlist Campaign Builder</span>
+            </h2>
+            <p className="text-xs text-[var(--bento-muted)]">
+              Create a fan or promo playlist directly on your connected Spotify, Apple Music, or YouTube account.
+            </p>
+          </div>
+
+          <form onSubmit={handleCreatePlaylist} className="space-y-3 text-xs">
+            <div className="space-y-1">
+              <label className="font-semibold text-[var(--bento-text)] block">Target Platform</label>
+              <select
+                value={playlistProvider}
+                onChange={(e) => setPlaylistProvider(e.target.value as MusicProviderId)}
+                className="w-full bg-[var(--bento-input)] border border-[var(--bento-border)] rounded-xl px-3 py-2 text-xs text-[var(--bento-text)]"
+              >
+                <option value="spotify">Spotify</option>
+                <option value="apple_music">Apple Music</option>
+                <option value="youtube_music">YouTube Music</option>
+              </select>
+            </div>
+
+            <div className="space-y-1">
+              <label className="font-semibold text-[var(--bento-text)] block">Playlist Title</label>
+              <input
+                type="text"
+                required
+                value={playlistTitle}
+                onChange={(e) => setPlaylistTitle(e.target.value)}
+                placeholder="e.g. Late Night Afro-Soul Rotation"
+                className="w-full bg-[var(--bento-input)] border border-[var(--bento-border)] rounded-xl px-3 py-2 text-xs text-[var(--bento-text)] placeholder-[var(--bento-subtle)]"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <label className="font-semibold text-[var(--bento-text)] block">Description</label>
+              <textarea
+                rows={2}
+                value={playlistDescription}
+                onChange={(e) => setPlaylistDescription(e.target.value)}
+                placeholder="Curated release listening companions..."
+                className="w-full bg-[var(--bento-input)] border border-[var(--bento-border)] rounded-xl px-3 py-2 text-xs text-[var(--bento-text)] placeholder-[var(--bento-subtle)]"
+              />
+            </div>
+
+            <div className="flex items-center justify-between pt-1">
+              <label className="flex items-center gap-2 text-[var(--bento-muted)] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={playlistIsPublic}
+                  onChange={(e) => setPlaylistIsPublic(e.target.checked)}
+                />
+                <span>Public playlist</span>
+              </label>
+              <span className="font-mono text-[11px] text-[var(--bento-muted)]">
+                {selectedTrackIds.length} queued track(s)
+              </span>
+            </div>
+
+            <button
+              type="submit"
+              disabled={creatingPlaylist}
+              className="w-full py-2.5 px-4 rounded-xl text-xs font-bold bg-theme-accent text-white flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+            >
+              {creatingPlaylist ? <RefreshCw size={13} className="animate-spin" /> : <Plus size={13} />}
+              <span>Create Official Playlist</span>
+            </button>
+          </form>
+
+          {createdPlaylistResult && (
+            <div className="rounded-xl bg-emerald-500/10 border border-emerald-500/30 p-3 text-xs space-y-1">
+              <div className="font-bold text-emerald-300 flex items-center gap-1.5">
+                <Sparkles size={13} />
+                <span>Playlist Created: {createdPlaylistResult.title}</span>
+              </div>
+              <div className="text-[11px] text-[var(--bento-muted)]">
+                Added {createdPlaylistResult.addedCount} track(s).
+              </div>
+              {createdPlaylistResult.url && (
+                <a
+                  href={createdPlaylistResult.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 text-[11px] text-emerald-300 hover:underline font-semibold"
                 >
-                  Disable
-                </button>
+                  <span>Open Playlist</span>
+                  <ExternalLink size={11} />
+                </a>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Modal: Scopes & Platform Transparency */}
+      {scopeModalProvider && inspectProviderDef && inspectProviderReadiness && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm">
+          <div className="relative w-full max-w-lg bg-[var(--bento-card)] border border-[var(--bento-border)] rounded-3xl p-6 shadow-2xl space-y-4 max-h-[85vh] overflow-y-auto text-[var(--bento-text)]">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <span className="text-[10px] font-mono uppercase tracking-wider text-[var(--bento-muted)]">
+                  Scope Transparency & Platform Constraints
+                </span>
+                <h3 className="text-lg font-bold">{inspectProviderDef.name}</h3>
+              </div>
+              <button
+                type="button"
+                aria-label="Close scopes modal"
+                onClick={() => setScopeModalProvider(null)}
+                className="text-[var(--bento-muted)] hover:text-[var(--bento-text)] p-1.5 rounded-lg cursor-pointer"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="space-y-2">
+              <div className="text-xs font-bold">Requested Scopes</div>
+              <div className="space-y-2">
+                {inspectProviderDef.availableScopes.map((scope) => {
+                  const granted = inspectProviderConn?.grantedScopes?.includes(scope.id);
+                  return (
+                    <div
+                      key={scope.id}
+                      className="rounded-xl bg-[var(--bento-bg)] border border-[var(--bento-border)] p-3 text-xs space-y-0.5"
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="font-semibold">{scope.name}</span>
+                        <span className="font-mono text-[10px] text-[var(--bento-muted)]">
+                          {granted ? 'Granted' : scope.isDefault ? 'Default' : 'Optional'}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-[var(--bento-muted)]">{scope.description}</p>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="space-y-1.5 text-xs">
+              <div className="font-bold">Official Platform Limitations</div>
+              <ul className="list-disc pl-4 space-y-1 text-[11px] text-[var(--bento-muted)]">
+                {inspectProviderReadiness.limitations.map((lim, i) => (
+                  <li key={i}>{lim}</li>
+                ))}
+              </ul>
+            </div>
+
+            {inspectProviderReadiness.redirectUri && (
+              <div className="rounded-xl bg-[var(--bento-bg)] border border-[var(--bento-border)] p-3 text-[11px] space-y-1">
+                <div className="font-semibold text-[var(--bento-muted)]">Registered Callback URI</div>
+                <div className="font-mono break-all text-[var(--bento-text)]">
+                  {inspectProviderReadiness.redirectUri}
+                </div>
               </div>
             )}
           </div>
         </div>
       )}
 
-      {/* MODAL: Audit Logs */}
-      {showLogsDrawer && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm animate-fadeIn">
-          <div className="relative w-full max-w-2xl bg-[var(--bento-card)] border border-[var(--bento-border)] rounded-3xl p-6 shadow-2xl space-y-5 max-h-[85vh] flex flex-col text-[var(--bento-text)]">
-            <div className="flex items-center justify-between border-b border-[var(--bento-border)] pb-4">
+      {/* Modal: Activity Events */}
+      {showEventsDrawer && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm">
+          <div className="relative w-full max-w-2xl bg-[var(--bento-card)] border border-[var(--bento-border)] rounded-3xl p-6 shadow-2xl space-y-4 max-h-[85vh] flex flex-col text-[var(--bento-text)]">
+            <div className="flex items-center justify-between border-b border-[var(--bento-border)] pb-3">
               <div>
-                <h2 className="text-lg font-bold tracking-tight flex items-center gap-2">
-                  <Clock size={18} className="text-[var(--accent-pill-text)]" />
-                  <span>Integration Audit Trail</span>
-                </h2>
+                <h3 className="text-lg font-bold">Connected Music Activity Log</h3>
                 <p className="text-xs text-[var(--bento-muted)]">
-                  Configuration events and connector check history for this workspace.
+                  Recent authorization, verification, playlist, and link attachment events.
                 </p>
               </div>
               <button
-                id="btn-close-logs-modal"
                 type="button"
-                onClick={() => setShowLogsDrawer(false)}
-                className="text-[var(--bento-muted)] hover:text-[var(--bento-text)] p-1 rounded-lg hover:bg-[var(--bento-elevated)] cursor-pointer"
+                aria-label="Close activity log"
+                onClick={() => setShowEventsDrawer(false)}
+                className="text-[var(--bento-muted)] hover:text-[var(--bento-text)] p-1.5 rounded-lg cursor-pointer"
               >
                 <X size={18} />
               </button>
             </div>
 
-            <div className="flex-1 overflow-y-auto space-y-2.5 pr-1">
-              {syncLogs.length === 0 ? (
-                <div className="text-center py-10 text-[var(--bento-muted)] text-xs">
-                  No connector configuration or sync events recorded yet.
+            <div className="flex-1 overflow-y-auto space-y-2 pr-1">
+              {(dashboard?.events || []).length === 0 ? (
+                <div className="text-center py-10 text-xs text-[var(--bento-muted)]">
+                  No Connected Music activity recorded yet.
                 </div>
               ) : (
-                syncLogs.map((log) => {
-                  const provider = getProviderById(log.providerId as IntegrationProviderId);
-                  return (
-                    <div
-                      key={log.id}
-                      className="bg-[var(--bento-bg)] border border-[var(--bento-border)] rounded-xl p-3 text-xs space-y-1.5"
-                    >
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-2 font-semibold">
-                          <span className="w-2 h-2 rounded-full bg-amber-500" />
-                          <span>{provider?.name || log.providerId}</span>
-                          <span className="text-[10px] font-mono text-[var(--bento-muted)] uppercase px-1.5 py-0.5 rounded bg-[var(--bento-elevated)]">
-                            {log.triggeredBy}
-                          </span>
-                        </div>
-                        <span className="text-[11px] text-[var(--bento-muted)] font-mono">
-                          {new Date(log.timestamp).toLocaleString()}
-                        </span>
-                      </div>
-                      <p className="text-[var(--bento-muted)] text-[11px] leading-relaxed">{log.details}</p>
+                (dashboard?.events || []).map((evt) => (
+                  <div
+                    key={evt.id}
+                    className="rounded-xl bg-[var(--bento-bg)] border border-[var(--bento-border)] p-3 text-xs space-y-1"
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="font-semibold">
+                        {evt.provider} · {evt.action}
+                      </span>
+                      <span className="font-mono text-[10px] text-[var(--bento-muted)]">
+                        {new Date(evt.createdAt).toLocaleString()}
+                      </span>
                     </div>
-                  );
-                })
+                    <p className="text-[11px] text-[var(--bento-muted)]">{evt.message}</p>
+                  </div>
+                ))
               )}
-            </div>
-
-            <div className="pt-3 border-t border-[var(--bento-border)] flex items-center justify-end">
-              <button
-                type="button"
-                onClick={() => setShowLogsDrawer(false)}
-                className="px-4 py-1.5 rounded-xl bg-[var(--bento-elevated)] hover:bg-[var(--bento-card-hover)] text-xs font-semibold cursor-pointer"
-              >
-                Close Logs
-              </button>
             </div>
           </div>
         </div>

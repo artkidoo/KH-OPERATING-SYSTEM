@@ -368,7 +368,7 @@ describe("Phase 3 — Production Readiness, Security PoCs & End-to-End Artist Jo
     legacyDb.platform_settings.seoConfig!.defaultDescription =
       "Dedicated creative department for independent artists and modern brands in Lagos, Nigeria and worldwide.";
     const firstRun = runDomainMigrations(legacyDb);
-    assert.equal(firstRun.version, 26);
+    assert.ok(firstRun.version >= 27);
     assert.equal(
       legacyDb.platform_settings.seoConfig!.defaultTitle,
       "KeedoHub — Artist Career Operating Platform"

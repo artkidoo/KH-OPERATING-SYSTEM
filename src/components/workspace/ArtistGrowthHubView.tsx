@@ -124,6 +124,7 @@ export function ArtistGrowthHubView({
       const resolvedUrl =
         rel.smartLinks?.spotify ||
         rel.smartLinks?.appleMusic ||
+        rel.smartLinks?.youtubeMusic ||
         rel.smartLinks?.presave ||
         (rel.publicEnabled && rel.publicSlug && typeof window !== "undefined"
           ? `${window.location.origin}/r/${rel.publicSlug}`
@@ -729,11 +730,22 @@ export function ArtistGrowthHubView({
 
           {/* Honest Integrations Panel */}
           <div className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-5 space-y-3">
-            <div className="flex items-center gap-2">
-              <Plug className="w-4 h-4 text-[var(--accent-pill-text)]" />
-              <h3 className="text-sm font-bold text-[var(--bento-text)]">
-                Connected Capabilities &amp; Channel Boundaries
-              </h3>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Plug className="w-4 h-4 text-[var(--accent-pill-text)]" />
+                <h3 className="text-sm font-bold text-[var(--bento-text)]">
+                  Connected Capabilities &amp; Channel Boundaries
+                </h3>
+              </div>
+              {onNavigateTab && (
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab("integrations")}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-theme-accent px-3 py-1.5 text-[11px] font-bold text-white cursor-pointer"
+                >
+                  Open Connected Music <ExternalLink className="w-3 h-3" />
+                </button>
+              )}
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
               {integrations.map((intg) => (

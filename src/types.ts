@@ -560,6 +560,7 @@ export interface ReleaseTrack {
   uploadedAt: string;
   durationSec?: number;
   isrc?: string;
+  explicitContent?: 'clean' | 'explicit' | 'unknown';
   notes?: string;
 }
 
@@ -578,11 +579,23 @@ export interface ReleaseCoverMetadata {
 export interface ReleaseSmartLinks {
   spotify?: string;
   appleMusic?: string;
+  youtubeMusic?: string;
   audiomack?: string;
   boomplay?: string;
   youtube?: string;
   presave?: string;
   custom?: string;
+}
+
+export type ReleaseDestinationPlatform = 'spotify' | 'appleMusic' | 'youtubeMusic';
+
+export interface ReleaseDestinationEntry {
+  url: string;
+  source: 'artist_supplied' | 'provider_verified';
+  verificationStatus: 'unverified' | 'verified' | 'mismatch';
+  externalId?: string;
+  titleMatched?: string;
+  lastCheckedAt?: string;
 }
 
 export interface ReleaseVisualDirectionOverride {
@@ -638,6 +651,21 @@ export interface Release {
   tracks?: ReleaseTrack[];
   upc?: string;
   isrc?: string;
+  explicitContent?: 'clean' | 'explicit' | 'unknown';
+  primaryLanguage?: string;
+  identifierMetadata?: {
+    upcSource?: 'artist_supplied' | 'distributor_assigned' | 'verified';
+    upcConfirmed?: boolean;
+    isrcSource?: 'artist_supplied' | 'distributor_assigned' | 'verified';
+    isrcConfirmed?: boolean;
+    tracks?: Record<
+      string,
+      {
+        isrcSource?: 'artist_supplied' | 'distributor_assigned' | 'verified';
+        isrcConfirmed?: boolean;
+      }
+    >;
+  };
   narrative?: string;
   notes?: string;
   platforms?: string[];
@@ -649,6 +677,7 @@ export interface Release {
   presaveSlug?: string;
   presaveData?: Partial<PresavePageData>;
   smartLinks?: ReleaseSmartLinks;
+  destinationMetadata?: Partial<Record<ReleaseDestinationPlatform, ReleaseDestinationEntry>>;
   publicEnabled?: boolean;
   publicSlug?: string;
   visualDirectionOverride?: ReleaseVisualDirectionOverride;
@@ -673,6 +702,9 @@ export interface Release {
     executedDate?: string;
     totalMaster?: number;
     totalPublishing?: number;
+    disputed?: boolean;
+    masterDisputed?: boolean;
+    publishingDisputed?: boolean;
   };
   epkData?: Partial<EPKData>;
   masterAudioDetails?: {
@@ -709,6 +741,188 @@ export interface Release {
   growthPlan?: ReleaseGrowthPlan;
   createdAt: string;
   updatedAt: string;
+}
+
+export type ReadinessCheckStatus = 'ready' | 'needs_attention' | 'requires_confirmation' | 'not_assessed';
+
+export type ReadinessCheckCategory =
+  | 'artwork'
+  | 'audio'
+  | 'metadata'
+  | 'identifiers'
+  | 'rights_master'
+  | 'rights_publishing';
+
+export type IdentifierOriginStatus =
+  | 'missing'
+  | 'invalid'
+  | 'artist_supplied'
+  | 'distributor_assigned'
+  | 'verified';
+
+export interface DistributorRequirementProfile {
+  id: string;
+  name: string;
+  category: 'universal_baseline' | 'aggregator_preset';
+  description: string;
+  liveSubmissionSupported: false;
+  artwork: {
+    minWidthPx: number;
+    minHeightPx: number;
+    recommendedSizePx: number;
+    requireSquare: boolean;
+    allowedFormats: ('JPEG' | 'PNG')[];
+    requireSrgbColorSpace: boolean;
+  };
+  audio: {
+    requireLossless: boolean;
+    allowedLosslessFormats: ('WAV' | 'FLAC')[];
+    minSampleRateHz: number;
+    acceptedBitDepths: number[];
+    allowedReleaseTypes: string[];
+  };
+  metadataAndRights: {
+    requireExplicitFlag: boolean;
+    requirePrimaryLanguage: boolean;
+    minimumReleaseLeadDays: number;
+    canAssignIsrcIfMissing: boolean;
+    canAssignUpcIfMissing: boolean;
+    notes: string;
+  };
+}
+
+export interface ReadinessCheckItem {
+  id: string;
+  category: ReadinessCheckCategory;
+  title: string;
+  status: ReadinessCheckStatus;
+  critical: boolean;
+  summary: string;
+  whyItMatters: string;
+  whatNeedsCorrection?: string;
+  whereToFix: {
+    screenLabel: string;
+    sectionTarget: string;
+    releaseTab?: 'overview' | 'timeline' | 'creative' | 'content' | 'links' | 'results' | 'readiness';
+    actionHint: string;
+  };
+  distributorDependency: 'universal' | 'distributor_specific';
+  distributorNote?: string;
+}
+
+export interface TrackAudioInspectionSummary {
+  trackId: string;
+  trackNumber: number;
+  title: string;
+  fileName: string;
+  formatDetected: string;
+  lossless: boolean;
+  sampleRateHz?: number;
+  bitDepth?: number;
+  channels?: number;
+  durationSeconds?: number;
+  sizeBytes: number;
+  readable: boolean;
+  fileExists: boolean;
+  sha256Matches?: boolean;
+  isrc: string;
+  isrcStatus: IdentifierOriginStatus;
+  isrcValid: boolean;
+  warnings: string[];
+  errors: string[];
+}
+
+export interface OwnershipCategorySummary {
+  documented: boolean;
+  totalPercentage: number | null;
+  balanced100: boolean;
+  collaboratorCount: number;
+  disputed: boolean;
+  executed: boolean;
+  legalVerifiedByKeedoHub: false;
+  collaboratorsRedacted?: boolean;
+  collaborators?: Array<{
+    name: string;
+    role: string;
+    percentage: number;
+    ipiNumber?: string;
+    proAffiliation?: string;
+  }>;
+  status: ReadinessCheckStatus;
+  disclosure: string;
+}
+
+export interface ReleaseDistributionReadinessReport {
+  releaseId: string;
+  workspaceId: string;
+  releaseTitle: string;
+  releaseType: string;
+  generatedAt: string;
+  overallStatus: ReadinessCheckStatus;
+  profile: DistributorRequirementProfile;
+  availableProfiles: Array<{ id: string; name: string; category: string }>;
+  counts: {
+    ready: number;
+    needs_attention: number;
+    requires_confirmation: number;
+    not_assessed: number;
+    total: number;
+  };
+  externalDistributionActive: false;
+  liveSubmissionClaimed: false;
+  connectedAccountsRequired: false;
+  artwork: {
+    present: boolean;
+    source: 'uploaded' | 'commissioned' | 'external_url' | 'missing';
+    format?: string;
+    width?: number;
+    height?: number;
+    aspectRatio?: number;
+    colorSpace?: string;
+    colorProfileStatus: 'srgb' | 'rgb_untagged' | 'non_srgb_icc' | 'cmyk' | 'grayscale' | 'unknown' | 'not_inspected';
+    iccProfileName?: string;
+    sha256Matches?: boolean;
+    warnings: string[];
+    errors: string[];
+  };
+  audio: {
+    trackCount: number;
+    expectedRangeLabel: string;
+    allLossless: boolean;
+    allReadable: boolean;
+    tracks: TrackAudioInspectionSummary[];
+  };
+  identifiers: {
+    upc: {
+      value: string;
+      status: IdentifierOriginStatus;
+      validFormat: boolean;
+      formatKind?: 'UPC-A' | 'EAN-13';
+    };
+    isrcSummary: {
+      tracksWithValidIsrc: number;
+      totalTracks: number;
+      missingCount: number;
+      invalidCount: number;
+    };
+  };
+  metadata: {
+    title: string;
+    artistName: string;
+    featuredArtists: string[];
+    genre: string;
+    releaseType: string;
+    releaseDate: string;
+    explicitContent: 'clean' | 'explicit' | 'unknown';
+    primaryLanguage: string;
+  };
+  ownership: {
+    master: OwnershipCategorySummary;
+    publishing: OwnershipCategorySummary;
+    separationNotice: string;
+  };
+  checks: ReadinessCheckItem[];
+  honestDisclosures: string[];
 }
 
 export interface ArtistDNA {
@@ -3524,53 +3738,20 @@ export interface WorkspaceDiagnosticReport {
 // EXTERNAL INTEGRATION FRAMEWORK (PHASE: LAUNCH READINESS)
 // ==========================================
 
-export type IntegrationCategory =
-  | 'social'
-  | 'music_dsp'
-  | 'cloud_storage'
-  | 'email_notifications'
-  | 'analytics'
-  | 'payments';
+export type IntegrationCategory = 'music_dsp';
 
-export type IntegrationProviderId =
-  // Social
-  | 'youtube'
-  | 'instagram'
-  | 'tiktok'
-  | 'meta_facebook'
-  | 'twitter_x'
-  | 'linkedin'
-  // Music / DSP
-  | 'spotify'
-  | 'apple_music'
-  | 'audiomack'
-  | 'soundcloud'
-  | 'youtube_music'
-  // Cloud Storage
-  | 'google_drive'
-  | 'dropbox'
-  | 'aws_s3'
-  // Email & Notifications
-  | 'resend'
-  | 'sendgrid'
-  | 'postmark'
-  | 'twilio'
-  // Analytics
-  | 'google_analytics'
-  | 'plausible'
-  | 'mixpanel'
-  | 'meta_pixel'
-  // Payments
-  | 'stripe'
-  | 'paystack'
-  | 'flutterwave';
+export type MusicProviderId = 'spotify' | 'apple_music' | 'youtube_music';
+
+export type IntegrationProviderId = MusicProviderId;
 
 export type ConnectionStatus =
   | 'connected'
   | 'disconnected'
   | 'configuring'
+  | 'config_required'
   | 'degraded'
   | 'expired'
+  | 'revoked'
   | 'error';
 
 export type SyncStatus =
@@ -3598,13 +3779,15 @@ export interface IntegrationProviderDefinition {
   description: string;
   icon: string;
   accentColor: string;
-  authType: 'oauth2' | 'api_key' | 'webhook';
+  authType: 'oauth2' | 'musickit' | 'api_key' | 'webhook';
   availableScopes: ProviderScopeDefinition[];
   targetEntities: SyncTargetEntity[];
   supportsAutoSync: boolean;
   docUrl: string;
   badge?: string;
   sandboxAvailable?: boolean;
+  capabilitiesSummary?: string[];
+  limitationsSummary?: string[];
 }
 
 export interface IntegrationConnection {
@@ -3655,6 +3838,84 @@ export interface IntegrationsHealthOverview {
   overallStatus: 'ready' | 'degraded' | 'attention_needed';
   launchReadinessScore: number; // 0 - 100
   lastGlobalSyncAt?: string;
+}
+
+export interface ConnectedMusicProviderReadiness {
+  provider: MusicProviderId;
+  displayName: string;
+  configured: boolean;
+  authMethod: 'oauth2_pkce' | 'musickit_jwt' | 'google_oauth2';
+  tierMode?: 'personal' | 'business';
+  publicProductionAllowed: boolean;
+  missingEnvVars: string[];
+  redirectUri?: string;
+  capabilities: string[];
+  limitations: string[];
+  honestDisclosure: string;
+  quotaStatus: 'normal' | 'limited' | 'warning';
+}
+
+export interface ConnectedMusicConnectionView {
+  id: string;
+  workspaceId: string;
+  provider: MusicProviderId;
+  status: 'connected' | 'disconnected' | 'expired' | 'revoked' | 'error' | 'config_required';
+  authMethod: 'oauth2_pkce' | 'musickit_jwt' | 'google_oauth2';
+  accountDisplayName?: string;
+  accountHandle?: string;
+  externalAccountId?: string;
+  externalProfileUrl?: string;
+  avatarUrl?: string;
+  countryOrStorefront?: string;
+  grantedScopes: string[];
+  tierMode?: 'personal' | 'business';
+  tokenExpiresAt?: string;
+  hasRefreshToken?: boolean;
+  connectedAt?: string;
+  lastVerifiedAt?: string;
+  lastSyncAt?: string;
+  lastErrorCode?: string;
+  lastErrorMessage?: string;
+  updatedAt: string;
+}
+
+export interface ConnectedMusicEventView {
+  id: string;
+  workspaceId: string;
+  provider: MusicProviderId | 'system';
+  action: string;
+  status: 'success' | 'error' | 'info';
+  message: string;
+  createdAt: string;
+}
+
+export interface ConnectedMusicCatalogItem {
+  provider: MusicProviderId;
+  kind: 'album' | 'single' | 'track' | 'artist' | 'video';
+  externalId: string;
+  uri?: string;
+  title: string;
+  artistName: string;
+  url: string;
+  secondaryUrl?: string;
+  releaseDate?: string;
+  coverUrl?: string;
+  isrc?: string;
+  trackCount?: number;
+}
+
+export interface ConnectedMusicDashboardState {
+  providers: ConnectedMusicProviderReadiness[];
+  connections: ConnectedMusicConnectionView[];
+  events: ConnectedMusicEventView[];
+  entitlements: {
+    tier: 'free' | 'pro';
+    monthlyPlaylistPushesUsed: number;
+    monthlyPlaylistPushLimit: number | null;
+    automatedPromoDraftsAllowed: boolean;
+    crossPlatformUtmAllowed: boolean;
+  };
+  archivedLegacyCount: number;
 }
 
 // ==========================================

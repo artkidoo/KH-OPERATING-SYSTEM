@@ -599,7 +599,8 @@ describe("KEEDOHUB — PHASE 14: GROWTH, DISCOVERABILITY, PORTFOLIO CMS & CREATI
       });
       assert.equal(res.status, 200);
       const inv = res.json.inventory;
-      assert.ok(inv.totals.total >= 35);
+      // 26 core/infra services + 3 Connected Music providers (legacy 25 non-music stubs pruned)
+      assert.ok(inv.totals.total >= 28);
       assert.ok(inv.totals.operational >= 10);
 
       // Verify presence of all 8 categories including Core Platform

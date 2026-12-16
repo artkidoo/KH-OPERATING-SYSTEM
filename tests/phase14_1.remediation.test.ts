@@ -145,7 +145,8 @@ describe("KEEDOHUB — PHASE 14.1: VERIFIED REMEDIATION & FINAL ACCEPTANCE", () 
       assert.equal(res.status, 200);
       const inv = res.json.inventory;
 
-      assert.ok(Array.isArray(inv.items) && inv.items.length >= 50);
+      // 26 core/infra services + 3 Connected Music providers (legacy 25 metadata-only non-music stubs pruned)
+      assert.ok(Array.isArray(inv.items) && inv.items.length >= 28);
       assert.ok(Array.isArray(inv.documentedModules) && inv.documentedModules.length >= 3);
       assert.equal(inv.totals.documentedSupportModules, inv.documentedModules.length);
 
@@ -237,11 +238,16 @@ describe("KEEDOHUB — PHASE 14.1: VERIFIED REMEDIATION & FINAL ACCEPTANCE", () 
         assert.equal(typeof item.remediationGuidance, "string");
       }
 
-      // External workspace connectors remain explicitly classified as Metadata Only
-      const gDrive = byId.get("ext_google_drive");
-      assert.ok(gDrive);
-      assert.equal(gDrive.operationalState, "Metadata Only");
-      assert.equal(gDrive.healthCheckMethod, "static_declaration");
+      // External workspace connectors represent the 3 Connected Music providers evaluated via env_presence
+      for (const extId of ["ext_spotify", "ext_apple_music", "ext_youtube_music"]) {
+        const ext = byId.get(extId);
+        assert.ok(ext, `Expected ${extId} in system inventory`);
+        assert.equal(ext.healthCheckMethod, "env_presence");
+        assert.ok(
+          ["Operational", "Configured, Unverified", "Missing Configuration"].includes(ext.operationalState)
+        );
+      }
+      assert.equal(byId.get("ext_google_drive"), undefined);
     });
 
     it("executes safe verification probes for newly added core/AI/config inventory IDs", async () => {

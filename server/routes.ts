@@ -56,6 +56,10 @@ import { registerGrowthEngineRoutes, sanitizeContentPerformancePayload } from ".
 import { registerAudienceDiscoveryRoutes } from "./routes/audienceDiscoveryRoutes";
 import { registerCareerNetworkRoutes } from "./routes/careerNetworkRoutes";
 import { registerArtistExperienceRoutes } from "./routes/artistExperienceRoutes";
+import { registerConnectedMusicRoutes } from "./music/musicRoutes";
+import { musicConnectionManager } from "./music/musicConnectionManager";
+import { inspectReleaseDistributionReadiness } from "./distribution/releaseReadinessInspector";
+import { listDistributorRequirementProfiles } from "./distribution/distributorRequirements";
 import {
   CULTURE_CONTENT_TYPES,
   CULTURE_FRANCHISES,
@@ -2325,6 +2329,60 @@ function handleUpdateRelease(req: AuthenticatedRequest, res: Response) {
     }
   }
 
+  if (req.body?.smartLinks && typeof req.body.smartLinks === "object") {
+    for (const key of ["spotify", "appleMusic", "youtubeMusic", "audiomack", "boomplay", "youtube", "presave", "custom"]) {
+      const v = (req.body.smartLinks as any)[key];
+      if (typeof v === "string" && v.trim()) {
+        const chk = validateAssetUrlField(v.trim(), `smartLinks.${key}`);
+        if (!chk.ok) return res.status(400).json({ error: chk.error });
+      }
+    }
+  }
+
+  // Validate readiness compliance & identifier metadata fields without permitting server-derived spoofing
+  if (req.body?.explicitContent !== undefined) {
+    const validExplicit = new Set(["clean", "explicit", "unknown"]);
+    if (!validExplicit.has(req.body.explicitContent)) {
+      return res.status(400).json({ error: "Invalid explicitContent value. Expected 'clean', 'explicit', or 'unknown'." });
+    }
+  }
+  if (req.body?.primaryLanguage !== undefined) {
+    req.body.primaryLanguage = sanitizePlainText(String(req.body.primaryLanguage || "")).slice(0, 64);
+  }
+  if (req.body?.upc !== undefined) {
+    req.body.upc = sanitizePlainText(String(req.body.upc || "")).slice(0, 32);
+  }
+  if (req.body?.isrc !== undefined) {
+    req.body.isrc = sanitizePlainText(String(req.body.isrc || "")).slice(0, 32);
+  }
+  if (req.body?.identifierMetadata !== undefined) {
+    const rawMeta = req.body.identifierMetadata;
+    if (!rawMeta || typeof rawMeta !== "object") {
+      return res.status(400).json({ error: "identifierMetadata must be an object" });
+    }
+    const allowedOrigin = new Set(["artist_supplied", "distributor_assigned", "verified"]);
+    const existingMeta =
+      db.getReleases(req.params.workspaceId).find((r) => r.id === req.params.releaseId)?.identifierMetadata || {};
+    const sanitizedTracks: Record<string, any> = { ...(existingMeta.tracks || {}) };
+    if (rawMeta.tracks && typeof rawMeta.tracks === "object") {
+      for (const [tid, tVal] of Object.entries(rawMeta.tracks as Record<string, any>)) {
+        if (!tVal || typeof tVal !== "object") continue;
+        sanitizedTracks[tid] = {
+          ...(allowedOrigin.has(tVal.isrcSource) ? { isrcSource: tVal.isrcSource } : {}),
+          ...(typeof tVal.isrcConfirmed === "boolean" ? { isrcConfirmed: tVal.isrcConfirmed } : {}),
+        };
+      }
+    }
+    req.body.identifierMetadata = {
+      ...existingMeta,
+      ...(allowedOrigin.has(rawMeta.upcSource) ? { upcSource: rawMeta.upcSource } : {}),
+      ...(typeof rawMeta.upcConfirmed === "boolean" ? { upcConfirmed: rawMeta.upcConfirmed } : {}),
+      ...(allowedOrigin.has(rawMeta.isrcSource) ? { isrcSource: rawMeta.isrcSource } : {}),
+      ...(typeof rawMeta.isrcConfirmed === "boolean" ? { isrcConfirmed: rawMeta.isrcConfirmed } : {}),
+      tracks: sanitizedTracks,
+    };
+  }
+
   try {
     const updated = db.updateRelease(req.params.releaseId, req.params.workspaceId, req.body);
     if (updated.coverStatus === "approved") {
@@ -2516,6 +2574,57 @@ apiRouter.get("/workspaces/:workspaceId/releases/:releaseId/plan", requireAuth, 
     res.status(500).json({ error: err.message || "Failed to build release plan" });
   }
 });
+
+// --- Read-Only Distribution Readiness Preflight Inspector ---
+apiRouter.get(
+  "/workspaces/:workspaceId/distribution/profiles",
+  requireAuth,
+  requireWorkspaceAccess,
+  requireWorkspaceIdentity("artist"),
+  (_req: AuthenticatedRequest, res: Response) => {
+    res.json({ profiles: listDistributorRequirementProfiles() });
+  }
+);
+
+apiRouter.get(
+  "/workspaces/:workspaceId/releases/:releaseId/distribution-readiness",
+  requireAuth,
+  requireWorkspaceAccess,
+  requireWorkspaceIdentity("artist"),
+  (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { workspaceId, releaseId } = req.params;
+      const canEdit = canEditWorkspaceContent(req.user!, workspaceId);
+      const canManage = canManageWorkspace(req.user!, workspaceId);
+      if (!canEdit && !canManage) {
+        return res.status(403).json({
+          error: "Forbidden: Private release preflight and ownership inspection is restricted to workspace owners, admins, and editors.",
+        });
+      }
+      const release = db.getReleases(workspaceId).find((r) => r.id === releaseId);
+      if (!release) {
+        return res.status(404).json({ error: "Release not found" });
+      }
+      const profileId = typeof req.query.profile === "string" ? req.query.profile : undefined;
+      const report = inspectReleaseDistributionReadiness({
+        release,
+        assets: db.getAssets(workspaceId),
+        profileId,
+        includeCollaboratorDetails: true,
+      });
+      res.json({
+        report,
+        permissions: {
+          canEditRelease: canEdit,
+          canManageRights: canManage,
+        },
+      });
+    } catch (err: any) {
+      console.error("DISTRIBUTION READINESS INSPECTOR ERROR:", err);
+      res.status(500).json({ error: err?.message || "Failed to inspect release distribution readiness" });
+    }
+  }
+);
 
 // --- Private Artist Release Master Audio Upload, Removal, & Signed Streaming ---
 apiRouter.post(
@@ -2806,18 +2915,46 @@ apiRouter.patch(
     if (!canEditWorkspaceContent(req.user!, workspaceId)) {
       return res.status(403).json({ error: "Forbidden: Insufficient permissions to update track metadata" });
     }
-    const { title, trackNumber, notes, isrc } = req.body || {};
+    const { title, trackNumber, notes, isrc, explicitContent, isrcSource, isrcConfirmed } = req.body || {};
     if (title !== undefined && (!String(title).trim() || String(title).trim().length > 140)) {
       return res.status(400).json({ error: "Track title must be between 1 and 140 characters" });
     }
+    if (
+      explicitContent !== undefined &&
+      explicitContent !== "clean" &&
+      explicitContent !== "explicit" &&
+      explicitContent !== "unknown"
+    ) {
+      return res.status(400).json({ error: "Invalid track explicitContent flag" });
+    }
     try {
-      const result = db.updateReleaseTrack(workspaceId, releaseId, trackId, {
+      let updatedRelease = db.updateReleaseTrack(workspaceId, releaseId, trackId, {
         ...(title !== undefined ? { title: String(title).trim() } : {}),
         ...(trackNumber !== undefined ? { trackNumber: Number(trackNumber) } : {}),
         ...(notes !== undefined ? { notes: String(notes).slice(0, 500) } : {}),
-        ...(isrc !== undefined ? { isrc: String(isrc).trim().slice(0, 40) } : {}),
+        ...(isrc !== undefined ? { isrc: sanitizePlainText(String(isrc)).trim().slice(0, 32) } : {}),
+        ...(explicitContent !== undefined ? { explicitContent } : {}),
       });
-      res.json(result);
+      if (isrcSource !== undefined || isrcConfirmed !== undefined) {
+        const allowedOrigin = new Set(["artist_supplied", "distributor_assigned", "verified"]);
+        const existingMeta = updatedRelease.identifierMetadata || {};
+        const existingTracks = existingMeta.tracks || {};
+        updatedRelease = db.updateRelease(releaseId, workspaceId, {
+          identifierMetadata: {
+            ...existingMeta,
+            tracks: {
+              ...existingTracks,
+              [trackId]: {
+                ...(existingTracks[trackId] || {}),
+                ...(allowedOrigin.has(isrcSource) ? { isrcSource } : {}),
+                ...(typeof isrcConfirmed === "boolean" ? { isrcConfirmed } : {}),
+              },
+            },
+          },
+        });
+      }
+      const track = (updatedRelease.tracks || []).find((t) => t.id === trackId);
+      res.json({ track, release: updatedRelease });
     } catch (err: any) {
       res.status(404).json({ error: err?.message || "Track not found" });
     }
@@ -3076,7 +3213,7 @@ apiRouter.put(
 
     if (smartLinks && typeof smartLinks === "object") {
       const cleanLinks: Record<string, string> = {};
-      for (const key of ["spotify", "appleMusic", "audiomack", "boomplay", "youtube", "presave", "custom"]) {
+      for (const key of ["spotify", "appleMusic", "youtubeMusic", "audiomack", "boomplay", "youtube", "presave", "custom"]) {
         const val = (smartLinks as any)[key];
         if (typeof val === "string" && val.trim()) {
           const chk = validateAssetUrlField(val.trim(), `smartLinks.${key}`);
@@ -12534,6 +12671,15 @@ apiRouter.get(
   }
 );
 
+registerConnectedMusicRoutes(apiRouter, {
+  requireAuth,
+  requireWorkspaceAccess,
+  requireWorkspaceIdentity,
+  requireAdmin,
+  canManageWorkspace,
+  canEditWorkspaceContent,
+});
+
 registerBillingRoutes(apiRouter, {
   requireAuth,
   requireWorkspaceAccess,
@@ -12560,12 +12706,13 @@ apiRouter.get(
   "/admin/integrations/summary",
   requireAuth,
   requireAdmin(["super_admin", "admin", "support"]),
-  (_req: AuthenticatedRequest, res: Response) => {
+  (req: AuthenticatedRequest, res: Response) => {
     try {
       const paymentProviders = getPaymentProviderStatuses();
       const aiProvider = getGeminiProviderSummary();
       const emailHealth = notificationService.getAdminHealth();
       const outboxRecords = db.getAllNotificationOutboxRecords().slice(0, 100);
+      const connectedMusic = musicConnectionManager.getAdminDiagnostics(req);
       res.json({
         success: true,
         summary: {
@@ -12573,6 +12720,7 @@ apiRouter.get(
           aiProvider,
           emailHealth,
           outboxRecords,
+          connectedMusic,
           socialAutoPublishSupported: false,
           socialAutoPublishNote:
             "Automated social posting requires platform OAuth credentials per destination; Brand Room tracks verified exports and manual schedule/live URLs.",

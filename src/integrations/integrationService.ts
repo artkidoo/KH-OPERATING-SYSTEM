@@ -359,12 +359,10 @@ export const integrationService = {
       (l) => new Date(l.timestamp).getTime() > oneDayAgo && l.status === 'failed'
     ).length;
 
-    let score = 0;
-    if (connections.some((c) => c.category === 'social' && c.status === 'connected')) score += 20;
-    if (connections.some((c) => c.category === 'music_dsp' && c.status === 'connected')) score += 20;
-    if (connections.some((c) => c.category === 'payments' && c.status === 'connected')) score += 20;
-    if (connections.some((c) => c.category === 'cloud_storage' && c.status === 'connected')) score += 20;
-    if (connections.some((c) => c.category === 'analytics' && c.status === 'connected')) score += 20;
+    const connectedMusicCount = connections.filter(
+      (c) => c.category === 'music_dsp' && c.status === 'connected'
+    ).length;
+    const score = Math.min(100, connectedMusicCount * 34);
 
     return {
       totalConfigured: connections.length,
@@ -375,5 +373,44 @@ export const integrationService = {
       launchReadinessScore: Math.min(100, Math.max(0, score)),
       lastGlobalSyncAt: logs[0]?.timestamp,
     };
+  },
+
+  async fetchConnectedMusicDashboard(workspaceId: string) {
+    return apiRequest<import('../types').ConnectedMusicDashboardState & { success: boolean }>(
+      `/api/workspaces/${encodeURIComponent(workspaceId)}/connected-music`
+    );
+  },
+
+  async startMusicOAuth(workspaceId: string, provider: 'spotify' | 'youtube_music') {
+    return apiRequest<{
+      success: boolean;
+      provider: import('../types').MusicProviderId;
+      authorizeUrl: string;
+      redirectUri: string;
+      expiresAt: string;
+    }>(
+      `/api/workspaces/${encodeURIComponent(workspaceId)}/connected-music/${encodeURIComponent(provider)}/oauth/start`,
+      { method: 'POST', body: JSON.stringify({}) }
+    );
+  },
+
+  async disconnectMusicProvider(workspaceId: string, provider: import('../types').MusicProviderId) {
+    return apiRequest<{
+      success: boolean;
+      connection: import('../types').ConnectedMusicConnectionView;
+    }>(
+      `/api/workspaces/${encodeURIComponent(workspaceId)}/connected-music/${encodeURIComponent(provider)}/disconnect`,
+      { method: 'POST' }
+    );
+  },
+
+  async verifyMusicProvider(workspaceId: string, provider: import('../types').MusicProviderId) {
+    return apiRequest<{
+      success: boolean;
+      connection: import('../types').ConnectedMusicConnectionView;
+    }>(
+      `/api/workspaces/${encodeURIComponent(workspaceId)}/connected-music/${encodeURIComponent(provider)}/verify`,
+      { method: 'POST' }
+    );
   },
 };

@@ -506,13 +506,18 @@ export function registerCareerNetworkRoutes(
     requireAuth,
     requireWorkspaceAccess,
     requireWorkspaceIdentity("artist"),
-    (_req: AuthenticatedRequest, res: Response) => {
+    (req: AuthenticatedRequest, res: Response) => {
+      const { workspaceId } = req.params;
       const geminiReady = isGeminiConfigured();
       const paymentProviders = getPaymentProviderStatuses();
       const anyPaymentConnected = paymentProviders.some((p) => p.configured);
       const emailConfigured = Boolean(
         process.env.RESEND_API_KEY?.trim() || process.env.SENDGRID_API_KEY?.trim()
       );
+      const musicConns = db.getConnectedMusicConnections(workspaceId);
+      const spotifyConn = musicConns.find((c) => c.provider === "spotify");
+      const appleConn = musicConns.find((c) => c.provider === "apple_music");
+      const ytConn = musicConns.find((c) => c.provider === "youtube_music");
 
       const integrations = [
         {
@@ -523,6 +528,67 @@ export function registerCareerNetworkRoutes(
           supportedWorkflow: "Measured page views, link clicks, artist follows, and direct fan opt-ins",
           honestNote:
             "Measures public page views, smart-link clicks, artist follows, and direct fan signups.",
+        },
+        {
+          id: "spotify_for_artists",
+          name: "Spotify (Connected Music)",
+          category: "dsp" as const,
+          status:
+            spotifyConn?.status === "connected"
+              ? ("Connected" as const)
+              : spotifyConn?.status === "expired" ||
+                spotifyConn?.status === "revoked" ||
+                spotifyConn?.status === "error"
+              ? ("Needs authorization" as const)
+              : ("Not connected" as const),
+          supportedWorkflow:
+            "OAuth 2.0 catalogue verification, release linking, and release playlist management",
+          honestNote:
+            spotifyConn?.status === "connected"
+              ? `Connected (${spotifyConn.accountDisplayName || "Spotify"} · ${spotifyConn.tierMode || "personal"} tier). Catalogue & playlists active; private Spotify for Artists stream reports remain manual.`
+              : spotifyConn?.lastErrorMessage && (spotifyConn.status === "expired" || spotifyConn.status === "revoked" || spotifyConn.status === "error")
+              ? spotifyConn.lastErrorMessage
+              : "Connect Spotify in Connected Music to search catalogue releases or log DSP streams manually in Release Growth Plans.",
+        },
+        {
+          id: "apple_music_connected",
+          name: "Apple Music (Connected Music)",
+          category: "dsp" as const,
+          status:
+            appleConn?.status === "connected"
+              ? ("Connected" as const)
+              : appleConn?.status === "expired" ||
+                appleConn?.status === "revoked" ||
+                appleConn?.status === "error"
+              ? ("Needs authorization" as const)
+              : ("Not connected" as const),
+          supportedWorkflow: "MusicKit authorization, Apple Music catalogue search, and library playlists",
+          honestNote:
+            appleConn?.status === "connected"
+              ? `Connected via MusicKit (${(appleConn.countryOrStorefront || "us").toUpperCase()} storefront).`
+              : appleConn?.lastErrorMessage && (appleConn.status === "expired" || appleConn.status === "revoked" || appleConn.status === "error")
+              ? appleConn.lastErrorMessage
+              : "Authorize Apple Music via MusicKit in Connected Music or attach official music.apple.com links directly.",
+        },
+        {
+          id: "youtube_music_connected",
+          name: "YouTube Music (Connected Music)",
+          category: "dsp" as const,
+          status:
+            ytConn?.status === "connected"
+              ? ("Connected" as const)
+              : ytConn?.status === "expired" ||
+                ytConn?.status === "revoked" ||
+                ytConn?.status === "error"
+              ? ("Needs authorization" as const)
+              : ("Not connected" as const),
+          supportedWorkflow: "Google OAuth + YouTube Data API v3 channel/release lookup & playlists",
+          honestNote:
+            ytConn?.status === "connected"
+              ? `Connected (${ytConn.accountDisplayName || "YouTube Channel"}) via official YouTube Data API v3.`
+              : ytConn?.lastErrorMessage && (ytConn.status === "expired" || ytConn.status === "revoked" || ytConn.status === "error")
+              ? ytConn.lastErrorMessage
+              : "Connect via Google OAuth in Connected Music or attach verified music.youtube.com release links directly.",
         },
         {
           id: "gemini_growth",
@@ -553,15 +619,6 @@ export function registerCareerNetworkRoutes(
           honestNote: anyPaymentConnected
             ? "Payment gateway checkout configured."
             : "Payment gateway keys are not configured in this environment.",
-        },
-        {
-          id: "spotify_for_artists",
-          name: "Spotify for Artists / Apple Music",
-          category: "dsp" as const,
-          status: "Not connected" as const,
-          supportedWorkflow: "Smart links & manual artist-entered reach logs",
-          honestNote:
-            "Track smart-link clicks automatically or log DSP streams manually in Release Growth Plans.",
         },
         {
           id: "social_channels",

@@ -1723,8 +1723,41 @@ export function runDomainMigrations(data: DatabaseSchema): MigrationReport {
     appliedSteps.push("migrate_v26_artist_experience_m4");
   }
 
+  // ---------------------------------------------------------------------------
+  // V27: Connected Music Ecosystem (Spotify, Apple Music, YouTube Music)
+  // Additive, non-destructive initialization of connected_music_connections
+  // and connected_music_events, plus mirroring music.youtube.com smartLinks.
+  // ---------------------------------------------------------------------------
+  let v27Touched = false;
+  if (!Array.isArray((data as any).connected_music_connections)) {
+    (data as any).connected_music_connections = [];
+    v27Touched = true;
+  }
+  if (!Array.isArray((data as any).connected_music_events)) {
+    (data as any).connected_music_events = [];
+    v27Touched = true;
+  }
+  for (const rel of data.releases || []) {
+    const yt = rel?.smartLinks?.youtube;
+    if (
+      typeof yt === "string" &&
+      yt.toLowerCase().includes("music.youtube.com") &&
+      !rel.smartLinks?.youtubeMusic
+    ) {
+      rel.smartLinks = {
+        ...(rel.smartLinks || {}),
+        youtubeMusic: yt,
+      };
+      v27Touched = true;
+    }
+  }
+  if (v27Touched) {
+    changed = true;
+    appliedSteps.push("migrate_v27_connected_music");
+  }
+
   return {
-    version: 26,
+    version: 27,
     appliedSteps,
     changed,
     stats,

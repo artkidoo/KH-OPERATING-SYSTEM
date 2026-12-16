@@ -185,6 +185,17 @@ export function validateProductionConfig(env: NodeJS.ProcessEnv = process.env): 
     warnings.push("KEEDOHUB_PRIVATE_AUDIO_DIR is unset; defaulting to ./storage/private_audio (mount persistent disk in production).");
   }
 
+  const hasMusicCreds = Boolean(
+    (env.SPOTIFY_CLIENT_ID || "").trim() ||
+      (env.APPLE_MUSIC_KEY_ID || "").trim() ||
+      (env.YOUTUBE_CLIENT_ID || env.GOOGLE_CLIENT_ID || "").trim()
+  );
+  if (isProd && hasMusicCreds && !isStrongSecret(env.CONNECTED_MUSIC_TOKEN_ENCRYPTION_KEY, 32)) {
+    warnings.push(
+      "CONNECTED_MUSIC_TOKEN_ENCRYPTION_KEY is not configured (>= 32 chars); Connected Music token vault will reject or fall back to SESSION_SECRET."
+    );
+  }
+
   return {
     mode,
     strictValidationEnabled,

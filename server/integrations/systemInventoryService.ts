@@ -8,6 +8,7 @@ import { runSeoAudit, validateGa4MeasurementId } from "../seo/seoService";
 import { validateProductionConfig } from "../config/productionConfig";
 import { isDevTempDemoEnabled } from "../config/devDemoConfig";
 import { COMPOSITION_FAMILIES } from "../domain/creativeIntelligence";
+import { musicConnectionManager } from "../music/musicConnectionManager";
 import type {
   DocumentedSupportModule,
   SystemConnectionItem,
@@ -392,7 +393,7 @@ export async function getSystemInventory(): Promise<SystemInventoryReport> {
         persistence.engine === "postgres"
           ? "DATABASE_URL / DB_ENGINE=postgres"
           : "DB_ENGINE=json (KEEDOHUB_JSON_DB_PATH or data/keedohub_db.json)",
-      backendModule: "server/db/persistence.ts & server/db/migrations.ts (v26)",
+      backendModule: "server/db/persistence.ts & server/db/migrations.ts (v27)",
       apiRoutes: ["/api/ready", "/api/health"],
       frontendSurface: "All authenticated & public views",
       persistence: persistence.engine === "postgres" ? "PostgreSQL kh_* JSONB tables" : "Local atomic JSON snapshot",
@@ -467,21 +468,21 @@ export async function getSystemInventory(): Promise<SystemInventoryReport> {
     },
     {
       id: "infra_migrations",
-      name: "Schema Migrations & Runtime Integrity (v26)",
+      name: "Schema Migrations & Runtime Integrity (v27)",
       category: "Infrastructure",
       provider: "KeedoHub Migration Runner",
       purpose:
-        "Runs idempotent domain migrations (users, billing, Brand Room, Portfolio, SEO, Artwork Studio, Growth Engine, Artist Experience) and keeps schema versions synchronized.",
+        "Runs idempotent domain migrations (users, billing, Brand Room, Portfolio, SEO, Artwork Studio, Growth Engine, Artist Experience, Connected Music) and keeps schema versions synchronized.",
       configSource: "server/db/migrations.ts",
       backendModule: "server/db/migrations.ts",
       apiRoutes: ["/api/admin/system/health"],
       frontendSurface: "Admin HQ -> System -> System Health",
-      persistence: "meta.version (v26)",
+      persistence: "meta.version (v27)",
       status: "Active",
       operationalState: "Operational",
       healthCheckMethod: "db_query",
       capabilities: [
-        "Idempotent v1-v26 additive migrations",
+        "Idempotent v1-v27 additive migrations",
         "Re-run safe without overwriting custom settings",
       ],
       remediationGuidance: "Runs automatically on database initialization.",
@@ -491,7 +492,7 @@ export async function getSystemInventory(): Promise<SystemInventoryReport> {
       dependencies: ["db_persistence"],
       operationalLimitations: "Automatic additive migrations on startup.",
       lastVerifiedAt: checkedAt,
-      honestNote: "Idempotent v26 schema runner active with zero destructive drops.",
+      honestNote: "Idempotent v27 schema runner active with zero destructive drops.",
     },
     {
       id: "infra_security_http",
@@ -1125,30 +1126,48 @@ export async function getSystemInventory(): Promise<SystemInventoryReport> {
     },
   ];
 
-  const externalConnectors: SystemConnectionItem[] = INTEGRATION_PROVIDERS.map((p) => ({
-    id: `ext_${p.id}`,
-    name: p.name,
-    category: "External Workspace Connectors",
-    provider: `${p.name} (${p.category})`,
-    purpose: p.description,
-    configSource: `${p.badge} (${p.authType}) — No live OAuth secrets configured`,
-    backendModule: "src/integrations/providerRegistry.ts + server/integrations/serverIntegrationService.ts",
-    apiRoutes: ["/api/workspaces/:workspaceId/integrations"],
-    frontendSurface: "Integrations Registry (Metadata Descriptor)",
-    persistence: "Workspace metadata descriptor only (no third-party tokens stored)",
-    status: "Metadata Only",
-    operationalState: "Metadata Only",
-    healthCheckMethod: "static_declaration",
-    capabilities: p.availableScopes?.slice(0, 3).map((s) => s.name) || [],
-    remediationGuidance: `External ${p.authType} client credentials and callback OAuth provisioning are required before live sync can be enabled.`,
-    canTestSafe: false,
-    environmentMode: "catalog_only",
-    credentialPresence: "Not Set",
-    dependencies: ["core_workspace_isolation"],
-    operationalLimitations: `Requires ${p.authType} app credentials before live data synchronization can run.`,
-    lastVerifiedAt: checkedAt,
-    honestNote: `Catalog metadata connector (${p.category}). Live ${p.authType} synchronization is not connected in this environment.`,
-  }));
+  const musicDiag = musicConnectionManager.getAdminDiagnostics();
+  const externalConnectors: SystemConnectionItem[] = INTEGRATION_PROVIDERS.map((p) => {
+    const live = musicDiag.providers.find((item) => item.provider === p.id);
+    const configured = Boolean(live?.configured);
+    const activeCount = live?.connectedWorkspacesCount || 0;
+    return {
+      id: `ext_${p.id}`,
+      name: p.name,
+      category: "External Workspace Connectors",
+      provider: `${p.name} (${live?.authMethod || p.authType})`,
+      purpose: p.description,
+      configSource: live?.redirectUri
+        ? `Callback: ${live.redirectUri}`
+        : `${p.badge} (${p.authType})`,
+      backendModule: "server/music/musicConnectionManager.ts & server/music/musicRoutes.ts",
+      apiRoutes: [
+        `/api/workspaces/:workspaceId/connected-music`,
+        `/api/workspaces/:workspaceId/connected-music/${p.id}/search`,
+        `/api/workspaces/:workspaceId/connected-music/${p.id}/playlists`,
+      ],
+      frontendSurface: "Connected Music Hub (IntegrationsHub.tsx) & Release Destinations",
+      persistence: "connected_music_connections & connected_music_events (AES-256-GCM tokens)",
+      status: configured ? (activeCount > 0 ? "Active" : "Configured") : "Missing Key",
+      operationalState: configured
+        ? activeCount > 0
+          ? "Operational"
+          : "Configured, Unverified"
+        : "Missing Configuration",
+      healthCheckMethod: "env_presence",
+      capabilities: live?.capabilities || p.capabilitiesSummary || p.availableScopes.map((s) => s.name),
+      remediationGuidance: configured
+        ? live?.honestDisclosure || "Server credentials configured; workspace authorization via Connected Music UI."
+        : `Set ${live?.missingEnvVars.join(", ") || "provider credentials"} to enable live ${p.name} OAuth/MusicKit flows.`,
+      canTestSafe: true,
+      environmentMode: live?.tierMode || envName,
+      credentialPresence: configured ? "Configured" : "Not Set",
+      dependencies: ["core_workspace_isolation", "db_persistence"],
+      operationalLimitations: live?.limitations?.join(" ") || p.limitationsSummary?.join(" ") || "",
+      lastVerifiedAt: checkedAt,
+      honestNote: `${live?.honestDisclosure || p.description} (${activeCount} connected workspaces).`,
+    };
+  });
 
   const items = [...corePlatformItems, ...infrastructureAndServices, ...externalConnectors];
 
@@ -1379,6 +1398,22 @@ export async function testSystemConnectionSafe(serviceId: string): Promise<{
         checkedAt,
         status: "Active",
         detail: `Creative Studio operational (${assets.length} Brand Room assets, ${ideas.length} saved ideas).`,
+      };
+    }
+    case "ext_spotify":
+    case "ext_apple_music":
+    case "ext_youtube_music": {
+      const pid = serviceId.replace("ext_", "");
+      const diag = musicConnectionManager.getAdminDiagnostics();
+      const entry = diag.providers.find((p) => p.provider === pid);
+      return {
+        ok: Boolean(entry?.configured),
+        serviceId,
+        checkedAt,
+        status: entry?.configured ? "Configured" : "Missing Key",
+        detail: entry?.configured
+          ? `${entry.displayName} configured (${entry.authMethod}, connectedWorkspaces=${entry.connectedWorkspacesCount}).`
+          : `${entry?.displayName || pid} missing env vars: ${(entry?.missingEnvVars || []).join(", ")}.`,
       };
     }
     case "core_auth_rbac":

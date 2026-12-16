@@ -151,6 +151,16 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         onClose();
       },
     },
+    {
+      id: "nav-connected-music",
+      title: "Connected Music (Spotify, Apple Music & YouTube Music)",
+      description: "Connect streaming platforms, verify release links & create playlists",
+      icon: <Radio className="w-4 h-4 text-emerald-400" />,
+      action: () => {
+        setActiveTab("integrations");
+        onClose();
+      },
+    },
   ];
 
   // Quick Action Triggers

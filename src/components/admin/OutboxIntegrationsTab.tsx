@@ -10,6 +10,8 @@ import {
   RotateCcw,
   Boxes,
   ArrowUpRight,
+  Radio,
+  ShieldCheck,
 } from "lucide-react";
 import { api } from "../../services/api";
 import { PaymentProviderStatusItem, SystemAdminRole, SystemInventoryReport } from "../../types";
@@ -38,6 +40,32 @@ export const OutboxIntegrationsTab: React.FC<OutboxIntegrationsTabProps> = ({
     outboxRecords: any[];
     socialAutoPublishSupported: boolean;
     socialAutoPublishNote: string;
+    connectedMusic?: {
+      generatedAt: string;
+      appOrigin: string;
+      encryptionKeyConfigured: boolean;
+      providers: Array<{
+        provider: string;
+        displayName: string;
+        configured: boolean;
+        authMethod: string;
+        tierMode?: string;
+        publicProductionAllowed: boolean;
+        missingEnvVars: string[];
+        redirectUri?: string;
+        honestDisclosure: string;
+        connectedWorkspacesCount: number;
+        errorOrExpiredCount: number;
+      }>;
+      recentEvents: Array<{
+        id: string;
+        provider: string;
+        action: string;
+        status: string;
+        message: string;
+        createdAt: string;
+      }>;
+    };
   } | null>(null);
 
   const loadSummary = async () => {
@@ -201,6 +229,71 @@ export const OutboxIntegrationsTab: React.FC<OutboxIntegrationsTabProps> = ({
           </div>
         </div>
       </div>
+
+      {/* Connected Music Platform Readiness */}
+      {summary?.connectedMusic && (
+        <div className="rounded-2xl border border-theme-main bg-theme-card p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-theme-main pb-3">
+            <div>
+              <h3 className="text-sm font-bold text-theme-main flex items-center gap-2">
+                <Radio className="w-4 h-4 text-theme-accent" />
+                <span>Connected Music Platform Readiness</span>
+              </h3>
+              <p className="text-xs text-theme-muted">
+                App Origin: <span className="font-mono text-theme-main">{summary.connectedMusic.appOrigin}</span> · AES-256-GCM Token Key:{" "}
+                <span className={summary.connectedMusic.encryptionKeyConfigured ? "text-emerald-400 font-semibold" : "text-amber-400 font-semibold"}>
+                  {summary.connectedMusic.encryptionKeyConfigured ? "Configured" : "Ephemeral/Fallback"}
+                </span>
+              </p>
+            </div>
+            <span className="inline-flex items-center gap-1 text-[11px] text-theme-muted">
+              <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" /> Zero user tokens exposed
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+            {summary.connectedMusic.providers.map((p) => (
+              <div
+                key={p.provider}
+                className="rounded-xl border border-theme-main bg-black/20 p-3.5 space-y-2"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-bold text-theme-main">{p.displayName}</span>
+                  <span
+                    className={`px-2 py-0.5 rounded font-mono text-[10px] font-bold uppercase ${
+                      p.configured
+                        ? "bg-emerald-500/15 text-emerald-400"
+                        : "bg-amber-500/15 text-amber-400"
+                    }`}
+                  >
+                    {p.configured ? "CONFIGURED" : "NEEDS ENV"}
+                  </span>
+                </div>
+                <div className="text-[11px] text-theme-muted space-y-1">
+                  <div>
+                    Auth: <span className="font-mono text-theme-main">{p.authMethod}</span>
+                    {p.tierMode ? ` (${p.tierMode})` : ""}
+                  </div>
+                  <div>
+                    Workspaces: <span className="font-mono text-theme-main">{p.connectedWorkspacesCount}</span> connected ·{" "}
+                    <span className="font-mono text-rose-400">{p.errorOrExpiredCount}</span> attention
+                  </div>
+                  {p.redirectUri && (
+                    <div className="truncate font-mono text-[10px]" title={p.redirectUri}>
+                      Callback: {p.redirectUri}
+                    </div>
+                  )}
+                  {p.missingEnvVars.length > 0 && (
+                    <div className="text-[10px] text-amber-400">
+                      Missing: {p.missingEnvVars.join(", ")}
+                    </div>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Email Notification Outbox Table */}
       <div className="rounded-2xl border border-theme-main bg-theme-card p-5 space-y-4">
