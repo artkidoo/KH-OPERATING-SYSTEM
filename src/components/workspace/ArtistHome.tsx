@@ -67,6 +67,8 @@ export function ArtistHome({
     creativeRequests,
     assets,
     loadArtistDNA,
+    setActiveReleaseId,
+    setWorkspaceNavIntent,
     setArtworkLaunchIntent,
   } = useWorkspace();
   const { activeWorkspace } = useAuth();
@@ -224,22 +226,79 @@ export function ArtistHome({
     }
   };
 
-  const handleNavigateTarget = (targetSection: string, targetSubTab?: string) => {
+  const handleNavigateTarget = (
+    targetSection: string,
+    targetSubTab?: string,
+    targetReleaseId?: string
+  ) => {
+    if (targetReleaseId) {
+      setActiveReleaseId(targetReleaseId);
+    }
+
     if (targetSection === "home") {
       if (targetSubTab === "journey" || targetSubTab === "feed" || targetSubTab === "overview") {
         setHomeTab(targetSubTab);
       }
       return;
     }
+
+    if (targetSection === "artwork" && setArtworkLaunchIntent && targetReleaseId) {
+      setArtworkLaunchIntent({ releaseId: targetReleaseId, purpose: "cover_artwork" });
+    }
+
+    if (targetSection === "releases") {
+      const releaseTab =
+        targetSubTab === "overview" ||
+        targetSubTab === "timeline" ||
+        targetSubTab === "creative" ||
+        targetSubTab === "content" ||
+        targetSubTab === "links" ||
+        targetSubTab === "results"
+          ? targetSubTab
+          : undefined;
+      setWorkspaceNavIntent({
+        releaseId: targetReleaseId || currentRelease?.id,
+        releaseTab,
+      });
+      onNavigateSection("releases");
+      return;
+    }
+
+    if (targetSubTab === "content-engine" || targetSection === "content") {
+      setWorkspaceNavIntent({
+        contentFilterReleaseId: targetReleaseId,
+      });
+      onNavigateSection("content");
+      return;
+    }
+
+    if (
+      targetSubTab === "playlists" ||
+      targetSubTab === "fans" ||
+      targetSubTab === "collaborations" ||
+      targetSubTab === "growth" ||
+      targetSection === "playlists" ||
+      targetSection === "fans" ||
+      targetSection === "collaborations" ||
+      targetSection === "growth"
+    ) {
+      const growthTab =
+        targetSubTab === "playlists" || targetSection === "playlists"
+          ? "playlists"
+          : targetSubTab === "fans" || targetSection === "fans"
+          ? "fans"
+          : targetSubTab === "collaborations" || targetSection === "collaborations"
+          ? "collaborations"
+          : "growth";
+      setWorkspaceNavIntent({
+        growthTab,
+        pitchReleaseId: targetReleaseId,
+      });
+      onNavigateSection(growthTab);
+      return;
+    }
+
     if (targetSubTab) {
-      if (targetSubTab === "content-engine") {
-        onNavigateSection("content");
-        return;
-      }
-      if (targetSection === "releases") {
-        onNavigateSection("releases");
-        return;
-      }
       onNavigateSection(targetSubTab);
       return;
     }
@@ -247,10 +306,7 @@ export function ArtistHome({
   };
 
   const handleOpenNextAction = (action: ArtistNextAction) => {
-    if (action.targetSection === "artwork" && setArtworkLaunchIntent && action.targetReleaseId) {
-      setArtworkLaunchIntent({ releaseId: action.targetReleaseId, purpose: "cover_artwork" });
-    }
-    handleNavigateTarget(action.targetSection, action.targetSubTab);
+    handleNavigateTarget(action.targetSection, action.targetSubTab, action.targetReleaseId);
   };
 
   const handleManageNextAction = async (

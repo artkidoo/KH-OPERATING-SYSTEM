@@ -1,106 +1,87 @@
-# KEEDOHUB — Artist Career Operating Platform
+# KeedoHub — Artist Career Operating Platform
 
 > **System Architect:** Ojo Abdulkareem — Keedohub Studio  
 > *An Artist Career Operating Platform helping independent and emerging musicians build identity, create and release music, develop audiences, manage career objectives, and pursue professional growth.*
 
 ---
 
-## Authoritative Documentation
-
-- **[Developer & AI-Agent Guide](AGENTS.md)** — Repository guardrails, Artist-only product rules, 5-destination navigation lock, persistence/security rules, and test commands.
-- **[Current Status & Roadmap](docs/PHASE_STATUS.md)** — Authoritative current capability baseline (`v26`), active Artist Career Platform roadmap, and historical Phase 0–14 records.
-- **[Architecture Decisions Record (ADR)](docs/ARCHITECTURE_DECISIONS.md)** — Durable engineering decisions, including **ADR-020** (Artist-only platform & non-destructive retirement) and **ADR-021** (Artist Career OS evolution).
-- **[Production Deployment & Launch Runbook](docs/PRODUCTION_DEPLOYMENT_RUNBOOK.md)** — Authoritative environment inventory, PostgreSQL `v26` persistence/backup/restore, staging smoke validation, health probes, and rollback checklist.
-- **[Integrations Inventory](docs/INTEGRATIONS_INVENTORY.md)** — Factual classification of credential-gated server integrations (Paystack, Flutterwave, Gemini, Resend/SendGrid) vs metadata-only Workspace Hub connectors.
-- **[Artist-Only Retirement Record](docs/ARTIST_ONLY_RETIREMENT.md)** — Retired Brand/Business route boundaries (`410`/`404`), non-destructive historical data rules, and remaining code cleanup inventory.
-- **[Production Readiness & Restore Checklist](docs/PRODUCTION_READINESS_CHECKLIST.md)** — Operator checklist for database inventory, backup/restore verification, and secret hygiene.
-- **Historical Archive Specs (Superseded Wherever Conflicting):** [`docs/KEEDOHUB_MASTER_PLAN.md`](docs/KEEDOHUB_MASTER_PLAN.md) · [`docs/MILESTONE7_RELEASE_LAUNCH_ROOM.md`](docs/MILESTONE7_RELEASE_LAUNCH_ROOM.md) · [`docs/PHASE14_RECOVERY_PROGRESS.md`](docs/PHASE14_RECOVERY_PROGRESS.md) · [`KEEDOHUB_BLUEPRINT_SPEC.md`](KEEDOHUB_BLUEPRINT_SPEC.md)
-
----
-
-## What Is KeedoHub?
+## 1. What Is KeedoHub?
 
 **KeedoHub is an Artist Career Operating Platform.**
 
-Artists establish their sonic and visual identity (**Artist DNA**), produce and approve cover-anchored music releases (**Release Launch Room** & **Artwork Studio**), manage creative requests and studio deliverables, cultivate direct fan relationships, pursue curated playlists/opportunities/collaborations, and track career objectives backed by deterministic **Next Actions** and **Growth Intelligence**.
+Independent and emerging music artists face severe fragmentation after distributing a song: they need cover art, promotional content, editorial visibility, playlist pitching, curator discovery, direct fan CRM, and a connected system to maintain momentum between releases.
 
-KeedoHub operates as an integrated career workspace and studio production partner—not:
-- A DIY Canva-style design editor
-- A generic distributor promising guaranteed streams or automated playlist placements
-- A collection of disconnected AI prompt boxes
-- A multi-vertical Brand/Business SaaS (customer Brand/Business workflows are permanently retired under **ADR-020**)
+KeedoHub replaces scattered toolsets with a unified artist career workspace and outsourced studio production partner.
 
----
-
-## Core Architecture & Canonical Workspace
-
-### Five Canonical Member Destinations
-
-Every member workspace renders inside a single `WorkspaceShell` (`src/utils/navigation.ts`, `src/components/workspace/WorkspaceShell.tsx`) with five primary destinations:
-
-1. **Home** (`ArtistHome`, `ArtistCareerJourneyView`, `ArtistPersonalizedFeedView`)
-   - Overview dashboard with **Artist Career Map**, persistent career objectives & milestones, **Next Actions** (with persisted *Dismiss*, *Snooze*, *Complete*, and *Reopen* lifecycle), **Growth & Career Attribution** (`linkedReleases`, `attribution`, `unassignedActivity`), active release snapshot, and Culture Pulse.
-   - **Career Journey** & **Personalized Feed** tabs providing daily creative momentum, return prompts, and streak/cadence signals even between release cycles.
-2. **Creative Dept** (`CreativeDepartmentView`)
-   - **Releases & Release Launch Room** (`ReleasesView`, `ReleaseLaunchRoom`, `ReleaseBuilder`, `ReleaseGrowthPlanPanel`): Cover-artwork-first gating, tracklist/private audio attachment, smart-link & public release pages, timeline milestones, content links, artist-entered outcomes, and release-to-career-goal connections.
-   - **Artwork Studio** (`ArtistArtworkStudio`): Illustrated artwork briefs, style/composition references, Gemini/algorithmic generation, and master cover export (`server/ai/artistArtworkRoutes.ts`).
-   - **Creative Catalog & Content Engine** (`ArtistCreativeCatalogView`, `ArtistContentEngineView`), **Growth Hub** (`ArtistGrowthHubView`: audience intelligence, Fan CRM & public signup/consent capture, discovery playlists, collaborator discovery), **Opportunities** (`ArtistOpportunitiesPanel`), **Career Kits** (`AssetKitsView`), and **Playbooks**.
-3. **My Work** (`MyWorkView`)
-   - **Requests** (`RequestsView`), **Review & Approvals** (`ClientReviewRoom`), **Projects** (`ProjectsView`), and **Library** (`LibraryView`, including private master audio storage and approved deliverables).
-4. **Documents** (`DocumentsHub`)
-   - Artist EPKs, bios, press releases, contracts, split/pitch briefs, and governed document generation (`server/domain/documentGovernance.ts`).
-5. **Membership** (`MembershipView`)
-   - Artist Free & Artist Pro tiers, entitlements, and Paystack/Flutterwave server-verified billing (`server/billing/billingRoutes.ts`).
-
-> **Artist DNA & Settings:** `ArtistProfileView` and workspace/account settings remain directly accessible from profile, onboarding, and shell header/footer controls without expanding top-level navigation.
-
-### Internal Studio & Admin Operations
-
-`AdminDashboard`, `ProductionCenter`, production QA pipelines, Growth/Opportunity/Curator moderation, and internal KeedoHub Brand Room / CMS (`brand_room_*`, `cms_blog_posts`, `portfolio_case_studies`) operate strictly behind admin authentication and role boundaries (`super_admin`, `admin`, `support` read-scoped). Customer-facing DIY studio URLs resolve to `/removed` (`RemovedTools.tsx`).
+### Artist-Only Product Positioning (ADR-020)
+- KeedoHub is exclusively for music artists.
+- Customer signups, demo sessions, workspace creation, onboarding, and workspace APIs support **Artist** workspaces only.
+- Corporate Brand/Business customer verticals are retired. Legacy workspace routes return `410 LEGACY_WORKSPACE_RETIRED` (or `403` for non-members), and admin Brand Catalog controls return `410`.
+- KeedoHub's internal platform Brand Room / CMS (`/api/admin/brand-room/*`) belongs strictly to KeedoHub editorial/operations staff, never customer workspaces.
 
 ---
 
-## Technology Stack
+## 2. Core Artist Capabilities (RELEASE → CREATE → PROMOTE → DISCOVER → GROW)
+
+1. **Artist DNA & Profile:** Establish sonic identity, genre, bio, visual direction, press references, streaming/social links, and public showcase parameters (`ArtistProfileView`).
+2. **Release Launch Room & Artwork Studio:** Cover-artwork-first gating (`ADR-006`), tracklist & private audio attachment, smart-link pages (`/r/:slug`), public fan capture (`/public/artists/:slug`), timeline milestones, content plans, artist-entered outcome tracking, and illustrated artwork generation (`ArtistArtworkStudio`).
+3. **Creative Dept & My Work:** Creative requests, multi-stage production pipeline, internal QC, client review & approvals, version history, revision caps, and encrypted vault storage (`LibraryView`, `RequestsView`, `ClientReviewRoom`, `ProjectsView`).
+4. **Documents & Agreements:** Governed document generation for EPKs, bios, contracts, split sheets, and pitch briefs (`DocumentsHub`).
+5. **Growth Hub, Opportunities & Discovery:** Audience analytics, Fan CRM with explicit consent verification, verified curator discovery & playlist submissions (`/api/public/discovery`), career opportunities, and collaborator discovery.
+6. **Career Journey & Personalized Feed:** Daily cadence signals, return prompts, and milestone tracking on the `Home` destination.
+
+---
+
+## 3. Main Application Architecture
+
+### Five Canonical Member Destinations (`WorkspaceShell`)
+Every member workspace renders inside a single unified workspace shell with 5 primary destinations:
+1. **Home** (`ArtistHome`, `ArtistCareerJourneyView`, `ArtistPersonalizedFeedView`, `ArtistCareerMapPanel`): Career map, objectives, milestones, persistent Next Actions (Dismiss, Snooze, Complete, Reopen), release attribution, and culture pulse.
+2. **Creative Dept** (`CreativeDepartmentView`): Releases & Release Launch Room, Artwork Studio, Creative Catalog, Content Engine, Growth Hub, Opportunities, Career Kits, and Playbooks.
+3. **My Work** (`MyWorkView`): Creative Requests, Review & Approvals, Projects, and Library (master audio and deliverables).
+4. **Documents** (`DocumentsHub`): Artist press kits, bios, contracts, and pitch materials.
+5. **Membership** (`MembershipView`): Artist Free & Pro tiers, infrastructure usage meters, and Paystack/Flutterwave server-verified billing.
+
+> **Artist DNA & Settings:** Reachable via profile, onboarding, and shell header/footer triggers without expanding top-level navigation tabs.
+
+---
+
+## 4. Technology Stack
 
 | Layer | Technology |
 |---|---|
-| **Frontend** | React 19 + TypeScript + Vite 6 |
-| **Server** | Express.js (`server.ts`, `server/app.ts`, `server/routes.ts`, `server/routes/*`) |
-| **Styling** | Tailwind CSS v4 + CSS variable theming (`src/index.css`) |
-| **Icons & Export** | `lucide-react`, `jspdf`, `html2canvas`, `canvas-confetti` |
+| **Frontend** | React 19 + TypeScript + Vite 6 + Tailwind CSS v4 (`src/index.css`) |
+| **Backend** | Express.js (`server.ts`, `server/app.ts`, `server/routes.ts`, `server/routes/*`) running on Node.js 22+ |
+| **Styling & UI** | Tailwind CSS v4, Lucide icons (`lucide-react`), canvas-confetti, html2canvas, jspdf |
 | **AI** | `@google/genai` (server-side only for Creative Brain & Artwork Studio, with deterministic non-AI fallbacks when `GEMINI_API_KEY` is unset) |
 | **Persistence** | PostgreSQL (`PostgresStore` via `pg` across `88` array collections + `platform_settings` JSONB `kh_*` tables when `DATABASE_URL` is configured) or isolated local `JsonStore` fallback in dev/test; `server/db/supabase_schema.sql` is an unwired historical SQL file |
 | **Audio & Artwork Storage** | Private local/POSIX disk (`KEEDOHUB_PRIVATE_AUDIO_DIR`) with HMAC-signed Byte-Range streaming (`server/audio/audioStorage.ts`) & ImageMagick `convert` optional for raster artwork export |
 
 ---
 
-## Repository Structure
+## 5. Project Structure
 
 ```text
 KH-OPERATING-SYSTEM/
 ├── AGENTS.md                        # Developer & AI-agent guardrails
 ├── README.md                        # Authoritative product overview & setup guide
-├── docs/
-│   ├── PHASE_STATUS.md              # Current status, active roadmap & historical phase archive
-│   ├── ARCHITECTURE_DECISIONS.md    # ADRs (ADR-001 through ADR-021)
+├── docs/                            # Structured documentation
+│   ├── ARCHITECTURE_DECISIONS.md    # ADRs (ADR-001 through ADR-022)
 │   ├── ARTIST_ONLY_RETIREMENT.md    # Retired Brand/Business boundaries & cleanup tracking
 │   ├── INTEGRATIONS_INVENTORY.md    # Core gateways vs metadata-only workspace catalog
+│   ├── PHASE_STATUS.md              # Current status, active roadmap & historical phase archive
 │   ├── PRODUCTION_DEPLOYMENT_RUNBOOK.md # Production deployment, v26 schema, backup/restore & smoke flow
-│   ├── PRODUCTION_READINESS_CHECKLIST.md# Operator database/secret/provider audit checklist
-│   ├── KEEDOHUB_MASTER_PLAN.md      # Historical Phase 0–10 plan (superseded where noted)
-│   ├── MILESTONE7_RELEASE_LAUNCH_ROOM.md# Historical Milestone 7 snapshot
-│   └── PHASE14_RECOVERY_PROGRESS.md # Historical Phase 14/14.1 acceptance evidence
+│   └── PRODUCTION_READINESS_CHECKLIST.md# Operator database/secret/provider audit checklist
 ├── src/
 │   ├── components/
-│   │   ├── workspace/               # WorkspaceShell, ArtistHome, CreativeDepartmentView, ReleaseLaunchRoom, ArtistArtworkStudio, ArtistGrowthHubView, MyWorkView, DocumentsHub, etc.
+│   │   ├── workspace/               # WorkspaceShell, ArtistHome, CreativeDepartmentView, ReleaseLaunchRoom, etc.
 │   │   ├── admin/                   # AdminDashboard, Operations/Moderation/CMS/BrandRoom tabs
 │   │   ├── culture/                 # Culture Hub, Pulse & Native Promotions
 │   │   ├── public/                  # Artist landing, public artist/release/smart-link pages, blog & portfolio
-│   │   ├── MembershipView.tsx       # Membership tiers & checkout UI
-│   │   └── RemovedTools.tsx         # Explicit wall for retired DIY tools
+│   │   └── MembershipView.tsx       # Membership tiers & checkout UI
 │   ├── context/                     # AuthContext, WorkspaceContext, CreativeBrainContext, ThemeContext
 │   ├── integrations/                # Metadata-only providerRegistry (25 connectors) & client helpers
-│   ├── services/                    # Client API client (src/services/api.ts)
+│   ├── services/                    # Client API service (src/services/api.ts)
 │   └── utils/                       # Navigation (5-destination model), SEO & access helpers
 ├── server/
 │   ├── routes.ts                    # Core Express router + retirement guards
@@ -112,7 +93,7 @@ KH-OPERATING-SYSTEM/
 │   ├── notifications/               # Outbox worker & Resend/SendGrid email adapter
 │   ├── db.ts & server/db/           # Database facade, PostgresStore/JsonStore & v26 domain migrations
 │   └── security/ & config/          # Tenant/RBAC guards, rate limits & production config validation
-├── tests/                           # 47 Node test suites covering security, migrations, releases, growth intelligence, career attribution & UI boundaries
+├── tests/                           # 51 Node test suites covering security, migrations, releases, growth intelligence, career attribution & UI boundaries
 ├── server.ts                        # Express + Vite middleware entrypoint (port 3000)
 ├── .env.example                     # Documented environment variable placeholders
 └── package.json
@@ -120,27 +101,51 @@ KH-OPERATING-SYSTEM/
 
 ---
 
-## Development Setup
+## 6. Local Development Setup
 
 ### Prerequisites
-
 - **Node.js 22+** and **npm**
 - Optional for production/staging: **PostgreSQL** (`DATABASE_URL`), **ImageMagick `convert`** (raster artwork master exports), and provider keys (`GEMINI_API_KEY`, `PAYSTACK_SECRET_KEY`, `FLW_SECRET_KEY` + `FLW_SECRET_HASH`, `RESEND_API_KEY` / `SENDGRID_API_KEY`).
 
-### Local Setup
-
+### Getting Started
 ```bash
-# Install dependencies
+# 1. Install dependencies
 npm install
 
-# Optional: copy environment template (boots with local JSON store if DATABASE_URL is unset)
+# 2. Copy environment template (boots with local JSON store if DATABASE_URL is unset)
 cp .env.example .env
 
-# Start development server (Express API + Vite middleware on http://0.0.0.0:3000)
+# 3. Start development server (Express API + Vite middleware on http://0.0.0.0:3000)
 npm run dev
 ```
 
-### Build & Verification Commands
+---
+
+## 7. Required Environment Variables
+
+Key variables from `.env.example`:
+- `NODE_ENV`: `development` or `production`.
+- `PORT`: HTTP bind port (default `3000`).
+- `DATABASE_URL`: PostgreSQL connection string (when `DB_ENGINE=postgres`).
+- `APP_BASE_URL`: Canonical HTTPS origin for payment callbacks.
+- `SESSION_SECRET`: Server signing secret (>= 32 chars in production).
+- `KEEDOHUB_AUDIO_SIGNING_SECRET`: HMAC signing secret for private audio streams (>= 32 chars in production).
+- `KEEDOHUB_PRIVATE_AUDIO_DIR`: POSIX directory path for private master audio files.
+- `PAYSTACK_SECRET_KEY` / `FLW_SECRET_KEY`: Payment gateway credentials.
+- `GEMINI_API_KEY`: Server-side Gemini AI credential.
+- `RESEND_API_KEY` / `SENDGRID_API_KEY`: Transactional email credentials.
+
+---
+
+## 8. Database Setup & Migrations
+
+- Production persistence uses PostgreSQL (`PostgresStore`) across `88` array collections + `platform_settings` (`89` `kh_*` JSONB tables).
+- Startup domain migrations (`runDomainMigrations` in `server/db/migrations.ts`, currently at version **`v26`**) execute automatically and idempotently on server startup.
+- `JsonStore` (`data/keedohub_db.json`) is strictly a dev/test/unconfigured fallback and remains clean empty baseline in Git.
+
+---
+
+## 9. Testing & Build Commands
 
 | Command | Description |
 |---|---|
@@ -152,11 +157,38 @@ npm run dev
 
 ---
 
-## Current Status & Roadmap
+## 10. Authentication & Security Overview
 
-KeedoHub operates on schema migration **`v26`** with the full **Artist Career Operating Platform** workflow implemented in code (Artist DNA, Release Launch Room, Artwork Studio, Content Engine, Growth Intelligence, Next Action Lifecycle, Release-to-Career-Goal Attribution, Fan CRM/Public Capture, Discovery Playlists & Opportunities, Career Journey, Personalized Feed, and Membership Billing).
+- **Tenant Isolation:** Workspace access middleware (`requireAuth`, `requireWorkspaceAccess`, `requireWorkspaceIdentity("artist")`) enforces strict user ownership and workspace membership.
+- **Role-Based Access Control (RBAC):** Gated permissions across `owner`, `admin`, `editor`, `member`, `collaborator`, `client`, and `viewer` roles. `support` role users cannot mutate workspaces or bypass tenant membership.
+- **Input Validation:** Strict asset URL sanitization (`isSafeAssetUrl`, `validateAssetUrlField`) blocks traversal, SVG/HTML XSS, and metadata host access.
+- **Security Headers:** Iframe-safe CSP (`object-src 'none'`, `frame-ancestors 'self' https:`), `nosniff`, `Referrer-Policy`, and conditional HSTS.
 
-Live external infrastructure provisioning (managed PostgreSQL, persistent POSIX audio volume, live payment/email/Gemini sandbox validation, and staging browser audit) and optional future enhancements are tracked in **[`docs/PHASE_STATUS.md`](docs/PHASE_STATUS.md)** and **[`docs/PRODUCTION_DEPLOYMENT_RUNBOOK.md`](docs/PRODUCTION_DEPLOYMENT_RUNBOOK.md)**.
+---
+
+## 11. External Integration Status
+
+- **Core Gateways (Credential-Gated):** Paystack and Flutterwave membership billing, Google Gemini (`@google/genai`), and Resend/SendGrid transactional email outbox are implemented with honest fallback/sandbox states when unconfigured.
+- **Workspace Hub Connectors (25 Entries):** `src/integrations/providerRegistry.ts` operates strictly as a **metadata-only configuration registry** (`supportsAutoSync: false`). Saved links are references only; no live OAuth sync or automated social posting is claimed.
+
+---
+
+## 12. Production Deployment Requirements
+
+- Single-active-replica deployment (`minInstances=1, maxInstances=1`) with an attached PostgreSQL database and mounted persistent POSIX volume for `KEEDOHUB_PRIVATE_AUDIO_DIR`.
+- See **[Production Deployment Runbook](docs/PRODUCTION_DEPLOYMENT_RUNBOOK.md)** for complete pre-deploy backups (`pg_dump`), staging rehearsal, health probes (`GET /api/health`, `GET /api/ready`), and staged rollback checklists.
+
+---
+
+## 13. Essential Documentation Links
+
+- **[Developer & AI-Agent Guide](AGENTS.md)**
+- **[Current Status & Roadmap](docs/PHASE_STATUS.md)**
+- **[Architecture Decisions Record (ADR)](docs/ARCHITECTURE_DECISIONS.md)**
+- **[Production Deployment Runbook](docs/PRODUCTION_DEPLOYMENT_RUNBOOK.md)**
+- **[Integrations Inventory](docs/INTEGRATIONS_INVENTORY.md)**
+- **[Artist-Only Retirement Record](docs/ARTIST_ONLY_RETIREMENT.md)**
+- **[Production Readiness & Restore Checklist](docs/PRODUCTION_READINESS_CHECKLIST.md)**
 
 ---
 

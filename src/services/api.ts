@@ -1074,11 +1074,42 @@ export const api = {
       );
     },
 
+    getEditorialDraftStatus: async (workspaceId: string, releaseId: string) => {
+      return request<{
+        exists: boolean;
+        status: "draft" | "published" | null;
+        editorialStage: string | null;
+        slug: string;
+        url: string | null;
+        updatedAt: string | null;
+      }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/releases/${encodeURIComponent(releaseId)}/editorial-draft`
+      );
+    },
+
     createEditorialDraft: async (workspaceId: string, releaseId: string) => {
       return request<{ success: boolean; post: CmsBlogPost; message: string }>(
         `/api/workspaces/${encodeURIComponent(workspaceId)}/releases/${encodeURIComponent(releaseId)}/editorial-draft`,
         {
           method: "POST",
+        }
+      );
+    },
+
+    syncStarterWorkflow: async (
+      workspaceId: string,
+      releaseId: string,
+      opts?: { includeMilestones?: boolean; includeContent?: boolean }
+    ) => {
+      return request<{
+        success: boolean;
+        createdMilestones: Milestone[];
+        createdContentItems: ContentItem[];
+      }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/releases/${encodeURIComponent(releaseId)}/starter-workflow`,
+        {
+          method: "POST",
+          body: JSON.stringify(opts || {}),
         }
       );
     },
@@ -5426,6 +5457,9 @@ export const api = {
         status: "saved" | "applied" | "shortlisted" | "rejected" | "archived" | "declined";
         note?: string;
         notes?: string;
+        releaseId?: string;
+        followUpDate?: string;
+        outcomeSummary?: string;
       }
     ) => {
       return request<{ success: boolean; application: any }>(

@@ -5,7 +5,7 @@ import { PageVectorHero } from "./PageVectorHero";
 
 interface HowItWorksPageProps {
   onNavigateTab: (tab: ActiveTab, section?: string) => void;
-  openBriefModal: (identity: "artist" | "brand") => void;
+  openBriefModal: (identity: "artist") => void;
 }
 
 const WORKFLOW_STAGES = [

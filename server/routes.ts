@@ -149,6 +149,7 @@ import {
   buildEditableReleaseBlueprint,
   buildGroundedReleaseStrategyFallback,
   sanitizeJobForArtistClient,
+  syncReleaseStarterWorkflow,
 } from "./domain/artistReleaseOS.js";
 import {
   BRAND_INDUSTRIES,
@@ -2246,7 +2247,24 @@ apiRouter.post("/workspaces/:workspaceId/releases", requireAuth, requireWorkspac
       channels: ["in_app"],
     });
 
-    res.status(201).json({ release });
+    let starterWorkflow:
+      | ReturnType<typeof syncReleaseStarterWorkflow>
+      | undefined;
+    if (req.body?.autoSeedStarterWorkflow) {
+      try {
+        starterWorkflow = syncReleaseStarterWorkflow(db, req.params.workspaceId, release.id, {
+          includeMilestones: true,
+          includeContent: true,
+        });
+      } catch {
+        // Starter seeding is additive; do not fail release creation if optional sync throws
+      }
+    }
+
+    res.status(201).json({
+      release,
+      ...(starterWorkflow ? { starterWorkflow } : {}),
+    });
   } catch (err: any) {
     res.status(400).json({ error: err.message || "Failed to create release" });
   }
@@ -3248,6 +3266,77 @@ const handleReleaseAiRecommendations = (req: AuthenticatedRequest, res: Response
 
 apiRouter.get("/workspaces/:workspaceId/releases/:releaseId/ai-recommendations", requireAuth, requireWorkspaceAccess, requireWorkspaceIdentity("artist"), handleReleaseAiRecommendations);
 apiRouter.post("/workspaces/:workspaceId/releases/:releaseId/ai-recommendations", requireAuth, requireWorkspaceAccess, requireWorkspaceIdentity("artist"), handleReleaseAiRecommendations);
+
+apiRouter.post(
+  "/workspaces/:workspaceId/releases/:releaseId/starter-workflow",
+  requireAuth,
+  requireWorkspaceAccess,
+  requireWorkspaceIdentity("artist"),
+  (req: AuthenticatedRequest, res: Response) => {
+    if (!canEditWorkspaceContent(req.user!, req.params.workspaceId)) {
+      return res.status(403).json({ error: "Forbidden: Insufficient permissions to update release workflows" });
+    }
+    const { workspaceId, releaseId } = req.params;
+    const includeMilestones = req.body?.includeMilestones !== false;
+    const includeContent = req.body?.includeContent !== false;
+    try {
+      const result = syncReleaseStarterWorkflow(db, workspaceId, releaseId, {
+        includeMilestones,
+        includeContent,
+      });
+      db.logActivity(
+        workspaceId,
+        req.user!.id,
+        req.user!.email,
+        "SYNC_RELEASE_STARTER_WORKFLOW",
+        "release",
+        releaseId,
+        `Generated starter rollout workflow (${result.createdMilestones.length} milestones, ${result.createdContentItems.length} promo drafts)`
+      );
+      return res.json({
+        success: true,
+        createdMilestones: result.createdMilestones,
+        createdContentItems: result.createdContentItems,
+      });
+    } catch (err: any) {
+      return res.status(404).json({ error: err?.message || "Release not found" });
+    }
+  }
+);
+
+apiRouter.get(
+  "/workspaces/:workspaceId/releases/:releaseId/editorial-draft",
+  requireAuth,
+  requireWorkspaceAccess,
+  requireWorkspaceIdentity("artist"),
+  (req: AuthenticatedRequest, res: Response) => {
+    const { workspaceId, releaseId } = req.params;
+    const release = db.getReleases(workspaceId).find((r) => r.id === releaseId);
+    if (!release) {
+      return res.status(404).json({ error: "Release not found" });
+    }
+    const slug = `release-spotlight-${release.id.replace(/[^a-zA-Z0-9_-]/g, "")}`.slice(0, 88);
+    const existing = db.getCmsBlogPostBySlug(slug, false);
+    if (!existing) {
+      return res.json({
+        exists: false,
+        status: null,
+        editorialStage: null,
+        slug,
+        url: null,
+        updatedAt: null,
+      });
+    }
+    return res.json({
+      exists: true,
+      status: existing.status,
+      editorialStage: existing.editorialStage || (existing.status === "published" ? "published" : "draft"),
+      slug: existing.slug,
+      url: existing.status === "published" ? `/journal/${encodeURIComponent(existing.slug)}` : null,
+      updatedAt: existing.updatedAt,
+    });
+  }
+);
 
 apiRouter.post(
   "/workspaces/:workspaceId/releases/:releaseId/editorial-draft",
@@ -10430,7 +10519,13 @@ apiRouter.patch(
     }
 
     try {
-      const updated = db.updateWorkspaceMember(workspaceId, memberId, updates);
+      const safeMemberUpdates: Record<string, any> = {};
+      for (const key of ["role", "jobTitle", "status", "permissions", "accessScope", "name"] as const) {
+        if (updates[key] !== undefined) {
+          safeMemberUpdates[key] = updates[key];
+        }
+      }
+      const updated = db.updateWorkspaceMember(workspaceId, memberId, safeMemberUpdates);
       if (!updated) {
         return res.status(404).json({ error: "Member not found" });
       }
@@ -14243,8 +14338,19 @@ apiRouter.post(
         return res.status(400).json({ error: "Title is required" });
       }
 
+      const imageCheck = validateAssetUrlField(b.imageUrl, "imageUrl");
+      if (!imageCheck.ok) {
+        return res.status(400).json({ error: imageCheck.error });
+      }
+
+      const validVisibility =
+        b.visibility === "confidential" || b.visibility === "anonymized" || b.visibility === "public"
+          ? b.visibility
+          : "public";
+      const validStatus = b.status === "published" || b.status === "draft" ? b.status : "draft";
+
       // Confidentiality & Client Approval Guard
-      if (status === "published" && (visibility === "confidential" || !clientApproval)) {
+      if (validStatus === "published" && (validVisibility === "confidential" || !clientApproval)) {
         return res.status(400).json({
           error: "Confidential or unapproved projects cannot be published to the public showcase.",
         });
@@ -14252,22 +14358,22 @@ apiRouter.post(
 
       const item = db.createPortfolioCaseStudy({
         title: title.trim(),
-        slug: b.slug,
+        slug: typeof b.slug === "string" ? b.slug.trim() : undefined,
         track: track === "brand" ? "brand" : "artist",
-        category: b.category || "General Direction",
-        clientLabel: b.clientLabel || "Client Project",
-        summary: summary || "",
-        challenge: b.challenge || "",
-        approach: b.approach || "",
-        deliverables: Array.isArray(b.deliverables) ? b.deliverables : [],
-        outcomeSummary: b.outcomeSummary,
-        imageUrl: b.imageUrl,
-        tags: Array.isArray(b.tags) ? b.tags : [],
-        visibility: b.visibility || "public",
+        category: typeof b.category === "string" && b.category.trim() ? b.category.trim() : "General Direction",
+        clientLabel: typeof b.clientLabel === "string" && b.clientLabel.trim() ? b.clientLabel.trim() : "Client Project",
+        summary: typeof summary === "string" ? summary : "",
+        challenge: typeof b.challenge === "string" ? b.challenge : "",
+        approach: typeof b.approach === "string" ? b.approach : "",
+        deliverables: Array.isArray(b.deliverables) ? b.deliverables.map((d: any) => String(d)) : [],
+        outcomeSummary: typeof b.outcomeSummary === "string" ? b.outcomeSummary : undefined,
+        imageUrl: typeof b.imageUrl === "string" ? b.imageUrl.trim() : undefined,
+        tags: Array.isArray(b.tags) ? b.tags.map((t: any) => String(t)) : [],
+        visibility: validVisibility,
         clientApproval: Boolean(b.clientApproval),
         featured: Boolean(b.featured),
         displayOrder: typeof b.displayOrder === "number" ? b.displayOrder : 0,
-        status: b.status || "draft",
+        status: validStatus,
         createdBy: req.user!.email,
       });
 
@@ -14305,9 +14411,18 @@ apiRouter.put(
       }
 
       const b = req.body || {};
-      const targetVisibility = b.visibility !== undefined ? b.visibility : existing.visibility;
+      const imageCheck = validateAssetUrlField(b.imageUrl, "imageUrl");
+      if (!imageCheck.ok) {
+        return res.status(400).json({ error: imageCheck.error });
+      }
+
+      const targetVisibility =
+        b.visibility === "public" || b.visibility === "anonymized" || b.visibility === "confidential"
+          ? b.visibility
+          : existing.visibility;
       const targetApproval = b.clientApproval !== undefined ? Boolean(b.clientApproval) : existing.clientApproval;
-      const targetStatus = b.status || existing.status;
+      const targetStatus =
+        b.status === "published" || b.status === "draft" ? b.status : existing.status;
 
       if (targetStatus === "published" && (targetVisibility === "confidential" || !targetApproval)) {
         return res.status(400).json({
@@ -14315,10 +14430,30 @@ apiRouter.put(
         });
       }
 
-      const updated = db.updatePortfolioCaseStudy(req.params.id, {
-        ...b,
+      const safeUpdates: Record<string, any> = {
         updatedBy: req.user!.email,
-      });
+      };
+      if (typeof b.title === "string" && b.title.trim()) safeUpdates.title = b.title.trim();
+      if (typeof b.slug === "string" && b.slug.trim()) safeUpdates.slug = b.slug.trim();
+      if (b.track === "artist" || b.track === "brand") safeUpdates.track = b.track;
+      if (typeof b.category === "string") safeUpdates.category = b.category.trim();
+      if (typeof b.clientLabel === "string") safeUpdates.clientLabel = b.clientLabel.trim();
+      if (typeof b.summary === "string") safeUpdates.summary = b.summary;
+      if (typeof b.challenge === "string") safeUpdates.challenge = b.challenge;
+      if (typeof b.approach === "string") safeUpdates.approach = b.approach;
+      if (Array.isArray(b.deliverables)) safeUpdates.deliverables = b.deliverables.map((d: any) => String(d));
+      if (b.outcomeSummary !== undefined) safeUpdates.outcomeSummary = typeof b.outcomeSummary === "string" ? b.outcomeSummary : undefined;
+      if (b.imageUrl !== undefined) safeUpdates.imageUrl = typeof b.imageUrl === "string" ? b.imageUrl.trim() : undefined;
+      if (Array.isArray(b.tags)) safeUpdates.tags = b.tags.map((t: any) => String(t));
+      if (b.visibility === "public" || b.visibility === "anonymized" || b.visibility === "confidential") {
+        safeUpdates.visibility = b.visibility;
+      }
+      if (b.clientApproval !== undefined) safeUpdates.clientApproval = Boolean(b.clientApproval);
+      if (b.featured !== undefined) safeUpdates.featured = Boolean(b.featured);
+      if (typeof b.displayOrder === "number" && Number.isFinite(b.displayOrder)) safeUpdates.displayOrder = b.displayOrder;
+      if (b.status === "published" || b.status === "draft") safeUpdates.status = b.status;
+
+      const updated = db.updatePortfolioCaseStudy(req.params.id, safeUpdates);
 
       db.createAdminAuditLog({
         adminUserId: req.user!.id,

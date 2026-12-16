@@ -218,8 +218,8 @@ export function createEmptyDatabase(): DatabaseSchema {
       updatedAt: now,
       seoConfig: {
         siteUrl: "https://keedohub.com.ng",
-        defaultTitle: "KeedoHub — Creative Operating System for Music Artists & Brands",
-        defaultDescription: "Dedicated creative department for independent artists and modern brands in Lagos, Nigeria and worldwide.",
+        defaultTitle: "KeedoHub — Artist Career Operating Platform",
+        defaultDescription: "Artist Career Operating Platform helping independent and emerging music artists build identity, release music, grow audiences, and manage career milestones.",
         ogImageUrl: "/keedohub-card.png",
         organizationName: "KeedoHub",
         organizationLocation: "Lagos, Nigeria",

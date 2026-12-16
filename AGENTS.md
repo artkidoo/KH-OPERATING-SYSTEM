@@ -57,7 +57,7 @@ Run these checks from the repository root after code changes:
 ```bash
 npm run lint     # TypeScript typecheck (tsc --noEmit)
 npm run build    # Vite client bundle + esbuild server/server.ts -> dist/server.cjs
-npm test         # Node test runner across tests/*.test.ts (47 test files)
+npm test         # Node test runner across tests/*.test.ts (51 test files)
 ```
 
 > **Environment note:** Raster artwork export tests (`tests/phase28_artworkEngine.test.ts`) require system ImageMagick (`convert`) on `$PATH` and skip/fail cleanly when absent. External PostgreSQL, payment gateways, email providers, and live Gemini responses are not present in offline sandboxes and must not be claimed as live-verified without real staging credentials.

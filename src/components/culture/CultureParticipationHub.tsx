@@ -246,7 +246,9 @@ export const CultureParticipationHub: React.FC<CultureParticipationHubProps> = (
               >
                 <div className="flex items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-wider">
                   <span className="text-[var(--accent-pill-text)] font-bold">
-                    {ch.franchiseId.replace(/_/g, " ")}
+                    {ch.franchiseId === "fix_this_brand"
+                      ? "IDENTITY & VISUAL AUDIT"
+                      : ch.franchiseId.replace(/_/g, " ")}
                   </span>
                   <span className="text-[var(--bento-muted)]">
                     Due {new Date(ch.deadlineAt).toLocaleDateString()}

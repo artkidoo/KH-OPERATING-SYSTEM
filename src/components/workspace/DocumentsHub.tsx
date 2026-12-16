@@ -817,7 +817,7 @@ export function DocumentsHub({
                       Verified Workspace Identity (Auto-Synced)
                     </span>
                     <span className="font-mono text-[10px] uppercase text-emerald-600 dark:text-emerald-400">
-                      {identityContext?.identityType || (isArtist ? "artist" : "brand")}
+                      {identityContext?.identityType || "artist"}
                     </span>
                   </div>
                   <div className="text-[var(--bento-text)] font-semibold">

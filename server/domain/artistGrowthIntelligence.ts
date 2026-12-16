@@ -114,6 +114,9 @@ function resolveCandidateNextActions(params: {
   creativeRequests: ReturnType<Database["getCreativeRequests"]>;
   contentItems: ReturnType<Database["getContentItems"]>;
   subscribedFans: ReturnType<Database["getArtistFans"]>;
+  opportunities: ReturnType<Database["getArtistOpportunities"]>;
+  oppApplications: ReturnType<Database["getArtistOpportunityApplications"]>;
+  activeReleases: ReleaseRecord[];
 }): ArtistNextAction[] {
   const {
     ws,
@@ -126,6 +129,9 @@ function resolveCandidateNextActions(params: {
     creativeRequests,
     contentItems,
     subscribedFans,
+    opportunities,
+    oppApplications,
+    activeReleases,
   } = params;
 
   const candidates: ArtistNextAction[] = [];
@@ -456,6 +462,73 @@ function resolveCandidateNextActions(params: {
     });
   }
 
+  // Rule 11: Saved opportunities awaiting application or applied opportunities past follow-up date
+  const oppById = new Map(opportunities.map((o) => [o.id, o]));
+  for (const app of oppApplications.slice(0, 8)) {
+    const opp = oppById.get(app.opportunityId);
+    if (!opp || opp.verificationStatus !== "verified" || opp.status !== "published") continue;
+    const isSaved = app.status === "saved";
+    const isAppliedDueFollowUp =
+      (app.status === "applied" || app.status === "shortlisted") &&
+      Boolean(app.followUpDate && app.followUpDate <= todayStr);
+    if (!isSaved && !isAppliedDueFollowUp) continue;
+    const linkedRel = app.releaseId
+      ? activeReleases.find((r) => r.id === app.releaseId)
+      : undefined;
+    candidates.push({
+      id: `na_opp_followup_${opp.id}`,
+      title: isAppliedDueFollowUp
+        ? `Follow up on "${opp.title}" (${opp.organizer})`
+        : `Prepare submission for saved opportunity: "${opp.title}"`,
+      reason: isAppliedDueFollowUp
+        ? `Follow-up check-in date (${app.followUpDate}) arrived—log any organizer response or next update.`
+        : opp.deadline
+        ? `Saved to your tracker with deadline ${opp.deadline}${linkedRel ? ` for "${linkedRel.title}"` : ""}.`
+        : `Saved to your opportunity tracker—attach an active release or EPK pack and submit.`,
+      priority: isAppliedDueFollowUp ? "high" : "medium",
+      category: "opportunity",
+      actionLabel: "Open Opportunities",
+      targetSection: "opportunities",
+      targetReleaseId: app.releaseId,
+      ruleBasis: isAppliedDueFollowUp
+        ? `Opportunity application followUpDate ${app.followUpDate} <= ${todayStr}`
+        : `Opportunity "${opp.title}" marked saved awaiting application`,
+      canComplete: false,
+      completionNote: "Updates automatically once marked applied, archived, or follow-up date is updated.",
+      conditionSignature: `opp:${opp.id}:${app.status}:${app.followUpDate || ""}`,
+    });
+  }
+
+  // Rule 12: Releases ready for KH Culture Spotlight Draft (human editorial review required)
+  const releaseById = new Map(activeReleases.map((r) => [r.id, r]));
+  for (const rc of sortedUpcoming) {
+    const rel = releaseById.get(rc.releaseId);
+    if (!rel) continue;
+    const hasStoryOrGenre = Boolean(
+      (rel.songStory && rel.songStory.trim().length >= 12) || (rel.genre && rel.genre.trim().length >= 2)
+    );
+    if ((rc.connectedCreative.coverReady || hasStoryOrGenre) && rc.spotlightStatus === "none") {
+      candidates.push({
+        id: `na_release_editorial_draft_${rc.releaseId}`,
+        title: `Draft KH / CULTURE spotlight for "${rc.title}"`,
+        reason:
+          "Your release metadata is ready to submit as a draft for human editorial review on KH / CULTURE.",
+        priority: "medium",
+        category: "editorial",
+        actionLabel: "Open Launch Room",
+        targetSection: "releases",
+        targetSubTab: "overview",
+        targetReleaseId: rc.releaseId,
+        targetGoalId: rc.linkedGoal?.id,
+        ruleBasis: `Release "${rc.title}" has cover or story ready with no KH Culture draft yet`,
+        canComplete: false,
+        completionNote: "Completes automatically once a spotlight draft is saved from Release Launch Room.",
+        conditionSignature: `editorial:${rc.releaseId}:${rc.spotlightStatus}`,
+      });
+      break; // surface one release spotlight prompt at a time to keep Next Actions focused
+    }
+  }
+
   // Deduplicate cleanly by stable action ID and enforce strict backlog purity:
   // Operational notifications, preference records, outbox records, and system logs
   // belong strictly to Notification Center and are never candidate backlog actions.
@@ -501,6 +574,11 @@ export function buildArtistGrowthIntelligence(
   const fans = db.getArtistFans(workspaceId);
   const subscribedFans = fans.filter((f) => f.status === "subscribed");
   const trackingEvents = db.getGrowthTrackingEvents(workspaceId);
+  const opportunities = db.getArtistOpportunities({ publishedOnly: true });
+  const oppApplications = db.getArtistOpportunityApplications(workspaceId);
+  const playlistSubmissions = db.getPlaylistSubmissions({ artistWorkspaceId: workspaceId });
+  const allBlogPosts = db.getCmsBlogPosts(false);
+  const blogBySlug = new Map(allBlogPosts.map((p) => [p.slug, p]));
 
   const goalById = new Map(goals.map((g) => [g.id, g]));
 
@@ -732,6 +810,17 @@ export function buildArtistGrowthIntelligence(
         measuredFanSignups,
       },
       outcomeNextStep,
+      spotlightStatus: (() => {
+        const cleanSlug = `release-spotlight-${r.id.replace(/[^a-zA-Z0-9_-]/g, "")}`.slice(0, 88);
+        const post = blogBySlug.get(cleanSlug);
+        if (!post) return "none" as const;
+        return post.status === "published" ? ("published" as const) : ("draft" as const);
+      })(),
+      spotlightSlug: (() => {
+        const cleanSlug = `release-spotlight-${r.id.replace(/[^a-zA-Z0-9_-]/g, "")}`.slice(0, 88);
+        return blogBySlug.has(cleanSlug) ? cleanSlug : undefined;
+      })(),
+      playlistPitchCount: playlistSubmissions.filter((s) => s.releaseId === r.id).length,
     };
   });
 
@@ -924,6 +1013,9 @@ export function buildArtistGrowthIntelligence(
     creativeRequests,
     contentItems,
     subscribedFans,
+    opportunities,
+    oppApplications,
+    activeReleases,
   });
 
   const recStates = db.getGrowthRecommendationStates(workspaceId);

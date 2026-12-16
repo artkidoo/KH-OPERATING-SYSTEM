@@ -61,7 +61,24 @@ export function ArtistOpportunitiesPanel({
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [typeFilter, setTypeFilter] = useState<string>("all");
+  const [stageFilter, setStageFilter] = useState<
+    "all" | "saved" | "applied" | "shortlisted" | "closed"
+  >("all");
   const [searchQuery, setSearchQuery] = useState("");
+  const [trackingOppId, setTrackingOppId] = useState<string | null>(null);
+  const [trackDraft, setTrackDraft] = useState<{
+    status: "saved" | "applied" | "shortlisted" | "rejected" | "archived";
+    releaseId: string;
+    followUpDate: string;
+    notes: string;
+    outcomeSummary: string;
+  }>({
+    status: "saved",
+    releaseId: "",
+    followUpDate: "",
+    notes: "",
+    outcomeSummary: "",
+  });
 
   const [reportOpp, setReportOpp] = useState<ArtistOpportunityItem | null>(null);
   const [reportReason, setReportReason] = useState("");
@@ -93,19 +110,61 @@ export function ArtistOpportunitiesPanel({
   const hasAssets = readiness.hasAssets || assets.length > 0;
   const targetRelease = activeRelease || releases[0] || null;
 
+  const activeReleases = releases.filter((r) => !r.archived && r.status !== "cancelled");
+
+  const openTrackerFor = (opp: ArtistOpportunityItem) => {
+    if (trackingOppId === opp.id) {
+      setTrackingOppId(null);
+      return;
+    }
+    setTrackingOppId(opp.id);
+    setTrackDraft({
+      status: opp.applicationState?.status || "saved",
+      releaseId: opp.applicationState?.releaseId || targetRelease?.id || "",
+      followUpDate: opp.applicationState?.followUpDate || "",
+      notes: opp.applicationState?.notes || "",
+      outcomeSummary: opp.applicationState?.outcomeSummary || "",
+    });
+  };
+
+  const handleSaveTracker = async (opp: ArtistOpportunityItem, e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeWorkspace?.id) return;
+    setBusyId(opp.id);
+    try {
+      await api.opportunities.updateApplication(activeWorkspace.id, opp.id, {
+        status: trackDraft.status,
+        releaseId: trackDraft.releaseId || undefined,
+        followUpDate: trackDraft.followUpDate || undefined,
+        notes: trackDraft.notes.trim() || undefined,
+        outcomeSummary: trackDraft.outcomeSummary.trim() || undefined,
+      });
+      await loadOpportunities();
+      setTrackingOppId(null);
+      onNotify(`Saved tracker details for "${opp.title}".`, "success");
+    } catch (err: any) {
+      onNotify(err?.message || "Unable to save opportunity tracker details", "error");
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   const handleApplicationStatus = async (
     opp: ArtistOpportunityItem,
-    status: "saved" | "applied"
+    status: "saved" | "applied" | "shortlisted" | "rejected" | "archived"
   ) => {
     if (!activeWorkspace?.id) return;
     setBusyId(opp.id);
     try {
-      await api.opportunities.updateApplication(activeWorkspace.id, opp.id, { status });
+      await api.opportunities.updateApplication(activeWorkspace.id, opp.id, {
+        status,
+        releaseId: opp.applicationState?.releaseId || targetRelease?.id || undefined,
+      });
       await loadOpportunities();
       onNotify(
         status === "saved"
           ? `Saved "${opp.title}" to your opportunity tracker.`
-          : `Marked "${opp.title}" as applied.`,
+          : `Updated "${opp.title}" to ${status}.`,
         "success"
       );
     } catch (err: any) {
@@ -114,6 +173,15 @@ export function ArtistOpportunitiesPanel({
       setBusyId(null);
     }
   };
+
+  const visibleOpportunities = opportunities.filter((opp) => {
+    const st = opp.applicationState?.status;
+    if (stageFilter === "saved") return st === "saved";
+    if (stageFilter === "applied") return st === "applied";
+    if (stageFilter === "shortlisted") return st === "shortlisted";
+    if (stageFilter === "closed") return st === "rejected" || st === "archived";
+    return true;
+  });
 
   const handlePrepareMaterials = async (item: ArtistOpportunityItem) => {
     if (!activeWorkspace?.id) return;
@@ -210,60 +278,111 @@ export function ArtistOpportunitiesPanel({
           </div>
         </div>
 
-        {/* Submission Readiness Bar */}
+        {/* Submission Readiness Bar — Clickable Deep-Links */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-2 border-t border-[var(--bento-border)]">
-          <div className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] p-3 flex items-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => onNavigateSection("profile")}
+            className="rounded-xl border border-[var(--bento-border)] hover:border-[var(--accent-border)] bg-[var(--bento-elevated)] p-3 flex items-center gap-2.5 text-left cursor-pointer transition-colors"
+          >
             <CheckCircle2 className={`w-4 h-4 shrink-0 ${hasBio ? "text-emerald-500" : "text-[var(--bento-subtle)]"}`} />
-            <div className="min-w-0">
+            <div className="min-w-0 flex-1">
               <p className="text-xs font-bold text-[var(--bento-text)]">Artist Story / Bio</p>
               <p className="text-[10px] text-[var(--bento-muted)]">
-                {hasBio ? "Ready in Artist DNA" : "Add bio in Artist DNA"}
+                {hasBio ? "Ready in Artist DNA" : "Add bio in Artist DNA →"}
               </p>
             </div>
-          </div>
-          <div className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] p-3 flex items-center gap-2.5">
+          </button>
+          <button
+            type="button"
+            onClick={() => onNavigateSection("releases")}
+            className="rounded-xl border border-[var(--bento-border)] hover:border-[var(--accent-border)] bg-[var(--bento-elevated)] p-3 flex items-center gap-2.5 text-left cursor-pointer transition-colors"
+          >
             <CheckCircle2 className={`w-4 h-4 shrink-0 ${hasRelease ? "text-emerald-500" : "text-[var(--bento-subtle)]"}`} />
-            <div className="min-w-0">
+            <div className="min-w-0 flex-1">
               <p className="text-xs font-bold text-[var(--bento-text)]">Featured Release</p>
               <p className="text-[10px] text-[var(--bento-muted)] truncate">
-                {targetRelease ? targetRelease.title : "Register a release to attach"}
+                {targetRelease ? targetRelease.title : "Register a release →"}
               </p>
             </div>
-          </div>
-          <div className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] p-3 flex items-center gap-2.5">
+          </button>
+          <button
+            type="button"
+            onClick={() => onNavigateSection("library")}
+            className="rounded-xl border border-[var(--bento-border)] hover:border-[var(--accent-border)] bg-[var(--bento-elevated)] p-3 flex items-center gap-2.5 text-left cursor-pointer transition-colors"
+          >
             <CheckCircle2 className={`w-4 h-4 shrink-0 ${hasAssets ? "text-emerald-500" : "text-[var(--bento-subtle)]"}`} />
-            <div className="min-w-0">
+            <div className="min-w-0 flex-1">
               <p className="text-xs font-bold text-[var(--bento-text)]">Visual Assets Vault</p>
               <p className="text-[10px] text-[var(--bento-muted)]">
-                {hasAssets ? `${assets.length} delivered assets` : "Press shots & artwork ready when delivered"}
+                {hasAssets ? `${assets.length} delivered assets` : "Open Media Library →"}
               </p>
             </div>
-          </div>
+          </button>
         </div>
 
-        {/* Filter & Search Bar */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-2 border-t border-[var(--bento-border)]">
-          <div className="sm:col-span-2 relative">
-            <Search className="w-3.5 h-3.5 absolute left-3 top-2.5 text-[var(--bento-subtle)]" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search verified grants, festivals, sync briefs, organizers..."
-              className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] pl-8 pr-3 py-2 text-xs text-[var(--bento-text)]"
-            />
-          </div>
-          <select
-            value={typeFilter}
-            onChange={(e) => setTypeFilter(e.target.value)}
-            className="rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)]"
-          >
-            {OPPORTUNITY_TYPES.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.label}
-              </option>
+        {/* Tracker Stage Filter Tabs + Type Search */}
+        <div className="space-y-3 pt-2 border-t border-[var(--bento-border)]">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {(
+              [
+                { id: "all", label: `All Opportunities (${opportunities.length})` },
+                {
+                  id: "saved",
+                  label: `Saved (${opportunities.filter((o) => o.applicationState?.status === "saved").length})`,
+                },
+                {
+                  id: "applied",
+                  label: `Applied (${opportunities.filter((o) => o.applicationState?.status === "applied").length})`,
+                },
+                {
+                  id: "shortlisted",
+                  label: `Shortlisted (${opportunities.filter((o) => o.applicationState?.status === "shortlisted").length})`,
+                },
+                {
+                  id: "closed",
+                  label: `Closed (${opportunities.filter((o) => o.applicationState?.status === "rejected" || o.applicationState?.status === "archived").length})`,
+                },
+              ] as const
+            ).map((s) => (
+              <button
+                key={s.id}
+                type="button"
+                onClick={() => setStageFilter(s.id)}
+                className={`rounded-lg px-2.5 py-1.5 text-[11px] font-bold cursor-pointer transition-colors ${
+                  stageFilter === s.id
+                    ? "bg-theme-accent text-white"
+                    : "border border-[var(--bento-border)] bg-[var(--bento-elevated)] text-[var(--bento-muted)] hover:text-[var(--bento-text)]"
+                }`}
+              >
+                {s.label}
+              </button>
             ))}
-          </select>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            <div className="sm:col-span-2 relative">
+              <Search className="w-3.5 h-3.5 absolute left-3 top-2.5 text-[var(--bento-subtle)]" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search verified grants, festivals, sync briefs, organizers..."
+                className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] pl-8 pr-3 py-2 text-xs text-[var(--bento-text)]"
+              />
+            </div>
+            <select
+              value={typeFilter}
+              onChange={(e) => setTypeFilter(e.target.value)}
+              className="rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)]"
+            >
+              {OPPORTUNITY_TYPES.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.label}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
       </div>
 
@@ -272,7 +391,7 @@ export function ArtistOpportunitiesPanel({
         <div className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-8 text-center text-xs text-[var(--bento-muted)]">
           Loading verified artist opportunities...
         </div>
-      ) : opportunities.length === 0 ? (
+      ) : visibleOpportunities.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-[var(--bento-border)] bg-[var(--bento-card)] p-8 text-center space-y-3">
           <Award className="w-8 h-8 text-[var(--accent-pill-text)] mx-auto" />
           <div className="space-y-1">
@@ -294,9 +413,13 @@ export function ArtistOpportunitiesPanel({
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {opportunities.map((opp) => {
+          {visibleOpportunities.map((opp) => {
             const href = safeExternalUrl(opp.applicationUrl);
             const appStatus = opp.applicationState?.status;
+            const linkedRelTitle = opp.applicationState?.releaseId
+              ? activeReleases.find((r) => r.id === opp.applicationState?.releaseId)?.title
+              : undefined;
+            const isTrackerOpen = trackingOppId === opp.id;
             return (
               <div
                 key={opp.id}
@@ -337,7 +460,23 @@ export function ArtistOpportunitiesPanel({
                         <Clock className="w-3 h-3" /> Deadline: {opp.deadline}
                       </span>
                     )}
+                    {opp.applicationState?.followUpDate && (
+                      <span className="inline-flex items-center gap-1 font-mono text-[var(--accent-pill-text)]">
+                        Follow-up: {opp.applicationState.followUpDate}
+                      </span>
+                    )}
+                    {linkedRelTitle && (
+                      <span className="rounded border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--bento-text)]">
+                        Release: {linkedRelTitle}
+                      </span>
+                    )}
                   </div>
+
+                  {opp.applicationState?.outcomeSummary && (
+                    <p className="text-[11px] text-emerald-400">
+                      Outcome: {opp.applicationState.outcomeSummary}
+                    </p>
+                  )}
 
                   {opp.matchReasons && opp.matchReasons.length > 0 && (
                     <div className="flex flex-wrap gap-1.5">
@@ -355,7 +494,7 @@ export function ArtistOpportunitiesPanel({
 
                 <div className="space-y-3 pt-3 border-t border-[var(--bento-border)]">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       <button
                         type="button"
                         disabled={busyId === opp.id}
@@ -381,6 +520,23 @@ export function ArtistOpportunitiesPanel({
                       >
                         <CheckCircle2 className="w-3 h-3" />
                         <span>{appStatus === "applied" ? "Applied" : "Mark Applied"}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => openTrackerFor(opp)}
+                        className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[11px] font-bold cursor-pointer ${
+                          isTrackerOpen || appStatus === "shortlisted"
+                            ? "border-[var(--accent-border)] bg-[var(--accent-light)] text-[var(--accent-pill-text)]"
+                            : "border-[var(--bento-border)] bg-[var(--bento-elevated)] text-[var(--bento-muted)] hover:text-[var(--bento-text)]"
+                        }`}
+                      >
+                        <span>
+                          {appStatus === "shortlisted"
+                            ? "Shortlisted"
+                            : isTrackerOpen
+                            ? "Close Tracker"
+                            : "Track & Follow-up"}
+                        </span>
                       </button>
                       <button
                         type="button"
@@ -416,6 +572,104 @@ export function ArtistOpportunitiesPanel({
                       </button>
                     </div>
                   </div>
+
+                  {isTrackerOpen && (
+                    <form
+                      onSubmit={(e) => void handleSaveTracker(opp, e)}
+                      className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] p-3 space-y-2.5 text-xs"
+                    >
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                        <div>
+                          <label className="block text-[10px] font-mono uppercase text-[var(--bento-subtle)] mb-1">
+                            Stage
+                          </label>
+                          <select
+                            value={trackDraft.status}
+                            onChange={(e) =>
+                              setTrackDraft((prev) => ({
+                                ...prev,
+                                status: e.target.value as any,
+                              }))
+                            }
+                            className="w-full rounded-lg border border-[var(--bento-border)] bg-[var(--bento-input)] px-2.5 py-1.5 text-xs text-[var(--bento-text)]"
+                          >
+                            <option value="saved">Saved</option>
+                            <option value="applied">Applied</option>
+                            <option value="shortlisted">Shortlisted</option>
+                            <option value="rejected">Declined</option>
+                            <option value="archived">Archived</option>
+                          </select>
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-mono uppercase text-[var(--bento-subtle)] mb-1">
+                            Linked Release
+                          </label>
+                          <select
+                            value={trackDraft.releaseId}
+                            onChange={(e) =>
+                              setTrackDraft((prev) => ({ ...prev, releaseId: e.target.value }))
+                            }
+                            className="w-full rounded-lg border border-[var(--bento-border)] bg-[var(--bento-input)] px-2.5 py-1.5 text-xs text-[var(--bento-text)]"
+                          >
+                            <option value="">General catalog / Artist DNA</option>
+                            {activeReleases.map((r) => (
+                              <option key={r.id} value={r.id}>
+                                {r.title}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-mono uppercase text-[var(--bento-subtle)] mb-1">
+                            Follow-up Date
+                          </label>
+                          <input
+                            type="date"
+                            value={trackDraft.followUpDate}
+                            onChange={(e) =>
+                              setTrackDraft((prev) => ({ ...prev, followUpDate: e.target.value }))
+                            }
+                            className="w-full rounded-lg border border-[var(--bento-border)] bg-[var(--bento-input)] px-2.5 py-1.5 text-xs text-[var(--bento-text)]"
+                          />
+                        </div>
+                      </div>
+                      <input
+                        type="text"
+                        value={trackDraft.notes}
+                        onChange={(e) =>
+                          setTrackDraft((prev) => ({ ...prev, notes: e.target.value }))
+                        }
+                        placeholder="Submission confirmation ID, contact person, or prep notes..."
+                        className="w-full rounded-lg border border-[var(--bento-border)] bg-[var(--bento-input)] px-2.5 py-1.5 text-xs text-[var(--bento-text)]"
+                      />
+                      <input
+                        type="text"
+                        maxLength={400}
+                        value={trackDraft.outcomeSummary}
+                        onChange={(e) =>
+                          setTrackDraft((prev) => ({ ...prev, outcomeSummary: e.target.value }))
+                        }
+                        placeholder="Outcome summary (e.g., Selected for showcase / Feedback received)..."
+                        className="w-full rounded-lg border border-[var(--bento-border)] bg-[var(--bento-input)] px-2.5 py-1.5 text-xs text-[var(--bento-text)]"
+                      />
+                      <div className="flex justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setTrackingOppId(null)}
+                          className="rounded-lg border border-[var(--bento-border)] px-3 py-1 text-[11px] font-semibold text-[var(--bento-muted)] cursor-pointer"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="submit"
+                          disabled={busyId === opp.id}
+                          className="rounded-lg bg-theme-accent px-3 py-1 text-[11px] font-bold text-white cursor-pointer disabled:opacity-50"
+                        >
+                          Save Tracker
+                        </button>
+                      </div>
+                    </form>
+                  )}
                 </div>
               </div>
             );

@@ -17,8 +17,8 @@ import { PageVectorHero } from "./PageVectorHero";
 
 interface ForArtistsPageProps {
   onNavigateTab: (tab: ActiveTab, section?: string) => void;
-  openBriefModal: (identity: "artist" | "brand") => void;
-  openSignup: (identity: "artist" | "brand", destination?: "membership") => void;
+  openBriefModal: (identity: "artist") => void;
+  openSignup: (identity: "artist", destination?: "membership") => void;
 }
 
 const ARTIST_PILLARS = [

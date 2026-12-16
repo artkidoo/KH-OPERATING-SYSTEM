@@ -107,6 +107,7 @@ export function registerGrowthEngineRoutes(apiRouter: Router, deps: GrowthRouteD
         "na_release_no_content_",
         "na_release_outcome_review_",
         "na_release_link_goal_",
+        "na_release_editorial_draft_",
       ];
       const milestonePrefixes = ["na_overdue_milestone_", "na_approaching_milestone_"];
       const staticIds = new Set([
@@ -126,6 +127,14 @@ export function registerGrowthEngineRoutes(apiRouter: Router, deps: GrowthRouteD
         const rel = db.getReleases(workspaceId).find((r) => r.id === releaseId && !r.archived);
         if (!rel) {
           return res.status(404).json({ error: "Referenced release not found in this workspace" });
+        }
+      } else if (actionId.startsWith("na_opp_followup_")) {
+        const oppId = actionId.slice("na_opp_followup_".length);
+        const exists =
+          db.getArtistOpportunityApplications(workspaceId).some((a) => a.opportunityId === oppId) ||
+          db.getArtistOpportunities({ publishedOnly: true }).some((o) => o.id === oppId);
+        if (!exists) {
+          return res.status(404).json({ error: "Referenced opportunity not found" });
         }
       } else if (actionId.startsWith("na_goal_no_milestones_")) {
         const goalId = actionId.slice("na_goal_no_milestones_".length);

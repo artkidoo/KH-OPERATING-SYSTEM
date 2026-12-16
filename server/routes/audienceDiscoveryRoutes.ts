@@ -570,8 +570,15 @@ export function registerAudienceDiscoveryRoutes(
           })
         : [];
 
-    const isEditorialPl = (p: (typeof publicPlaylists)[number]) =>
-      p.playlistKind === "keedohub_editorial" || p.playlistKind === "curator_editorial";
+    const isEditorialPl = (p: (typeof publicPlaylists)[number]) => {
+      if (p.playlistKind === "keedohub_editorial") return true;
+      if (p.playlistKind === "curator_editorial") {
+        if (!p.curatorId) return true;
+        const linkedCurator = db.getCuratorProfileByUserOrId(p.curatorId);
+        return linkedCurator?.verificationStatus === "verified";
+      }
+      return false;
+    };
 
     return res.json({
       success: true,
@@ -642,11 +649,14 @@ export function registerAudienceDiscoveryRoutes(
             }))
         : [];
 
-      const playlistKind = curator
-        ? "curator_editorial"
-        : b.playlistKind === "keedohub_editorial" || b.playlistKind === "curator_editorial"
-        ? b.playlistKind
-        : "artist_curated";
+      const isPlatformAdmin =
+        req.user!.systemRole === "super_admin" || req.user!.systemRole === "admin";
+      const playlistKind =
+        isPlatformAdmin && b.playlistKind === "keedohub_editorial"
+          ? "keedohub_editorial"
+          : curator
+          ? "curator_editorial"
+          : "artist_curated";
 
       const playlist = db.createPlaylist({
         workspaceId,

@@ -80,15 +80,23 @@ export function buildArtistCareerJourney(db: any, workspaceId: string): ArtistCa
   const activeOrUpcomingRelease =
     releases.find((r: any) => r.status !== "archived" && r.status !== "released") || releases[0];
   const hasAnyRelease = releases.length > 0;
-  const hasReleaseCover = releases.some((r: any) => Boolean(r.coverArtUrl));
-  const hasReleaseTracks = releases.some((r: any) => Array.isArray(r.tracks) && r.tracks.length > 0);
+  const hasReleaseCover = releases.some((r: any) => Boolean(r.coverUrl || r.coverAssetId));
+  const hasReleaseTracks = releases.some(
+    (r: any) =>
+      (Array.isArray(r.tracks) && r.tracks.length > 0) ||
+      Boolean(r.masterAudioAssetId || r.audioAssetId || r.audioUrl)
+  );
   const hasGrowthPlan = releases.some((r: any) => Boolean(r.growthPlan));
 
   const scheduledOrPublishedContent = contentItems.filter(
     (c: any) => c.status === "scheduled" || c.status === "published"
   );
   const trackedPerformance = contentItems.filter(
-    (c: any) => c.performance && (c.performance.views > 0 || c.performance.saves > 0 || c.performance.clicks > 0)
+    (c: any) =>
+      c.performanceLog &&
+      ((c.performanceLog.views || 0) > 0 ||
+        (c.performanceLog.saves || 0) > 0 ||
+        (c.performanceLog.clicks || 0) > 0)
   );
 
   const publicHubEnabled = Boolean(dna.publicEnabled);
@@ -555,7 +563,7 @@ export function buildPersonalizedArtistFeed(
   }
 
   if (activeRelease) {
-    if (!activeRelease.coverArtUrl) {
+    if (!(activeRelease.coverUrl || activeRelease.coverAssetId)) {
       const itemId = `prompt:cover:${activeRelease.id}`;
       items.push({
         id: itemId,
@@ -830,18 +838,19 @@ export function evaluateAndEmitReturnNudges(
       if (daysUntil >= 0 && daysUntil <= 14) {
         const fp = `return_release_window_${activeRelease.id}_${dateStamp}`;
         if (!alreadyHasFingerprint(fp)) {
+          const hasReleaseCover = Boolean(activeRelease.coverUrl || activeRelease.coverAssetId);
           const n = db.emitOperationalNotification(workspaceId, {
             eventType: "releaseAlerts",
             fingerprint: fp,
             title: `Release window: "${activeRelease.title}" in ${daysUntil === 0 ? "today" : `${daysUntil}d`}`,
-            message: activeRelease.coverArtUrl
+            message: hasReleaseCover
               ? "Confirm your release checklist, smart links, and launch day promo assets."
               : "Cover artwork is still missing before release day — develop it in Creative Dept.",
             category: "release",
             severity: daysUntil <= 3 ? "high" : "medium",
             type: "info",
             actionTab: "creative-department",
-            actionLabel: activeRelease.coverArtUrl ? "Open Releases" : "Create Cover Artwork",
+            actionLabel: hasReleaseCover ? "Open Releases" : "Create Cover Artwork",
             entityType: "release",
             entityId: activeRelease.id,
             entityTitle: activeRelease.title,

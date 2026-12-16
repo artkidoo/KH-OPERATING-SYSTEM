@@ -6386,7 +6386,11 @@ export interface ArtistOpportunityItem {
     id: string;
     status: 'saved' | 'applied' | 'shortlisted' | 'rejected' | 'archived';
     notes?: string;
+    releaseId?: string;
+    followUpDate?: string;
+    outcomeSummary?: string;
     appliedAt?: string;
+    updatedAt?: string;
   } | null;
   createdAt: string;
   updatedAt: string;
@@ -6599,7 +6603,17 @@ export interface ArtistNextAction {
   title: string;
   reason: string;
   priority: 'urgent' | 'high' | 'medium';
-  category: 'identity' | 'release' | 'content' | 'creative' | 'goal' | 'milestone' | 'outcome' | 'audience';
+  category:
+    | 'identity'
+    | 'release'
+    | 'content'
+    | 'creative'
+    | 'goal'
+    | 'milestone'
+    | 'outcome'
+    | 'audience'
+    | 'opportunity'
+    | 'editorial';
   actionLabel: string;
   targetSection: string;
   targetSubTab?: string;
@@ -6671,6 +6685,9 @@ export interface ReleaseGrowthConnection {
     actionLabel: string;
     targetSection: string;
   };
+  spotlightStatus?: 'none' | 'draft' | 'published';
+  spotlightSlug?: string;
+  playlistPitchCount?: number;
 }
 
 export interface ArtistMeaningfulProgress {

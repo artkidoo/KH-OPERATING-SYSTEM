@@ -415,6 +415,7 @@ export const JournalPage: React.FC<JournalPageProps> = ({ onOpenAuth, onNavigate
     !searchQuery.trim();
 
   const filteredRadar = radarItems.filter((item) => {
+    if (item.track === "brand") return false;
     const matchesCat = radarCategoryFilter === "all" || item.category === radarCategoryFilter;
     const q = searchQuery.trim().toLowerCase();
     const matchesQ =
@@ -493,7 +494,8 @@ export const JournalPage: React.FC<JournalPageProps> = ({ onOpenAuth, onNavigate
           </div>
 
           <div className="font-mono text-[11px] text-[var(--bento-muted)] tabular-nums">
-            {articles.length} Essays · {radarItems.length} Live Radar Signals · 6 Free Tools
+            {articles.filter((a) => a.pillar !== "brand").length} Essays ·{" "}
+            {radarItems.filter((item) => item.track !== "brand").length} Live Radar Signals · 6 Free Tools
           </div>
         </nav>
 
@@ -1131,7 +1133,7 @@ export const JournalPage: React.FC<JournalPageProps> = ({ onOpenAuth, onNavigate
       {viewMode === "participation" && (
         <CultureParticipationHub
           challenges={challenges}
-          drops={drops}
+          drops={drops.filter((d) => (d as any).track !== "brand")}
           savedDropIds={savedDropIds}
           onToggleSaveDrop={toggleSaveDrop}
           onDropDownloaded={(updated) =>

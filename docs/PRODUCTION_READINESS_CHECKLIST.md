@@ -43,7 +43,7 @@ All statuses begin as Prepared until evidence is supplied.
 ## Authentication and access
 
 - [ ] Configure `SESSION_SECRET` and audio signing secrets with approved entropy.
-- [ ] Verify `ALLOW_DEV_LOGIN=false` outside development.
+- [ ] Verify `ALLOW_DEMO_MODE=false` (or unset) and `ALLOW_DEV_LOGIN=false` outside development.
 - [ ] Verify admin bootstrap credentials and rotate default credentials.
 - [ ] Confirm support/admin roles cannot access retired customer workspaces or catalog mutation endpoints.
 - [ ] Review tenant isolation around uploads, generated documents, releases, and direct object IDs.

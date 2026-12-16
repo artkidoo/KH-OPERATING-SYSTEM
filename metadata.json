@@ -1,6 +1,6 @@
 {
   "name": "KeedoHub — The Creative Workspace",
-  "description": "The creative agency workspace for artists and brands. Manage projects, releases, brand materials, business documents, and request agency-grade creative work.",
+  "description": "The Artist Career Operating Platform for independent and emerging music artists. Manage Artist DNA, music releases, cover artwork, promotional momentum, direct fan communities, and studio creative deliverables.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

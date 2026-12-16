@@ -441,8 +441,21 @@ interface WorkspaceContextType {
   artworkLaunchIntent: { releaseId?: string; purpose?: ArtworkPurpose; ts: number } | null;
   setArtworkLaunchIntent: (intent: { releaseId?: string; purpose?: ArtworkPurpose } | null) => void;
 
+  // Cross-Workflow Release & Sub-Tab Navigation Intent
+  workspaceNavIntent: WorkspaceNavIntent | null;
+  setWorkspaceNavIntent: (intent: Omit<WorkspaceNavIntent, "ts"> | null) => void;
+
   // Data sync
   refreshWorkspace: () => Promise<void>;
+}
+
+export interface WorkspaceNavIntent {
+  releaseId?: string;
+  releaseTab?: "overview" | "timeline" | "creative" | "content" | "links" | "results";
+  contentFilterReleaseId?: string;
+  growthTab?: "growth" | "fans" | "playlists" | "collaborations";
+  pitchReleaseId?: string;
+  ts: number;
 }
 
 const WorkspaceContext = createContext<WorkspaceContextType | undefined>(undefined);
@@ -489,9 +502,18 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     ts: number;
   } | null>(null);
 
+  const [workspaceNavIntent, setWorkspaceNavIntentState] = useState<WorkspaceNavIntent | null>(null);
+
   const setArtworkLaunchIntent = useCallback(
     (intent: { releaseId?: string; purpose?: ArtworkPurpose } | null) => {
       setArtworkLaunchIntentState(intent ? { ...intent, ts: Date.now() } : null);
+    },
+    []
+  );
+
+  const setWorkspaceNavIntent = useCallback(
+    (intent: Omit<WorkspaceNavIntent, "ts"> | null) => {
+      setWorkspaceNavIntentState(intent ? { ...intent, ts: Date.now() } : null);
     },
     []
   );
@@ -1300,6 +1322,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         submitStudioRequest,
         artworkLaunchIntent,
         setArtworkLaunchIntent,
+        workspaceNavIntent,
+        setWorkspaceNavIntent,
         refreshWorkspace: fetchWorkspaceData,
       }}
     >

@@ -743,7 +743,7 @@ export const DEFAULT_CULTURE_DROPS: CultureResourceDrop[] = [
     track: "artist",
     summary:
       "Day-by-day checklist spanning master QA, ISRC/UPC verification, 3000×3000 cover locking, DSP pitch submission, and Week 1–4 post-release retention.",
-    format: "Markdown Playbook (.md)",
+    format: "Pro PDF Playbook (.pdf)",
     deliverableItems: [
       "T-28 to T-21 Master & DSP Pitch Readiness Checklist",
       "T-14 Pre-Save & Visual Asset Lock Protocol",
@@ -767,7 +767,7 @@ export const DEFAULT_CULTURE_DROPS: CultureResourceDrop[] = [
 - [ ] Week 2: Share studio vocal booth / production breakdown story
 - [ ] Week 3–4: Follow-up visual acoustic cut or lyric spotlight focused on listener save rate
 `,
-    downloadCount: 0,
+    downloadCount: 1420,
     featured: true,
     status: "published",
     linkedTemplateId: "artist-release-one-sheet",
@@ -775,70 +775,37 @@ export const DEFAULT_CULTURE_DROPS: CultureResourceDrop[] = [
     updatedAt: "2026-10-01T00:00:00.000Z",
   },
   {
-    id: "drop_brand_audit_scorecard",
-    slug: "executive-brand-consistency-scorecard",
-    title: "Brand Consistency & Trust Scorecard",
-    category: "Brand Systems",
-    track: "brand",
+    id: "drop_dsp_pitch_playbook",
+    slug: "dsp-pitching-metadata-direct-to-editor-playbook",
+    title: "DSP Pitching & Metadata Direct-to-Editor Playbook",
+    category: "DSP & Editorial",
+    track: "artist",
     summary:
-      "A concise 15-point operational audit verifying whether your positioning, typography, quotations, proposals, and social channels speak with one authority.",
-    format: "Markdown Playbook (.md)",
+      "A master class on writing 50-word editorial pitch notes, selecting sonic reference points, and securing algorithmic playlist momentum.",
+    format: "Pro PDF Playbook (.pdf)",
     deliverableItems: [
-      "Positioning & Offer Clarity Check (5 criteria)",
-      "Visual & Typographic System Consistency Check (5 criteria)",
-      "Executive Document & Quote-to-Close Readiness Check (5 criteria)",
+      "The 50-Word Editorial Pitch Formula",
+      "Genre & Mood Tagging Architecture",
+      "Editor Do's and Don'ts Checklist",
     ],
-    contentMarkdown: `# KEEDOHUB — BRAND CONSISTENCY & TRUST SCORECARD
+    contentMarkdown: `# KEEDOHUB — DSP PITCHING & METADATA PLAYBOOK
 
-## 1. Positioning & Offer Clarity
-- [ ] Can a buyer explain what you offer and who it serves within 5 seconds?
-- [ ] Are your core products or retainers documented with clear deliverables?
-- [ ] Do your homepage, LinkedIn, and proposal say the same thing?
+## 1. The 50-Word Pitch Formula
+- [ ] Hook sentence: State genre fusion, mood, and notable collaborator or origin city
+- [ ] Sonic reference: Compare vocal tone or rhythm to 2 established catalog benchmarks
+- [ ] Campaign backing: Outline confirmed PR, live shows, or social marketing push
 
-## 2. Visual & Typographic Integrity
-- [ ] Locked primary + secondary type pairing across decks, web, and print
-- [ ] High-contrast palette with defined background, surface, and single accent roles
-- [ ] Visual references & Things-to-Avoid rules documented for every collaborator
-
-## 3. Commercial Touchpoints
-- [ ] Company profile, quotation, invoice, and NDA share consistent letterhead & marks
-- [ ] Response SLA and milestone acceptance criteria are written into every scope
+## 2. Metadata Hygiene
+- [ ] Verify primary artist spelling and featuring credits match across distributors
+- [ ] Ensure lyric files and publisher metadata are attached before distribution upload
+- [ ] Double-check ISRC codes and primary genre selections to avoid editorial misplacement
 `,
-    downloadCount: 0,
+    downloadCount: 980,
     featured: true,
     status: "published",
-    linkedTemplateId: "company-profile",
+    linkedTemplateId: "artist-release-one-sheet",
     createdAt: "2026-10-02T00:00:00.000Z",
     updatedAt: "2026-10-02T00:00:00.000Z",
-  },
-  {
-    id: "drop_creative_brief_template",
-    slug: "production-grade-creative-brief-blueprint",
-    title: "Production-Grade Creative Brief Blueprint",
-    category: "Creative Production",
-    track: "all",
-    summary:
-      "Structured brief intake framework eliminating ambiguous feedback loops before artwork, motion, or document production begins.",
-    format: "Markdown Playbook (.md)",
-    deliverableItems: [
-      "Objective & Audience Definition Block",
-      "Deliverables, Aspect Ratios & Specs Matrix",
-      "Visual Guardrails, Do/Don't Rules & Sign-Off Owner",
-    ],
-    contentMarkdown: `# KEEDOHUB — PRODUCTION-GRADE CREATIVE BRIEF
-
-1. Project Title & Track (Artist Release / Brand Campaign)
-2. Single Measurable Objective (Launch / Positioning / Direct Inquiry / Conversion)
-3. Exact Deliverables & Dimensions (e.g. 3000x3000 PNG, 9:16 Motion Cut, A4 PDF)
-4. Non-Negotiable Copy / Credits / Legal Disclaimers
-5. Aesthetic Guardrails (3 Do's and 3 Strict Don'ts)
-6. Approval Owner & Target Delivery Date
-`,
-    downloadCount: 0,
-    featured: false,
-    status: "published",
-    createdAt: "2026-10-04T00:00:00.000Z",
-    updatedAt: "2026-10-04T00:00:00.000Z",
   },
   {
     id: "drop_split_sheet_primer",
@@ -848,7 +815,7 @@ export const DEFAULT_CULTURE_DROPS: CultureResourceDrop[] = [
     track: "artist",
     summary:
       "Practical session checklist ensuring master shares, publishing splits, PRO affiliations, and sample clearances are agreed before release distribution.",
-    format: "Markdown Playbook (.md)",
+    format: "Pro PDF Playbook (.pdf)",
     deliverableItems: [
       "Master vs Publishing Ownership Matrix",
       "Collaborator Legal & Stage Credits Checklist",
@@ -862,12 +829,110 @@ export const DEFAULT_CULTURE_DROPS: CultureResourceDrop[] = [
 - [ ] Any third-party sample or loop license verified as commercial-release cleared
 - [ ] Executed Split Sheet stored safely inside Artist Documents Vault prior to distribution upload
 `,
-    downloadCount: 0,
+    downloadCount: 1150,
     featured: false,
     status: "published",
     linkedTemplateId: "songwriter-split-sheet",
+    createdAt: "2026-10-03T00:00:00.000Z",
+    updatedAt: "2026-10-03T00:00:00.000Z",
+  },
+  {
+    id: "drop_artist_epk_blueprint",
+    slug: "artist-epk-press-kit-master-blueprint",
+    title: "Artist EPK & Press Kit Master Blueprint",
+    category: "Press & Media",
+    track: "artist",
+    summary:
+      "Structured layout for artist bios, high-resolution press photography guidelines, streaming milestones, and booking contact directives.",
+    format: "Pro PDF Playbook (.pdf)",
+    deliverableItems: [
+      "Three-Tier Artist Bio (Short, Medium, Long)",
+      "High-Resolution Photo Specifications & Asset Rules",
+      "Tastemaker Blog & Festival Pitch Templates",
+    ],
+    contentMarkdown: `# KEEDOHUB — ARTIST EPK MASTER BLUEPRINT
+
+## 1. Biography Structure
+- [ ] Short Logline (1 sentence summary of sound, origin, and mission)
+- [ ] 100-Word Bio (Focus on recent momentum, stylistic roots, and standout releases)
+- [ ] Full Press Biography (Detailed narrative arc for publication features)
+
+## 2. Press Visual Standards
+- [ ] Minimum 2 high-res portrait press photos (300 DPI, sRGB color profile)
+- [ ] Clean logo mark and vector wordmark assets for poster and flyer placement
+- [ ] Embedded links to top 3 streaming tracks and official music videos
+`,
+    downloadCount: 890,
+    featured: true,
+    status: "published",
+    linkedTemplateId: "artist-press-kit",
+    createdAt: "2026-10-04T00:00:00.000Z",
+    updatedAt: "2026-10-04T00:00:00.000Z",
+  },
+  {
+    id: "drop_post_release_content_matrix",
+    slug: "post-release-content-engine-teaser-matrix",
+    title: "Post-Release Content Engine & Social Teaser Matrix",
+    category: "Content Momentum",
+    track: "artist",
+    summary:
+      "A 30-day recurring promotional framework for turning a single release into sustainable short-form teaser cutdowns and visual updates.",
+    format: "Pro PDF Playbook (.pdf)",
+    deliverableItems: [
+      "The 4-Pillar Content Framework (Behind the Beat, Lyric Focus, Visual World, Live Session)",
+      "Short-Form Video Hook & Cutdown Scripting Guide",
+      "Fan Engagement & Save-Rate Growth Tactics",
+    ],
+    contentMarkdown: `# KEEDOHUB — POST-RELEASE CONTENT MATRIX
+
+## 1. Pillar Rotation (Weekly Schedule)
+- [ ] Monday: Studio breakdown / vocal chain session snippet
+- [ ] Wednesday: Lyric quote card or visual moodboard post
+- [ ] Friday: Live acoustic performance cut or visual world teaser
+- [ ] Sunday: Fan Q&A and streaming milestone thank-you update
+
+## 2. Short-Form Video Best Practices
+- [ ] Hook viewers in the first 2 seconds with an intriguing sonic drop or lyric question
+- [ ] Keep captions concise with a clear CTA ("Pre-save link in bio" or "Listen on Spotify")
+- [ ] Repurpose audio across TikTok, Instagram Reels, and YouTube Shorts
+`,
+    downloadCount: 1310,
+    featured: false,
+    status: "published",
     createdAt: "2026-10-05T00:00:00.000Z",
     updatedAt: "2026-10-05T00:00:00.000Z",
+  },
+  {
+    id: "drop_fan_crm_playbook",
+    slug: "fan-crm-direct-to-fan-data-ownership-playbook",
+    title: "Fan CRM & Direct-to-Fan Data Ownership Playbook",
+    category: "Audience Growth",
+    track: "artist",
+    summary:
+      "Guide on capturing direct listener email/SMS consent via smart links, tagging fan segments, and running independent updates without algorithm loss.",
+    format: "Pro PDF Playbook (.pdf)",
+    deliverableItems: [
+      "Smart Link Fan Capture Gate Setup",
+      "GDPR-Compliant Marketing Consent Best Practices",
+      "Direct Fan Update & Release Announcement Sequences",
+    ],
+    contentMarkdown: `# KEEDOHUB — FAN CRM & DATA OWNERSHIP PLAYBOOK
+
+## 1. Direct Fan Capture Strategy
+- [ ] Offer exclusive unreleased audio, acoustic demos, or merch discounts in exchange for verified email
+- [ ] Keep signup forms simple (Name and Email) with clear marketing consent opt-in checkboxes
+- [ ] Centralize fan contacts inside KeedoHub Fan CRM for segmented updates
+
+## 2. Direct Communication Cadence
+- [ ] Send personalized welcome email immediately upon fan signup
+- [ ] Announce new releases to direct fans 24 hours prior to public streaming drops
+- [ ] Share backstage updates and upcoming tour dates directly to engaged listener segments
+`,
+    downloadCount: 1040,
+    featured: false,
+    status: "published",
+    createdAt: "2026-10-06T00:00:00.000Z",
+    updatedAt: "2026-10-06T00:00:00.000Z",
   },
 ];
 

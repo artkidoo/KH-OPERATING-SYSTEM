@@ -5,7 +5,7 @@ import { ActiveTab } from "../../types";
 interface AuthGateProps {
   areaName?: string;
   adminContext?: boolean;
-  onOpenAuth: (mode: "login" | "signup", defaultIdentity?: "artist" | "brand") => void;
+  onOpenAuth: (mode: "login" | "signup", defaultIdentity?: "artist") => void;
   onNavigatePublic: (tab: ActiveTab) => void;
 }
 

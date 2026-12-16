@@ -16,7 +16,7 @@ import { PageVectorHero } from "./PageVectorHero";
 
 interface PortfolioPageProps {
   onNavigateTab: (tab: ActiveTab) => void;
-  openBriefModal: (identity?: "artist" | "brand") => void;
+  openBriefModal: (identity?: "artist") => void;
 }
 
 function getFallbackCaseImage(_track: "artist" | "brand", index: number): string {
@@ -29,7 +29,7 @@ export const PortfolioPage: React.FC<PortfolioPageProps> = ({
   const [liveItems, setLiveItems] = useState<PortfolioCaseStudy[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [trackFilter, setTrackFilter] = useState<"all" | "artist" | "brand">("all");
+  const [trackFilter, setTrackFilter] = useState<"all" | "artist">("all");
   const [selectedSlug, setSelectedSlug] = useState<string | null>(() => {
     if (typeof window === "undefined") return null;
     const match = window.location.pathname.match(/^\/portfolio\/([^/]+)\/?$/i);
@@ -113,7 +113,7 @@ export const PortfolioPage: React.FC<PortfolioPageProps> = ({
 
           <button
             type="button"
-            onClick={() => openBriefModal(selectedItem.track)}
+            onClick={() => openBriefModal("artist")}
             className="inline-flex items-center gap-1.5 rounded-xl bg-theme-accent px-4 py-2 text-xs font-bold text-white shadow-sm hover:opacity-95 cursor-pointer transition-opacity whitespace-nowrap"
           >
             <Send className="w-3.5 h-3.5" />

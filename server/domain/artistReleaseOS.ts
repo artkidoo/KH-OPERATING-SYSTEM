@@ -1399,3 +1399,172 @@ export function buildGroundedReleaseStrategyFallback(plan: ArtistReleasePlan, re
     },
   };
 }
+
+function addOffsetDaysIso(baseDateStr: string | undefined, offsetDays: number): string {
+  const clean = typeof baseDateStr === "string" && /^\d{4}-\d{2}-\d{2}/.test(baseDateStr)
+    ? baseDateStr.slice(0, 10)
+    : new Date().toISOString().slice(0, 10);
+  const parsed = Date.parse(`${clean}T00:00:00Z`);
+  if (Number.isNaN(parsed)) return new Date().toISOString().slice(0, 10);
+  const d = new Date(parsed + offsetDays * 86400000);
+  return d.toISOString().slice(0, 10);
+}
+
+export function syncReleaseStarterWorkflow(
+  db: any,
+  workspaceId: string,
+  releaseId: string,
+  options?: { includeMilestones?: boolean; includeContent?: boolean }
+) {
+  const release: ReleaseRecord | undefined = (db.getReleases(workspaceId) || []).find(
+    (r: ReleaseRecord) => r.id === releaseId && !r.archived && r.status !== "cancelled"
+  );
+  if (!release) {
+    throw new Error("Active release not found in this workspace");
+  }
+
+  const dna = (db.getArtistDNA?.(workspaceId) || {}) as ArtistDNARecord & Record<string, any>;
+  const existingMilestones = (db.getMilestones(workspaceId) || []).filter(
+    (m: any) => m.releaseId === releaseId
+  );
+  const existingContent = (db.getContentItems(workspaceId) || []).filter(
+    (c: any) => c.releaseId === releaseId
+  );
+
+  const includeMilestones = options?.includeMilestones !== false;
+  const includeContent = options?.includeContent !== false;
+  const goalId = release.growthPlan?.careerGoalId || undefined;
+  const publicLinkHint =
+    release.publicEnabled && release.publicSlug
+      ? `/r/${release.publicSlug}`
+      : release.streamingLink || release.preSaveLink || "";
+  const genreLabel = release.genre || dna?.genre || "Independent";
+  const artistName = release.artistName || dna?.stageName || dna?.artistName || "Artist";
+
+  const createdMilestones: any[] = [];
+  if (includeMilestones) {
+    const hasCover = Boolean(release.coverUrl || release.coverAssetId);
+    const hasAudio = Boolean(
+      (Array.isArray(release.tracks) && release.tracks.length > 0) ||
+        release.masterAudioAssetId ||
+        release.audioAssetId
+    );
+    const templates = [
+      {
+        title: `Finalize Cover Art & Master Audio (${release.title})`,
+        offset: -21,
+        completed: hasCover && hasAudio,
+        notes: "Release preparation anchor: lock 3000px cover artwork and master track upload.",
+      },
+      {
+        title: `Configure Pre-Save, Links & EPK (${release.title})`,
+        offset: -14,
+        completed: Boolean(release.publicEnabled || release.preSaveLink || release.streamingLink),
+        notes: "Ensure smart links, public release page, and press one-sheet details are complete.",
+      },
+      {
+        title: `Pitch Curators & Queue Teaser Clips (${release.title})`,
+        offset: -7,
+        completed: false,
+        notes: "Submit track to verified playlists, prepare showcase pitches, and schedule rollout teasers.",
+      },
+      {
+        title: `Release Day Launch & Direct Fan Alert (${release.title})`,
+        offset: 0,
+        completed: release.status === "released",
+        notes: "Publish smart link announcements, send Fan CRM release alert, and share launch clips.",
+      },
+      {
+        title: `Log Post-Release Outcomes & Next Move (${release.title})`,
+        offset: 7,
+        completed: Boolean(
+          release.growthPlan?.actualOutcomeNotes || release.growthPlan?.actualReachSummary
+        ),
+        notes: "Record streams, pre-saves, playlist adds, and reflections in Launch Room → Results.",
+      },
+    ];
+
+    const existingTitles = new Set(
+      existingMilestones.map((m: any) => String(m.title || "").trim().toLowerCase())
+    );
+    for (const tpl of templates) {
+      if (existingTitles.has(tpl.title.toLowerCase())) continue;
+      const created = db.createMilestone(workspaceId, {
+        title: tpl.title,
+        targetDate: addOffsetDaysIso(release.releaseDate, tpl.offset),
+        releaseId: release.id,
+        goalId,
+        status: tpl.completed ? "achieved" : "pending",
+        completed: tpl.completed,
+        notes: tpl.notes,
+      });
+      createdMilestones.push(created);
+    }
+  }
+
+  const createdContentItems: any[] = [];
+  if (includeContent && existingContent.length === 0) {
+    const storySnippet = release.songStory?.trim()
+      ? release.songStory.trim().slice(0, 140)
+      : `Built inside the studio to capture the sound and story of "${release.title}".`;
+    const drafts = [
+      {
+        title: `Pre-Save & Teaser Clip — "${release.title}"`,
+        platform: "instagram",
+        contentType: "Pre-Save Momentum",
+        concept: `15-second vertical teaser introducing the mood of "${release.title}"`,
+        hook: `First listen to "${release.title}" — ${genreLabel} drop by ${artistName}.`,
+        captionHook: `First listen to "${release.title}" (${release.releaseDate})`,
+        copy: `${storySnippet}\n\nSave ahead or preview before release day.`,
+        cta: publicLinkHint ? `Pre-save / listen at ${publicLinkHint}` : "Save via Smart Link",
+        contentPillar: "Studio & Process",
+        scheduledDate: addOffsetDaysIso(release.releaseDate, -10),
+        status: "drafted",
+        priority: "HIGH",
+      },
+      {
+        title: `Story Behind "${release.title}"`,
+        platform: "tiktok",
+        contentType: "Lyric Storytelling",
+        concept: `Behind-the-track lyric and production breakdown for "${release.title}"`,
+        hook: `Why I wrote "${release.title}" and what almost didn't make the mix.`,
+        captionHook: `The story behind "${release.title}"`,
+        copy: storySnippet,
+        cta: publicLinkHint ? `Hear the full track: ${publicLinkHint}` : "Link in Artist Hub",
+        contentPillar: "Lyric & Story",
+        scheduledDate: addOffsetDaysIso(release.releaseDate, -3),
+        status: "drafted",
+        priority: "MEDIUM",
+      },
+      {
+        title: `Release Day Out Now — "${release.title}"`,
+        platform: "youtube",
+        contentType: "Release Day Push",
+        concept: `Official launch announcement paired with cover visual and direct listening CTA`,
+        hook: `"${release.title}" is officially out everywhere now.`,
+        captionHook: `"${release.title}" — Out Now`,
+        copy: `Thank you for listening early. Stream "${release.title}" by ${artistName} and join the direct fan list for live dates and behind-the-scenes drops.`,
+        cta: publicLinkHint ? `Stream & join fan list: ${publicLinkHint}` : "Stream via Release Page",
+        contentPillar: "Visual World",
+        scheduledDate: addOffsetDaysIso(release.releaseDate, 0),
+        status: "drafted",
+        priority: "HIGH",
+      },
+    ];
+    for (const draft of drafts) {
+      const created = db.createContentItem(workspaceId, {
+        ...draft,
+        releaseId: release.id,
+        releaseTitle: release.title,
+      });
+      createdContentItems.push(created);
+    }
+  }
+
+  return {
+    release,
+    createdMilestones,
+    createdContentItems,
+  };
+}
+

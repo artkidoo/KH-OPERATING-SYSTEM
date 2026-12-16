@@ -110,7 +110,7 @@ export function RequestsView({
   onNavigateSection?: (section: string) => void;
 }) {
   const { activeWorkspace } = useAuth();
-  const { workspace, projects, releases, assets, brandCore } = useWorkspace();
+  const { workspace, projects, releases, assets } = useWorkspace();
   const { identity, plan, tier, details, entitlements, refresh: refreshEntitlements } = useMembership({
     loadDetails: true,
   });

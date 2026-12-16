@@ -2702,6 +2702,9 @@ export interface ArtistOpportunityApplicationRecord {
   opportunityId: string;
   status: "saved" | "applied" | "shortlisted" | "rejected" | "archived";
   notes?: string;
+  releaseId?: string;
+  followUpDate?: string;
+  outcomeSummary?: string;
   appliedAt?: string;
   updatedBy?: string;
   createdAt: string;
@@ -12416,7 +12419,14 @@ export class Database {
   public upsertArtistOpportunityApplication(
     workspaceId: string,
     opportunityId: string,
-    patch: { status: ArtistOpportunityApplicationRecord["status"]; notes?: string; updatedBy?: string }
+    patch: {
+      status: ArtistOpportunityApplicationRecord["status"];
+      notes?: string;
+      releaseId?: string;
+      followUpDate?: string;
+      outcomeSummary?: string;
+      updatedBy?: string;
+    }
   ): ArtistOpportunityApplicationRecord {
     if (!Array.isArray(this.data.artist_opportunity_applications)) {
       this.data.artist_opportunity_applications = [];
@@ -12428,6 +12438,9 @@ export class Database {
     if (existing) {
       existing.status = patch.status;
       if (patch.notes !== undefined) existing.notes = patch.notes;
+      if (patch.releaseId !== undefined) existing.releaseId = patch.releaseId || undefined;
+      if (patch.followUpDate !== undefined) existing.followUpDate = patch.followUpDate || undefined;
+      if (patch.outcomeSummary !== undefined) existing.outcomeSummary = patch.outcomeSummary || undefined;
       if (patch.status === "applied" && !existing.appliedAt) existing.appliedAt = now;
       existing.updatedBy = patch.updatedBy;
       existing.updatedAt = now;
@@ -12440,6 +12453,9 @@ export class Database {
       opportunityId,
       status: patch.status,
       notes: patch.notes,
+      releaseId: patch.releaseId || undefined,
+      followUpDate: patch.followUpDate || undefined,
+      outcomeSummary: patch.outcomeSummary || undefined,
       appliedAt: patch.status === "applied" ? now : undefined,
       updatedBy: patch.updatedBy,
       createdAt: now,

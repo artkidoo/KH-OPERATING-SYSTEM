@@ -179,9 +179,33 @@ export function registerCareerNetworkRoutes(
         typeof (req.body?.note ?? req.body?.notes) === "string"
           ? String(req.body?.note ?? req.body?.notes).trim().slice(0, 600)
           : undefined;
+      const rawReleaseId =
+        typeof req.body?.releaseId === "string" ? req.body.releaseId.trim() : undefined;
+      if (rawReleaseId) {
+        const rel = db
+          .getReleases(workspaceId)
+          .find((r) => r.id === rawReleaseId && !r.archived && r.status !== "cancelled");
+        if (!rel) {
+          return res.status(400).json({ error: "Selected release not found in this workspace" });
+        }
+      }
+      const rawFollowUpDate =
+        typeof req.body?.followUpDate === "string" ? req.body.followUpDate.trim() : undefined;
+      if (rawFollowUpDate && !/^\d{4}-\d{2}-\d{2}$/.test(rawFollowUpDate)) {
+        return res.status(400).json({ error: "followUpDate must be formatted as YYYY-MM-DD" });
+      }
+      const rawOutcomeSummary =
+        typeof req.body?.outcomeSummary === "string"
+          ? req.body.outcomeSummary.trim().slice(0, 400)
+          : undefined;
+
       const application = db.upsertArtistOpportunityApplication(workspaceId, oppId, {
         status: mappedStatus,
         notes: note,
+        releaseId: req.body && "releaseId" in req.body ? rawReleaseId || "" : undefined,
+        followUpDate: req.body && "followUpDate" in req.body ? rawFollowUpDate || "" : undefined,
+        outcomeSummary:
+          req.body && "outcomeSummary" in req.body ? rawOutcomeSummary || "" : undefined,
         updatedBy: req.user?.id,
       });
 
@@ -486,7 +510,9 @@ export function registerCareerNetworkRoutes(
       const geminiReady = isGeminiConfigured();
       const paymentProviders = getPaymentProviderStatuses();
       const anyPaymentConnected = paymentProviders.some((p) => p.configured);
-      const emailConfigured = Boolean(process.env.SMTP_HOST || process.env.RESEND_API_KEY);
+      const emailConfigured = Boolean(
+        process.env.RESEND_API_KEY?.trim() || process.env.SENDGRID_API_KEY?.trim()
+      );
 
       const integrations = [
         {
@@ -510,13 +536,13 @@ export function registerCareerNetworkRoutes(
         },
         {
           id: "email_outbox",
-          name: "Fan Release Alert Delivery (Email / SMTP)",
+          name: "Fan Release Alert Delivery (Resend / SendGrid)",
           category: "email_sms" as const,
           status: emailConfigured ? ("Connected" as const) : ("Unavailable" as const),
           supportedWorkflow: "Queues consented release alerts in workspace notification outbox",
           honestNote: emailConfigured
             ? "External email delivery is active for queued fan release alerts."
-            : "Alerts queue cleanly in the workspace outbox and require an SMTP or email provider to dispatch externally.",
+            : "Alerts queue cleanly in the workspace outbox and require RESEND_API_KEY or SENDGRID_API_KEY to dispatch externally.",
         },
         {
           id: "payments",

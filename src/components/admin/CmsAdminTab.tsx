@@ -46,6 +46,7 @@ export const CmsAdminTab: React.FC<CmsAdminTabProps> = ({ currentUserRole, onRef
   const isSuperAdmin = currentUserRole === "super_admin";
 
   const [cmsMode, setCmsMode] = useState<"portfolio" | "blog" | "culture">("portfolio");
+  const [blogFilter, setBlogFilter] = useState<"all" | "drafts" | "spotlights" | "published">("all");
   const [posts, setPosts] = useState<CmsBlogPost[]>([]);
   const [portfolioItems, setPortfolioItems] = useState<PortfolioCaseStudy[]>([]);
   const [loading, setLoading] = useState(true);
@@ -502,6 +503,21 @@ export const CmsAdminTab: React.FC<CmsAdminTabProps> = ({ currentUserRole, onRef
   const publicPortfolioCount = portfolioItems.filter(
     (p) => p.status === "published" && p.clientApproval && p.visibility !== "confidential"
   ).length;
+  const isReleaseSpotlightPost = (post: CmsBlogPost) =>
+    Boolean(
+      post.slug?.startsWith("release-spotlight-") ||
+        post.author?.role === "Editorial Draft" ||
+        post.author?.role === "Artist Workspace"
+    );
+  const pendingSpotlightCount = posts.filter(
+    (p) => p.status === "draft" && isReleaseSpotlightPost(p)
+  ).length;
+  const filteredBlogPosts = posts.filter((post) => {
+    if (blogFilter === "drafts") return post.status === "draft";
+    if (blogFilter === "spotlights") return isReleaseSpotlightPost(post);
+    if (blogFilter === "published") return post.status === "published";
+    return true;
+  });
 
   return (
     <div className="space-y-6 animate-fadeIn">
@@ -821,7 +837,7 @@ export const CmsAdminTab: React.FC<CmsAdminTabProps> = ({ currentUserRole, onRef
                   className="w-full px-3 py-2 rounded-xl bg-theme-input border border-theme-main text-xs text-theme-main"
                 >
                   <option value="artist">Artist Track</option>
-                  <option value="brand">Business / Brand Track</option>
+                  <option value="brand">Legacy Archive Track</option>
                 </select>
               </div>
               <div>
@@ -1143,10 +1159,38 @@ export const CmsAdminTab: React.FC<CmsAdminTabProps> = ({ currentUserRole, onRef
                 </div>
               </div>
 
+              <div className="flex flex-wrap items-center gap-1.5 pb-1 border-b border-theme-main">
+                {(
+                  [
+                    { id: "all", label: `All (${posts.length})` },
+                    { id: "drafts", label: `Drafts (${posts.filter((p) => p.status === "draft").length})` },
+                    { id: "spotlights", label: `Release Spotlights (${pendingSpotlightCount} pending)` },
+                    { id: "published", label: `Published (${posts.filter((p) => p.status === "published").length})` },
+                  ] as const
+                ).map((f) => (
+                  <button
+                    key={f.id}
+                    type="button"
+                    onClick={() => setBlogFilter(f.id)}
+                    className={`px-2.5 py-1 rounded-lg text-[10px] font-bold cursor-pointer transition-colors ${
+                      blogFilter === f.id
+                        ? "bg-theme-accent text-white"
+                        : "bg-theme-elevated text-theme-muted hover:text-theme-main"
+                    }`}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+              </div>
+
               <div className="space-y-2.5 max-h-[560px] overflow-y-auto pr-1">
                 {loading && posts.length === 0 ? (
                   <AdminTableSkeleton rows={3} />
-                ) : posts.map((post) => (
+                ) : filteredBlogPosts.length === 0 ? (
+                  <p className="text-xs text-theme-muted py-4 text-center">
+                    No articles match this editorial queue filter.
+                  </p>
+                ) : filteredBlogPosts.map((post) => (
                   <div
                     key={post.id}
                     className={`p-3.5 rounded-xl border transition-colors space-y-2 ${
@@ -1161,7 +1205,10 @@ export const CmsAdminTab: React.FC<CmsAdminTabProps> = ({ currentUserRole, onRef
                       </div>
                       <div className="min-w-0 flex-1 space-y-1">
                         <div className="flex items-center justify-between gap-2">
-                          <span className="text-[10px] font-mono uppercase text-theme-muted truncate">{post.pillarLabel}</span>
+                          <span className="text-[10px] font-mono uppercase text-theme-muted truncate">
+                            {isReleaseSpotlightPost(post) ? "Release Spotlight · " : ""}
+                            {post.pillarLabel}
+                          </span>
                           <span
                             className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold uppercase shrink-0 ${
                               post.status === "published"
@@ -1282,7 +1329,7 @@ export const CmsAdminTab: React.FC<CmsAdminTabProps> = ({ currentUserRole, onRef
                       className="w-full px-3 py-2 rounded-xl bg-theme-input border border-theme-main text-xs text-theme-main"
                     >
                       <option value="artist">Artist OS</option>
-                      <option value="brand">Brand OS</option>
+                      <option value="brand">Catalog &amp; Systems (Archive)</option>
                       <option value="creative_intelligence">Creative Intelligence</option>
                     </select>
                   </div>
@@ -1353,7 +1400,7 @@ export const CmsAdminTab: React.FC<CmsAdminTabProps> = ({ currentUserRole, onRef
                     >
                       <option value="release">Release Engine</option>
                       <option value="dsp">DSP Analytics</option>
-                      <option value="brand">Brand Architecture</option>
+                      <option value="brand">Visual Identity Architecture</option>
                       <option value="ai">Creative Intelligence</option>
                     </select>
                   </div>
@@ -1372,7 +1419,7 @@ export const CmsAdminTab: React.FC<CmsAdminTabProps> = ({ currentUserRole, onRef
                     >
                       <option value="the_creative_autopsy">The Creative Autopsy</option>
                       <option value="next_up">Next Up</option>
-                      <option value="fix_this_brand">Fix This Brand</option>
+                      <option value="fix_this_brand">Identity &amp; Visual Audit</option>
                       <option value="kh_creative_challenge">KH Creative Challenge</option>
                       <option value="opportunity_radar">Opportunity Radar</option>
                       <option value="creative_drop">Creative Drop</option>
@@ -1412,7 +1459,7 @@ export const CmsAdminTab: React.FC<CmsAdminTabProps> = ({ currentUserRole, onRef
                       <option value="creative_autopsy">The Creative Autopsy</option>
                       <option value="next_up">Next Up Portrait</option>
                       <option value="creative_futures">Creative Futures</option>
-                      <option value="brand_architecture">Brand Architecture</option>
+                      <option value="brand_architecture">Visual Architecture</option>
                     </select>
                   </div>
                 </div>
@@ -1676,7 +1723,7 @@ export const CmsAdminTab: React.FC<CmsAdminTabProps> = ({ currentUserRole, onRef
                       className="w-full px-3 py-2 rounded-xl bg-theme-input border border-theme-main text-xs text-theme-main"
                     >
                       <option value="artist_signup">Artist Workspace Signup</option>
-                      <option value="brand_signup">Business / Brand Signup</option>
+                      <option value="brand_signup">Artist Workspace (Legacy Redirect)</option>
                     </select>
                   </div>
                 </div>

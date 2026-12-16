@@ -122,6 +122,9 @@ export function ReleasesView({
   const {
     releases,
     artistDNA,
+    activeReleaseId,
+    setActiveReleaseId,
+    workspaceNavIntent,
     isLoading: isLoadingWorkspace,
     createRelease,
     updateRelease,
@@ -135,7 +138,9 @@ export function ReleasesView({
   } = useWorkspace();
   const { activeWorkspace } = useAuth();
 
-  const [selectedReleaseId, setSelectedReleaseId] = useState<string | null>(releases[0]?.id || null);
+  const [selectedReleaseId, setSelectedReleaseId] = useState<string | null>(
+    workspaceNavIntent?.releaseId || activeReleaseId || releases[0]?.id || null
+  );
   const [releasePlan, setReleasePlan] = useState<ArtistReleasePlan | null>(null);
   const [aiRecommendations, setAiRecommendations] = useState<ReleaseAiRecommendations | null>(null);
   const [isLoadingPlan, setIsLoadingPlan] = useState(false);
@@ -229,6 +234,7 @@ export function ReleasesView({
   const [newSongStory, setNewSongStory] = useState("");
   const [newCreativeNotes, setNewCreativeNotes] = useState("");
   const [newAudioFiles, setNewAudioFiles] = useState<File[]>([]);
+  const [newAutoSeedStarterWorkflow, setNewAutoSeedStarterWorkflow] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   useEffect(() => {
@@ -249,10 +255,28 @@ export function ReleasesView({
     visibleReleases.find((r) => r.id === selectedReleaseId) || visibleReleases[0] || null;
 
   useEffect(() => {
-    if ((!selectedReleaseId || !visibleReleases.some((r) => r.id === selectedReleaseId)) && visibleReleases.length > 0) {
-      setSelectedReleaseId(visibleReleases[0].id);
+    if (
+      workspaceNavIntent?.releaseId &&
+      visibleReleases.some((r) => r.id === workspaceNavIntent.releaseId)
+    ) {
+      setSelectedReleaseId(workspaceNavIntent.releaseId);
+      setActiveReleaseId(workspaceNavIntent.releaseId);
     }
-  }, [visibleReleases, selectedReleaseId]);
+  }, [workspaceNavIntent?.releaseId, workspaceNavIntent?.ts, visibleReleases, setActiveReleaseId]);
+
+  useEffect(() => {
+    if (
+      (!selectedReleaseId || !visibleReleases.some((r) => r.id === selectedReleaseId)) &&
+      visibleReleases.length > 0
+    ) {
+      const nextId =
+        activeReleaseId && visibleReleases.some((r) => r.id === activeReleaseId)
+          ? activeReleaseId
+          : visibleReleases[0].id;
+      setSelectedReleaseId(nextId);
+      setActiveReleaseId(nextId);
+    }
+  }, [visibleReleases, selectedReleaseId, activeReleaseId, setActiveReleaseId]);
 
   const loadReleasePlanAndStrategy = useCallback(async () => {
     if (!activeWorkspace?.id || !selectedRelease?.id) {
@@ -582,6 +606,7 @@ export function ReleasesView({
         creativeNotes: newCreativeNotes.trim(),
         lyrics: { fullText: newLyrics.trim() },
         assetKitStatus: {},
+        autoSeedStarterWorkflow: newAutoSeedStarterWorkflow,
       } as any);
 
       if (created?.id && newAudioFiles.length > 0 && activeWorkspace?.id) {
@@ -604,7 +629,12 @@ export function ReleasesView({
           uploadedCount > 0 ? "success" : "info"
         );
       } else {
-        onNotify(`Release "${newTitle}" created. Upload audio or start with Cover Artwork.`, "success");
+        onNotify(
+          newAutoSeedStarterWorkflow
+            ? `Release "${newTitle}" created with starter rollout tasks and promo drafts.`
+            : `Release "${newTitle}" created. Upload audio or start with Cover Artwork.`,
+          "success"
+        );
       }
 
       setIsNewReleaseModalOpen(false);
@@ -616,7 +646,11 @@ export function ReleasesView({
       setNewSongStory("");
       setNewCreativeNotes("");
       setNewAudioFiles([]);
-      if (created?.id) setSelectedReleaseId(created.id);
+      setNewAutoSeedStarterWorkflow(true);
+      if (created?.id) {
+        setSelectedReleaseId(created.id);
+        setActiveReleaseId(created.id);
+      }
     } catch (err: any) {
       onNotify(err.message || "Failed to create release", "error");
     } finally {
@@ -1131,7 +1165,10 @@ export function ReleasesView({
                 return (
                   <div
                     key={release.id}
-                    onClick={() => setSelectedReleaseId(release.id)}
+                    onClick={() => {
+                      setSelectedReleaseId(release.id);
+                      setActiveReleaseId(release.id);
+                    }}
                     className={`group relative rounded-2xl border p-2.5 sm:p-3.5 transition-all cursor-pointer min-w-0 ${singleSpan} ${
                       isSelected
                         ? "border-[var(--accent-border)] bg-[var(--accent-light)] shadow-sm"
@@ -2645,6 +2682,23 @@ export function ReleasesView({
                   </div>
                 )}
               </div>
+
+              <label className="flex items-start gap-2.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-3 text-xs text-[var(--bento-text)] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={newAutoSeedStarterWorkflow}
+                  onChange={(e) => setNewAutoSeedStarterWorkflow(e.target.checked)}
+                  className="mt-0.5 rounded border-[var(--bento-border)]"
+                />
+                <div className="space-y-0.5">
+                  <span className="font-bold block">
+                    Auto-generate rollout timeline &amp; starter promo drafts
+                  </span>
+                  <span className="text-[11px] text-[var(--bento-muted)] block">
+                    Creates 5 release-date-anchored milestones (T-21 to T+7) and 3 editable promo drafts in your Content Engine.
+                  </span>
+                </div>
+              </label>
 
               <div className="flex items-center justify-end gap-3 pt-3 border-t border-[var(--bento-border)]">
                 <button

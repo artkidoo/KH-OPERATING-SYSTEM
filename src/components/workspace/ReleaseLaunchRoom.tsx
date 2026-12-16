@@ -17,6 +17,7 @@ import {
   TrendingUp,
 } from "lucide-react";
 import { api } from "../../services/api";
+import { useWorkspace } from "../../context/WorkspaceContext";
 import type {
   ArtistGrowthIntelligence,
   ArtistReleasePlan,
@@ -43,17 +44,26 @@ export function ReleaseLaunchRoom({
   onNavigateSection?: (section: string) => void;
   onRefresh: () => Promise<void> | void;
 }) {
+  const { workspaceNavIntent, setWorkspaceNavIntent, setArtworkLaunchIntent } = useWorkspace();
   const [tab, setTab] = useState<LaunchTab>("overview");
   const [milestones, setMilestones] = useState<Milestone[]>([]);
   const [contentItems, setContentItems] = useState<ContentItem[]>([]);
   const [goals, setGoals] = useState<WorkspaceGoal[]>([]);
   const [intelligence, setIntelligence] = useState<ArtistGrowthIntelligence | null>(null);
+  const [spotlightStatus, setSpotlightStatus] = useState<{
+    status: "none" | "draft" | "published";
+    slug: string;
+    title?: string;
+    updatedAt?: string;
+  } | null>(null);
   const [loading, setLoading] = useState(true);
   const [newTaskTitle, setNewTaskTitle] = useState("");
   const [newTaskDate, setNewTaskDate] = useState(release.releaseDate || "");
   const [newContentTitle, setNewContentTitle] = useState("");
   const [newContentDate, setNewContentDate] = useState(release.releaseDate || "");
   const [saving, setSaving] = useState(false);
+  const [seedingStarter, setSeedingStarter] = useState(false);
+  const [draftingSpotlight, setDraftingSpotlight] = useState(false);
 
   // Career Goal link state
   const [selectedGoalId, setSelectedGoalId] = useState<string>(
@@ -110,14 +120,24 @@ export function ReleaseLaunchRoom({
     setOutcomeNotes(release.growthPlan?.actualOutcomeNotes || "");
   }, [release.id, release.updatedAt]);
 
+  useEffect(() => {
+    if (
+      workspaceNavIntent?.releaseTab &&
+      (!workspaceNavIntent.releaseId || workspaceNavIntent.releaseId === release.id)
+    ) {
+      setTab(workspaceNavIntent.releaseTab);
+    }
+  }, [workspaceNavIntent?.releaseId, workspaceNavIntent?.releaseTab, workspaceNavIntent?.ts, release.id]);
+
   const load = async () => {
     setLoading(true);
     try {
-      const [milestoneRes, contentRes, goalsRes, intelRes] = await Promise.all([
+      const [milestoneRes, contentRes, goalsRes, intelRes, spotlightRes] = await Promise.all([
         api.milestones.list(workspaceId, undefined, release.id),
         api.contentItems.list(workspaceId),
         api.goals.list(workspaceId).catch(() => ({ goals: [] })),
         api.growth.getIntelligence(workspaceId).catch(() => null),
+        api.releases.getEditorialDraftStatus(workspaceId, release.id).catch(() => null),
       ]);
       setMilestones((milestoneRes.milestones || []).filter((item) => item.releaseId === release.id));
       setContentItems(
@@ -125,6 +145,14 @@ export function ReleaseLaunchRoom({
       );
       setGoals(goalsRes.goals || []);
       setIntelligence(intelRes?.intelligence || null);
+      if (spotlightRes) {
+        setSpotlightStatus({
+          status: spotlightRes.status ?? "none",
+          slug: spotlightRes.slug,
+          title: release.title,
+          updatedAt: spotlightRes.updatedAt || undefined,
+        });
+      }
     } catch (err: any) {
       onNotify(err?.message || "Unable to load this release workspace", "error");
     } finally {
@@ -270,6 +298,60 @@ export function ReleaseLaunchRoom({
     } finally {
       setSaving(false);
     }
+  };
+
+  const handleSyncStarterWorkflow = async () => {
+    setSeedingStarter(true);
+    try {
+      const res = await api.releases.syncStarterWorkflow(workspaceId, release.id, {
+        includeMilestones: true,
+        includeContent: true,
+      });
+      const milestonesCreated = res.createdMilestones?.length || 0;
+      const contentDraftsCreated = res.createdContentItems?.length || 0;
+      await load();
+      await onRefresh();
+      if (milestonesCreated === 0 && contentDraftsCreated === 0) {
+        onNotify("Starter rollout timeline and promo drafts are already set up for this release.", "info");
+      } else {
+        onNotify(
+          `Seeded ${milestonesCreated} rollout milestone${milestonesCreated === 1 ? "" : "s"} and ${contentDraftsCreated} starter promo draft${contentDraftsCreated === 1 ? "" : "s"}.`,
+          "success"
+        );
+      }
+    } catch (err: any) {
+      onNotify(err?.message || "Unable to generate starter release workflow", "error");
+    } finally {
+      setSeedingStarter(false);
+    }
+  };
+
+  const handleSaveEditorialSpotlightDraft = async () => {
+    setDraftingSpotlight(true);
+    try {
+      const res = await api.releases.createEditorialDraft(workspaceId, release.id);
+      await load();
+      await onRefresh();
+      onNotify(res.message || "KH / CULTURE editorial draft saved for human review.", "success");
+    } catch (err: any) {
+      onNotify(
+        err?.message || "Add cover artwork or song story/genre first to draft a spotlight.",
+        "error"
+      );
+    } finally {
+      setDraftingSpotlight(false);
+    }
+  };
+
+  const navigateWithReleaseContext = (targetSection: string) => {
+    if (targetSection === "content") {
+      setWorkspaceNavIntent({ contentFilterReleaseId: release.id });
+    } else if (targetSection === "playlists") {
+      setWorkspaceNavIntent({ growthTab: "playlists", pitchReleaseId: release.id });
+    } else if (targetSection === "artwork") {
+      setArtworkLaunchIntent({ releaseId: release.id, purpose: "cover_artwork" });
+    }
+    onNavigateSection?.(targetSection);
   };
 
   const copyText = async (text: string, label: string) => {
@@ -430,7 +512,7 @@ export function ReleaseLaunchRoom({
                       </p>
                       <button
                         type="button"
-                        onClick={() => onNavigateSection?.(releaseConnection.outcomeNextStep.targetSection)}
+                        onClick={() => navigateWithReleaseContext(releaseConnection.outcomeNextStep.targetSection)}
                         className="text-xs font-bold text-[var(--accent-pill-text)] hover:underline cursor-pointer inline-flex items-center gap-1"
                       >
                         <span>{releaseConnection.outcomeNextStep.actionLabel}</span>
@@ -455,6 +537,89 @@ export function ReleaseLaunchRoom({
                     ))}
                   </div>
                 </div>
+              </div>
+
+              {(milestones.length === 0 || contentItems.length === 0) && (
+                <div className="rounded-xl border border-[var(--accent-border)] bg-[var(--accent-light)] p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="space-y-0.5 min-w-0">
+                    <p className="text-xs font-bold text-[var(--bento-text)]">
+                      Jumpstart Release Rollout &amp; Content Plan
+                    </p>
+                    <p className="text-[11px] text-[var(--bento-muted)]">
+                      Seed date-anchored rollout milestones (T-21 to T+7) and 3 editable promo drafts in Content Engine without overwriting existing work.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={seedingStarter}
+                    onClick={() => void handleSyncStarterWorkflow()}
+                    className="shrink-0 min-h-10 inline-flex items-center gap-1.5 rounded-xl bg-theme-accent px-3.5 text-xs font-bold text-white cursor-pointer disabled:opacity-50"
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    <span>{seedingStarter ? "Generating..." : "Seed Rollout & Promo Drafts"}</span>
+                  </button>
+                </div>
+              )}
+
+              {/* KH / CULTURE Spotlight Editorial Gate */}
+              <div className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="space-y-0.5 min-w-0">
+                  <div className="flex items-center gap-2">
+                    <p className="text-xs font-bold text-[var(--bento-text)]">
+                      KH / CULTURE Release Spotlight
+                    </p>
+                    <span
+                      className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-bold uppercase ${
+                        spotlightStatus?.status === "published"
+                          ? "bg-emerald-500/15 text-emerald-500"
+                          : spotlightStatus?.status === "draft"
+                          ? "bg-amber-500/15 text-amber-400"
+                          : "bg-[var(--bento-bg)] text-[var(--bento-subtle)] border border-[var(--bento-border)]"
+                      }`}
+                    >
+                      {spotlightStatus?.status === "published"
+                        ? "Published"
+                        : spotlightStatus?.status === "draft"
+                        ? "Draft · Editor Review"
+                        : "Not Drafted"}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-[var(--bento-muted)]">
+                    {spotlightStatus?.status === "published"
+                      ? "Approved by KeedoHub Editorial and live on public KH / CULTURE."
+                      : spotlightStatus?.status === "draft"
+                      ? "Draft saved in Admin CMS. Human editorial review & approval is required before public publication."
+                      : "Prepare a human-reviewed editorial feature draft from this release's artwork, story, and links."}
+                  </p>
+                </div>
+
+                {spotlightStatus?.status === "published" ? (
+                  <a
+                    href={`/journal/${encodeURIComponent(spotlightStatus.slug)}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="shrink-0 min-h-10 inline-flex items-center gap-1.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] px-3 text-xs font-bold text-[var(--bento-text)] hover:border-[var(--accent-border)]"
+                  >
+                    <span>View Published Feature</span>
+                    <ExternalLink className="w-3.5 h-3.5 text-[var(--accent-pill-text)]" />
+                  </a>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={draftingSpotlight}
+                    onClick={() => void handleSaveEditorialSpotlightDraft()}
+                    className="shrink-0 min-h-10 inline-flex items-center gap-1.5 rounded-xl border border-[var(--accent-border)] bg-[var(--bento-bg)] hover:bg-[var(--accent-light)] px-3.5 text-xs font-bold text-[var(--bento-text)] cursor-pointer disabled:opacity-50"
+                  >
+                    <FileText className="w-3.5 h-3.5 text-[var(--accent-pill-text)]" />
+                    <span>
+                      {draftingSpotlight
+                        ? "Saving Draft..."
+                        : spotlightStatus?.status === "draft"
+                        ? "Refresh Spotlight Draft"
+                        : "Save KH / CULTURE Draft"}
+                    </span>
+                  </button>
+                )}
               </div>
 
               {/* Post-Release & Rollout Follow-Through */}
@@ -487,10 +652,10 @@ export function ReleaseLaunchRoom({
                           <button
                             type="button"
                             onClick={() => {
-                              if (act.id.startsWith("post_outcomes_")) {
+                              if (act.id === "post_record_outcomes" || act.id.startsWith("post_outcomes_")) {
                                 setTab("results");
                               } else {
-                                onNavigateSection?.(act.targetSection);
+                                navigateWithReleaseContext(act.targetSection);
                               }
                             }}
                             className="text-[11px] font-bold text-[var(--accent-pill-text)] hover:underline shrink-0 cursor-pointer"
@@ -508,6 +673,22 @@ export function ReleaseLaunchRoom({
 
           {tab === "timeline" && (
             <div className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-[11px] text-[var(--bento-muted)]">
+                  Tasks stay anchored to this release&apos;s target date ({release.releaseDate || "TBA"}).
+                </p>
+                {milestones.length === 0 && (
+                  <button
+                    type="button"
+                    disabled={seedingStarter}
+                    onClick={() => void handleSyncStarterWorkflow()}
+                    className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[var(--accent-border)] bg-[var(--accent-light)] px-3 text-[11px] font-bold text-[var(--accent-pill-text)] cursor-pointer disabled:opacity-50"
+                  >
+                    <Sparkles className="w-3 h-3" />
+                    <span>{seedingStarter ? "Seeding..." : "Seed T-21 to T+7 Rollout"}</span>
+                  </button>
+                )}
+              </div>
               <div className="grid gap-2 sm:grid-cols-[1fr_150px_auto]">
                 <input
                   value={newTaskTitle}
@@ -527,7 +708,7 @@ export function ReleaseLaunchRoom({
               </div>
               {milestones.length === 0 ? (
                 <p className="rounded-xl border border-dashed border-[var(--bento-border)] p-4 text-xs text-[var(--bento-muted)]">
-                  No release tasks yet. Add the first date-backed execution step.
+                  No release tasks yet. Add your first execution step above or seed the starter timeline.
                 </p>
               ) : (
                 <div className="space-y-2">
@@ -588,14 +769,14 @@ export function ReleaseLaunchRoom({
               </p>
 
               <div className="flex flex-wrap items-center gap-2">
-                <button type="button" onClick={() => onNavigateSection?.("creative-department")} className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-theme-accent px-3 text-xs font-bold cursor-pointer">
+                <button type="button" onClick={() => navigateWithReleaseContext("creative-department")} className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-theme-accent px-3 text-xs font-bold cursor-pointer">
                   <Sparkles className="w-3.5 h-3.5" />Open Creative Department
                 </button>
-                <button type="button" onClick={() => onNavigateSection?.("artwork")} className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-3 text-xs font-bold text-[var(--bento-text)] cursor-pointer">
+                <button type="button" onClick={() => navigateWithReleaseContext("artwork")} className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-3 text-xs font-bold text-[var(--bento-text)] cursor-pointer">
                   Open Artwork Studio
                 </button>
                 {(releaseConnection?.connectedCreative.pendingReviewCount || 0) > 0 && (
-                  <button type="button" onClick={() => onNavigateSection?.("review")} className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-amber-500/45 bg-[var(--bento-elevated)] px-3 text-xs font-bold text-amber-500 cursor-pointer">
+                  <button type="button" onClick={() => navigateWithReleaseContext("review")} className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-amber-500/45 bg-[var(--bento-elevated)] px-3 text-xs font-bold text-amber-500 cursor-pointer">
                     Review Studio Proofs ({releaseConnection?.connectedCreative.pendingReviewCount})
                   </button>
                 )}
@@ -605,6 +786,19 @@ export function ReleaseLaunchRoom({
 
           {tab === "content" && (
             <div className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-[11px] text-[var(--bento-muted)]">
+                  Promotional hooks, captions, and schedule items linked to this release.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => navigateWithReleaseContext("content")}
+                  className="text-xs font-bold text-[var(--accent-pill-text)] hover:underline cursor-pointer inline-flex items-center gap-1"
+                >
+                  <span>Open Full Content Engine</span>
+                  <ArrowRight className="w-3 h-3" />
+                </button>
+              </div>
               <div className="grid gap-2 sm:grid-cols-[1fr_150px_auto]">
                 <input value={newContentTitle} onChange={(event) => setNewContentTitle(event.target.value)} placeholder="Content item title" className="min-h-10 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-input)] px-3 text-sm" />
                 <input type="date" value={newContentDate} onChange={(event) => setNewContentDate(event.target.value)} className="min-h-10 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-input)] px-3 text-sm" />
@@ -782,7 +976,7 @@ export function ReleaseLaunchRoom({
                   </div>
                   <button
                     type="button"
-                    onClick={() => onNavigateSection?.(releaseConnection.outcomeNextStep.targetSection)}
+                    onClick={() => navigateWithReleaseContext(releaseConnection.outcomeNextStep.targetSection)}
                     className="shrink-0 min-h-[38px] inline-flex items-center gap-1 rounded-lg bg-theme-accent px-3 text-xs font-bold cursor-pointer"
                   >
                     <span>{releaseConnection.outcomeNextStep.actionLabel}</span>

@@ -559,10 +559,10 @@ export const WorkspaceVectorScene: React.FC<WorkspaceVectorSceneProps> = ({
           strokeWidth="1"
         />
 
-        {/* Left Multi-Tenant Input Nodes (Artist OS & Brand OS) */}
+        {/* Left Workspace Nodes (Artist DNA & Release Pipeline) */}
         <line x1="146" y1="38" x2="146" y2="212" stroke="var(--bento-border)" strokeWidth="1" />
 
-        {/* Artist OS Node */}
+        {/* Artist DNA Node */}
         <rect
           x="40"
           y="54"
@@ -579,7 +579,7 @@ export const WorkspaceVectorScene: React.FC<WorkspaceVectorSceneProps> = ({
         <rect x="76" y="81" width="34" height="3.5" rx="1.75" fill="var(--bento-muted)" fillOpacity="0.45" />
         <rect x="76" y="89" width="24" height="3" rx="1.5" fill={accent} fillOpacity="0.55" />
 
-        {/* Brand OS Node */}
+        {/* Release Pipeline Node */}
         <rect
           x="40"
           y="122"

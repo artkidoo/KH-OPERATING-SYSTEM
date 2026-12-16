@@ -41,6 +41,8 @@ All environment variables below are catalogued cleanly in `.env.example` (empty 
 | `SESSION_SECRET` | **Required** | **Yes** | None | Server secret (`>= 32` non-placeholder chars) and signing fallback. Note: opaque session tokens are 32-byte random tokens stored as SHA-256 hashes in DB (`sessions`). |
 | `SESSION_TTL_DAYS` | Optional | No | `30` | Session lifetime in days; stale expired sessions are pruned on startup/reload and access. |
 | `KEEDOHUB_PRIVATE_AUDIO_DIR` | **Required for Audio Persistence** | No | `./storage/private_audio` | Mount point for private artist master audio uploads (persistent disk / NFS / POSIX volume outside `dist/`). Ephemeral container storage loses uploaded audio across deploys. |
+| `KEEDOHUB_COVER_DIR` | Recommended for Persistent Covers | No | `./storage/covers` | Mount point for verified PNG/JPEG/WEBP cover artwork files served safely via `/uploads/covers/*`. |
+| `KEEDOHUB_ARTWORK_STUDIO_DIR` | Recommended for Artwork Studio | No | `./storage/artwork_studio` | Mount point for Artwork Studio generated masters and reference artwork assets. |
 | `ALLOW_DEMO_MODE` | Keep unset / `false` | No | `false` in prod | Keep disabled in production. Demo auth never grants `admin`/`super_admin`/`support`. |
 | `ADMIN_BOOTSTRAP_EMAIL` | Optional (Initial Seed) | Partial | Unset | Seeds initial `super_admin` on startup when paired with `ADMIN_BOOTSTRAP_PASSWORD`. Remove or rotate after provisioning. |
 | `ADMIN_BOOTSTRAP_PASSWORD` | Optional (Initial Seed) | **Yes** | Unset | Must be `>= 12` non-default characters in `NODE_ENV=production` (`server/db.ts` + `validateProductionConfig()`). |
@@ -50,6 +52,7 @@ All environment variables below are catalogued cleanly in `.env.example` (empty 
 | `KEEDOHUB_HTTP_LOGS` | Optional | No | `true` in non-test | Enables structured JSON `http_request` logs with `X-Request-Id` and automatic query/header secret redaction. |
 | `GEMINI_API_KEY` | Optional (AI Features) | **Yes** | Unset | Server-side `@google/genai` credential. Never bundled into `dist/assets/`. When absent, AI flows use deterministic non-AI fallbacks cleanly. |
 | `GEMINI_TEXT_MODEL` | Optional | No | `gemini-2.5-flash` | Overrides server Gemini text model centrally (`server/ai/geminiClient.ts`). |
+| `GEMINI_IMAGE_MODEL` | Optional | No | `gemini-2.5-flash-image` | Overrides server Gemini image generation model for Artwork Studio and cover direction (`server/ai/geminiClient.ts`). |
 | `RESEND_API_KEY` | Optional (Email Live Mode) | **Yes** | Unset | Enables live email delivery via Resend REST API. |
 | `SENDGRID_API_KEY` | Optional (Email Live Mode) | **Yes** | Unset | Enables live email delivery via SendGrid v3 API when `RESEND_API_KEY` is unset. |
 | `EMAIL_FROM` | Optional | No | `KeedoHub <no-reply@keedohub.com>` | Verified sender address matching Resend/SendGrid domain SPF/DKIM records. |

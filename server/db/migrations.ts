@@ -1703,6 +1703,21 @@ export function runDomainMigrations(data: DatabaseSchema): MigrationReport {
     };
     v26Touched = true;
   }
+  const legacySeoTitle = "KeedoHub — Creative Operating System for Music Artists & Brands";
+  const legacySeoDesc =
+    "Dedicated creative department for independent artists and modern brands in Lagos, Nigeria and worldwide.";
+  const seoCfg = (data.platform_settings as any).seoConfig;
+  if (seoCfg && (seoCfg.defaultTitle === legacySeoTitle || seoCfg.defaultDescription === legacySeoDesc)) {
+    if (seoCfg.defaultTitle === legacySeoTitle) {
+      seoCfg.defaultTitle = "KeedoHub — Artist Career Operating Platform";
+    }
+    if (seoCfg.defaultDescription === legacySeoDesc) {
+      seoCfg.defaultDescription =
+        "Artist Career Operating Platform helping independent and emerging music artists build identity, release music, grow audiences, and manage career milestones.";
+    }
+    seoCfg.updatedAt = new Date().toISOString();
+    v26Touched = true;
+  }
   if (v26Touched) {
     changed = true;
     appliedSteps.push("migrate_v26_artist_experience_m4");

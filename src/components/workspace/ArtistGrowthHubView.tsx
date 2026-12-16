@@ -44,12 +44,20 @@ export function ArtistGrowthHubView({
   onNavigateTab?: (tab: any) => void;
 }) {
   const { activeWorkspace } = useAuth();
-  const { releases } = useWorkspace();
-  const [subTab, setSubTab] = useState<GrowthHubSubTab>(initialTab);
+  const { releases, workspaceNavIntent } = useWorkspace();
+  const [subTab, setSubTab] = useState<GrowthHubSubTab>(
+    workspaceNavIntent?.growthTab || initialTab
+  );
 
   useEffect(() => {
     setSubTab(initialTab);
   }, [initialTab]);
+
+  useEffect(() => {
+    if (workspaceNavIntent?.growthTab) {
+      setSubTab(workspaceNavIntent.growthTab);
+    }
+  }, [workspaceNavIntent?.growthTab, workspaceNavIntent?.ts]);
 
   // Tab 1: Growth & Attribution
   const [overview, setOverview] = useState<ArtistGrowthOverview | null>(null);
@@ -106,6 +114,49 @@ export function ArtistGrowthHubView({
   const [collabRole, setCollabRole] = useState("");
 
   const activeReleases = releases.filter((r) => !r.archived && r.status !== "cancelled");
+
+  const applyReleaseToPitchForm = useCallback(
+    (relId: string) => {
+      setPitchReleaseId(relId);
+      const rel = activeReleases.find((r) => r.id === relId);
+      if (!rel) return;
+
+      const resolvedUrl =
+        rel.smartLinks?.spotify ||
+        rel.smartLinks?.appleMusic ||
+        rel.smartLinks?.presave ||
+        (rel.publicEnabled && rel.publicSlug && typeof window !== "undefined"
+          ? `${window.location.origin}/r/${rel.publicSlug}`
+          : "");
+      const suggestedNote = [
+        rel.genre ? `Genre: ${rel.genre}.` : "",
+        rel.songStory ? rel.songStory.slice(0, 180) : "",
+      ]
+        .filter(Boolean)
+        .join(" ");
+
+      setPitchTrackTitle((prev) =>
+        !prev.trim() || activeReleases.some((r) => r.title === prev) ? rel.title : prev
+      );
+      if (resolvedUrl) {
+        setPitchUrl((prev) =>
+          !prev.trim() || prev.includes("/r/") || prev.includes("open.spotify.com")
+            ? resolvedUrl
+            : prev
+        );
+      }
+      if (suggestedNote) {
+        setPitchNote((prev) => (!prev.trim() ? suggestedNote : prev));
+      }
+    },
+    [activeReleases]
+  );
+
+  useEffect(() => {
+    if (workspaceNavIntent?.pitchReleaseId) {
+      applyReleaseToPitchForm(workspaceNavIntent.pitchReleaseId);
+    }
+  }, [workspaceNavIntent?.pitchReleaseId, workspaceNavIntent?.ts]);
 
   const loadGrowth = useCallback(async (enhance = false) => {
     if (!activeWorkspace?.id) return;
@@ -918,7 +969,7 @@ export function ArtistGrowthHubView({
                 />
                 <select
                   value={pitchReleaseId}
-                  onChange={(e) => setPitchReleaseId(e.target.value)}
+                  onChange={(e) => applyReleaseToPitchForm(e.target.value)}
                   className="rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)]"
                 >
                   <option value="">Optional linked release</option>

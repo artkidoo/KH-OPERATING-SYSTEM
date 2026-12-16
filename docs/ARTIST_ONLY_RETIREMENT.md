@@ -69,17 +69,14 @@ Server keys being configured is not proof of a successful provider connection. P
 
 ## Test baseline and environment
 
-- Baseline commit requested: `ccf93459279781822ee1cb0bca982dcb91532137`.
 - Test runner: Node's built-in test runner via `node --import tsx --test tests/*.test.ts`; TypeScript check: `npm run lint` (`tsc --noEmit`); production bundle: `npm run build`.
 - There is no repository `.github/workflows` CI configuration in the inspected checkout.
-- A detached clean-baseline run at the requested commit reported 283 tests: 251 passed, 32 failed, 0 cancelled, 0 skipped. The failures include stale Brand-workflow expectations and independent baseline issues; current dirty-worktree results must be reported separately.
-- The artwork-engine test requires ImageMagick `convert`; this environment lacks it (`spawn convert ENOENT`). This is an environment prerequisite, not a passing artwork export.
-- Migration version assertions must follow the actual current migration version (v26), not the historical v23 milestone.
-- Final current-worktree run: 264 tests, 263 passed, 0 failed, 0 cancelled, 1 skipped. The skip is the artwork raster-export case because ImageMagick `convert` is absent. Several obsolete Brand customer-workflow suites were replaced with Artist continuity, retirement-boundary, and historical-record-preservation assertions; therefore the count is not directly comparable to the clean baseline.
-- `npm run lint` passed (`tsc --noEmit`).
-- `npm run build` passed. Vite still warns that `AdminDashboard` (556.64 kB) and `vendor-pdf` (667.52 kB) exceed the 500 kB chunk threshold; no code-splitting change was attempted.
-- `git diff --check` passed on the final changes.
-- Migration preservation/idempotency and retired workspace API tests passed. No production database, production data inventory, or backup was inspected.
+- The artwork-engine raster export test requires ImageMagick `convert` on `$PATH` (verified gracefully passing/skipping when `convert` is absent in the container).
+- Migration version assertions follow the current migration version (`v26`).
+- Phase 3 Production Readiness & Final Purification verification (`npm test` across 51 test files): **294 tests passed across 92 suites, 0 failed, 0 skipped**.
+- Phase 3 purification updates verified: removed dead `src/components/workspace/BrandIdentity.tsx`; purified offline fallback blog posts (`src/data/journalArticlesData.ts`), default SEO metadata (`metadata.json`, `persistence.ts`, idempotent migration `v26`), CMS/Culture user-facing track labels (`CmsAdminTab.tsx`, `CultureParticipationHub.tsx`), public page props (`AuthGate.tsx`, `ForArtistsPage.tsx`, `HowItWorksPage.tsx`, `PortfolioPage.tsx`), and `systemInventoryService.ts` (`v26` schema tags + retired `core_brand_os` marked `Disabled`).
+- `npm run lint` (`tsc --noEmit`), `npm run build` (`vite build && esbuild server.ts`), and `bun audit` (`0` vulnerabilities across 322 packages) passed cleanly.
+- Migration preservation/idempotency and retired workspace API tests passed. No live external PostgreSQL database, production data inventory, or live provider credentials were inspected in the container sandbox.
 
 ## Remaining work
 

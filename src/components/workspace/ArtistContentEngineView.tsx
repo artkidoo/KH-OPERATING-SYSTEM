@@ -86,14 +86,16 @@ export function ArtistContentEngineView({
   onNavigateSection: (sec: string) => void;
 }) {
   const { activeWorkspace } = useAuth();
-  const { releases, activeRelease, refreshWorkspace } = useWorkspace();
+  const { releases, activeRelease, workspaceNavIntent, refreshWorkspace } = useWorkspace();
 
   const [items, setItems] = useState<ContentItem[]>([]);
   const [pillars, setPillars] = useState<any[]>([]);
   const [gaps, setGaps] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
 
-  const [filterReleaseId, setFilterReleaseId] = useState<string>("all");
+  const [filterReleaseId, setFilterReleaseId] = useState<string>(
+    workspaceNavIntent?.contentFilterReleaseId || "all"
+  );
   const [filterPillar, setFilterPillar] = useState<string>("all");
   const [filterStatus, setFilterStatus] = useState<string>("all");
   const [groupBy, setGroupBy] = useState<"cycle" | "release" | "pillar">("cycle");
@@ -170,10 +172,31 @@ export function ArtistContentEngineView({
   }, [loadEngine]);
 
   useEffect(() => {
+    if (
+      workspaceNavIntent?.contentFilterReleaseId &&
+      visibleReleases.some((r) => r.id === workspaceNavIntent.contentFilterReleaseId)
+    ) {
+      setFilterReleaseId(workspaceNavIntent.contentFilterReleaseId);
+      setFormReleaseId(workspaceNavIntent.contentFilterReleaseId);
+    }
+  }, [workspaceNavIntent?.contentFilterReleaseId, workspaceNavIntent?.ts, visibleReleases]);
+
+  useEffect(() => {
     if (!formReleaseId && visibleReleases[0]?.id) {
       setFormReleaseId(visibleReleases[0].id);
     }
   }, [formReleaseId, visibleReleases]);
+
+  useEffect(() => {
+    if (!selectedFormRelease) return;
+    if (!formCta.trim() || formCta === "Stream / Save via Smart Link" || formCta.startsWith("Listen via /r/")) {
+      if (selectedFormRelease.publicEnabled && selectedFormRelease.publicSlug) {
+        setFormCta(`Listen via /r/${selectedFormRelease.publicSlug}`);
+      } else {
+        setFormCta("Stream / Save via Smart Link");
+      }
+    }
+  }, [selectedFormRelease?.id]);
 
   const pillarOptions = useMemo(() => {
     const names = new Set<string>(pillars.map((p) => p.name).filter(Boolean));
