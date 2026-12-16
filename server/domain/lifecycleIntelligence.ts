@@ -407,8 +407,8 @@ export function deriveLifecycleState(
   const daysSinceActivity = (nowMs - latestActivityMs) / (1000 * 60 * 60 * 24);
 
   // Check active workflow signals
-  const jobsAwaitingClientReview = productionJobs.filter(
-    (j) => j.status === "CLIENT_REVIEW" || j.status === "REVISION_REQUESTED"
+  const jobsAwaitingClientReview = productionJobs.filter((j) =>
+    ["CLIENT_REVIEW", "IN_REVIEW", "AWAITING_REVIEW"].includes(String(j.status || "").toUpperCase())
   );
   const requestsNeedsClarification = creativeRequests.filter(
     (r: any) =>
@@ -419,7 +419,9 @@ export function deriveLifecycleState(
     (j) => j.status === "DELIVERED" || j.status === "APPROVED"
   );
   const activeProduction = productionJobs.filter((j) =>
-    ["QUEUED", "ASSIGNED", "IN_PRODUCTION", "INTERNAL_QC"].includes(j.status)
+    ["QUEUED", "ASSIGNED", "IN_PRODUCTION", "INTERNAL_QC", "INTERNAL_REVIEW", "REVISION_REQUESTED"].includes(
+      String(j.status || "").toUpperCase()
+    )
   );
   const openRequests = creativeRequests.filter(
     (r: any) =>
@@ -614,8 +616,8 @@ export function buildContextualGuidance(
   }
 
   // 2. Client review / clarification urgent attention
-  const reviewJob = productionJobs.find(
-    (j) => j.status === "CLIENT_REVIEW" || j.status === "REVISION_REQUESTED"
+  const reviewJob = productionJobs.find((j) =>
+    ["CLIENT_REVIEW", "IN_REVIEW", "AWAITING_REVIEW"].includes(String(j.status || "").toUpperCase())
   );
   if (reviewJob) {
     candidates.push({

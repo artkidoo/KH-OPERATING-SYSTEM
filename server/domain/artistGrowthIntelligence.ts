@@ -9,6 +9,7 @@ import type {
   ReleaseGrowthConnection,
 } from "../../src/types";
 import type { Database, MilestoneRecord, ReleaseRecord, WorkspaceGoalRecord } from "../db";
+import { isCoverArtworkRequest, resolveCoverMilestoneState } from "./artistReleaseOS";
 
 function toDateOnly(raw?: string | null): string | null {
   if (!raw) return null;
@@ -112,6 +113,7 @@ function resolveCandidateNextActions(params: {
   releaseConnections: ReleaseGrowthConnection[];
   productionJobs: ReturnType<Database["getProductionJobs"]>;
   creativeRequests: ReturnType<Database["getCreativeRequests"]>;
+  assets: ReturnType<Database["getAssets"]>;
   contentItems: ReturnType<Database["getContentItems"]>;
   subscribedFans: ReturnType<Database["getArtistFans"]>;
   opportunities: ReturnType<Database["getArtistOpportunities"]>;
@@ -127,6 +129,7 @@ function resolveCandidateNextActions(params: {
     releaseConnections,
     productionJobs,
     creativeRequests,
+    assets,
     contentItems,
     subscribedFans,
     opportunities,
@@ -136,7 +139,7 @@ function resolveCandidateNextActions(params: {
 
   const candidates: ArtistNextAction[] = [];
 
-  // Rule 1: Pending studio proofs awaiting artist approval
+  // Rule 1A: Pending studio proofs awaiting artist approval
   const reviewPendingJobs = productionJobs.filter((j) =>
     ["CLIENT_REVIEW", "IN_REVIEW", "AWAITING_REVIEW"].includes(String(j.status || "").toUpperCase())
   );
@@ -153,10 +156,29 @@ function resolveCandidateNextActions(params: {
     ]
       .sort()
       .join(",");
+    const includesCoverReview =
+      reviewPendingJobs.some((j) =>
+        isCoverArtworkRequest({
+          serviceId: j.serviceId,
+          serviceName: j.serviceName,
+          releaseAssetKey: j.releaseAssetKey,
+        })
+      ) ||
+      reviewPendingRequests.some((r: any) =>
+        isCoverArtworkRequest({
+          serviceId: r.serviceId,
+          serviceName: r.serviceName,
+          requestType: r.requestType,
+          releaseAssetKey: r.releaseAssetKey,
+          metadata: r.metadata,
+        })
+      );
     candidates.push({
       id: "na_pending_studio_review",
       title: `Review ${reviewCount} studio proof${reviewCount === 1 ? "" : "s"} awaiting your approval`,
-      reason: "Completed production drafts are waiting in your Review Room before final delivery.",
+      reason: includesCoverReview
+        ? "Completed studio proofs are waiting in your Review Room. Approving your cover artwork unlocks downstream release rollout assets."
+        : "Completed production drafts are waiting in your Review Room before final delivery.",
       priority: "urgent",
       category: "creative",
       actionLabel: "Open Review Room",
@@ -168,7 +190,34 @@ function resolveCandidateNextActions(params: {
     });
   }
 
+  // Rule 1B: Briefs awaiting customer clarification before production can proceed
+  const clarificationRequests = creativeRequests.filter(
+    (req: any) =>
+      String(req.lifecycleStatus || req.status || "").toUpperCase() === "CLARIFICATION_REQUESTED" ||
+      String(req.briefReadiness?.status || "") === "clarification_requested"
+  );
+  for (const req of clarificationRequests) {
+    const briefTitle = req.title || req.serviceName || "Creative Brief";
+    candidates.push({
+      id: `na_clarify_brief_${req.id}`,
+      title: `Reply to studio clarification for "${briefTitle}"`,
+      reason:
+        (req as any).briefReadiness?.missingNotes ||
+        "Studio producers requested additional details before this request can move into production.",
+      priority: "urgent",
+      category: "creative",
+      actionLabel: "Reply in My Work",
+      targetSection: "requests",
+      targetReleaseId: req.releaseId || (req as any).metadata?.releaseId,
+      ruleBasis: `Creative request "${briefTitle}" is in CLARIFICATION_REQUESTED state`,
+      canComplete: false,
+      completionNote: "Completes automatically once clarification is submitted in My Work.",
+      conditionSignature: `clarify:${req.id}:${req.updatedAt || ""}`,
+    });
+  }
+
   // Rule 2 & 3: Approaching or active releases missing cover, audio, or connected content
+  const activeReleaseById = new Map(activeReleases.map((r) => [r.id, r]));
   const sortedUpcoming = [...releaseConnections].sort((a, b) => {
     const aDays = a.daysUntilRelease ?? 9999;
     const bDays = b.daysUntilRelease ?? 9999;
@@ -176,7 +225,27 @@ function resolveCandidateNextActions(params: {
   });
 
   for (const rc of sortedUpcoming) {
-    if (!rc.connectedCreative.coverReady) {
+    const relRecord = activeReleaseById.get(rc.releaseId);
+    const coverMilestone = relRecord
+      ? resolveCoverMilestoneState(relRecord, creativeRequests, productionJobs, assets)
+      : null;
+    const hasOpenCoverClarification = clarificationRequests.some(
+      (req: any) =>
+        (req.releaseId || req.metadata?.releaseId) === rc.releaseId &&
+        isCoverArtworkRequest({
+          serviceId: req.serviceId,
+          serviceName: req.serviceName,
+          requestType: req.requestType,
+          releaseAssetKey: req.releaseAssetKey,
+          metadata: req.metadata,
+        })
+    );
+    const coverNeedsInitialAction =
+      !rc.connectedCreative.coverReady &&
+      !hasOpenCoverClarification &&
+      (!coverMilestone || coverMilestone.status === "not_requested");
+
+    if (coverNeedsInitialAction) {
       const daysLeft = rc.daysUntilRelease;
       const isSoon = daysLeft !== null && daysLeft <= 21;
       candidates.push({
@@ -1011,6 +1080,7 @@ export function buildArtistGrowthIntelligence(
     releaseConnections,
     productionJobs,
     creativeRequests,
+    assets,
     contentItems,
     subscribedFans,
     opportunities,

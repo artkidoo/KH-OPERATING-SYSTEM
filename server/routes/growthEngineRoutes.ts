@@ -148,6 +148,12 @@ export function registerGrowthEngineRoutes(apiRouter: Router, deps: GrowthRouteD
         if (!ms) {
           return res.status(404).json({ error: "Referenced milestone not found in this workspace" });
         }
+      } else if (actionId.startsWith("na_clarify_brief_")) {
+        const reqId = actionId.slice("na_clarify_brief_".length);
+        const reqRec = db.getCreativeRequests(workspaceId).find((r) => r.id === reqId);
+        if (!reqRec) {
+          return res.status(404).json({ error: "Referenced creative request not found in this workspace" });
+        }
       } else if (actionId.startsWith("na_overdue_content_")) {
         const contentId = actionId.slice("na_overdue_content_".length);
         const ci = db.getContentItems(workspaceId).find((c) => c.id === contentId);
