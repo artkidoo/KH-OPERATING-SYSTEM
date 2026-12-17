@@ -154,7 +154,16 @@ describe("Phase 15 — Central Document Governance, Art-Directed System & Approv
   it("verifies Admin Document Studio overview, CRUD, versioning, duplicate, and RBAC", async () => {
     const overviewRes = await apiFetch("/api/admin/document-studio/overview", { token: adminToken });
     assert.equal(overviewRes.status, 200);
-    assert.ok(overviewRes.json.templates.length >= 18);
+    assert.equal(overviewRes.json.templates.length, 10);
+    assert.ok(overviewRes.json.templates.every((t: any) => t.audience === "artist"));
+    assert.equal(
+      overviewRes.json.templates.filter((t: any) => t.scope === "evergreen").length,
+      7
+    );
+    assert.equal(
+      overviewRes.json.templates.filter((t: any) => t.scope === "release_specific").length,
+      3
+    );
 
     // Support can read overview, but receives 403 on mutations
     const supportRead = await apiFetch("/api/admin/document-studio/overview", { token: supportToken });
@@ -211,8 +220,13 @@ describe("Phase 15 — Central Document Governance, Art-Directed System & Approv
     assert.equal(pubRes.status, 200);
     assert.equal(pubRes.json.template.lifecycle, "published");
 
-    // Cleanly archive created drafts after verification so later assertions see clean state
+    // Cleanly archive created drafts after verification so later assertions see the clean 10-template catalog
     await apiFetch(`/api/admin/document-studio/templates/${dupRes.json.template.id}/lifecycle`, {
+      method: "PATCH",
+      token: adminToken,
+      body: { lifecycle: "archived" },
+    });
+    await apiFetch(`/api/admin/document-studio/templates/tour-rider-draft/lifecycle`, {
       method: "PATCH",
       token: adminToken,
       body: { lifecycle: "archived" },
@@ -225,7 +239,11 @@ describe("Phase 15 — Central Document Governance, Art-Directed System & Approv
     });
     assert.equal(artistCat.status, 200);
     assert.ok(artistCat.json.identityContext.displayName);
-    assert.ok(artistCat.json.templates.some((t: any) => t.id === "artist-epk"));
+    assert.equal(artistCat.json.templates.length, 10);
+    const epkTpl = artistCat.json.templates.find((t: any) => t.id === "artist-epk");
+    const onesheetTpl = artistCat.json.templates.find((t: any) => t.id === "artist-release-onesheet");
+    assert.equal(epkTpl?.scope, "evergreen");
+    assert.equal(onesheetTpl?.scope, "release_specific");
     assert.ok(
       !artistCat.json.templates.some((t: any) => t.id === "brand-company-profile"),
       "Brand-only templates must not appear in Artist workspace catalog"
@@ -377,6 +395,34 @@ describe("Phase 15 — Central Document Governance, Art-Directed System & Approv
       { token: brandToken }
     );
     assert.equal(dlWrongToken.status, 403);
+
+    // 5. Release-specific document request links explicitly to a selected release
+    const relRes = await apiFetch(`/api/workspaces/${artistWorkspaceId}/releases`, {
+      method: "POST",
+      token: artistToken,
+      body: {
+        title: "Autumn Horizon",
+        artistName: "Seeded Test Artist",
+        releaseType: "Single",
+        releaseDate: "2027-10-15",
+      },
+    });
+    assert.equal(relRes.status, 201);
+    const linkedReleaseId = relRes.json.release.id;
+
+    const releaseDocReq = await apiFetch(`/api/workspaces/${artistWorkspaceId}/document-requests`, {
+      method: "POST",
+      token: artistToken,
+      body: {
+        templateId: "artist-release-onesheet",
+        releaseId: linkedReleaseId,
+        requestDetails: "Single one-sheet for DSP and radio outreach.",
+      },
+    });
+    assert.equal(releaseDocReq.status, 201);
+    assert.equal(releaseDocReq.json.request.scope, "release_specific");
+    assert.equal(releaseDocReq.json.request.releaseId, linkedReleaseId);
+    assert.equal(releaseDocReq.json.request.releaseTitle, "Autumn Horizon");
   });
 
   it("verifies v12 database migration idempotence and non-destructive preservation of legacy records", () => {

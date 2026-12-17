@@ -22,6 +22,8 @@ import {
 } from "lucide-react";
 import { SystemAdminRole } from "../../types";
 import {
+  ARTIST_DOCUMENT_CATEGORY_LABELS,
+  ARTIST_DOCUMENT_TYPE_ORDER,
   BusinessDocumentField,
   BusinessDocumentTemplate,
   BusinessDocumentType,
@@ -30,9 +32,9 @@ import {
   DocumentDesignFamily,
   DocumentLifecycle,
   DocumentPageFormat,
+  DocumentScope,
   businessDocumentCategoryLabels,
   businessDocumentTypeLabels,
-  businessDocumentTypeOrder,
   defaultBusinessDocumentTemplates,
 } from "../../data/businessDocuments";
 import {
@@ -127,7 +129,7 @@ export const DocumentTemplateManagementTab: React.FC<DocumentTemplateManagementT
 
   // Filters
   const [searchQuery, setSearchQuery] = useState("");
-  const [audienceFilter, setAudienceFilter] = useState<"all" | DocumentAudience>("all");
+  const [scopeFilter, setScopeFilter] = useState<"all" | DocumentScope>("all");
   const [lifecycleFilter, setLifecycleFilter] = useState<"all" | DocumentLifecycle>("all");
   const [categoryFilter, setCategoryFilter] = useState<string>("all");
   const [requestStatusFilter, setRequestStatusFilter] = useState<string>("all");
@@ -135,7 +137,6 @@ export const DocumentTemplateManagementTab: React.FC<DocumentTemplateManagementT
   // Studio Template Editor / Create Modals
   const [editingTemplate, setEditingTemplate] = useState<BusinessDocumentTemplate | null>(null);
   const [editorVersionNote, setEditorVersionNote] = useState("Refined layout and schema bindings");
-  const [editorPersona, setEditorPersona] = useState<"brand" | "artist">("artist");
   const [editorPreviewWatermark, setEditorPreviewWatermark] = useState(false);
   const [isSavingTemplate, setIsSavingTemplate] = useState(false);
 
@@ -143,9 +144,9 @@ export const DocumentTemplateManagementTab: React.FC<DocumentTemplateManagementT
   const [createForm, setCreateForm] = useState({
     name: "",
     description: "",
-    category: "communication" as BusinessDocumentTemplate["category"],
-    documentType: "proposal" as BusinessDocumentType,
-    audience: "artist" as DocumentAudience,
+    category: "artist_press" as BusinessDocumentTemplate["category"],
+    documentType: "epk" as BusinessDocumentType,
+    scope: "evergreen" as DocumentScope,
     designFamily: "editorial" as DocumentDesignFamily,
     pageFormat: "A4" as DocumentPageFormat,
     accessTier: "all" as "all" | "pro",
@@ -154,8 +155,7 @@ export const DocumentTemplateManagementTab: React.FC<DocumentTemplateManagementT
 
   // Design System explorer state
   const [specimenFamily, setSpecimenFamily] = useState<DocumentDesignFamily>("editorial");
-  const [specimenTemplateId, setSpecimenTemplateId] = useState<string>("company-profile-editorial");
-  const [specimenPersona, setSpecimenPersona] = useState<"brand" | "artist">("artist");
+  const [specimenTemplateId, setSpecimenTemplateId] = useState<string>("artist-epk");
 
   // Request inspection & approval drawer
   const [activeRequest, setActiveRequest] = useState<DocumentRequestDto | null>(null);
@@ -201,16 +201,15 @@ export const DocumentTemplateManagementTab: React.FC<DocumentTemplateManagementT
       draftsOrUnpub,
       pendingReqs,
       issued: generatedDocs.length,
-      artistCount: templates.filter((t) => t.audience === "artist").length,
-      brandCount: templates.filter((t) => t.audience === "brand").length,
-      sharedCount: templates.filter((t) => (t.audience || "shared") === "shared").length,
+      evergreenCount: templates.filter((t) => (t.scope || "evergreen") === "evergreen").length,
+      releaseScopedCount: templates.filter((t) => t.scope === "release_specific").length,
     };
   }, [templates, requests, generatedDocs]);
 
   const filteredTemplates = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return templates.filter((t) => {
-      if (audienceFilter !== "all" && (t.audience || "shared") !== audienceFilter) return false;
+      if (scopeFilter !== "all" && (t.scope || "evergreen") !== scopeFilter) return false;
       if (lifecycleFilter !== "all" && (t.lifecycle || "published") !== lifecycleFilter) return false;
       if (categoryFilter !== "all" && t.category !== categoryFilter) return false;
       if (
@@ -223,7 +222,7 @@ export const DocumentTemplateManagementTab: React.FC<DocumentTemplateManagementT
       }
       return true;
     });
-  }, [templates, audienceFilter, lifecycleFilter, categoryFilter, searchQuery]);
+  }, [templates, scopeFilter, lifecycleFilter, categoryFilter, searchQuery]);
 
   const filteredRequests = useMemo(() => {
     if (requestStatusFilter === "all") return requests;
@@ -261,7 +260,6 @@ export const DocumentTemplateManagementTab: React.FC<DocumentTemplateManagementT
 
   const openTemplateEditor = (tpl: BusinessDocumentTemplate) => {
     setEditingTemplate(JSON.parse(JSON.stringify(tpl)));
-    setEditorPersona(tpl.audience === "brand" ? "brand" : "artist");
     setEditorVersionNote("Updated master template layout and fields");
     setEditorPreviewWatermark(false);
   };
@@ -302,7 +300,8 @@ export const DocumentTemplateManagementTab: React.FC<DocumentTemplateManagementT
           `Central master template for ${businessDocumentTypeLabels[createForm.documentType] || createForm.documentType}.`,
         category: createForm.category,
         documentType: createForm.documentType,
-        audience: createForm.audience,
+        audience: "artist" as DocumentAudience,
+        scope: createForm.scope,
         designFamily: createForm.designFamily,
         pageFormat: createForm.pageFormat,
         accessTier: createForm.accessTier,
@@ -450,8 +449,8 @@ export const DocumentTemplateManagementTab: React.FC<DocumentTemplateManagementT
         <div className="space-y-6">
           <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
             {[
-              { label: "Total Masters", val: stats.total, sub: `${stats.artistCount} Artist · ${stats.sharedCount} Shared${stats.brandCount > 0 ? ` · ${stats.brandCount} Legacy` : ""}` },
-              { label: "Published", val: stats.published, sub: "Available in workspaces" },
+              { label: "Master Templates", val: stats.total, sub: `${stats.evergreenCount} Evergreen · ${stats.releaseScopedCount} Release-Specific` },
+              { label: "Published", val: stats.published, sub: "Synced directly to Artists" },
               { label: "Pending Review", val: stats.pendingReqs, sub: "Active approval queue" },
               { label: "Issued Personalized", val: stats.issued, sub: "Authorized deliverables" },
               { label: "Draft / Unpublished", val: stats.draftsOrUnpub, sub: "Hidden from workspaces" },
@@ -560,16 +559,20 @@ export const DocumentTemplateManagementTab: React.FC<DocumentTemplateManagementT
                 className="w-60 rounded-xl bg-background border border-border px-3 py-2 text-xs text-foreground"
               />
               <div className="flex items-center gap-1 p-1 rounded-xl bg-muted/60 border border-border/60">
-                {(["all", "artist", "shared", "brand"] as const).map((aud) => (
+                {([
+                  { id: "all", label: "All Scopes" },
+                  { id: "evergreen", label: "Evergreen Career" },
+                  { id: "release_specific", label: "Release-Specific" },
+                ] as const).map((sc) => (
                   <button
-                    key={aud}
+                    key={sc.id}
                     type="button"
-                    onClick={() => setAudienceFilter(aud)}
-                    className={`px-2.5 py-1 rounded-lg text-xs font-semibold cursor-pointer capitalize whitespace-nowrap ${
-                      audienceFilter === aud ? "bg-card text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground"
+                    onClick={() => setScopeFilter(sc.id)}
+                    className={`px-2.5 py-1 rounded-lg text-xs font-semibold cursor-pointer whitespace-nowrap ${
+                      scopeFilter === sc.id ? "bg-card text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground"
                     }`}
                   >
-                    {aud === "all" ? "All Tracks" : aud === "brand" ? "Legacy Brand" : aud}
+                    {sc.label}
                   </button>
                 ))}
               </div>
@@ -597,7 +600,7 @@ export const DocumentTemplateManagementTab: React.FC<DocumentTemplateManagementT
                 className="rounded-xl bg-background border border-border px-3 py-2 text-xs text-foreground"
               >
                 <option value="all">All Categories</option>
-                {Object.entries(businessDocumentCategoryLabels).map(([k, lbl]) => (
+                {Object.entries(ARTIST_DOCUMENT_CATEGORY_LABELS).map(([k, lbl]) => (
                   <option key={k} value={k}>
                     {lbl}
                   </option>
@@ -611,7 +614,6 @@ export const DocumentTemplateManagementTab: React.FC<DocumentTemplateManagementT
             {filteredTemplates.map((tpl) => {
               const lifecycle = tpl.lifecycle || "published";
               const isPublished = lifecycle === "published";
-              const personaCtx = tpl.audience === "artist" ? SAMPLE_ARTIST_IDENTITY : SAMPLE_BRAND_IDENTITY;
 
               return (
                 <article
@@ -629,7 +631,7 @@ export const DocumentTemplateManagementTab: React.FC<DocumentTemplateManagementT
                       <DocumentRenderer
                         template={tpl}
                         mode="thumbnail"
-                        identityContext={personaCtx}
+                        identityContext={SAMPLE_ARTIST_IDENTITY}
                       />
                     </button>
                   </div>
@@ -639,7 +641,7 @@ export const DocumentTemplateManagementTab: React.FC<DocumentTemplateManagementT
                     <div className="space-y-1.5">
                       <div className="flex items-center justify-between gap-2 text-[11px] font-mono text-muted-foreground">
                         <span className="truncate">
-                          {(tpl.audience || "shared").toUpperCase()} · v{tpl.version || 1} · {tpl.pageFormat || "A4"}
+                          {tpl.scope === "release_specific" ? "RELEASE" : "EVERGREEN"} · v{tpl.version || 1} · {tpl.pageFormat || "A4"}
                         </span>
                         <span
                           className={`font-semibold capitalize shrink-0 ${
@@ -783,21 +785,6 @@ export const DocumentTemplateManagementTab: React.FC<DocumentTemplateManagementT
                     ))}
                   </select>
                 </div>
-
-                <div className="flex items-center gap-1 p-1 rounded-xl bg-muted/60 border border-border/60">
-                  {(["artist", "brand"] as const).map((p) => (
-                    <button
-                      key={p}
-                      type="button"
-                      onClick={() => setSpecimenPersona(p)}
-                      className={`flex-1 py-1.5 rounded-lg text-xs font-semibold cursor-pointer capitalize ${
-                        specimenPersona === p ? "bg-card text-foreground shadow-xs" : "text-muted-foreground"
-                      }`}
-                    >
-                      {p === "brand" ? "Legacy Brand" : "Artist"} Sample
-                    </button>
-                  ))}
-                </div>
               </div>
             </div>
           </div>
@@ -820,7 +807,7 @@ export const DocumentTemplateManagementTab: React.FC<DocumentTemplateManagementT
             <DocumentRenderer
               template={specimenTemplate}
               designFamily={specimenFamily}
-              identityContext={specimenPersona === "artist" ? SAMPLE_ARTIST_IDENTITY : SAMPLE_BRAND_IDENTITY}
+              identityContext={SAMPLE_ARTIST_IDENTITY}
             />
           </div>
         </div>
@@ -1228,7 +1215,7 @@ export const DocumentTemplateManagementTab: React.FC<DocumentTemplateManagementT
                   }
                   className="w-full rounded-xl bg-background border border-border px-3 py-2 text-foreground"
                 >
-                  {businessDocumentTypeOrder.map((t) => (
+                  {ARTIST_DOCUMENT_TYPE_ORDER.map((t) => (
                     <option key={t} value={t}>
                       {businessDocumentTypeLabels[t]}
                     </option>
@@ -1248,7 +1235,7 @@ export const DocumentTemplateManagementTab: React.FC<DocumentTemplateManagementT
                   }
                   className="w-full rounded-xl bg-background border border-border px-3 py-2 text-foreground"
                 >
-                  {Object.entries(businessDocumentCategoryLabels).map(([k, lbl]) => (
+                  {Object.entries(ARTIST_DOCUMENT_CATEGORY_LABELS).map(([k, lbl]) => (
                     <option key={k} value={k}>
                       {lbl}
                     </option>
@@ -1257,17 +1244,16 @@ export const DocumentTemplateManagementTab: React.FC<DocumentTemplateManagementT
               </div>
 
               <div>
-                <label className="block font-semibold text-foreground mb-1">Workspace Audience</label>
+                <label className="block font-semibold text-foreground mb-1">Document Scope</label>
                 <select
-                  value={createForm.audience}
+                  value={createForm.scope}
                   onChange={(e) =>
-                    setCreateForm({ ...createForm, audience: e.target.value as DocumentAudience })
+                    setCreateForm({ ...createForm, scope: e.target.value as DocumentScope })
                   }
                   className="w-full rounded-xl bg-background border border-border px-3 py-2 text-foreground"
                 >
-                  <option value="shared">Shared (Artist &amp; Brand)</option>
-                  <option value="brand">Brand Only</option>
-                  <option value="artist">Artist Only</option>
+                  <option value="evergreen">Evergreen Career Document</option>
+                  <option value="release_specific">Release-Specific Document</option>
                 </select>
               </div>
 
@@ -1414,21 +1400,20 @@ export const DocumentTemplateManagementTab: React.FC<DocumentTemplateManagementT
 
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label className="block font-semibold text-foreground mb-1">Audience Track</label>
+                    <label className="block font-semibold text-foreground mb-1">Document Scope</label>
                     <select
                       disabled={!canManage}
-                      value={editingTemplate.audience || "shared"}
+                      value={editingTemplate.scope || "evergreen"}
                       onChange={(e) =>
                         setEditingTemplate({
                           ...editingTemplate,
-                          audience: e.target.value as DocumentAudience,
+                          scope: e.target.value as DocumentScope,
                         })
                       }
                       className="w-full rounded-xl bg-background border border-border px-2.5 py-2 text-foreground"
                     >
-                      <option value="shared">Shared (Both)</option>
-                      <option value="brand">Brand Only</option>
-                      <option value="artist">Artist Only</option>
+                      <option value="evergreen">Evergreen Career Document</option>
+                      <option value="release_specific">Release-Specific Document</option>
                     </select>
                   </div>
 
@@ -1490,9 +1475,6 @@ export const DocumentTemplateManagementTab: React.FC<DocumentTemplateManagementT
                     >
                       <option value="A4">A4 Portrait</option>
                       <option value="Letter">US Letter</option>
-                      <option value="Deck">Widescreen Deck</option>
-                      <option value="Card">Business Card (3.5×2)</option>
-                      <option value="Signature">Email Signature</option>
                     </select>
                   </div>
 
@@ -1509,7 +1491,7 @@ export const DocumentTemplateManagementTab: React.FC<DocumentTemplateManagementT
                       }
                       className="w-full rounded-xl bg-background border border-border px-2.5 py-2 text-foreground"
                     >
-                      <option value="all">All Workspaces</option>
+                      <option value="all">All Artist Workspaces</option>
                       <option value="pro">Pro Plan Only</option>
                     </select>
                   </div>
@@ -1527,7 +1509,7 @@ export const DocumentTemplateManagementTab: React.FC<DocumentTemplateManagementT
                       }
                       className="w-full rounded-xl bg-background border border-border px-2.5 py-2 text-foreground"
                     >
-                      {Object.entries(businessDocumentCategoryLabels).map(([k, lbl]) => (
+                      {Object.entries(ARTIST_DOCUMENT_CATEGORY_LABELS).map(([k, lbl]) => (
                         <option key={k} value={k}>
                           {lbl}
                         </option>
@@ -1669,20 +1651,9 @@ export const DocumentTemplateManagementTab: React.FC<DocumentTemplateManagementT
               {/* Right Live Rendered Proof */}
               <div className="p-5 sm:p-8 bg-muted/30 overflow-y-auto space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                  <div className="flex items-center gap-1 p-1 rounded-lg bg-card border border-border/70">
-                    {(["artist", "brand"] as const).map((p) => (
-                      <button
-                        key={p}
-                        type="button"
-                        onClick={() => setEditorPersona(p)}
-                        className={`px-2.5 py-1 rounded-md text-[11px] font-semibold cursor-pointer capitalize ${
-                          editorPersona === p ? "bg-theme-accent text-white" : "text-muted-foreground"
-                        }`}
-                      >
-                        {p === "brand" ? "Legacy Brand" : "Artist"} Preview
-                      </button>
-                    ))}
-                  </div>
+                  <span className="font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
+                    Live Artist Workspace Preview · {editingTemplate.scope === "release_specific" ? "Release-Specific" : "Evergreen"}
+                  </span>
 
                   <label className="inline-flex items-center gap-2 text-[11px] text-muted-foreground cursor-pointer">
                     <input
@@ -1699,7 +1670,7 @@ export const DocumentTemplateManagementTab: React.FC<DocumentTemplateManagementT
                   designFamily={editingTemplate.designFamily}
                   pageFormat={editingTemplate.pageFormat}
                   watermarked={editorPreviewWatermark}
-                  identityContext={editorPersona === "artist" ? SAMPLE_ARTIST_IDENTITY : SAMPLE_BRAND_IDENTITY}
+                  identityContext={SAMPLE_ARTIST_IDENTITY}
                 />
               </div>
             </div>

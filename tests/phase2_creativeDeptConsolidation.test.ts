@@ -131,7 +131,11 @@ describe("PHASE 2 — CREATIVE DEPARTMENT & CANONICAL RELEASE CONSOLIDATION", ()
     assert.ok(creativeDeptSrc.includes("ReleasesView"));
     assert.ok(creativeDeptSrc.includes("PromotionDeliverablesView"));
     assert.ok(creativeDeptSrc.includes("ArtistOpportunitiesPanel"));
-    assert.ok(creativeDeptSrc.includes("Artist DNA"));
+    const shellSrc = fs.readFileSync(
+      path.resolve(process.cwd(), "src/components/workspace/WorkspaceShell.tsx"),
+      "utf8"
+    );
+    assert.ok(shellSrc.includes("Artist DNA"));
 
     for (const removed of [
       "ArtistArtworkStudio",

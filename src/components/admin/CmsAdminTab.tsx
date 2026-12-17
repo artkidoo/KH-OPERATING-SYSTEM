@@ -40,19 +40,35 @@ interface CmsAdminTabProps {
   currentUserRole: SystemAdminRole;
   onRefreshStats?: () => void;
   onOpenPlatformSettings?: () => void;
+  initialMode?: "portfolio" | "blog" | "culture";
+  hideModeSwitcher?: boolean;
 }
 
-export const CmsAdminTab: React.FC<CmsAdminTabProps> = ({ currentUserRole, onRefreshStats, onOpenPlatformSettings }) => {
+export const CmsAdminTab: React.FC<CmsAdminTabProps> = ({
+  currentUserRole,
+  onRefreshStats,
+  onOpenPlatformSettings,
+  initialMode,
+  hideModeSwitcher = false,
+}) => {
   const canMutateCms = currentUserRole === "super_admin" || currentUserRole === "admin";
   const isSuperAdmin = currentUserRole === "super_admin";
 
-  const [cmsMode, setCmsMode] = useState<"portfolio" | "blog" | "culture">("portfolio");
+  const [cmsMode, setCmsMode] = useState<"portfolio" | "blog" | "culture">(
+    initialMode || "blog"
+  );
   const [blogFilter, setBlogFilter] = useState<"all" | "drafts" | "spotlights" | "published">("all");
   const [posts, setPosts] = useState<CmsBlogPost[]>([]);
   const [portfolioItems, setPortfolioItems] = useState<PortfolioCaseStudy[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<{ type: "success" | "error"; text: string } | null>(null);
+
+  useEffect(() => {
+    if (initialMode) {
+      setCmsMode(initialMode);
+    }
+  }, [initialMode]);
 
   // Portfolio Filter & Editor State
   const [portfolioTrackFilter, setPortfolioTrackFilter] = useState<"all" | PortfolioTrack>("all");
@@ -542,58 +558,72 @@ export const CmsAdminTab: React.FC<CmsAdminTabProps> = ({ currentUserRole, onRef
       )}
 
       {/* Dual CMS Workspace Switcher */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-theme-main bg-theme-card p-3">
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setCmsMode("portfolio")}
-            className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 cursor-pointer transition-colors ${
-              cmsMode === "portfolio"
-                ? "bg-theme-accent text-white shadow-sm"
-                : "text-theme-muted hover:text-theme-main hover:bg-theme-elevated"
-            }`}
-          >
-            <Briefcase className="w-3.5 h-3.5" />
-            <span>
-              Portfolio Case Studies ({portfolioItems.length} · {publicPortfolioCount} live)
-            </span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setCmsMode("blog")}
-            className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 cursor-pointer transition-colors ${
-              cmsMode === "blog"
-                ? "bg-theme-accent text-white shadow-sm"
-                : "text-theme-muted hover:text-theme-main hover:bg-theme-elevated"
-            }`}
-          >
-            <FileEdit className="w-3.5 h-3.5" />
-            <span>Blog &amp; Journal Articles ({posts.length})</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setCmsMode("culture")}
-            className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 cursor-pointer transition-colors ${
-              cmsMode === "culture"
-                ? "bg-theme-accent text-white shadow-sm"
-                : "text-theme-muted hover:text-theme-main hover:bg-theme-elevated"
-            }`}
-          >
-            <Megaphone className="w-3.5 h-3.5" />
-            <span>KH / CULTURE, Radar &amp; Promotions</span>
-          </button>
-        </div>
+      {!hideModeSwitcher ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-theme-main bg-theme-card p-3">
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setCmsMode("portfolio")}
+              className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 cursor-pointer transition-colors ${
+                cmsMode === "portfolio"
+                  ? "bg-theme-accent text-white shadow-sm"
+                  : "text-theme-muted hover:text-theme-main hover:bg-theme-elevated"
+              }`}
+            >
+              <Briefcase className="w-3.5 h-3.5" />
+              <span>
+                Portfolio Case Studies ({portfolioItems.length} · {publicPortfolioCount} live)
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setCmsMode("blog")}
+              className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 cursor-pointer transition-colors ${
+                cmsMode === "blog"
+                  ? "bg-theme-accent text-white shadow-sm"
+                  : "text-theme-muted hover:text-theme-main hover:bg-theme-elevated"
+              }`}
+            >
+              <FileEdit className="w-3.5 h-3.5" />
+              <span>Blog &amp; Journal Articles ({posts.length})</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setCmsMode("culture")}
+              className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 cursor-pointer transition-colors ${
+                cmsMode === "culture"
+                  ? "bg-theme-accent text-white shadow-sm"
+                  : "text-theme-muted hover:text-theme-main hover:bg-theme-elevated"
+              }`}
+            >
+              <Megaphone className="w-3.5 h-3.5" />
+              <span>KH / CULTURE, Radar &amp; Promotions</span>
+            </button>
+          </div>
 
-        <a
-          href={cmsMode === "portfolio" ? "/portfolio" : "/journal"}
-          target="_blank"
-          rel="noreferrer"
-          className="px-3 py-1.5 rounded-xl border border-theme-main text-xs font-semibold text-theme-muted hover:text-theme-main flex items-center gap-1.5"
-        >
-          <span>Open Public {cmsMode === "portfolio" ? "/portfolio" : "/journal"}</span>
-          <ExternalLink className="w-3.5 h-3.5" />
-        </a>
-      </div>
+          <a
+            href={cmsMode === "portfolio" ? "/portfolio" : "/journal"}
+            target="_blank"
+            rel="noreferrer"
+            className="px-3 py-1.5 rounded-xl border border-theme-main text-xs font-semibold text-theme-muted hover:text-theme-main flex items-center gap-1.5"
+          >
+            <span>Open Public {cmsMode === "portfolio" ? "/portfolio" : "/journal"}</span>
+            <ExternalLink className="w-3.5 h-3.5" />
+          </a>
+        </div>
+      ) : (
+        <div className="flex items-center justify-end">
+          <a
+            href={cmsMode === "portfolio" ? "/portfolio" : "/journal"}
+            target="_blank"
+            rel="noreferrer"
+            className="px-3 py-1.5 rounded-xl border border-theme-main bg-theme-card text-xs font-semibold text-theme-muted hover:text-theme-main flex items-center gap-1.5"
+          >
+            <span>Open Public {cmsMode === "portfolio" ? "/portfolio" : "/journal"}</span>
+            <ExternalLink className="w-3.5 h-3.5" />
+          </a>
+        </div>
+      )}
 
       {cmsMode === "culture" ? (
         <CultureGrowthStudio
@@ -838,7 +868,9 @@ export const CmsAdminTab: React.FC<CmsAdminTabProps> = ({ currentUserRole, onRef
                   className="w-full px-3 py-2 rounded-xl bg-theme-input border border-theme-main text-xs text-theme-main"
                 >
                   <option value="artist">Artist Track</option>
-                  <option value="brand">Legacy Archive Track</option>
+                  {Boolean(pEditingId) && pTrack === "brand" && (
+                    <option value="brand">Legacy Archive Track</option>
+                  )}
                 </select>
               </div>
               <div>

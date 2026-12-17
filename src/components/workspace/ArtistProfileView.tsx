@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import { useWorkspace } from "../../context/WorkspaceContext";
 import { useAuth } from "../../context/AuthContext";
+import { api } from "../../services/api";
 import {
   User,
   Palette,
@@ -13,6 +14,9 @@ import {
   ChevronUp,
   Plus,
   Trash2,
+  Sparkles,
+  Loader2,
+  Check,
 } from "lucide-react";
 import { ArtistDNA } from "../../types";
 
@@ -70,9 +74,22 @@ export function ArtistProfileView({
   const [lastSavedAt, setLastSavedAt] = useState<string | null>(null);
 
   // Progressive disclosure toggles
+  const [showOptionalIdentity, setShowOptionalIdentity] = useState(false);
   const [showMoreLinks, setShowMoreLinks] = useState(false);
   const [showVisualAssets, setShowVisualAssets] = useState(false);
   const [showShowcasePanel, setShowShowcasePanel] = useState(false);
+
+  // Grounded AI SEO Bio Assistant state
+  const [bioTone, setBioTone] = useState<"editorial" | "press" | "warm" | "minimal">("editorial");
+  const [bioFocusNotes, setBioFocusNotes] = useState("");
+  const [generatingBio, setGeneratingBio] = useState(false);
+  const [bioDraft, setBioDraft] = useState<{
+    shortBio: string;
+    fullBio: string;
+    seoDescription: string;
+    groundedFactsUsed: string[];
+    source: string;
+  } | null>(null);
 
   // 1. Identity, Sound & Career Context
   const [stageName, setStageName] = useState("");
@@ -539,6 +556,35 @@ export function ArtistProfileView({
     }
   };
 
+  const handleGenerateSeoBio = async () => {
+    if (!activeWorkspace?.id) return;
+    setGeneratingBio(true);
+    try {
+      const res = await api.artistDNA.generateBio(activeWorkspace.id, {
+        artistName: (stageName || artistName).trim() || undefined,
+        genre: genre.trim() || undefined,
+        subgenre: subgenre.trim() || undefined,
+        location: location.trim() || undefined,
+        stage: careerStage.trim() || undefined,
+        currentBio: bio.trim() || undefined,
+        goals: goals.trim() || undefined,
+        focusNotes: bioFocusNotes.trim() || undefined,
+        tone: bioTone,
+      });
+      setBioDraft({
+        shortBio: res.shortBio,
+        fullBio: res.fullBio,
+        seoDescription: res.seoDescription,
+        groundedFactsUsed: res.groundedFactsUsed || [],
+        source: res.source,
+      });
+    } catch (err: any) {
+      onNotify(err?.message || "Unable to draft artist bio right now.", "error");
+    } finally {
+      setGeneratingBio(false);
+    }
+  };
+
   return (
     <div className="workspace-page space-y-6 max-w-5xl mx-auto">
       {/* Unified Header */}
@@ -613,7 +659,7 @@ export function ArtistProfileView({
         </div>
       </header>
 
-      {/* SECTION 1: IDENTITY, SOUND & CAREER CONTEXT */}
+      {/* SECTION 1: CORE IDENTITY & GROUNDED BIO */}
       <section className="bento-card p-5 sm:p-7 space-y-6">
         <div className="flex items-center gap-3 border-b border-[var(--bento-border)] pb-4">
           <div className="w-8 h-8 rounded-lg bg-[var(--accent-light)] border border-[var(--accent-border)] flex items-center justify-center text-[var(--accent-pill-text)] shrink-0">
@@ -621,42 +667,33 @@ export function ArtistProfileView({
           </div>
           <div>
             <h2 className="text-base font-bold text-[var(--bento-text)]">
-              1. Identity, Sound &amp; Career Context
+              1. Core Identity &amp; Bio
             </h2>
             <p className="text-xs text-[var(--bento-muted)]">
-              Used automatically when creating releases, drafting press kits, and matching opportunities.
+              Three essentials power your Releases, Documents, and Opportunities. Everything else is optional.
             </p>
           </div>
         </div>
 
+        {/* 3 Essential Core Fields */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
             <label className="block text-xs font-semibold text-[var(--bento-text)] mb-1.5">
-              Stage / Performing Name
+              Stage / Artist Name
             </label>
             <input
               type="text"
-              value={stageName}
-              onChange={(e) => setStageName(e.target.value)}
+              value={stageName || artistName}
+              onChange={(e) => {
+                setStageName(e.target.value);
+                if (!artistName || artistName === stageName) {
+                  setArtistName(e.target.value);
+                }
+              }}
               placeholder="e.g. KAYDO"
               className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3.5 py-2.5 text-sm text-[var(--bento-text)] focus:outline-none focus:border-[var(--accent-color)]"
             />
           </div>
-          <div>
-            <label className="block text-xs font-semibold text-[var(--bento-text)] mb-1.5">
-              Artist / Project Credit Name <span className="text-[var(--bento-subtle)] font-normal">(optional)</span>
-            </label>
-            <input
-              type="text"
-              value={artistName}
-              onChange={(e) => setArtistName(e.target.value)}
-              placeholder="e.g. Samuel Adeyemi or Kaelo Sound"
-              className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3.5 py-2.5 text-sm text-[var(--bento-text)] focus:outline-none focus:border-[var(--accent-color)]"
-            />
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           <div>
             <label className="block text-xs font-semibold text-[var(--bento-text)] mb-1.5">
               Primary Genre
@@ -666,194 +703,346 @@ export function ArtistProfileView({
               value={genre}
               onChange={(e) => setGenre(e.target.value)}
               placeholder="e.g. Afrobeats, Alt-R&B"
-              className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3.5 py-2 text-sm text-[var(--bento-text)] focus:outline-none focus:border-[var(--accent-color)]"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-semibold text-[var(--bento-text)] mb-1.5">
-              Subgenre / Sound <span className="text-[var(--bento-subtle)] font-normal">(optional)</span>
-            </label>
-            <input
-              type="text"
-              value={subgenre}
-              onChange={(e) => setSubgenre(e.target.value)}
-              placeholder="e.g. Warm Afro-Fusion, Analog Soul"
-              className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3.5 py-2 text-sm text-[var(--bento-text)] focus:outline-none focus:border-[var(--accent-color)]"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-semibold text-[var(--bento-text)] mb-1.5">
-              City / Location <span className="text-[var(--bento-subtle)] font-normal">(optional)</span>
-            </label>
-            <input
-              type="text"
-              value={location}
-              onChange={(e) => setLocation(e.target.value)}
-              placeholder="e.g. Lagos / London"
-              className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3.5 py-2 text-sm text-[var(--bento-text)] focus:outline-none focus:border-[var(--accent-color)]"
+              className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3.5 py-2.5 text-sm text-[var(--bento-text)] focus:outline-none focus:border-[var(--accent-color)]"
             />
           </div>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          <div>
-            <label className="block text-xs font-semibold text-[var(--bento-text)] mb-1.5">
-              Career Stage <span className="text-[var(--bento-subtle)] font-normal">(optional)</span>
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label className="block text-xs font-semibold text-[var(--bento-text)]">
+              Artist Bio
             </label>
-            <select
-              value={
-                CAREER_STAGE_OPTIONS.includes(careerStage) || !careerStage
-                  ? careerStage
-                  : "__custom"
-              }
-              onChange={(e) => {
-                if (e.target.value !== "__custom") setCareerStage(e.target.value);
-              }}
-              className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3.5 py-2 text-xs text-[var(--bento-text)] focus:outline-none focus:border-[var(--accent-color)] cursor-pointer"
-            >
-              <option value="">Select stage...</option>
-              {CAREER_STAGE_OPTIONS.map((opt) => (
-                <option key={opt} value={opt}>
-                  {opt}
-                </option>
-              ))}
-              {careerStage && !CAREER_STAGE_OPTIONS.includes(careerStage) && (
-                <option value="__custom">{careerStage}</option>
-              )}
-            </select>
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                value={bioTone}
+                onChange={(e) => setBioTone(e.target.value as typeof bioTone)}
+                aria-label="Bio writing tone"
+                className="rounded-lg bg-[var(--bento-elevated)] border border-[var(--bento-border)] px-2.5 py-1 text-[11px] text-[var(--bento-text)] cursor-pointer"
+              >
+                <option value="editorial">Editorial tone</option>
+                <option value="press">Press kit tone</option>
+                <option value="warm">Warm &amp; personal</option>
+                <option value="minimal">Minimal</option>
+              </select>
+              <button
+                type="button"
+                disabled={generatingBio}
+                onClick={() => void handleGenerateSeoBio()}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--accent-border)] bg-[var(--accent-light)] px-3 py-1 text-[11px] font-bold text-[var(--accent-pill-text)] hover:brightness-110 cursor-pointer disabled:opacity-50"
+              >
+                {generatingBio ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Sparkles className="w-3.5 h-3.5" />
+                )}
+                <span>{generatingBio ? "Drafting Bio..." : "Draft SEO Bio"}</span>
+              </button>
+            </div>
           </div>
-          <div>
-            <label className="block text-xs font-semibold text-[var(--bento-text)] mb-1.5">
-              Listener Audience <span className="text-[var(--bento-subtle)] font-normal">(optional)</span>
-            </label>
-            <input
-              type="text"
-              value={audienceDemographics}
-              onChange={(e) => setAudienceDemographics(e.target.value)}
-              placeholder="e.g. Late-night R&B & Afro-fusion fans"
-              className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3.5 py-2 text-xs text-[var(--bento-text)] focus:outline-none focus:border-[var(--accent-color)]"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-semibold text-[var(--bento-text)] mb-1.5">
-              Primary Career Goal <span className="text-[var(--bento-subtle)] font-normal">(optional)</span>
-            </label>
-            <input
-              type="text"
-              value={goals}
-              onChange={(e) => setGoals(e.target.value)}
-              placeholder="e.g. Build pre-release momentum & playlists"
-              className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3.5 py-2 text-xs text-[var(--bento-text)] focus:outline-none focus:border-[var(--accent-color)]"
-            />
-          </div>
-        </div>
 
-        <div>
-          <label className="block text-xs font-semibold text-[var(--bento-text)] mb-1.5">
-            Artist Bio
-          </label>
           <textarea
-            rows={3}
+            rows={4}
             value={bio}
             onChange={(e) => setBio(e.target.value)}
-            placeholder="A short paragraph about your sound, story, and influences—reused across press kits, EPKs, and opportunities."
-            className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3.5 py-2.5 text-xs text-[var(--bento-text)] focus:outline-none focus:border-[var(--accent-color)]"
+            placeholder="A clear paragraph about your sound, story, and verified releases—reused across press kits, EPKs, and opportunities."
+            className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3.5 py-2.5 text-xs text-[var(--bento-text)] leading-relaxed focus:outline-none focus:border-[var(--accent-color)]"
           />
+
+          <input
+            type="text"
+            value={bioFocusNotes}
+            onChange={(e) => setBioFocusNotes(e.target.value)}
+            placeholder="Optional prompt note for AI bio draft (e.g. highlight analog synth production or upcoming tour)"
+            className="w-full rounded-xl bg-[var(--bento-elevated)] border border-[var(--bento-border)] px-3 py-2 text-[11px] text-[var(--bento-text)]"
+          />
+
+          {bioDraft && (
+            <div className="rounded-2xl border border-[var(--accent-border)] bg-[var(--bento-elevated)] p-4 space-y-3 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Sparkles className="w-3.5 h-3.5 text-[var(--accent-pill-text)]" />
+                  <span className="font-bold text-[var(--bento-text)]">
+                    Grounded SEO Bio Draft
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setBioDraft(null)}
+                  className="text-[11px] text-[var(--bento-muted)] hover:text-[var(--bento-text)] cursor-pointer"
+                >
+                  Dismiss
+                </button>
+              </div>
+
+              <div className="space-y-1">
+                <p className="text-[10px] font-mono uppercase tracking-wider text-[var(--bento-subtle)]">
+                  Full Press &amp; EPK Bio
+                </p>
+                <p className="text-xs text-[var(--bento-text)] leading-relaxed">
+                  {bioDraft.fullBio}
+                </p>
+              </div>
+
+              <div className="space-y-1 pt-2 border-t border-[var(--bento-border)]">
+                <p className="text-[10px] font-mono uppercase tracking-wider text-[var(--bento-subtle)]">
+                  Short One-Liner &amp; Search Summary
+                </p>
+                <p className="text-xs text-[var(--bento-muted)] leading-relaxed">
+                  {bioDraft.shortBio}
+                </p>
+                <p className="text-[11px] font-mono text-[var(--bento-subtle)]">
+                  SEO Snippet: {bioDraft.seoDescription}
+                </p>
+              </div>
+
+              {bioDraft.groundedFactsUsed.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                  <span className="text-[10px] font-mono text-[var(--bento-subtle)]">
+                    Facts used:
+                  </span>
+                  {bioDraft.groundedFactsUsed.map((fact) => (
+                    <span
+                      key={fact}
+                      className="rounded border border-[var(--bento-border)] bg-[var(--bento-card)] px-2 py-0.5 text-[10px] font-mono text-[var(--bento-muted)]"
+                    >
+                      {fact}
+                    </span>
+                  ))}
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[var(--bento-border)]">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setBio(bioDraft.fullBio);
+                    setBioDraft(null);
+                    onNotify("Applied full SEO bio draft.", "success");
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-theme-accent px-3 py-1.5 text-[11px] font-bold text-white cursor-pointer"
+                >
+                  <Check className="w-3.5 h-3.5" />
+                  <span>Use Full Bio</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setBio(bioDraft.shortBio);
+                    setBioDraft(null);
+                    onNotify("Applied short bio draft.", "success");
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-card)] px-3 py-1.5 text-[11px] font-bold text-[var(--bento-text)] cursor-pointer"
+                >
+                  <span>Use Short Bio</span>
+                </button>
+              </div>
+            </div>
+          )}
         </div>
 
-        {/* Streaming & Social Links — Essential links upfront, extra platforms expandable */}
-        <div className="pt-4 border-t border-[var(--bento-border)] space-y-3">
-          <div className="flex items-center justify-between gap-2">
-            <div>
-              <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--bento-muted)]">
-                Links &amp; Channels <span className="normal-case font-normal">(optional)</span>
-              </h3>
-            </div>
-            <button
-              type="button"
-              onClick={() => setShowMoreLinks((v) => !v)}
-              className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--accent-pill-text)] hover:underline cursor-pointer"
-            >
-              {showMoreLinks ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-              <span>{showMoreLinks ? "Fewer platforms" : "More platforms (YouTube, SoundCloud, X)"}</span>
-            </button>
-          </div>
+        {/* Collapsible Optional Identity Details & Streaming/Social Channels */}
+        <div className="pt-3 border-t border-[var(--bento-border)] space-y-4">
+          <button
+            type="button"
+            onClick={() => setShowOptionalIdentity((v) => !v)}
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--bento-muted)] hover:text-[var(--bento-text)] cursor-pointer"
+          >
+            {showOptionalIdentity ? (
+              <ChevronUp className="w-4 h-4" />
+            ) : (
+              <ChevronDown className="w-4 h-4" />
+            )}
+            <span>Optional Identity Details &amp; Channels (Location, Credits, Streaming Links)</span>
+          </button>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-            <input
-              type="text"
-              value={spotify}
-              onChange={(e) => setSpotify(e.target.value)}
-              placeholder="Spotify Artist URL"
-              className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)]"
-            />
-            <input
-              type="text"
-              value={appleMusic}
-              onChange={(e) => setAppleMusic(e.target.value)}
-              placeholder="Apple Music Artist URL"
-              className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)]"
-            />
-            <input
-              type="text"
-              value={website}
-              onChange={(e) => setWebsite(e.target.value)}
-              placeholder="Website / Link Hub URL"
-              className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)]"
-            />
-            <input
-              type="text"
-              value={instagram}
-              onChange={(e) => setInstagram(e.target.value)}
-              placeholder="Instagram (@handle or URL)"
-              className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)]"
-            />
-            <input
-              type="text"
-              value={tiktok}
-              onChange={(e) => setTiktok(e.target.value)}
-              placeholder="TikTok (@handle or URL)"
-              className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)]"
-            />
-            <input
-              type="text"
-              value={youtube}
-              onChange={(e) => setYoutube(e.target.value)}
-              placeholder="YouTube Channel URL"
-              className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)]"
-            />
-          </div>
+          {showOptionalIdentity && (
+            <div className="space-y-5 pt-2">
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div>
+                  <label className="block text-xs font-semibold text-[var(--bento-text)] mb-1.5">
+                    Credit / Legal Name <span className="text-[var(--bento-subtle)] font-normal">(optional)</span>
+                  </label>
+                  <input
+                    type="text"
+                    value={artistName}
+                    onChange={(e) => setArtistName(e.target.value)}
+                    placeholder="e.g. Samuel Adeyemi or Kaelo Sound"
+                    className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3.5 py-2 text-xs text-[var(--bento-text)] focus:outline-none focus:border-[var(--accent-color)]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[var(--bento-text)] mb-1.5">
+                    Subgenre / Sound <span className="text-[var(--bento-subtle)] font-normal">(optional)</span>
+                  </label>
+                  <input
+                    type="text"
+                    value={subgenre}
+                    onChange={(e) => setSubgenre(e.target.value)}
+                    placeholder="e.g. Warm Afro-Fusion, Analog Soul"
+                    className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3.5 py-2 text-xs text-[var(--bento-text)] focus:outline-none focus:border-[var(--accent-color)]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[var(--bento-text)] mb-1.5">
+                    City / Location <span className="text-[var(--bento-subtle)] font-normal">(optional)</span>
+                  </label>
+                  <input
+                    type="text"
+                    value={location}
+                    onChange={(e) => setLocation(e.target.value)}
+                    placeholder="e.g. Lagos / London"
+                    className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3.5 py-2 text-xs text-[var(--bento-text)] focus:outline-none focus:border-[var(--accent-color)]"
+                  />
+                </div>
+              </div>
 
-          {showMoreLinks && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-1">
-              <input
-                type="text"
-                value={youtubeMusic}
-                onChange={(e) => setYoutubeMusic(e.target.value)}
-                placeholder="YouTube Music Artist URL"
-                className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)]"
-              />
-              <input
-                type="text"
-                value={audiomack}
-                onChange={(e) => setAudiomack(e.target.value)}
-                placeholder="Audiomack URL"
-                className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)]"
-              />
-              <input
-                type="text"
-                value={soundcloud}
-                onChange={(e) => setSoundcloud(e.target.value)}
-                placeholder="SoundCloud URL"
-                className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)]"
-              />
-              <input
-                type="text"
-                value={twitter}
-                onChange={(e) => setTwitter(e.target.value)}
-                placeholder="X / Twitter (@handle)"
-                className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)]"
-              />
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div>
+                  <label className="block text-xs font-semibold text-[var(--bento-text)] mb-1.5">
+                    Career Stage <span className="text-[var(--bento-subtle)] font-normal">(optional)</span>
+                  </label>
+                  <select
+                    value={
+                      CAREER_STAGE_OPTIONS.includes(careerStage) || !careerStage
+                        ? careerStage
+                        : "__custom"
+                    }
+                    onChange={(e) => {
+                      if (e.target.value !== "__custom") setCareerStage(e.target.value);
+                    }}
+                    className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3.5 py-2 text-xs text-[var(--bento-text)] focus:outline-none focus:border-[var(--accent-color)] cursor-pointer"
+                  >
+                    <option value="">Select stage...</option>
+                    {CAREER_STAGE_OPTIONS.map((opt) => (
+                      <option key={opt} value={opt}>
+                        {opt}
+                      </option>
+                    ))}
+                    {careerStage && !CAREER_STAGE_OPTIONS.includes(careerStage) && (
+                      <option value="__custom">{careerStage}</option>
+                    )}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[var(--bento-text)] mb-1.5">
+                    Listener Audience <span className="text-[var(--bento-subtle)] font-normal">(optional)</span>
+                  </label>
+                  <input
+                    type="text"
+                    value={audienceDemographics}
+                    onChange={(e) => setAudienceDemographics(e.target.value)}
+                    placeholder="e.g. Late-night R&B & Afro-fusion fans"
+                    className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3.5 py-2 text-xs text-[var(--bento-text)] focus:outline-none focus:border-[var(--accent-color)]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[var(--bento-text)] mb-1.5">
+                    Primary Career Goal <span className="text-[var(--bento-subtle)] font-normal">(optional)</span>
+                  </label>
+                  <input
+                    type="text"
+                    value={goals}
+                    onChange={(e) => setGoals(e.target.value)}
+                    placeholder="e.g. Build pre-release momentum & playlists"
+                    className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3.5 py-2 text-xs text-[var(--bento-text)] focus:outline-none focus:border-[var(--accent-color)]"
+                  />
+                </div>
+              </div>
+
+              <div className="pt-3 border-t border-[var(--bento-border)] space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--bento-muted)]">
+                    Links &amp; Channels <span className="normal-case font-normal">(optional)</span>
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => setShowMoreLinks((v) => !v)}
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--accent-pill-text)] hover:underline cursor-pointer"
+                  >
+                    {showMoreLinks ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                    <span>{showMoreLinks ? "Fewer platforms" : "More platforms (YouTube, SoundCloud, X)"}</span>
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                  <input
+                    type="text"
+                    value={spotify}
+                    onChange={(e) => setSpotify(e.target.value)}
+                    placeholder="Spotify Artist URL"
+                    className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)]"
+                  />
+                  <input
+                    type="text"
+                    value={appleMusic}
+                    onChange={(e) => setAppleMusic(e.target.value)}
+                    placeholder="Apple Music Artist URL"
+                    className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)]"
+                  />
+                  <input
+                    type="text"
+                    value={website}
+                    onChange={(e) => setWebsite(e.target.value)}
+                    placeholder="Website / Link Hub URL"
+                    className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)]"
+                  />
+                  <input
+                    type="text"
+                    value={instagram}
+                    onChange={(e) => setInstagram(e.target.value)}
+                    placeholder="Instagram (@handle or URL)"
+                    className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)]"
+                  />
+                  <input
+                    type="text"
+                    value={tiktok}
+                    onChange={(e) => setTiktok(e.target.value)}
+                    placeholder="TikTok (@handle or URL)"
+                    className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)]"
+                  />
+                  <input
+                    type="text"
+                    value={youtube}
+                    onChange={(e) => setYoutube(e.target.value)}
+                    placeholder="YouTube Channel URL"
+                    className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)]"
+                  />
+                </div>
+
+                {showMoreLinks && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-1">
+                    <input
+                      type="text"
+                      value={youtubeMusic}
+                      onChange={(e) => setYoutubeMusic(e.target.value)}
+                      placeholder="YouTube Music Artist URL"
+                      className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)]"
+                    />
+                    <input
+                      type="text"
+                      value={audiomack}
+                      onChange={(e) => setAudiomack(e.target.value)}
+                      placeholder="Audiomack URL"
+                      className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)]"
+                    />
+                    <input
+                      type="text"
+                      value={soundcloud}
+                      onChange={(e) => setSoundcloud(e.target.value)}
+                      placeholder="SoundCloud URL"
+                      className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)]"
+                    />
+                    <input
+                      type="text"
+                      value={twitter}
+                      onChange={(e) => setTwitter(e.target.value)}
+                      placeholder="X / Twitter (@handle)"
+                      className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)]"
+                    />
+                  </div>
+                )}
+              </div>
             </div>
           )}
         </div>

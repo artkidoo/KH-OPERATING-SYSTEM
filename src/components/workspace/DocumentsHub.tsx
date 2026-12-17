@@ -18,10 +18,12 @@ import {
   X,
 } from "lucide-react";
 import { useAuth } from "../../context/AuthContext";
+import { useWorkspace } from "../../context/WorkspaceContext";
 import { useMembership } from "../../hooks/useMembership";
 import {
   BusinessDocumentField,
   BusinessDocumentTemplate,
+  DocumentScope,
   businessDocumentCategoryLabels,
 } from "../../data/businessDocuments";
 import {
@@ -87,6 +89,7 @@ export function DocumentsHub({
   onNavigateSection?: (sec: string) => void;
 }) {
   const { activeWorkspace, token } = useAuth();
+  const { releases, activeRelease } = useWorkspace();
   const { tier: membershipTier } = useMembership();
 
   const [templates, setTemplates] = useState<BusinessDocumentTemplate[]>([]);
@@ -101,6 +104,7 @@ export function DocumentsHub({
   const [loading, setLoading] = useState(true);
 
   const [categoryFilter, setCategoryFilter] = useState<ArtistDocCategory>("all");
+  const [scopeFilter, setScopeFilter] = useState<"all" | DocumentScope>("all");
 
   // Collapsible disclosure state
   const [openActiveRequests, setOpenActiveRequests] = useState(true);
@@ -111,6 +115,7 @@ export function DocumentsHub({
   // Inspect & Request modal state
   const [inspectTemplate, setInspectTemplate] =
     useState<BusinessDocumentTemplate | null>(null);
+  const [selectedReleaseId, setSelectedReleaseId] = useState<string>("");
   const [fieldValues, setFieldValues] = useState<Record<string, string>>({});
   const [requestDetails, setRequestDetails] = useState("");
   const [isSubmittingRequest, setIsSubmittingRequest] = useState(false);
@@ -161,6 +166,14 @@ export function DocumentsHub({
     return map;
   }, [templates]);
 
+  const templateScopeById = useMemo(() => {
+    const map = new Map<string, DocumentScope>();
+    for (const tpl of templates) {
+      map.set(tpl.id, tpl.scope === "release_specific" ? "release_specific" : "evergreen");
+    }
+    return map;
+  }, [templates]);
+
   const matchesCategory = useCallback(
     (rawCategory?: string) => {
       if (categoryFilter === "all") return true;
@@ -169,9 +182,36 @@ export function DocumentsHub({
     [categoryFilter]
   );
 
+  const matchesScope = useCallback(
+    (scope?: DocumentScope) => {
+      if (scopeFilter === "all") return true;
+      return (scope || "evergreen") === scopeFilter;
+    },
+    [scopeFilter]
+  );
+
+  const activeReleasesList = useMemo(
+    () => releases.filter((r) => !r.archived && r.status !== "cancelled"),
+    [releases]
+  );
+
+  const evergreenCount = useMemo(
+    () => templates.filter((t) => t.scope !== "release_specific").length,
+    [templates]
+  );
+  const releaseSpecificCount = useMemo(
+    () => templates.filter((t) => t.scope === "release_specific").length,
+    [templates]
+  );
+
   const filteredTemplates = useMemo(
-    () => templates.filter((tpl) => matchesCategory(tpl.category)),
-    [templates, matchesCategory]
+    () =>
+      templates.filter(
+        (tpl) =>
+          matchesCategory(tpl.category) &&
+          matchesScope(tpl.scope === "release_specific" ? "release_specific" : "evergreen")
+      ),
+    [templates, matchesCategory, matchesScope]
   );
 
   const filteredGeneratedDocs = useMemo(
@@ -180,17 +220,22 @@ export function DocumentsHub({
         const cat =
           doc.templateSnapshot?.category ||
           templateCategoryById.get(doc.templateId);
-        return matchesCategory(cat);
+        const sc =
+          doc.scope ||
+          doc.templateSnapshot?.scope ||
+          templateScopeById.get(doc.templateId) ||
+          "evergreen";
+        return matchesCategory(cat) && matchesScope(sc);
       }),
-    [generatedDocs, templateCategoryById, matchesCategory]
+    [generatedDocs, templateCategoryById, templateScopeById, matchesCategory, matchesScope]
   );
 
   const filteredLegacyDocs = useMemo(
     () =>
-      categoryFilter === "all" || categoryFilter === "career"
+      (categoryFilter === "all" || categoryFilter === "career") && scopeFilter !== "release_specific"
         ? legacyDocs
         : [],
-    [legacyDocs, categoryFilter]
+    [legacyDocs, categoryFilter, scopeFilter]
   );
 
   const activeRequests = useMemo(
@@ -203,9 +248,10 @@ export function DocumentsHub({
           "in_production",
         ].includes(r.status);
         if (!isActive) return false;
-        return matchesCategory(templateCategoryById.get(r.templateId));
+        const sc = r.scope || templateScopeById.get(r.templateId) || "evergreen";
+        return matchesCategory(templateCategoryById.get(r.templateId)) && matchesScope(sc);
       }),
-    [requests, templateCategoryById, matchesCategory]
+    [requests, templateCategoryById, templateScopeById, matchesCategory, matchesScope]
   );
 
   const pastRequests = useMemo(
@@ -213,10 +259,27 @@ export function DocumentsHub({
       requests.filter((r) => {
         const isPast = ["rejected", "cancelled"].includes(r.status);
         if (!isPast) return false;
-        return matchesCategory(templateCategoryById.get(r.templateId));
+        const sc = r.scope || templateScopeById.get(r.templateId) || "evergreen";
+        return matchesCategory(templateCategoryById.get(r.templateId)) && matchesScope(sc);
       }),
-    [requests, templateCategoryById, matchesCategory]
+    [requests, templateCategoryById, templateScopeById, matchesCategory, matchesScope]
   );
+
+  const applyReleaseFields = (
+    baseValues: Record<string, string>,
+    tpl: BusinessDocumentTemplate,
+    relId: string
+  ): Record<string, string> => {
+    const rel = activeReleasesList.find((r) => r.id === relId);
+    if (!rel) return baseValues;
+    const next = { ...baseValues };
+    const hasField = (key: string) => (tpl.fields || []).some((f) => f.key === key);
+    if (hasField("releaseTitle")) next.releaseTitle = rel.title;
+    if (hasField("releaseDate") && rel.releaseDate) next.releaseDate = rel.releaseDate;
+    if (hasField("isrc") && rel.isrc) next.isrc = rel.isrc;
+    if (hasField("genre") && rel.genre) next.genre = rel.genre;
+    return next;
+  };
 
   const openInspectModal = (tpl: BusinessDocumentTemplate) => {
     const initial: Record<string, string> = {};
@@ -230,7 +293,15 @@ export function DocumentsHub({
         initial[f.key] = new Date().toISOString().slice(0, 10);
       }
     }
-    setFieldValues(initial);
+    const isReleaseScoped = tpl.scope === "release_specific";
+    const defaultRel = isReleaseScoped
+      ? activeRelease && !activeRelease.archived
+        ? activeRelease
+        : activeReleasesList[0]
+      : undefined;
+    const nextRelId = defaultRel?.id || "";
+    setSelectedReleaseId(nextRelId);
+    setFieldValues(nextRelId ? applyReleaseFields(initial, tpl, nextRelId) : initial);
     setRequestDetails("");
     setInspectTemplate(tpl);
   };
@@ -261,6 +332,10 @@ export function DocumentsHub({
           requestDetails.trim() ||
           `Requesting personalized production of ${inspectTemplate.name}.`,
         requestedFields: fieldValues,
+        releaseId:
+          inspectTemplate.scope === "release_specific" && selectedReleaseId
+            ? selectedReleaseId
+            : undefined,
       });
       onNotify(
         `${inspectTemplate.name} submitted for verification and production.`,
@@ -441,29 +516,58 @@ export function DocumentsHub({
         </div>
       </header>
 
-      {/* Category Filter Row */}
-      <div
-        role="group"
-        aria-label="Filter artist documents by category"
-        className="flex flex-wrap items-center gap-1.5"
-      >
-        {ARTIST_DOC_CATEGORIES.map((cat) => {
-          const active = categoryFilter === cat.id;
-          return (
+      {/* Scope & Category Filter Row */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div
+          role="group"
+          aria-label="Filter artist documents by scope"
+          className="inline-flex flex-wrap items-center gap-1 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-1"
+        >
+          {(
+            [
+              { id: "all" as const, label: `All (${templates.length})` },
+              { id: "evergreen" as const, label: `Evergreen (${evergreenCount})` },
+              { id: "release_specific" as const, label: `Release-Specific (${releaseSpecificCount})` },
+            ]
+          ).map((sc) => (
             <button
-              key={cat.id}
+              key={sc.id}
               type="button"
-              onClick={() => setCategoryFilter(cat.id)}
-              className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-                active
+              onClick={() => setScopeFilter(sc.id)}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                scopeFilter === sc.id
                   ? "bg-theme-accent text-white"
-                  : "bg-[var(--bento-card)] border border-[var(--bento-border)] text-[var(--bento-muted)] hover:text-[var(--bento-text)]"
+                  : "text-[var(--bento-muted)] hover:text-[var(--bento-text)]"
               }`}
             >
-              {cat.label}
+              {sc.label}
             </button>
-          );
-        })}
+          ))}
+        </div>
+
+        <div
+          role="group"
+          aria-label="Filter artist documents by category"
+          className="flex flex-wrap items-center gap-1.5"
+        >
+          {ARTIST_DOC_CATEGORIES.map((cat) => {
+            const active = categoryFilter === cat.id;
+            return (
+              <button
+                key={cat.id}
+                type="button"
+                onClick={() => setCategoryFilter(cat.id)}
+                className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                  active
+                    ? "bg-theme-accent text-white"
+                    : "bg-[var(--bento-card)] border border-[var(--bento-border)] text-[var(--bento-muted)] hover:text-[var(--bento-text)]"
+                }`}
+              >
+                {cat.label}
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       {loading ? (
@@ -511,6 +615,20 @@ export function DocumentsHub({
                                 templateCategoryById.get(req.templateId)
                               )}
                             </span>
+                            <span>·</span>
+                            <span>
+                              {(req.scope || templateScopeById.get(req.templateId)) === "release_specific"
+                                ? "Release-Specific"
+                                : "Evergreen"}
+                            </span>
+                            {req.releaseTitle && (
+                              <>
+                                <span>·</span>
+                                <span className="text-[var(--bento-text)] font-semibold">
+                                  {req.releaseTitle}
+                                </span>
+                              </>
+                            )}
                             <span>·</span>
                             <span>v{req.templateVersion || 1}</span>
                             <span>·</span>
@@ -681,6 +799,7 @@ export function DocumentsHub({
                                 {doc.title}
                               </h3>
                               <div className="text-[11px] text-[var(--bento-muted)] mt-0.5 tabular-nums">
+                                {doc.releaseTitle ? `${doc.releaseTitle} · ` : ""}
                                 Approved {doc.approvedAt?.slice(0, 10)} · Downloads:{" "}
                                 {doc.downloadCount || 0}
                               </div>
@@ -813,7 +932,7 @@ export function DocumentsHub({
                           </div>
 
                           <div className="p-3.5 sm:p-4 flex-1 flex flex-col justify-between space-y-3">
-                            <div className="space-y-1">
+                            <div className="space-y-1.5">
                               <div className="flex items-center justify-between gap-1.5 font-mono text-[10px] sm:text-[11px] text-[var(--bento-muted)]">
                                 <span className="truncate">
                                   {getArtistCategoryBadge(tpl.category)} ·{" "}
@@ -830,7 +949,17 @@ export function DocumentsHub({
                                   <span className="text-amber-600 dark:text-amber-400 font-semibold whitespace-nowrap capitalize">
                                     {req.status.replace(/_/g, " ")}
                                   </span>
-                                ) : null}
+                                ) : (
+                                  <span
+                                    className={`rounded px-1.5 py-0.5 text-[9px] font-bold uppercase border whitespace-nowrap ${
+                                      tpl.scope === "release_specific"
+                                        ? "border-sky-500/30 bg-sky-500/10 text-sky-400"
+                                        : "border-[var(--bento-border)] bg-[var(--bento-elevated)] text-[var(--bento-subtle)]"
+                                    }`}
+                                  >
+                                    {tpl.scope === "release_specific" ? "Release" : "Evergreen"}
+                                  </span>
+                                )}
                               </div>
 
                               <h3 className="text-sm font-bold text-[var(--bento-text)] leading-snug line-clamp-1">
@@ -1076,6 +1205,47 @@ export function DocumentsHub({
                         View Pro Plans
                       </button>
                     )}
+                  </div>
+                )}
+
+                {inspectTemplate.scope === "release_specific" ? (
+                  <div className="p-4 rounded-xl border border-sky-500/30 bg-sky-500/5 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <label
+                        htmlFor="doc-linked-release"
+                        className="font-bold text-[var(--bento-text)]"
+                      >
+                        Linked Release (Optional)
+                      </label>
+                      <span className="font-mono text-[10px] uppercase text-sky-400">
+                        Release-Specific
+                      </span>
+                    </div>
+                    <select
+                      id="doc-linked-release"
+                      value={selectedReleaseId}
+                      onChange={(e) => {
+                        const nextId = e.target.value;
+                        setSelectedReleaseId(nextId);
+                        if (nextId && inspectTemplate) {
+                          setFieldValues((prev) =>
+                            applyReleaseFields(prev, inspectTemplate, nextId)
+                          );
+                        }
+                      }}
+                      className="w-full rounded-xl bg-[var(--bento-card)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)]"
+                    >
+                      <option value="">No specific release selected</option>
+                      {activeReleasesList.map((rel) => (
+                        <option key={rel.id} value={rel.id}>
+                          {rel.title} ({rel.releaseType || "Single"} · {rel.releaseDate || "TBA"})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                ) : (
+                  <div className="px-3.5 py-2.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] text-[11px] text-[var(--bento-muted)]">
+                    Evergreen Artist Document — no release link required.
                   </div>
                 )}
 

@@ -10,6 +10,7 @@ import {
   Check,
   CheckCircle2,
   Clock,
+  Compass,
   Disc3,
   FileCheck2,
   Fingerprint,
@@ -18,6 +19,7 @@ import {
   RefreshCw,
   RotateCcw,
   ShieldCheck,
+  Sparkles,
   Unlock,
   X,
 } from "lucide-react";
@@ -29,6 +31,7 @@ import type {
   ArtistFeedResponse,
   ArtistGrowthIntelligence,
   ArtistNextAction,
+  ArtistOpportunityItem,
   ArtistReleasePlan,
   ContextualGuidanceItem,
   LifecycleWorkspaceSummary,
@@ -150,6 +153,7 @@ export function ArtistHome({
   const [lifecycleSummary, setLifecycleSummary] = useState<LifecycleWorkspaceSummary | null>(null);
   const [growthIntelligence, setGrowthIntelligence] = useState<ArtistGrowthIntelligence | null>(null);
   const [careerJourney, setCareerJourney] = useState<ArtistCareerJourney | null>(null);
+  const [opportunities, setOpportunities] = useState<ArtistOpportunityItem[]>([]);
   const [feedData, setFeedData] = useState<ArtistFeedResponse | null>(null);
   const [feedCategory, setFeedCategory] = useState<ArtistFeedCategory | "all">("all");
   const [includeDismissed, setIncludeDismissed] = useState(false);
@@ -174,7 +178,7 @@ export function ArtistHome({
     setInitialLoading(true);
     setLoadError(null);
     try {
-      const [dna, lifecycleRes, intelRes, journeyRes, planRes] = await Promise.all([
+      const [dna, lifecycleRes, intelRes, journeyRes, planRes, oppRes] = await Promise.all([
         loadArtistDNA().catch(() => null),
         api.lifecycle.getSummary(activeWorkspace.id).catch(() => null),
         api.growth.getIntelligence(activeWorkspace.id).catch(() => null),
@@ -182,6 +186,7 @@ export function ArtistHome({
         currentRelease?.id
           ? api.releases.getPlan(activeWorkspace.id, currentRelease.id).catch(() => null)
           : Promise.resolve(null),
+        api.opportunities.list(activeWorkspace.id, { type: "all" }).catch(() => null),
       ]);
 
       if (dna) setLoadedArtistDNA(dna);
@@ -189,6 +194,11 @@ export function ArtistHome({
       setGrowthIntelligence(intelRes?.intelligence || null);
       setCareerJourney(journeyRes?.journey || null);
       setActivePlan(planRes?.plan || null);
+      setOpportunities(
+        (oppRes?.opportunities || [])
+          .filter((o) => o.status === "published" && o.applicationState?.status !== "archived")
+          .slice(0, 3)
+      );
 
       if (!lifecycleRes && !intelRes && !journeyRes) {
         setLoadError("Could not load workspace updates right now.");
@@ -870,13 +880,31 @@ export function ArtistHome({
   const managedCount = managedSnoozed.length + managedDismissed.length;
   const minCustomSnoozeDate = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
 
+  const artistIdentityLine = [
+    artistDNA?.genre?.trim() || activeWorkspace?.genreOrNiche?.trim(),
+    artistDNA?.location?.trim(),
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
+  const recentDeliverables = (lifecycleSummary?.recentDeliverables || []).slice(0, 4);
+
   return (
-    <div className="workspace-page space-y-6 max-w-4xl mx-auto">
-      {/* A. Clean Personal Welcome Area + Quiet Sub-view Tabs */}
+    <div className="workspace-page space-y-6 max-w-5xl mx-auto">
+      {/* A. Editorial Artist Identity Masthead + Quiet Sub-view Tabs */}
       <header className="flex flex-col gap-4 border-b border-[var(--bento-border)] pb-5">
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
-          <div className="space-y-1 min-w-0">
-            <h1 className="text-2xl sm:text-3xl font-bold text-[var(--bento-text)] tracking-tight">
+          <div className="space-y-1.5 min-w-0">
+            <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] font-bold uppercase tracking-[0.18em] text-[var(--accent-pill-text)]">
+              <span>Artist OS</span>
+              {artistIdentityLine && (
+                <>
+                  <span className="text-[var(--bento-subtle)]">·</span>
+                  <span className="text-[var(--bento-muted)] font-medium">{artistIdentityLine}</span>
+                </>
+              )}
+            </div>
+            <h1 className="font-['Space_Grotesk'] text-2xl sm:text-4xl font-bold text-[var(--bento-text)] tracking-tight">
               Welcome back, {displayName}
             </h1>
             <p className="text-sm text-[var(--bento-muted)] leading-relaxed max-w-2xl">
@@ -887,7 +915,7 @@ export function ArtistHome({
           <button
             type="button"
             onClick={() => onNavigateSection("profile")}
-            className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--bento-muted)] hover:text-[var(--bento-text)] transition-colors cursor-pointer shrink-0 min-h-[36px] self-start sm:self-auto"
+            className="lg:hidden inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--bento-muted)] hover:text-[var(--bento-text)] transition-colors cursor-pointer shrink-0 min-h-[36px] self-start sm:self-auto"
           >
             <Fingerprint className="w-3.5 h-3.5 text-[var(--accent-pill-text)]" />
             <span>Artist DNA</span>
@@ -990,487 +1018,592 @@ export function ArtistHome({
             </div>
           )}
 
-          {/* B. One Primary Next Step */}
+          {/* B. Prominent Active Release Showcase OR First-Release Experience */}
           <section
-            aria-label="Primary Next Step"
-            className="rounded-lg border border-[var(--bento-border)] bg-[var(--bento-card)] p-5 sm:p-6 space-y-4"
+            aria-label={currentRelease ? "Active Release Showcase" : "Start Your First Release"}
+            className="rounded-lg border border-[var(--bento-border)] bg-[var(--bento-card)] p-5 sm:p-7 space-y-5"
           >
-            {initialLoading && !growthIntelligence && !lifecycleSummary ? (
-              <div className="space-y-3 animate-pulse">
-                <div className="h-3 w-28 rounded bg-[var(--bento-border)]" />
-                <div className="h-6 w-2/3 rounded bg-[var(--bento-border)]" />
-                <div className="h-4 w-full rounded bg-[var(--bento-border)]" />
-                <div className="h-10 w-40 rounded bg-[var(--bento-border)]" />
-              </div>
-            ) : primaryNextStep ? (
+            {currentRelease && releaseProgressSummary ? (
               <>
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] font-bold uppercase tracking-wider">
-                    <span
-                      className={`inline-flex items-center gap-1.5 ${
-                        primaryNextStep.isUrgent
-                          ? "text-amber-500"
-                          : "text-[var(--accent-pill-text)]"
-                      }`}
-                    >
-                      {primaryNextStep.isUrgent ? (
-                        <AlertTriangle className="w-3.5 h-3.5" />
-                      ) : (
-                        <ShieldCheck className="w-3.5 h-3.5" />
-                      )}
-                      <span>{primaryNextStep.eyebrow}</span>
-                    </span>
-                    <span className="text-[var(--bento-subtle)]">·</span>
-                    <span className="text-[var(--bento-muted)] font-medium">
-                      {primaryNextStep.statusLabel}
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--bento-border)] pb-3">
+                  <div className="flex items-center gap-2 font-mono text-[11px] font-bold uppercase tracking-wider text-[var(--accent-pill-text)]">
+                    <Disc3 className="w-4 h-4 shrink-0" />
+                    <span>Current Release</span>
+                  </div>
+                  <div className="flex items-center gap-3 text-xs text-[var(--bento-muted)]">
+                    {activeReleases.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => onNavigateSection("releases")}
+                        className="font-semibold text-[var(--bento-text)] hover:text-[var(--accent-pill-text)] cursor-pointer tabular-nums"
+                      >
+                        1 of {activeReleases.length} releases →
+                      </button>
+                    )}
+                    <span className="font-mono text-[11px] font-bold uppercase tracking-wider text-[var(--bento-text)]">
+                      {String(currentRelease.status || "planning").replace(/_/g, " ")}
                     </span>
                   </div>
+                </div>
 
-                  {managedCount > 0 && (
+                <div className="flex flex-col sm:flex-row gap-5 sm:gap-7 items-start">
+                  <div className="w-32 h-32 sm:w-44 sm:h-44 rounded-lg border border-[var(--bento-border)] bg-[#141417] overflow-hidden shrink-0">
+                    {activePlan?.coverMilestone.coverUrl || currentRelease.coverUrl ? (
+                      <img
+                        src={activePlan?.coverMilestone.coverUrl || currentRelease.coverUrl}
+                        alt={`${currentRelease.title} cover artwork`}
+                        className="w-full h-full object-cover"
+                        referrerPolicy="no-referrer"
+                      />
+                    ) : (
+                      <div className="w-full h-full flex flex-col items-center justify-center text-[var(--bento-subtle)] p-3 text-center">
+                        <Disc3 className="w-8 h-8 opacity-75" />
+                        <span className="text-[10px] font-mono uppercase mt-2 leading-tight">
+                          {activePlan?.coverMilestone.status === "in_production" ||
+                          activePlan?.coverMilestone.status === "requested"
+                            ? "In Studio"
+                            : "Cover Pending"}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="min-w-0 flex-1 space-y-4 w-full">
+                    <div className="flex flex-col md:flex-row md:items-start justify-between gap-4">
+                      <div className="min-w-0 space-y-1.5">
+                        <p className="font-mono text-[11px] uppercase tracking-wider text-[var(--bento-muted)] tabular-nums">
+                          {currentRelease.artistName || displayName}
+                          <span className="mx-1.5 text-[var(--bento-subtle)]">·</span>
+                          <span>{currentRelease.releaseType || "Single"}</span>
+                          <span className="mx-1.5 text-[var(--bento-subtle)]">·</span>
+                          <span>{formatShortDate(currentRelease.releaseDate)}</span>
+                          {activePlan?.daysUntilRelease !== null &&
+                          activePlan?.daysUntilRelease !== undefined ? (
+                            <>
+                              <span className="mx-1.5 text-[var(--bento-subtle)]">·</span>
+                              <span className="text-[var(--bento-text)] font-semibold">
+                                {activePlan.daysUntilRelease > 0
+                                  ? `T-${activePlan.daysUntilRelease}d`
+                                  : activePlan.daysUntilRelease === 0
+                                  ? "Drop Day"
+                                  : "Released"}
+                              </span>
+                            </>
+                          ) : null}
+                        </p>
+                        <h2 className="font-['Space_Grotesk'] text-2xl sm:text-3xl font-bold text-[var(--bento-text)] tracking-tight truncate">
+                          {currentRelease.title}
+                        </h2>
+                        {currentRelease.genre && (
+                          <p className="text-xs text-[var(--bento-subtle)]">
+                            {currentRelease.genre}
+                          </p>
+                        )}
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={releaseProgressSummary.nextReleaseAction.onClick}
+                        className="bg-theme-accent inline-flex items-center justify-center gap-2 rounded-md px-4 py-2.5 text-xs font-bold cursor-pointer shrink-0 min-h-[42px] whitespace-nowrap"
+                      >
+                        <span>{releaseProgressSummary.nextReleaseAction.label}</span>
+                        <ArrowRight className="w-4 h-4 shrink-0" />
+                      </button>
+                    </div>
+
+                    {/* Readiness & Gate Status */}
+                    <div className="space-y-2 pt-2 border-t border-[var(--bento-border)]">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <span
+                          className={`inline-flex items-center gap-1.5 font-semibold ${
+                            releaseProgressSummary.coverUnlocked
+                              ? "text-emerald-600 dark:text-emerald-400"
+                              : "text-amber-600 dark:text-amber-400"
+                          }`}
+                        >
+                          {releaseProgressSummary.coverUnlocked ? (
+                            <Unlock className="w-3.5 h-3.5 shrink-0" />
+                          ) : (
+                            <Lock className="w-3.5 h-3.5 shrink-0" />
+                          )}
+                          <span>{releaseProgressSummary.coverLabel}</span>
+                        </span>
+
+                        {releaseProgressSummary.checklistTotal > 0 && (
+                          <span className="text-[var(--bento-muted)] font-mono text-[11px] font-semibold tabular-nums">
+                            {releaseProgressSummary.checklistDone}/{releaseProgressSummary.checklistTotal}{" "}
+                            essentials ({releaseProgressSummary.pct}%)
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="h-1.5 w-full rounded-sm bg-[var(--bento-bg)] border border-[var(--bento-border)] overflow-hidden">
+                        <div
+                          className="h-full bg-[var(--accent-color)] transition-all duration-500"
+                          style={{ width: `${Math.max(4, releaseProgressSummary.pct)}%` }}
+                        />
+                      </div>
+
+                      {releaseProgressSummary.gateNote && (
+                        <p className="text-xs text-[var(--bento-muted)]">
+                          {releaseProgressSummary.gateNote}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-[1.2fr_0.8fr] gap-6 items-center">
+                <div className="space-y-3">
+                  <p className="font-mono text-[10px] font-bold uppercase tracking-[0.18em] text-[var(--accent-pill-text)]">
+                    Start Your First Release
+                  </p>
+                  <h2 className="font-['Space_Grotesk'] text-xl sm:text-2xl font-bold text-[var(--bento-text)] tracking-tight">
+                    Turn your next track into a coordinated release era
+                  </h2>
+                  <p className="text-sm text-[var(--bento-muted)] leading-relaxed">
+                    KeedoHub prepares your 3000px cover packaging, 10-post promotional campaign suite, smart pre-save link, and press documents around your Artist DNA—without scattered spreadsheets.
+                  </p>
+                  <div className="pt-1">
                     <button
                       type="button"
-                      onClick={() => setShowManagedActions((prev) => !prev)}
-                      className="text-[11px] font-semibold text-[var(--bento-muted)] hover:text-[var(--bento-text)] cursor-pointer tabular-nums"
+                      onClick={() => {
+                        setWorkspaceNavIntent({ openCreateRelease: true });
+                        onNavigateSection("releases");
+                      }}
+                      className="inline-flex items-center justify-center gap-2 rounded-md bg-theme-accent px-5 py-2.5 text-xs font-bold cursor-pointer min-h-[44px]"
                     >
-                      {showManagedActions
-                        ? "Hide postponed"
-                        : `Snoozed / dismissed (${managedCount})`}
+                      <Plus className="w-4 h-4" />
+                      <span>Start Your First Release</span>
                     </button>
-                  )}
+                  </div>
                 </div>
 
-                <div className="space-y-1.5">
-                  <h2 className="text-lg sm:text-xl font-bold text-[var(--bento-text)] tracking-tight">
-                    {primaryNextStep.title}
-                  </h2>
-                  <p className="text-sm text-[var(--bento-muted)] leading-relaxed max-w-2xl">
-                    {primaryNextStep.reason}
+                <div className="border-t md:border-t-0 md:border-l border-[var(--bento-border)] pt-4 md:pt-0 md:pl-6 space-y-2.5 text-xs">
+                  <p className="font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--bento-subtle)]">
+                    What launches with your track
                   </p>
-                  {primaryNextStep.kind === "next_action" && primaryNextStep.dependencyNote && (
-                    <p className="text-xs text-amber-600 dark:text-amber-400 flex items-center gap-1.5 pt-0.5">
-                      <Lock className="w-3.5 h-3.5 shrink-0" />
-                      <span>{primaryNextStep.dependencyNote}</span>
-                    </p>
-                  )}
+                  <div className="space-y-2 text-[var(--bento-muted)]">
+                    <div className="flex items-start gap-2">
+                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0 mt-0.5" />
+                      <span>Master audio vault + high-res DSP artwork inspection</span>
+                    </div>
+                    <div className="flex items-start gap-2">
+                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0 mt-0.5" />
+                      <span>10-post 1080×1080 promo suite &amp; date-anchored rollout plan</span>
+                    </div>
+                    <div className="flex items-start gap-2">
+                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0 mt-0.5" />
+                      <span>Release one-sheets, split sheets, and pre-save landing links</span>
+                    </div>
+                  </div>
                 </div>
+              </div>
+            )}
+          </section>
 
-                <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (primaryNextStep.kind === "onboarding") {
-                        handleNavigateTarget("__open_onboarding__");
-                      } else if (primaryNextStep.kind === "next_action") {
-                        handleNavigateTarget(
-                          primaryNextStep.action.targetSection,
-                          primaryNextStep.action.targetSubTab,
-                          primaryNextStep.action.targetReleaseId
-                        );
-                      } else if (primaryNextStep.kind === "guidance") {
-                        handleNavigateTarget(primaryNextStep.guidance.targetSection);
-                      } else {
-                        handleNavigateTarget(
-                          primaryNextStep.targetSection,
-                          primaryNextStep.targetSubTab
-                        );
-                      }
-                    }}
-                    className="bg-theme-accent inline-flex items-center justify-center gap-2 rounded-md px-4 py-2.5 text-xs font-bold transition-colors cursor-pointer min-h-[44px]"
-                  >
-                    <span>{primaryNextStep.ctaLabel}</span>
-                    <ArrowRight className="w-4 h-4 shrink-0" />
-                  </button>
+          {/* C. Contextual Next Step (Rendered only when genuinely actionable or postponed actions exist) */}
+          {(primaryNextStep || managedCount > 0 || (initialLoading && !growthIntelligence && !lifecycleSummary)) && (
+            <section
+              aria-label="Contextual Next Step"
+              className="rounded-lg border border-[var(--bento-border)] bg-[var(--bento-card)] p-5 sm:p-6 space-y-4"
+            >
+              {initialLoading && !growthIntelligence && !lifecycleSummary ? (
+                <div className="space-y-3 animate-pulse">
+                  <div className="h-3 w-28 rounded bg-[var(--bento-border)]" />
+                  <div className="h-6 w-2/3 rounded bg-[var(--bento-border)]" />
+                  <div className="h-4 w-full rounded bg-[var(--bento-border)]" />
+                </div>
+              ) : primaryNextStep ? (
+                <>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] font-bold uppercase tracking-wider">
+                      <span
+                        className={`inline-flex items-center gap-1.5 ${
+                          primaryNextStep.isUrgent
+                            ? "text-amber-500"
+                            : "text-[var(--accent-pill-text)]"
+                        }`}
+                      >
+                        {primaryNextStep.isUrgent ? (
+                          <AlertTriangle className="w-3.5 h-3.5" />
+                        ) : (
+                          <ShieldCheck className="w-3.5 h-3.5" />
+                        )}
+                        <span>{primaryNextStep.eyebrow}</span>
+                      </span>
+                      <span className="text-[var(--bento-subtle)]">·</span>
+                      <span className="text-[var(--bento-muted)] font-medium">
+                        {primaryNextStep.statusLabel}
+                      </span>
+                    </div>
 
-                  {primaryNextStep.kind === "next_action" && (
-                    <div className="flex flex-wrap items-center gap-2">
-                      {primaryNextStep.canComplete && (
+                    {managedCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setShowManagedActions((prev) => !prev)}
+                        className="text-[11px] font-semibold text-[var(--bento-muted)] hover:text-[var(--bento-text)] cursor-pointer tabular-nums"
+                      >
+                        {showManagedActions
+                          ? "Hide postponed"
+                          : `Postponed (${managedCount})`}
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <h2 className="text-lg font-bold text-[var(--bento-text)] tracking-tight">
+                      {primaryNextStep.title}
+                    </h2>
+                    <p className="text-sm text-[var(--bento-muted)] leading-relaxed max-w-2xl">
+                      {primaryNextStep.reason}
+                    </p>
+                    {primaryNextStep.kind === "next_action" && primaryNextStep.dependencyNote && (
+                      <p className="text-xs text-amber-600 dark:text-amber-400 flex items-center gap-1.5 pt-0.5">
+                        <Lock className="w-3.5 h-3.5 shrink-0" />
+                        <span>{primaryNextStep.dependencyNote}</span>
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (primaryNextStep.kind === "onboarding") {
+                          handleNavigateTarget("__open_onboarding__");
+                        } else if (primaryNextStep.kind === "next_action") {
+                          handleNavigateTarget(
+                            primaryNextStep.action.targetSection,
+                            primaryNextStep.action.targetSubTab,
+                            primaryNextStep.action.targetReleaseId
+                          );
+                        } else if (primaryNextStep.kind === "guidance") {
+                          handleNavigateTarget(primaryNextStep.guidance.targetSection);
+                        } else {
+                          handleNavigateTarget(
+                            primaryNextStep.targetSection,
+                            primaryNextStep.targetSubTab
+                          );
+                        }
+                      }}
+                      className="rounded-md border border-[var(--accent-border)] bg-[var(--accent-light)] px-4 py-2 text-xs font-bold text-[var(--accent-pill-text)] inline-flex items-center gap-2 cursor-pointer min-h-[40px]"
+                    >
+                      <span>{primaryNextStep.ctaLabel}</span>
+                      <ArrowRight className="w-3.5 h-3.5 shrink-0" />
+                    </button>
+
+                    {primaryNextStep.kind === "next_action" && (
+                      <div className="flex flex-wrap items-center gap-2">
+                        {primaryNextStep.canComplete && (
+                          <button
+                            type="button"
+                            disabled={actionUpdatingId === primaryNextStep.action.id}
+                            onClick={() =>
+                              void handleManageNextAction(primaryNextStep.action, {
+                                action: "complete",
+                              })
+                            }
+                            className="inline-flex items-center gap-1.5 rounded-md border border-emerald-500/40 bg-[var(--bento-bg)] hover:border-emerald-500 px-3 py-2 text-xs font-bold text-emerald-600 dark:text-emerald-400 cursor-pointer disabled:opacity-50 min-h-[38px]"
+                          >
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            <span>Complete</span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          disabled={actionUpdatingId === primaryNextStep.action.id}
+                          aria-expanded={snoozeMenuOpen}
+                          onClick={() => setSnoozeMenuOpen((prev) => !prev)}
+                          className="inline-flex items-center gap-1.5 rounded-md border border-[var(--bento-border)] bg-[var(--bento-bg)] hover:border-[var(--accent-border)] px-3 py-2 text-xs font-semibold text-[var(--bento-muted)] hover:text-[var(--bento-text)] cursor-pointer disabled:opacity-50 min-h-[38px]"
+                        >
+                          <Clock className="w-3.5 h-3.5" />
+                          <span>Snooze</span>
+                        </button>
                         <button
                           type="button"
                           disabled={actionUpdatingId === primaryNextStep.action.id}
                           onClick={() =>
                             void handleManageNextAction(primaryNextStep.action, {
-                              action: "complete",
+                              action: "dismiss",
                             })
                           }
-                          className="inline-flex items-center gap-1.5 rounded-md border border-emerald-500/40 bg-[var(--bento-bg)] hover:border-emerald-500 px-3 py-2 text-xs font-bold text-emerald-600 dark:text-emerald-400 cursor-pointer disabled:opacity-50 min-h-[40px]"
+                          aria-label={`Dismiss ${primaryNextStep.title}`}
+                          className="inline-flex items-center gap-1 rounded-md border border-[var(--bento-border)] bg-[var(--bento-bg)] hover:border-rose-500/50 px-3 py-2 text-xs font-semibold text-[var(--bento-muted)] hover:text-rose-500 cursor-pointer disabled:opacity-50 min-h-[38px]"
                         >
-                          <CheckCircle2 className="w-3.5 h-3.5" />
-                          <span>Complete</span>
+                          <X className="w-3.5 h-3.5" />
+                          <span>Dismiss</span>
                         </button>
-                      )}
+                      </div>
+                    )}
+
+                    {primaryNextStep.kind === "guidance" && primaryNextStep.guidance.dismissible && (
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={actionUpdatingId === primaryNextStep.guidance.id}
+                          onClick={() =>
+                            void handleDismissGuidance(primaryNextStep.guidance.id, "snoozed", 7)
+                          }
+                          className="inline-flex items-center gap-1.5 rounded-md border border-[var(--bento-border)] bg-[var(--bento-bg)] px-3 py-2 text-xs font-semibold text-[var(--bento-muted)] hover:text-[var(--bento-text)] cursor-pointer min-h-[38px]"
+                        >
+                          <Clock className="w-3.5 h-3.5" />
+                          <span>Snooze 7d</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={actionUpdatingId === primaryNextStep.guidance.id}
+                          onClick={() =>
+                            void handleDismissGuidance(primaryNextStep.guidance.id, "dismissed")
+                          }
+                          className="inline-flex items-center gap-1 rounded-md border border-[var(--bento-border)] bg-[var(--bento-bg)] px-3 py-2 text-xs font-semibold text-[var(--bento-muted)] hover:text-rose-500 cursor-pointer min-h-[38px]"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                          <span>Dismiss</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  {primaryNextStep.kind === "next_action" && snoozeMenuOpen && (
+                    <div className="pt-3 border-t border-[var(--bento-border)] flex flex-wrap items-center gap-2 text-xs">
+                      <span className="font-semibold text-[var(--bento-muted)]">Snooze until:</span>
                       <button
                         type="button"
                         disabled={actionUpdatingId === primaryNextStep.action.id}
-                        aria-expanded={snoozeMenuOpen}
-                        onClick={() => setSnoozeMenuOpen((prev) => !prev)}
-                        className="inline-flex items-center gap-1.5 rounded-md border border-[var(--bento-border)] bg-[var(--bento-bg)] hover:border-[var(--accent-border)] px-3 py-2 text-xs font-semibold text-[var(--bento-muted)] hover:text-[var(--bento-text)] cursor-pointer disabled:opacity-50 min-h-[40px]"
-                      >
-                        <Clock className="w-3.5 h-3.5" />
-                        <span>Snooze</span>
-                      </button>
-                      <button
-                        type="button"
-                        disabled={actionUpdatingId === primaryNextStep.action.id}
-                        onClick={() =>
-                          void handleManageNextAction(primaryNextStep.action, {
-                            action: "dismiss",
-                          })
-                        }
-                        aria-label={`Dismiss ${primaryNextStep.title}`}
-                        className="inline-flex items-center gap-1 rounded-md border border-[var(--bento-border)] bg-[var(--bento-bg)] hover:border-rose-500/50 px-3 py-2 text-xs font-semibold text-[var(--bento-muted)] hover:text-rose-500 cursor-pointer disabled:opacity-50 min-h-[40px]"
-                      >
-                        <X className="w-3.5 h-3.5" />
-                        <span>Dismiss</span>
-                      </button>
-                    </div>
-                  )}
-
-                  {primaryNextStep.kind === "guidance" && primaryNextStep.guidance.dismissible && (
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        disabled={actionUpdatingId === primaryNextStep.guidance.id}
-                        onClick={() =>
-                          void handleDismissGuidance(primaryNextStep.guidance.id, "snoozed", 7)
-                        }
-                        className="inline-flex items-center gap-1.5 rounded-md border border-[var(--bento-border)] bg-[var(--bento-bg)] px-3 py-2 text-xs font-semibold text-[var(--bento-muted)] hover:text-[var(--bento-text)] cursor-pointer min-h-[40px]"
-                      >
-                        <Clock className="w-3.5 h-3.5" />
-                        <span>Snooze 7d</span>
-                      </button>
-                      <button
-                        type="button"
-                        disabled={actionUpdatingId === primaryNextStep.guidance.id}
-                        onClick={() =>
-                          void handleDismissGuidance(primaryNextStep.guidance.id, "dismissed")
-                        }
-                        className="inline-flex items-center gap-1 rounded-md border border-[var(--bento-border)] bg-[var(--bento-bg)] px-3 py-2 text-xs font-semibold text-[var(--bento-muted)] hover:text-rose-500 cursor-pointer min-h-[40px]"
-                      >
-                        <X className="w-3.5 h-3.5" />
-                        <span>Dismiss</span>
-                      </button>
-                    </div>
-                  )}
-                </div>
-
-                {primaryNextStep.kind === "next_action" && snoozeMenuOpen && (
-                  <div className="pt-3 border-t border-[var(--bento-border)] flex flex-wrap items-center gap-2 text-xs">
-                    <span className="font-semibold text-[var(--bento-muted)]">Snooze until:</span>
-                    <button
-                      type="button"
-                      disabled={actionUpdatingId === primaryNextStep.action.id}
-                      onClick={() =>
-                        void handleManageNextAction(primaryNextStep.action, {
-                          action: "snooze",
-                          snoozePreset: "tomorrow",
-                        })
-                      }
-                      className="min-h-[36px] rounded-md border border-[var(--bento-border)] bg-[var(--bento-bg)] hover:border-[var(--accent-border)] px-3 font-bold text-[var(--bento-text)] cursor-pointer"
-                    >
-                      Tomorrow
-                    </button>
-                    <button
-                      type="button"
-                      disabled={actionUpdatingId === primaryNextStep.action.id}
-                      onClick={() =>
-                        void handleManageNextAction(primaryNextStep.action, {
-                          action: "snooze",
-                          snoozePreset: "one_week",
-                        })
-                      }
-                      className="min-h-[36px] rounded-md border border-[var(--bento-border)] bg-[var(--bento-bg)] hover:border-[var(--accent-border)] px-3 font-bold text-[var(--bento-text)] cursor-pointer"
-                    >
-                      One Week
-                    </button>
-                    <div className="flex items-center gap-1.5">
-                      <input
-                        type="date"
-                        min={minCustomSnoozeDate}
-                        value={customSnoozeDate}
-                        aria-label="Choose custom snooze date"
-                        onChange={(e) => setCustomSnoozeDate(e.target.value)}
-                        className="min-h-[36px] rounded-md bg-[var(--bento-input)] border border-[var(--bento-border)] px-2.5 text-xs text-[var(--bento-text)]"
-                      />
-                      <button
-                        type="button"
-                        disabled={
-                          !customSnoozeDate || actionUpdatingId === primaryNextStep.action.id
-                        }
                         onClick={() =>
                           void handleManageNextAction(primaryNextStep.action, {
                             action: "snooze",
-                            snoozePreset: "custom",
-                            snoozedUntil: customSnoozeDate,
+                            snoozePreset: "tomorrow",
                           })
                         }
-                        className="min-h-[36px] rounded-md bg-theme-accent px-3 font-bold text-white cursor-pointer disabled:opacity-50"
+                        className="min-h-[36px] rounded-md border border-[var(--bento-border)] bg-[var(--bento-bg)] hover:border-[var(--accent-border)] px-3 font-bold text-[var(--bento-text)] cursor-pointer"
                       >
-                        Set
+                        Tomorrow
                       </button>
+                      <button
+                        type="button"
+                        disabled={actionUpdatingId === primaryNextStep.action.id}
+                        onClick={() =>
+                          void handleManageNextAction(primaryNextStep.action, {
+                            action: "snooze",
+                            snoozePreset: "one_week",
+                          })
+                        }
+                        className="min-h-[36px] rounded-md border border-[var(--bento-border)] bg-[var(--bento-bg)] hover:border-[var(--accent-border)] px-3 font-bold text-[var(--bento-text)] cursor-pointer"
+                      >
+                        One Week
+                      </button>
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          type="date"
+                          min={minCustomSnoozeDate}
+                          value={customSnoozeDate}
+                          aria-label="Choose custom snooze date"
+                          onChange={(e) => setCustomSnoozeDate(e.target.value)}
+                          className="min-h-[36px] rounded-md bg-[var(--bento-input)] border border-[var(--bento-border)] px-2.5 text-xs text-[var(--bento-text)]"
+                        />
+                        <button
+                          type="button"
+                          disabled={
+                            !customSnoozeDate || actionUpdatingId === primaryNextStep.action.id
+                          }
+                          onClick={() =>
+                            void handleManageNextAction(primaryNextStep.action, {
+                              action: "snooze",
+                              snoozePreset: "custom",
+                              snoozedUntil: customSnoozeDate,
+                            })
+                          }
+                          className="min-h-[36px] rounded-md bg-theme-accent px-3 font-bold text-white cursor-pointer disabled:opacity-50"
+                        >
+                          Set
+                        </button>
+                      </div>
                     </div>
-                  </div>
-                )}
-              </>
-            ) : (
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <div className="space-y-1">
-                  <div className="flex items-center gap-2 font-mono text-[11px] font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
-                    <CheckCircle2 className="w-3.5 h-3.5" />
-                    <span>Next Step · Clear</span>
-                  </div>
-                  <h2 className="text-base sm:text-lg font-bold text-[var(--bento-text)]">
-                    No urgent actions waiting on you
-                  </h2>
-                  <p className="text-xs sm:text-sm text-[var(--bento-muted)]">
-                    Your active queue is clear. Review your Career Map or start your next release milestone whenever you are ready.
-                  </p>
-                </div>
-                <div className="flex flex-wrap items-center gap-2 shrink-0">
-                  {managedCount > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => setShowManagedActions((prev) => !prev)}
-                      className="rounded-md border border-[var(--bento-border)] bg-[var(--bento-bg)] px-3.5 py-2 text-xs font-bold text-[var(--bento-text)] cursor-pointer min-h-[40px] tabular-nums"
-                    >
-                      {showManagedActions ? "Hide postponed" : `Review postponed (${managedCount})`}
-                    </button>
                   )}
+                </>
+              ) : managedCount > 0 ? (
+                <div className="flex items-center justify-between gap-3">
+                  <p className="text-xs text-[var(--bento-muted)]">
+                    {managedCount} postponed action{managedCount === 1 ? "" : "s"} can be reopened anytime.
+                  </p>
                   <button
                     type="button"
-                    onClick={() => setHomeTab("journey")}
-                    className="rounded-md bg-theme-accent px-4 py-2 text-xs font-bold cursor-pointer min-h-[40px] inline-flex items-center gap-1.5"
+                    onClick={() => setShowManagedActions((prev) => !prev)}
+                    className="rounded-md border border-[var(--bento-border)] bg-[var(--bento-bg)] px-3 py-1.5 text-xs font-bold text-[var(--bento-text)] cursor-pointer tabular-nums"
                   >
-                    <span>Open Career Map</span>
-                    <ArrowRight className="w-3.5 h-3.5" />
+                    {showManagedActions ? "Hide postponed" : `Review postponed (${managedCount})`}
                   </button>
                 </div>
-              </div>
-            )}
+              ) : null}
 
-            {/* Collapsible Snoozed / Dismissed Recovery Drawer (preserves reopen capability cleanly) */}
-            {showManagedActions && managedCount > 0 && (
-              <div className="pt-4 border-t border-[var(--bento-border)] space-y-2">
-                <p className="font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--bento-subtle)]">
-                  Postponed Actions ({managedCount})
-                </p>
-                <div className="divide-y divide-[var(--bento-border)]">
-                  {[...managedSnoozed, ...managedDismissed].map((item) => (
-                    <div
-                      key={item.id}
-                      className="py-2.5 flex items-center justify-between gap-3"
-                    >
-                      <div className="min-w-0">
-                        <p className="text-xs font-semibold text-[var(--bento-text)] truncate">
-                          {item.title}
-                        </p>
-                        <p className="text-[11px] text-[var(--bento-subtle)] tabular-nums">
-                          {item.lifecycleStatus === "snoozed" && item.snoozedUntil
-                            ? `Snoozed until ${item.snoozedUntil}`
-                            : "Dismissed"}
-                        </p>
+              {showManagedActions && managedCount > 0 && (
+                <div className="pt-4 border-t border-[var(--bento-border)] space-y-2">
+                  <p className="font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--bento-subtle)]">
+                    Postponed Actions ({managedCount})
+                  </p>
+                  <div className="divide-y divide-[var(--bento-border)]">
+                    {[...managedSnoozed, ...managedDismissed].map((item) => (
+                      <div
+                        key={item.id}
+                        className="py-2.5 flex items-center justify-between gap-3"
+                      >
+                        <div className="min-w-0">
+                          <p className="text-xs font-semibold text-[var(--bento-text)] truncate">
+                            {item.title}
+                          </p>
+                          <p className="text-[11px] text-[var(--bento-subtle)] tabular-nums">
+                            {item.lifecycleStatus === "snoozed" && item.snoozedUntil
+                              ? `Snoozed until ${item.snoozedUntil}`
+                              : "Dismissed"}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={actionUpdatingId === item.id}
+                          onClick={() => void handleManageNextAction(item, { action: "reopen" })}
+                          className="inline-flex items-center gap-1 rounded-md border border-[var(--bento-border)] bg-[var(--bento-bg)] hover:border-[var(--accent-border)] px-2.5 py-1.5 text-[11px] font-bold text-[var(--bento-text)] cursor-pointer shrink-0 disabled:opacity-50 min-h-[34px]"
+                        >
+                          <RotateCcw className="w-3 h-3 text-[var(--accent-pill-text)]" />
+                          <span>Reopen</span>
+                        </button>
                       </div>
-                      <button
-                        type="button"
-                        disabled={actionUpdatingId === item.id}
-                        onClick={() => void handleManageNextAction(item, { action: "reopen" })}
-                        className="inline-flex items-center gap-1 rounded-md border border-[var(--bento-border)] bg-[var(--bento-bg)] hover:border-[var(--accent-border)] px-2.5 py-1.5 text-[11px] font-bold text-[var(--bento-text)] cursor-pointer shrink-0 disabled:opacity-50 min-h-[34px]"
-                      >
-                        <RotateCcw className="w-3 h-3 text-[var(--accent-pill-text)]" />
-                        <span>Reopen</span>
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-          </section>
-
-          {/* C. Active Release and Progress */}
-          <section
-            aria-label="Active Release and Progress"
-            className="rounded-lg border border-[var(--bento-border)] bg-[var(--bento-card)] p-5 sm:p-6 space-y-4"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--bento-border)] pb-3">
-              <div className="flex items-center gap-2">
-                <Disc3 className="w-4 h-4 text-[var(--accent-pill-text)]" />
-                <h2 className="text-sm font-bold text-[var(--bento-text)]">Active Release</h2>
-              </div>
-              {currentRelease && (
-                <div className="flex items-center gap-2 text-xs text-[var(--bento-muted)]">
-                  {activeReleases.length > 1 && (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() => onNavigateSection("releases")}
-                        className="font-semibold text-[var(--accent-pill-text)] hover:underline cursor-pointer tabular-nums"
-                      >
-                        1 of {activeReleases.length} releases
-                      </button>
-                      <span className="text-[var(--bento-subtle)]">·</span>
-                    </>
-                  )}
-                  <span className="font-mono text-[11px] font-bold uppercase tracking-wider text-[var(--bento-text)]">
-                    {String(currentRelease.status || "planning").replace(/_/g, " ")}
-                  </span>
+                    ))}
+                  </div>
                 </div>
               )}
-            </div>
+            </section>
+          )}
 
-            {currentRelease && releaseProgressSummary ? (
-              <div className="flex flex-col sm:flex-row gap-5 items-start">
-                <div className="w-24 h-24 sm:w-28 sm:h-28 rounded-md border border-[var(--bento-border)] bg-[var(--bento-bg)] overflow-hidden shrink-0">
-                  {activePlan?.coverMilestone.coverUrl || currentRelease.coverUrl ? (
-                    <img
-                      src={activePlan?.coverMilestone.coverUrl || currentRelease.coverUrl}
-                      alt={`${currentRelease.title} cover artwork`}
-                      className="w-full h-full object-cover"
-                      referrerPolicy="no-referrer"
-                    />
-                  ) : (
-                    <div className="w-full h-full flex flex-col items-center justify-center text-[var(--bento-subtle)] p-2 text-center">
-                      <Disc3 className="w-6 h-6" />
-                      <span className="text-[10px] font-mono uppercase mt-1 leading-tight">
-                        {activePlan?.coverMilestone.status === "in_production" ||
-                        activePlan?.coverMilestone.status === "requested"
-                          ? "In Studio"
-                          : "Cover Pending"}
-                      </span>
+          {/* D. Studio Deliverables & Relevant Opportunities (shown only when real items exist) */}
+          {(recentDeliverables.length > 0 || opportunities.length > 0) && (
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+              {recentDeliverables.length > 0 && (
+                <section
+                  aria-label="Recent Studio Deliverables"
+                  className="rounded-lg border border-[var(--bento-border)] bg-[var(--bento-card)] p-5 space-y-3"
+                >
+                  <div className="flex items-center justify-between gap-2 border-b border-[var(--bento-border)] pb-2.5">
+                    <div className="flex items-center gap-2">
+                      <Sparkles className="w-4 h-4 text-[var(--accent-pill-text)]" />
+                      <h2 className="text-sm font-bold text-[var(--bento-text)]">
+                        Ready Deliverables
+                      </h2>
                     </div>
-                  )}
-                </div>
-
-                <div className="min-w-0 flex-1 space-y-3 w-full">
-                  <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
-                    <div className="min-w-0 space-y-1">
-                      <p className="text-xs text-[var(--bento-muted)] tabular-nums">
-                        {currentRelease.artistName || displayName}
-                        <span className="mx-1.5 text-[var(--bento-subtle)]">·</span>
-                        <span>{currentRelease.releaseType || "Single"}</span>
-                        <span className="mx-1.5 text-[var(--bento-subtle)]">·</span>
-                        <span>{formatShortDate(currentRelease.releaseDate)}</span>
-                        {activePlan?.daysUntilRelease !== null &&
-                        activePlan?.daysUntilRelease !== undefined ? (
-                          <>
-                            <span className="mx-1.5 text-[var(--bento-subtle)]">·</span>
-                            <span>
-                              {activePlan.daysUntilRelease > 0
-                                ? `${activePlan.daysUntilRelease}d to release`
-                                : activePlan.daysUntilRelease === 0
-                                ? "Release day"
-                                : "Released"}
-                            </span>
-                          </>
-                        ) : null}
-                      </p>
-                      <h3 className="text-lg font-bold text-[var(--bento-text)] truncate">
-                        {currentRelease.title}
-                      </h3>
-                    </div>
-
                     <button
                       type="button"
-                      onClick={releaseProgressSummary.nextReleaseAction.onClick}
-                      className="inline-flex items-center justify-center gap-1.5 rounded-md border border-[var(--bento-border)] bg-[var(--bento-bg)] hover:border-[var(--accent-border)] px-3.5 py-2 text-xs font-bold text-[var(--bento-text)] cursor-pointer shrink-0 min-h-[40px]"
+                      onClick={() => onNavigateSection("promotion-deliverables")}
+                      className="text-xs font-semibold text-[var(--accent-pill-text)] hover:underline cursor-pointer"
                     >
-                      <span>{releaseProgressSummary.nextReleaseAction.label}</span>
-                      <ArrowRight className="w-3.5 h-3.5 text-[var(--accent-pill-text)]" />
+                      Promotion Vault →
                     </button>
                   </div>
-
-                  {/* Concise Release Progress & Gate Status */}
-                  <div className="space-y-1.5">
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                      <span
-                        className={`inline-flex items-center gap-1.5 font-semibold ${
-                          releaseProgressSummary.coverUnlocked
-                            ? "text-emerald-600 dark:text-emerald-400"
-                            : "text-amber-600 dark:text-amber-400"
-                        }`}
-                      >
-                        {releaseProgressSummary.coverUnlocked ? (
-                          <Unlock className="w-3.5 h-3.5 shrink-0" />
-                        ) : (
-                          <Lock className="w-3.5 h-3.5 shrink-0" />
-                        )}
-                        <span>{releaseProgressSummary.coverLabel}</span>
-                      </span>
-
-                      {releaseProgressSummary.checklistTotal > 0 && (
-                        <span className="text-[var(--bento-muted)] font-medium tabular-nums">
-                          {releaseProgressSummary.checklistDone}/{releaseProgressSummary.checklistTotal}{" "}
-                          launch essentials ready
-                        </span>
-                      )}
-                    </div>
-
-                    <div className="h-1.5 w-full rounded-sm bg-[var(--bento-bg)] border border-[var(--bento-border)] overflow-hidden">
+                  <div className="divide-y divide-[var(--bento-border)]">
+                    {recentDeliverables.map((deliv) => (
                       <div
-                        className="h-full bg-[var(--accent-color)] transition-all duration-500"
-                        style={{ width: `${Math.max(4, releaseProgressSummary.pct)}%` }}
-                      />
-                    </div>
+                        key={deliv.id}
+                        className="py-2.5 first:pt-0.5 last:pb-0.5 flex items-center justify-between gap-3"
+                      >
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold text-[var(--bento-text)] truncate">
+                            {deliv.title}
+                          </p>
+                          <p className="text-[11px] font-mono uppercase text-[var(--bento-subtle)]">
+                            {deliv.kind === "document" ? "Document" : "Studio Asset"}
+                            {deliv.format ? ` · ${deliv.format}` : ""}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onNavigateSection(
+                              deliv.targetSection ||
+                                (deliv.kind === "document" ? "documents" : "promotion-deliverables")
+                            )
+                          }
+                          className="shrink-0 rounded-md border border-[var(--bento-border)] bg-[var(--bento-bg)] px-2.5 py-1.5 text-[11px] font-bold text-[var(--bento-text)] cursor-pointer"
+                        >
+                          Open
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              )}
 
-                    {releaseProgressSummary.gateNote && (
-                      <p className="text-xs text-[var(--bento-muted)]">
-                        {releaseProgressSummary.gateNote}
-                      </p>
-                    )}
+              {opportunities.length > 0 && (
+                <section
+                  aria-label="Relevant Opportunities"
+                  className="rounded-lg border border-[var(--bento-border)] bg-[var(--bento-card)] p-5 space-y-3"
+                >
+                  <div className="flex items-center justify-between gap-2 border-b border-[var(--bento-border)] pb-2.5">
+                    <div className="flex items-center gap-2">
+                      <Compass className="w-4 h-4 text-[var(--accent-pill-text)]" />
+                      <h2 className="text-sm font-bold text-[var(--bento-text)]">
+                        Relevant Opportunities
+                      </h2>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => onNavigateSection("opportunities")}
+                      className="text-xs font-semibold text-[var(--accent-pill-text)] hover:underline cursor-pointer"
+                    >
+                      All Opportunities →
+                    </button>
                   </div>
-                </div>
-              </div>
-            ) : (
-              <div className="py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <div className="flex items-start gap-3">
-                  <Calendar className="w-5 h-5 text-[var(--bento-subtle)] shrink-0 mt-0.5" />
-                  <div className="space-y-0.5">
-                    <p className="text-sm font-bold text-[var(--bento-text)]">
-                      No active release registered yet
-                    </p>
-                    <p className="text-xs text-[var(--bento-muted)]">
-                      Register a single, EP, or album to organize cover art, master audio, smart links, and rollout stages.
-                    </p>
+                  <div className="divide-y divide-[var(--bento-border)]">
+                    {opportunities.map((opp) => (
+                      <div
+                        key={opp.id}
+                        className="py-2.5 first:pt-0.5 last:pb-0.5 flex items-center justify-between gap-3"
+                      >
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold text-[var(--bento-text)] truncate">
+                            {opp.title}
+                          </p>
+                          <p className="text-[11px] text-[var(--bento-muted)] truncate">
+                            {opp.organizer}
+                            {opp.deadline ? ` · Due ${formatShortDate(opp.deadline)}` : ""}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => onNavigateSection("opportunities")}
+                          className="shrink-0 rounded-md border border-[var(--bento-border)] bg-[var(--bento-bg)] px-2.5 py-1.5 text-[11px] font-bold text-[var(--bento-text)] cursor-pointer"
+                        >
+                          View
+                        </button>
+                      </div>
+                    ))}
                   </div>
+                </section>
+              )}
+            </div>
+          )}
+
+          {/* E. Recent Activity & Updates (Rendered only when real updates exist) */}
+          {importantUpdates.length > 0 && (
+            <section
+              aria-label="Recent Updates"
+              className="rounded-lg border border-[var(--bento-border)] bg-[var(--bento-card)] p-5 sm:p-6 space-y-3"
+            >
+              <div className="flex items-center justify-between gap-2 border-b border-[var(--bento-border)] pb-3">
+                <div className="flex items-center gap-2">
+                  <Bell className="w-4 h-4 text-[var(--accent-pill-text)]" />
+                  <h2 className="text-sm font-bold text-[var(--bento-text)]">Recent Updates</h2>
                 </div>
                 <button
                   type="button"
-                  onClick={() => onNavigateSection("releases")}
-                  className="inline-flex items-center justify-center gap-1.5 rounded-md bg-theme-accent px-4 py-2.5 text-xs font-bold cursor-pointer shrink-0 min-h-[44px]"
+                  onClick={() => onNavigateSection("requests")}
+                  className="text-xs font-semibold text-[var(--accent-pill-text)] hover:underline inline-flex items-center gap-1 cursor-pointer min-h-[36px]"
                 >
-                  <Plus className="w-4 h-4" />
-                  <span>Register Release</span>
+                  <span>Open My Work</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
                 </button>
               </div>
-            )}
-          </section>
 
-          {/* D. Important Updates */}
-          <section
-            aria-label="Important Updates"
-            className="rounded-lg border border-[var(--bento-border)] bg-[var(--bento-card)] p-5 sm:p-6 space-y-3"
-          >
-            <div className="flex items-center justify-between gap-2 border-b border-[var(--bento-border)] pb-3">
-              <div className="flex items-center gap-2">
-                <Bell className="w-4 h-4 text-[var(--accent-pill-text)]" />
-                <h2 className="text-sm font-bold text-[var(--bento-text)]">Important Updates</h2>
-              </div>
-              <button
-                type="button"
-                onClick={() => onNavigateSection("requests")}
-                className="text-xs font-semibold text-[var(--accent-pill-text)] hover:underline inline-flex items-center gap-1 cursor-pointer min-h-[36px]"
-              >
-                <span>Open My Work</span>
-                <ArrowRight className="w-3.5 h-3.5" />
-              </button>
-            </div>
-
-            {importantUpdates.length === 0 ? (
-              <div className="py-4 text-xs text-[var(--bento-muted)] flex items-center gap-2">
-                <FileCheck2 className="w-4 h-4 text-[var(--bento-subtle)] shrink-0" />
-                <span>
-                  No new updates right now — notifications, studio requests, and ready deliverables will appear here.
-                </span>
-              </div>
-            ) : (
               <div className="divide-y divide-[var(--bento-border)]">
                 {importantUpdates.map((row) => (
                   <div
@@ -1529,8 +1662,8 @@ export function ArtistHome({
                   </div>
                 ))}
               </div>
-            )}
-          </section>
+            </section>
+          )}
         </div>
       )}
     </div>

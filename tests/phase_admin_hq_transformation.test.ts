@@ -116,17 +116,16 @@ describe("KEEDOHUB — ADMIN HQ TRANSFORMATION REGRESSION SUITE", () => {
     await resetTestDatabase();
   });
 
-  it("enforces unified 6-domain Admin HQ structure, removes duplicate Artist Releases blocks, and retires unused Brand Room UI", () => {
+  it("enforces unified 5-destination Admin HQ structure, removes duplicate Artist Releases blocks, and retires unused Brand Room UI", () => {
     const adminDashSrc = fs.readFileSync(
       path.resolve(process.cwd(), "src/components/admin/AdminDashboard.tsx"),
       "utf8"
     );
     assert.ok(adminDashSrc.includes('id: "overview"'));
     assert.ok(adminDashSrc.includes('id: "artists"'));
-    assert.ok(adminDashSrc.includes('id: "operations"'));
-    assert.ok(adminDashSrc.includes('id: "growth"'));
-    assert.ok(adminDashSrc.includes('id: "finance"'));
-    assert.ok(adminDashSrc.includes('id: "platform"'));
+    assert.ok(adminDashSrc.includes('id: "production"'));
+    assert.ok(adminDashSrc.includes('id: "culture"'));
+    assert.ok(adminDashSrc.includes('id: "finance-settings"'));
     assert.ok(adminDashSrc.includes("navigateAdmin"));
 
     const opsSrc = fs.readFileSync(
@@ -304,5 +303,97 @@ describe("KEEDOHUB — ADMIN HQ TRANSFORMATION REGRESSION SUITE", () => {
       token: superToken,
     });
     assert.equal(annDelete.status, 200);
+  });
+
+  it("enforces RBAC permissions across super_admin, admin, support, and demo-admin with sandbox isolation", async () => {
+    const superToken = await loginUser(
+      process.env.ADMIN_BOOTSTRAP_EMAIL!,
+      process.env.ADMIN_BOOTSTRAP_PASSWORD!
+    );
+
+    // 1. Create an admin user and a support user
+    const adminUser = await signupArtist("test-admin@keedohub.test", "Staff Admin");
+    const supportUser = await signupArtist("test-support@keedohub.test", "Staff Support");
+    const realArtist = await signupArtist("real-artist@keedohub.test", "Real Artist");
+
+    // Promote adminUser to 'admin' and supportUser to 'support'
+    const p1 = await apiFetch(`/api/admin/users/${adminUser.userId}/role`, {
+      method: "POST",
+      token: superToken,
+      body: { systemRole: "admin" },
+    });
+    assert.equal(p1.status, 200);
+
+    const p2 = await apiFetch(`/api/admin/users/${supportUser.userId}/role`, {
+      method: "POST",
+      token: superToken,
+      body: { systemRole: "support" },
+    });
+    assert.equal(p2.status, 200);
+
+    const adminToken = await loginUser("test-admin@keedohub.test", "ValidPassword!2026");
+    const supportToken = await loginUser("test-support@keedohub.test", "ValidPassword!2026");
+
+    // 2. Admin CANNOT modify system roles (only super_admin can)
+    const adminRoleEdit = await apiFetch(`/api/admin/users/${realArtist.userId}/role`, {
+      method: "POST",
+      token: adminToken,
+      body: { systemRole: "admin" },
+    });
+    assert.equal(adminRoleEdit.status, 403);
+
+    // 3. Admin CAN manage users and workspaces (e.g. suspend and reactivate)
+    const suspendRes = await apiFetch(`/api/admin/users/${realArtist.userId}/status`, {
+      method: "POST",
+      token: adminToken,
+      body: { status: "suspended", reason: "Administrative compliance check" },
+    });
+    assert.equal(suspendRes.status, 200);
+
+    // 4. Support CANNOT suspend users (read-only audit tier)
+    const supportSuspendRes = await apiFetch(`/api/admin/users/${realArtist.userId}/status`, {
+      method: "POST",
+      token: supportToken,
+      body: { status: "active", reason: "Support reactivation attempt" },
+    });
+    assert.equal(supportSuspendRes.status, 403);
+
+    // 5. Support CAN inspect overview stats, workspaces, users
+    const supportStats = await apiFetch("/api/admin/overview", { token: supportToken });
+    assert.equal(supportStats.status, 200);
+    assert.ok(supportStats.json.stats);
+
+    // 6. Demo Admin Sandbox test:
+    process.env.ALLOW_DEMO_MODE = "true";
+    try {
+      const demoRes = await apiFetch("/api/auth/demo/admin", { method: "POST" });
+      assert.ok([200, 201].includes(demoRes.status));
+      assert.equal(demoRes.json.isDemo, true);
+      assert.ok(demoRes.json.sandboxNote?.includes("isolated"));
+      const demoToken = demoRes.json.token as string;
+
+      // Demo admin CAN read admin overview stats
+      const demoStats = await apiFetch("/api/admin/overview", { token: demoToken });
+      assert.equal(demoStats.status, 200);
+
+      // Demo admin CANNOT mutate non-demo accounts (e.g. suspend real artist)
+      const demoMutateReal = await apiFetch(`/api/admin/users/${realArtist.userId}/status`, {
+        method: "POST",
+        token: demoToken,
+        body: { status: "suspended", reason: "Demo attempt on real user" },
+      });
+      assert.equal(demoMutateReal.status, 403);
+      assert.equal(demoMutateReal.json.code, "DEMO_ADMIN_RESTRICTED");
+
+      // Demo admin CANNOT modify global settings (restricted to super_admin)
+      const demoSettingsEdit = await apiFetch("/api/admin/settings", {
+        method: "POST",
+        token: demoToken,
+        body: { maintenanceMode: true },
+      });
+      assert.equal(demoSettingsEdit.status, 403);
+    } finally {
+      process.env.ALLOW_DEMO_MODE = "false";
+    }
   });
 });

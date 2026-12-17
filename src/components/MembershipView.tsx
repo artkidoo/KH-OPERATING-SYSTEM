@@ -449,8 +449,8 @@ export function MembershipView({ onNotify }: MembershipViewProps) {
         )}
 
         {/* Active Entitlement & Capacity Snapshot */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-          <div className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] p-4 space-y-1.5">
+        <div className="grid grid-cols-1 md:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-[var(--bento-border)] pt-4 border-t border-[var(--bento-border)]">
+          <div className="py-3 md:pr-5 space-y-1">
             <div className="flex items-center justify-between text-xs text-[var(--bento-muted)]">
               <span className="font-semibold">Plan Status</span>
               <Sparkles className="w-3.5 h-3.5 text-[var(--accent-pill-text)]" />
@@ -471,7 +471,7 @@ export function MembershipView({ onNotify }: MembershipViewProps) {
             )}
           </div>
 
-          <div className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] p-4 space-y-2">
+          <div className="py-3 md:px-5 space-y-2">
             <div className="flex items-center justify-between text-xs text-[var(--bento-muted)]">
               <span className="font-semibold">Library Storage</span>
               <HardDrive className="w-3.5 h-3.5 shrink-0" />
@@ -482,7 +482,7 @@ export function MembershipView({ onNotify }: MembershipViewProps) {
                 / {entitlements ? `${(entitlements.limits.storageMB / 1024).toFixed(0)} GB` : "2 GB"}
               </span>
             </p>
-            <div className="h-1.5 w-full rounded-full bg-[var(--bento-card)] overflow-hidden">
+            <div className="h-1.5 w-full rounded-full bg-[var(--bento-elevated)] overflow-hidden">
               <div className="h-full bg-[var(--accent-color)] transition-all" style={{ width: `${storagePct}%` }} />
             </div>
             <p className="text-[11px] text-[var(--bento-muted)] tabular-nums">
@@ -490,7 +490,7 @@ export function MembershipView({ onNotify }: MembershipViewProps) {
             </p>
           </div>
 
-          <div className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] p-4 space-y-2">
+          <div className="py-3 md:pl-5 space-y-2">
             <div className="flex items-center justify-between text-xs text-[var(--bento-muted)]">
               <span className="font-semibold">Studio Brief Cycle</span>
               <Layers className="w-3.5 h-3.5 shrink-0" />
@@ -501,7 +501,7 @@ export function MembershipView({ onNotify }: MembershipViewProps) {
                 / {entitlements?.limits.productionRequests || 3} briefs (30d)
               </span>
             </p>
-            <div className="h-1.5 w-full rounded-full bg-[var(--bento-card)] overflow-hidden">
+            <div className="h-1.5 w-full rounded-full bg-[var(--bento-elevated)] overflow-hidden">
               <div className="h-full bg-emerald-500 transition-all" style={{ width: `${requestsPct}%` }} />
             </div>
             <p className="text-[11px] text-[var(--bento-muted)] tabular-nums">
@@ -538,7 +538,7 @@ export function MembershipView({ onNotify }: MembershipViewProps) {
           <div className="border-t border-[var(--bento-border)] p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <p className="text-xs text-[var(--bento-muted)]">
-                Plans apply cleanly to your Artist workspace without altering existing releases, Artist DNA, or saved library files.
+                Switch plans anytime—releases, Artist DNA, and saved assets always remain intact.
               </p>
 
               <div className="flex flex-wrap items-center gap-2">
@@ -757,16 +757,9 @@ export function MembershipView({ onNotify }: MembershipViewProps) {
 
         {openBenefits && (
           <div className="border-t border-[var(--bento-border)] p-5 space-y-4">
-            <p className="text-xs text-[var(--bento-muted)] leading-relaxed">
-              <span className="font-bold text-[var(--bento-text)]">How KeedoHub Billing Works: </span>
-              Workspace membership unlocks Artist OS infrastructure, library capacity, Creative Brain depth,
-              monthly studio brief allowances, and structured revision rounds. Bespoke KeedoHub Studio commissions
-              are quoted transparently per brief.
-            </p>
-
-            {discovery && (
-              <div className="space-y-3 pt-2 border-t border-[var(--bento-border)]">
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            {discovery ? (
+              <div className="space-y-4">
+                <div className="grid grid-cols-2 sm:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-[var(--bento-border)] border-b border-[var(--bento-border)] pb-4">
                   {[
                     { label: "Vault Storage", pct: discovery.usageHeadroom.storagePct },
                     { label: "Studio Briefs", pct: discovery.usageHeadroom.requestsPct },
@@ -775,13 +768,13 @@ export function MembershipView({ onNotify }: MembershipViewProps) {
                   ].map((meter) => (
                     <div
                       key={meter.label}
-                      className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] p-2.5 space-y-1.5"
+                      className="py-2 sm:px-4 first:sm:pl-0 last:sm:pr-0 space-y-1.5"
                     >
-                      <div className="flex items-center justify-between text-[10px]">
+                      <div className="flex items-center justify-between text-[11px]">
                         <span className="font-semibold text-[var(--bento-muted)]">{meter.label}</span>
                         <span className="font-mono font-bold text-[var(--bento-text)] tabular-nums">{meter.pct}%</span>
                       </div>
-                      <div className="h-1 w-full rounded-full bg-[var(--bento-card)] overflow-hidden">
+                      <div className="h-1 w-full rounded-full bg-[var(--bento-elevated)] overflow-hidden">
                         <div
                           className={`h-full transition-all ${
                             meter.pct >= 80 ? "bg-[var(--accent-color)]" : "bg-emerald-500"
@@ -800,32 +793,28 @@ export function MembershipView({ onNotify }: MembershipViewProps) {
                   </div>
                 )}
 
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-[var(--bento-border)]">
                   {[
                     {
                       title: "Included in Current Plan",
                       items: discovery.breakdown.includedInCurrentPlan,
-                      tone: "border-[var(--bento-border)]",
                     },
                     {
                       title: "Unlocked with Pro",
                       items: discovery.breakdown.unlockedWithPro,
-                      tone: "border-[var(--accent-border)]",
                     },
                     {
                       title: "Bespoke Studio Production",
                       items: discovery.breakdown.bespokeStudioServices,
-                      tone: "border-[var(--bento-border)]",
                     },
                     {
                       title: "Expansion Roadmap",
                       items: discovery.breakdown.futureExpansionRoadmap,
-                      tone: "border-[var(--bento-border)] opacity-85",
                     },
                   ].map((col) => (
                     <div
                       key={col.title}
-                      className={`rounded-2xl border ${col.tone} bg-[var(--bento-elevated)] p-3.5 space-y-2`}
+                      className="py-3 lg:py-0 lg:px-4 first:lg:pl-0 last:lg:pr-0 space-y-2.5"
                     >
                       <h3 className="text-[11px] font-bold uppercase tracking-wider text-[var(--bento-text)]">
                         {col.title}
@@ -842,6 +831,10 @@ export function MembershipView({ onNotify }: MembershipViewProps) {
                   ))}
                 </div>
               </div>
+            ) : (
+              <p className="text-xs text-[var(--bento-muted)]">
+                Workspace membership unlocks Creative Brain depth, release storage, monthly Studio briefs, and document exports.
+              </p>
             )}
           </div>
         )}

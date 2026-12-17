@@ -60,6 +60,9 @@ import { registerConnectedMusicRoutes } from "./music/musicRoutes";
 import { musicConnectionManager } from "./music/musicConnectionManager";
 import { inspectReleaseDistributionReadiness } from "./distribution/releaseReadinessInspector";
 import { listDistributorRequirementProfiles } from "./distribution/distributorRequirements";
+import { resolveArtworkDirections } from "./ai/illustratedArtworkEngine";
+import { resolveArtistCreativeCatalog, sanitizeDirectionsForArtist } from "./domain/artistProductCatalog";
+import { generateGroundedArtistBio } from "./ai/artistBioGenerator";
 import {
   CULTURE_CONTENT_TYPES,
   CULTURE_FRANCHISES,
@@ -691,6 +694,7 @@ export function requireAdmin(allowedRoles: ('super_admin' | 'admin' | 'support')
         return res.status(403).json({
           error: check.reason,
           demoSandboxRestricted: true,
+          code: "DEMO_ADMIN_RESTRICTED",
         });
       }
     }
@@ -1678,6 +1682,41 @@ apiRouter.get("/workspaces/:workspaceId/overview", requireAuth, requireWorkspace
   });
 });
 
+// Published Creative Catalog & Services visible to Artist Workspaces (single source of truth from Admin)
+apiRouter.get(
+  "/workspaces/:workspaceId/creative-catalog",
+  requireAuth,
+  requireWorkspaceAccess,
+  requireWorkspaceIdentity("artist"),
+  (req: AuthenticatedRequest, res: Response) => {
+    const wsId = req.params.workspaceId;
+    const settings = db.getPlatformSettings();
+    const entitlements = db.getWorkspaceEntitlements(wsId, true);
+    const effectiveTier = entitlements?.effectiveTier || "free";
+
+    const allProducts = resolveArtistCreativeCatalog(settings?.artistCreativeCatalog);
+    const products = allProducts
+      .filter((item) => item.published !== false)
+      .map((item) => ({
+        ...item,
+        eligibleForPlan: effectiveTier === "pro" || item.tierAccess === "free",
+      }));
+
+    const resolvedDirections = resolveArtworkDirections(settings?.artistArtworkDirections);
+    const directions = sanitizeDirectionsForArtist(resolvedDirections).map((dir) => ({
+      ...dir,
+      eligibleForPlan: effectiveTier === "pro" || dir.tierAccess === "free",
+    }));
+
+    res.json({
+      success: true,
+      effectiveTier,
+      products,
+      directions,
+    });
+  }
+);
+
 // --- Tasks Routes ---
 apiRouter.get("/workspaces/:workspaceId/tasks", requireAuth, requireWorkspaceAccess, (req: AuthenticatedRequest, res: Response) => {
   const tasks = db.getTasks(req.params.workspaceId);
@@ -2223,6 +2262,25 @@ apiRouter.post("/workspaces/:workspaceId/releases", requireAuth, requireWorkspac
     }
   }
 
+  const targetStatus = String(status || "planning").toLowerCase();
+  const requiresCoreAssetsCheck =
+    Boolean(req.body?.requireCoreAssets) ||
+    ["in_production", "in-production", "rollout_active", "ready-to-distribute"].includes(targetStatus);
+  if (requiresCoreAssetsCheck) {
+    const hasCover = Boolean((coverCheck.value && coverCheck.value.trim()) || (typeof coverAssetId === "string" && coverAssetId.trim()));
+    const hasAudio = Boolean((audioCheck.value && audioCheck.value.trim()) || (typeof audioAssetId === "string" && audioAssetId.trim()));
+    const missingAssets: string[] = [];
+    if (!hasCover) missingAssets.push("coverArtwork");
+    if (!hasAudio) missingAssets.push("masterAudio");
+    if (missingAssets.length > 0) {
+      return res.status(400).json({
+        error: "Both Cover Artwork and Master Audio are required to launch this release.",
+        code: "RELEASE_CORE_ASSETS_REQUIRED",
+        missingAssets,
+      });
+    }
+  }
+
   try {
     const release = db.createRelease(req.params.workspaceId, {
       title,
@@ -2432,6 +2490,40 @@ function handleUpdateRelease(req: AuthenticatedRequest, res: Response) {
       ...(typeof rawMeta.isrcConfirmed === "boolean" ? { isrcConfirmed: rawMeta.isrcConfirmed } : {}),
       tracks: sanitizedTracks,
     };
+  }
+
+  const existingRelease = db.getReleases(req.params.workspaceId).find((r) => r.id === req.params.releaseId);
+  if (!existingRelease) {
+    return res.status(404).json({ error: "Release not found" });
+  }
+  const nextStatus = String(req.body?.status || existingRelease.status || "planning").toLowerCase();
+  const requiresCoreOnUpdate =
+    Boolean(req.body?.requireCoreAssets) ||
+    (req.body?.status !== undefined &&
+      ["in_production", "in-production", "rollout_active", "ready-to-distribute"].includes(nextStatus));
+  if (requiresCoreOnUpdate) {
+    const finalCover =
+      (coverCheck.value !== undefined ? coverCheck.value : existingRelease.coverUrl) ||
+      req.body?.coverAssetId ||
+      existingRelease.coverAssetId;
+    const hasCover = Boolean(finalCover && String(finalCover).trim());
+    const hasAudio = Boolean(
+      (Array.isArray(existingRelease.tracks) && existingRelease.tracks.length > 0) ||
+        existingRelease.masterAudioAssetId ||
+        existingRelease.audioAssetId ||
+        existingRelease.audioUrl ||
+        audioCheck.value
+    );
+    const missingAssets: string[] = [];
+    if (!hasCover) missingAssets.push("coverArtwork");
+    if (!hasAudio) missingAssets.push("masterAudio");
+    if (missingAssets.length > 0) {
+      return res.status(400).json({
+        error: "Both Cover Artwork and Master Audio are required before activating production on this release.",
+        code: "RELEASE_CORE_ASSETS_REQUIRED",
+        missingAssets,
+      });
+    }
   }
 
   try {
@@ -4142,6 +4234,88 @@ const handleUpdateArtistDna = (req: AuthenticatedRequest, res: Response) => {
 
 apiRouter.put("/workspaces/:workspaceId/artist-dna", requireAuth, requireWorkspaceAccess, requireWorkspaceIdentity("artist"), handleUpdateArtistDna);
 apiRouter.patch("/workspaces/:workspaceId/artist-dna", requireAuth, requireWorkspaceAccess, requireWorkspaceIdentity("artist"), handleUpdateArtistDna);
+
+apiRouter.post(
+  "/workspaces/:workspaceId/artist-dna/generate-bio",
+  requireAuth,
+  requireWorkspaceAccess,
+  requireWorkspaceIdentity("artist"),
+  aiRateLimit,
+  async (req: AuthenticatedRequest, res: Response) => {
+    if (!canEditWorkspaceContent(req.user!, req.params.workspaceId)) {
+      return res.status(403).json({ error: "Forbidden: Insufficient permissions to generate Artist DNA bio" });
+    }
+    const ws = db.getWorkspaceById(req.params.workspaceId);
+    if (!ws) return res.status(404).json({ error: "Workspace not found" });
+
+    const dna = (db.getArtistDNA(ws.id) || {}) as Record<string, any>;
+    const releases = db.getReleases(ws.id).filter((r) => !r.archived && r.status !== "cancelled");
+    const body = req.body || {};
+
+    const artistName = String(
+      body.artistName || dna.artistName || dna.stageName || dna.artistIdentity || ws.name || ""
+    ).trim();
+    const genre = String(body.genre || dna.genre || ws.genreOrNiche || "").trim();
+
+    if (!artistName) {
+      return res.status(400).json({ error: "Artist name is required before generating an SEO bio." });
+    }
+
+    const focusCheck = validateBoundedString(body.focusNotes, "focusNotes", { maxLength: 500 });
+    if (!focusCheck.ok) return res.status(400).json({ error: focusCheck.error });
+
+    const allowedTones = new Set(["editorial", "warm", "minimal", "press"]);
+    const tone = allowedTones.has(body.tone) ? body.tone : "editorial";
+
+    const resolvedInfluences = Array.isArray(body.influences)
+      ? body.influences
+      : Array.isArray(dna.influences)
+      ? dna.influences
+      : typeof dna.influences === "string"
+      ? dna.influences
+          .split(",")
+          .map((s: string) => s.trim())
+          .filter(Boolean)
+      : undefined;
+
+    const resolvedLocation =
+      typeof body.location === "string"
+        ? body.location
+        : dna.location || [dna.city, dna.country].filter(Boolean).join(", ") || dna.preferences?.location;
+
+    try {
+      const result = await generateGroundedArtistBio({
+        artistName,
+        genre: genre || "Contemporary Music",
+        subgenre:
+          typeof body.subgenre === "string"
+            ? body.subgenre
+            : dna.subgenre || (Array.isArray(dna.subgenres) ? dna.subgenres[0] : undefined),
+        location: resolvedLocation,
+        stage: typeof body.stage === "string" ? body.stage : dna.stage,
+        influences: resolvedInfluences,
+        soundDescription:
+          typeof body.soundDescription === "string" ? body.soundDescription : dna.soundDescription,
+        currentBio:
+          typeof body.currentBio === "string"
+            ? body.currentBio
+            : dna.story || dna.bio || dna.preferences?.bio,
+        goals: typeof body.goals === "string" ? body.goals : dna.goals,
+        focusNotes: focusCheck.value,
+        tone,
+        releases: releases.slice(0, 4).map((r) => ({
+          title: r.title,
+          releaseType: r.releaseType,
+          releaseDate: r.releaseDate,
+        })),
+      });
+      res.json({ success: true, ...result });
+    } catch (err: any) {
+      console.error("[Artist Bio Generator Error]", err);
+      res.status(500).json({ error: "Failed to generate grounded artist bio draft" });
+    }
+  }
+);
 
 function retireLegacyWorkspaceRoute(req: AuthenticatedRequest, res: Response) {
   const workspace = db.getWorkspaceById(req.params.workspaceId);
@@ -16674,13 +16848,15 @@ apiRouter.patch(
       let finalGeneratedDocId = generatedDocumentId || existing.generatedDocumentId;
 
       if ((nextStatus === "approved" || nextStatus === "ready") && !generatedDoc && ws) {
+        const wsReleases = ws.identityType === "artist" ? db.getReleases(ws.id) : [];
         const identityCtx = resolveWorkspaceDocumentIdentity({
           workspace: ws,
           user: requester,
           brandCore: ws.identityType === "brand" ? db.getBrandCore(ws.id) : undefined,
           brandDna: ws.identityType === "brand" ? db.getBrandDNA(ws.id) : null,
           artistDna: ws.identityType === "artist" ? db.getArtistDNA(ws.id) : null,
-          releases: ws.identityType === "artist" ? db.getReleases(ws.id) : [],
+          releases: wsReleases,
+          releaseId: existing.releaseId,
         });
 
         const resolvedValues = buildResolvedDocumentValues(
@@ -16703,7 +16879,10 @@ apiRouter.patch(
           templateId: tpl.id,
           templateName: tpl.name,
           templateCategory: tpl.category,
-          documentType: tpl.documentType || "company-profile",
+          documentType: tpl.documentType || "epk",
+          scope: existing.scope || tpl.scope || "evergreen",
+          releaseId: existing.releaseId,
+          releaseTitle: existing.releaseTitle || identityCtx.releaseTitle,
           templateVersion: existing.templateVersion || tpl.version || 1,
           templateSnapshot: JSON.parse(JSON.stringify(tpl)),
           title: docTitle,
@@ -16915,9 +17094,15 @@ apiRouter.post(
         return res.status(403).json({ error: "Forbidden: Insufficient permissions to submit document requests" });
       }
 
-      const { templateId, requestDetails, requestedFields, allowDuplicate } = req.body || {};
+      const { templateId, requestDetails, requestedFields, allowDuplicate, releaseId } = req.body || {};
       if (!templateId) {
         return res.status(400).json({ error: "templateId is required" });
+      }
+
+      if (String(templateId).trim().startsWith("brand-")) {
+        return res.status(403).json({
+          error: "Brand-only templates are retired; select an active artist document template.",
+        });
       }
 
       const tpl = resolveMasterTemplate(String(templateId), db.getBusinessDocumentTemplatesOverride());
@@ -16941,10 +17126,22 @@ apiRouter.post(
         });
       }
 
+      const wsReleases = ws.identityType === "artist" ? db.getReleases(ws.id) : [];
+      const resolvedReleaseId =
+        typeof releaseId === "string" && releaseId.trim() ? releaseId.trim() : undefined;
+      let linkedRelease: any = undefined;
+      if (resolvedReleaseId) {
+        linkedRelease = wsReleases.find((r) => r.id === resolvedReleaseId);
+        if (!linkedRelease) {
+          return res.status(404).json({ error: "Referenced release not found in this workspace" });
+        }
+      }
+
       const existingReqs = db.getDocumentRequests(ws.id);
       const duplicateOpen = existingReqs.find(
         (r) =>
           r.templateId === tpl.id &&
+          (!resolvedReleaseId || r.releaseId === resolvedReleaseId) &&
           ["requested", "under_review", "needs_information", "in_production"].includes(r.status)
       );
       if (duplicateOpen && !allowDuplicate) {
@@ -16961,7 +17158,8 @@ apiRouter.post(
         brandCore: ws.identityType === "brand" ? db.getBrandCore(ws.id) : undefined,
         brandDna: ws.identityType === "brand" ? db.getBrandDNA(ws.id) : null,
         artistDna: ws.identityType === "artist" ? db.getArtistDNA(ws.id) : null,
-        releases: ws.identityType === "artist" ? db.getReleases(ws.id) : [],
+        releases: wsReleases,
+        releaseId: linkedRelease?.id,
       });
 
       const resolvedFields = buildResolvedDocumentValues(
@@ -16975,7 +17173,10 @@ apiRouter.post(
         templateId: tpl.id,
         templateName: tpl.name,
         templateCategory: tpl.category,
-        audience: tpl.audience || "shared",
+        audience: tpl.audience || "artist",
+        scope: tpl.scope || "evergreen",
+        releaseId: linkedRelease?.id,
+        releaseTitle: linkedRelease?.title,
         designFamily: tpl.designFamily || "editorial",
         pageFormat: tpl.pageFormat || "A4",
         templateVersion: tpl.version || 1,

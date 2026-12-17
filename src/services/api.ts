@@ -267,6 +267,9 @@ export interface DocumentRequestDto {
   templateName: string;
   templateCategory?: string;
   audience?: "artist" | "brand" | "shared";
+  scope?: "evergreen" | "release_specific";
+  releaseId?: string;
+  releaseTitle?: string;
   designFamily?: string;
   pageFormat?: string;
   templateVersion?: number;
@@ -319,6 +322,9 @@ export interface GeneratedDocumentDto {
   templateName: string;
   templateCategory?: string;
   documentType: string;
+  scope?: "evergreen" | "release_specific";
+  releaseId?: string;
+  releaseTitle?: string;
   templateVersion: number;
   templateSnapshot: BusinessDocumentTemplate;
   title: string;
@@ -1040,14 +1046,14 @@ export const api = {
       return request<{ releases: Release[] }>(`/api/workspaces/${workspaceId}/releases${qs}`);
     },
 
-    create: async (workspaceId: string, release: Partial<Release>) => {
+    create: async (workspaceId: string, release: Partial<Release> & { requireCoreAssets?: boolean }) => {
       return request<{ release: Release }>(`/api/workspaces/${workspaceId}/releases`, {
         method: "POST",
         body: JSON.stringify(release),
       });
     },
 
-    update: async (workspaceId: string, releaseId: string, updates: Partial<Release>) => {
+    update: async (workspaceId: string, releaseId: string, updates: Partial<Release> & { requireCoreAssets?: boolean }) => {
       return request<{ release: Release }>(`/api/workspaces/${workspaceId}/releases/${releaseId}`, {
         method: "PUT",
         body: JSON.stringify(updates),
@@ -1600,6 +1606,69 @@ export const api = {
         method: "PUT",
         body: JSON.stringify(updates),
       });
+    },
+    generateBio: async (
+      workspaceId: string,
+      payload: {
+        artistName?: string;
+        genre?: string;
+        subgenre?: string;
+        location?: string;
+        stage?: string;
+        influences?: string[];
+        soundDescription?: string;
+        currentBio?: string;
+        goals?: string;
+        focusNotes?: string;
+        tone?: "editorial" | "warm" | "minimal" | "press";
+      }
+    ) => {
+      return request<{
+        success: boolean;
+        shortBio: string;
+        fullBio: string;
+        seoDescription: string;
+        groundedFactsUsed: string[];
+        source: "gemini" | "grounded_fallback";
+      }>(`/api/workspaces/${encodeURIComponent(workspaceId)}/artist-dna/generate-bio`, {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+    },
+  },
+
+  creativeCatalog: {
+    get: async (workspaceId: string) => {
+      return request<{
+        success: boolean;
+        effectiveTier: "free" | "pro";
+        products: Array<{
+          id: string;
+          title: string;
+          category: "release_artwork" | "motion_visual" | "social_promo" | "press_media";
+          deliverableFormat: string;
+          tierAccess: "free" | "pro";
+          estimatedTurnaround: string;
+          description: string;
+          published: boolean;
+          recommendedStage: string;
+          requestType: string;
+          serviceName: string;
+          linkedReleaseTab?: string;
+          eligibleForPlan: boolean;
+        }>;
+        directions: Array<{
+          id: string;
+          name: string;
+          familyLabel: string;
+          tagline: string;
+          swatchHexes: string[];
+          tierAccess: "free" | "pro";
+          featured: boolean;
+          sortOrder: number;
+          eligibleForPlan: boolean;
+        }>;
+      }>(`/api/workspaces/${encodeURIComponent(workspaceId)}/creative-catalog`);
     },
   },
 
@@ -4868,6 +4937,7 @@ export const api = {
         requestDetails?: string;
         requestedFields?: Record<string, string>;
         allowDuplicate?: boolean;
+        releaseId?: string;
       }
     ) => {
       return request<{ success: boolean; request: DocumentRequestDto }>(
@@ -5504,8 +5574,39 @@ export const api = {
           tierAccess: string;
           estimatedTurnaround: string;
           description: string;
+          published?: boolean;
         }>;
       }>("/api/admin/artwork-studio/catalog");
+    },
+
+    updateCatalogItem: async (
+      itemId: string,
+      payload: {
+        published?: boolean;
+        tierAccess?: "free" | "pro";
+        title?: string;
+        description?: string;
+        estimatedTurnaround?: string;
+        deliverableFormat?: string;
+      }
+    ) => {
+      return request<{
+        success: boolean;
+        item: any;
+        catalogTemplates: Array<{
+          id: string;
+          title: string;
+          category: string;
+          deliverableFormat: string;
+          tierAccess: string;
+          estimatedTurnaround: string;
+          description: string;
+          published?: boolean;
+        }>;
+      }>(`/api/admin/artwork-studio/catalog/${encodeURIComponent(itemId)}`, {
+        method: "PUT",
+        body: JSON.stringify(payload),
+      });
     },
 
     getWorkspaces: async () => {

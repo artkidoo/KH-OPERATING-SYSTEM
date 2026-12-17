@@ -39,6 +39,8 @@ interface WorkspaceManagementTabProps {
   onOpenArtworkStudio?: (wsId: string) => void;
   onOpenOpsWorkspace?: (wsId: string) => void;
   onOpenWorkspaceBilling?: (wsName: string) => void;
+  onOpenUserAccount?: (email: string) => void;
+  onOpenSupport?: (wsName: string) => void;
 }
 
 export const WorkspaceManagementTab: React.FC<WorkspaceManagementTabProps> = ({
@@ -51,6 +53,8 @@ export const WorkspaceManagementTab: React.FC<WorkspaceManagementTabProps> = ({
   onOpenArtworkStudio,
   onOpenOpsWorkspace,
   onOpenWorkspaceBilling,
+  onOpenUserAccount,
+  onOpenSupport,
 }) => {
   const [workspaces, setWorkspaces] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -757,6 +761,30 @@ export const WorkspaceManagementTab: React.FC<WorkspaceManagementTabProps> = ({
                     className="px-3 py-1.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)]/40 text-[var(--bento-text)] text-xs font-semibold cursor-pointer"
                   >
                     Billing →
+                  </button>
+                )}
+                {onOpenSupport && selectedWs.workspace?.name && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setInspectModalOpen(false);
+                      onOpenSupport(selectedWs.workspace.name);
+                    }}
+                    className="px-3 py-1.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)]/40 text-[var(--bento-text)] text-xs font-semibold cursor-pointer"
+                  >
+                    Support →
+                  </button>
+                )}
+                {onOpenUserAccount && selectedWs.owner?.email && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setInspectModalOpen(false);
+                      onOpenUserAccount(selectedWs.owner.email);
+                    }}
+                    className="px-3 py-1.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)]/40 text-[var(--bento-text)] text-xs font-semibold cursor-pointer"
+                  >
+                    Owner Account →
                   </button>
                 )}
               </div>

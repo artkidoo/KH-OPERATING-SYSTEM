@@ -185,7 +185,11 @@ export type ReleaseStatus =
   | 'draft' 
   | 'planning' 
   | 'preparing' 
-  | 'ready' 
+  | 'ready'
+  | 'ready-to-distribute'
+  | 'in_production'
+  | 'in-production'
+  | 'rollout_active'
   | 'launching' 
   | 'released' 
   | 'post-release' 
@@ -315,6 +319,7 @@ export interface PlatformSettingsRecord {
   brandCreativeCatalogInitialized?: boolean;
   adminAlertReads?: Record<string, string[]>;
   artistArtworkDirections?: any[];
+  artistCreativeCatalog?: any[];
   artistArtworkConfig?: AdminArtworkStudioConfigRecord;
   growthEngineConfig?: GrowthEngineConfigRecord;
   artistFeedAnnouncements?: Array<{
@@ -2249,6 +2254,9 @@ export interface DocumentRequestRecord {
   templateName?: string;
   templateCategory?: string;
   audience?: 'artist' | 'brand' | 'shared';
+  scope?: 'evergreen' | 'release_specific';
+  releaseId?: string;
+  releaseTitle?: string;
   designFamily?: string;
   pageFormat?: string;
   templateVersion?: number;
@@ -2298,6 +2306,9 @@ export interface GeneratedDocumentRecord {
   templateName: string;
   templateCategory: string;
   documentType: string;
+  scope?: 'evergreen' | 'release_specific';
+  releaseId?: string;
+  releaseTitle?: string;
   templateVersion: number;
   templateSnapshot: Record<string, any>;
   title: string;
@@ -4723,7 +4734,7 @@ export class Database {
   }
 
   public createRelease(workspaceId: string, releaseData: Omit<ReleaseRecord, "id" | "workspaceId" | "createdAt" | "updatedAt">): ReleaseRecord {
-    const allowedStatuses = new Set(["draft", "planning", "scheduled", "ready", "postponed", "released", "cancelled"]);
+    const allowedStatuses = new Set(["draft", "planning", "scheduled", "ready", "ready-to-distribute", "in_production", "in-production", "rollout_active", "postponed", "released", "cancelled"]);
     if (releaseData.status && !allowedStatuses.has(releaseData.status)) {
       throw new Error(`Invalid release status: ${releaseData.status}`);
     }
@@ -4820,7 +4831,7 @@ export class Database {
     ]);
     const now = new Date().toISOString();
 
-    const allowedStatuses = new Set(["draft", "planning", "scheduled", "ready", "postponed", "released", "cancelled", "archived"]);
+    const allowedStatuses = new Set(["draft", "planning", "scheduled", "ready", "ready-to-distribute", "in_production", "in-production", "rollout_active", "postponed", "released", "cancelled", "archived"]);
     if (safeUpdates.status !== undefined && !allowedStatuses.has(safeUpdates.status)) {
       throw new Error(`Invalid release status: ${safeUpdates.status}`);
     }
@@ -6446,6 +6457,9 @@ export class Database {
       templateName: data.templateName,
       templateCategory: data.templateCategory,
       audience: data.audience,
+      scope: data.scope || 'evergreen',
+      releaseId: data.releaseId,
+      releaseTitle: data.releaseTitle,
       designFamily: data.designFamily,
       pageFormat: data.pageFormat,
       templateVersion: data.templateVersion || 1,

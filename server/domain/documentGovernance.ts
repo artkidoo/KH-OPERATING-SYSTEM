@@ -46,9 +46,11 @@ export interface DocumentIdentityContext {
   highlights?: string;
   discography?: string;
   socialLinks?: string;
+  releaseId?: string;
   releaseTitle?: string;
   releaseDate?: string;
   releaseNarrative?: string;
+  releaseIsrc?: string;
   verifiedFields: string[];
   missingProfileFields: Array<{ key: string; label: string }>;
 }
@@ -76,7 +78,12 @@ export function getMasterTemplatesCatalog(
   const byId = new Map<string, BusinessDocumentTemplate>();
   for (const tpl of base) byId.set(tpl.id, tpl);
   for (const raw of overrides) {
+    if (!raw || typeof raw !== "object") continue;
     const norm = normalizeDocumentTemplate(raw);
+    // Exclude retired Brand-only templates from active Admin & Artist catalogs (ADR-020 / unified 10-template artist catalog)
+    if (norm.audience === "brand" || String(norm.id || "").startsWith("brand-")) {
+      continue;
+    }
     byId.set(norm.id, norm);
   }
   return Array.from(byId.values());
@@ -127,6 +134,7 @@ export function resolveWorkspaceDocumentIdentity(input: {
   brandDna?: any;
   artistDna?: any;
   releases?: any[];
+  releaseId?: string;
 }): DocumentIdentityContext {
   const ws = input.workspace || {};
   const u = input.user || {};
@@ -136,7 +144,9 @@ export function resolveWorkspaceDocumentIdentity(input: {
   const aDna = input.artistDna || {};
   const aPrefs = aDna.preferences || {};
   const releasesArr = Array.isArray(input.releases) ? input.releases : [];
-  const latestRel = releasesArr.length > 0 ? releasesArr[0] : null;
+  const latestRel =
+    (input.releaseId ? releasesArr.find((r: any) => r.id === input.releaseId) : null) ||
+    (releasesArr.length > 0 ? releasesArr[0] : null);
 
   const displayName = String(
     (isArtist ? aDna.stageName || aPrefs.stageName || aDna.artistName || aDna.artistIdentity : bCore.brandName || bDna.brandName || bDna.identity) ||
@@ -260,9 +270,11 @@ export function resolveWorkspaceDocumentIdentity(input: {
     highlights: highlights || undefined,
     discography,
     socialLinks,
+    releaseId: latestRel?.id || undefined,
     releaseTitle: latestRel?.title || undefined,
     releaseDate: latestRel?.releaseDate || undefined,
     releaseNarrative: latestRel?.songStory || latestRel?.description || undefined,
+    releaseIsrc: latestRel?.isrc || latestRel?.tracks?.[0]?.isrc || undefined,
     verifiedFields,
     missingProfileFields,
   };
@@ -298,6 +310,8 @@ export function buildResolvedDocumentValues(
     "artistDna.visualIdentity": identityCtx.visualDirection || identityCtx.paletteSummary,
     "artistDna.discography": identityCtx.discography,
     "release.title": identityCtx.releaseTitle,
+    "release.releaseDate": identityCtx.releaseDate,
+    "release.isrc": identityCtx.releaseIsrc,
     "identity.releaseTitle": identityCtx.releaseTitle,
     "identity.releaseDate": identityCtx.releaseDate,
     "release.narrative": identityCtx.releaseNarrative,

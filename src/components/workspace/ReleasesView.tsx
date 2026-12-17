@@ -353,6 +353,38 @@ export function ReleasesView({
   const [releasePublicSlug, setReleasePublicSlug] = useState("");
   const [linksSaving, setLinksSaving] = useState(false);
 
+  const [catalogProducts, setCatalogProducts] = useState<
+    Array<{
+      id: string;
+      title: string;
+      category: string;
+      deliverableFormat: string;
+      tierAccess: "free" | "pro";
+      estimatedTurnaround: string;
+      description: string;
+      published: boolean;
+      recommendedStage: string;
+      requestType: string;
+      serviceName: string;
+      eligibleForPlan: boolean;
+    }>
+  >([]);
+  const [releaseDocTemplates, setReleaseDocTemplates] = useState<
+    Array<{
+      id: string;
+      name: string;
+      description: string;
+      category: string;
+      scope?: string;
+      accessTier?: string;
+    }>
+  >([]);
+  const [releaseDocRequests, setReleaseDocRequests] = useState<
+    Array<{ id: string; templateId: string; status: string; releaseId?: string }>
+  >([]);
+  const [commissioningProdId, setCommissioningProdId] = useState<string | null>(null);
+  const [requestingDocTplId, setRequestingDocTplId] = useState<string | null>(null);
+
   // New Release Modal State (pre-filled from Artist DNA)
   const [isNewReleaseModalOpen, setIsNewReleaseModalOpen] = useState(false);
   const [newTitle, setNewTitle] = useState("");
@@ -366,7 +398,10 @@ export function ReleasesView({
   const [newLyrics, setNewLyrics] = useState("");
   const [newSongStory, setNewSongStory] = useState("");
   const [newCreativeNotes, setNewCreativeNotes] = useState("");
+  const [newCoverFile, setNewCoverFile] = useState<File | null>(null);
+  const [newCoverPreviewUrl, setNewCoverPreviewUrl] = useState<string | null>(null);
   const [newAudioFiles, setNewAudioFiles] = useState<File[]>([]);
+  const [newReleaseValidationError, setNewReleaseValidationError] = useState<string | null>(null);
   const [newAutoSeedStarterWorkflow, setNewAutoSeedStarterWorkflow] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -388,9 +423,20 @@ export function ReleasesView({
   }, [loadAllReleases, contextReleases]);
 
   useEffect(() => {
+    if (!newCoverFile) {
+      setNewCoverPreviewUrl(null);
+      return;
+    }
+    const objUrl = URL.createObjectURL(newCoverFile);
+    setNewCoverPreviewUrl(objUrl);
+    return () => URL.revokeObjectURL(objUrl);
+  }, [newCoverFile]);
+
+  useEffect(() => {
     if (!isNewReleaseModalOpen) {
       setNewArtist(dnaArtistName);
       setNewGenre(dnaGenre);
+      setNewReleaseValidationError(null);
       return;
     }
     const onKeyDown = (e: KeyboardEvent) => {
@@ -436,6 +482,11 @@ export function ReleasesView({
   // Sync deep-linked nav intent from Home / Promotion / Readiness
   useEffect(() => {
     if (!workspaceNavIntent) return;
+    if (workspaceNavIntent.openCreateRelease) {
+      setViewMode("list");
+      setIsNewReleaseModalOpen(true);
+      return;
+    }
     if (workspaceNavIntent.releaseId) {
       setSelectedReleaseId(workspaceNavIntent.releaseId);
       setActiveReleaseId(workspaceNavIntent.releaseId);
@@ -449,7 +500,7 @@ export function ReleasesView({
       else if (mappedTab === "results") setDetailTab("results");
       else setDetailTab("overview");
     }
-  }, [workspaceNavIntent?.releaseId, workspaceNavIntent?.releaseTab, workspaceNavIntent?.ts, setActiveReleaseId]);
+  }, [workspaceNavIntent?.releaseId, workspaceNavIntent?.releaseTab, workspaceNavIntent?.openCreateRelease, workspaceNavIntent?.ts, setActiveReleaseId]);
 
   const openReleaseDetail = (release: Release, tab: DetailTab = "overview") => {
     setSelectedReleaseId(release.id);
@@ -465,7 +516,7 @@ export function ReleasesView({
     const fetchSeq = ++activeFetchSeqRef.current;
     setIsLoadingPlan(true);
     try {
-      const [planRes, milestoneRes, contentRes, goalsRes, intelRes, spotlightRes, readinessRes, promoRes] =
+      const [planRes, milestoneRes, contentRes, goalsRes, intelRes, spotlightRes, readinessRes, promoRes, catRes, docRes] =
         await Promise.all([
           api.releases.getPlan(activeWorkspace.id, selectedRelease.id).catch(() => null),
           api.milestones.list(activeWorkspace.id, undefined, selectedRelease.id).catch(() => ({ milestones: [] })),
@@ -475,6 +526,8 @@ export function ReleasesView({
           api.releases.getEditorialDraftStatus(activeWorkspace.id, selectedRelease.id).catch(() => null),
           api.releases.getDistributionReadiness(activeWorkspace.id, selectedRelease.id).catch(() => null),
           api.promotionDeliverables.list(activeWorkspace.id, selectedRelease.id).catch(() => ({ items: [] })),
+          api.creativeCatalog.get(activeWorkspace.id).catch(() => null),
+          api.documentStudio.getWorkspaceCatalog(activeWorkspace.id).catch(() => null),
         ]);
       if (activeFetchSeqRef.current !== fetchSeq) return;
       setReleasePlan(planRes?.plan || null);
@@ -486,6 +539,15 @@ export function ReleasesView({
       setIntelligence(intelRes?.intelligence || null);
       setPreflightReport(readinessRes?.report || null);
       setPromoDeliverables((promoRes?.items || []) as PromotionDeliverableItem[]);
+      if (catRes) {
+        setCatalogProducts((catRes.products || []).filter((p) => p.published !== false));
+      }
+      if (docRes) {
+        setReleaseDocTemplates(
+          (docRes.templates || []).filter((t: any) => t.scope === "release_specific")
+        );
+        setReleaseDocRequests(docRes.requests || []);
+      }
       if (spotlightRes) {
         setSpotlightStatus({
           status: spotlightRes.status ?? "none",
@@ -1080,13 +1142,28 @@ export function ReleasesView({
     }
   };
 
-  // --- New Release Handler ---
-  const handleCreateRelease = async (e: React.FormEvent) => {
-    e.preventDefault();
+  // --- New Release Handler (Launch requires Cover + Master Audio; Draft saves freely) ---
+  const handleCreateRelease = async (e?: React.FormEvent, asDraft = false) => {
+    e?.preventDefault();
+    setNewReleaseValidationError(null);
     if (!newTitle.trim()) {
+      setNewReleaseValidationError("Please enter a release title.");
       onNotify("Please enter a release title", "error");
       return;
     }
+
+    if (!asDraft) {
+      const missing: string[] = [];
+      if (!newCoverFile) missing.push("Cover Artwork (PNG, JPEG, or WEBP)");
+      if (newAudioFiles.length === 0) missing.push("at least one Master Audio track");
+      if (missing.length > 0) {
+        const msg = `To launch this release, please attach ${missing.join(" and ")}. You can also save as a draft below.`;
+        setNewReleaseValidationError(msg);
+        onNotify(msg, "error");
+        return;
+      }
+    }
+
     setIsSubmitting(true);
     try {
       const targetDate =
@@ -1112,28 +1189,35 @@ export function ReleasesView({
         autoSeedStarterWorkflow: newAutoSeedStarterWorkflow,
       } as any);
 
-      if (created?.id && newAudioFiles.length > 0 && activeWorkspace?.id) {
-        let uploadedCount = 0;
+      let coverUploaded = false;
+      let uploadedTracks = 0;
+
+      if (created?.id && activeWorkspace?.id) {
+        if (newCoverFile) {
+          await api.releases.uploadCover(activeWorkspace.id, created.id, newCoverFile);
+          coverUploaded = true;
+        }
         for (const f of newAudioFiles) {
-          try {
-            await api.releases.uploadTrack(activeWorkspace.id, created.id, f, {
-              trackTitle: f.name.replace(/\.[^/.]+$/, ""),
-            });
-            uploadedCount++;
-          } catch {
-            // partial reported honestly
-          }
+          await api.releases.uploadTrack(activeWorkspace.id, created.id, f, {
+            trackTitle: f.name.replace(/\.[^/.]+$/, ""),
+          });
+          uploadedTracks++;
+        }
+        if (!asDraft && coverUploaded && uploadedTracks > 0) {
+          await updateRelease(created.id, {
+            status: "in_production",
+            requireCoreAssets: true,
+          } as any);
         }
         await refreshWorkspace();
-        onNotify(
-          uploadedCount === newAudioFiles.length
-            ? `Release "${newTitle}" created with ${uploadedCount} audio track${uploadedCount > 1 ? "s" : ""}.`
-            : `Release "${newTitle}" created (${uploadedCount}/${newAudioFiles.length} tracks uploaded).`,
-          uploadedCount > 0 ? "success" : "info"
-        );
-      } else {
-        onNotify(`Release "${newTitle}" created.`, "success");
       }
+
+      onNotify(
+        asDraft
+          ? `Draft "${newTitle.trim()}" saved.`
+          : `Release "${newTitle.trim()}" created with Cover Artwork and ${uploadedTracks} Master Track${uploadedTracks > 1 ? "s" : ""}.`,
+        "success"
+      );
 
       setIsNewReleaseModalOpen(false);
       setNewTitle("");
@@ -1145,7 +1229,9 @@ export function ReleasesView({
       setNewLyrics("");
       setNewSongStory("");
       setNewCreativeNotes("");
+      setNewCoverFile(null);
       setNewAudioFiles([]);
+      setNewReleaseValidationError(null);
       setNewAutoSeedStarterWorkflow(true);
       await loadAllReleases();
       if (created?.id) {
@@ -1155,9 +1241,69 @@ export function ReleasesView({
         setDetailTab("overview");
       }
     } catch (err: any) {
-      onNotify(err?.message || "Failed to create release", "error");
+      const msg = err?.message || "Failed to create release";
+      setNewReleaseValidationError(msg);
+      onNotify(msg, "error");
     } finally {
       setIsSubmitting(false);
+    }
+  };
+
+  const handleCommissionCatalogProduct = async (prod: (typeof catalogProducts)[number]) => {
+    if (!selectedRelease) return;
+    if (!prod.eligibleForPlan && prod.tierAccess === "pro") {
+      onNavigateSection?.("membership");
+      return;
+    }
+    setCommissioningProdId(prod.id);
+    try {
+      const linkedAudioId = releaseTracks[0]?.audioAssetId || selectedRelease.masterAudioAssetId;
+      await submitStudioRequest({
+        title: `${prod.title}: ${selectedRelease.title}`,
+        serviceName: prod.serviceName || prod.title,
+        requestType: prod.requestType || "promo_deliverable",
+        releaseId: selectedRelease.id,
+        ...(linkedAudioId ? { sourceAudioAssetId: linkedAudioId } : {}),
+        deadline: selectedRelease.releaseDate,
+        briefDetails: `${prod.description}\n\nRelease: "${selectedRelease.title}" (${selectedRelease.releaseType || "Single"}) by ${selectedRelease.artistName}\nFormat: ${prod.deliverableFormat}`,
+        priority: "medium",
+        metadata: {
+          releaseId: selectedRelease.id,
+          releaseTitle: selectedRelease.title,
+          catalogProductId: prod.id,
+        },
+      } as any);
+      onNotify(`Requested "${prod.title}" for "${selectedRelease.title}".`, "success");
+      await loadReleaseWorkspaceData();
+    } catch (err: any) {
+      onNotify(err?.message || "Unable to submit studio request", "error");
+    } finally {
+      setCommissioningProdId(null);
+    }
+  };
+
+  const handleRequestReleaseDocument = async (tpl: (typeof releaseDocTemplates)[number]) => {
+    if (!activeWorkspace?.id || !selectedRelease) return;
+    setRequestingDocTplId(tpl.id);
+    try {
+      await api.documentStudio.createRequest(activeWorkspace.id, {
+        templateId: tpl.id,
+        releaseId: selectedRelease.id,
+        requestDetails: `${tpl.name} for "${selectedRelease.title}" (${selectedRelease.releaseType || "Single"})`,
+        requestedFields: {
+          artistName: selectedRelease.artistName,
+          releaseTitle: selectedRelease.title,
+          releaseDate: selectedRelease.releaseDate || "",
+          genre: selectedRelease.genre || "",
+          ...(selectedRelease.isrc ? { isrc: selectedRelease.isrc } : {}),
+        },
+      });
+      onNotify(`Requested ${tpl.name} for "${selectedRelease.title}".`, "success");
+      await loadReleaseWorkspaceData();
+    } catch (err: any) {
+      onNotify(err?.message || `Unable to request ${tpl.name}`, "error");
+    } finally {
+      setRequestingDocTplId(null);
     }
   };
 
@@ -1835,6 +1981,42 @@ export function ReleasesView({
                     />
                   </div>
                 </div>
+
+                {(!activeCoverUrl || releaseTracks.length === 0) &&
+                  !selectedRelease.archived &&
+                  selectedRelease.status !== "cancelled" && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/35 bg-amber-500/10 px-3.5 py-2 text-xs">
+                      <span className="text-amber-200 font-medium">
+                        Missing launch assets:{" "}
+                        {[
+                          !activeCoverUrl ? "Cover Artwork" : null,
+                          releaseTracks.length === 0 ? "Master Audio" : null,
+                        ]
+                          .filter(Boolean)
+                          .join(" & ")}
+                      </span>
+                      <div className="flex flex-wrap items-center gap-2">
+                        {!activeCoverUrl && (
+                          <button
+                            type="button"
+                            onClick={() => coverInputRef.current?.click()}
+                            className="rounded-lg bg-amber-500 px-2.5 py-1 text-[11px] font-bold text-black cursor-pointer"
+                          >
+                            Upload Cover
+                          </button>
+                        )}
+                        {releaseTracks.length === 0 && (
+                          <button
+                            type="button"
+                            onClick={() => audioFileInputRef.current?.click()}
+                            className="rounded-lg border border-amber-400/40 bg-black/25 px-2.5 py-1 text-[11px] font-bold text-amber-200 cursor-pointer"
+                          >
+                            Upload Audio
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  )}
               </div>
             </div>
 
@@ -2925,6 +3107,67 @@ export function ReleasesView({
                   </div>
                 )}
               </div>
+
+              {/* Admin-Synced Studio Creative Products */}
+              {catalogProducts.length > 0 && (
+                <div className="bento-card p-5 space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h3 className="text-base font-bold text-[var(--bento-text)]">
+                        Studio Creative Products
+                      </h3>
+                      <p className="text-xs text-[var(--bento-muted)]">
+                        Commission published KeedoHub deliverables directly for &ldquo;{selectedRelease.title}&rdquo;.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => onNavigateSection?.("promotion-deliverables")}
+                      className="text-xs font-bold text-[var(--accent-pill-text)] hover:underline cursor-pointer"
+                    >
+                      View All in Creative Dept →
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                    {catalogProducts.slice(0, 4).map((prod) => (
+                      <div
+                        key={prod.id}
+                        className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-3.5 flex flex-col justify-between gap-3"
+                      >
+                        <div className="space-y-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-mono text-[10px] uppercase text-[var(--bento-subtle)]">
+                              {prod.category.replace(/_/g, " ")}
+                            </span>
+                            <span className="font-mono text-[10px] uppercase text-[var(--accent-pill-text)]">
+                              {prod.tierAccess === "pro" ? "Pro" : "Included"}
+                            </span>
+                          </div>
+                          <p className="text-xs font-bold text-[var(--bento-text)] leading-snug">
+                            {prod.title}
+                          </p>
+                          <p className="text-[11px] text-[var(--bento-muted)] line-clamp-2">
+                            {prod.deliverableFormat}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={commissioningProdId === prod.id}
+                          onClick={() => void handleCommissionCatalogProduct(prod)}
+                          className="w-full rounded-lg border border-[var(--bento-border)] bg-[var(--bento-elevated)] hover:border-[var(--accent-border)] px-3 py-1.5 text-[11px] font-bold text-[var(--bento-text)] cursor-pointer disabled:opacity-50"
+                        >
+                          {commissioningProdId === prod.id
+                            ? "Requesting..."
+                            : !prod.eligibleForPlan && prod.tierAccess === "pro"
+                            ? "Upgrade to Pro"
+                            : "Commission for Release"}
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
@@ -2933,6 +3176,68 @@ export function ReleasesView({
           {/* ================================================================= */}
           {detailTab === "promotion" && (
             <div className="space-y-5">
+              {/* Release-Specific Press & Rights Documents */}
+              {releaseDocTemplates.length > 0 && (
+                <div className="bento-card p-5 space-y-3.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h3 className="text-sm font-bold text-[var(--bento-text)]">
+                        Release Press &amp; Rights Documents
+                      </h3>
+                      <p className="text-xs text-[var(--bento-muted)]">
+                        Release-specific templates linked directly to &ldquo;{selectedRelease.title}&rdquo;. Request only what you need.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => onNavigateSection?.("documents")}
+                      className="text-xs font-bold text-[var(--accent-pill-text)] hover:underline cursor-pointer"
+                    >
+                      Open Documents Library →
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    {releaseDocTemplates.map((tpl) => {
+                      const existingReq = releaseDocRequests.find(
+                        (r) =>
+                          r.templateId === tpl.id &&
+                          r.releaseId === selectedRelease.id &&
+                          !["cancelled", "rejected"].includes(r.status)
+                      );
+                      return (
+                        <div
+                          key={tpl.id}
+                          className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-3.5 flex flex-col justify-between gap-2.5"
+                        >
+                          <div className="space-y-1">
+                            <p className="text-xs font-bold text-[var(--bento-text)]">{tpl.name}</p>
+                            <p className="text-[11px] text-[var(--bento-muted)] line-clamp-2">
+                              {tpl.description}
+                            </p>
+                          </div>
+                          {existingReq ? (
+                            <span className="inline-block font-mono text-[10px] font-bold uppercase text-emerald-400">
+                              {existingReq.status.replace(/_/g, " ")}
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={requestingDocTplId === tpl.id}
+                              onClick={() => void handleRequestReleaseDocument(tpl)}
+                              className="w-full rounded-lg border border-[var(--bento-border)] bg-[var(--bento-elevated)] hover:border-[var(--accent-border)] px-3 py-1.5 text-[11px] font-bold text-[var(--bento-text)] cursor-pointer disabled:opacity-50"
+                            >
+                              {requestingDocTplId === tpl.id
+                                ? "Requesting..."
+                                : "Request for Release"}
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
               {activeWorkspace?.id && (
                 <ReleaseCampaignKitPanel
                   workspaceId={activeWorkspace.id}
@@ -3587,18 +3892,68 @@ export function ReleasesView({
               />
             </div>
 
-            <div>
-              <label className="block text-[11px] font-bold text-[var(--bento-text)] mb-1">
-                Attach Master Audio Tracks (Optional)
-              </label>
-              <input
-                type="file"
-                multiple
-                accept=".mp3,.wav,.flac,.m4a,.aac"
-                onChange={(e) => setNewAudioFiles(Array.from(e.target.files || []))}
-                className="block w-full text-xs text-[var(--bento-muted)]"
-              />
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+              <div className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-3.5 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="text-[11px] font-bold text-[var(--bento-text)]">
+                    Cover Artwork *
+                  </label>
+                  <span className="font-mono text-[10px] text-[var(--bento-subtle)]">
+                    PNG / JPG / WEBP
+                  </span>
+                </div>
+                <div className="flex items-center gap-3">
+                  {newCoverPreviewUrl && (
+                    <img
+                      src={newCoverPreviewUrl}
+                      alt="Cover preview"
+                      className="w-12 h-12 rounded-lg object-cover border border-[var(--bento-border)] shrink-0"
+                    />
+                  )}
+                  <input
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp"
+                    onChange={(e) => {
+                      setNewCoverFile(e.target.files?.[0] || null);
+                      setNewReleaseValidationError(null);
+                    }}
+                    className="block w-full text-[11px] text-[var(--bento-muted)]"
+                  />
+                </div>
+              </div>
+
+              <div className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-3.5 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="text-[11px] font-bold text-[var(--bento-text)]">
+                    Master Audio Track(s) *
+                  </label>
+                  <span className="font-mono text-[10px] text-[var(--bento-subtle)]">
+                    WAV / MP3 / FLAC
+                  </span>
+                </div>
+                <input
+                  type="file"
+                  multiple
+                  accept=".mp3,.wav,.flac,.m4a,.aac"
+                  onChange={(e) => {
+                    setNewAudioFiles(Array.from(e.target.files || []));
+                    setNewReleaseValidationError(null);
+                  }}
+                  className="block w-full text-[11px] text-[var(--bento-muted)]"
+                />
+                {newAudioFiles.length > 0 && (
+                  <p className="text-[10px] font-mono text-emerald-400">
+                    {newAudioFiles.length} track{newAudioFiles.length > 1 ? "s" : ""} selected
+                  </p>
+                )}
+              </div>
             </div>
+
+            {newReleaseValidationError && (
+              <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-200">
+                {newReleaseValidationError}
+              </div>
+            )}
 
             <label className="flex items-center gap-2 text-xs text-[var(--bento-text)] cursor-pointer">
               <input
@@ -3609,21 +3964,31 @@ export function ReleasesView({
               <span>Create date-anchored starter rollout tasks automatically</span>
             </label>
 
-            <div className="flex justify-end gap-2 pt-2 border-t border-[var(--bento-border)]">
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--bento-border)]">
               <button
                 type="button"
-                onClick={() => setIsNewReleaseModalOpen(false)}
-                className="rounded-xl border border-[var(--bento-border)] px-4 py-2 text-xs font-semibold text-[var(--bento-muted)] cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
                 disabled={isSubmitting}
-                className="bg-theme-accent rounded-xl px-5 py-2 text-xs font-bold text-white cursor-pointer disabled:opacity-50"
+                onClick={() => void handleCreateRelease(undefined, true)}
+                className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-3.5 py-2 text-xs font-semibold text-[var(--bento-text)] cursor-pointer disabled:opacity-50"
               >
-                {isSubmitting ? "Creating..." : "Create Release"}
+                Save as Draft
               </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setIsNewReleaseModalOpen(false)}
+                  className="rounded-xl border border-[var(--bento-border)] px-4 py-2 text-xs font-semibold text-[var(--bento-muted)] cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSubmitting}
+                  className="bg-theme-accent rounded-xl px-5 py-2 text-xs font-bold text-white cursor-pointer disabled:opacity-50"
+                >
+                  {isSubmitting ? "Creating..." : "Create & Launch Release"}
+                </button>
+              </div>
             </div>
           </form>
         </div>

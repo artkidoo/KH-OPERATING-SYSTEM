@@ -31,19 +31,14 @@ import { RequestListSkeleton } from "./skeletons/ModuleSkeletons";
 import { customerLabelFor, revisionLimitForPlan } from "../domain/productionWorkflow";
 
 const REQUEST_TYPES = [
-  { id: "single_artwork", label: "Single Artwork", icon: Palette, desc: "3000×3000 master cover & social cuts", for: "artist" },
-  { id: "full_release_package", label: "Full Release Package", icon: Layers, desc: "Artwork + 25 social, DSP & motion assets", for: "artist" },
-  { id: "social_content", label: "Social Release Content", icon: FolderKanban, desc: "Reels, teaser cards & launch graphics", for: "artist" },
-  { id: "lyric_promo", label: "Lyric & Track Promo", icon: FileAudio, desc: "Lyric spotlight graphics & track visuals", for: "artist" },
-  { id: "brand_identity", label: "Artist Branding & Identity", icon: Sparkles, desc: "Wordmark, visual system, palette & type", for: "both" },
-  { id: "social_content_pack", label: "Social Kit", icon: FolderKanban, desc: "Profile assets, templates, launch graphics", for: "brand" },
-  { id: "business_documents", label: "Business Document Kit", icon: FileText, desc: "Letterhead, invoice, proposal, profile", for: "brand" },
-  { id: "presentation", label: "Presentation", icon: Newspaper, desc: "Company, pitch, investor, sales decks", for: "brand" },
-  { id: "marketing_materials", label: "Marketing Kit", icon: Layers, desc: "Flyers, brochures, promo + product graphics", for: "brand" },
-  { id: "digital_brand", label: "Digital Brand Kit", icon: Palette, desc: "Website direction, UI, motion, email signature", for: "brand" },
-  { id: "motion_visualizer", label: "Motion Visualizer", icon: Film, desc: "9:16 vertical loops & motion graphics", for: "both" },
-  { id: "press_epk", label: "Press / EPK Materials", icon: Newspaper, desc: "Electronic Press Kit & one-sheet PDF", for: "artist" },
-  { id: "custom_request", label: "Custom Request", icon: FileText, desc: "Tailored agency scope & production", for: "both" },
+  { id: "single_artwork", label: "Single Artwork", icon: Palette, desc: "3000×3000 master cover & social cuts" },
+  { id: "full_release_package", label: "Full Release Package", icon: Layers, desc: "Artwork + 25 social, DSP & motion assets" },
+  { id: "social_content", label: "Social Release Content", icon: FolderKanban, desc: "Reels, teaser cards & launch graphics" },
+  { id: "lyric_promo", label: "Lyric & Track Promo", icon: FileAudio, desc: "Lyric spotlight graphics & track visuals" },
+  { id: "brand_identity", label: "Artist Identity System", icon: Sparkles, desc: "Wordmark, visual system, palette & type" },
+  { id: "motion_visualizer", label: "Motion Visualizer", icon: Film, desc: "9:16 vertical loops & motion graphics" },
+  { id: "press_epk", label: "Press / EPK Materials", icon: Newspaper, desc: "Electronic Press Kit & one-sheet PDF" },
+  { id: "custom_request", label: "Custom Request", icon: FileText, desc: "Tailored studio scope & production" },
 ];
 
 const TIMELINES = [

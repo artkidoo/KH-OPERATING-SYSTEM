@@ -41,6 +41,8 @@ import {
   Cpu,
   Sparkles,
   Image as ImageIcon,
+  ChevronDown,
+  ChevronRight,
 } from "lucide-react";
 
 import { canAdvanceProduction } from "../domain/productionWorkflow";
@@ -152,10 +154,16 @@ export function ProductionCenter({
   onNotify,
   initialJobId,
   onClearJob,
+  initialMode,
+  initialQueueFilter,
+  hideModeSwitcher = false,
 }: {
   onNotify: (m: string, t?: "success" | "info" | "error") => void;
   initialJobId?: string | null;
   onClearJob?: () => void;
+  initialMode?: "campaigns" | "jobs" | "deliveries";
+  initialQueueFilter?: string;
+  hideModeSwitcher?: boolean;
 }) {
   const { user } = useAuth();
 
@@ -164,11 +172,15 @@ export function ProductionCenter({
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [selectedJobId, setSelectedJobId] = useState<string | null>(null);
-  const [showWorkloadPanel, setShowWorkloadPanel] = useState(false);
-  const [centerMode, setCenterMode] = useState<"jobs" | "campaigns">("campaigns");
+  const [showAdvancedOps, setShowAdvancedOps] = useState(false);
+  const [centerMode, setCenterMode] = useState<"campaigns" | "jobs" | "deliveries">(
+    initialJobId ? "jobs" : initialMode || "campaigns"
+  );
 
   // Filters
-  const [queueFilter, setQueueFilter] = useState<string>("all");
+  const [queueFilter, setQueueFilter] = useState<string>(
+    initialQueueFilter || (initialMode === "deliveries" ? "delivery_ready" : "all")
+  );
   const [statusFilter, setStatusFilter] = useState<string>("ALL");
   const [studioFilter, setStudioFilter] = useState<string>("ALL");
   const [producerFilter, setProducerFilter] = useState<string>("");
@@ -219,8 +231,7 @@ export function ProductionCenter({
   const [submittingVersion, setSubmittingVersion] = useState(false);
   const [submittingAdminApprove, setSubmittingAdminApprove] = useState(false);
 
-  // Orchestration Queue & Admin Cost Telemetry
-  const [showOrchestrationPanel, setShowOrchestrationPanel] = useState(false);
+  // Orchestration Queue & Admin Cost Telemetry (tucked under collapsed Advanced section)
   const [orchestrationRuns, setOrchestrationRuns] = useState<BrainExecutionRun[]>([]);
   const [orchestrationSummary, setOrchestrationSummary] = useState<{
     totalRuns: number;
@@ -366,9 +377,38 @@ export function ProductionCenter({
   };
 
   useEffect(() => {
+    if (initialJobId) {
+      setCenterMode("jobs");
+    }
+  }, [initialJobId]);
+
+  useEffect(() => {
+    if (!initialMode) return;
+    setCenterMode(initialMode);
+    if (initialMode === "deliveries") {
+      setQueueFilter((prev) =>
+        prev === "delivery_ready" || prev === "delivered" ? prev : "delivery_ready"
+      );
+    } else if (initialMode === "jobs" && !initialQueueFilter) {
+      setQueueFilter((prev) => (prev === "delivery_ready" || prev === "delivered" ? "all" : prev));
+    }
+  }, [initialMode, initialQueueFilter]);
+
+  useEffect(() => {
+    if (initialQueueFilter) {
+      setQueueFilter(initialQueueFilter);
+    }
+  }, [initialQueueFilter]);
+
+  useEffect(() => {
     void fetchJobs();
-    void fetchOrchestrationRuns();
   }, [queueFilter, statusFilter, studioFilter, producerFilter]);
+
+  useEffect(() => {
+    if (showAdvancedOps) {
+      void fetchOrchestrationRuns();
+    }
+  }, [showAdvancedOps]);
 
   const selectedJob = jobs.find((j) => j.id === selectedJobId) || jobs[0] || null;
 
@@ -837,307 +877,186 @@ export function ProductionCenter({
   const qcQueues = workload?.queues;
 
   return (
-    <div className="w-full space-y-5">
-      {/* Top Banner */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-zinc-800 pb-5">
-        <div className="flex items-center gap-3">
-          <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-zinc-900 border border-red-500/30">
-            <Factory className="h-5 w-5 text-red-400" />
-          </div>
-          <div>
-            <div className="flex items-center gap-2 flex-wrap">
-              <h1 className="text-xl md:text-2xl font-bold text-white tracking-tight">
-                Admin Production Center
-              </h1>
-              <span className="rounded-md bg-red-500/10 border border-red-500/20 px-2 py-0.5 text-[10px] font-bold text-red-400 uppercase tracking-wider flex items-center gap-1">
-                <Lock className="w-3 h-3" /> Studio Operations
-              </span>
+    <div className="w-full space-y-4">
+      {!hideModeSwitcher && (
+        <>
+          {/* Compact Standalone Header */}
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-zinc-800 pb-4">
+            <div className="flex items-center gap-3">
+              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-zinc-900 border border-red-500/30">
+                <Factory className="h-5 w-5 text-red-400" />
+              </div>
+              <div>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h1 className="text-lg md:text-xl font-bold text-white tracking-tight">
+                    Production Workspace
+                  </h1>
+                  <span className="rounded-md bg-red-500/10 border border-red-500/20 px-2 py-0.5 text-[10px] font-bold text-red-400 uppercase tracking-wider flex items-center gap-1">
+                    <Lock className="w-3 h-3" /> Studio Operations
+                  </span>
+                </div>
+                <p className="text-xs text-zinc-400 mt-0.5">
+                  Founder campaign approvals, studio work queue, internal QC gates, and final asset delivery.
+                </p>
+              </div>
             </div>
-            <p className="text-xs text-zinc-400 mt-0.5">
-              Operational intake, clarifications, team assignment, internal QC gates, version proofs, and final asset delivery.
-            </p>
+
+            <button
+              type="button"
+              onClick={() => {
+                void fetchJobs();
+                if (showAdvancedOps) void fetchOrchestrationRuns();
+              }}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-900 px-3.5 py-2 text-xs font-bold text-zinc-300 hover:bg-zinc-800 hover:text-white transition-colors cursor-pointer self-start md:self-auto"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} /> Refresh
+            </button>
           </div>
-        </div>
 
-        <div className="flex flex-wrap items-center gap-2 self-start md:self-auto">
-          <button
-            type="button"
-            onClick={() => {
-              const next = !showOrchestrationPanel;
-              setShowOrchestrationPanel(next);
-              if (next) void fetchOrchestrationRuns();
-            }}
-            className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-bold transition-colors cursor-pointer ${
-              showOrchestrationPanel
-                ? "border-cyan-500/50 bg-cyan-500/10 text-cyan-300"
-                : "border-zinc-700 bg-zinc-900 text-zinc-300 hover:bg-zinc-800 hover:text-white"
-            }`}
-          >
-            <Cpu className="w-3.5 h-3.5" /> Orchestration &amp; Telemetry
-          </button>
-          <button
-            type="button"
-            onClick={() => setShowWorkloadPanel((prev) => !prev)}
-            className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-bold transition-colors cursor-pointer ${
-              showWorkloadPanel
-                ? "border-red-500/50 bg-red-500/10 text-red-300"
-                : "border-zinc-700 bg-zinc-900 text-zinc-300 hover:bg-zinc-800 hover:text-white"
-            }`}
-          >
-            <Users className="w-3.5 h-3.5" /> Team Workload
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              void fetchJobs();
-              void fetchOrchestrationRuns();
-            }}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-900 px-3.5 py-2 text-xs font-bold text-zinc-300 hover:bg-zinc-800 hover:text-white transition-colors cursor-pointer"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} /> Refresh
-          </button>
-        </div>
-      </div>
-
-      {/* Top Mode Switcher: Campaign Packages (Founder Approval) vs Production Jobs Queue */}
-      <div className="flex flex-wrap items-center gap-2 border-b border-zinc-800 pb-3">
-        <button
-          type="button"
-          onClick={() => setCenterMode("campaigns")}
-          className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold cursor-pointer transition-colors ${
-            centerMode === "campaigns"
-              ? "bg-red-600 text-white"
-              : "border border-zinc-800 bg-zinc-950 text-zinc-400 hover:text-white"
-          }`}
-        >
-          <Sparkles className="w-3.5 h-3.5" />
-          <span>30-Day Campaign Packages · Founder Approval</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setCenterMode("jobs")}
-          className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold cursor-pointer transition-colors ${
-            centerMode === "jobs"
-              ? "bg-red-600 text-white"
-              : "border border-zinc-800 bg-zinc-950 text-zinc-400 hover:text-white"
-          }`}
-        >
-          <Layers className="w-3.5 h-3.5" />
-          <span>Production Jobs Queue ({jobs.length})</span>
-        </button>
-      </div>
+          {/* Standalone Mode Switcher */}
+          <div className="flex flex-wrap items-center gap-2 border-b border-zinc-800 pb-3">
+            <button
+              type="button"
+              onClick={() => setCenterMode("campaigns")}
+              className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold cursor-pointer transition-colors ${
+                centerMode === "campaigns"
+                  ? "bg-red-600 text-white"
+                  : "border border-zinc-800 bg-zinc-950 text-zinc-400 hover:text-white"
+              }`}
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>Campaigns</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setCenterMode("jobs");
+                if (queueFilter === "delivery_ready" || queueFilter === "delivered") setQueueFilter("all");
+              }}
+              className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold cursor-pointer transition-colors ${
+                centerMode === "jobs"
+                  ? "bg-red-600 text-white"
+                  : "border border-zinc-800 bg-zinc-950 text-zinc-400 hover:text-white"
+              }`}
+            >
+              <Layers className="w-3.5 h-3.5" />
+              <span>Work Queue ({qcQueues?.all ?? jobs.length})</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setCenterMode("deliveries");
+                setQueueFilter("delivery_ready");
+              }}
+              className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold cursor-pointer transition-colors ${
+                centerMode === "deliveries"
+                  ? "bg-red-600 text-white"
+                  : "border border-zinc-800 bg-zinc-950 text-zinc-400 hover:text-white"
+              }`}
+            >
+              <CheckCircle2 className="w-3.5 h-3.5" />
+              <span>Deliveries ({(qcQueues?.delivery_ready ?? 0) + (qcQueues?.delivered ?? 0)})</span>
+            </button>
+          </div>
+        </>
+      )}
 
       {centerMode === "campaigns" ? (
         <CampaignPackageApprovalPanel onNotify={onNotify} />
       ) : (
         <>
-      {/* Live Operational Queue Tabs */}
-      <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
-        {QUEUE_TABS.map((qt) => {
-          const count = qcQueues ? qcQueues[qt.key] : 0;
-          const active = queueFilter === qt.key;
-          return (
-            <button
-              key={qt.key}
-              type="button"
-              onClick={() => setQueueFilter(qt.key)}
-              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
-                active
-                  ? "border-red-500 bg-red-600 text-white"
-                  : "border-zinc-800 bg-zinc-950 text-zinc-400 hover:border-zinc-700 hover:text-white"
-              }`}
-            >
-              <span>{qt.label}</span>
-              <span
-                className={`rounded px-1.5 py-0.2 text-[10px] font-mono tabular-nums ${
-                  active ? "bg-black/25 text-white" : "bg-zinc-900 text-zinc-400"
-                }`}
-              >
-                {count}
-              </span>
-            </button>
-          );
-        })}
-      </div>
-
-      {/* Collapsible Creative Brain Orchestration Queue & Cost Telemetry (Admin Only) */}
-      {showOrchestrationPanel && (
-        <div className="rounded-2xl border border-zinc-800 bg-zinc-950 p-4 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800 pb-2.5">
-            <div>
-              <h3 className="text-xs font-bold uppercase tracking-wider text-white flex items-center gap-1.5">
-                <Cpu className="w-3.5 h-3.5 text-cyan-400" /> Creative Brain Orchestration &amp; Internal Cost Telemetry
-              </h3>
-              <p className="text-[11px] text-zinc-400">
-                Admin-only execution stages, mode routing, uniqueness gates, Gemini token telemetry, and retry/cancel controls.
-              </p>
-            </div>
-            {orchestrationSummary && (
-              <div className="flex flex-wrap items-center gap-3 text-[11px] font-mono tabular-nums text-zinc-300">
-                <span>Runs: {orchestrationSummary.totalRuns}</span>
-                <span className="text-emerald-400">Done: {orchestrationSummary.completedRuns}</span>
-                {orchestrationSummary.failedRuns > 0 && (
-                  <span className="text-red-400">Failed: {orchestrationSummary.failedRuns}</span>
-                )}
-                <span className="text-cyan-400">Gemini Calls: {orchestrationSummary.totalGeminiCalls}</span>
-                <span className="text-amber-300">Est. Cost: ${orchestrationSummary.totalEstimatedCostUsd.toFixed(4)}</span>
-              </div>
-            )}
+      {/* Saved Views / Queue Filters inside Work Queue or Deliveries */}
+      {centerMode === "deliveries" ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-zinc-800 bg-zinc-950 p-3">
+          <div className="flex flex-wrap items-center gap-2">
+            {[
+              { key: "delivery_ready", label: "Ready to Deliver" },
+              { key: "delivered", label: "Delivered History" },
+            ].map((item) => {
+              const count = qcQueues ? qcQueues[item.key as keyof typeof qcQueues] : 0;
+              const active = queueFilter === item.key;
+              return (
+                <button
+                  key={item.key}
+                  type="button"
+                  onClick={() => setQueueFilter(item.key)}
+                  className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
+                    active
+                      ? "border-red-500 bg-red-600 text-white"
+                      : "border-zinc-800 bg-zinc-900 text-zinc-300 hover:border-zinc-700 hover:text-white"
+                  }`}
+                >
+                  <span>{item.label}</span>
+                  <span className="font-mono text-[10px] tabular-nums opacity-85">{count}</span>
+                </button>
+              );
+            })}
           </div>
-
-          {loadingOrchestration && orchestrationRuns.length === 0 ? (
-            <p className="text-xs text-zinc-400 py-2">Loading orchestration pipeline runs...</p>
-          ) : orchestrationRuns.length === 0 ? (
-            <p className="text-xs text-zinc-500 py-2">No Brain execution runs logged yet.</p>
-          ) : (
-            <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
-              {orchestrationRuns.slice(0, 12).map((run) => {
-                const routeBadge = formatExecutionModeBadge(run.executionMode);
-                const busy = orchestrationActionId === run.id;
+          <button
+            type="button"
+            onClick={() => void fetchJobs()}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-xs font-semibold text-zinc-300 hover:text-white cursor-pointer"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
+            <span>Refresh</span>
+          </button>
+        </div>
+      ) : (
+        <div className="rounded-2xl border border-zinc-800 bg-zinc-950 p-3 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-[10px] font-mono uppercase tracking-wider text-zinc-500 mr-1">
+                Saved Views
+              </span>
+              {QUEUE_TABS.map((qt) => {
+                const count = qcQueues ? qcQueues[qt.key] : 0;
+                const active = queueFilter === qt.key;
                 return (
-                  <div
-                    key={run.id}
-                    className="rounded-xl border border-zinc-800 bg-zinc-900/50 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
+                  <button
+                    key={qt.key}
+                    type="button"
+                    onClick={() => setQueueFilter(qt.key)}
+                    className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap transition-colors cursor-pointer ${
+                      active
+                        ? "border-red-500 bg-red-600 text-white"
+                        : "border-zinc-800 bg-zinc-900/70 text-zinc-400 hover:border-zinc-700 hover:text-white"
+                    }`}
                   >
-                    <div className="min-w-0 space-y-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-bold text-white truncate">{run.title}</span>
-                        <span className={`rounded border px-1.5 py-0.5 text-[9px] font-bold uppercase ${routeBadge.cls}`}>
-                          {routeBadge.label}
-                        </span>
-                        <span
-                          className={`rounded px-1.5 py-0.5 text-[9px] font-mono font-bold uppercase ${
-                            run.status === "completed"
-                              ? "bg-emerald-500/15 text-emerald-300"
-                              : run.status === "failed"
-                              ? "bg-red-500/15 text-red-300"
-                              : run.status === "cancelled"
-                              ? "bg-zinc-800 text-zinc-400"
-                              : "bg-amber-500/15 text-amber-300"
-                          }`}
-                        >
-                          {run.status} · stage: {run.currentStage.replace(/_/g, " ")}
-                        </span>
-                      </div>
-                      <p className="text-[10px] font-mono text-zinc-400">
-                        Attempts: {run.attemptCount}
-                        {run.uniquenessCheck ? ` · Uniqueness Risk: ${run.uniquenessCheck.antiRepetitionRisk}` : ""}
-                        {run.costMetrics ? ` · Tokens: ${run.costMetrics.estimatedInputTokens + run.costMetrics.estimatedOutputTokens} ($${run.costMetrics.estimatedCostUsd.toFixed(4)})` : ""}
-                        {run.errorMessage ? ` · Error: ${run.errorMessage}` : ""}
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-2 shrink-0">
-                      {(run.status === "failed" || run.status === "cancelled") && (
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() => void handleRetryOrchestrationRun(run.id)}
-                          className="rounded-lg border border-cyan-500/40 bg-cyan-500/15 px-2.5 py-1 text-[10px] font-bold text-cyan-200 hover:bg-cyan-500/25 cursor-pointer disabled:opacity-50"
-                        >
-                          {busy ? "Retrying..." : "Retry"}
-                        </button>
-                      )}
-                      {(run.status === "queued" || run.status === "running" || run.status === "failed") && (
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() => void handleCancelOrchestrationRun(run.id)}
-                          className="rounded-lg border border-red-500/40 bg-red-500/10 px-2.5 py-1 text-[10px] font-bold text-red-300 hover:bg-red-500/20 cursor-pointer disabled:opacity-50"
-                        >
-                          Cancel
-                        </button>
-                      )}
-                    </div>
-                  </div>
+                    <span>{qt.label}</span>
+                    <span
+                      className={`text-[10px] font-mono tabular-nums ${
+                        active ? "text-white/90" : "text-zinc-500"
+                      }`}
+                    >
+                      {count}
+                    </span>
+                  </button>
                 );
               })}
             </div>
-          )}
-        </div>
-      )}
-
-      {/* Collapsible Real Workload & Overdue Panel */}
-      {showWorkloadPanel && workload && (
-        <div className="rounded-2xl border border-zinc-800 bg-zinc-950 p-4 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800 pb-2.5">
-            <div>
-              <h3 className="text-xs font-bold uppercase tracking-wider text-white flex items-center gap-1.5">
-                <Users className="w-3.5 h-3.5 text-red-400" /> Real Persisted Studio &amp; Producer Workload
-              </h3>
-              <p className="text-[11px] text-zinc-400">
-                Live counts computed from persisted production jobs. Click a producer row to filter their active queue.
-              </p>
-            </div>
-            {producerFilter && (
+            <button
+              type="button"
+              onClick={() => {
+                void fetchJobs();
+                if (showAdvancedOps) void fetchOrchestrationRuns();
+              }}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-700 bg-zinc-900 px-2.5 py-1 text-[11px] font-semibold text-zinc-300 hover:text-white cursor-pointer shrink-0"
+            >
+              <RefreshCw className={`w-3 h-3 ${loading ? "animate-spin" : ""}`} /> Refresh
+            </button>
+          </div>
+          {producerFilter && (
+            <div className="flex items-center justify-between text-[11px] text-amber-300 bg-amber-500/10 border border-amber-500/30 rounded-lg px-2.5 py-1.5">
+              <span>Filtering by producer: {producerFilter}</span>
               <button
                 type="button"
                 onClick={() => setProducerFilter("")}
-                className="rounded-lg border border-zinc-700 bg-zinc-900 px-2.5 py-1 text-[11px] font-semibold text-zinc-300 hover:text-white cursor-pointer"
+                className="font-bold underline cursor-pointer"
               >
-                Clear Producer Filter ({producerFilter})
+                Clear Filter
               </button>
-            )}
-          </div>
-
-          <div className="grid gap-4 lg:grid-cols-2">
-            <div className="space-y-2">
-              <p className="text-[10px] font-bold uppercase tracking-wider text-zinc-500">
-                Assigned Producers ({workload.producers.length}) · Unassigned Active ({workload.queues.unassigned})
-              </p>
-              {workload.producers.length === 0 ? (
-                <p className="text-xs text-zinc-500 py-2">No producers currently assigned to active jobs.</p>
-              ) : (
-                <div className="space-y-1.5">
-                  {workload.producers.map((p) => {
-                    const isFiltered = producerFilter === (p.adminId || p.producer);
-                    return (
-                      <button
-                        key={p.adminId || p.producer}
-                        type="button"
-                        onClick={() => setProducerFilter(isFiltered ? "" : (p.adminId || p.producer))}
-                        className={`w-full rounded-xl border px-3 py-2 text-left flex items-center justify-between gap-2 text-xs transition-colors cursor-pointer ${
-                          isFiltered
-                            ? "border-red-500 bg-red-500/10 text-white"
-                            : "border-zinc-800 bg-zinc-900/50 text-zinc-300 hover:border-zinc-700"
-                        }`}
-                      >
-                        <span className="font-semibold truncate">{p.producer}</span>
-                        <div className="flex items-center gap-2 text-[11px] font-mono tabular-nums shrink-0">
-                          <span className="text-cyan-400">{p.activeCount} active</span>
-                          <span className="text-amber-400">{p.reviewCount} review</span>
-                          {p.blockedCount > 0 && <span className="text-red-400">{p.blockedCount} blocked</span>}
-                          {p.overdueCount > 0 && <span className="text-orange-400">{p.overdueCount} overdue</span>}
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
             </div>
-
-            <div className="space-y-2">
-              <p className="text-[10px] font-bold uppercase tracking-wider text-zinc-500">
-                Studio Load Breakdown
-              </p>
-              {workload.studios.length === 0 ? (
-                <p className="text-xs text-zinc-500 py-2">No active studio jobs.</p>
-              ) : (
-                <div className="grid gap-1.5 sm:grid-cols-2">
-                  {workload.studios.map((s) => (
-                    <div
-                      key={s.studio}
-                      className="rounded-xl border border-zinc-800 bg-zinc-900/40 px-3 py-2 flex items-center justify-between text-xs"
-                    >
-                      <span className="font-semibold text-zinc-200 capitalize">{s.studio.replace(/_/g, " ")}</span>
-                      <span className="font-mono text-[11px] text-zinc-400 tabular-nums">
-                        {s.activeCount} active{s.overdueCount > 0 ? ` · ${s.overdueCount} overdue` : ""}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
+          )}
         </div>
       )}
 
@@ -2934,6 +2853,205 @@ export function ProductionCenter({
           </div>
         )}
       </div>
+      {/* Collapsed Advanced Operations: Brain Orchestration, Gemini Cost Telemetry & Team Workload */}
+      <section className="rounded-2xl border border-zinc-800 bg-zinc-950 overflow-hidden">
+        <button
+          type="button"
+          onClick={() => setShowAdvancedOps((prev) => !prev)}
+          aria-expanded={showAdvancedOps}
+          className="w-full px-4 py-3 flex items-center justify-between gap-3 text-left hover:bg-zinc-900/60 transition-colors cursor-pointer"
+        >
+          <div className="flex items-center gap-2.5">
+            <Cpu className="w-4 h-4 text-cyan-400 shrink-0" />
+            <div>
+              <div className="text-xs font-bold text-white">
+                Advanced: Orchestration Telemetry, Gemini Costs &amp; Producer Workload
+              </div>
+              <div className="text-[11px] text-zinc-400">
+                Technical Brain execution logs, retry/cancel controls, token cost estimates, and staff queue load.
+              </div>
+            </div>
+          </div>
+          {showAdvancedOps ? (
+            <ChevronDown className="w-4 h-4 text-zinc-400 shrink-0" />
+          ) : (
+            <ChevronRight className="w-4 h-4 text-zinc-400 shrink-0" />
+          )}
+        </button>
+
+        {showAdvancedOps && (
+          <div className="border-t border-zinc-800 p-4 space-y-5">
+            {/* Creative Brain Orchestration & Cost Telemetry */}
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-white flex items-center gap-1.5">
+                  <Cpu className="w-3.5 h-3.5 text-cyan-400" /> Creative Brain Orchestration &amp; Execution Logs
+                </h3>
+                {orchestrationSummary && (
+                  <div className="flex flex-wrap items-center gap-3 text-[11px] font-mono tabular-nums text-zinc-300">
+                    <span>Runs: {orchestrationSummary.totalRuns}</span>
+                    <span className="text-emerald-400">Done: {orchestrationSummary.completedRuns}</span>
+                    {orchestrationSummary.failedRuns > 0 && (
+                      <span className="text-red-400">Failed: {orchestrationSummary.failedRuns}</span>
+                    )}
+                    <span className="text-cyan-400">Gemini Calls: {orchestrationSummary.totalGeminiCalls}</span>
+                    <span className="text-amber-300">Est. Cost: ${orchestrationSummary.totalEstimatedCostUsd.toFixed(4)}</span>
+                  </div>
+                )}
+              </div>
+
+              {loadingOrchestration && orchestrationRuns.length === 0 ? (
+                <p className="text-xs text-zinc-400 py-2">Loading orchestration pipeline runs...</p>
+              ) : orchestrationRuns.length === 0 ? (
+                <p className="text-xs text-zinc-500 py-2">No Brain execution runs logged yet.</p>
+              ) : (
+                <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
+                  {orchestrationRuns.slice(0, 12).map((run) => {
+                    const routeBadge = formatExecutionModeBadge(run.executionMode);
+                    const busy = orchestrationActionId === run.id;
+                    return (
+                      <div
+                        key={run.id}
+                        className="rounded-xl border border-zinc-800 bg-zinc-900/50 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
+                      >
+                        <div className="min-w-0 space-y-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-bold text-white truncate">{run.title}</span>
+                            <span className={`rounded border px-1.5 py-0.5 text-[9px] font-bold uppercase ${routeBadge.cls}`}>
+                              {routeBadge.label}
+                            </span>
+                            <span
+                              className={`rounded px-1.5 py-0.5 text-[9px] font-mono font-bold uppercase ${
+                                run.status === "completed"
+                                  ? "bg-emerald-500/15 text-emerald-300"
+                                  : run.status === "failed"
+                                  ? "bg-red-500/15 text-red-300"
+                                  : run.status === "cancelled"
+                                  ? "bg-zinc-800 text-zinc-400"
+                                  : "bg-amber-500/15 text-amber-300"
+                              }`}
+                            >
+                              {run.status} · stage: {run.currentStage.replace(/_/g, " ")}
+                            </span>
+                          </div>
+                          <p className="text-[10px] font-mono text-zinc-400">
+                            Attempts: {run.attemptCount}
+                            {run.uniquenessCheck ? ` · Uniqueness Risk: ${run.uniquenessCheck.antiRepetitionRisk}` : ""}
+                            {run.costMetrics ? ` · Tokens: ${run.costMetrics.estimatedInputTokens + run.costMetrics.estimatedOutputTokens} ($${run.costMetrics.estimatedCostUsd.toFixed(4)})` : ""}
+                            {run.errorMessage ? ` · Error: ${run.errorMessage}` : ""}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          {(run.status === "failed" || run.status === "cancelled") && (
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => void handleRetryOrchestrationRun(run.id)}
+                              className="rounded-lg border border-cyan-500/40 bg-cyan-500/15 px-2.5 py-1 text-[10px] font-bold text-cyan-200 hover:bg-cyan-500/25 cursor-pointer disabled:opacity-50"
+                            >
+                              {busy ? "Retrying..." : "Retry"}
+                            </button>
+                          )}
+                          {(run.status === "queued" || run.status === "running" || run.status === "failed") && (
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => void handleCancelOrchestrationRun(run.id)}
+                              className="rounded-lg border border-red-500/40 bg-red-500/10 px-2.5 py-1 text-[10px] font-bold text-red-300 hover:bg-red-500/20 cursor-pointer disabled:opacity-50"
+                            >
+                              Cancel
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* Real Persisted Studio & Producer Workload */}
+            {workload && (
+              <div className="pt-4 border-t border-zinc-800 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-white flex items-center gap-1.5">
+                    <Users className="w-3.5 h-3.5 text-red-400" /> Studio &amp; Producer Workload
+                  </h3>
+                  {producerFilter && (
+                    <button
+                      type="button"
+                      onClick={() => setProducerFilter("")}
+                      className="rounded-lg border border-zinc-700 bg-zinc-900 px-2.5 py-1 text-[11px] font-semibold text-zinc-300 hover:text-white cursor-pointer"
+                    >
+                      Clear Producer Filter ({producerFilter})
+                    </button>
+                  )}
+                </div>
+
+                <div className="grid gap-4 lg:grid-cols-2">
+                  <div className="space-y-2">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-zinc-500">
+                      Assigned Producers ({workload.producers.length}) · Unassigned Active ({workload.queues.unassigned})
+                    </p>
+                    {workload.producers.length === 0 ? (
+                      <p className="text-xs text-zinc-500 py-2">No producers currently assigned to active jobs.</p>
+                    ) : (
+                      <div className="space-y-1.5">
+                        {workload.producers.map((p) => {
+                          const isFiltered = producerFilter === (p.adminId || p.producer);
+                          return (
+                            <button
+                              key={p.adminId || p.producer}
+                              type="button"
+                              onClick={() => setProducerFilter(isFiltered ? "" : (p.adminId || p.producer))}
+                              className={`w-full rounded-xl border px-3 py-2 text-left flex items-center justify-between gap-2 text-xs transition-colors cursor-pointer ${
+                                isFiltered
+                                  ? "border-red-500 bg-red-500/10 text-white"
+                                  : "border-zinc-800 bg-zinc-900/50 text-zinc-300 hover:border-zinc-700"
+                              }`}
+                            >
+                              <span className="font-semibold truncate">{p.producer}</span>
+                              <div className="flex items-center gap-2 text-[11px] font-mono tabular-nums shrink-0">
+                                <span className="text-cyan-400">{p.activeCount} active</span>
+                                <span className="text-amber-400">{p.reviewCount} review</span>
+                                {p.blockedCount > 0 && <span className="text-red-400">{p.blockedCount} blocked</span>}
+                                {p.overdueCount > 0 && <span className="text-orange-400">{p.overdueCount} overdue</span>}
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="space-y-2">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-zinc-500">
+                      Studio Load Breakdown
+                    </p>
+                    {workload.studios.length === 0 ? (
+                      <p className="text-xs text-zinc-500 py-2">No active studio jobs.</p>
+                    ) : (
+                      <div className="grid gap-1.5 sm:grid-cols-2">
+                        {workload.studios.map((s) => (
+                          <div
+                            key={s.studio}
+                            className="rounded-xl border border-zinc-800 bg-zinc-900/40 px-3 py-2 flex items-center justify-between text-xs"
+                          >
+                            <span className="font-semibold text-zinc-200 capitalize">{s.studio.replace(/_/g, " ")}</span>
+                            <span className="font-mono text-[11px] text-zinc-400 tabular-nums">
+                              {s.activeCount} active{s.overdueCount > 0 ? ` · ${s.overdueCount} overdue` : ""}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+      </section>
         </>
       )}
     </div>

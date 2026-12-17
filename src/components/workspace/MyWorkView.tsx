@@ -144,19 +144,20 @@ export function MyWorkView({
   return (
     <div className="space-y-5">
       {/* Unified My Work Sub-Tab Bar */}
-      <div className="workspace-os-glass rounded-2xl p-2.5 sm:p-3">
-        <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 w-full">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--bento-border)] pb-3">
+        <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-1.5 w-full sm:w-auto">
           {tabs.map((tab) => {
             const active = subTab === tab.id;
+            const showCount = typeof tab.count === "number" && tab.count > 0;
             return (
               <button
                 key={tab.id}
                 type="button"
                 onClick={() => setSubTab(tab.id)}
-                className={`flex items-center justify-between sm:justify-start gap-1.5 rounded-xl px-3 sm:px-3.5 py-2 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                className={`flex items-center justify-between sm:justify-start gap-1.5 rounded-lg px-3 py-2 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
                   active
-                    ? "bg-theme-accent shadow-xs"
-                    : "bg-[var(--bento-elevated)] text-[var(--bento-muted)] hover:text-[var(--bento-text)] hover:bg-[var(--bento-card-hover)] border border-[var(--bento-border)]"
+                    ? "bg-theme-accent text-white"
+                    : "bg-[var(--bento-card)] text-[var(--bento-muted)] hover:text-[var(--bento-text)] hover:border-[var(--accent-border)] border border-[var(--bento-border)]"
                 }`}
               >
                 <span className="flex items-center gap-1.5 min-w-0 truncate">
@@ -164,13 +165,13 @@ export function MyWorkView({
                   <span className="sm:hidden">{tab.id === "review" ? "Approvals" : tab.label}</span>
                   <span className="hidden sm:inline">{tab.label}</span>
                 </span>
-                {typeof tab.count === "number" && (
+                {showCount && (
                   <span
-                    className={`rounded-md px-1.5 py-0.5 text-[10px] font-mono tabular-nums shrink-0 ${
+                    className={`rounded px-1.5 py-0.5 text-[10px] font-mono tabular-nums shrink-0 ${
                       active
                         ? "bg-white/20 text-white"
                         : tab.highlight
-                        ? "bg-amber-500/15 text-amber-500 border border-amber-500/30"
+                        ? "bg-amber-500/15 text-amber-500"
                         : "text-[var(--bento-subtle)]"
                     }`}
                   >
@@ -181,6 +182,14 @@ export function MyWorkView({
             );
           })}
         </div>
+
+        {(activeRequestsCount > 0 || awaitingReviewCount > 0) && (
+          <p className="text-[11px] font-mono text-[var(--bento-muted)] tabular-nums">
+            {awaitingReviewCount > 0
+              ? `${awaitingReviewCount} proof${awaitingReviewCount === 1 ? "" : "s"} awaiting review`
+              : `${activeRequestsCount} active studio brief${activeRequestsCount === 1 ? "" : "s"}`}
+          </p>
+        )}
       </div>
 
       <Suspense

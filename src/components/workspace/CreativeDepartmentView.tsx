@@ -5,7 +5,6 @@ import { NativePromotionSlot } from "../culture/NativePromotionSlot";
 import { lazyWithRetry } from "../../utils/lazyWithRetry";
 import {
   Disc3,
-  Fingerprint,
   Award,
   Sparkles,
 } from "lucide-react";
@@ -73,7 +72,7 @@ export function CreativeDepartmentView({
   return (
     <div className="space-y-5">
       {/* Focused 3-Destination Artist Creative Department Navigation */}
-      <div className="workspace-os-glass rounded-lg p-2.5 sm:p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+      <div className="workspace-os-glass rounded-lg p-2.5 sm:p-3 flex flex-wrap items-center justify-between gap-2.5">
         <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Creative Department Destinations">
           {subTabs.map((t) => (
             <button
@@ -101,14 +100,9 @@ export function CreativeDepartmentView({
           ))}
         </div>
 
-        <button
-          type="button"
-          onClick={() => onNavigateSection("profile")}
-          className="flex items-center justify-center sm:justify-start gap-1.5 rounded-md border border-[var(--bento-border)] bg-[var(--bento-bg)] hover:bg-[var(--bento-card-hover)] px-3 py-2 text-xs font-semibold text-[var(--bento-text)] hover:border-[var(--accent-border)] transition-colors cursor-pointer whitespace-nowrap shrink-0"
-        >
-          <Fingerprint className="w-3.5 h-3.5 text-[var(--accent-pill-text)]" />
-          <span>Artist DNA</span>
-        </button>
+        <span className="hidden sm:inline text-[11px] font-mono uppercase tracking-[0.14em] text-[var(--bento-subtle)] px-2">
+          Creative Dept
+        </span>
       </div>
 
       <Suspense fallback={CreativeSubViewFallback}>

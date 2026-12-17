@@ -403,8 +403,8 @@ describe("Phase 23 — Creative Brain Orchestration, 6-State Provenance & 20 Bes
     assert.equal(clientVer2.immutableSnapshotHash, deliveredVer.immutableSnapshotHash);
   });
 
-  it("3. All 20 Master Documents: distinct bespoke archetypes, financial math, 100% split checks, print CSS, watermark toggle & XSS escaping", async () => {
-    assert.equal(defaultBusinessDocumentTemplates.length, 20, "Catalog must contain exactly 20 master templates");
+  it("3. All 10 Artist Master Documents: distinct bespoke archetypes, financial math, 100% split checks, print CSS, watermark toggle & XSS escaping", async () => {
+    assert.equal(defaultBusinessDocumentTemplates.length, 10, "Catalog must contain exactly 10 artist master templates");
 
     const seenCodes = new Set<string>();
     for (const tpl of defaultBusinessDocumentTemplates) {
@@ -462,26 +462,15 @@ describe("Phase 23 — Creative Brain Orchestration, 6-State Provenance & 20 Bes
       });
       assert.ok(!approvedHtml.includes('<div class="watermark">'), `${tpl.id} approved HTML must omit watermark`);
 
-      if (tpl.id === "brand-invoice") {
-        // Subtotal = 2500 + 1500 = 4000, tax 10% = 400 -> 4,400.00
-        assert.ok(approvedHtml.includes("4,000.00"), "Invoice HTML should display computed subtotal 4,000.00");
-        assert.ok(approvedHtml.includes("4,400.00"), "Invoice HTML should display computed grand total 4,400.00");
-      }
       if (tpl.id === "artist-split-sheet") {
         assert.ok(approvedHtml.includes("100% Balanced"), "Split sheet should verify 100% total");
       }
       if (tpl.id === "artist-epk") {
         assert.ok(approvedHtml.includes("#0F1014"), "Artist EPK must use bespoke dark editorial spread");
       }
-      if (tpl.id === "brand-stationery") {
-        assert.ok(
-          approvedHtml.includes("FRONT SPEC") && approvedHtml.includes("REVERSE SPEC"),
-          "Stationery must render dual-sided card layout"
-        );
-      }
     }
 
-    assert.equal(seenCodes.size, 20, "All 20 templates must have distinct BR-01..BR-10 / AR-01..AR-10 classification codes");
+    assert.equal(seenCodes.size, 10, "All 10 artist templates must have distinct AR-01..AR-10 classification codes");
 
     // Direct calculation helper checks + XSS escaping
     const fin = computeFinancialSummary("Design | 2 | 1200\nPrint | 1 | 300", "5", "USD");
@@ -494,17 +483,22 @@ describe("Phase 23 — Creative Brain Orchestration, 6-State Provenance & 20 Bes
     assert.equal(badSplit.totalMasterPct, 80);
     assert.equal(badSplit.isBalanced, false);
 
-    const memoTpl =
-      defaultBusinessDocumentTemplates.find((t) => t.id === "brand-memo") ||
+    const bioTpl =
+      defaultBusinessDocumentTemplates.find((t) => t.id === "artist-biography") ||
       defaultBusinessDocumentTemplates[0];
     const xssDoc = {
       id: "doc-xss",
-      templateId: memoTpl.id,
+      templateId: bioTpl.id,
       title: "<script>alert('xss')</script>",
       documentNumber: "XSS-1",
-      templateSnapshot: memoTpl,
+      templateSnapshot: bioTpl,
       identitySnapshot: { displayName: "<img src=x onerror=alert(1)>", currency: "USD" },
-      resolvedValues: { subject: "<script>evil()</script>", body: "<script>evil()</script>\nSafe Text" },
+      resolvedValues: {
+        bio: "<script>evil()</script>\nSafe Text",
+        sonicSignature: "<script>evil()</script>",
+        headline: "<script>evil()</script>",
+        fullBio: "<script>evil()</script>\nSafe Text",
+      },
     };
     const xssHtml = generateAuthorizedDocumentHtml(xssDoc);
     assert.ok(!xssHtml.includes("<script>evil()"), "HTML output must escape raw script tags");

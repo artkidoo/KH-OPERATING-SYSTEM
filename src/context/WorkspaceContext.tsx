@@ -452,6 +452,7 @@ interface WorkspaceContextType {
 export interface WorkspaceNavIntent {
   releaseId?: string;
   releaseTab?: "overview" | "timeline" | "creative" | "content" | "links" | "results" | "readiness";
+  openCreateRelease?: boolean;
   contentFilterReleaseId?: string;
   growthTab?: "growth" | "fans" | "playlists" | "collaborations";
   pitchReleaseId?: string;

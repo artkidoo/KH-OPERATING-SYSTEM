@@ -21,6 +21,7 @@ import {
 import { DEFAULT_CMS_BLOG_POSTS } from "../domain/brandRoom";
 import { DEFAULT_BRAND_ROOM_MOTION_COMPOSITIONS } from "../domain/brandRoomStudio";
 import {
+  LEGACY_RETIRED_TEMPLATE_META,
   LEGACY_TEMPLATE_ID_MAP,
   defaultBusinessDocumentTemplates,
   normalizeDocumentTemplate,
@@ -1130,7 +1131,10 @@ export function runDomainMigrations(data: DatabaseSchema): MigrationReport {
   for (const dreq of (data as any).document_requests || []) {
     if (!dreq || typeof dreq !== "object") continue;
     if (dreq.templateId && LEGACY_TEMPLATE_ID_MAP[dreq.templateId] && !dreq.templateName) {
-      const canonical = defaultBusinessDocumentTemplates.find((t) => t.id === LEGACY_TEMPLATE_ID_MAP[dreq.templateId]);
+      const mappedId = LEGACY_TEMPLATE_ID_MAP[dreq.templateId];
+      const canonical =
+        defaultBusinessDocumentTemplates.find((t) => t.id === mappedId) ||
+        LEGACY_RETIRED_TEMPLATE_META[mappedId];
       if (canonical) {
         dreq.templateName = canonical.name;
         dreq.templateCategory = canonical.category;
@@ -1150,7 +1154,7 @@ export function runDomainMigrations(data: DatabaseSchema): MigrationReport {
     appliedSteps.push("migrate_v12_central_document_governance");
   }
 
-  // ---- Migration v13: Synchronize Curated 20 Master Document Catalogue (idempotent, non-destructive) ----
+  // ---- Migration v13: Synchronize Curated Master Document Catalogue metadata (idempotent, non-destructive) ----
   let v13Touched = false;
   if (!data.platform_settings) {
     (data as any).platform_settings = {};
@@ -1162,10 +1166,10 @@ export function runDomainMigrations(data: DatabaseSchema): MigrationReport {
       ? data.platform_settings.businessDocumentTemplates
       : [];
 
-    // Retain any custom templates created by an administrator (isCustom === true)
-    const customAdminTemplates = existingTemplates.filter((t) => t && t.isCustom === true);
+    const customAdminTemplates = existingTemplates.filter(
+      (t) => t && t.isCustom === true && t.audience !== "brand" && !String(t.id || "").startsWith("brand-")
+    );
 
-    // Synchronize to the 20 curated master templates + any preserved custom admin templates
     data.platform_settings.businessDocumentTemplates = [
       ...defaultBusinessDocumentTemplates.map((t) => normalizeDocumentTemplate(t)),
       ...customAdminTemplates.map((t) => normalizeDocumentTemplate(t)),
@@ -1173,7 +1177,7 @@ export function runDomainMigrations(data: DatabaseSchema): MigrationReport {
     (data.platform_settings as any).documentCatalogVersion = 13;
     v13Touched = true;
 
-    // Migrate any existing document_requests to the canonical template IDs and names
+    // Migrate any existing document_requests to canonical IDs and preserve historical titles
     for (const dreq of (data as any).document_requests || []) {
       if (!dreq || typeof dreq !== "object") continue;
       const targetId = LEGACY_TEMPLATE_ID_MAP[dreq.templateId] || dreq.templateId;
@@ -1181,7 +1185,9 @@ export function runDomainMigrations(data: DatabaseSchema): MigrationReport {
         dreq.templateId = targetId;
         v13Touched = true;
       }
-      const canonical = defaultBusinessDocumentTemplates.find((t) => t.id === dreq.templateId);
+      const canonical =
+        defaultBusinessDocumentTemplates.find((t) => t.id === dreq.templateId) ||
+        LEGACY_RETIRED_TEMPLATE_META[dreq.templateId];
       if (canonical) {
         dreq.templateName = canonical.name;
         dreq.templateCategory = canonical.category;
@@ -1756,8 +1762,59 @@ export function runDomainMigrations(data: DatabaseSchema): MigrationReport {
     appliedSteps.push("migrate_v27_connected_music");
   }
 
+  // ---------------------------------------------------------------------------
+  // V28: Unified 10-Template Artist Document Library (Single Source of Truth)
+  // Retires Brand document templates from active Admin & Artist catalogs while
+  // preserving all historical document_requests, generated_documents, and custom artist templates.
+  // ---------------------------------------------------------------------------
+  let v28Touched = false;
+  const v28CatalogVersion = (data.platform_settings as any)?.documentCatalogVersion || 0;
+  if (v28CatalogVersion < 28) {
+    const existingTemplates: any[] = Array.isArray(data.platform_settings?.businessDocumentTemplates)
+      ? data.platform_settings.businessDocumentTemplates
+      : [];
+    const existingById = new Map<string, any>();
+    for (const raw of existingTemplates) {
+      if (raw && typeof raw === "object" && raw.id) {
+        existingById.set(String(raw.id), raw);
+      }
+    }
+    const mergedArtistCatalog = defaultBusinessDocumentTemplates.map((baseTpl) => {
+      const existing = existingById.get(baseTpl.id);
+      if (!existing) return normalizeDocumentTemplate(baseTpl);
+      return normalizeDocumentTemplate({
+        ...baseTpl,
+        lifecycle: existing.lifecycle ?? baseTpl.lifecycle,
+        enabled: existing.enabled ?? baseTpl.enabled,
+        accessTier: existing.accessTier ?? baseTpl.accessTier,
+        version: existing.version ?? baseTpl.version,
+        versionHistory: existing.versionHistory ?? baseTpl.versionHistory,
+        updatedAt: existing.updatedAt ?? baseTpl.updatedAt,
+        updatedBy: existing.updatedBy ?? baseTpl.updatedBy,
+      });
+    });
+    const customArtistTemplates = existingTemplates.filter(
+      (t) =>
+        t &&
+        t.isCustom === true &&
+        t.audience !== "brand" &&
+        !String(t.id || "").startsWith("brand-") &&
+        !mergedArtistCatalog.some((c) => c.id === t.id)
+    );
+    (data.platform_settings as any).businessDocumentTemplates = [
+      ...mergedArtistCatalog,
+      ...customArtistTemplates.map((t) => normalizeDocumentTemplate(t)),
+    ];
+    (data.platform_settings as any).documentCatalogVersion = 28;
+    v28Touched = true;
+  }
+  if (v28Touched) {
+    changed = true;
+    appliedSteps.push("migrate_v28_unified_artist_document_library");
+  }
+
   return {
-    version: 27,
+    version: 28,
     appliedSteps,
     changed,
     stats,

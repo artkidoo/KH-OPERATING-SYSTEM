@@ -83,6 +83,7 @@ type CatalogTemplateItem = {
   tierAccess: string;
   estimatedTurnaround: string;
   description: string;
+  published?: boolean;
 };
 
 type AdminWorkspaceSummary = {
@@ -1080,24 +1081,78 @@ export const ArtistArtworkAdminPanel: React.FC<{
             </div>
 
             <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
-              {catalogTemplates.map((tpl) => (
-                <div
-                  key={tpl.id}
-                  className="rounded-xl border border-theme-main bg-theme-main p-4 space-y-2"
-                >
-                  <div className="flex items-center justify-between gap-2 text-[10px] font-mono uppercase">
-                    <span className="font-bold text-theme-accent">{tpl.category}</span>
-                    <span className="rounded border border-theme-main px-1.5 py-0.5 text-theme-muted">
-                      {tpl.tierAccess} · {tpl.estimatedTurnaround}
-                    </span>
+              {catalogTemplates.map((tpl) => {
+                const isPublished = tpl.published !== false;
+                return (
+                  <div
+                    key={tpl.id}
+                    className={`rounded-xl border p-4 space-y-2.5 flex flex-col justify-between ${
+                      isPublished
+                        ? "border-theme-main bg-theme-main"
+                        : "border-border/50 bg-theme-main/40 opacity-75"
+                    }`}
+                  >
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between gap-2 text-[10px] font-mono uppercase">
+                        <span className="font-bold text-theme-accent">{tpl.category.replace(/_/g, " ")}</span>
+                        <span className="text-theme-muted">
+                          {isPublished ? "Published" : "Hidden"} · {tpl.tierAccess} · {tpl.estimatedTurnaround}
+                        </span>
+                      </div>
+                      <h4 className="text-xs font-bold text-theme-main">{tpl.title}</h4>
+                      <p className="text-[11px] text-theme-muted leading-relaxed">{tpl.description}</p>
+                      <p className="text-[10px] font-mono text-theme-muted">
+                        Spec: {tpl.deliverableFormat}
+                      </p>
+                    </div>
+                    {canMutate && (
+                      <div className="pt-2 border-t border-theme-main/60 flex items-center justify-between gap-2">
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            try {
+                              const res = await api.adminArtworkStudio.updateCatalogItem(tpl.id, {
+                                published: !isPublished,
+                              });
+                              if (res.catalogTemplates) setCatalogTemplates(res.catalogTemplates);
+                              setNotice({
+                                type: "success",
+                                text: `${tpl.title} is now ${!isPublished ? "published to artists" : "hidden from artists"}.`,
+                              });
+                            } catch (err: any) {
+                              setNotice({ type: "error", text: err?.message || "Failed to update product visibility" });
+                            }
+                          }}
+                          className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold cursor-pointer ${
+                            isPublished
+                              ? "bg-amber-500/15 text-amber-400 hover:bg-amber-500/25"
+                              : "bg-emerald-500/15 text-emerald-400 hover:bg-emerald-500/25"
+                          }`}
+                        >
+                          {isPublished ? "Hide from Artists" : "Publish to Artists"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const nextTier = tpl.tierAccess === "pro" ? "free" : "pro";
+                            try {
+                              const res = await api.adminArtworkStudio.updateCatalogItem(tpl.id, {
+                                tierAccess: nextTier,
+                              });
+                              if (res.catalogTemplates) setCatalogTemplates(res.catalogTemplates);
+                            } catch (err: any) {
+                              setNotice({ type: "error", text: err?.message || "Failed to update tier access" });
+                            }
+                          }}
+                          className="rounded-lg border border-theme-main px-2.5 py-1 text-[11px] font-mono uppercase text-theme-muted hover:text-theme-main cursor-pointer"
+                        >
+                          Tier: {tpl.tierAccess}
+                        </button>
+                      </div>
+                    )}
                   </div>
-                  <h4 className="text-xs font-bold text-theme-main">{tpl.title}</h4>
-                  <p className="text-[11px] text-theme-muted leading-relaxed">{tpl.description}</p>
-                  <p className="text-[10px] font-mono text-theme-muted">
-                    Spec: {tpl.deliverableFormat}
-                  </p>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
 

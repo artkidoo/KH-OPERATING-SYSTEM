@@ -1297,6 +1297,7 @@ export function OpsConsole({
   onOpenArtworkStudio,
   onOpenWorkspaceBilling,
   onOpenWorkspaceAdmin,
+  hideTopNav = false,
 }: {
   section: OpsSection;
   canProduction: boolean;
@@ -1308,6 +1309,7 @@ export function OpsConsole({
   onOpenArtworkStudio?: (wsId: string) => void;
   onOpenWorkspaceBilling?: (wsName: string) => void;
   onOpenWorkspaceAdmin?: (wsName: string, wsId?: string) => void;
+  hideTopNav?: boolean;
 }) {
   const ops = useOpsData(canProduction);
   const canEditDna = currentUserRole
@@ -1348,7 +1350,7 @@ export function OpsConsole({
 
   return (
     <div className="min-w-0 flex-1 space-y-4">
-      {!detailReq && !viewWs && section !== "requests" && onSelectSection && (
+      {!hideTopNav && !detailReq && !viewWs && section !== "requests" && onSelectSection && (
         <nav aria-label="Operations sub-sections" className="flex flex-wrap items-center gap-1.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-2">
           {OPS_NAV_BAR.map((item) => {
             const active = section === item.id;

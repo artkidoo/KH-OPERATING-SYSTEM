@@ -38,6 +38,8 @@ interface CultureGrowthStudioProps {
   posts: CmsBlogPost[];
   onPostsUpdated: (nextPosts: CmsBlogPost[]) => void;
   onRefreshStats?: () => void;
+  initialTab?: StudioSubTab;
+  hideTabStrip?: boolean;
 }
 
 type StudioSubTab =
@@ -52,12 +54,20 @@ export const CultureGrowthStudio: React.FC<CultureGrowthStudioProps> = ({
   posts,
   onPostsUpdated,
   onRefreshStats,
+  initialTab,
+  hideTabStrip = false,
 }) => {
   const canMutate = currentUserRole === "super_admin" || currentUserRole === "admin";
 
-  const [subTab, setSubTab] = useState<StudioSubTab>("pipeline");
+  const [subTab, setSubTab] = useState<StudioSubTab>(initialTab || "pipeline");
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState<{ type: "success" | "error"; text: string } | null>(null);
+
+  useEffect(() => {
+    if (initialTab) {
+      setSubTab(initialTab);
+    }
+  }, [initialTab]);
 
   const [franchises, setFranchises] = useState<CultureFranchiseMeta[]>([]);
   const [editorialStages, setEditorialStages] = useState<CultureEditorialStage[]>([]);
@@ -402,45 +412,47 @@ export const CultureGrowthStudio: React.FC<CultureGrowthStudioProps> = ({
       )}
 
       {/* Sub-navigation */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-theme-main bg-theme-card p-3">
-        <div className="flex flex-wrap gap-2">
-          {(
-            [
-              { id: "pipeline", label: "Editorial Lifecycle & Repurpose", icon: Layers },
-              { id: "radar", label: `Creative Radar (${radarItems.length})`, icon: Radar },
-              { id: "submissions", label: `Submissions (${submissions.length})`, icon: Flame },
-              { id: "challenges_drops", label: "Challenges & Drops", icon: Sparkles },
-              { id: "promotions", label: `Promotions & Analytics (${promotions.length})`, icon: Megaphone },
-            ] as Array<{ id: StudioSubTab; label: string; icon: any }>
-          ).map((t) => {
-            const Icon = t.icon;
-            return (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => setSubTab(t.id)}
-                className={`px-3 py-1.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer ${
-                  subTab === t.id
-                    ? "bg-theme-accent text-white"
-                    : "text-theme-muted hover:text-theme-main hover:bg-theme-elevated"
-                }`}
-              >
-                <Icon className="w-3.5 h-3.5" />
-                <span>{t.label}</span>
-              </button>
-            );
-          })}
-        </div>
+      {!hideTabStrip && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-theme-main bg-theme-card p-3">
+          <div className="flex flex-wrap gap-2">
+            {(
+              [
+                { id: "pipeline", label: "Editorial Lifecycle & Repurpose", icon: Layers },
+                { id: "radar", label: `Creative Radar (${radarItems.length})`, icon: Radar },
+                { id: "submissions", label: `Submissions (${submissions.length})`, icon: Flame },
+                { id: "challenges_drops", label: "Challenges & Drops", icon: Sparkles },
+                { id: "promotions", label: `Promotions & Analytics (${promotions.length})`, icon: Megaphone },
+              ] as Array<{ id: StudioSubTab; label: string; icon: any }>
+            ).map((t) => {
+              const Icon = t.icon;
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => setSubTab(t.id)}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer ${
+                    subTab === t.id
+                      ? "bg-theme-accent text-white"
+                      : "text-theme-muted hover:text-theme-main hover:bg-theme-elevated"
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5" />
+                  <span>{t.label}</span>
+                </button>
+              );
+            })}
+          </div>
 
-        <button
-          type="button"
-          onClick={() => void loadOverview()}
-          className="p-2 rounded-lg border border-theme-main text-theme-muted hover:text-theme-main cursor-pointer"
-          title="Refresh Culture & Promotions data"
-        >
-          <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
-        </button>
-      </div>
+          <button
+            type="button"
+            onClick={() => void loadOverview()}
+            className="p-2 rounded-lg border border-theme-main text-theme-muted hover:text-theme-main cursor-pointer"
+            title="Refresh Culture & Promotions data"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
+          </button>
+        </div>
+      )}
 
       {/* 1. EDITORIAL WORKFLOW, AI ASSIST & REPURPOSE KIT */}
       {subTab === "pipeline" && (
@@ -661,7 +673,7 @@ export const CultureGrowthStudio: React.FC<CultureGrowthStudioProps> = ({
               >
                 <option value="all">All Tracks</option>
                 <option value="artist">Artist</option>
-                <option value="brand">Brand</option>
+                {rTrack === "brand" && <option value="brand">Brand (Historical)</option>}
               </select>
             </div>
             <textarea
@@ -778,7 +790,7 @@ export const CultureGrowthStudio: React.FC<CultureGrowthStudioProps> = ({
           </div>
           {submissions.length === 0 ? (
             <p className="text-xs text-theme-muted py-6">
-              No community submissions yet. Entries from Challenges, Fix This Brand, Pitches, and Nominations appear here.
+              No community submissions yet. Entries from Challenges, Identity &amp; Visual Audits, Pitches, and Nominations appear here.
             </p>
           ) : (
             <div className="space-y-3">
@@ -859,7 +871,7 @@ export const CultureGrowthStudio: React.FC<CultureGrowthStudioProps> = ({
             >
               <option value="all">All Tracks</option>
               <option value="artist">Artist Track</option>
-              <option value="brand">Brand Track</option>
+              {cTrack === "brand" && <option value="brand">Brand Track (Historical)</option>}
             </select>
             <textarea
               rows={3}
@@ -1052,7 +1064,7 @@ export const CultureGrowthStudio: React.FC<CultureGrowthStudioProps> = ({
                 >
                   <option value="all">All Audiences</option>
                   <option value="artist">Artist Only</option>
-                  <option value="brand">Brand Only</option>
+                  {pAudience === "brand" && <option value="brand">Brand Only (Historical)</option>}
                 </select>
               </div>
 

@@ -27,16 +27,22 @@ interface UserManagementTabProps {
   currentUserRole: SystemAdminRole;
   onRefreshStats: () => void;
   onOpenWorkspace?: (wsName: string, wsId?: string) => void;
+  initialSearch?: string | null;
+  onClearInitialSearch?: () => void;
+  onOpenSupport?: (userEmail: string) => void;
 }
 
 export const UserManagementTab: React.FC<UserManagementTabProps> = ({
   currentUserRole,
   onRefreshStats,
   onOpenWorkspace,
+  initialSearch,
+  onClearInitialSearch,
+  onOpenSupport,
 }) => {
   const [users, setUsers] = useState<AdminUserSummary[]>([]);
   const [loading, setLoading] = useState(true);
-  const [searchQuery, setSearchQuery] = useState("");
+  const [searchQuery, setSearchQuery] = useState(initialSearch || "");
   const [roleFilter, setRoleFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
 
@@ -74,6 +80,13 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = ({
       setLoading(false);
     }
   };
+
+  useEffect(() => {
+    if (initialSearch !== undefined && initialSearch !== null) {
+      setSearchQuery(initialSearch);
+      onClearInitialSearch?.();
+    }
+  }, [initialSearch, onClearInitialSearch]);
 
   useEffect(() => {
     fetchUsers();
@@ -517,7 +530,21 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = ({
               </div>
             )}
 
-            <div className="pt-2 flex justify-end">
+            <div className="pt-2 flex flex-wrap items-center justify-between gap-2 border-t border-border/40">
+              <div>
+                {onOpenSupport && selectedUser.email && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setInspectModalOpen(false);
+                      onOpenSupport(selectedUser.email);
+                    }}
+                    className="px-3 py-1.5 rounded-xl border border-border/60 bg-accent/20 text-xs font-semibold text-foreground hover:bg-accent/40 cursor-pointer"
+                  >
+                    View Support Tickets →
+                  </button>
+                )}
+              </div>
               <button
                 onClick={() => setInspectModalOpen(false)}
                 className="px-4 py-2 rounded-xl border border-border/60 bg-card hover:bg-accent text-xs font-semibold"

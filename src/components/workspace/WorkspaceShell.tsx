@@ -467,7 +467,7 @@ export function WorkspaceShell({
               <button
                 type="button"
                 onClick={() => navTo(identityTarget)}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] font-bold border transition-colors cursor-pointer ${
+                className={`lg:hidden inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] font-bold border transition-colors cursor-pointer ${
                   isIdentitySection
                     ? "bg-theme-accent border-transparent"
                     : "bg-[var(--bento-elevated)] border-[var(--bento-border)] text-[var(--bento-text)] hover:border-[var(--accent-border)] hover:bg-[var(--bento-card-hover)]"

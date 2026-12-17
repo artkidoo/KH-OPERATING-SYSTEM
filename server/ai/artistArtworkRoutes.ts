@@ -26,6 +26,7 @@ import {
   type ArtworkTypographyPosition,
   type ArtworkTypographySpec,
 } from "../audio/artworkStudioStorage";
+import { resolveArtistCreativeCatalog } from "../domain/artistProductCatalog";
 
 export interface ArtistArtworkRouteDeps {
   requireAuth: (req: any, res: Response, next: NextFunction) => void;
@@ -432,92 +433,78 @@ export function registerArtistArtworkRoutes(
   // ADMIN MASTER CREATIVE CATALOG & WORKSPACE PRODUCTION DIRECTORY
   // =========================================================================
 
-  const MASTER_CREATIVE_CATALOG_ITEMS = [
-    {
-      id: "single-cover-artwork",
-      title: "Cover Artwork & Single Packaging",
-      category: "release_artwork",
-      deliverableFormat: "3000×3000px 300DPI Master + Social Crops",
-      tierAccess: "free",
-      estimatedTurnaround: "3–5 days",
-      description: "Flagship single cover art engineered for Spotify, Apple Music, and editorial pitch decks.",
-    },
-    {
-      id: "ep-album-packaging",
-      title: "EP / Album Packaging & Tracklist Art",
-      category: "release_artwork",
-      deliverableFormat: "3000×3000px Front + Back Tracklist + Vinyl Sleeve Specs",
-      tierAccess: "pro",
-      estimatedTurnaround: "5–7 days",
-      description: "Full multi-surface release packaging system with alternate vinyl/digital crops and back cover layout.",
-    },
-    {
-      id: "motion-canvas-visuals",
-      title: "Spotify Canvas & Motion Cover Loop",
-      category: "motion_visual",
-      deliverableFormat: "9:16 8s Loop MP4 + 1:1 Apple Motion",
-      tierAccess: "pro",
-      estimatedTurnaround: "3–5 days",
-      description: "Animated cover extensions and looping playback visuals matching your approved release artwork.",
-    },
-    {
-      id: "announcement-rollout-pack",
-      title: "10-Post Artist Promo Pack & Release Rollout Suite",
-      category: "social_promo",
-      deliverableFormat: "10× 1080×1080 Promo Posters + Contact Sheet + 30-Day Rollout Pack",
-      tierAccess: "free",
-      estimatedTurnaround: "2–4 days",
-      description:
-        "Complete dark-editorial 10-post 1080×1080 artist promo pack (gig, club, weekend tour, artist poster, out now, booking, mixtape/download, listening party, social promo, recap) plus coordinated 30-day release rollout graphics.",
-    },
-    {
-      id: "streaming-banners",
-      title: "DSP Profile Headers & Storefront Banners",
-      category: "social_promo",
-      deliverableFormat: "Spotify Header, Apple Music, YouTube Banner",
-      tierAccess: "free",
-      estimatedTurnaround: "2–3 days",
-      description: "Platform-compliant profile header updates aligned with your upcoming release aesthetic.",
-    },
-    {
-      id: "press-kit-epk",
-      title: "Artist Press Kit & Bio Deck",
-      category: "press_media",
-      deliverableFormat: "Editorial PDF + Web Press Kit Assets",
-      tierAccess: "free",
-      estimatedTurnaround: "3–5 days",
-      description: "Editorial biography layout, press photo framing, and pitch one-sheet ready for media outlets.",
-    },
-    {
-      id: "pitch-one-sheet",
-      title: "Curator & Radio Pitch One-Sheet",
-      category: "press_media",
-      deliverableFormat: "Clean 1-Page Editorial PDF + Track Credits",
-      tierAccess: "pro",
-      estimatedTurnaround: "2–4 days",
-      description: "Concise release summary pairing sonic direction, cover art, and key press angles.",
-    },
-    {
-      id: "short-form-teasers",
-      title: "Short-Form Teaser Reels & Sound Hooks",
-      category: "motion_visual",
-      deliverableFormat: "3× 9:16 Vertical Cuts (TikTok / Reels / Shorts)",
-      tierAccess: "pro",
-      estimatedTurnaround: "4–6 days",
-      description: "Edited vertical lyric and sound hook clips framing audio moments for discovery platforms.",
-    },
-  ];
-
   apiRouter.get(
     "/admin/artwork-studio/catalog",
     requireAuth,
     requireAdmin(["super_admin", "admin", "support"]),
     (_req: Request, res: Response) => {
       const directions = getAllResolvedDirections();
+      const catalogTemplates = resolveArtistCreativeCatalog(
+        db.getPlatformSettings()?.artistCreativeCatalog
+      );
       res.json({
         success: true,
         directions,
-        catalogTemplates: MASTER_CREATIVE_CATALOG_ITEMS,
+        catalogTemplates,
+      });
+    }
+  );
+
+  apiRouter.put(
+    "/admin/artwork-studio/catalog/:itemId",
+    requireAuth,
+    requireAdmin(["super_admin", "admin"]),
+    (req: any, res: Response) => {
+      const itemId = String(req.params.itemId || "").trim();
+      const catalog = resolveArtistCreativeCatalog(
+        db.getPlatformSettings()?.artistCreativeCatalog
+      );
+      const existing = catalog.find((c) => c.id === itemId);
+      if (!existing) {
+        return res.status(404).json({ error: "Creative catalog product not found" });
+      }
+      const body = req.body || {};
+      const nextItem = {
+        ...existing,
+        ...(typeof body.published === "boolean" ? { published: body.published } : {}),
+        ...(body.tierAccess === "free" || body.tierAccess === "pro"
+          ? { tierAccess: body.tierAccess }
+          : {}),
+        ...(typeof body.title === "string" && body.title.trim()
+          ? { title: body.title.trim().slice(0, 140) }
+          : {}),
+        ...(typeof body.description === "string" && body.description.trim()
+          ? { description: body.description.trim().slice(0, 500) }
+          : {}),
+        ...(typeof body.estimatedTurnaround === "string" && body.estimatedTurnaround.trim()
+          ? { estimatedTurnaround: body.estimatedTurnaround.trim().slice(0, 60) }
+          : {}),
+        ...(typeof body.deliverableFormat === "string" && body.deliverableFormat.trim()
+          ? { deliverableFormat: body.deliverableFormat.trim().slice(0, 160) }
+          : {}),
+      };
+      const nextCatalog = catalog.map((c) => (c.id === itemId ? nextItem : c));
+      db.updatePlatformSettings({
+        artistCreativeCatalog: nextCatalog,
+        updatedBy: req.user!.email,
+      });
+      db.createAdminAuditLog({
+        adminUserId: req.user!.id,
+        adminEmail: req.user!.email,
+        adminName: req.user!.fullName,
+        adminRole: req.user!.systemRole || "admin",
+        action: "ARTIST_CATALOG_PRODUCT_UPDATED",
+        targetType: "system",
+        targetId: nextItem.id,
+        targetName: nextItem.title,
+        details: { published: nextItem.published, tierAccess: nextItem.tierAccess },
+        ipAddress: req.ip || "127.0.0.1",
+        result: "success",
+      });
+      res.json({
+        success: true,
+        item: nextItem,
+        catalogTemplates: nextCatalog,
       });
     }
   );

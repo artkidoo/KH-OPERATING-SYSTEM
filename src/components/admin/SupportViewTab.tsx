@@ -23,13 +23,20 @@ import { SkeletonLine, SkeletonRect } from "../skeletons/ModuleSkeletons";
 
 interface SupportViewTabProps {
   currentUserRole: SystemAdminRole;
+  initialSearch?: string | null;
+  onClearInitialSearch?: () => void;
+  onOpenWorkspace?: (wsName: string, wsId?: string) => void;
 }
 
 export const SupportViewTab: React.FC<SupportViewTabProps> = ({
   currentUserRole,
+  initialSearch,
+  onClearInitialSearch,
+  onOpenWorkspace,
 }) => {
   const [tickets, setTickets] = useState<SupportTicket[]>([]);
   const [loading, setLoading] = useState(true);
+  const [ticketSearch, setTicketSearch] = useState(initialSearch || "");
 
   // Filters
   const [statusFilter, setStatusFilter] = useState("all");
@@ -50,6 +57,13 @@ export const SupportViewTab: React.FC<SupportViewTabProps> = ({
   const [creatingTicket, setCreatingTicket] = useState(false);
 
   const [notification, setNotification] = useState<{ type: "success" | "error"; message: string } | null>(null);
+
+  useEffect(() => {
+    if (initialSearch !== undefined && initialSearch !== null) {
+      setTicketSearch(initialSearch);
+      onClearInitialSearch?.();
+    }
+  }, [initialSearch, onClearInitialSearch]);
 
   const fetchTickets = async () => {
     setLoading(true);
@@ -226,6 +240,17 @@ export const SupportViewTab: React.FC<SupportViewTabProps> = ({
 
       {/* Filter Bar */}
       <div className="flex flex-wrap items-center gap-2.5">
+        <div className="relative min-w-[200px]">
+          <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+          <input
+            type="text"
+            placeholder="Search tickets by artist, subject, email..."
+            value={ticketSearch}
+            onChange={(e) => setTicketSearch(e.target.value)}
+            className="w-full pl-8 pr-3 py-1.5 rounded-lg border border-border/60 bg-card text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-theme-accent"
+          />
+        </div>
+
         <select
           value={statusFilter}
           onChange={(e) => setStatusFilter(e.target.value)}
@@ -268,7 +293,21 @@ export const SupportViewTab: React.FC<SupportViewTabProps> = ({
         {/* Left Column: Tickets List (5 cols) */}
         <div className="lg:col-span-5 rounded-2xl border border-border/60 bg-card/60 overflow-hidden">
           <div className="p-3 border-b border-border/60 bg-muted/20 text-xs font-semibold text-muted-foreground flex items-center justify-between">
-            <span>Support Tickets ({tickets.length})</span>
+            <span>
+              Support Tickets (
+              {tickets.filter((t) => {
+                const q = ticketSearch.trim().toLowerCase();
+                if (!q) return true;
+                return (
+                  t.ticketNumber?.toLowerCase().includes(q) ||
+                  t.subject?.toLowerCase().includes(q) ||
+                  t.workspaceName?.toLowerCase().includes(q) ||
+                  t.userName?.toLowerCase().includes(q) ||
+                  t.userEmail?.toLowerCase().includes(q)
+                );
+              }).length}
+              )
+            </span>
           </div>
 
           <div className="divide-y divide-border/40 max-h-[600px] overflow-y-auto">
@@ -285,12 +324,34 @@ export const SupportViewTab: React.FC<SupportViewTabProps> = ({
                   </div>
                 ))}
               </div>
-            ) : tickets.length === 0 ? (
+            ) : tickets.filter((t) => {
+                const q = ticketSearch.trim().toLowerCase();
+                if (!q) return true;
+                return (
+                  t.ticketNumber?.toLowerCase().includes(q) ||
+                  t.subject?.toLowerCase().includes(q) ||
+                  t.workspaceName?.toLowerCase().includes(q) ||
+                  t.userName?.toLowerCase().includes(q) ||
+                  t.userEmail?.toLowerCase().includes(q)
+                );
+              }).length === 0 ? (
               <div className="py-12 text-center text-muted-foreground text-xs">
                 No tickets in this queue view.
               </div>
             ) : (
-              tickets.map((t) => (
+              tickets
+                .filter((t) => {
+                  const q = ticketSearch.trim().toLowerCase();
+                  if (!q) return true;
+                  return (
+                    t.ticketNumber?.toLowerCase().includes(q) ||
+                    t.subject?.toLowerCase().includes(q) ||
+                    t.workspaceName?.toLowerCase().includes(q) ||
+                    t.userName?.toLowerCase().includes(q) ||
+                    t.userEmail?.toLowerCase().includes(q)
+                  );
+                })
+                .map((t) => (
                 <div
                   key={t.id}
                   onClick={() => handleSelectTicket(t)}
@@ -337,9 +398,25 @@ export const SupportViewTab: React.FC<SupportViewTabProps> = ({
                     {getStatusBadge(selectedTicket.status)}
                   </div>
                   <h3 className="text-base font-bold text-foreground">{selectedTicket.subject}</h3>
-                  <div className="text-xs text-muted-foreground mt-0.5">
-                    Tenant: <strong>{selectedTicket.workspaceName}</strong> • Submitted by:{" "}
-                    <strong>{selectedTicket.userName}</strong> ({selectedTicket.userEmail})
+                  <div className="text-xs text-muted-foreground mt-0.5 flex flex-wrap items-center gap-2">
+                    <span>
+                      Tenant: <strong>{selectedTicket.workspaceName}</strong> • Submitted by:{" "}
+                      <strong>{selectedTicket.userName}</strong> ({selectedTicket.userEmail})
+                    </span>
+                    {onOpenWorkspace && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onOpenWorkspace(
+                            selectedTicket.workspaceName,
+                            selectedTicket.workspaceId
+                          )
+                        }
+                        className="px-2 py-0.5 rounded text-[10px] font-bold bg-theme-accent text-white hover:opacity-90 cursor-pointer"
+                      >
+                        Inspect Workspace →
+                      </button>
+                    )}
                   </div>
                 </div>
 

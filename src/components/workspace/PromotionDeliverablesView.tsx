@@ -154,9 +154,42 @@ export function PromotionDeliverablesView({
   const [revisionNote, setRevisionNote] = useState("");
   const [showRevisionForm, setShowRevisionForm] = useState(false);
 
+  // Admin-published Creative Catalog (single source of truth)
+  const [catalogProducts, setCatalogProducts] = useState<
+    Array<{
+      id: string;
+      title: string;
+      category: string;
+      deliverableFormat: string;
+      tierAccess: "free" | "pro";
+      estimatedTurnaround: string;
+      description: string;
+      published: boolean;
+      recommendedStage: string;
+      requestType: string;
+      serviceName: string;
+      linkedReleaseTab?: string;
+      eligibleForPlan: boolean;
+    }>
+  >([]);
+  const [catalogDirections, setCatalogDirections] = useState<
+    Array<{
+      id: string;
+      name: string;
+      familyLabel: string;
+      tagline: string;
+      swatchHexes: string[];
+      tierAccess: "free" | "pro";
+      featured: boolean;
+      eligibleForPlan: boolean;
+    }>
+  >([]);
+
   // Quick promo brief request state
   const [showBriefForm, setShowBriefForm] = useState(false);
   const [briefTitle, setBriefTitle] = useState("");
+  const [briefServiceName, setBriefServiceName] = useState("Promotional Campaign Deliverable");
+  const [briefRequestType, setBriefRequestType] = useState("promo_deliverable");
   const [briefReleaseId, setBriefReleaseId] = useState(activeRelease?.id || "");
   const [briefDetails, setBriefDetails] = useState("");
   const [submittingBrief, setSubmittingBrief] = useState(false);
@@ -165,10 +198,17 @@ export function PromotionDeliverablesView({
     if (!activeWorkspace?.id) return;
     setLoading(true);
     try {
-      const res = await api.promotionDeliverables.list(activeWorkspace.id, releaseFilter);
+      const [res, catRes] = await Promise.all([
+        api.promotionDeliverables.list(activeWorkspace.id, releaseFilter),
+        api.creativeCatalog.get(activeWorkspace.id).catch(() => null),
+      ]);
       setItems((res.items || []) as PromotionDeliverableItem[]);
       setPromoPacks(res.promoPacks || []);
       setReleaseOptions(res.releases || []);
+      if (catRes) {
+        setCatalogProducts((catRes.products || []).filter((p) => p.published !== false));
+        setCatalogDirections(catRes.directions || []);
+      }
     } catch (err: any) {
       onNotify(err?.message || "Unable to load promotional deliverables", "error");
       setItems([]);
@@ -321,8 +361,8 @@ export function PromotionDeliverablesView({
     try {
       await submitStudioRequest({
         title: briefTitle.trim(),
-        serviceName: "Promotional Campaign Deliverable",
-        requestType: "promo_deliverable",
+        serviceName: briefServiceName || "Promotional Campaign Deliverable",
+        requestType: briefRequestType || "promo_deliverable",
         releaseId: rel?.id || undefined,
         briefDetails:
           briefDetails.trim() ||
@@ -330,8 +370,10 @@ export function PromotionDeliverablesView({
         priority: "medium",
         metadata: rel ? { releaseId: rel.id, releaseTitle: rel.title } : undefined,
       } as never);
-      onNotify(`Requested promotional deliverable "${briefTitle.trim()}".`, "success");
+      onNotify(`Requested "${briefTitle.trim()}" from KeedoHub Studio.`, "success");
       setBriefTitle("");
+      setBriefServiceName("Promotional Campaign Deliverable");
+      setBriefRequestType("promo_deliverable");
       setBriefDetails("");
       setShowBriefForm(false);
       await loadDeliverables();
@@ -340,6 +382,23 @@ export function PromotionDeliverablesView({
     } finally {
       setSubmittingBrief(false);
     }
+  };
+
+  const openProductBrief = (prod: (typeof catalogProducts)[number]) => {
+    if (!prod.eligibleForPlan && prod.tierAccess === "pro") {
+      onNavigateSection?.("membership");
+      return;
+    }
+    const targetRel =
+      (releaseFilter !== "all" && releases.find((r) => r.id === releaseFilter)) ||
+      activeRelease ||
+      releases.find((r) => !r.archived && r.status !== "cancelled");
+    setBriefTitle(targetRel ? `${prod.title} — ${targetRel.title}` : prod.title);
+    setBriefServiceName(prod.serviceName || prod.title);
+    setBriefRequestType(prod.requestType || "promo_deliverable");
+    setBriefReleaseId(targetRel?.id || "");
+    setBriefDetails(`${prod.deliverableFormat} · Est. ${prod.estimatedTurnaround}`);
+    setShowBriefForm(true);
   };
 
   return (
@@ -380,23 +439,23 @@ export function PromotionDeliverablesView({
           </div>
         </div>
 
-        {/* Metrics Summary */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-2 border-t border-[var(--bento-border)] tabular-nums">
-          <div className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-3 py-2.5">
-            <p className="text-[10px] font-mono uppercase text-[var(--bento-subtle)]">Awaiting Review</p>
-            <p className="text-lg font-bold text-amber-400 mt-0.5">{counts.awaiting_review}</p>
+        {/* Hairline Metrics Strip */}
+        <div className="grid grid-cols-2 sm:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-[var(--bento-border)] pt-3 border-t border-[var(--bento-border)] tabular-nums">
+          <div className="py-2 sm:pr-4">
+            <p className="text-[10px] font-mono uppercase tracking-wider text-[var(--bento-subtle)]">Awaiting Review</p>
+            <p className="text-xl font-bold text-amber-400 mt-0.5">{counts.awaiting_review}</p>
           </div>
-          <div className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-3 py-2.5">
-            <p className="text-[10px] font-mono uppercase text-[var(--bento-subtle)]">In Production</p>
-            <p className="text-lg font-bold text-sky-400 mt-0.5">{counts.in_production}</p>
+          <div className="py-2 sm:px-4">
+            <p className="text-[10px] font-mono uppercase tracking-wider text-[var(--bento-subtle)]">In Production</p>
+            <p className="text-xl font-bold text-sky-400 mt-0.5">{counts.in_production}</p>
           </div>
-          <div className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-3 py-2.5">
-            <p className="text-[10px] font-mono uppercase text-[var(--bento-subtle)]">Ready to Download</p>
-            <p className="text-lg font-bold text-emerald-400 mt-0.5">{counts.ready_to_download}</p>
+          <div className="py-2 sm:px-4">
+            <p className="text-[10px] font-mono uppercase tracking-wider text-[var(--bento-subtle)]">Ready to Download</p>
+            <p className="text-xl font-bold text-emerald-400 mt-0.5">{counts.ready_to_download}</p>
           </div>
-          <div className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-3 py-2.5">
-            <p className="text-[10px] font-mono uppercase text-[var(--bento-subtle)]">Completed</p>
-            <p className="text-lg font-bold text-[var(--bento-text)] mt-0.5">
+          <div className="py-2 sm:pl-4">
+            <p className="text-[10px] font-mono uppercase tracking-wider text-[var(--bento-subtle)]">Completed</p>
+            <p className="text-xl font-bold text-[var(--bento-text)] mt-0.5">
               {counts.approved + counts.completed}
             </p>
           </div>
@@ -405,20 +464,23 @@ export function PromotionDeliverablesView({
         {/* Filters */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2 border-t border-[var(--bento-border)]">
           <div className="flex flex-wrap items-center gap-1.5">
-            {STATUS_FILTERS.map((st) => (
-              <button
-                key={st.id}
-                type="button"
-                onClick={() => setStatusFilter(st.id)}
-                className={`rounded-lg px-2.5 py-1.5 text-[11px] font-bold cursor-pointer transition-colors ${
-                  statusFilter === st.id
-                    ? "bg-theme-accent text-white"
-                    : "border border-[var(--bento-border)] bg-[var(--bento-elevated)] text-[var(--bento-muted)] hover:text-[var(--bento-text)]"
-                }`}
-              >
-                {st.label} ({counts[st.id] || 0})
-              </button>
-            ))}
+            {STATUS_FILTERS.map((st) => {
+              const count = counts[st.id] || 0;
+              return (
+                <button
+                  key={st.id}
+                  type="button"
+                  onClick={() => setStatusFilter(st.id)}
+                  className={`rounded-lg px-2.5 py-1.5 text-[11px] font-bold cursor-pointer transition-colors whitespace-nowrap ${
+                    statusFilter === st.id
+                      ? "bg-theme-accent text-white"
+                      : "border border-[var(--bento-border)] bg-[var(--bento-elevated)] text-[var(--bento-muted)] hover:text-[var(--bento-text)]"
+                  }`}
+                >
+                  {st.label}{st.id === "all" || count > 0 ? ` (${count})` : ""}
+                </button>
+              );
+            })}
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
@@ -438,6 +500,100 @@ export function PromotionDeliverablesView({
           </div>
         </div>
       </div>
+
+      {/* Published Studio Products & Visual Directions (Admin-Synced) */}
+      {catalogProducts.length > 0 && (
+        <section className="rounded-3xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-5 sm:p-6 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[var(--bento-border)] pb-3">
+            <div>
+              <p className="font-mono text-[10px] font-bold uppercase tracking-[0.16em] text-[var(--accent-pill-text)]">
+                Studio Catalog
+              </p>
+              <h3 className="font-['Space_Grotesk'] text-base sm:text-lg font-bold text-[var(--bento-text)]">
+                Commissionable Products &amp; Creative Services
+              </h3>
+            </div>
+            <span className="text-[11px] font-mono text-[var(--bento-subtle)]">
+              {catalogProducts.length} active packages
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            {catalogProducts.map((prod) => (
+              <div
+                key={prod.id}
+                className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] p-4 flex flex-col justify-between gap-3"
+              >
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono text-[10px] uppercase tracking-wider text-[var(--bento-subtle)]">
+                      {prod.category.replace(/_/g, " ")}
+                    </span>
+                    <span
+                      className={`rounded px-1.5 py-0.5 text-[10px] font-mono font-bold uppercase border ${
+                        prod.tierAccess === "pro"
+                          ? "bg-amber-500/10 text-amber-300 border-amber-500/30"
+                          : "bg-emerald-500/10 text-emerald-300 border-emerald-500/30"
+                      }`}
+                    >
+                      {prod.tierAccess === "pro" ? "Pro" : "Included"}
+                    </span>
+                  </div>
+                  <h4 className="text-sm font-bold text-[var(--bento-text)] leading-snug">
+                    {prod.title}
+                  </h4>
+                  <p className="text-xs text-[var(--bento-muted)] leading-relaxed line-clamp-2">
+                    {prod.description}
+                  </p>
+                  <p className="text-[10px] font-mono text-[var(--bento-subtle)] pt-1">
+                    {prod.deliverableFormat} · {prod.estimatedTurnaround}
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => openProductBrief(prod)}
+                  className="w-full rounded-xl border border-[var(--bento-border)] bg-[var(--bento-card)] hover:border-[var(--accent-border)] px-3 py-2 text-xs font-bold text-[var(--bento-text)] cursor-pointer transition-colors whitespace-nowrap"
+                >
+                  {!prod.eligibleForPlan && prod.tierAccess === "pro"
+                    ? "Upgrade to Pro"
+                    : "Request Deliverable"}
+                </button>
+              </div>
+            ))}
+          </div>
+
+          {catalogDirections.length > 0 && (
+            <div className="pt-3 border-t border-[var(--bento-border)] space-y-2">
+              <p className="text-[11px] font-mono uppercase tracking-wider text-[var(--bento-subtle)]">
+                Available Visual Directions ({catalogDirections.length})
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                {catalogDirections.slice(0, 6).map((dir) => (
+                  <div
+                    key={dir.id}
+                    className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] px-3 py-2.5 flex items-center justify-between gap-3"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-[var(--bento-text)] truncate">{dir.name}</p>
+                      <p className="text-[11px] text-[var(--bento-muted)] truncate">{dir.tagline || dir.familyLabel}</p>
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0" aria-hidden="true">
+                      {(dir.swatchHexes || []).slice(0, 3).map((hex, idx) => (
+                        <span
+                          key={`${dir.id}-${idx}`}
+                          className="w-3.5 h-3.5 rounded border border-white/15"
+                          style={{ backgroundColor: hex }}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </section>
+      )}
 
       {/* Quick Request Promo Brief Drawer */}
       {showBriefForm && (
