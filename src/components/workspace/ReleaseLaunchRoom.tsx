@@ -130,7 +130,7 @@ export function ReleaseLaunchRoom({
       workspaceNavIntent?.releaseTab &&
       (!workspaceNavIntent.releaseId || workspaceNavIntent.releaseId === release.id)
     ) {
-      setTab(workspaceNavIntent.releaseTab);
+      setTab(workspaceNavIntent.releaseTab === "results" ? "overview" : workspaceNavIntent.releaseTab);
     }
   }, [workspaceNavIntent?.releaseId, workspaceNavIntent?.releaseTab, workspaceNavIntent?.ts, release.id]);
 
@@ -180,6 +180,10 @@ export function ReleaseLaunchRoom({
   const upcomingTasks = milestones
     .filter((item) => !item.completed)
     .sort((a, b) => (a.targetDate || "").localeCompare(b.targetDate || ""));
+  const nextReleaseTask = upcomingTasks.find((task) => !/(results?|outcomes?)/i.test(task.title));
+  const visiblePostReleaseActions = releaseConnection?.postReleaseActions.filter(
+    (action) => action.id !== "post_record_outcomes" && !action.id.startsWith("post_outcomes_"),
+  ) ?? [];
 
   const readiness = useMemo(() => {
     const criteria = [
@@ -376,8 +380,7 @@ export function ReleaseLaunchRoom({
     { id: "timeline", label: "Timeline", icon: <CalendarDays className="w-3.5 h-3.5" /> },
     { id: "creative", label: "Creative", icon: <Sparkles className="w-3.5 h-3.5" /> },
     { id: "content", label: "Content", icon: <FileText className="w-3.5 h-3.5" /> },
-    { id: "links", label: "Links", icon: <Globe2 className="w-3.5 h-3.5" /> },
-    { id: "results", label: "Results", icon: <TrendingUp className="w-3.5 h-3.5" /> },
+  { id: "links", label: "Links", icon: <Globe2 className="w-3.5 h-3.5" /> },
   ];
 
   const shareUrl =
@@ -549,27 +552,18 @@ export function ReleaseLaunchRoom({
               <div className="grid gap-3 md:grid-cols-2">
                 <div className="rounded-xl border border-[var(--bento-border)] p-3.5 space-y-2">
                   <p className="text-xs font-bold">Next meaningful action</p>
-                  {upcomingTasks[0] ? (
+                  {nextReleaseTask ? (
                     <button type="button" onClick={() => setTab("timeline")} className="block text-left text-sm text-[var(--accent-pill-text)] cursor-pointer">
-                      {upcomingTasks[0].title} · {upcomingTasks[0].targetDate}
+                      {nextReleaseTask.title} · {nextReleaseTask.targetDate}
                     </button>
                   ) : releaseConnection?.outcomeNextStep ? (
-                    <div className="space-y-1">
-                      <p className="text-xs font-semibold text-[var(--bento-text)]">
-                        {releaseConnection.outcomeNextStep.title}
-                      </p>
-                      <p className="text-[11px] text-[var(--bento-muted)]">
-                        {releaseConnection.outcomeNextStep.reason}
-                      </p>
-                      <button
-                        type="button"
-                        onClick={() => navigateWithReleaseContext(releaseConnection.outcomeNextStep.targetSection)}
-                        className="text-xs font-bold text-[var(--accent-pill-text)] hover:underline cursor-pointer inline-flex items-center gap-1"
-                      >
-                        <span>{releaseConnection.outcomeNextStep.actionLabel}</span>
-                        <ArrowRight className="w-3 h-3" />
-                      </button>
-                    </div>
+                    <button
+                      type="button"
+                      onClick={() => navigateWithReleaseContext("creative")}
+                      className="block text-left text-sm text-[var(--accent-pill-text)] cursor-pointer"
+                    >
+                      Open this release&apos;s campaign and rollout assets
+                    </button>
                   ) : (
                     <button type="button" onClick={() => setTab("timeline")} className="block text-left text-sm text-[var(--accent-pill-text)] cursor-pointer">
                       Add the next deadline for this release
@@ -681,12 +675,12 @@ export function ReleaseLaunchRoom({
                       Post-Release &amp; Growth Follow-Through
                     </p>
                     <span className="text-[10px] font-mono uppercase text-[var(--bento-subtle)] tabular-nums">
-                      {releaseConnection.postReleaseActions.filter((a) => a.completed).length}/
-                      {releaseConnection.postReleaseActions.length} completed
+                      {visiblePostReleaseActions.filter((action) => action.completed).length}/
+                      {visiblePostReleaseActions.length} completed
                     </span>
                   </div>
                   <div className="divide-y divide-[var(--bento-border)]">
-                    {releaseConnection.postReleaseActions.map((act) => (
+                    {visiblePostReleaseActions.map((act) => (
                       <div key={act.id} className="py-2 flex items-start justify-between gap-3">
                         <div className="flex items-start gap-2 min-w-0">
                           {act.completed ? (
@@ -704,7 +698,7 @@ export function ReleaseLaunchRoom({
                             type="button"
                             onClick={() => {
                               if (act.id === "post_record_outcomes" || act.id.startsWith("post_outcomes_")) {
-                                setTab("results");
+                                setTab("overview");
                               } else {
                                 navigateWithReleaseContext(act.targetSection);
                               }
@@ -918,7 +912,7 @@ export function ReleaseLaunchRoom({
             </div>
           )}
 
-          {tab === "results" && (
+          {false && tab === "results" && (
             <div className="space-y-4">
               <p className="text-xs text-[var(--bento-muted)]">
                 Only artist-entered data and explicitly measured KeedoHub link/page activity appear here. External DSP sync is not connected.

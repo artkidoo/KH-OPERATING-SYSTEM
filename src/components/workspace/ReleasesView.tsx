@@ -295,7 +295,6 @@ export function ReleasesView({
   const [seedingStarter, setSeedingStarter] = useState(false);
   const [draftingSpotlight, setDraftingSpotlight] = useState(false);
   const [requestingKey, setRequestingKey] = useState<string | null>(null);
-  const [activeStageFilter, setActiveStageFilter] = useState<"all" | CanonicalRolloutStage>("all");
 
   // Career Goal & Outcomes
   const [selectedGoalId, setSelectedGoalId] = useState("");
@@ -510,7 +509,7 @@ export function ReleasesView({
       if (mappedTab === "creative") setDetailTab("creative");
       else if (mappedTab === "content") setDetailTab("promotion");
       else if (mappedTab === "links" || mappedTab === "readiness") setDetailTab("links");
-      else if (mappedTab === "results") setDetailTab("results");
+      else if (mappedTab === "results") setDetailTab("overview");
       else setDetailTab("overview");
     }
   }, [workspaceNavIntent?.releaseId, workspaceNavIntent?.releaseTab, workspaceNavIntent?.openCreateRelease, workspaceNavIntent?.ts, setActiveReleaseId]);
@@ -1567,16 +1566,17 @@ export function ReleasesView({
       milestones
         .filter((item) => !item.completed)
         .sort((a, b) => (a.targetDate || "").localeCompare(b.targetDate || "")),
-    [milestones]
+    [milestones],
   );
+  const nextReleaseTask = upcomingTasks.find((task) => !/(results?|outcomes?)/i.test(task.title));
 
   const deliverablesByStage = useMemo(() => {
     const items = (activeReleasePlan?.deliverables || []).filter((d) => !d.isCoverMilestone);
     return STAGE_META.map((stage) => ({
       ...stage,
       items: items.filter((d) => (d.stage || "pre_release") === stage.id),
-    })).filter((g) => activeStageFilter === "all" || g.id === activeStageFilter);
-  }, [activeReleasePlan?.deliverables, activeStageFilter]);
+    }));
+  }, [activeReleasePlan?.deliverables]);
 
   const resolvedReleaseSlug =
     releasePublicSlug.trim() ||
@@ -1706,7 +1706,7 @@ export function ReleasesView({
                   Releases
                 </h2>
                 <p className="text-xs sm:text-sm text-[var(--bento-muted)] max-w-2xl">
-                  Your canonical release dossiers—track artwork readiness, master audio, rollout progress, distribution links, and measured results in one place.
+                  Your release workspaces—manage artwork, master audio, staged campaigns, promotional assets, and distribution links together.
                 </p>
               </div>
 
@@ -2248,7 +2248,7 @@ export function ReleasesView({
               </div>
             )}
 
-            {/* 5 Canonical Release Tabs */}
+            {/* 4 Canonical Release Tabs */}
             <div
               className="flex flex-wrap gap-1.5 pt-3 border-t border-[var(--bento-border)]"
               role="tablist"
@@ -2257,10 +2257,9 @@ export function ReleasesView({
               {(
                 [
                   { id: "overview", label: "Overview", icon: <Target className="w-3.5 h-3.5" /> },
-                  { id: "creative", label: "Creative & Artwork", icon: <ImageIcon className="w-3.5 h-3.5" /> },
-                  { id: "promotion", label: "Promotion", icon: <Megaphone className="w-3.5 h-3.5" /> },
+                  { id: "creative", label: "Creative & Rollout", icon: <ImageIcon className="w-3.5 h-3.5" /> },
+                  { id: "promotion", label: "Campaign & Assets", icon: <Megaphone className="w-3.5 h-3.5" /> },
                   { id: "links", label: "Links & Distribution", icon: <Globe className="w-3.5 h-3.5" /> },
-                  { id: "results", label: "Results", icon: <TrendingUp className="w-3.5 h-3.5" /> },
                 ] as const
               ).map((t) => (
                 <button
@@ -2297,17 +2296,17 @@ export function ReleasesView({
                     Focus
                   </span>
                 </div>
-                {upcomingTasks[0] ? (
+                {nextReleaseTask ? (
                   <div className="space-y-2">
                     <p className="text-sm font-bold text-[var(--bento-text)]">
-                      {upcomingTasks[0].title}
+                      {nextReleaseTask.title}
                     </p>
                     <p className="text-xs text-[var(--bento-muted)]">
-                      Target date: {upcomingTasks[0].targetDate || "TBA"}
+                      Target date: {nextReleaseTask.targetDate || "TBA"}
                     </p>
                     <button
                       type="button"
-                      onClick={() => void toggleTask(upcomingTasks[0])}
+                      onClick={() => void toggleTask(nextReleaseTask)}
                       className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent-light)] border border-[var(--accent-border)] px-3 py-1.5 text-xs font-bold text-[var(--accent-pill-text)] cursor-pointer"
                     >
                       <CheckCircle2 className="w-3.5 h-3.5" />
@@ -2316,20 +2315,15 @@ export function ReleasesView({
                   </div>
                 ) : releaseConnection?.outcomeNextStep ? (
                   <div className="space-y-2">
-                    <p className="text-sm font-bold text-[var(--bento-text)]">
-                      {releaseConnection.outcomeNextStep.title}
-                    </p>
                     <p className="text-xs text-[var(--bento-muted)]">
-                      {releaseConnection.outcomeNextStep.reason}
+                      Campaign products, creative assets, and rollout deliverables are organized with this release.
                     </p>
                     <button
                       type="button"
-                      onClick={() =>
-                        navigateOutcomeTarget(releaseConnection.outcomeNextStep.targetSection)
-                      }
+                      onClick={() => setDetailTab("creative")}
                       className="inline-flex items-center gap-1 text-xs font-bold text-[var(--accent-pill-text)] hover:underline cursor-pointer"
                     >
-                      <span>{releaseConnection.outcomeNextStep.actionLabel}</span>
+                      <span>Open Creative &amp; Rollout</span>
                       <ArrowRight className="w-3.5 h-3.5" />
                     </button>
                   </div>
@@ -2361,6 +2355,19 @@ export function ReleasesView({
           {/* ================================================================= */}
           {detailTab === "creative" && (
             <div className="space-y-5">
+              {activeWorkspace?.id && (
+                <ReleaseCampaignKitPanel
+                  key={selectedRelease.id}
+                  workspaceId={activeWorkspace.id}
+                  release={selectedRelease}
+                  onNotify={onNotify}
+                  onUpdated={async () => {
+                    await refreshWorkspace();
+                    await loadReleaseWorkspaceData();
+                  }}
+                />
+              )}
+
               {/* Cover Artwork Status & Single Context-Aware Primary Action */}
               <div className="bento-card p-5 space-y-4">
                 <div className="flex flex-col md:flex-row gap-5 items-start">
@@ -2428,7 +2435,7 @@ export function ReleasesView({
                             className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/15 px-4 py-2 text-xs font-bold text-amber-300 cursor-pointer"
                           >
                             <MessageSquare className="w-4 h-4" />
-                            <span>Track Revision in Promotion &amp; Deliverables</span>
+                            <span>Track Revision in Asset Vault</span>
                           </button>
                         ) : coverInActiveProduction ? (
                           <button
@@ -2663,33 +2670,9 @@ export function ReleasesView({
                     </p>
                   </div>
 
-                  <div className="flex flex-wrap gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => setActiveStageFilter("all")}
-                      className={`rounded-lg px-2.5 py-1 text-[11px] font-bold cursor-pointer ${
-                        activeStageFilter === "all"
-                          ? "bg-theme-accent text-white"
-                          : "bg-[var(--bento-elevated)] border border-[var(--bento-border)] text-[var(--bento-muted)]"
-                      }`}
-                    >
-                      All Stages
-                    </button>
-                    {STAGE_META.map((st) => (
-                      <button
-                        key={st.id}
-                        type="button"
-                        onClick={() => setActiveStageFilter(st.id)}
-                        className={`rounded-lg px-2.5 py-1 text-[11px] font-bold cursor-pointer ${
-                          activeStageFilter === st.id
-                            ? "bg-theme-accent text-white"
-                            : "bg-[var(--bento-elevated)] border border-[var(--bento-border)] text-[var(--bento-muted)]"
-                        }`}
-                      >
-                        {st.label}
-                      </button>
-                    ))}
-                  </div>
+                  <span className="rounded-lg border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-3 py-1.5 text-[11px] font-semibold text-[var(--bento-muted)]">
+                    All rollout stages
+                  </span>
                 </div>
 
                 {showPlanSkeleton ? (
@@ -2993,18 +2976,6 @@ export function ReleasesView({
                 </div>
               )}
 
-              {activeWorkspace?.id && (
-                <ReleaseCampaignKitPanel
-                  workspaceId={activeWorkspace.id}
-                  release={selectedRelease}
-                  onNotify={onNotify}
-                  onUpdated={async () => {
-                    await refreshWorkspace();
-                    await loadReleaseWorkspaceData();
-                  }}
-                />
-              )}
-
               {/* Release-Linked Promotion & Deliverables */}
               <div className="bento-card p-5 space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -3021,7 +2992,7 @@ export function ReleasesView({
                     onClick={() => onNavigateSection?.("promotion-deliverables")}
                     className="inline-flex items-center gap-1 text-xs font-bold text-[var(--accent-pill-text)] hover:underline cursor-pointer"
                   >
-                    <span>Open Promotion &amp; Deliverables</span>
+                    <span>Open Studio Asset Vault</span>
                     <ArrowRight className="w-3.5 h-3.5" />
                   </button>
                 </div>
@@ -3348,7 +3319,7 @@ export function ReleasesView({
           {/* ================================================================= */}
           {/* TAB 5: RESULTS                                                    */}
           {/* ================================================================= */}
-          {detailTab === "results" && (
+          {false && detailTab === "results" && (
             <div className="bento-card p-5 space-y-5">
               <div className="space-y-1">
                 <h3 className="text-base font-bold text-[var(--bento-text)]">

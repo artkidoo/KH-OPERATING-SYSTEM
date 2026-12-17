@@ -283,7 +283,7 @@ export function PromotionDeliverablesView({
       await api.productionJobs.approve(activeWorkspace.id, item.jobId, {
         deliverableId: item.deliverableId,
         versionNumber: item.versionNumber,
-        note: `Approved "${item.title}" in Promotion & Deliverables.`,
+        note: `Approved "${item.title}" in the Studio Asset Vault.`,
       });
       onNotify(`Approved "${item.title}". Final asset delivery unlocked.`, "success");
       setReviewingItem(null);
@@ -447,13 +447,13 @@ export function PromotionDeliverablesView({
           <div className="space-y-1.5">
             <div className="inline-flex items-center gap-2 font-mono text-[10px] font-bold uppercase tracking-[0.18em] text-[var(--accent-pill-text)]">
               <span className="h-[2px] w-4 bg-[var(--accent-color)]" />
-              <span>Artist Promotion &amp; Deliverables</span>
+              <span>Studio Asset Vault</span>
             </div>
             <h2 className="font-['Space_Grotesk'] text-xl sm:text-2xl font-bold text-[var(--bento-text)]">
-              Promotional Assets, Proofs &amp; Delivery Vault
+              Proofs &amp; Delivery Vault
             </h2>
             <p className="text-xs sm:text-sm text-[var(--bento-muted)] max-w-2xl">
-              Review creative proofs, request revisions, approve final campaign assets, and download delivered promotional materials linked to your releases.
+              Review studio proofs, request revisions, and manage final delivery across releases. Release-specific campaign calendars and the 10-post launch pack live in each release under Creative & Rollout.
             </p>
           </div>
 
@@ -472,7 +472,7 @@ export function PromotionDeliverablesView({
               className="inline-flex items-center gap-1.5 rounded-xl bg-theme-accent px-4 py-2 text-xs font-bold text-white cursor-pointer"
             >
               <Sparkles className="w-3.5 h-3.5" />
-              <span>Request Promo Asset</span>
+              <span>Request Studio Asset</span>
             </button>
           </div>
         </div>
