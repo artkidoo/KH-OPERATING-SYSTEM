@@ -247,6 +247,8 @@ function MainAppContent() {
     "projects",
     "music",
     "releases",
+    "promotion-deliverables",
+    "opportunities",
     "marketing",
     "content",
     "creative",

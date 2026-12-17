@@ -62,7 +62,7 @@ export function resolveHomepagePortfolioCards(
 export interface ResolvedJournalCard {
   id: string;
   slug: string;
-  pillar: "artist" | "brand" | "creative_intelligence";
+  pillar: string;
   pillarLabel: string;
   franchise?: CmsBlogPost["franchise"];
   title: string;

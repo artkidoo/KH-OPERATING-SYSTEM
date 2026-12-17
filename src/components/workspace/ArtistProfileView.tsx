@@ -1183,7 +1183,7 @@ export function ArtistProfileView({
         <div className="pt-2 border-t border-[var(--bento-border)] flex flex-wrap items-center justify-between gap-3">
           <div className="inline-flex items-center gap-2 text-xs text-[var(--bento-subtle)]">
             <CheckCircle2 className="w-4 h-4 text-emerald-500" />
-            <span>Changes automatically sync across Releases, Briefs, and Career Kits.</span>
+            <span>Changes automatically sync across Releases, Promotion &amp; Deliverables, and Documents.</span>
           </div>
           <button
             type="button"

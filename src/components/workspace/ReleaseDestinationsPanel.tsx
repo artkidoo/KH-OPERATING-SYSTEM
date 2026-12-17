@@ -199,7 +199,7 @@ export const ReleaseDestinationsPanel: React.FC<ReleaseDestinationsPanelProps> =
         release.id
       );
       onNotify(
-        `Created ${res.drafts.length} release promo drafts in your Content Engine.`,
+        `Created ${res.drafts.length} release promo drafts in Promotion & Deliverables.`,
         "success"
       );
       await onUpdated();

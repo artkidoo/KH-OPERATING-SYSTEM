@@ -13,7 +13,6 @@ import {
   CheckCircle2,
   Clock,
   ArrowRight,
-  Package,
   Search,
   ShieldCheck,
   X,
@@ -48,11 +47,9 @@ const OPPORTUNITY_TYPES = [
 export function ArtistOpportunitiesPanel({
   onNotify,
   onNavigateSection,
-  onOpenCareerKits,
 }: {
   onNotify: (m: string, t?: "success" | "info" | "error") => void;
   onNavigateSection: (sec: string) => void;
-  onOpenCareerKits?: () => void;
 }) {
   const { activeWorkspace } = useAuth();
   const { artistDNA, activeRelease, releases, assets, refreshWorkspace } = useWorkspace();
@@ -265,16 +262,6 @@ export function ArtistOpportunitiesPanel({
               <FileText className="w-3.5 h-3.5" />
               <span>Open EPK &amp; Press Docs</span>
             </button>
-            {onOpenCareerKits && (
-              <button
-                type="button"
-                onClick={onOpenCareerKits}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-3.5 py-2 text-xs font-bold text-[var(--bento-text)] cursor-pointer"
-              >
-                <Package className="w-3.5 h-3.5 text-[var(--accent-pill-text)]" />
-                <span>Career Kits</span>
-              </button>
-            )}
           </div>
         </div>
 
@@ -399,7 +386,7 @@ export function ArtistOpportunitiesPanel({
               No verified opportunities match this filter right now
             </p>
             <p className="text-xs text-[var(--bento-muted)] max-w-md mx-auto">
-              You can clear filters or prepare your evergreen EPK, booking sheet, and media kit in Career Kits or Documents so you are ready when calls open.
+              You can clear filters or prepare your evergreen EPK, booking sheet, and press bio in Documents so you are ready when calls open.
             </p>
           </div>
           <button

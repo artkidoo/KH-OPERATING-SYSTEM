@@ -49,6 +49,7 @@ export type ShellSection =
   | "projects"
   | "music"
   | "releases"
+  | "promotion-deliverables"
   | "artwork"
   | "marketing"
   | "content"
@@ -80,6 +81,7 @@ const ICONS: Record<string, React.ReactNode> = {
 const CREATIVE_SECTIONS = new Set<ShellSection>([
   "creative-department",
   "releases",
+  "promotion-deliverables",
   "music",
   "artwork",
   "asset-kits",

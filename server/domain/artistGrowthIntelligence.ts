@@ -257,8 +257,9 @@ function resolveCandidateNextActions(params: {
             : `"${rc.title}" does not have cover artwork attached yet, blocking smart pages and press kits.`,
         priority: isSoon ? "urgent" : "high",
         category: "release",
-        actionLabel: "Open Artwork Studio",
-        targetSection: "artwork",
+        actionLabel: "Open Release Artwork",
+        targetSection: "releases",
+        targetSubTab: "creative",
         targetReleaseId: rc.releaseId,
         targetGoalId: rc.linkedGoal?.id,
         ruleBasis: `Release "${rc.title}" has no coverUrl or coverAssetId`,
@@ -300,13 +301,13 @@ function resolveCandidateNextActions(params: {
         reason: `Release assets are in place, but 0 content pieces are connected to "${rc.title}".`,
         priority: "high",
         category: "content",
-        actionLabel: "Open Content Engine",
-        targetSection: "content",
+        actionLabel: "Open Release Promotion",
+        targetSection: "promotion-deliverables",
         targetReleaseId: rc.releaseId,
         targetGoalId: rc.linkedGoal?.id,
-        ruleBasis: `Release "${rc.title}" has assets ready with 0 linked content items`,
+        ruleBasis: `Release "${rc.title}" has assets ready with 0 linked promo items`,
         canComplete: false,
-        completionNote: "Completes automatically once at least 1 content item links to this release.",
+        completionNote: "Completes automatically once promotional deliverables or items link to this release.",
         conditionSignature: `no_content:${rc.releaseId}`,
       });
     }
@@ -483,12 +484,12 @@ function resolveCandidateNextActions(params: {
       reason: `Scheduled for ${post.scheduledDate} on ${post.platform}—mark it published with the live URL or reschedule.`,
       priority: "high",
       category: "content",
-      actionLabel: "Open Content Engine",
-      targetSection: "content",
+      actionLabel: "Open Promotion & Deliverables",
+      targetSection: "promotion-deliverables",
       targetReleaseId: post.releaseId,
       ruleBasis: `Content item scheduledDate ${post.scheduledDate} is past due`,
       canComplete: false,
-      completionNote: "Completes automatically once published or rescheduled in Content Engine.",
+      completionNote: "Completes automatically once published or updated in Promotion & Deliverables.",
       conditionSignature: `overdue_content:${post.id}:${post.scheduledDate || ""}`,
     });
   }
@@ -498,11 +499,11 @@ function resolveCandidateNextActions(params: {
     candidates.push({
       id: "na_log_content_outcomes",
       title: `Log views & saves on ${publishedWithoutLog.length} published post${publishedWithoutLog.length === 1 ? "" : "s"}`,
-      reason: "Recording honest post metrics reveals which content formats drive listeners back to your release links.",
+      reason: "Recording honest post metrics reveals which formats drive listeners back to your release links.",
       priority: "medium",
       category: "content",
-      actionLabel: "Log Outcomes",
-      targetSection: "content",
+      actionLabel: "Open Release Results",
+      targetSection: "releases",
       ruleBasis: `${publishedWithoutLog.length} published content item(s) without performanceLog`,
       canComplete: false,
       completionNote: "Completes automatically once post metrics are recorded.",
@@ -522,8 +523,8 @@ function resolveCandidateNextActions(params: {
         : "Your owned fan list has 0 consented contacts—share your Artist Hub or release link to start building direct relationships.",
       priority: "medium",
       category: "audience",
-      actionLabel: !dna.publicEnabled ? "Open Artist DNA" : "Open Fan CRM",
-      targetSection: !dna.publicEnabled ? "profile" : "fans",
+      actionLabel: "Open Artist DNA",
+      targetSection: "profile",
       ruleBasis: !dna.publicEnabled ? "artistDNA.publicEnabled is false" : "0 subscribed fans in CRM",
       canComplete: false,
       completionNote: "Completes automatically once your public hub is live and fan opt-ins start arriving.",
@@ -709,7 +710,7 @@ export function buildArtistGrowthIntelligence(
     );
 
     const preLaunchChecklist = [
-      { key: "cover", label: "Cover artwork attached", done: coverReady, targetSection: "artwork" },
+      { key: "cover", label: "Cover artwork attached", done: coverReady, targetSection: "releases" },
       { key: "audio", label: "Master track audio uploaded", done: masterAudioCount > 0, targetSection: "releases" },
       {
         key: "goal",
@@ -719,9 +720,9 @@ export function buildArtistGrowthIntelligence(
       },
       {
         key: "content",
-        label: "Promotional content planned",
+        label: "Promotional deliverables ready",
         done: relContent.length > 0,
-        targetSection: "content",
+        targetSection: "promotion-deliverables",
       },
       {
         key: "public_page",
@@ -756,13 +757,13 @@ export function buildArtistGrowthIntelligence(
       },
       {
         id: "post_log_content_metrics",
-        label: "Log promo content results",
+        label: "Review promo deliverables & log results",
         reason:
           loggedOutcomes > 0
             ? `${loggedOutcomes} of ${relContent.length} linked post(s) have artist-entered metrics.`
-            : "Record views and saves on your published clips in Content Engine.",
+            : "Review your release promo deliverables and record reach outcomes.",
         completed: loggedOutcomes > 0,
-        targetSection: "content",
+        targetSection: "promotion-deliverables",
       },
       {
         id: "post_capture_fans",
@@ -770,9 +771,9 @@ export function buildArtistGrowthIntelligence(
         reason:
           measuredFanSignups > 0
             ? `${measuredFanSignups} fan signup${measuredFanSignups === 1 ? "" : "s"} attributed to this release.`
-            : "Invite listeners from your smart link to join your owned fan list.",
+            : "Invite listeners from your smart link and Artist Hub to join your owned fan list.",
         completed: measuredFanSignups > 0,
-        targetSection: "fans",
+        targetSection: "profile",
       },
     ];
 
@@ -781,7 +782,7 @@ export function buildArtistGrowthIntelligence(
       outcomeNextStep = {
         title: "Record post-release outcomes to unlock next-step guidance",
         reason: `"${r.title}" has passed its release date (${r.releaseDate || "unscheduled"}) with no artist-entered streams or reflection notes logged yet.`,
-        actionLabel: "Log Results in Launch Room",
+        actionLabel: "Log Results in Release",
         targetSection: "releases",
       };
     } else if (hasOutcomes && (reach?.streamsEntered ?? 0) > 0 && !r.publicEnabled) {
@@ -793,10 +794,10 @@ export function buildArtistGrowthIntelligence(
       };
     } else if (hasOutcomes && relContent.length > 0 && loggedOutcomes === 0) {
       outcomeNextStep = {
-        title: "Log individual content post outcomes to isolate winning hooks",
-        reason: `Release outcomes are saved, while ${relContent.length} linked content piece${relContent.length === 1 ? "" : "s"} have 0 logged post metrics.`,
-        actionLabel: "Open Content Engine",
-        targetSection: "content",
+        title: "Review promotional deliverables & isolate winning hooks",
+        reason: `Release outcomes are saved, while ${relContent.length} linked promotional item${relContent.length === 1 ? "" : "s"} have 0 logged metrics.`,
+        actionLabel: "Open Promotion & Deliverables",
+        targetSection: "promotion-deliverables",
       };
     } else if (hasOutcomes && !linkedGoalRecord) {
       outcomeNextStep = {
@@ -807,20 +808,20 @@ export function buildArtistGrowthIntelligence(
       };
     } else if (hasOutcomes) {
       outcomeNextStep = {
-        title: "Pitch playlists or plan your follow-up milestone from these results",
+        title: "Explore opportunities or plan your follow-up milestone from these results",
         reason:
           (reach?.playlistAddsEntered ?? 0) === 0
-            ? "Artist-entered outcomes are logged with 0 playlist adds so far—submit the track to verified KeedoHub curators."
-            : `${(reach?.playlistAddsEntered ?? 0).toLocaleString()} playlist adds logged—keep momentum moving with live shows or your next milestone.`,
-        actionLabel: (reach?.playlistAddsEntered ?? 0) === 0 ? "Pitch Verified Playlists" : "Update Career Map",
-        targetSection: (reach?.playlistAddsEntered ?? 0) === 0 ? "playlists" : "home",
+            ? "Artist-entered outcomes are logged—submit your track to curated opportunities or review your Artist Hub."
+            : `${(reach?.playlistAddsEntered ?? 0).toLocaleString()} playlist adds logged—keep momentum moving with opportunities or your next milestone.`,
+        actionLabel: (reach?.playlistAddsEntered ?? 0) === 0 ? "Explore Opportunities" : "Update Career Map",
+        targetSection: (reach?.playlistAddsEntered ?? 0) === 0 ? "opportunities" : "home",
       };
     } else if (remainingPreLaunchActions.length > 0) {
       const firstIncomplete = preLaunchChecklist.find((item) => !item.done)!;
       outcomeNextStep = {
         title: `Complete next pre-launch step: ${firstIncomplete.label}`,
         reason: `${remainingPreLaunchActions.length} preparation item${remainingPreLaunchActions.length === 1 ? "" : "s"} remaining before launch.`,
-        actionLabel: "Open Preparation",
+        actionLabel: "Open Release Preparation",
         targetSection: firstIncomplete.targetSection,
       };
     } else {

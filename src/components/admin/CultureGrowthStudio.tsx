@@ -194,7 +194,7 @@ export const CultureGrowthStudio: React.FC<CultureGrowthStudioProps> = ({
         mode: "draft_outline",
         topic: aiTopic.trim() || selectedPost?.title || "Independent Creative Operations",
         franchise: selectedPost?.franchise,
-        track: selectedPost?.pillar || "artist",
+        track: (selectedPost?.pillar as any) || "artist",
         existingBody: selectedPost?.content.join("\n\n"),
       });
       setAiResult(res.assist);

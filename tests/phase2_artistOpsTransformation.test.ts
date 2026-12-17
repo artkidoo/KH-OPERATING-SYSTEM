@@ -139,9 +139,12 @@ describe("KEEDOHUB PHASE 2 — ARTIST PRODUCT & OPERATIONS TRANSFORMATION", () =
     assert.equal(kitsSrc.includes("bannerUrl"), false);
 
     const creativeDeptSrc = fs.readFileSync(path.resolve(process.cwd(), "src/components/workspace/CreativeDepartmentView.tsx"), "utf8");
-    assert.ok(creativeDeptSrc.includes("ArtistCreativeCatalogView"));
-    assert.ok(creativeDeptSrc.includes("ArtistContentEngineView"));
+    assert.ok(creativeDeptSrc.includes("ReleasesView"));
+    assert.ok(creativeDeptSrc.includes("PromotionDeliverablesView"));
     assert.ok(creativeDeptSrc.includes("ArtistOpportunitiesPanel"));
+    assert.equal(creativeDeptSrc.includes("ArtistCreativeCatalogView"), false);
+    assert.equal(creativeDeptSrc.includes("ArtistContentEngineView"), false);
+    assert.equal(creativeDeptSrc.includes("ArtistArtworkStudio"), false);
   });
 
   it("keeps Artist DNA baseline intact while saving distinct release-level visualDirectionOverride", async () => {
@@ -206,8 +209,9 @@ describe("KEEDOHUB PHASE 2 — ARTIST PRODUCT & OPERATIONS TRANSFORMATION", () =
     assert.equal(dnaVerify.json.artistDNA.preferences.creativeDirection.visualMood, "Warm film grain with amber highlights");
   });
 
-  it("supports release-linked Artist Content Engine CRUD, gap analysis, and opportunity batch generation", async () => {
+  it("restricts Content Engine planning/batching to Admin while serving prepared promos safely", async () => {
     const artist = await signupArtist("content-engine@keedohub.test", "Temson");
+    const adminToken = await loginAdmin();
 
     const relRes = await apiFetch(`/api/workspaces/${artist.workspace.id}/releases`, {
       method: "POST",
@@ -223,47 +227,73 @@ describe("KEEDOHUB PHASE 2 — ARTIST PRODUCT & OPERATIONS TRANSFORMATION", () =
     assert.equal(relRes.status, 201);
     const releaseId = relRes.json.release.id;
 
-    const createItem = await apiFetch(`/api/workspaces/${artist.workspace.id}/content-items`, {
-      method: "POST",
+    // Customer-side internal Content Engine endpoints are blocked for artists
+    const artistGapsBlocked = await apiFetch(`/api/workspaces/${artist.workspace.id}/content-gaps`, {
       token: artist.token,
-      body: {
-        title: "Chorus Hook Studio Teaser",
-        platform: "instagram",
-        contentType: "Pre-Save Momentum",
-        contentPillar: "Studio & Process",
-        hook: "How we layered the live kora over 808s",
-        copy: "Drop 'SOLAR' below for pre-save access.",
-        soundSnippet: "0:44 Chorus Hook",
-        releaseId,
-        releaseTitle: "Solar Echoes",
-        scheduledDate: "2026-10-25",
-        status: "drafted",
-      },
     });
-    assert.equal(createItem.status, 201);
+    assert.equal(artistGapsBlocked.status, 403);
+    assert.equal(artistGapsBlocked.json.code, "CONTENT_ENGINE_ADMIN_ONLY");
+
+    const artistGenBlocked = await apiFetch(
+      `/api/workspaces/${artist.workspace.id}/content-items/generate-opportunity-batch`,
+      {
+        method: "POST",
+        token: artist.token,
+        body: { releaseId, stage: "pre-release", platform: "tiktok", count: 2 },
+      }
+    );
+    assert.equal(artistGenBlocked.status, 403);
+    assert.equal(artistGenBlocked.json.code, "CONTENT_ENGINE_ADMIN_ONLY");
+
+    // Admin prepares release-linked promo item via internal Content Engine
+    const createItem = await apiFetch(
+      `/api/admin/content-engine/workspaces/${artist.workspace.id}/items`,
+      {
+        method: "POST",
+        token: adminToken,
+        body: {
+          title: "Chorus Hook Studio Teaser",
+          platform: "instagram",
+          contentType: "Pre-Save Momentum",
+          contentPillar: "Studio & Process",
+          hook: "How we layered the live kora over 808s",
+          copy: "Drop 'SOLAR' below for pre-save access.",
+          soundSnippet: "0:44 Chorus Hook",
+          releaseId,
+          releaseTitle: "Solar Echoes",
+          scheduledDate: "2026-10-25",
+          status: "ready",
+        },
+      }
+    );
+    assert.equal(createItem.status, 201, `Admin content create failed: ${createItem.text}`);
     const itemId = createItem.json.contentItem.id;
 
-    const gapsRes = await apiFetch(`/api/workspaces/${artist.workspace.id}/content-gaps`, {
-      token: artist.token,
-    });
+    const gapsRes = await apiFetch(
+      `/api/admin/content-engine/workspaces/${artist.workspace.id}/content-gaps`,
+      { token: adminToken }
+    );
     assert.equal(gapsRes.status, 200);
     assert.ok(gapsRes.json.summary.totalContent >= 1);
 
-    const genRes = await apiFetch(`/api/workspaces/${artist.workspace.id}/content-items/generate-opportunity-batch`, {
-      method: "POST",
-      token: artist.token,
-      body: { releaseId, stage: "pre-release", platform: "tiktok", count: 2 },
-    });
-    assert.equal(genRes.status, 200);
-    assert.ok(Array.isArray(genRes.json.suggestions));
-
-    const updateRes = await apiFetch(`/api/workspaces/${artist.workspace.id}/content-items/${itemId}`, {
-      method: "PUT",
-      token: artist.token,
-      body: { status: "ready" },
-    });
+    const updateRes = await apiFetch(
+      `/api/admin/content-engine/workspaces/${artist.workspace.id}/items/${itemId}`,
+      {
+        method: "PUT",
+        token: adminToken,
+        body: { status: "approved" },
+      }
+    );
     assert.equal(updateRes.status, 200);
-    assert.equal(updateRes.json.contentItem.status, "ready");
+    assert.equal(updateRes.json.contentItem.status, "approved");
+
+    // Artist receives sanitized prepared promo item in Promotion & Deliverables
+    const promoRes = await apiFetch(
+      `/api/workspaces/${artist.workspace.id}/promotion-deliverables`,
+      { token: artist.token }
+    );
+    assert.equal(promoRes.status, 200);
+    assert.ok(promoRes.json.items.some((i: any) => i.title === "Chorus Hook Studio Teaser"));
   });
 
   it("returns artist opportunities radar cleanly and protects Admin workspace inspection with releases & DNA", async () => {

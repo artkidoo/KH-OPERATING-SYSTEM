@@ -743,7 +743,7 @@ export function LibraryView({
                 <span className="text-[var(--bento-text)] font-semibold truncate mt-0.5 block">
                   {resolveOriginatingRequest(selectedAsset)?.title ||
                     selectedAsset.metadata?.requestTitle ||
-                    "Direct Upload / Artwork Studio"}
+                    "Direct Upload / Studio Delivery"}
                 </span>
               </div>
             </div>

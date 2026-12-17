@@ -104,7 +104,7 @@ export function CreativeBrainProvider({ children }: { children: ReactNode }) {
           priority: "high",
           whatIsMissing: "High-resolution master cover visual",
           whyItMatters: "DSP platforms require crisp 3000x3000px square master artwork",
-          recommendedAction: "Open Artwork Studio",
+          recommendedAction: "Open Releases",
           actionTab: "command-center",
           actionLabel: "Prepare Cover Direction",
         },

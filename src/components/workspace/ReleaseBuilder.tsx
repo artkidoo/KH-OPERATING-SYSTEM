@@ -761,9 +761,9 @@ export function ReleaseBuilder({
             {/* Live Synthesis Card */}
             <div className="rounded-2xl border border-zinc-800 bg-zinc-900/50 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
-                <p className="text-xs font-bold text-white">Release Command Center Ready</p>
+                <p className="text-xs font-bold text-white">Canonical Release Workspace Ready</p>
                 <p className="text-[11px] text-zinc-400">
-                  Initializes your release dossier, staged rollout roadmap, editable blueprint, and private multi-track audio vault.
+                  Initializes your release dossier, rollout readiness checklist, smart links, and private multi-track audio vault.
                 </p>
               </div>
               <span className="shrink-0 text-[11px] font-mono font-bold text-[var(--accent-pill-text)] bg-[var(--accent-light)] border border-[var(--accent-border)] px-3 py-1 rounded-md w-fit">

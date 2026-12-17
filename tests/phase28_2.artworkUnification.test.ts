@@ -3,38 +3,36 @@ import assert from "node:assert";
 import fs from "node:fs";
 import path from "node:path";
 
-test("Phase 28.2 — Artwork Experience Unification & Human-Centric Creative UX Audit", async () => {
-  const importers = [
+test("Phase 28.2 / Phase 2 — Artwork Studio Admin-Only & Canonical Cover CTA", async () => {
+  const artistFacingFiles = [
+    "/src/components/workspace/CreativeDepartmentView.tsx",
     "/src/components/workspace/ReleasesView.tsx",
     "/src/components/workspace/ArtistHome.tsx",
-    "/src/components/workspace/ArtistArtworkStudio.tsx",
+    "/src/components/workspace/ReleaseDistributionReadinessPanel.tsx",
   ];
 
-  for (const filePath of importers) {
+  for (const filePath of artistFacingFiles) {
     const fullPath = path.join(process.cwd(), filePath);
-    if (fs.existsSync(fullPath)) {
-      const content = fs.readFileSync(fullPath, "utf8");
-      assert.equal(
-        content.includes("RequestCoverArtworkModal"),
-        false,
-        `${filePath} should no longer import or use RequestCoverArtworkModal`
-      );
-    }
-  }
-
-  const studioPath = path.join(process.cwd(), "/src/components/workspace/ArtistArtworkStudio.tsx");
-  const content = fs.readFileSync(studioPath, "utf8");
-  const forbidden = ["AI Generator", "Regenerate", "Generation Settings", "Prompt Input"];
-  for (const term of forbidden) {
+    const content = fs.readFileSync(fullPath, "utf8");
     assert.equal(
-      content.includes(term),
+      content.includes("RequestCoverArtworkModal"),
       false,
-      `ArtistArtworkStudio should not contain forbidden term "${term}"`
+      `${filePath} must not import or use RequestCoverArtworkModal`
+    );
+    assert.equal(
+      content.includes("ArtistArtworkStudio"),
+      false,
+      `${filePath} must not expose internal ArtistArtworkStudio`
+    );
+    assert.equal(
+      content.includes("Open Artwork Studio"),
+      false,
+      `${filePath} must not expose "Open Artwork Studio"`
     );
   }
 
   const ctxPath = path.join(process.cwd(), "/src/context/WorkspaceContext.tsx");
   const ctxContent = fs.readFileSync(ctxPath, "utf8");
-  assert.ok(ctxContent.includes("artworkLaunchIntent"), "WorkspaceContext should expose artworkLaunchIntent");
-  assert.ok(ctxContent.includes("setArtworkLaunchIntent"), "WorkspaceContext should expose setArtworkLaunchIntent");
+  assert.ok(ctxContent.includes("artworkLaunchIntent"), "WorkspaceContext retains artworkLaunchIntent");
+  assert.ok(ctxContent.includes("setArtworkLaunchIntent"), "WorkspaceContext retains setArtworkLaunchIntent");
 });

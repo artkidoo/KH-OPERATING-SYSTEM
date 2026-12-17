@@ -872,7 +872,7 @@ export const OnboardingModal: React.FC = () => {
                     <CheckCircle2 className="h-4 w-4 text-emerald-500 shrink-0 mt-0.5" />
                     <div>
                       <div className="text-xs font-bold text-[var(--bento-text)]">
-                        Post-Release Content Engine
+                        Promotion &amp; Deliverables
                       </div>
                       <div className="text-[11px] text-[var(--bento-muted)] mt-0.5">
                         Persists your sonic world across ongoing release visuals

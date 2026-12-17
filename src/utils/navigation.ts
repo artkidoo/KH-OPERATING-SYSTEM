@@ -114,6 +114,14 @@ export function getTabFromPath(path: string): ActiveTab {
     "/presave-hub",
     "/epk-builder",
     "/content-engine",
+    "/artwork",
+    "/creative-catalog",
+    "/catalog",
+    "/growth",
+    "/fans",
+    "/playlists",
+    "/collaborations",
+    "/asset-kits",
     "/business-studio",
     "/creative-radar",
     "/creative-memory",
@@ -213,37 +221,26 @@ export function getTabFromPath(path: string): ActiveTab {
       if (
         normalized.startsWith("/workspace") ||
         normalized.startsWith("/creative-department") ||
+        normalized.startsWith("/promotion-deliverables") ||
+        normalized.startsWith("/deliverables") ||
+        normalized.startsWith("/opportunities") ||
         normalized.startsWith("/my-work") ||
         normalized.startsWith("/review") ||
         normalized.startsWith("/music") ||
         normalized.startsWith("/releases") ||
-        normalized.startsWith("/artwork") ||
-        normalized.startsWith("/asset-kits") ||
         normalized.startsWith("/marketing") ||
         normalized.startsWith("/projects") ||
         normalized.startsWith("/library") ||
         normalized.startsWith("/documents") ||
         normalized.startsWith("/requests") ||
         normalized.startsWith("/membership") ||
-        normalized.startsWith("/profile") ||
-        normalized.startsWith("/growth") ||
-        normalized.startsWith("/fans") ||
-        normalized.startsWith("/playlists") ||
-        normalized.startsWith("/collaborations")
+        normalized.startsWith("/profile")
       )
         return "command-center";
       return "overview";
   }
 }
 
-// Customer-facing DIY studio tools and obsolete product concepts have been
-// removed from KeedoHub. These paths no longer resolve to a real experience.
-// They intentionally land in the Admin "removed tools" wall so an old bookmark
-// or command-palette entry shows an honest state instead of silently dropping
-// the user into the customer workspace home.
-// (DSP Pitcher lineage, customer-facing Cover Studio / Mastering Inspector /
-// Lyric Studio / Presave Hub / EPK Builder / Splits Calculator / Business Studio,
-// and the Programmed Brain / Artist Content Brain slide-over are out of scope.)
 const REMOVED_PATHS = new Set([
   "/cover-studio",
   "/lyrics-studio",
@@ -252,6 +249,14 @@ const REMOVED_PATHS = new Set([
   "/presave-hub",
   "/epk-builder",
   "/content-engine",
+  "/artwork",
+  "/creative-catalog",
+  "/catalog",
+  "/growth",
+  "/fans",
+  "/playlists",
+  "/collaborations",
+  "/asset-kits",
   "/business-studio",
   "/creative-radar",
   "/creative-memory",
@@ -291,23 +296,19 @@ export function getPathFromTab(tab: ActiveTab | string, section?: string): strin
       return "/home";
     case "command-center": {
       if (section === "creative-department") return "/creative-department";
+      if (section === "promotion-deliverables") return "/promotion-deliverables";
+      if (section === "opportunities") return "/opportunities";
       if (section === "my-work") return "/my-work";
       if (section === "review") return "/review";
       if (section === "projects") return "/projects";
       if (section === "library") return "/library";
       if (section === "music" || section === "releases") return "/releases";
-      if (section === "artwork") return "/artwork";
-      if (section === "asset-kits" || section === "content" || section === "creative") return "/asset-kits";
-      if (section === "marketing" || section === "brand-kits" || section === "presentations") return "/marketing";
+      if (section === "marketing") return "/marketing";
       if (section === "documents") return "/documents";
       if (section === "create") return "/create";
       if (section === "requests") return "/requests";
       if (section === "membership") return "/membership";
       if (section === "profile") return "/profile";
-      if (section === "growth") return "/growth";
-      if (section === "fans") return "/fans";
-      if (section === "playlists") return "/playlists";
-      if (section === "collaborations") return "/collaborations";
       return "/workspace";
     }
     case "workspace-hub":
@@ -401,6 +402,11 @@ export function getSectionFromPath(path: string): string {
     case "/music":
     case "/artist-os":
       return "releases";
+    case "/promotion-deliverables":
+    case "/deliverables":
+      return "promotion-deliverables";
+    case "/opportunities":
+      return "opportunities";
     case "/artwork":
       return "artwork";
     case "/asset-kits":

@@ -139,7 +139,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({ onNotify, onNaviga
       await apiRequest(`/api/workspaces/${workspaceId}/analytics/insights/${insightId}/save-memory`, {
         method: "POST",
       });
-      if (onNotify) onNotify("Promoted insight to Creative Memory! Brain and Content Engine now inherit this learning.", "success");
+      if (onNotify) onNotify("Promoted insight to Creative Memory! Brain and Promotion & Deliverables now inherit this learning.", "success");
       fetchSummary();
     } catch (err) {
       console.error(err);

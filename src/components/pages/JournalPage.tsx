@@ -529,8 +529,11 @@ export const JournalPage: React.FC<JournalPageProps> = ({ onOpenAuth, onNavigate
               {(
                 [
                   { id: "all", label: "All Disciplines" },
-                  { id: "artist", label: "Artists & Releases" },
-                  { id: "creative_intelligence", label: "Creative Intelligence" },
+                  { id: "artist_releases", label: "Artist Releases" },
+                  { id: "nigeria_radar", label: "Nigeria Radar" },
+                  { id: "global_radar", label: "Global Radar" },
+                  { id: "craft", label: "The Craft" },
+                  { id: "opportunities", label: "Opportunities" },
                 ] as Array<{ id: JournalPillar; label: string }>
               ).map((p) => (
                 <button

@@ -325,10 +325,10 @@ export function ReleaseDistributionReadinessPanel({
             {onNavigateSection && (
               <button
                 type="button"
-                onClick={() => onNavigateSection("artwork")}
+                onClick={() => onNavigateSection("creative")}
                 className="text-[11px] font-bold text-[var(--accent-pill-text)] hover:underline cursor-pointer"
               >
-                Open Artwork Studio
+                Open Creative &amp; Artwork
               </button>
             )}
           </div>

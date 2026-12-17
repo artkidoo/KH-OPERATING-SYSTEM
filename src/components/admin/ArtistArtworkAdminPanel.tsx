@@ -1,28 +1,47 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
+  Check,
   CheckCircle2,
-  Eye,
-  Flag,
+  Download,
+  FileCheck2,
+  Image as ImageIcon,
+  Layers,
   Lock,
+  Megaphone,
   Palette,
   Plus,
   RefreshCw,
   Save,
-  ShieldAlert,
-  Sliders,
+  Sparkles,
+  Trash2,
+  Upload,
 } from "lucide-react";
 import { api, getStoredToken } from "../../services/api";
 import {
   AdminArtworkStudioConfig,
   AdminArtworkStudioOverview,
+  ArtistArtworkProject,
+  ArtistArtworkQuotaSummary,
+  ArtworkAspectRatio,
+  ArtworkProviderCapabilities,
+  ContentItem,
   IllustratedVisualDirection,
   SystemAdminRole,
 } from "../../types";
 import { hasFullAdminAccess } from "../../utils/adminAccess";
 import { AdminTableSkeleton } from "../skeletons/ModuleSkeletons";
+import { DirectionArtworkPreview } from "../workspace/artworkCatalog";
 
-function AdminRevisionThumbnail({ fileUrl, alt }: { fileUrl: string; alt: string }) {
+function AdminRevisionThumbnail({
+  fileUrl,
+  alt,
+  className = "w-16 h-16 rounded-lg object-cover border border-theme-main shrink-0",
+}: {
+  fileUrl: string;
+  alt: string;
+  className?: string;
+}) {
   const [src, setSrc] = useState<string | null>(null);
   useEffect(() => {
     let active = true;
@@ -46,19 +65,42 @@ function AdminRevisionThumbnail({ fileUrl, alt }: { fileUrl: string; alt: string
 
   if (!src) {
     return (
-      <div className="w-16 h-16 rounded-lg bg-black/40 border border-theme-main flex items-center justify-center text-[10px] text-theme-muted shrink-0">
+      <div
+        className={`bg-black/40 border border-theme-main flex items-center justify-center text-[10px] text-theme-muted shrink-0 ${className}`}
+      >
         Art
       </div>
     );
   }
-  return (
-    <img
-      src={src}
-      alt={alt}
-      className="w-16 h-16 rounded-lg object-cover border border-theme-main shrink-0"
-    />
-  );
+  return <img src={src} alt={alt} className={className} />;
 }
+
+type CatalogTemplateItem = {
+  id: string;
+  title: string;
+  category: string;
+  deliverableFormat: string;
+  tierAccess: string;
+  estimatedTurnaround: string;
+  description: string;
+};
+
+type AdminWorkspaceSummary = {
+  id: string;
+  name: string;
+  artistName: string;
+  genre: string;
+  releaseCount: number;
+  projectCount: number;
+  releases: Array<{
+    id: string;
+    title: string;
+    releaseType: string;
+    releaseDate: string;
+    status: string;
+    coverUrl?: string;
+  }>;
+};
 
 export const ArtistArtworkAdminPanel: React.FC<{
   currentUserRole: SystemAdminRole;
@@ -68,10 +110,59 @@ export const ArtistArtworkAdminPanel: React.FC<{
   const [loading, setLoading] = useState(true);
   const [overview, setOverview] = useState<AdminArtworkStudioOverview | null>(null);
   const [config, setConfig] = useState<AdminArtworkStudioConfig | null>(null);
+  const [catalogTemplates, setCatalogTemplates] = useState<CatalogTemplateItem[]>([]);
+  const [workspaces, setWorkspaces] = useState<AdminWorkspaceSummary[]>([]);
+  const [selectedWorkspaceId, setSelectedWorkspaceId] = useState<string>("");
   const [blockedTermsText, setBlockedTermsText] = useState("");
   const [savingConfig, setSavingConfig] = useState(false);
   const [notice, setNotice] = useState<{ type: "success" | "error"; text: string } | null>(null);
-  const [subTab, setSubTab] = useState<"directions" | "config" | "moderation" | "logs">("directions");
+  const [subTab, setSubTab] = useState<
+    "studio" | "catalog" | "content-engine" | "directions" | "config" | "moderation" | "logs"
+  >("studio");
+
+  // Workspace Studio Runner State
+  const [wsLoading, setWsLoading] = useState(false);
+  const [wsCapabilities, setWsCapabilities] = useState<ArtworkProviderCapabilities | null>(null);
+  const [wsProjects, setWsProjects] = useState<ArtistArtworkProject[]>([]);
+  const [wsQuota, setWsQuota] = useState<ArtistArtworkQuotaSummary | null>(null);
+  const [wsReleases, setWsReleases] = useState<
+    Array<{
+      id: string;
+      title: string;
+      type: string;
+      genre: string;
+      releaseDate: string;
+      coverUrl?: string;
+      coverStatus?: string;
+      songStory?: string;
+      status: string;
+    }>
+  >([]);
+  const [activeProjectId, setActiveProjectId] = useState<string>("");
+  const [newProjTitle, setNewProjTitle] = useState("");
+  const [newProjReleaseId, setNewProjReleaseId] = useState("");
+  const [newProjDirectionId, setNewProjDirectionId] = useState("");
+  const [newProjRatio, setNewProjRatio] = useState<ArtworkAspectRatio>("1:1");
+  const [conceptPrompt, setConceptPrompt] = useState("");
+  const [moodInput, setMoodInput] = useState("");
+  const [colorFocusInput, setColorFocusInput] = useState("");
+  const [revisionNotesInput, setRevisionNotesInput] = useState("");
+  const [studioBusy, setStudioBusy] = useState(false);
+  const refInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Content Engine Admin Tooling State
+  const [ceItems, setCeItems] = useState<ContentItem[]>([]);
+  const [ceGaps, setCeGaps] = useState<any[]>([]);
+  const [ceSuggestions, setCeSuggestions] = useState<Partial<ContentItem>[]>([]);
+  const [ceLoading, setCeLoading] = useState(false);
+  const [ceBusy, setCeBusy] = useState(false);
+  const [ceNewTitle, setCeNewTitle] = useState("");
+  const [ceNewPlatform, setCeNewPlatform] = useState("instagram");
+  const [ceNewReleaseId, setCeNewReleaseId] = useState("");
+  const [ceNewHook, setCeNewHook] = useState("");
+  const [ceNewCopy, setCeNewCopy] = useState("");
+  const [ceNewDate, setCeNewDate] = useState(new Date().toISOString().slice(0, 10));
+  const [ceNewStatus, setCeNewStatus] = useState<"idea" | "draft" | "scheduled" | "published">("scheduled");
 
   // New / edit direction state
   const [editingDirId, setEditingDirId] = useState<string | null>(null);
@@ -105,20 +196,335 @@ export const ArtistArtworkAdminPanel: React.FC<{
   const loadData = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await api.adminArtworkStudio.getOverview();
-      setOverview(res);
-      setConfig(res.config);
-      setBlockedTermsText((res.config.blockedTerms || []).join(", "));
+      const [ovRes, catRes, wsRes] = await Promise.all([
+        api.adminArtworkStudio.getOverview(),
+        api.adminArtworkStudio.getCatalog().catch(() => ({
+          success: true,
+          directions: [],
+          catalogTemplates: [],
+        })),
+        api.adminArtworkStudio.getWorkspaces().catch(() => ({
+          success: true,
+          workspaces: [],
+        })),
+      ]);
+      setOverview(ovRes);
+      setConfig(ovRes.config);
+      setBlockedTermsText((ovRes.config.blockedTerms || []).join(", "));
+      setCatalogTemplates(catRes.catalogTemplates || []);
+      const wsList = wsRes.workspaces || [];
+      setWorkspaces(wsList);
+      setSelectedWorkspaceId((prev) =>
+        prev && wsList.some((w) => w.id === prev) ? prev : wsList[0]?.id || ""
+      );
+      if (ovRes.directions.length > 0 && !newProjDirectionId) {
+        setNewProjDirectionId(ovRes.directions[0].id);
+      }
     } catch (err: any) {
-      setNotice({ type: "error", text: err?.message || "Failed to load Artist Artwork Engine data" });
+      setNotice({ type: "error", text: err?.message || "Failed to load Admin Studio data" });
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [newProjDirectionId]);
 
   useEffect(() => {
     void loadData();
   }, [loadData]);
+
+  const loadWorkspaceStudio = useCallback(async (wsId: string) => {
+    if (!wsId) {
+      setWsProjects([]);
+      setWsReleases([]);
+      return;
+    }
+    setWsLoading(true);
+    try {
+      const res = await api.adminArtworkStudio.getWorkspaceOverview(wsId);
+      setWsCapabilities(res.capabilities);
+      setWsProjects(res.projects || []);
+      setWsQuota(res.quota);
+      setWsReleases(res.releases || []);
+      setActiveProjectId((prev) =>
+        prev && (res.projects || []).some((p) => p.id === prev)
+          ? prev
+          : res.projects?.[0]?.id || ""
+      );
+      if (!newProjReleaseId && res.releases?.[0]?.id) {
+        setNewProjReleaseId(res.releases[0].id);
+      }
+    } catch (err: any) {
+      setNotice({ type: "error", text: err?.message || "Unable to load workspace artwork projects" });
+    } finally {
+      setWsLoading(false);
+    }
+  }, [newProjReleaseId]);
+
+  const loadContentEngineForWorkspace = useCallback(async (wsId: string) => {
+    if (!wsId) {
+      setCeItems([]);
+      setCeGaps([]);
+      return;
+    }
+    setCeLoading(true);
+    try {
+      const [itemsRes, gapsRes] = await Promise.all([
+        api.adminContentEngine.getWorkspaceItems(wsId),
+        api.adminContentEngine.getContentGaps(wsId),
+      ]);
+      setCeItems(itemsRes.contentItems || []);
+      setCeGaps(gapsRes.gaps || []);
+    } catch (err: any) {
+      setNotice({ type: "error", text: err?.message || "Unable to load workspace Content Engine data" });
+    } finally {
+      setCeLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (selectedWorkspaceId) {
+      void loadWorkspaceStudio(selectedWorkspaceId);
+      void loadContentEngineForWorkspace(selectedWorkspaceId);
+    }
+  }, [selectedWorkspaceId, loadWorkspaceStudio, loadContentEngineForWorkspace]);
+
+  const activeProject = useMemo(
+    () => wsProjects.find((p) => p.id === activeProjectId) || wsProjects[0] || null,
+    [wsProjects, activeProjectId]
+  );
+
+  useEffect(() => {
+    if (!activeProject) return;
+    setConceptPrompt(activeProject.brief?.concept || "");
+    setMoodInput(activeProject.brief?.mood || "");
+    setColorFocusInput(activeProject.brief?.colorFocus || "");
+  }, [activeProject?.id]);
+
+  // --- Admin Studio Handlers ---
+  const handleCreateAdminProject = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!canMutate || !selectedWorkspaceId) return;
+    setStudioBusy(true);
+    try {
+      const linkedRelease = wsReleases.find((r) => r.id === newProjReleaseId);
+      const res = await api.adminArtworkStudio.createProject(selectedWorkspaceId, {
+        title:
+          newProjTitle.trim() ||
+          (linkedRelease ? `${linkedRelease.title} — Cover Concept` : "New Cover Project"),
+        releaseId: newProjReleaseId || undefined,
+        visualDirectionId: newProjDirectionId || overview?.directions[0]?.id,
+        aspectRatio: newProjRatio,
+        brief: {
+          concept: conceptPrompt.trim() || undefined,
+          mood: moodInput.trim() || undefined,
+          colorFocus: colorFocusInput.trim() || undefined,
+        },
+      });
+      setNewProjTitle("");
+      setActiveProjectId(res.project.id);
+      setNotice({ type: "success", text: `Created artwork project "${res.project.title}".` });
+      await loadWorkspaceStudio(selectedWorkspaceId);
+    } catch (err: any) {
+      setNotice({ type: "error", text: err?.message || "Failed to create artwork project" });
+    } finally {
+      setStudioBusy(false);
+    }
+  };
+
+  const handleGenerateArtworkConcept = async (parentRevisionId?: string) => {
+    if (!canMutate || !selectedWorkspaceId || !activeProject) return;
+    setStudioBusy(true);
+    try {
+      const res = await api.adminArtworkStudio.generateConcept(selectedWorkspaceId, activeProject.id, {
+        visualDirectionId: activeProject.visualDirectionId,
+        aspectRatio: activeProject.aspectRatio,
+        mood: moodInput.trim() || undefined,
+        colorFocus: colorFocusInput.trim() || undefined,
+        concept: conceptPrompt.trim() || undefined,
+        parentRevisionId,
+        revisionNotes: parentRevisionId ? revisionNotesInput.trim() || undefined : undefined,
+      });
+      setNotice({
+        type: "success",
+        text: `Generated artwork revision v${res.revision?.versionNumber || "new"} cleanly.`,
+      });
+      setRevisionNotesInput("");
+      await loadWorkspaceStudio(selectedWorkspaceId);
+    } catch (err: any) {
+      setNotice({ type: "error", text: err?.message || "Artwork generation failed" });
+    } finally {
+      setStudioBusy(false);
+    }
+  };
+
+  const handleUploadReference = async (file: File) => {
+    if (!canMutate || !selectedWorkspaceId || !activeProject) return;
+    const reader = new FileReader();
+    reader.onload = async () => {
+      const dataUrl = typeof reader.result === "string" ? reader.result : "";
+      if (!dataUrl) return;
+      setStudioBusy(true);
+      try {
+        await api.adminArtworkStudio.uploadReference(selectedWorkspaceId, activeProject.id, {
+          dataUrl,
+          fileName: file.name,
+          purpose: "style",
+          likenessConsentGranted: true,
+        });
+        setNotice({ type: "success", text: `Uploaded reference "${file.name}".` });
+        await loadWorkspaceStudio(selectedWorkspaceId);
+      } catch (err: any) {
+        setNotice({ type: "error", text: err?.message || "Failed to upload reference" });
+      } finally {
+        setStudioBusy(false);
+        if (refInputRef.current) refInputRef.current.value = "";
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleApproveAndApplyCover = async (revisionId: string, applyToRelease: boolean) => {
+    if (!canMutate || !selectedWorkspaceId || !activeProject) return;
+    setStudioBusy(true);
+    try {
+      await api.adminArtworkStudio.approveRevision(selectedWorkspaceId, activeProject.id, revisionId);
+      const targetReleaseId = activeProject.releaseId || newProjReleaseId || wsReleases[0]?.id;
+      const saved = await api.adminArtworkStudio.saveToLibrary(
+        selectedWorkspaceId,
+        activeProject.id,
+        {
+          revisionId,
+          name: `${activeProject.title} — Approved Master`,
+          format: "png",
+          targetResolution: "3000x3000",
+          cleanTextFree: false,
+          applyToRelease: Boolean(applyToRelease && targetReleaseId),
+          releaseId: applyToRelease ? targetReleaseId : undefined,
+        }
+      );
+      setNotice({
+        type: "success",
+        text: saved.release
+          ? `Approved, saved (${saved.exportedDimensions}), and applied to release "${saved.release.title}".`
+          : `Approved and saved (${saved.exportedDimensions}) to artist media library.`,
+      });
+      await loadWorkspaceStudio(selectedWorkspaceId);
+    } catch (err: any) {
+      setNotice({ type: "error", text: err?.message || "Unable to approve and save artwork" });
+    } finally {
+      setStudioBusy(false);
+    }
+  };
+
+  const handleExportMasterFile = async (revisionId: string) => {
+    if (!canMutate || !selectedWorkspaceId || !activeProject) return;
+    setStudioBusy(true);
+    try {
+      const res = await api.adminArtworkStudio.exportMaster(selectedWorkspaceId, activeProject.id, {
+        revisionId,
+        format: "png",
+        targetResolution: "3000x3000",
+        cleanTextFree: false,
+      });
+      const a = document.createElement("a");
+      a.href = res.imageDataUrl;
+      a.download = res.fileName;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setNotice({ type: "success", text: `Exported ${res.fileName}.` });
+    } catch (err: any) {
+      setNotice({ type: "error", text: err?.message || "Export failed" });
+    } finally {
+      setStudioBusy(false);
+    }
+  };
+
+  // --- Content Engine Admin Handlers ---
+  const handleGenerateOpportunityBatch = async () => {
+    if (!canMutate || !selectedWorkspaceId) return;
+    setCeBusy(true);
+    try {
+      const res = await api.adminContentEngine.generateOpportunityBatch(selectedWorkspaceId, {
+        releaseId: ceNewReleaseId || undefined,
+        platform: ceNewPlatform,
+        count: 4,
+      });
+      setCeSuggestions(res.suggestions || []);
+      setNotice({
+        type: "success",
+        text: `Generated ${res.suggestions?.length || 0} structured content suggestions.`,
+      });
+    } catch (err: any) {
+      setNotice({ type: "error", text: err?.message || "Failed to generate content suggestions" });
+    } finally {
+      setCeBusy(false);
+    }
+  };
+
+  const handleCreateAdminContentItem = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!canMutate || !selectedWorkspaceId || !ceNewTitle.trim()) return;
+    setCeBusy(true);
+    try {
+      const rel = wsReleases.find((r) => r.id === ceNewReleaseId);
+      await api.adminContentEngine.createItem(selectedWorkspaceId, {
+        title: ceNewTitle.trim(),
+        platform: ceNewPlatform as any,
+        contentType: "Promotional Asset",
+        releaseId: rel?.id || undefined,
+        releaseTitle: rel?.title || undefined,
+        scheduledDate: ceNewDate,
+        status: ceNewStatus,
+        priority: "HIGH",
+        hook: ceNewHook.trim() || undefined,
+        copy: ceNewCopy.trim() || undefined,
+      });
+      setCeNewTitle("");
+      setCeNewHook("");
+      setCeNewCopy("");
+      setNotice({
+        type: "success",
+        text: "Promotional item saved and exposed to Promotion & Deliverables when scheduled/published.",
+      });
+      await loadContentEngineForWorkspace(selectedWorkspaceId);
+    } catch (err: any) {
+      setNotice({ type: "error", text: err?.message || "Failed to create content item" });
+    } finally {
+      setCeBusy(false);
+    }
+  };
+
+  const handleAcceptSuggestion = async (s: Partial<ContentItem>) => {
+    if (!canMutate || !selectedWorkspaceId) return;
+    setCeBusy(true);
+    try {
+      await api.adminContentEngine.createItem(selectedWorkspaceId, {
+        ...s,
+        status: "scheduled",
+      });
+      setCeSuggestions((prev) => prev.filter((item) => item.title !== s.title));
+      setNotice({ type: "success", text: `Published "${s.title}" to Promotion & Deliverables.` });
+      await loadContentEngineForWorkspace(selectedWorkspaceId);
+    } catch (err: any) {
+      setNotice({ type: "error", text: err?.message || "Failed to save suggestion" });
+    } finally {
+      setCeBusy(false);
+    }
+  };
+
+  const handleDeleteContentItem = async (itemId: string) => {
+    if (!canMutate || !selectedWorkspaceId) return;
+    setCeBusy(true);
+    try {
+      await api.adminContentEngine.deleteItem(selectedWorkspaceId, itemId);
+      setNotice({ type: "success", text: "Content item removed." });
+      await loadContentEngineForWorkspace(selectedWorkspaceId);
+    } catch (err: any) {
+      setNotice({ type: "error", text: err?.message || "Unable to remove item" });
+    } finally {
+      setCeBusy(false);
+    }
+  };
 
   const handleSaveConfig = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -134,7 +540,7 @@ export const ArtistArtworkAdminPanel: React.FC<{
         blockedTerms,
       });
       setConfig(res.config);
-      setNotice({ type: "success", text: "Artist Artwork Studio engine settings saved." });
+      setNotice({ type: "success", text: "Admin Artwork Studio engine settings saved." });
       await loadData();
       onRefreshStats?.();
     } catch (err: any) {
@@ -203,11 +609,11 @@ export const ArtistArtworkAdminPanel: React.FC<{
       };
       if (editingDirId) {
         await api.adminArtworkStudio.updateDirection(editingDirId, payload);
-        setNotice({ type: "success", text: `Updated illustrated direction "${dirForm.name}".` });
+        setNotice({ type: "success", text: `Updated direction "${dirForm.name}".` });
       } else {
         const res = await api.adminArtworkStudio.createDirection(payload);
         setEditingDirId(res.direction.id);
-        setNotice({ type: "success", text: `Created illustrated direction "${res.direction.name}".` });
+        setNotice({ type: "success", text: `Created direction "${res.direction.name}".` });
       }
       await loadData();
     } catch (err: any) {
@@ -247,14 +653,13 @@ export const ArtistArtworkAdminPanel: React.FC<{
         <div className="space-y-1">
           <div className="flex items-center gap-2 text-[11px] font-mono uppercase tracking-wider text-theme-accent font-bold">
             <Palette className="w-3.5 h-3.5" />
-            <span>ARTIST ILLUSTRATED ARTWORK ENGINE</span>
+            <span>INTERNAL ADMIN PRODUCTION STUDIO</span>
           </div>
           <h2 className="font-['Space_Grotesk'] text-lg font-bold text-theme-main">
-            Illustrated Cover Engine, Visual Directions &amp; Moderation
+            Artwork Studio, Master Creative Catalog &amp; Content Engine
           </h2>
           <p className="text-xs text-theme-muted max-w-2xl">
-            Manage artist-facing illustration recipes, provider readiness, generation throttles,
-            blocked guardrails, and output moderation. Raw provider prompts stay server-side.
+            Produce artist cover artwork, manage the master Creative Catalog, and orchestrate promotional content tooling exclusively from Admin HQ.
           </p>
         </div>
 
@@ -270,21 +675,19 @@ export const ArtistArtworkAdminPanel: React.FC<{
             </div>
           </div>
           <div className="rounded-xl border border-theme-main bg-theme-main px-3 py-2">
+            <div className="text-[10px] font-mono uppercase text-theme-muted">Workspaces</div>
+            <div className="font-mono text-base font-bold text-theme-main">{workspaces.length}</div>
+          </div>
+          <div className="rounded-xl border border-theme-main bg-theme-main px-3 py-2">
             <div className="text-[10px] font-mono uppercase text-theme-muted">Projects</div>
             <div className="font-mono text-base font-bold text-theme-main">
               {overview.stats.totalProjects}
             </div>
           </div>
           <div className="rounded-xl border border-theme-main bg-theme-main px-3 py-2">
-            <div className="text-[10px] font-mono uppercase text-theme-muted">Generations / Exp</div>
+            <div className="text-[10px] font-mono uppercase text-theme-muted">Catalog Templates</div>
             <div className="font-mono text-base font-bold text-theme-main">
-              {overview.stats.totalGenerations} / {overview.stats.totalExports}
-            </div>
-          </div>
-          <div className="rounded-xl border border-theme-main bg-theme-main px-3 py-2">
-            <div className="text-[10px] font-mono uppercase text-theme-muted">Failures / Flags</div>
-            <div className="font-mono text-base font-bold text-amber-400">
-              {overview.stats.totalFailures} / {overview.stats.flaggedRevisions}
+              {catalogTemplates.length}
             </div>
           </div>
         </div>
@@ -293,7 +696,7 @@ export const ArtistArtworkAdminPanel: React.FC<{
       {!canMutate && (
         <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-300 flex items-center gap-2">
           <Lock className="w-3.5 h-3.5 shrink-0" />
-          <span>Support role has read-only access to Artist Artwork Engine configuration.</span>
+          <span>Support role has read-only access to Internal Studio &amp; Content Tooling.</span>
         </div>
       )}
 
@@ -309,15 +712,18 @@ export const ArtistArtworkAdminPanel: React.FC<{
         </div>
       )}
 
-      {/* Sub-navigation */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      {/* Workspace Selector + Sub-navigation */}
+      <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
           {(
             [
+              { id: "studio", label: "Workspace Artwork Runner" },
+              { id: "catalog", label: `Master Creative Catalog (${catalogTemplates.length})` },
+              { id: "content-engine", label: "Internal Content Engine" },
               { id: "directions", label: `Visual Directions (${overview.directions.length})` },
-              { id: "config", label: "Provider & Safety Controls" },
-              { id: "moderation", label: `Review & Moderation (${overview.moderationQueue.length})` },
-              { id: "logs", label: `Usage & Failure Logs (${overview.recentUsageLogs.length})` },
+              { id: "config", label: "Provider & Safety" },
+              { id: "moderation", label: `Moderation (${overview.moderationQueue.length})` },
+              { id: "logs", label: `Logs (${overview.recentUsageLogs.length})` },
             ] as const
           ).map((t) => (
             <button
@@ -335,17 +741,593 @@ export const ArtistArtworkAdminPanel: React.FC<{
           ))}
         </div>
 
-        <button
-          type="button"
-          onClick={() => void loadData()}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-theme-main px-3 py-1.5 text-xs font-semibold text-theme-muted hover:text-theme-main cursor-pointer"
-        >
-          <RefreshCw className="w-3.5 h-3.5" />
-          <span>Refresh</span>
-        </button>
+        <div className="flex items-center gap-2 shrink-0">
+          {workspaces.length > 0 && (
+            <select
+              value={selectedWorkspaceId}
+              onChange={(e) => setSelectedWorkspaceId(e.target.value)}
+              className="rounded-lg border border-theme-main bg-theme-card px-3 py-1.5 text-xs text-theme-main"
+              aria-label="Target artist workspace"
+            >
+              {workspaces.map((ws) => (
+                <option key={ws.id} value={ws.id}>
+                  {ws.artistName} ({ws.releaseCount} rel · {ws.projectCount} art)
+                </option>
+              ))}
+            </select>
+          )}
+          <button
+            type="button"
+            onClick={() => void loadData()}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-theme-main px-3 py-1.5 text-xs font-semibold text-theme-muted hover:text-theme-main cursor-pointer"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            <span>Refresh</span>
+          </button>
+        </div>
       </div>
 
-      {/* VISUAL DIRECTIONS */}
+      {/* 1. WORKSPACE ARTWORK PRODUCTION RUNNER */}
+      {subTab === "studio" && (
+        <div className="space-y-4">
+          <input
+            ref={refInputRef}
+            type="file"
+            accept="image/png,image/jpeg,image/webp"
+            className="hidden"
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              if (f) void handleUploadReference(f);
+            }}
+          />
+
+          {!selectedWorkspaceId ? (
+            <div className="rounded-2xl border border-theme-main bg-theme-card p-6 text-xs text-theme-muted">
+              No artist workspaces found yet.
+            </div>
+          ) : wsLoading ? (
+            <AdminTableSkeleton rows={4} />
+          ) : (
+            <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+              {/* Left: Projects + New Project Creator */}
+              <div className="xl:col-span-5 space-y-4">
+                <div className="rounded-2xl border border-theme-main bg-theme-card p-4 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-xs font-mono font-bold uppercase tracking-wider text-theme-muted">
+                      Workspace Projects ({wsProjects.length})
+                    </h3>
+                    {wsQuota && (
+                      <span className="text-[10px] font-mono text-theme-muted">
+                        Daily: {wsQuota.dailyRequestsUsed}/{wsQuota.dailyThrottleLimit}
+                      </span>
+                    )}
+                  </div>
+
+                  {wsProjects.length === 0 ? (
+                    <p className="text-xs text-theme-muted">
+                      No artwork projects in this workspace yet. Create one below.
+                    </p>
+                  ) : (
+                    <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
+                      {wsProjects.map((proj) => (
+                        <button
+                          key={proj.id}
+                          type="button"
+                          onClick={() => setActiveProjectId(proj.id)}
+                          className={`w-full text-left rounded-xl border p-3 space-y-1 cursor-pointer ${
+                            activeProject?.id === proj.id
+                              ? "border-[var(--accent-color)] bg-theme-main"
+                              : "border-theme-main bg-theme-main/50 hover:border-zinc-600"
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-bold text-theme-main truncate">
+                              {proj.title}
+                            </span>
+                            <span className="text-[10px] font-mono uppercase text-theme-muted">
+                              {proj.revisions.length} rev · {proj.status}
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-theme-muted">
+                            {proj.aspectRatio} · {proj.visualDirectionId}
+                          </p>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {canMutate && (
+                  <form
+                    onSubmit={handleCreateAdminProject}
+                    className="rounded-2xl border border-theme-main bg-theme-card p-4 space-y-3"
+                  >
+                    <h4 className="text-xs font-mono font-bold uppercase tracking-wider text-theme-muted">
+                      Create Artwork Project for Workspace
+                    </h4>
+                    <input
+                      type="text"
+                      value={newProjTitle}
+                      onChange={(e) => setNewProjTitle(e.target.value)}
+                      placeholder="Project title (e.g. Debut Single Cover)..."
+                      className="w-full rounded-lg border border-theme-main bg-theme-main px-3 py-1.5 text-xs text-theme-main"
+                    />
+                    <div className="grid grid-cols-2 gap-2">
+                      <select
+                        value={newProjReleaseId}
+                        onChange={(e) => setNewProjReleaseId(e.target.value)}
+                        className="rounded-lg border border-theme-main bg-theme-main px-2.5 py-1.5 text-xs text-theme-main"
+                      >
+                        <option value="">General Artwork</option>
+                        {wsReleases.map((r) => (
+                          <option key={r.id} value={r.id}>
+                            {r.title}
+                          </option>
+                        ))}
+                      </select>
+                      <select
+                        value={newProjRatio}
+                        onChange={(e) => setNewProjRatio(e.target.value as ArtworkAspectRatio)}
+                        className="rounded-lg border border-theme-main bg-theme-main px-2.5 py-1.5 text-xs text-theme-main"
+                      >
+                        <option value="1:1">1:1 Square Cover</option>
+                        <option value="9:16">9:16 Vertical Motion</option>
+                        <option value="16:9">16:9 Press Banner</option>
+                        <option value="4:5">4:5 Social Card</option>
+                      </select>
+                    </div>
+                    <select
+                      value={newProjDirectionId}
+                      onChange={(e) => setNewProjDirectionId(e.target.value)}
+                      className="w-full rounded-lg border border-theme-main bg-theme-main px-2.5 py-1.5 text-xs text-theme-main"
+                    >
+                      {overview.directions.map((d) => (
+                        <option key={d.id} value={d.id}>
+                          {d.name} ({d.tierAccess})
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="submit"
+                      disabled={studioBusy}
+                      className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg bg-theme-accent px-3 py-2 text-xs font-bold text-white cursor-pointer disabled:opacity-50"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>New Studio Project</span>
+                    </button>
+                  </form>
+                )}
+              </div>
+
+              {/* Right: Active Project Generation, References & Revisions */}
+              <div className="xl:col-span-7 rounded-2xl border border-theme-main bg-theme-card p-5 space-y-4">
+                {!activeProject ? (
+                  <p className="text-xs text-theme-muted">
+                    Select or create a workspace artwork project on the left to begin production.
+                  </p>
+                ) : (
+                  <>
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-theme-main pb-3">
+                      <div>
+                        <p className="text-[10px] font-mono uppercase text-theme-accent font-bold">
+                          Active Project · {activeProject.status}
+                        </p>
+                        <h3 className="text-base font-bold text-theme-main">
+                          {activeProject.title}
+                        </h3>
+                      </div>
+                      {canMutate && (
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => refInputRef.current?.click()}
+                            disabled={studioBusy}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-theme-main bg-theme-main px-3 py-1.5 text-xs font-semibold text-theme-main cursor-pointer"
+                          >
+                            <Upload className="w-3.5 h-3.5" />
+                            <span>Add Reference ({activeProject.references.length})</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void handleGenerateArtworkConcept()}
+                            disabled={studioBusy || !wsCapabilities?.configured}
+                            className="inline-flex items-center gap-1.5 rounded-lg bg-theme-accent px-3.5 py-1.5 text-xs font-bold text-white cursor-pointer disabled:opacity-50"
+                          >
+                            <Sparkles className="w-3.5 h-3.5" />
+                            <span>{studioBusy ? "Generating..." : "Generate Concept"}</span>
+                          </button>
+                        </div>
+                      )}
+                    </div>
+
+                    {!wsCapabilities?.configured && (
+                      <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-300 flex items-center gap-2">
+                        <AlertCircle className="w-4 h-4 shrink-0" />
+                        <span>
+                          Image provider key is not configured in this environment. You can still organize projects and creative briefs here.
+                        </span>
+                      </div>
+                    )}
+
+                    <div className="grid sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-[11px] font-semibold text-theme-muted mb-1">
+                          Mood / Emotion
+                        </label>
+                        <input
+                          type="text"
+                          value={moodInput}
+                          onChange={(e) => setMoodInput(e.target.value)}
+                          placeholder="e.g. Moody noir dusk, golden warmth..."
+                          className="w-full rounded-lg border border-theme-main bg-theme-main px-3 py-1.5 text-xs text-theme-main"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-semibold text-theme-muted mb-1">
+                          Color Focus
+                        </label>
+                        <input
+                          type="text"
+                          value={colorFocusInput}
+                          onChange={(e) => setColorFocusInput(e.target.value)}
+                          placeholder="e.g. Charcoal, cobalt, warm ochre"
+                          className="w-full rounded-lg border border-theme-main bg-theme-main px-3 py-1.5 text-xs text-theme-main"
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-semibold text-theme-muted mb-1">
+                        Concept &amp; Scene Direction
+                      </label>
+                      <textarea
+                        rows={2}
+                        value={conceptPrompt}
+                        onChange={(e) => setConceptPrompt(e.target.value)}
+                        placeholder="Describe scene framing, focal subject, and composition..."
+                        className="w-full rounded-lg border border-theme-main bg-theme-main px-3 py-2 text-xs text-theme-main"
+                      />
+                    </div>
+
+                    {/* Generated Revisions */}
+                    <div className="space-y-2.5">
+                      <h4 className="text-xs font-mono font-bold uppercase tracking-wider text-theme-muted">
+                        Revisions ({activeProject.revisions.length})
+                      </h4>
+                      {activeProject.revisions.length === 0 ? (
+                        <p className="text-xs text-theme-muted">
+                          No concepts generated for this project yet.
+                        </p>
+                      ) : (
+                        <div className="grid sm:grid-cols-2 gap-3">
+                          {activeProject.revisions.map((rev) => (
+                            <div
+                              key={rev.id}
+                              className="rounded-xl border border-theme-main bg-theme-main p-3 space-y-2.5"
+                            >
+                              <AdminRevisionThumbnail
+                                fileUrl={rev.fileUrl}
+                                alt={`${activeProject.title} v${rev.versionNumber}`}
+                                className="w-full aspect-square rounded-lg object-cover border border-theme-main"
+                              />
+                              <div className="flex items-center justify-between text-xs">
+                                <span className="font-bold text-theme-main">
+                                  v{rev.versionNumber} · {rev.width}×{rev.height}
+                                </span>
+                                <span className="text-[10px] font-mono uppercase text-theme-muted">
+                                  {rev.moderationStatus}
+                                </span>
+                              </div>
+                              {canMutate && (
+                                <div className="flex flex-wrap gap-1.5">
+                                  <button
+                                    type="button"
+                                    disabled={studioBusy}
+                                    onClick={() => void handleApproveAndApplyCover(rev.id, true)}
+                                    className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 px-2.5 py-1 text-[11px] font-bold text-white cursor-pointer"
+                                  >
+                                    <Check className="w-3 h-3" />
+                                    <span>Approve &amp; Apply Cover</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={studioBusy}
+                                    onClick={() => void handleExportMasterFile(rev.id)}
+                                    className="inline-flex items-center gap-1 rounded-lg border border-theme-main bg-theme-card px-2.5 py-1 text-[11px] font-semibold text-theme-main cursor-pointer"
+                                  >
+                                    <Download className="w-3 h-3" />
+                                    <span>3000px PNG</span>
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* 2. MASTER CREATIVE CATALOG (ADMIN-ONLY) */}
+      {subTab === "catalog" && (
+        <div className="space-y-5">
+          <div className="rounded-2xl border border-theme-main bg-theme-card p-5 space-y-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="text-sm font-bold text-theme-main flex items-center gap-2">
+                  <Layers className="w-4 h-4 text-theme-accent" />
+                  <span>Master Creative Catalog Templates</span>
+                </h3>
+                <p className="text-xs text-theme-muted">
+                  Canonical deliverable specs and visual production packages used by internal staff when fulfilling artist requests.
+                </p>
+              </div>
+            </div>
+
+            <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              {catalogTemplates.map((tpl) => (
+                <div
+                  key={tpl.id}
+                  className="rounded-xl border border-theme-main bg-theme-main p-4 space-y-2"
+                >
+                  <div className="flex items-center justify-between gap-2 text-[10px] font-mono uppercase">
+                    <span className="font-bold text-theme-accent">{tpl.category}</span>
+                    <span className="rounded border border-theme-main px-1.5 py-0.5 text-theme-muted">
+                      {tpl.tierAccess} · {tpl.estimatedTurnaround}
+                    </span>
+                  </div>
+                  <h4 className="text-xs font-bold text-theme-main">{tpl.title}</h4>
+                  <p className="text-[11px] text-theme-muted leading-relaxed">{tpl.description}</p>
+                  <p className="text-[10px] font-mono text-theme-muted">
+                    Spec: {tpl.deliverableFormat}
+                  </p>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="rounded-2xl border border-theme-main bg-theme-card p-5 space-y-3">
+            <h3 className="text-sm font-bold text-theme-main">
+              Active Illustrated Direction Recipes ({overview.directions.length})
+            </h3>
+            <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              {overview.directions.map((dir) => (
+                <div
+                  key={dir.id}
+                  className="rounded-xl border border-theme-main bg-theme-main p-3 space-y-2"
+                >
+                  <div className="h-28 rounded-lg overflow-hidden">
+                    <DirectionArtworkPreview
+                      directionId={dir.id}
+                      swatches={dir.swatchHexes}
+                      title={dir.name}
+                    />
+                  </div>
+                  <div>
+                    <p className="text-xs font-bold text-theme-main truncate">{dir.name}</p>
+                    <p className="text-[10px] font-mono uppercase text-theme-muted">
+                      {dir.familyLabel} · {dir.tierAccess}
+                    </p>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 3. INTERNAL CONTENT ENGINE TOOLING */}
+      {subTab === "content-engine" && (
+        <div className="space-y-4">
+          {!selectedWorkspaceId ? (
+            <div className="rounded-2xl border border-theme-main bg-theme-card p-6 text-xs text-theme-muted">
+              Select an artist workspace above to manage promotional deliverables &amp; content scheduling.
+            </div>
+          ) : ceLoading ? (
+            <AdminTableSkeleton rows={4} />
+          ) : (
+            <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+              <div className="xl:col-span-5 space-y-4">
+                {canMutate && (
+                  <form
+                    onSubmit={handleCreateAdminContentItem}
+                    className="rounded-2xl border border-theme-main bg-theme-card p-4 space-y-3"
+                  >
+                    <div className="flex items-center justify-between">
+                      <h3 className="text-xs font-mono font-bold uppercase tracking-wider text-theme-muted">
+                        Create Promotional Deliverable / Post
+                      </h3>
+                      <button
+                        type="button"
+                        disabled={ceBusy}
+                        onClick={() => void handleGenerateOpportunityBatch()}
+                        className="inline-flex items-center gap-1 rounded-lg border border-theme-main bg-theme-main px-2.5 py-1 text-[11px] font-bold text-theme-accent cursor-pointer"
+                      >
+                        <Sparkles className="w-3 h-3" />
+                        <span>Suggest Batch</span>
+                      </button>
+                    </div>
+
+                    <input
+                      type="text"
+                      required
+                      value={ceNewTitle}
+                      onChange={(e) => setCeNewTitle(e.target.value)}
+                      placeholder="Deliverable / campaign item title..."
+                      className="w-full rounded-lg border border-theme-main bg-theme-main px-3 py-1.5 text-xs text-theme-main"
+                    />
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <select
+                        value={ceNewReleaseId}
+                        onChange={(e) => setCeNewReleaseId(e.target.value)}
+                        className="rounded-lg border border-theme-main bg-theme-main px-2.5 py-1.5 text-xs text-theme-main"
+                      >
+                        <option value="">General Campaign</option>
+                        {wsReleases.map((r) => (
+                          <option key={r.id} value={r.id}>
+                            {r.title}
+                          </option>
+                        ))}
+                      </select>
+                      <select
+                        value={ceNewPlatform}
+                        onChange={(e) => setCeNewPlatform(e.target.value)}
+                        className="rounded-lg border border-theme-main bg-theme-main px-2.5 py-1.5 text-xs text-theme-main"
+                      >
+                        <option value="instagram">Instagram</option>
+                        <option value="tiktok">TikTok</option>
+                        <option value="youtube">YouTube</option>
+                        <option value="press">Press / EPK</option>
+                      </select>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <input
+                        type="date"
+                        value={ceNewDate}
+                        onChange={(e) => setCeNewDate(e.target.value)}
+                        className="rounded-lg border border-theme-main bg-theme-main px-2.5 py-1.5 text-xs text-theme-main"
+                      />
+                      <select
+                        value={ceNewStatus}
+                        onChange={(e) => setCeNewStatus(e.target.value as any)}
+                        className="rounded-lg border border-theme-main bg-theme-main px-2.5 py-1.5 text-xs text-theme-main"
+                      >
+                        <option value="draft">Internal Draft (Hidden)</option>
+                        <option value="scheduled">Ready / Scheduled (Artist Visible)</option>
+                        <option value="published">Completed / Published</option>
+                      </select>
+                    </div>
+
+                    <input
+                      type="text"
+                      value={ceNewHook}
+                      onChange={(e) => setCeNewHook(e.target.value)}
+                      placeholder="Headline / Hook..."
+                      className="w-full rounded-lg border border-theme-main bg-theme-main px-3 py-1.5 text-xs text-theme-main"
+                    />
+                    <textarea
+                      rows={2}
+                      value={ceNewCopy}
+                      onChange={(e) => setCeNewCopy(e.target.value)}
+                      placeholder="Artist-facing caption / promotional copy..."
+                      className="w-full rounded-lg border border-theme-main bg-theme-main px-3 py-1.5 text-xs text-theme-main"
+                    />
+
+                    <button
+                      type="submit"
+                      disabled={ceBusy}
+                      className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg bg-theme-accent px-3 py-2 text-xs font-bold text-white cursor-pointer disabled:opacity-50"
+                    >
+                      <Megaphone className="w-3.5 h-3.5" />
+                      <span>Save Content Deliverable</span>
+                    </button>
+                  </form>
+                )}
+
+                {ceSuggestions.length > 0 && (
+                  <div className="rounded-2xl border border-theme-main bg-theme-card p-4 space-y-2.5">
+                    <h4 className="text-xs font-mono font-bold uppercase text-theme-accent">
+                      Suggested Batch ({ceSuggestions.length})
+                    </h4>
+                    {ceSuggestions.map((s, idx) => (
+                      <div
+                        key={idx}
+                        className="rounded-xl border border-theme-main bg-theme-main p-3 space-y-1.5 text-xs"
+                      >
+                        <p className="font-bold text-theme-main">{s.title}</p>
+                        <p className="text-[11px] text-theme-muted">{s.hook || s.copy}</p>
+                        {canMutate && (
+                          <button
+                            type="button"
+                            disabled={ceBusy}
+                            onClick={() => void handleAcceptSuggestion(s)}
+                            className="rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-bold text-white cursor-pointer"
+                          >
+                            Approve &amp; Schedule
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {ceGaps.length > 0 && (
+                  <div className="rounded-2xl border border-theme-main bg-theme-card p-4 space-y-2">
+                    <h4 className="text-xs font-mono font-bold uppercase text-theme-muted">
+                      Detected Content Gaps ({ceGaps.length})
+                    </h4>
+                    {ceGaps.map((g, idx) => (
+                      <div
+                        key={idx}
+                        className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-2.5 text-xs text-amber-200"
+                      >
+                        <p className="font-bold">{g.title}</p>
+                        <p className="text-[11px] opacity-85">{g.description}</p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="xl:col-span-7 rounded-2xl border border-theme-main bg-theme-card p-4 space-y-3">
+                <h3 className="text-xs font-mono font-bold uppercase tracking-wider text-theme-muted">
+                  Workspace Content &amp; Promo Schedule ({ceItems.length})
+                </h3>
+                {ceItems.length === 0 ? (
+                  <p className="text-xs text-theme-muted">
+                    No promotional content items recorded for this workspace yet.
+                  </p>
+                ) : (
+                  <div className="space-y-2">
+                    {ceItems.map((item) => (
+                      <div
+                        key={item.id}
+                        className="rounded-xl border border-theme-main bg-theme-main p-3 flex items-start justify-between gap-3"
+                      >
+                        <div className="min-w-0 space-y-1">
+                          <div className="flex flex-wrap items-center gap-2 text-[10px] font-mono uppercase">
+                            <span className="font-bold text-theme-accent">{item.platform}</span>
+                            <span className="text-theme-muted">{item.status}</span>
+                            {item.releaseTitle && (
+                              <span className="text-theme-muted">· {item.releaseTitle}</span>
+                            )}
+                          </div>
+                          <p className="text-xs font-bold text-theme-main">{item.title}</p>
+                          {(item.hook || item.copy) && (
+                            <p className="text-[11px] text-theme-muted truncate">
+                              {item.hook || item.copy}
+                            </p>
+                          )}
+                        </div>
+                        {canMutate && (
+                          <button
+                            type="button"
+                            disabled={ceBusy}
+                            onClick={() => void handleDeleteContentItem(item.id)}
+                            className="rounded-lg border border-rose-500/30 bg-rose-500/10 p-1.5 text-rose-400 cursor-pointer shrink-0"
+                            aria-label="Delete content item"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* 4. VISUAL DIRECTIONS EDITOR */}
       {subTab === "directions" && (
         <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
           <div className="xl:col-span-5 rounded-2xl border border-theme-main bg-theme-card p-4 space-y-2.5">
@@ -417,7 +1399,7 @@ export const ArtistArtworkAdminPanel: React.FC<{
               </div>
             </div>
             <div>
-              <label className="block text-xs font-semibold text-theme-muted mb-1">Artist-Facing Tagline</label>
+              <label className="block text-xs font-semibold text-theme-muted mb-1">Tagline</label>
               <input
                 type="text"
                 value={dirForm.tagline}
@@ -426,7 +1408,9 @@ export const ArtistArtworkAdminPanel: React.FC<{
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-theme-muted mb-1">Visual Language Recipe</label>
+              <label className="block text-xs font-semibold text-theme-muted mb-1">
+                Visual Language Recipe
+              </label>
               <textarea
                 rows={2}
                 required
@@ -437,7 +1421,9 @@ export const ArtistArtworkAdminPanel: React.FC<{
             </div>
             <div className="grid sm:grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-semibold text-theme-muted mb-1">Linework &amp; Shading</label>
+                <label className="block text-xs font-semibold text-theme-muted mb-1">
+                  Linework &amp; Shading
+                </label>
                 <input
                   type="text"
                   value={dirForm.lineworkAndShading}
@@ -446,7 +1432,9 @@ export const ArtistArtworkAdminPanel: React.FC<{
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-theme-muted mb-1">Color Strategy</label>
+                <label className="block text-xs font-semibold text-theme-muted mb-1">
+                  Color Strategy
+                </label>
                 <input
                   type="text"
                   value={dirForm.colorStrategy}
@@ -455,7 +1443,9 @@ export const ArtistArtworkAdminPanel: React.FC<{
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-theme-muted mb-1">Texture &amp; Surface</label>
+                <label className="block text-xs font-semibold text-theme-muted mb-1">
+                  Texture &amp; Surface
+                </label>
                 <input
                   type="text"
                   value={dirForm.textureNotes}
@@ -464,7 +1454,9 @@ export const ArtistArtworkAdminPanel: React.FC<{
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-theme-muted mb-1">Swatch Hexes (comma-separated)</label>
+                <label className="block text-xs font-semibold text-theme-muted mb-1">
+                  Swatch Hexes (comma-separated)
+                </label>
                 <input
                   type="text"
                   value={dirForm.swatchHexes}
@@ -480,8 +1472,8 @@ export const ArtistArtworkAdminPanel: React.FC<{
                   onChange={(e) => setDirForm((f) => ({ ...f, tierAccess: e.target.value as any }))}
                   className="rounded-lg border border-theme-main bg-theme-main px-2.5 py-1.5 text-xs"
                 >
-                  <option value="free">Available on Artist Free &amp; Pro</option>
-                  <option value="pro">Restricted to Artist Pro</option>
+                  <option value="free">Available on Free &amp; Pro</option>
+                  <option value="pro">Restricted to Pro</option>
                 </select>
                 <label className="inline-flex items-center gap-1.5 cursor-pointer">
                   <input
@@ -507,7 +1499,7 @@ export const ArtistArtworkAdminPanel: React.FC<{
         </div>
       )}
 
-      {/* PROVIDER & SAFETY CONTROLS */}
+      {/* 5. PROVIDER & SAFETY CONTROLS */}
       {subTab === "config" && (
         <form
           onSubmit={handleSaveConfig}
@@ -581,7 +1573,7 @@ export const ArtistArtworkAdminPanel: React.FC<{
                 checked={config.enabled}
                 onChange={(e) => setConfig((c) => (c ? { ...c, enabled: e.target.checked } : c))}
               />
-              <span>Enable Artist Illustrated Artwork Engine</span>
+              <span>Enable Internal Artwork Studio Engine</span>
             </label>
             <label className="inline-flex items-center gap-2 cursor-pointer">
               <input
@@ -601,7 +1593,7 @@ export const ArtistArtworkAdminPanel: React.FC<{
                   setConfig((c) => (c ? { ...c, allowFreeTierGeneration: e.target.checked } : c))
                 }
               />
-              <span>Allow Artist Free Tier Within Monthly Cap</span>
+              <span>Allow Artist Free Tier Entitlements</span>
             </label>
             <label className="inline-flex items-center gap-2 cursor-pointer">
               <input
@@ -632,7 +1624,7 @@ export const ArtistArtworkAdminPanel: React.FC<{
         </form>
       )}
 
-      {/* MODERATION QUEUE */}
+      {/* 6. MODERATION QUEUE */}
       {subTab === "moderation" && (
         <div className="rounded-2xl border border-theme-main bg-theme-card p-4 space-y-3">
           {overview.moderationQueue.length === 0 ? (
@@ -693,7 +1685,7 @@ export const ArtistArtworkAdminPanel: React.FC<{
         </div>
       )}
 
-      {/* USAGE & FAILURE LOGS */}
+      {/* 7. USAGE & FAILURE LOGS */}
       {subTab === "logs" && (
         <div className="rounded-2xl border border-theme-main bg-theme-card p-4 space-y-2">
           {overview.recentUsageLogs.length === 0 ? (
@@ -710,7 +1702,9 @@ export const ArtistArtworkAdminPanel: React.FC<{
                     ws:{log.workspaceId.slice(0, 10)} · {log.model || "export"}
                   </span>
                   {log.errorMessage && (
-                    <span className="text-rose-400 ml-2">({log.errorCode}: {log.errorMessage})</span>
+                    <span className="text-rose-400 ml-2">
+                      ({log.errorCode}: {log.errorMessage})
+                    </span>
                   )}
                 </div>
                 <span className="text-[11px] font-mono text-theme-muted">

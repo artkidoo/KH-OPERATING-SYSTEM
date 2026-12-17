@@ -104,7 +104,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     {
       id: "nav-creative-department",
       title: "Creative Department",
-      description: "Releases & rollout plans, Content Engine, Artwork Studio & Career Kits",
+      description: "Releases, Promotion & Deliverables & Opportunities",
       icon: <Disc3 className="w-4 h-4 text-red-400" />,
       action: () => {
         setActiveTab("command-center", "creative-department");

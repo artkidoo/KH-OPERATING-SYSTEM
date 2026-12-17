@@ -5,6 +5,8 @@ import {
   CalendarClock,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronRight,
   CreditCard,
   Crown,
   ExternalLink,
@@ -90,6 +92,13 @@ export function MembershipView({ onNotify }: MembershipViewProps) {
   const [currency, setCurrency] = useState<BillingCurrency>("USD");
   const [selectedProvider, setSelectedProvider] = useState<PaymentProviderId>("paystack");
 
+  // Collapsible disclosure sections
+  const [openBenefits, setOpenBenefits] = useState(false);
+  const [openPlans, setOpenPlans] = useState(true);
+  const [openVerification, setOpenVerification] = useState(false);
+  const [openHistory, setOpenHistory] = useState(false);
+  const disclosureInitializedRef = React.useRef(false);
+
   // Checkout & Lifecycle modals
   const [checkoutPlan, setCheckoutPlan] = useState<CatalogPlanItem | null>(null);
   const [checkoutLoading, setCheckoutLoading] = useState(false);
@@ -119,6 +128,17 @@ export function MembershipView({ onNotify }: MembershipViewProps) {
       setDiscovery(discRes?.discovery || null);
       const preferredCur = activeWorkspace?.settings?.defaultCurrency === "NGN" ? "NGN" : "USD";
       setCurrency((prev) => prev || preferredCur);
+
+      if (!disclosureInitializedRef.current) {
+        disclosureInitializedRef.current = true;
+        const hasPendingTx = (res.transactions || []).some((t) => t.status === "pending");
+        const needsVerify =
+          Boolean(res.entitlements?.inGracePeriod) ||
+          res.entitlements?.subscriptionStatus === "past_due" ||
+          hasPendingTx;
+        setOpenVerification(needsVerify);
+        setOpenHistory((res.transactions || []).length > 0);
+      }
     } catch (err: any) {
       setError(err?.message || "Failed to load membership and billing details.");
     } finally {
@@ -159,6 +179,7 @@ export function MembershipView({ onNotify }: MembershipViewProps) {
       const txId = params.get("transaction_id") || undefined;
       if (ref) {
         setVerifyRefInput(ref);
+        setOpenVerification(true);
         setVerifying(true);
         api.billing
           .verifyPayment(workspaceId, { reference: ref, providerTransactionId: txId })
@@ -187,6 +208,7 @@ export function MembershipView({ onNotify }: MembershipViewProps) {
   const usage = data?.usage;
   const subscription = data?.subscription;
   const providers = data?.providers || [];
+  const transactions = data?.transactions || [];
 
   const activeCatalogPlans = useMemo(
     () => (data?.availablePlans || []).filter((p) => p.availability === "active"),
@@ -216,6 +238,7 @@ export function MembershipView({ onNotify }: MembershipViewProps) {
       setPendingCheckoutRef(res.reference);
       setPendingAuthUrl(res.authorizationUrl);
       setVerifyRefInput(res.reference);
+      setOpenVerification(true);
       onNotify?.(`Checkout created (${res.reference}). Complete payment with ${selectedProvider}.`, "info");
       await loadMembership();
     } catch (err: any) {
@@ -320,7 +343,7 @@ export function MembershipView({ onNotify }: MembershipViewProps) {
           <button
             type="button"
             onClick={loadMembership}
-            className="px-4 py-2 rounded-xl bg-theme-accent text-xs font-bold cursor-pointer"
+            className="px-4 py-2 rounded-xl bg-theme-accent text-xs font-bold text-white cursor-pointer"
           >
             Retry
           </button>
@@ -339,23 +362,24 @@ export function MembershipView({ onNotify }: MembershipViewProps) {
       : 0;
 
   return (
-    <div className="workspace-page space-y-6">
-      {/* Header + Active Status Summary */}
-      <div className="bento-card-highlight p-4 sm:p-6 space-y-5">
+    <div className="workspace-page space-y-4">
+      {/* 1. CURRENT MEMBERSHIP SUMMARY */}
+      <section className="bento-card p-5 sm:p-6 space-y-5">
         <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="space-y-1.5">
-            <div className="flex items-center gap-2">
-              <div className="w-9 h-9 rounded-xl bg-[var(--bento-elevated)] border border-[var(--bento-border)] flex items-center justify-center">
-                <Crown className="w-4 h-4 text-amber-500" />
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-[var(--bento-elevated)] border border-[var(--bento-border)] flex items-center justify-center shrink-0">
+              <Crown className="w-4 h-4 text-amber-500" />
+            </div>
+            <div>
+              <div className="font-mono text-[10px] uppercase tracking-[0.16em] text-[var(--accent-pill-text)] font-semibold">
+                Current Membership
               </div>
-              <div>
-                <h1 className="font-['Space_Grotesk'] text-xl md:text-2xl font-bold text-[var(--bento-text)]">
-                  Membership &amp; Infrastructure Billing
-                </h1>
-                <p className="text-xs text-[var(--bento-muted)]">
-                  Workspace: <span className="font-semibold text-[var(--bento-text)]">{data?.workspace.name}</span> · Artist Creative OS
-                </p>
-              </div>
+              <h1 className="text-xl md:text-2xl font-bold text-[var(--bento-text)] tracking-tight">
+                Membership &amp; Billing
+              </h1>
+              <p className="text-xs text-[var(--bento-muted)]">
+                Workspace: <span className="font-semibold text-[var(--bento-text)]">{data?.workspace.name}</span> · Artist Operating System
+              </p>
             </div>
           </div>
 
@@ -367,7 +391,7 @@ export function MembershipView({ onNotify }: MembershipViewProps) {
                 )}`}
               >
                 <ShieldCheck className="w-3.5 h-3.5" />
-                {entitlements.effectivePlanCode.replace("_", " ")} · {entitlements.subscriptionStatus.replace("_", " ")}
+                {entitlements.effectivePlanCode.replace(/_/g, " ")} · {entitlements.subscriptionStatus.replace(/_/g, " ")}
               </span>
             )}
             <button
@@ -381,7 +405,7 @@ export function MembershipView({ onNotify }: MembershipViewProps) {
           </div>
         </div>
 
-        {/* Alert banners for Grace Period / Past Due / Cancelled / Suspended / Refunded */}
+        {/* Status Alerts when Needed */}
         {entitlements && (entitlements.inGracePeriod || entitlements.subscriptionStatus === "past_due") && (
           <div className="rounded-2xl border border-amber-500/40 bg-amber-500/10 p-4 flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-start gap-2.5 text-xs">
@@ -403,7 +427,7 @@ export function MembershipView({ onNotify }: MembershipViewProps) {
         )}
 
         {entitlements?.cancelAtPeriodEnd && entitlements.hasPaidEntitlement && (
-          <div className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] p-4 flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-start gap-2.5 text-xs">
               <CalendarClock className="w-4 h-4 text-[var(--accent-pill-text)] shrink-0 mt-0.5" />
               <div>
@@ -417,18 +441,18 @@ export function MembershipView({ onNotify }: MembershipViewProps) {
               type="button"
               onClick={handleResumeSubscription}
               disabled={lifecycleBusy}
-              className="px-3.5 py-2 rounded-xl bg-theme-accent text-xs font-bold cursor-pointer disabled:opacity-50"
+              className="px-3.5 py-2 rounded-xl bg-theme-accent text-white text-xs font-bold cursor-pointer disabled:opacity-50"
             >
               Resume Pro Access
             </button>
           </div>
         )}
 
-        {/* Active Entitlement Explanation + Usage Telemetry */}
-        <div className="grid grid-cols-2 md:grid-cols-3 gap-2.5 sm:gap-3">
-          <div className="col-span-2 md:col-span-1 rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-3.5 sm:p-4 space-y-2">
+        {/* Active Entitlement & Capacity Snapshot */}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+          <div className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] p-4 space-y-1.5">
             <div className="flex items-center justify-between text-xs text-[var(--bento-muted)]">
-              <span className="font-semibold">Entitlement Status</span>
+              <span className="font-semibold">Plan Status</span>
               <Sparkles className="w-3.5 h-3.5 text-[var(--accent-pill-text)]" />
             </div>
             <p className="text-sm font-bold text-[var(--bento-text)]">
@@ -439,12 +463,15 @@ export function MembershipView({ onNotify }: MembershipViewProps) {
             </p>
             {subscription?.manualOverride && (
               <p className="text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">
-                Admin override active{subscription.manualOverride.expiresAt ? ` until ${subscription.manualOverride.expiresAt.slice(0, 10)}` : ""}
+                Admin override active
+                {subscription.manualOverride.expiresAt
+                  ? ` until ${subscription.manualOverride.expiresAt.slice(0, 10)}`
+                  : ""}
               </p>
             )}
           </div>
 
-          <div className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-3 sm:p-4 space-y-2">
+          <div className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] p-4 space-y-2">
             <div className="flex items-center justify-between text-xs text-[var(--bento-muted)]">
               <span className="font-semibold">Library Storage</span>
               <HardDrive className="w-3.5 h-3.5 shrink-0" />
@@ -455,7 +482,7 @@ export function MembershipView({ onNotify }: MembershipViewProps) {
                 / {entitlements ? `${(entitlements.limits.storageMB / 1024).toFixed(0)} GB` : "2 GB"}
               </span>
             </p>
-            <div className="h-1.5 w-full rounded-full bg-[var(--bento-elevated)] overflow-hidden">
+            <div className="h-1.5 w-full rounded-full bg-[var(--bento-card)] overflow-hidden">
               <div className="h-full bg-[var(--accent-color)] transition-all" style={{ width: `${storagePct}%` }} />
             </div>
             <p className="text-[11px] text-[var(--bento-muted)] tabular-nums">
@@ -463,7 +490,7 @@ export function MembershipView({ onNotify }: MembershipViewProps) {
             </p>
           </div>
 
-          <div className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-3 sm:p-4 space-y-2">
+          <div className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] p-4 space-y-2">
             <div className="flex items-center justify-between text-xs text-[var(--bento-muted)]">
               <span className="font-semibold">Studio Brief Cycle</span>
               <Layers className="w-3.5 h-3.5 shrink-0" />
@@ -474,437 +501,518 @@ export function MembershipView({ onNotify }: MembershipViewProps) {
                 / {entitlements?.limits.productionRequests || 3} briefs (30d)
               </span>
             </p>
-            <div className="h-1.5 w-full rounded-full bg-[var(--bento-elevated)] overflow-hidden">
+            <div className="h-1.5 w-full rounded-full bg-[var(--bento-card)] overflow-hidden">
               <div className="h-full bg-emerald-500 transition-all" style={{ width: `${requestsPct}%` }} />
             </div>
             <p className="text-[11px] text-[var(--bento-muted)] tabular-nums">
-              {entitlements?.limits.revisions || 2} revision rounds included per Studio job
+              {entitlements?.limits.revisions || 2} revision rounds per Studio job
             </p>
           </div>
         </div>
-      </div>
+      </section>
 
-      {/* Membership vs Studio Production Clarity */}
-      <div className="bento-card p-4 md:p-5 space-y-4">
-        <div className="flex items-start gap-3">
-          <Info className="w-4 h-4 text-[var(--accent-pill-text)] shrink-0 mt-0.5" />
-          <div className="text-xs text-[var(--bento-muted)] leading-relaxed">
-            <span className="font-bold text-[var(--bento-text)]">How KeedoHub Billing Works: </span>
-            Workspace membership unlocks Creative OS software infrastructure, library capacity, Creative Brain depth,
-            monthly studio brief allowances, and structured revision rounds. Individual KeedoHub Studio commissions
-            (such as custom cover art, full brand systems, or bespoke motion packages) are quoted transparently per brief.
-          </div>
-        </div>
-
-        {discovery && (
-          <div className="space-y-3 pt-2 border-t border-[var(--bento-border)]">
-            {/* Usage Headroom Strip */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-              {[
-                { label: "Vault Storage", pct: discovery.usageHeadroom.storagePct },
-                { label: "Studio Briefs", pct: discovery.usageHeadroom.requestsPct },
-                { label: "Studio Generations", pct: discovery.usageHeadroom.generationsPct },
-                { label: "Clean Exports", pct: discovery.usageHeadroom.exportsPct },
-              ].map((meter) => (
-                <div
-                  key={meter.label}
-                  className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-2.5 space-y-1.5"
-                >
-                  <div className="flex items-center justify-between text-[10px]">
-                    <span className="font-semibold text-[var(--bento-muted)]">{meter.label}</span>
-                    <span className="font-mono font-bold text-[var(--bento-text)] tabular-nums">{meter.pct}%</span>
-                  </div>
-                  <div className="h-1 w-full rounded-full bg-[var(--bento-elevated)] overflow-hidden">
-                    <div
-                      className={`h-full transition-all ${
-                        meter.pct >= 80 ? "bg-[#FF1E1E]" : "bg-emerald-500"
-                      }`}
-                      style={{ width: `${Math.min(100, meter.pct)}%` }}
-                    />
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            {discovery.usageHeadroom.nearLimitReasons.length > 0 && (
-              <div className="rounded-xl border border-[#FF1E1E]/30 bg-[#FF1E1E]/5 px-3 py-2 text-[11px] text-[var(--bento-text)]">
-                <span className="font-bold">Headroom Notice: </span>
-                {discovery.usageHeadroom.nearLimitReasons.join(" · ")}
-              </div>
-            )}
-
-            {/* 4-Block Plan & Value Transparency Matrix */}
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
-              {[
-                {
-                  title: "Included in Current Plan",
-                  items: discovery.breakdown.includedInCurrentPlan,
-                  tone: "border-[var(--bento-border)]",
-                },
-                {
-                  title: "Unlocked with Pro",
-                  items: discovery.breakdown.unlockedWithPro,
-                  tone: "border-[#FF1E1E]/30",
-                },
-                {
-                  title: "Bespoke Studio Production",
-                  items: discovery.breakdown.bespokeStudioServices,
-                  tone: "border-[var(--bento-border)]",
-                },
-                {
-                  title: "Expansion Roadmap",
-                  items: discovery.breakdown.futureExpansionRoadmap,
-                  tone: "border-[var(--bento-border)] opacity-85",
-                },
-              ].map((col) => (
-                <div
-                  key={col.title}
-                  className={`rounded-2xl border ${col.tone} bg-[var(--bento-bg)] p-3.5 space-y-2`}
-                >
-                  <h4 className="text-[11px] font-bold uppercase tracking-wider text-[var(--bento-text)]">
-                    {col.title}
-                  </h4>
-                  <ul className="space-y-2">
-                    {col.items.map((item) => (
-                      <li key={item.label} className="text-[11px] leading-snug">
-                        <span className="font-semibold text-[var(--bento-text)] block">{item.label}</span>
-                        <span className="text-[var(--bento-muted)]">{item.detail}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-      </div>
-
-      {/* Plans Comparison Section */}
-      <div className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+      {/* 2. UPGRADE OR MANAGE PLAN (Collapsible) */}
+      <section className="bento-card overflow-hidden">
+        <button
+          type="button"
+          onClick={() => setOpenPlans((prev) => !prev)}
+          className="w-full flex items-center justify-between gap-3 px-5 py-4 text-left hover:bg-[var(--bento-elevated)]/60 transition-colors cursor-pointer"
+          aria-expanded={openPlans}
+        >
           <div>
-            <h2 className="font-['Space_Grotesk'] text-lg font-bold text-[var(--bento-text)]">
-              Artist Plans
+            <h2 className="text-sm font-bold text-[var(--bento-text)]">
+              Upgrade or Manage Plan
             </h2>
-            <p className="text-xs text-[var(--bento-muted)]">
-              Plans are scoped to your Artist workspace. Your releases, DNA, and assets stay safe across any plan change.
+            <p className="text-[11px] text-[var(--bento-muted)]">
+              Compare Artist Starter and Pro plans or manage renewal preferences
             </p>
           </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            {/* Interval Toggle */}
-            <div className="inline-flex rounded-xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-1 text-xs">
-              {(["monthly", "annual"] as BillingInterval[]).map((interval) => (
-                <button
-                  key={interval}
-                  type="button"
-                  onClick={() => setBillingInterval(interval)}
-                  className={`px-3 py-1 rounded-lg font-semibold capitalize transition-colors cursor-pointer ${
-                    billingInterval === interval
-                      ? "bg-theme-accent shadow-sm"
-                      : "text-[var(--bento-muted)] hover:text-[var(--bento-text)]"
-                  }`}
-                >
-                  {interval}
-                </button>
-              ))}
-            </div>
-
-            {/* Currency Toggle */}
-            <div className="inline-flex rounded-xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-1 text-xs">
-              {(["USD", "NGN"] as BillingCurrency[]).map((cur) => (
-                <button
-                  key={cur}
-                  type="button"
-                  onClick={() => setCurrency(cur)}
-                  className={`px-3 py-1 rounded-lg font-semibold transition-colors cursor-pointer ${
-                    currency === cur
-                      ? "bg-[var(--bento-elevated)] text-[var(--bento-text)] border border-[var(--bento-border)]"
-                      : "text-[var(--bento-muted)] hover:text-[var(--bento-text)]"
-                  }`}
-                >
-                  {cur}
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {activeCatalogPlans.map((planItem) => {
-            const isCurrent = entitlements?.effectivePlanCode === planItem.plan;
-            const price =
-              currency === "NGN"
-                ? billingInterval === "annual"
-                  ? planItem.pricing.annualNGN
-                  : planItem.pricing.monthlyNGN
-                : billingInterval === "annual"
-                ? planItem.pricing.annualUSD
-                : planItem.pricing.monthlyUSD;
-
-            return (
-              <div
-                key={planItem.plan}
-                className={`rounded-3xl border p-5 md:p-6 flex flex-col justify-between gap-5 ${
-                  isCurrent
-                    ? "border-[var(--accent-color)] bg-[var(--bento-card)] shadow-sm"
-                    : "border-[var(--bento-border)] bg-[var(--bento-card)]"
-                }`}
-              >
-                <div className="space-y-4">
-                  <div className="flex items-start justify-between gap-3">
-                    <div>
-                      <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--accent-pill-text)]">
-                        {planItem.tier === "pro" ? "Full Creative OS" : "Starter Tier"}
-                      </p>
-                      <h3 className="font-['Space_Grotesk'] text-lg font-bold text-[var(--bento-text)] mt-0.5">
-                        {planItem.name}
-                      </h3>
-                    </div>
-                    {isCurrent && (
-                      <span className="px-2.5 py-1 rounded-lg bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 text-[11px] font-bold">
-                        Current Plan
-                      </span>
-                    )}
-                  </div>
-
-                  <p className="text-xs text-[var(--bento-muted)]">{planItem.audienceDescription}</p>
-
-                  <div className="flex items-baseline gap-1.5">
-                    <span className="font-['Space_Grotesk'] text-3xl font-bold text-[var(--bento-text)] tabular-nums">
-                      {formatMoney(price, currency)}
-                    </span>
-                    <span className="text-xs text-[var(--bento-muted)]">
-                      {price === 0 ? "/ forever" : billingInterval === "annual" ? "/ year" : "/ month"}
-                    </span>
-                  </div>
-
-                  <div className="grid grid-cols-3 gap-2 rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-3 text-center">
-                    <div>
-                      <p className="text-[10px] text-[var(--bento-muted)]">Storage</p>
-                      <p className="text-xs font-bold text-[var(--bento-text)] tabular-nums">
-                        {Math.round(planItem.storageMB / 1024)} GB
-                      </p>
-                    </div>
-                    <div>
-                      <p className="text-[10px] text-[var(--bento-muted)]">Briefs / mo</p>
-                      <p className="text-xs font-bold text-[var(--bento-text)] tabular-nums">
-                        {planItem.productionRequests}
-                      </p>
-                    </div>
-                    <div>
-                      <p className="text-[10px] text-[var(--bento-muted)]">Revisions</p>
-                      <p className="text-xs font-bold text-[var(--bento-text)] tabular-nums">
-                        {planItem.revisions}
-                      </p>
-                    </div>
-                  </div>
-
-                  <ul className="space-y-2">
-                    {planItem.features.map((feat) => (
-                      <li key={feat} className="flex items-start gap-2 text-xs text-[var(--bento-text)]">
-                        <Check className="w-3.5 h-3.5 text-emerald-500 shrink-0 mt-0.5" />
-                        <span>{feat}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-
-                <div className="space-y-2 pt-3 border-t border-[var(--bento-border)]">
-                  {planItem.purchasable ? (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setCheckoutPlan(planItem);
-                        setCheckoutError(null);
-                        setPendingCheckoutRef(null);
-                        setPendingAuthUrl(null);
-                      }}
-                      className="w-full py-2.5 px-4 rounded-xl bg-theme-accent text-xs font-bold flex items-center justify-center gap-2 cursor-pointer"
-                    >
-                      <span>{isCurrent ? "Renew or Extend Pro" : `Upgrade to ${planItem.name}`}</span>
-                      <ArrowUpRight className="w-4 h-4" />
-                    </button>
-                  ) : (
-                    entitlements?.effectiveTier === "pro" && (
-                      <button
-                        type="button"
-                        onClick={() => setShowCancelModal("downgrade")}
-                        className="w-full py-2.5 px-4 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] hover:bg-[var(--bento-bg)] text-xs font-bold text-[var(--bento-text)] cursor-pointer"
-                      >
-                        Switch to Starter Plan
-                      </button>
-                    )
-                  )}
-
-                  {isCurrent && entitlements?.effectiveTier === "pro" && !entitlements.cancelAtPeriodEnd && (
-                    <button
-                      type="button"
-                      onClick={() => setShowCancelModal("cancel")}
-                      className="w-full py-2 px-4 rounded-xl text-[11px] font-semibold text-[var(--bento-muted)] hover:text-red-500 cursor-pointer"
-                    >
-                      Cancel Renewal
-                    </button>
-                  )}
-
-                  <p className="text-[11px] text-[var(--bento-subtle)] leading-snug">
-                    {planItem.downgradePolicy}
-                  </p>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-
-        {/* Upcoming Expansion Tiers (Explicitly Non-Purchasable) */}
-        {upcomingCatalogPlans.length > 0 && (
-          <div className="space-y-2 pt-2">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--bento-muted)]">
-              Scheduled Expansion Tiers (Not Yet Self-Serve)
-            </h3>
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
-              {upcomingCatalogPlans.map((exp) => (
-                <div
-                  key={exp.plan}
-                  className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-3.5 space-y-1.5 opacity-85"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-bold text-[var(--bento-text)] truncate">{exp.label}</span>
-                    <span className="text-[10px] font-semibold text-[var(--bento-muted)]">Soon</span>
-                  </div>
-                  <p className="text-[11px] text-[var(--bento-muted)] line-clamp-2">{exp.tagline}</p>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-      </div>
-
-      {/* Payment Verification & Recovery + Transaction History */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        <div className="bento-card p-4 sm:p-5 space-y-3">
-          <div className="flex items-center gap-2">
-            <RotateCcw className="w-4 h-4 text-[var(--accent-pill-text)]" />
-            <h3 className="text-sm font-bold text-[var(--bento-text)]">Verify Payment Reference</h3>
-          </div>
-          <p className="text-xs text-[var(--bento-muted)]">
-            Returned from checkout or hit a timeout? Enter your transaction reference to verify payment status directly
-            with Paystack or Flutterwave.
-          </p>
-          <form onSubmit={(e) => handleVerifyReference(e)} className="space-y-2.5">
-            <input
-              type="text"
-              value={verifyRefInput}
-              onChange={(e) => setVerifyRefInput(e.target.value)}
-              placeholder="e.g. ref_kdh_..."
-              className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)] font-mono focus:outline-none focus:border-[var(--accent-color)]"
-            />
-            <button
-              type="submit"
-              disabled={verifying}
-              className="w-full py-2 px-3 rounded-xl bg-theme-accent text-xs font-bold cursor-pointer disabled:opacity-50"
-            >
-              {verifying ? "Verifying with Provider..." : "Verify Transaction Status"}
-            </button>
-          </form>
-
-          {/* Runtime Provider Config Status */}
-          <div className="pt-2 border-t border-[var(--bento-border)] space-y-1.5">
-            <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--bento-subtle)]">
-              Gateway Status
-            </p>
-            {providers.map((p) => (
-              <div key={p.provider} className="flex items-center justify-between text-[11px]">
-                <span className="font-semibold text-[var(--bento-text)]">{p.label}</span>
-                <span
-                  className={
-                    p.configured
-                      ? "text-emerald-600 dark:text-emerald-400 font-semibold"
-                      : "text-amber-600 dark:text-amber-400 font-medium"
-                  }
-                >
-                  {p.configured ? `Ready (${p.mode})` : "Not configured in env"}
-                </span>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        <div className="lg:col-span-2 bento-card p-4 sm:p-5 space-y-3">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <Receipt className="w-4 h-4 text-[var(--accent-pill-text)]" />
-              <h3 className="text-sm font-bold text-[var(--bento-text)]">Transaction &amp; Billing History</h3>
-            </div>
-            <span className="text-[11px] text-[var(--bento-muted)] tabular-nums">
-              {data?.transactions.length || 0} record(s)
-            </span>
-          </div>
-
-          {!data?.transactions || data.transactions.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-[var(--bento-border)] p-6 text-center space-y-1">
-              <p className="text-xs font-semibold text-[var(--bento-text)]">No billing transactions yet</p>
-              <p className="text-[11px] text-[var(--bento-muted)]">
-                Verified checkout attempts and renewals for this workspace will appear here with reference tracking.
-              </p>
-            </div>
+          {openPlans ? (
+            <ChevronDown className="w-4 h-4 text-[var(--bento-muted)] shrink-0" />
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead>
-                  <tr className="border-b border-[var(--bento-border)] text-[10px] uppercase text-[var(--bento-muted)]">
-                    <th className="py-2 pr-3">Reference</th>
-                    <th className="py-2 pr-3">Plan</th>
-                    <th className="py-2 pr-3">Provider</th>
-                    <th className="py-2 pr-3">Amount</th>
-                    <th className="py-2 pr-3">Status</th>
-                    <th className="py-2">Action</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--bento-border)]">
-                  {data.transactions.map((tx) => (
-                    <tr key={tx.id}>
-                      <td className="py-2.5 pr-3 font-mono text-[11px] text-[var(--bento-text)]">{tx.reference}</td>
-                      <td className="py-2.5 pr-3 text-[var(--bento-text)] capitalize">
-                        {tx.planCode.replace("_", " ")} ({tx.billingInterval})
-                      </td>
-                      <td className="py-2.5 pr-3 capitalize text-[var(--bento-muted)]">{tx.provider}</td>
-                      <td className="py-2.5 pr-3 font-semibold tabular-nums text-[var(--bento-text)]">
-                        {formatMoney(tx.amount, tx.currency)}
-                      </td>
-                      <td className="py-2.5 pr-3">
-                        <span
-                          className={`inline-block px-2 py-0.5 rounded-md border text-[10px] font-bold uppercase ${statusBadgeStyle(
-                            tx.status === "succeeded" ? "active" : tx.status === "pending" ? "pending" : "refunded"
-                          )}`}
-                        >
-                          {tx.status}
-                        </span>
-                      </td>
-                      <td className="py-2.5">
-                        {tx.status === "pending" ? (
-                          <button
-                            type="button"
-                            onClick={() => handleVerifyReference(undefined, tx.reference)}
-                            disabled={verifying}
-                            className="text-[11px] font-bold text-[var(--accent-pill-text)] hover:underline cursor-pointer"
-                          >
-                            Verify
-                          </button>
-                        ) : (
-                          <span className="text-[11px] text-[var(--bento-muted)]">
-                            {tx.verifiedAt ? tx.verifiedAt.slice(0, 10) : tx.createdAt.slice(0, 10)}
+            <ChevronRight className="w-4 h-4 text-[var(--bento-muted)] shrink-0" />
+          )}
+        </button>
+
+        {openPlans && (
+          <div className="border-t border-[var(--bento-border)] p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <p className="text-xs text-[var(--bento-muted)]">
+                Plans apply cleanly to your Artist workspace without altering existing releases, Artist DNA, or saved library files.
+              </p>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="inline-flex rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] p-1 text-xs">
+                  {(["monthly", "annual"] as BillingInterval[]).map((interval) => (
+                    <button
+                      key={interval}
+                      type="button"
+                      onClick={() => setBillingInterval(interval)}
+                      className={`px-3 py-1 rounded-lg font-semibold capitalize transition-colors cursor-pointer ${
+                        billingInterval === interval
+                          ? "bg-theme-accent text-white shadow-sm"
+                          : "text-[var(--bento-muted)] hover:text-[var(--bento-text)]"
+                      }`}
+                    >
+                      {interval}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="inline-flex rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] p-1 text-xs">
+                  {(["USD", "NGN"] as BillingCurrency[]).map((cur) => (
+                    <button
+                      key={cur}
+                      type="button"
+                      onClick={() => setCurrency(cur)}
+                      className={`px-3 py-1 rounded-lg font-semibold transition-colors cursor-pointer ${
+                        currency === cur
+                          ? "bg-[var(--bento-card)] text-[var(--bento-text)] border border-[var(--bento-border)]"
+                          : "text-[var(--bento-muted)] hover:text-[var(--bento-text)]"
+                      }`}
+                    >
+                      {cur}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {activeCatalogPlans.map((planItem) => {
+                const isCurrent = entitlements?.effectivePlanCode === planItem.plan;
+                const price =
+                  currency === "NGN"
+                    ? billingInterval === "annual"
+                      ? planItem.pricing.annualNGN
+                      : planItem.pricing.monthlyNGN
+                    : billingInterval === "annual"
+                    ? planItem.pricing.annualUSD
+                    : planItem.pricing.monthlyUSD;
+
+                return (
+                  <div
+                    key={planItem.plan}
+                    className={`rounded-2xl border p-5 flex flex-col justify-between gap-4 ${
+                      isCurrent
+                        ? "border-[var(--accent-color)] bg-[var(--bento-elevated)]/40"
+                        : "border-[var(--bento-border)] bg-[var(--bento-card)]"
+                    }`}
+                  >
+                    <div className="space-y-4">
+                      <div className="flex items-start justify-between gap-3">
+                        <div>
+                          <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--accent-pill-text)]">
+                            {planItem.tier === "pro" ? "Full Creative OS" : "Starter Tier"}
+                          </p>
+                          <h3 className="text-lg font-bold text-[var(--bento-text)] mt-0.5 tracking-tight">
+                            {planItem.name}
+                          </h3>
+                        </div>
+                        {isCurrent && (
+                          <span className="px-2.5 py-1 rounded-lg bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 text-[11px] font-bold">
+                            Current Plan
                           </span>
                         )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+                      </div>
+
+                      <p className="text-xs text-[var(--bento-muted)]">{planItem.audienceDescription}</p>
+
+                      <div className="flex items-baseline gap-1.5">
+                        <span className="text-3xl font-bold text-[var(--bento-text)] tabular-nums tracking-tight">
+                          {formatMoney(price, currency)}
+                        </span>
+                        <span className="text-xs text-[var(--bento-muted)]">
+                          {price === 0 ? "/ forever" : billingInterval === "annual" ? "/ year" : "/ month"}
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-3 gap-2 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] p-3 text-center">
+                        <div>
+                          <p className="text-[10px] text-[var(--bento-muted)]">Storage</p>
+                          <p className="text-xs font-bold text-[var(--bento-text)] tabular-nums">
+                            {Math.round(planItem.storageMB / 1024)} GB
+                          </p>
+                        </div>
+                        <div>
+                          <p className="text-[10px] text-[var(--bento-muted)]">Briefs / mo</p>
+                          <p className="text-xs font-bold text-[var(--bento-text)] tabular-nums">
+                            {planItem.productionRequests}
+                          </p>
+                        </div>
+                        <div>
+                          <p className="text-[10px] text-[var(--bento-muted)]">Revisions</p>
+                          <p className="text-xs font-bold text-[var(--bento-text)] tabular-nums">
+                            {planItem.revisions}
+                          </p>
+                        </div>
+                      </div>
+
+                      <ul className="space-y-2">
+                        {planItem.features.map((feat) => (
+                          <li key={feat} className="flex items-start gap-2 text-xs text-[var(--bento-text)]">
+                            <Check className="w-3.5 h-3.5 text-emerald-500 shrink-0 mt-0.5" />
+                            <span>{feat}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+
+                    <div className="space-y-2 pt-3 border-t border-[var(--bento-border)]">
+                      {planItem.purchasable ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCheckoutPlan(planItem);
+                            setCheckoutError(null);
+                            setPendingCheckoutRef(null);
+                            setPendingAuthUrl(null);
+                          }}
+                          className="w-full py-2.5 px-4 rounded-xl bg-theme-accent text-white text-xs font-bold flex items-center justify-center gap-2 cursor-pointer hover:brightness-110"
+                        >
+                          <span>{isCurrent ? "Renew or Extend Pro" : `Upgrade to ${planItem.name}`}</span>
+                          <ArrowUpRight className="w-4 h-4" />
+                        </button>
+                      ) : (
+                        entitlements?.effectiveTier === "pro" && (
+                          <button
+                            type="button"
+                            onClick={() => setShowCancelModal("downgrade")}
+                            className="w-full py-2.5 px-4 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] hover:bg-[var(--bento-bg)] text-xs font-bold text-[var(--bento-text)] cursor-pointer"
+                          >
+                            Switch to Starter Plan
+                          </button>
+                        )
+                      )}
+
+                      {isCurrent && entitlements?.effectiveTier === "pro" && !entitlements.cancelAtPeriodEnd && (
+                        <button
+                          type="button"
+                          onClick={() => setShowCancelModal("cancel")}
+                          className="w-full py-2 px-4 rounded-xl text-[11px] font-semibold text-[var(--bento-muted)] hover:text-red-500 cursor-pointer"
+                        >
+                          Cancel Renewal
+                        </button>
+                      )}
+
+                      <p className="text-[11px] text-[var(--bento-subtle)] leading-snug">
+                        {planItem.downgradePolicy}
+                      </p>
+                    </div>
+                  </div>
+                );
+              })}
             </div>
+
+            {upcomingCatalogPlans.length > 0 && (
+              <div className="space-y-2 pt-2">
+                <h3 className="text-[11px] font-bold uppercase tracking-wider text-[var(--bento-muted)]">
+                  Scheduled Expansion Tiers (Not Yet Self-Serve)
+                </h3>
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+                  {upcomingCatalogPlans.map((exp) => (
+                    <div
+                      key={exp.plan}
+                      className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] p-3 space-y-1 opacity-85"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-bold text-[var(--bento-text)] truncate">{exp.label}</span>
+                        <span className="text-[10px] font-semibold text-[var(--bento-muted)]">Soon</span>
+                      </div>
+                      <p className="text-[11px] text-[var(--bento-muted)] line-clamp-2">{exp.tagline}</p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+      </section>
+
+      {/* 3. BENEFITS & ACCESS (Collapsible) */}
+      <section className="bento-card overflow-hidden">
+        <button
+          type="button"
+          onClick={() => setOpenBenefits((prev) => !prev)}
+          className="w-full flex items-center justify-between gap-3 px-5 py-4 text-left hover:bg-[var(--bento-elevated)]/60 transition-colors cursor-pointer"
+          aria-expanded={openBenefits}
+        >
+          <div className="flex items-center gap-2.5">
+            <Info className="w-4 h-4 text-[var(--accent-pill-text)] shrink-0" />
+            <div>
+              <h2 className="text-sm font-bold text-[var(--bento-text)]">
+                Benefits &amp; Access
+              </h2>
+              <p className="text-[11px] text-[var(--bento-muted)]">
+                Usage headroom, included workspace allowances, Pro unlocks, and Studio production scope
+              </p>
+            </div>
+          </div>
+          {openBenefits ? (
+            <ChevronDown className="w-4 h-4 text-[var(--bento-muted)] shrink-0" />
+          ) : (
+            <ChevronRight className="w-4 h-4 text-[var(--bento-muted)] shrink-0" />
           )}
-        </div>
-      </div>
+        </button>
+
+        {openBenefits && (
+          <div className="border-t border-[var(--bento-border)] p-5 space-y-4">
+            <p className="text-xs text-[var(--bento-muted)] leading-relaxed">
+              <span className="font-bold text-[var(--bento-text)]">How KeedoHub Billing Works: </span>
+              Workspace membership unlocks Artist OS infrastructure, library capacity, Creative Brain depth,
+              monthly studio brief allowances, and structured revision rounds. Bespoke KeedoHub Studio commissions
+              are quoted transparently per brief.
+            </p>
+
+            {discovery && (
+              <div className="space-y-3 pt-2 border-t border-[var(--bento-border)]">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  {[
+                    { label: "Vault Storage", pct: discovery.usageHeadroom.storagePct },
+                    { label: "Studio Briefs", pct: discovery.usageHeadroom.requestsPct },
+                    { label: "Studio Generations", pct: discovery.usageHeadroom.generationsPct },
+                    { label: "Clean Exports", pct: discovery.usageHeadroom.exportsPct },
+                  ].map((meter) => (
+                    <div
+                      key={meter.label}
+                      className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] p-2.5 space-y-1.5"
+                    >
+                      <div className="flex items-center justify-between text-[10px]">
+                        <span className="font-semibold text-[var(--bento-muted)]">{meter.label}</span>
+                        <span className="font-mono font-bold text-[var(--bento-text)] tabular-nums">{meter.pct}%</span>
+                      </div>
+                      <div className="h-1 w-full rounded-full bg-[var(--bento-card)] overflow-hidden">
+                        <div
+                          className={`h-full transition-all ${
+                            meter.pct >= 80 ? "bg-[var(--accent-color)]" : "bg-emerald-500"
+                          }`}
+                          style={{ width: `${Math.min(100, meter.pct)}%` }}
+                        />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                {discovery.usageHeadroom.nearLimitReasons.length > 0 && (
+                  <div className="rounded-xl border border-[var(--accent-border)] bg-[var(--accent-color)]/5 px-3 py-2 text-[11px] text-[var(--bento-text)]">
+                    <span className="font-bold">Headroom Notice: </span>
+                    {discovery.usageHeadroom.nearLimitReasons.join(" · ")}
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
+                  {[
+                    {
+                      title: "Included in Current Plan",
+                      items: discovery.breakdown.includedInCurrentPlan,
+                      tone: "border-[var(--bento-border)]",
+                    },
+                    {
+                      title: "Unlocked with Pro",
+                      items: discovery.breakdown.unlockedWithPro,
+                      tone: "border-[var(--accent-border)]",
+                    },
+                    {
+                      title: "Bespoke Studio Production",
+                      items: discovery.breakdown.bespokeStudioServices,
+                      tone: "border-[var(--bento-border)]",
+                    },
+                    {
+                      title: "Expansion Roadmap",
+                      items: discovery.breakdown.futureExpansionRoadmap,
+                      tone: "border-[var(--bento-border)] opacity-85",
+                    },
+                  ].map((col) => (
+                    <div
+                      key={col.title}
+                      className={`rounded-2xl border ${col.tone} bg-[var(--bento-elevated)] p-3.5 space-y-2`}
+                    >
+                      <h3 className="text-[11px] font-bold uppercase tracking-wider text-[var(--bento-text)]">
+                        {col.title}
+                      </h3>
+                      <ul className="space-y-2">
+                        {col.items.map((item) => (
+                          <li key={item.label} className="text-[11px] leading-snug">
+                            <span className="font-semibold text-[var(--bento-text)] block">{item.label}</span>
+                            <span className="text-[var(--bento-muted)]">{item.detail}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+      </section>
+
+      {/* 4. BILLING & PAYMENT VERIFICATION (Collapsible) */}
+      <section className="bento-card overflow-hidden">
+        <button
+          type="button"
+          onClick={() => setOpenVerification((prev) => !prev)}
+          className="w-full flex items-center justify-between gap-3 px-5 py-4 text-left hover:bg-[var(--bento-elevated)]/60 transition-colors cursor-pointer"
+          aria-expanded={openVerification}
+        >
+          <div className="flex items-center gap-2.5">
+            <RotateCcw className="w-4 h-4 text-[var(--accent-pill-text)] shrink-0" />
+            <div>
+              <h2 className="text-sm font-bold text-[var(--bento-text)]">
+                Billing &amp; Payment Verification
+              </h2>
+              <p className="text-[11px] text-[var(--bento-muted)]">
+                Verify a Paystack or Flutterwave checkout reference and inspect gateway readiness
+              </p>
+            </div>
+          </div>
+          {openVerification ? (
+            <ChevronDown className="w-4 h-4 text-[var(--bento-muted)] shrink-0" />
+          ) : (
+            <ChevronRight className="w-4 h-4 text-[var(--bento-muted)] shrink-0" />
+          )}
+        </button>
+
+        {openVerification && (
+          <div className="border-t border-[var(--bento-border)] p-5 grid grid-cols-1 md:grid-cols-2 gap-5">
+            <div className="space-y-3">
+              <p className="text-xs text-[var(--bento-muted)]">
+                Returned from checkout or hit a timeout? Enter your transaction reference to confirm status directly with your payment provider.
+              </p>
+              <form onSubmit={(e) => handleVerifyReference(e)} className="space-y-2.5">
+                <input
+                  type="text"
+                  value={verifyRefInput}
+                  onChange={(e) => setVerifyRefInput(e.target.value)}
+                  placeholder="e.g. ref_kdh_..."
+                  className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)] font-mono focus:outline-none focus:border-[var(--accent-color)]"
+                />
+                <button
+                  type="submit"
+                  disabled={verifying}
+                  className="w-full py-2 px-3 rounded-xl bg-theme-accent text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+                >
+                  {verifying ? "Verifying with Provider..." : "Verify Transaction Status"}
+                </button>
+              </form>
+            </div>
+
+            <div className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] p-4 space-y-2">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--bento-subtle)]">
+                Gateway Readiness
+              </p>
+              {providers.map((p) => (
+                <div key={p.provider} className="flex items-center justify-between text-xs py-1">
+                  <span className="font-semibold text-[var(--bento-text)]">{p.label}</span>
+                  <span
+                    className={
+                      p.configured
+                        ? "text-emerald-600 dark:text-emerald-400 font-semibold"
+                        : "text-amber-600 dark:text-amber-400 font-medium"
+                    }
+                  >
+                    {p.configured ? `Ready (${p.mode})` : "Not configured in env"}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </section>
+
+      {/* 5. PAYMENT HISTORY (Collapsible, auto-collapsed when empty) */}
+      <section className="bento-card overflow-hidden">
+        <button
+          type="button"
+          onClick={() => setOpenHistory((prev) => !prev)}
+          className="w-full flex items-center justify-between gap-3 px-5 py-4 text-left hover:bg-[var(--bento-elevated)]/60 transition-colors cursor-pointer"
+          aria-expanded={openHistory}
+        >
+          <div className="flex items-center gap-2.5">
+            <Receipt className="w-4 h-4 text-[var(--accent-pill-text)] shrink-0" />
+            <div>
+              <h2 className="text-sm font-bold text-[var(--bento-text)] tabular-nums">
+                Payment History ({transactions.length})
+              </h2>
+              <p className="text-[11px] text-[var(--bento-muted)]">
+                Verified checkouts, renewals, and transaction reference tracking
+              </p>
+            </div>
+          </div>
+          {openHistory ? (
+            <ChevronDown className="w-4 h-4 text-[var(--bento-muted)] shrink-0" />
+          ) : (
+            <ChevronRight className="w-4 h-4 text-[var(--bento-muted)] shrink-0" />
+          )}
+        </button>
+
+        {openHistory && (
+          <div className="border-t border-[var(--bento-border)] p-5">
+            {transactions.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-[var(--bento-border)] p-6 text-center space-y-1">
+                <p className="text-xs font-semibold text-[var(--bento-text)]">No billing transactions yet</p>
+                <p className="text-[11px] text-[var(--bento-muted)]">
+                  Verified checkout attempts and renewals for this workspace will appear here with reference tracking.
+                </p>
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-[var(--bento-border)] text-[10px] uppercase text-[var(--bento-muted)]">
+                      <th className="py-2 pr-3">Reference</th>
+                      <th className="py-2 pr-3">Plan</th>
+                      <th className="py-2 pr-3">Provider</th>
+                      <th className="py-2 pr-3">Amount</th>
+                      <th className="py-2 pr-3">Status</th>
+                      <th className="py-2">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--bento-border)]">
+                    {transactions.map((tx) => (
+                      <tr key={tx.id}>
+                        <td className="py-2.5 pr-3 font-mono text-[11px] text-[var(--bento-text)]">{tx.reference}</td>
+                        <td className="py-2.5 pr-3 text-[var(--bento-text)] capitalize">
+                          {tx.planCode.replace("_", " ")} ({tx.billingInterval})
+                        </td>
+                        <td className="py-2.5 pr-3 capitalize text-[var(--bento-muted)]">{tx.provider}</td>
+                        <td className="py-2.5 pr-3 font-semibold tabular-nums text-[var(--bento-text)]">
+                          {formatMoney(tx.amount, tx.currency)}
+                        </td>
+                        <td className="py-2.5 pr-3">
+                          <span
+                            className={`inline-block px-2 py-0.5 rounded-md border text-[10px] font-bold uppercase ${statusBadgeStyle(
+                              tx.status === "succeeded" ? "active" : tx.status === "pending" ? "pending" : "refunded"
+                            )}`}
+                          >
+                            {tx.status}
+                          </span>
+                        </td>
+                        <td className="py-2.5">
+                          {tx.status === "pending" ? (
+                            <button
+                              type="button"
+                              onClick={() => handleVerifyReference(undefined, tx.reference)}
+                              disabled={verifying}
+                              className="text-[11px] font-bold text-[var(--accent-pill-text)] hover:underline cursor-pointer"
+                            >
+                              Verify
+                            </button>
+                          ) : (
+                            <span className="text-[11px] text-[var(--bento-muted)]">
+                              {tx.verifiedAt ? tx.verifiedAt.slice(0, 10) : tx.createdAt.slice(0, 10)}
+                            </span>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        )}
+      </section>
 
       {/* Checkout Modal */}
       {checkoutPlan && (
@@ -920,7 +1028,7 @@ export function MembershipView({ onNotify }: MembershipViewProps) {
           >
             <div className="flex items-start justify-between gap-3">
               <div>
-                <h3 className="font-['Space_Grotesk'] text-lg font-bold text-[var(--bento-text)]">
+                <h3 className="text-lg font-bold text-[var(--bento-text)] tracking-tight">
                   Upgrade to {checkoutPlan.name}
                 </h3>
                 <p className="text-xs text-[var(--bento-muted)]">
@@ -945,7 +1053,7 @@ export function MembershipView({ onNotify }: MembershipViewProps) {
                   Unlocks {Math.round(checkoutPlan.storageMB / 1024)} GB &amp; {checkoutPlan.revisions} revisions
                 </p>
               </div>
-              <p className="font-['Space_Grotesk'] text-xl font-bold text-[var(--bento-text)] tabular-nums">
+              <p className="text-xl font-bold text-[var(--bento-text)] tabular-nums tracking-tight">
                 {formatMoney(
                   currency === "NGN"
                     ? billingInterval === "annual"
@@ -1041,7 +1149,7 @@ export function MembershipView({ onNotify }: MembershipViewProps) {
                 type="button"
                 onClick={handleStartCheckout}
                 disabled={checkoutLoading}
-                className="px-5 py-2 rounded-xl bg-theme-accent text-xs font-bold cursor-pointer disabled:opacity-50"
+                className="px-5 py-2 rounded-xl bg-theme-accent text-white text-xs font-bold cursor-pointer disabled:opacity-50"
               >
                 {checkoutLoading ? "Initializing..." : `Pay with ${selectedProvider}`}
               </button>
@@ -1062,11 +1170,11 @@ export function MembershipView({ onNotify }: MembershipViewProps) {
             aria-modal="true"
             onClick={(e) => e.stopPropagation()}
           >
-            <h3 className="font-['Space_Grotesk'] text-lg font-bold text-[var(--bento-text)]">
+            <h3 className="text-lg font-bold text-[var(--bento-text)] tracking-tight">
               {showCancelModal === "downgrade" ? "Switch to Starter Plan" : "Cancel Subscription Renewal"}
             </h3>
             <p className="text-xs text-[var(--bento-muted)] leading-relaxed">
-              Your projects, releases, Creative DNA, uploaded files, and delivered KeedoHub Studio work are never
+              Your projects, releases, Artist DNA, uploaded files, and delivered KeedoHub Studio work are never
               deleted. Active Pro access remains through your paid period unless you choose an immediate switch.
             </p>
 

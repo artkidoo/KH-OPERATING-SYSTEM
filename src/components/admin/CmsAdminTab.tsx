@@ -78,7 +78,7 @@ export const CmsAdminTab: React.FC<CmsAdminTabProps> = ({ currentUserRole, onRef
   const [editingId, setEditingId] = useState<string | null>(null);
   const [title, setTitle] = useState("");
   const [subtitle, setSubtitle] = useState("");
-  const [pillar, setPillar] = useState<"artist" | "brand" | "creative_intelligence">("artist");
+  const [pillar, setPillar] = useState<string>("artist_releases");
   const [pillarLabel, setPillarLabel] = useState("Artist Operating System");
   const [readTime, setReadTime] = useState("5 min read");
   const [publishedAt, setPublishedAt] = useState("September 2026");
@@ -1324,13 +1324,18 @@ export const CmsAdminTab: React.FC<CmsAdminTabProps> = ({ currentUserRole, onRef
                       value={pillar}
                       disabled={!canMutateCms}
                       onChange={(e) =>
-                        setPillar(e.target.value as "artist" | "brand" | "creative_intelligence")
+                        setPillar(e.target.value as any)
                       }
                       className="w-full px-3 py-2 rounded-xl bg-theme-input border border-theme-main text-xs text-theme-main"
                     >
-                      <option value="artist">Artist OS</option>
-                      <option value="brand">Catalog &amp; Systems (Archive)</option>
-                      <option value="creative_intelligence">Creative Intelligence</option>
+                      <option value="artist_releases">Artist Releases</option>
+                      <option value="nigeria_radar">Nigeria Music Radar</option>
+                      <option value="global_radar">Global Music Radar</option>
+                      <option value="craft">The Craft</option>
+                      <option value="opportunities">Opportunities</option>
+                      <option value="artist">Artist OS (Legacy)</option>
+                      <option value="brand">Brand OS (Archive)</option>
+                      <option value="creative_intelligence">Creative Intelligence (Legacy)</option>
                     </select>
                   </div>
                   <div>

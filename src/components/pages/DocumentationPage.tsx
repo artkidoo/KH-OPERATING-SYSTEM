@@ -113,7 +113,7 @@ export const DocumentationPage: React.FC<PageProps> = ({ onNavigateTab }) => {
               href="#career-kits"
               className="workspace-os-row block px-3 py-2 rounded-xl text-xs font-semibold text-[var(--bento-text)] hover:text-theme-accent transition-colors"
             >
-              3. Post-Release Promo &amp; Career Kits
+              3. Promotion, Deliverables &amp; Documents
             </a>
             <a
               href="#creative-brain"
@@ -212,13 +212,13 @@ export const DocumentationPage: React.FC<PageProps> = ({ onNavigateTab }) => {
             </div>
           </section>
 
-          {/* Section 3: Post-Release Promo & Career Kits */}
+          {/* Section 3: Promotion, Deliverables & Documents */}
           <section id="career-kits" className="workspace-os-glass p-5 sm:p-6 space-y-3">
             <h2 className="font-['Space_Grotesk'] text-xl sm:text-2xl font-bold">
-              3. Post-Release Promo &amp; Career Kits
+              3. Promotion, Deliverables &amp; Documents
             </h2>
             <p className="text-xs sm:text-sm text-[var(--bento-muted)] leading-relaxed">
-              Artist OS organizes canonical Artist DNA, post-release Content Engine prompts, and structured artist career documents (<code>epk</code>, <code>release_schedule</code>, <code>press_kit</code>, and <code>artist_bio</code>) so releases keep gaining traction long after distribution.
+              Artist OS organizes canonical Artist DNA, Promotion &amp; Deliverables promo plans, and verified Artist Documents (<code>epk</code>, <code>release_schedule</code>, <code>press_kit</code>, and <code>artist_bio</code>) so releases keep gaining traction long after distribution.
             </p>
           </section>
 

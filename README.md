@@ -23,12 +23,12 @@ KeedoHub replaces scattered toolsets with a unified artist career workspace and 
 
 ## 2. Core Artist Capabilities (RELEASE → CREATE → PROMOTE → DISCOVER → GROW)
 
-1. **Artist DNA & Profile:** Establish sonic identity, genre, bio, visual direction, press references, streaming/social links, and public showcase parameters (`ArtistProfileView`).
-2. **Release Launch Room & Artwork Studio:** Cover-artwork-first gating (`ADR-006`), tracklist & private audio attachment, smart-link pages (`/r/:slug`), public fan capture (`/public/artists/:slug`), timeline milestones, content plans, artist-entered outcome tracking, and illustrated artwork generation (`ArtistArtworkStudio`).
-3. **Creative Dept & My Work:** Creative requests, multi-stage production pipeline, internal QC, client review & approvals, version history, revision caps, and encrypted vault storage (`LibraryView`, `RequestsView`, `ClientReviewRoom`, `ProjectsView`).
-4. **Documents & Agreements:** Governed document generation for EPKs, bios, contracts, split sheets, and pitch briefs (`DocumentsHub`).
-5. **Growth Hub, Opportunities & Discovery:** Audience analytics, Fan CRM with explicit consent verification, verified curator discovery & playlist submissions (`/api/public/discovery`), career opportunities, and collaborator discovery.
-6. **Career Journey & Personalized Feed:** Daily cadence signals, return prompts, and milestone tracking on the `Home` destination.
+1. **Artist DNA & Profile:** Establish sonic identity, genre, bio, visual direction, press references, streaming/social links, and public showcase parameters (`ArtistProfileView`, accessible via profile/account triggers).
+2. **Releases (`ReleasesView`):** One canonical release experience consolidating cover-artwork-first gating (`ADR-006`), release metadata, tracklist & private audio attachment, smart-link pages (`/r/:slug`), promo rollout packs, readiness checks, and automatic **KH Culture** release announcement publishing when status becomes `released`.
+3. **Promotion & Deliverables (`PromotionDeliverablesView`) & Opportunities (`ArtistOpportunitiesPanel`):** Promotional assets, briefs, deliverables tracking, curated discovery opportunities, and studio pipeline coordination.
+4. **Documents (`DocumentsHub`):** One unified Artist Press, Release, Rights & Career document library filtered by category (`All`, `Press`, `Release`, `Rights & Admin`, `Career`) with status-aware collapsible sections, request verification, and approved PDF/HTML/Print export.
+5. **Membership (`MembershipView`):** Collapsible single-page billing and quota management across Starter and Pro artist tiers with Paystack/Flutterwave server-verified checkout.
+6. **Home & Career Journey (`ArtistHome`, `ArtistCareerJourneyView`, `ArtistPersonalizedFeedView`):** Active release readiness, daily cadence signals, persisted next actions, and culture pulse.
 
 ---
 
@@ -36,11 +36,11 @@ KeedoHub replaces scattered toolsets with a unified artist career workspace and 
 
 ### Five Canonical Member Destinations (`WorkspaceShell`)
 Every member workspace renders inside a single unified workspace shell with 5 primary destinations:
-1. **Home** (`ArtistHome`, `ArtistCareerJourneyView`, `ArtistPersonalizedFeedView`, `ArtistCareerMapPanel`): Career map, objectives, milestones, persistent Next Actions (Dismiss, Snooze, Complete, Reopen), release attribution, and culture pulse.
-2. **Creative Dept** (`CreativeDepartmentView`): Releases & Release Launch Room, Artwork Studio, Creative Catalog, Content Engine, Growth Hub, Opportunities, Career Kits, and Playbooks.
+1. **Home** (`ArtistHome`, `ArtistCareerJourneyView`, `ArtistPersonalizedFeedView`, `ArtistCareerMapPanel`): Active release readiness, career objectives, milestones, persistent Next Actions, and culture pulse.
+2. **Creative Dept** (`CreativeDepartmentView`): Streamlined into 3 artist destinations — **Releases** (`ReleasesView`), **Promotion & Deliverables** (`PromotionDeliverablesView`), and **Opportunities** (`ArtistOpportunitiesPanel`). Internal production/artwork tooling stays admin-only (`ArtistArtworkAdminPanel`).
 3. **My Work** (`MyWorkView`): Creative Requests, Review & Approvals, Projects, and Library (master audio and deliverables).
-4. **Documents** (`DocumentsHub`): Artist press kits, bios, contracts, and pitch materials.
-5. **Membership** (`MembershipView`): Artist Free & Pro tiers, infrastructure usage meters, and Paystack/Flutterwave server-verified billing.
+4. **Documents** (`DocumentsHub`): Unified Press, Release, Rights & Admin, and Career document library.
+5. **Membership** (`MembershipView`): Starter & Pro artist tiers, infrastructure usage meters, collapsible plan/verification/history disclosures, and Paystack/Flutterwave billing.
 
 > **Artist DNA & Settings:** Reachable via profile, onboarding, and shell header/footer triggers without expanding top-level navigation tabs.
 
@@ -74,8 +74,8 @@ KH-OPERATING-SYSTEM/
 │   └── PRODUCTION_READINESS_CHECKLIST.md# Operator database/secret/provider audit checklist
 ├── src/
 │   ├── components/
-│   │   ├── workspace/               # WorkspaceShell, ArtistHome, CreativeDepartmentView, ReleaseLaunchRoom, etc.
-│   │   ├── admin/                   # AdminDashboard, Operations/Moderation/CMS/BrandRoom tabs
+│   │   ├── workspace/               # WorkspaceShell, ArtistHome, CreativeDepartmentView, ReleasesView, PromotionDeliverablesView, DocumentsHub, etc.
+│   │   ├── admin/                   # AdminDashboard, ArtistArtworkAdminPanel, Operations/Moderation/CMS tabs
 │   │   ├── culture/                 # Culture Hub, Pulse & Native Promotions
 │   │   ├── public/                  # Artist landing, public artist/release/smart-link pages, blog & portfolio
 │   │   └── MembershipView.tsx       # Membership tiers & checkout UI

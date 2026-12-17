@@ -254,7 +254,7 @@ function buildWorkspaceArtistArtworkQuota(workspaceId: string) {
   };
 }
 
-function presentArtworkProjectForMember(
+function presentArtworkProjectForAdmin(
   project: ArtistArtworkProjectRecord,
   workspaceId: string
 ) {
@@ -280,9 +280,9 @@ function presentArtworkProjectForMember(
       likenessConsentGranted: ref.likenessConsentGranted,
       consentTimestamp: ref.consentTimestamp,
       uploadedAt: ref.uploadedAt,
-      fileUrl: `/api/workspaces/${encodeURIComponent(
+      fileUrl: `/api/admin/artwork-studio/workspaces/${encodeURIComponent(
         workspaceId
-      )}/artist-artwork/projects/${encodeURIComponent(project.id)}/references/${encodeURIComponent(
+      )}/projects/${encodeURIComponent(project.id)}/references/${encodeURIComponent(
         ref.id
       )}/file`,
     })),
@@ -303,11 +303,9 @@ function presentArtworkProjectForMember(
       height: rev.height,
       sizeBytes: rev.sizeBytes,
       sha256: rev.sha256,
-      fileUrl: `/api/workspaces/${encodeURIComponent(
-        workspaceId
-      )}/artist-artwork/projects/${encodeURIComponent(project.id)}/revisions/${encodeURIComponent(
-        rev.id
-      )}/file`,
+      fileUrl: `/api/admin/artwork-studio/projects/${encodeURIComponent(
+        project.id
+      )}/revisions/${encodeURIComponent(rev.id)}/file`,
       revisionNotes: rev.revisionNotes,
       adjustments: rev.adjustments,
       moderationStatus: rev.moderationStatus,
@@ -327,6 +325,7 @@ function presentArtworkProjectForMember(
     updatedAt: project.updatedAt,
   };
 }
+const presentArtworkProjectForMember = presentArtworkProjectForAdmin;
 
 function findBlockedTermMatch(texts: Array<string | undefined>, blockedTerms: string[]): string | null {
   if (!blockedTerms || blockedTerms.length === 0) return null;
@@ -415,16 +414,162 @@ export function registerArtistArtworkRoutes(
   } = deps;
 
   // =========================================================================
-  // ARTIST WORKSPACE ILLUSTRATED ARTWORK STUDIO ROUTES
+  // ARTIST-FACING WORKSPACE ARTWORK STUDIO BLOCK (ADMIN-ONLY IN PHASE 2)
+  // =========================================================================
+
+  apiRouter.all(
+    "/workspaces/:workspaceId/artist-artwork*",
+    requireAuth,
+    (_req: Request, res: Response) => {
+      return res.status(403).json({
+        error: "Forbidden: Internal Artwork Studio is restricted to authorized KeedoHub production admins.",
+        code: "ARTWORK_STUDIO_ADMIN_ONLY",
+      });
+    }
+  );
+
+  // =========================================================================
+  // ADMIN MASTER CREATIVE CATALOG & WORKSPACE PRODUCTION DIRECTORY
+  // =========================================================================
+
+  const MASTER_CREATIVE_CATALOG_ITEMS = [
+    {
+      id: "single-cover-artwork",
+      title: "Cover Artwork & Single Packaging",
+      category: "release_artwork",
+      deliverableFormat: "3000×3000px 300DPI Master + Social Crops",
+      tierAccess: "free",
+      estimatedTurnaround: "3–5 days",
+      description: "Flagship single cover art engineered for Spotify, Apple Music, and editorial pitch decks.",
+    },
+    {
+      id: "ep-album-packaging",
+      title: "EP / Album Packaging & Tracklist Art",
+      category: "release_artwork",
+      deliverableFormat: "3000×3000px Front + Back Tracklist + Vinyl Sleeve Specs",
+      tierAccess: "pro",
+      estimatedTurnaround: "5–7 days",
+      description: "Full multi-surface release packaging system with alternate vinyl/digital crops and back cover layout.",
+    },
+    {
+      id: "motion-canvas-visuals",
+      title: "Spotify Canvas & Motion Cover Loop",
+      category: "motion_visual",
+      deliverableFormat: "9:16 8s Loop MP4 + 1:1 Apple Motion",
+      tierAccess: "pro",
+      estimatedTurnaround: "3–5 days",
+      description: "Animated cover extensions and looping playback visuals matching your approved release artwork.",
+    },
+    {
+      id: "announcement-rollout-pack",
+      title: "Release Announcement & Pre-Save Pack",
+      category: "social_promo",
+      deliverableFormat: "1:1 Feed, 4:5 Portrait, 9:16 Story Suite",
+      tierAccess: "free",
+      estimatedTurnaround: "2–4 days",
+      description: "Coordinated announcement cards, pre-save teasers, and Out Now graphics anchored to cover artwork.",
+    },
+    {
+      id: "streaming-banners",
+      title: "DSP Profile Headers & Storefront Banners",
+      category: "social_promo",
+      deliverableFormat: "Spotify Header, Apple Music, YouTube Banner",
+      tierAccess: "free",
+      estimatedTurnaround: "2–3 days",
+      description: "Platform-compliant profile header updates aligned with your upcoming release aesthetic.",
+    },
+    {
+      id: "press-kit-epk",
+      title: "Artist Press Kit & Bio Deck",
+      category: "press_media",
+      deliverableFormat: "Editorial PDF + Web Press Kit Assets",
+      tierAccess: "free",
+      estimatedTurnaround: "3–5 days",
+      description: "Editorial biography layout, press photo framing, and pitch one-sheet ready for media outlets.",
+    },
+    {
+      id: "pitch-one-sheet",
+      title: "Curator & Radio Pitch One-Sheet",
+      category: "press_media",
+      deliverableFormat: "Clean 1-Page Editorial PDF + Track Credits",
+      tierAccess: "pro",
+      estimatedTurnaround: "2–4 days",
+      description: "Concise release summary pairing sonic direction, cover art, and key press angles.",
+    },
+    {
+      id: "short-form-teasers",
+      title: "Short-Form Teaser Reels & Sound Hooks",
+      category: "motion_visual",
+      deliverableFormat: "3× 9:16 Vertical Cuts (TikTok / Reels / Shorts)",
+      tierAccess: "pro",
+      estimatedTurnaround: "4–6 days",
+      description: "Edited vertical lyric and sound hook clips framing audio moments for discovery platforms.",
+    },
+  ];
+
+  apiRouter.get(
+    "/admin/artwork-studio/catalog",
+    requireAuth,
+    requireAdmin(["super_admin", "admin", "support"]),
+    (_req: Request, res: Response) => {
+      const directions = getAllResolvedDirections();
+      res.json({
+        success: true,
+        directions,
+        catalogTemplates: MASTER_CREATIVE_CATALOG_ITEMS,
+      });
+    }
+  );
+
+  apiRouter.get(
+    "/admin/artwork-studio/workspaces",
+    requireAuth,
+    requireAdmin(["super_admin", "admin", "support"]),
+    (_req: Request, res: Response) => {
+      const allProjects = db.getAllArtistArtworkProjects();
+      const artistWorkspaces = db
+        .getAllWorkspaces()
+        .filter((w) => w.identityType === "artist")
+        .map((w) => {
+          const dna = db.getArtistDNA(w.id);
+          const releases = db
+            .getReleases(w.id)
+            .filter((r) => !r.archived && r.status !== "cancelled")
+            .map((r) => ({
+              id: r.id,
+              title: r.title,
+              releaseType: r.releaseType,
+              releaseDate: r.releaseDate,
+              status: r.status,
+              coverUrl: r.coverUrl,
+            }));
+          const wsProjects = allProjects.filter((p) => p.workspaceId === w.id && p.status !== "archived");
+          return {
+            id: w.id,
+            name: w.name,
+            artistName: dna?.artistName || dna?.artistIdentity || w.name,
+            genre: dna?.genre || "",
+            releaseCount: releases.length,
+            projectCount: wsProjects.length,
+            releases,
+          };
+        });
+      res.json({ success: true, workspaces: artistWorkspaces });
+    }
+  );
+
+  // =========================================================================
+  // ADMIN WORKSPACE ARTWORK PRODUCTION ROUTES
   // =========================================================================
 
   apiRouter.get(
-    "/workspaces/:workspaceId/artist-artwork/overview",
+    "/admin/artwork-studio/workspaces/:workspaceId/overview",
     requireAuth,
-    requireWorkspaceAccess,
-    requireWorkspaceIdentity("artist"),
+    requireAdmin(["super_admin", "admin", "support"]),
     (req: any, res: Response) => {
       const workspaceId = req.params.workspaceId;
+      const ws = db.getWorkspaceById(workspaceId);
+      if (!ws) return res.status(404).json({ error: "Workspace not found" });
       const config = getResolvedAdminArtworkConfig();
       const provider = getActiveArtworkProvider();
       const capabilities = provider.getCapabilities(config.preferredModel);
@@ -433,7 +578,7 @@ export function registerArtistArtworkRoutes(
       const projects = db
         .getArtistArtworkProjects(workspaceId)
         .filter((p) => p.status !== "archived")
-        .map((p) => presentArtworkProjectForMember(p, workspaceId));
+        .map((p) => presentArtworkProjectForAdmin(p, workspaceId));
       const artistContextDefaults = buildArtistContextFromDna(workspaceId);
       const releases = db
         .getReleases(workspaceId)
@@ -466,17 +611,13 @@ export function registerArtistArtworkRoutes(
   );
 
   apiRouter.post(
-    "/workspaces/:workspaceId/artist-artwork/projects",
+    "/admin/artwork-studio/workspaces/:workspaceId/projects",
     requireAuth,
-    requireWorkspaceAccess,
-    requireWorkspaceIdentity("artist"),
+    requireAdmin(["super_admin", "admin"]),
     (req: any, res: Response) => {
       const workspaceId = req.params.workspaceId;
-      if (!canEditWorkspaceContent(req.user!, workspaceId)) {
-        return res
-          .status(403)
-          .json({ error: "Forbidden: Insufficient permissions to create artwork projects" });
-      }
+      const ws = db.getWorkspaceById(workspaceId);
+      if (!ws) return res.status(404).json({ error: "Workspace not found" });
 
       const body = req.body || {};
       const defaults = buildArtistContextFromDna(workspaceId);
@@ -600,10 +741,9 @@ export function registerArtistArtworkRoutes(
   );
 
   apiRouter.get(
-    "/workspaces/:workspaceId/artist-artwork/projects/:projectId",
+    "/admin/artwork-studio/workspaces/:workspaceId/projects/:projectId",
     requireAuth,
-    requireWorkspaceAccess,
-    requireWorkspaceIdentity("artist"),
+    requireAdmin(["super_admin", "admin", "support"]),
     (req: any, res: Response) => {
       const { workspaceId, projectId } = req.params;
       const project = db.getArtistArtworkProjectById(projectId, workspaceId);
@@ -611,24 +751,18 @@ export function registerArtistArtworkRoutes(
         return res.status(404).json({ error: "Artwork project not found" });
       }
       res.json({
-        project: presentArtworkProjectForMember(project, workspaceId),
+        project: presentArtworkProjectForAdmin(project, workspaceId),
         quota: buildWorkspaceArtistArtworkQuota(workspaceId),
       });
     }
   );
 
   apiRouter.put(
-    "/workspaces/:workspaceId/artist-artwork/projects/:projectId",
+    "/admin/artwork-studio/workspaces/:workspaceId/projects/:projectId",
     requireAuth,
-    requireWorkspaceAccess,
-    requireWorkspaceIdentity("artist"),
+    requireAdmin(["super_admin", "admin"]),
     (req: any, res: Response) => {
       const { workspaceId, projectId } = req.params;
-      if (!canEditWorkspaceContent(req.user!, workspaceId)) {
-        return res
-          .status(403)
-          .json({ error: "Forbidden: Insufficient permissions to update artwork project" });
-      }
       const existing = db.getArtistArtworkProjectById(projectId, workspaceId);
       if (!existing) {
         return res.status(404).json({ error: "Artwork project not found" });
@@ -789,17 +923,11 @@ export function registerArtistArtworkRoutes(
   );
 
   apiRouter.delete(
-    "/workspaces/:workspaceId/artist-artwork/projects/:projectId",
+    "/admin/artwork-studio/workspaces/:workspaceId/projects/:projectId",
     requireAuth,
-    requireWorkspaceAccess,
-    requireWorkspaceIdentity("artist"),
+    requireAdmin(["super_admin", "admin"]),
     (req: any, res: Response) => {
       const { workspaceId, projectId } = req.params;
-      if (!canDeleteWorkspaceContent(req.user!, workspaceId)) {
-        return res
-          .status(403)
-          .json({ error: "Forbidden: Insufficient permissions to delete artwork project" });
-      }
       const existing = db.getArtistArtworkProjectById(projectId, workspaceId);
       if (!existing) {
         return res.status(404).json({ error: "Artwork project not found" });
@@ -854,17 +982,11 @@ export function registerArtistArtworkRoutes(
   // ---- Private Visual Reference Uploads & Authorized Streaming ----
 
   apiRouter.post(
-    "/workspaces/:workspaceId/artist-artwork/projects/:projectId/references",
+    "/admin/artwork-studio/workspaces/:workspaceId/projects/:projectId/references",
     requireAuth,
-    requireWorkspaceAccess,
-    requireWorkspaceIdentity("artist"),
+    requireAdmin(["super_admin", "admin"]),
     (req: any, res: Response) => {
       const { workspaceId, projectId } = req.params;
-      if (!canEditWorkspaceContent(req.user!, workspaceId)) {
-        return res
-          .status(403)
-          .json({ error: "Forbidden: Insufficient permissions to upload artwork references" });
-      }
 
       const config = getResolvedAdminArtworkConfig();
       if (!config.allowReferenceUpload) {
@@ -964,10 +1086,9 @@ export function registerArtistArtworkRoutes(
   );
 
   apiRouter.get(
-    "/workspaces/:workspaceId/artist-artwork/projects/:projectId/references/:refId/file",
+    "/admin/artwork-studio/workspaces/:workspaceId/projects/:projectId/references/:refId/file",
     requireAuth,
-    requireWorkspaceAccess,
-    requireWorkspaceIdentity("artist"),
+    requireAdmin(["super_admin", "admin", "support"]),
     (req: any, res: Response) => {
       const { workspaceId, projectId, refId } = req.params;
       const project = db.getArtistArtworkProjectById(projectId, workspaceId);
@@ -987,17 +1108,11 @@ export function registerArtistArtworkRoutes(
   );
 
   apiRouter.delete(
-    "/workspaces/:workspaceId/artist-artwork/projects/:projectId/references/:refId",
+    "/admin/artwork-studio/workspaces/:workspaceId/projects/:projectId/references/:refId",
     requireAuth,
-    requireWorkspaceAccess,
-    requireWorkspaceIdentity("artist"),
+    requireAdmin(["super_admin", "admin"]),
     (req: any, res: Response) => {
       const { workspaceId, projectId, refId } = req.params;
-      if (!canEditWorkspaceContent(req.user!, workspaceId)) {
-        return res
-          .status(403)
-          .json({ error: "Forbidden: Insufficient permissions to remove artwork references" });
-      }
       const project = db.getArtistArtworkProjectById(projectId, workspaceId);
       if (!project) return res.status(404).json({ error: "Artwork project not found" });
       const ref = (project.references || []).find((r) => r.id === refId);
@@ -1010,7 +1125,7 @@ export function registerArtistArtworkRoutes(
       }));
       res.json({
         success: true,
-        project: presentArtworkProjectForMember(updated!, workspaceId),
+        project: presentArtworkProjectForAdmin(updated!, workspaceId),
       });
     }
   );
@@ -1018,18 +1133,12 @@ export function registerArtistArtworkRoutes(
   // ---- Artwork Generation, Refinement, Cancellation & Private Revision Streaming ----
 
   apiRouter.post(
-    "/workspaces/:workspaceId/artist-artwork/projects/:projectId/generate",
+    "/admin/artwork-studio/workspaces/:workspaceId/projects/:projectId/generate",
     requireAuth,
-    requireWorkspaceAccess,
-    requireWorkspaceIdentity("artist"),
+    requireAdmin(["super_admin", "admin"]),
     aiRateLimit,
     async (req: any, res: Response) => {
       const { workspaceId, projectId } = req.params;
-      if (!canEditWorkspaceContent(req.user!, workspaceId)) {
-        return res
-          .status(403)
-          .json({ error: "Forbidden: Insufficient permissions to develop artwork" });
-      }
 
       const config = getResolvedAdminArtworkConfig();
       if (!config.enabled) {
@@ -1462,17 +1571,11 @@ export function registerArtistArtworkRoutes(
   );
 
   apiRouter.post(
-    "/workspaces/:workspaceId/artist-artwork/projects/:projectId/cancel",
+    "/admin/artwork-studio/workspaces/:workspaceId/projects/:projectId/cancel",
     requireAuth,
-    requireWorkspaceAccess,
-    requireWorkspaceIdentity("artist"),
+    requireAdmin(["super_admin", "admin"]),
     (req: any, res: Response) => {
       const { workspaceId, projectId } = req.params;
-      if (!canEditWorkspaceContent(req.user!, workspaceId)) {
-        return res
-          .status(403)
-          .json({ error: "Forbidden: Insufficient permissions to cancel artwork development" });
-      }
       const project = db.getArtistArtworkProjectById(projectId, workspaceId);
       if (!project) return res.status(404).json({ error: "Artwork project not found" });
 
@@ -1490,7 +1593,7 @@ export function registerArtistArtworkRoutes(
           ...(project.generationJob || {}),
           status: "cancelled",
           finishedAt: new Date().toISOString(),
-          errorMessage: "Artwork development cancelled by artist.",
+          errorMessage: "Artwork development cancelled by studio admin.",
           errorCode: "CANCELLED",
         },
         updatedBy: req.user!.id,
@@ -1498,16 +1601,15 @@ export function registerArtistArtworkRoutes(
 
       res.json({
         success: true,
-        project: presentArtworkProjectForMember(updated!, workspaceId),
+        project: presentArtworkProjectForAdmin(updated!, workspaceId),
       });
     }
   );
 
   apiRouter.get(
-    "/workspaces/:workspaceId/artist-artwork/projects/:projectId/revisions/:revisionId/file",
+    "/admin/artwork-studio/workspaces/:workspaceId/projects/:projectId/revisions/:revisionId/file",
     requireAuth,
-    requireWorkspaceAccess,
-    requireWorkspaceIdentity("artist"),
+    requireAdmin(["super_admin", "admin", "support"]),
     (req: any, res: Response) => {
       const { workspaceId, projectId, revisionId } = req.params;
       const project = db.getArtistArtworkProjectById(projectId, workspaceId);
@@ -1529,17 +1631,11 @@ export function registerArtistArtworkRoutes(
   // ---- Approval, Deterministic Master Export, & Library / Release Cover Integration ----
 
   apiRouter.post(
-    "/workspaces/:workspaceId/artist-artwork/projects/:projectId/approve",
+    "/admin/artwork-studio/workspaces/:workspaceId/projects/:projectId/approve",
     requireAuth,
-    requireWorkspaceAccess,
-    requireWorkspaceIdentity("artist"),
+    requireAdmin(["super_admin", "admin"]),
     (req: any, res: Response) => {
       const { workspaceId, projectId } = req.params;
-      if (!canEditWorkspaceContent(req.user!, workspaceId)) {
-        return res
-          .status(403)
-          .json({ error: "Forbidden: Insufficient permissions to approve artwork concepts" });
-      }
       const project = db.getArtistArtworkProjectById(projectId, workspaceId);
       if (!project) return res.status(404).json({ error: "Artwork project not found" });
 
@@ -1575,24 +1671,18 @@ export function registerArtistArtworkRoutes(
       );
 
       res.json({
-        project: presentArtworkProjectForMember(updated!, workspaceId),
+        project: presentArtworkProjectForAdmin(updated!, workspaceId),
         quota: buildWorkspaceArtistArtworkQuota(workspaceId),
       });
     }
   );
 
   apiRouter.post(
-    "/workspaces/:workspaceId/artist-artwork/projects/:projectId/export",
+    "/admin/artwork-studio/workspaces/:workspaceId/projects/:projectId/export",
     requireAuth,
-    requireWorkspaceAccess,
-    requireWorkspaceIdentity("artist"),
+    requireAdmin(["super_admin", "admin"]),
     async (req: any, res: Response) => {
       const { workspaceId, projectId } = req.params;
-      if (!canEditWorkspaceContent(req.user!, workspaceId)) {
-        return res
-          .status(403)
-          .json({ error: "Forbidden: Insufficient permissions to export artwork" });
-      }
       const project = db.getArtistArtworkProjectById(projectId, workspaceId);
       if (!project) return res.status(404).json({ error: "Artwork project not found" });
 
@@ -1717,17 +1807,11 @@ export function registerArtistArtworkRoutes(
   );
 
   apiRouter.post(
-    "/workspaces/:workspaceId/artist-artwork/projects/:projectId/save-to-library",
+    "/admin/artwork-studio/workspaces/:workspaceId/projects/:projectId/save-to-library",
     requireAuth,
-    requireWorkspaceAccess,
-    requireWorkspaceIdentity("artist"),
+    requireAdmin(["super_admin", "admin"]),
     async (req: any, res: Response) => {
       const { workspaceId, projectId } = req.params;
-      if (!canEditWorkspaceContent(req.user!, workspaceId)) {
-        return res
-          .status(403)
-          .json({ error: "Forbidden: Insufficient permissions to save artwork assets" });
-      }
       const project = db.getArtistArtworkProjectById(projectId, workspaceId);
       if (!project) return res.status(404).json({ error: "Artwork project not found" });
 

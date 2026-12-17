@@ -350,12 +350,12 @@ export function inspectReleaseDistributionReadiness(params: {
       whyItMatters:
         "All streaming distributors require a release cover image (and KeedoHub's Release Plan uses Milestone 1 artwork).",
       whatNeedsCorrection:
-        "Upload a 3000×3000px sRGB JPEG or PNG cover image, or approve a commissioned cover in Artwork Studio.",
+        "Upload a 3000×3000px sRGB JPEG or PNG cover image, or request and approve a cover in Creative & Artwork.",
       whereToFix: {
-        screenLabel: "Releases · Cover Artwork / Artwork Studio",
-        sectionTarget: "artwork",
+        screenLabel: "Releases · Creative & Artwork",
+        sectionTarget: "creative",
         releaseTab: "creative",
-        actionHint: "Upload cover image on the Release card or generate/approve art in Artwork Studio.",
+        actionHint: "Upload cover image or request/approve artwork directly in Creative & Artwork.",
       },
       distributorDependency: "universal",
     });

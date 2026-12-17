@@ -209,45 +209,54 @@ describe("KEEDOHUB PHASE 28 — ILLUSTRATED ARTWORK ENGINE & STUDIO", () => {
     await resetTestDatabase();
   });
 
-  it("1. Enforces auth, Artist-only boundary, cross-tenant isolation, and private reference storage", async () => {
+  it("1. Enforces auth, admin-only boundary, cross-tenant isolation, and private reference storage", async () => {
+    const adminToken = await loginAdmin();
     const artistA = await signupUser("artist-a-p28@keedohub.test", "Temson", "artist");
     const artistB = await signupUser("artist-b-p28@keedohub.test", "Rival", "artist");
-    const legacyWorkspace = db.createWorkspace(
-      artistB.user.id,
-      "Historical Brand",
-      "brand",
-      "Preserved legacy workspace."
-    );
 
     // Unauthenticated blocked
-    const unauthRes = await apiFetch(
+    const unauthCustomer = await apiFetch(
       `/api/workspaces/${artistA.workspace.id}/artist-artwork/overview`
     );
-    assert.equal(unauthRes.status, 401);
+    assert.equal(unauthCustomer.status, 401);
 
-    // Preserved non-Artist workspace is unavailable through Artist APIs.
-    const brandOverview = await apiFetch(
-      `/api/workspaces/${legacyWorkspace.id}/artist-artwork/overview`,
-      { token: artistB.token }
+    const unauthAdmin = await apiFetch(
+      `/api/admin/artwork-studio/workspaces/${artistA.workspace.id}/overview`
     );
-    assert.equal(brandOverview.status, 410);
+    assert.equal(unauthAdmin.status, 401);
 
-    const brandCreate = await apiFetch(
-      `/api/workspaces/${legacyWorkspace.id}/artist-artwork/projects`,
-      {
-        method: "POST",
-        token: artistB.token,
-        body: { title: "Brand Attempt" },
-      }
+    // Customer-facing Artwork Studio routes are strictly blocked for artists (admin-only in Phase 2)
+    const artistCustomerOverview = await apiFetch(
+      `/api/workspaces/${artistA.workspace.id}/artist-artwork/overview`,
+      { token: artistA.token }
     );
-    assert.equal(brandCreate.status, 410);
+    assert.equal(artistCustomerOverview.status, 403);
+    assert.equal(artistCustomerOverview.json.code, "ARTWORK_STUDIO_ADMIN_ONLY");
 
-    // Artist A creates project & uploads private reference
-    const createRes = await apiFetch(
+    const artistCustomerCreate = await apiFetch(
       `/api/workspaces/${artistA.workspace.id}/artist-artwork/projects`,
       {
         method: "POST",
         token: artistA.token,
+        body: { title: "Artist Self-Serve Attempt" },
+      }
+    );
+    assert.equal(artistCustomerCreate.status, 403);
+    assert.equal(artistCustomerCreate.json.code, "ARTWORK_STUDIO_ADMIN_ONLY");
+
+    // Non-admin blocked from admin workspace artwork endpoints
+    const nonAdminOverview = await apiFetch(
+      `/api/admin/artwork-studio/workspaces/${artistA.workspace.id}/overview`,
+      { token: artistA.token }
+    );
+    assert.equal(nonAdminOverview.status, 403);
+
+    // Authorized admin creates project & uploads private reference
+    const createRes = await apiFetch(
+      `/api/admin/artwork-studio/workspaces/${artistA.workspace.id}/projects`,
+      {
+        method: "POST",
+        token: adminToken,
         body: {
           title: "Midnight Lagos Cover",
           visualDirectionId: "surreal-comic-universe",
@@ -266,10 +275,10 @@ describe("KEEDOHUB PHASE 28 — ILLUSTRATED ARTWORK ENGINE & STUDIO", () => {
 
     const refDataUrl = `data:image/png;base64,${sampleSquarePng.toString("base64")}`;
     const refRes = await apiFetch(
-      `/api/workspaces/${artistA.workspace.id}/artist-artwork/projects/${projectId}/references`,
+      `/api/admin/artwork-studio/workspaces/${artistA.workspace.id}/projects/${projectId}/references`,
       {
         method: "POST",
-        token: artistA.token,
+        token: adminToken,
         body: {
           dataUrl: refDataUrl,
           fileName: "sketch-board.png",
@@ -286,36 +295,37 @@ describe("KEEDOHUB PHASE 28 — ILLUSTRATED ARTWORK ENGINE & STUDIO", () => {
     const coverFiles = fs.readdirSync(tempCoverDir, { recursive: true });
     assert.equal(coverFiles.length, 0, "Private reference must never land in public cover dir");
 
-    // Artist B cross-tenant access strictly blocked
+    // Non-admin Artist B strictly blocked
     const bGet = await apiFetch(
-      `/api/workspaces/${artistA.workspace.id}/artist-artwork/projects/${projectId}`,
+      `/api/admin/artwork-studio/workspaces/${artistA.workspace.id}/projects/${projectId}`,
       { token: artistB.token }
     );
     assert.equal(bGet.status, 403);
 
     const bFile = await apiFetch(
-      `/api/workspaces/${artistA.workspace.id}/artist-artwork/projects/${projectId}/references/${refId}/file`,
+      `/api/admin/artwork-studio/workspaces/${artistA.workspace.id}/projects/${projectId}/references/${refId}/file`,
       { token: artistB.token }
     );
     assert.equal(bFile.status, 403);
 
-    // Artist A authenticated file fetch succeeds
-    const aFile = await apiFetch(
-      `/api/workspaces/${artistA.workspace.id}/artist-artwork/projects/${projectId}/references/${refId}/file`,
-      { token: artistA.token }
+    // Admin authenticated file fetch succeeds
+    const adminFile = await apiFetch(
+      `/api/admin/artwork-studio/workspaces/${artistA.workspace.id}/projects/${projectId}/references/${refId}/file`,
+      { token: adminToken }
     );
-    assert.equal(aFile.status, 200);
-    assert.equal(aFile.headers.get("content-type"), "image/png");
-    assert.ok(aFile.buffer.equals(sampleSquarePng));
+    assert.equal(adminFile.status, 200);
+    assert.equal(adminFile.headers.get("content-type"), "image/png");
+    assert.ok(adminFile.buffer.equals(sampleSquarePng));
   });
 
   it("2. Validates reference files (blocks SVG/corrupt payloads) and enforces likeness consent", async () => {
+    const adminToken = await loginAdmin();
     const artist = await signupUser("refs-p28@keedohub.test", "Kofi Ink", "artist");
     const wsId = artist.workspace.id;
 
-    const createRes = await apiFetch(`/api/workspaces/${wsId}/artist-artwork/projects`, {
+    const createRes = await apiFetch(`/api/admin/artwork-studio/workspaces/${wsId}/projects`, {
       method: "POST",
-      token: artist.token,
+      token: adminToken,
       body: { title: "Reference Gate Test", visualDirectionId: "illustrated-rap-character" },
     });
     assert.equal(createRes.status, 201);
@@ -323,10 +333,10 @@ describe("KEEDOHUB PHASE 28 — ILLUSTRATED ARTWORK ENGINE & STUDIO", () => {
 
     // Reject SVG
     const svgRes = await apiFetch(
-      `/api/workspaces/${wsId}/artist-artwork/projects/${projectId}/references`,
+      `/api/admin/artwork-studio/workspaces/${wsId}/projects/${projectId}/references`,
       {
         method: "POST",
-        token: artist.token,
+        token: adminToken,
         body: {
           dataUrl: `data:image/svg+xml;base64,${Buffer.from("<svg xmlns='http://www.w3.org/2000/svg'/>").toString("base64")}`,
           fileName: "vector.svg",
@@ -338,10 +348,10 @@ describe("KEEDOHUB PHASE 28 — ILLUSTRATED ARTWORK ENGINE & STUDIO", () => {
 
     // Reject malformed binary disguised as png
     const badRes = await apiFetch(
-      `/api/workspaces/${wsId}/artist-artwork/projects/${projectId}/references`,
+      `/api/admin/artwork-studio/workspaces/${wsId}/projects/${projectId}/references`,
       {
         method: "POST",
-        token: artist.token,
+        token: adminToken,
         body: {
           dataUrl: `data:image/png;base64,${Buffer.from("not-an-image-at-all").toString("base64")}`,
           fileName: "fake.png",
@@ -354,10 +364,10 @@ describe("KEEDOHUB PHASE 28 — ILLUSTRATED ARTWORK ENGINE & STUDIO", () => {
     // Reject likeness upload without explicit consent
     const validDataUrl = `data:image/png;base64,${sampleSquarePng.toString("base64")}`;
     const noConsentRes = await apiFetch(
-      `/api/workspaces/${wsId}/artist-artwork/projects/${projectId}/references`,
+      `/api/admin/artwork-studio/workspaces/${wsId}/projects/${projectId}/references`,
       {
         method: "POST",
-        token: artist.token,
+        token: adminToken,
         body: {
           dataUrl: validDataUrl,
           fileName: "artist-face.png",
@@ -371,10 +381,10 @@ describe("KEEDOHUB PHASE 28 — ILLUSTRATED ARTWORK ENGINE & STUDIO", () => {
 
     // Accept likeness upload with consent & delete cleans disk file
     const okLikenessRes = await apiFetch(
-      `/api/workspaces/${wsId}/artist-artwork/projects/${projectId}/references`,
+      `/api/admin/artwork-studio/workspaces/${wsId}/projects/${projectId}/references`,
       {
         method: "POST",
-        token: artist.token,
+        token: adminToken,
         body: {
           dataUrl: validDataUrl,
           fileName: "artist-face.png",
@@ -387,27 +397,28 @@ describe("KEEDOHUB PHASE 28 — ILLUSTRATED ARTWORK ENGINE & STUDIO", () => {
     const refId = okLikenessRes.json.reference.id as string;
 
     const delRes = await apiFetch(
-      `/api/workspaces/${wsId}/artist-artwork/projects/${projectId}/references/${refId}`,
-      { method: "DELETE", token: artist.token }
+      `/api/admin/artwork-studio/workspaces/${wsId}/projects/${projectId}/references/${refId}`,
+      { method: "DELETE", token: adminToken }
     );
     assert.equal(delRes.status, 200);
     assert.equal(delRes.json.project.references.length, 0);
   });
 
   it("3. Fails honestly with 503 PROVIDER_UNCONFIGURED without GEMINI_API_KEY and never deducts quota", async () => {
+    const adminToken = await loginAdmin();
     const artist = await signupUser("honest-p28@keedohub.test", "Ayo Echo", "artist");
     const wsId = artist.workspace.id;
 
-    const ov = await apiFetch(`/api/workspaces/${wsId}/artist-artwork/overview`, {
-      token: artist.token,
+    const ov = await apiFetch(`/api/admin/artwork-studio/workspaces/${wsId}/overview`, {
+      token: adminToken,
     });
     assert.equal(ov.status, 200);
     assert.equal(ov.json.capabilities.configured, false);
     assert.equal(ov.json.quota.generationsUsed, 0);
 
-    const createRes = await apiFetch(`/api/workspaces/${wsId}/artist-artwork/projects`, {
+    const createRes = await apiFetch(`/api/admin/artwork-studio/workspaces/${wsId}/projects`, {
       method: "POST",
-      token: artist.token,
+      token: adminToken,
       body: {
         title: "No Key Concept",
         visualDirectionId: "surreal-comic-universe",
@@ -418,10 +429,10 @@ describe("KEEDOHUB PHASE 28 — ILLUSTRATED ARTWORK ENGINE & STUDIO", () => {
     const projectId = createRes.json.project.id as string;
 
     const genRes = await apiFetch(
-      `/api/workspaces/${wsId}/artist-artwork/projects/${projectId}/generate`,
+      `/api/admin/artwork-studio/workspaces/${wsId}/projects/${projectId}/generate`,
       {
         method: "POST",
-        token: artist.token,
+        token: adminToken,
         body: {},
       }
     );
@@ -436,6 +447,7 @@ describe("KEEDOHUB PHASE 28 — ILLUSTRATED ARTWORK ENGINE & STUDIO", () => {
   });
 
   it("4. Compiles Creative Intelligence specs from DNA + Release, preserves revision history & strips raw prompts", async () => {
+    const adminToken = await loginAdmin();
     const artist = await signupUser("engine-p28@keedohub.test", "Zara Vibe", "artist");
     const wsId = artist.workspace.id;
 
@@ -543,10 +555,10 @@ describe("KEEDOHUB PHASE 28 — ILLUSTRATED ARTWORK ENGINE & STUDIO", () => {
     assert.ok(spec.providerPrompt.includes("neon skulls"));
     assert.ok(spec.providerPrompt.includes("typography"));
 
-    // Create project linked to release & generate v1
-    const projRes = await apiFetch(`/api/workspaces/${wsId}/artist-artwork/projects`, {
+    // Create project linked to release & generate v1 via admin artwork studio
+    const projRes = await apiFetch(`/api/admin/artwork-studio/workspaces/${wsId}/projects`, {
       method: "POST",
-      token: artist.token,
+      token: adminToken,
       body: {
         title: "Mangrove Echoes Artwork",
         releaseId,
@@ -557,8 +569,8 @@ describe("KEEDOHUB PHASE 28 — ILLUSTRATED ARTWORK ENGINE & STUDIO", () => {
     const projectId = projRes.json.project.id as string;
 
     const g1 = await apiFetch(
-      `/api/workspaces/${wsId}/artist-artwork/projects/${projectId}/generate`,
-      { method: "POST", token: artist.token, body: {} }
+      `/api/admin/artwork-studio/workspaces/${wsId}/projects/${projectId}/generate`,
+      { method: "POST", token: adminToken, body: {} }
     );
     assert.equal(g1.status, 201, `v1 generation failed: ${g1.text}`);
     assert.equal(g1.json.revision.versionNumber, 1);
@@ -570,10 +582,10 @@ describe("KEEDOHUB PHASE 28 — ILLUSTRATED ARTWORK ENGINE & STUDIO", () => {
 
     // Generate structured revision v2 referencing v1
     const g2 = await apiFetch(
-      `/api/workspaces/${wsId}/artist-artwork/projects/${projectId}/generate`,
+      `/api/admin/artwork-studio/workspaces/${wsId}/projects/${projectId}/generate`,
       {
         method: "POST",
-        token: artist.token,
+        token: adminToken,
         body: {
           parentRevisionId: rev1Id,
           revisionNotes: "Shift palette toward deep emerald twilight",
@@ -592,10 +604,10 @@ describe("KEEDOHUB PHASE 28 — ILLUSTRATED ARTWORK ENGINE & STUDIO", () => {
 
     // Roll back activeRevisionId to v1 and approve
     const rollbackRes = await apiFetch(
-      `/api/workspaces/${wsId}/artist-artwork/projects/${projectId}`,
+      `/api/admin/artwork-studio/workspaces/${wsId}/projects/${projectId}`,
       {
         method: "PUT",
-        token: artist.token,
+        token: adminToken,
         body: { activeRevisionId: rev1Id },
       }
     );
@@ -604,10 +616,10 @@ describe("KEEDOHUB PHASE 28 — ILLUSTRATED ARTWORK ENGINE & STUDIO", () => {
     assert.equal(rollbackRes.json.project.revisions.length, 2);
 
     const approveRes = await apiFetch(
-      `/api/workspaces/${wsId}/artist-artwork/projects/${projectId}/approve`,
+      `/api/admin/artwork-studio/workspaces/${wsId}/projects/${projectId}/approve`,
       {
         method: "POST",
-        token: artist.token,
+        token: adminToken,
         body: { revisionId: rev2Id },
       }
     );
@@ -620,6 +632,7 @@ describe("KEEDOHUB PHASE 28 — ILLUSTRATED ARTWORK ENGINE & STUDIO", () => {
     "5. Masters verified 3000×3000 PNG with typography, text-free JPEG, Library save & Release cover attachment",
     { skip: hasImageMagick ? false : "ImageMagick convert is required for raster export" },
     async () => {
+    const adminToken = await loginAdmin();
     const artist = await signupUser("master-p28@keedohub.test", "Kelechi", "artist");
     const wsId = artist.workspace.id;
 
@@ -677,9 +690,9 @@ describe("KEEDOHUB PHASE 28 — ILLUSTRATED ARTWORK ENGINE & STUDIO", () => {
     assert.equal(relRes.status, 201, `Release create failed: ${relRes.text}`);
     const releaseId = relRes.json.release.id as string;
 
-    const projRes = await apiFetch(`/api/workspaces/${wsId}/artist-artwork/projects`, {
+    const projRes = await apiFetch(`/api/admin/artwork-studio/workspaces/${wsId}/projects`, {
       method: "POST",
-      token: artist.token,
+      token: adminToken,
       body: {
         title: "Solar Drift Cover",
         releaseId,
@@ -691,18 +704,18 @@ describe("KEEDOHUB PHASE 28 — ILLUSTRATED ARTWORK ENGINE & STUDIO", () => {
     const projectId = projRes.json.project.id as string;
 
     const genRes = await apiFetch(
-      `/api/workspaces/${wsId}/artist-artwork/projects/${projectId}/generate`,
-      { method: "POST", token: artist.token, body: {} }
+      `/api/admin/artwork-studio/workspaces/${wsId}/projects/${projectId}/generate`,
+      { method: "POST", token: adminToken, body: {} }
     );
     assert.equal(genRes.status, 201);
     const revId = genRes.json.revision.id as string;
 
     // 1. Export 3000x3000 PNG with Typography composited
     const expPng = await apiFetch(
-      `/api/workspaces/${wsId}/artist-artwork/projects/${projectId}/export?download=1`,
+      `/api/admin/artwork-studio/workspaces/${wsId}/projects/${projectId}/export?download=1`,
       {
         method: "POST",
-        token: artist.token,
+        token: adminToken,
         body: {
           revisionId: revId,
           format: "png",
@@ -734,10 +747,10 @@ describe("KEEDOHUB PHASE 28 — ILLUSTRATED ARTWORK ENGINE & STUDIO", () => {
 
     // 2. Export clean text-free native JPEG
     const expCleanJpg = await apiFetch(
-      `/api/workspaces/${wsId}/artist-artwork/projects/${projectId}/export?download=1`,
+      `/api/admin/artwork-studio/workspaces/${wsId}/projects/${projectId}/export?download=1`,
       {
         method: "POST",
-        token: artist.token,
+        token: adminToken,
         body: {
           revisionId: revId,
           format: "jpeg",
@@ -758,10 +771,10 @@ describe("KEEDOHUB PHASE 28 — ILLUSTRATED ARTWORK ENGINE & STUDIO", () => {
 
     // 3. Save clean artwork to My Work Library without attaching
     const libSaveRes = await apiFetch(
-      `/api/workspaces/${wsId}/artist-artwork/projects/${projectId}/save-to-library`,
+      `/api/admin/artwork-studio/workspaces/${wsId}/projects/${projectId}/save-to-library`,
       {
         method: "POST",
-        token: artist.token,
+        token: adminToken,
         body: {
           revisionId: revId,
           format: "png",
@@ -776,10 +789,10 @@ describe("KEEDOHUB PHASE 28 — ILLUSTRATED ARTWORK ENGINE & STUDIO", () => {
 
     // 4. Save typeset 3000x3000 master & apply directly as Release cover
     const applyRes = await apiFetch(
-      `/api/workspaces/${wsId}/artist-artwork/projects/${projectId}/save-to-library`,
+      `/api/admin/artwork-studio/workspaces/${wsId}/projects/${projectId}/save-to-library`,
       {
         method: "POST",
-        token: artist.token,
+        token: adminToken,
         body: {
           revisionId: revId,
           format: "png",
@@ -796,8 +809,8 @@ describe("KEEDOHUB PHASE 28 — ILLUSTRATED ARTWORK ENGINE & STUDIO", () => {
     assert.equal(applyRes.json.release?.coverMetadata?.meetsSquareMaster, true);
 
     // Verify usage reflected on artwork overview quota and membership discovery
-    const ovAfter = await apiFetch(`/api/workspaces/${wsId}/artist-artwork/overview`, {
-      token: artist.token,
+    const ovAfter = await apiFetch(`/api/admin/artwork-studio/workspaces/${wsId}/overview`, {
+      token: adminToken,
     });
     assert.equal(ovAfter.status, 200);
     assert.ok(ovAfter.json.quota.generationsUsed >= 1);
@@ -861,10 +874,10 @@ describe("KEEDOHUB PHASE 28 — ILLUSTRATED ARTWORK ENGINE & STUDIO", () => {
     });
     assert.equal(artistAdminAttempt.status, 403);
 
-    // Free tier artist blocked from Pro direction ('psychedelic-fantasy')
-    const projRes = await apiFetch(`/api/workspaces/${wsId}/artist-artwork/projects`, {
+    // Free tier workspace still respects Pro direction gate
+    const projRes = await apiFetch(`/api/admin/artwork-studio/workspaces/${wsId}/projects`, {
       method: "POST",
-      token: artist.token,
+      token: adminToken,
       body: {
         title: "Pro Gate Check",
         visualDirectionId: "psychedelic-fantasy",
@@ -875,8 +888,8 @@ describe("KEEDOHUB PHASE 28 — ILLUSTRATED ARTWORK ENGINE & STUDIO", () => {
     const projectId = projRes.json.project.id as string;
 
     const freeProAttempt = await apiFetch(
-      `/api/workspaces/${wsId}/artist-artwork/projects/${projectId}/generate`,
-      { method: "POST", token: artist.token, body: {} }
+      `/api/admin/artwork-studio/workspaces/${wsId}/projects/${projectId}/generate`,
+      { method: "POST", token: adminToken, body: {} }
     );
     assert.equal(freeProAttempt.status, 403);
     assert.equal(freeProAttempt.json.code, "PRO_DIRECTION_REQUIRED");
@@ -915,10 +928,10 @@ describe("KEEDOHUB PHASE 28 — ILLUSTRATED ARTWORK ENGINE & STUDIO", () => {
     assert.equal(upgradeRes.status, 200);
 
     const blockedAttempt = await apiFetch(
-      `/api/workspaces/${wsId}/artist-artwork/projects/${projectId}/generate`,
+      `/api/admin/artwork-studio/workspaces/${wsId}/projects/${projectId}/generate`,
       {
         method: "POST",
-        token: artist.token,
+        token: adminToken,
         body: { concept: "Hero standing beside forbidden_motif shrine" },
       }
     );
@@ -927,17 +940,17 @@ describe("KEEDOHUB PHASE 28 — ILLUSTRATED ARTWORK ENGINE & STUDIO", () => {
 
     // Pro generation now succeeds
     const proOk = await apiFetch(
-      `/api/workspaces/${wsId}/artist-artwork/projects/${projectId}/generate`,
+      `/api/admin/artwork-studio/workspaces/${wsId}/projects/${projectId}/generate`,
       {
         method: "POST",
-        token: artist.token,
+        token: adminToken,
         body: { concept: "Astral botanical moon over midnight ocean" },
       }
     );
     assert.equal(proOk.status, 201);
     const revId = proOk.json.revision.id as string;
 
-    // Admin flags the revision; artist cannot export/approve flagged revision
+    // Admin flags the revision; flagged revision cannot be exported/approved
     const modRes = await apiFetch(
       `/api/admin/artwork-studio/projects/${projectId}/revisions/${revId}/moderate`,
       {
@@ -949,10 +962,10 @@ describe("KEEDOHUB PHASE 28 — ILLUSTRATED ARTWORK ENGINE & STUDIO", () => {
     assert.equal(modRes.status, 200);
 
     const flaggedExport = await apiFetch(
-      `/api/workspaces/${wsId}/artist-artwork/projects/${projectId}/export`,
+      `/api/admin/artwork-studio/workspaces/${wsId}/projects/${projectId}/export`,
       {
         method: "POST",
-        token: artist.token,
+        token: adminToken,
         body: { revisionId: revId },
       }
     );
