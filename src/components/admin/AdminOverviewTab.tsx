@@ -24,13 +24,15 @@ import {
 } from "lucide-react";
 import { AdminOverviewStats } from "../../types";
 import { AdminOverviewSkeleton } from "../skeletons/ModuleSkeletons";
-import { WorkspaceVectorScene } from "../workspace/WorkspaceVectorScene";
 
 interface AdminOverviewTabProps {
   stats: AdminOverviewStats | null;
   loading: boolean;
   onRefresh: () => void;
-  onNavigateTab: (tabId: string) => void;
+  onNavigateTab: (
+    tabId: string,
+    opts?: { jobId?: string | null; workspaceId?: string | null; search?: string | null }
+  ) => void;
 }
 
 export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({
@@ -61,6 +63,12 @@ export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({
       ? "Measured on ping"
       : "N/A";
 
+  const billingIssueCount =
+    (queues?.failedPayments ?? 0) +
+    (queues?.graceSubscriptions ?? 0) +
+    (queues?.pastDueSubscriptions ?? 0);
+  const blockedOrOverdueCount = (queues?.blockedJobs ?? 0) + (queues?.overdueJobs ?? 0);
+
   const kpiCells = [
     {
       id: "users",
@@ -80,7 +88,7 @@ export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({
     },
     {
       id: "requests",
-      label: "Releases",
+      label: "Active Releases",
       value: stats.activeReleases,
       sub: `${stats.activeProjects} active projects`,
       subClass: "text-[var(--bento-subtle)]",
@@ -91,7 +99,7 @@ export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({
       label: "Deliverables",
       value: stats.totalDeliverables,
       sub: `${stats.pendingApprovals} pending review`,
-      subClass: "text-amber-600 dark:text-amber-400",
+      subClass: stats.pendingApprovals > 0 ? "text-amber-600 dark:text-amber-400" : "text-[var(--bento-subtle)]",
       icon: <Layers className="w-4 h-4 text-amber-500" />,
     },
     {
@@ -99,7 +107,7 @@ export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({
       label: "Support Queue",
       value: stats.openSupportTickets,
       sub: `${stats.criticalTicketsCount} critical`,
-      subClass: "text-rose-600 dark:text-rose-400",
+      subClass: stats.criticalTicketsCount > 0 ? "text-rose-600 dark:text-rose-400" : "text-[var(--bento-subtle)]",
       icon: <LifeBuoy className="w-4 h-4 text-rose-500" />,
     },
     {
@@ -112,82 +120,145 @@ export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({
     },
   ];
 
+  const triageActions = [
+    {
+      id: "requests",
+      label: "Intake & Briefs",
+      count: queues?.unassignedRequests ?? 0,
+      target: "requests",
+      tone: (queues?.unassignedRequests ?? 0) > 0 ? "amber" : "neutral",
+    },
+    {
+      id: "qc",
+      label: "Internal QC",
+      count: queues?.pendingQcJobs ?? 0,
+      target: "review",
+      tone: (queues?.pendingQcJobs ?? 0) > 0 ? "amber" : "neutral",
+    },
+    {
+      id: "blocked",
+      label: "Blocked / Overdue",
+      count: blockedOrOverdueCount,
+      target: "production-jobs",
+      tone: blockedOrOverdueCount > 0 ? "red" : "neutral",
+    },
+    {
+      id: "billing",
+      label: "Billing Holds",
+      count: billingIssueCount,
+      target: "billing",
+      tone: billingIssueCount > 0 ? "red" : "neutral",
+    },
+    {
+      id: "support",
+      label: "Open Support",
+      count: stats.openSupportTickets,
+      target: "support",
+      tone: stats.openSupportTickets > 0 ? "amber" : "neutral",
+    },
+    {
+      id: "outbox",
+      label: "Outbox Failures",
+      count: queues?.outboxFailed ?? 0,
+      target: "comms-integrations",
+      tone: (queues?.outboxFailed ?? 0) > 0 ? "red" : "neutral",
+    },
+  ];
+
   return (
     <div className="space-y-5 animate-fadeIn">
-      {/* Solid Editorial Admin Command OS Hero Stage */}
-      <section className="workspace-os-stage relative overflow-hidden p-5 sm:p-7">
-        <div className="relative z-10 grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
-          <div className="lg:col-span-7 space-y-4">
+      {/* Compact Operational HQ Triage Strip */}
+      <section className="workspace-os-stage relative overflow-hidden p-5 sm:p-6">
+        <div className="relative z-10 flex flex-col xl:flex-row xl:items-center justify-between gap-5">
+          <div className="space-y-2.5 max-w-2xl">
             <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] font-bold tracking-[0.2em] text-[var(--accent-pill-text)] uppercase">
               <span className="h-[2px] w-4 bg-[var(--accent-color)] shrink-0" />
-              <span>Admin Command OS</span>
+              <span>Admin HQ · Operational Triage</span>
               <span className="text-[var(--bento-subtle)]">·</span>
               <span className="text-[var(--bento-muted)] font-medium">{dbEngineLabel}</span>
+              <span className="text-[var(--bento-subtle)]">·</span>
+              <span className="text-emerald-500 font-semibold">
+                {stats.systemHealth?.status || "Operational"}
+              </span>
             </div>
 
-            <div className="space-y-1.5">
-              <h1 className="text-2xl sm:text-3xl font-bold font-['Space_Grotesk'] text-[var(--bento-text)] tracking-tight">
-                Operations Command Center
+            <div>
+              <h1 className="text-xl sm:text-2xl font-bold font-['Space_Grotesk'] text-[var(--bento-text)] tracking-tight">
+                Live Operations &amp; Platform Queue
               </h1>
-              <p className="text-xs sm:text-sm text-[var(--bento-muted)] max-w-xl leading-relaxed">
-                Orchestrate artist release production, public CMS publishing, artwork review, document approvals, and workspace billing from a single control plane.
+              <p className="text-xs text-[var(--bento-muted)] mt-1 leading-relaxed">
+                Triage studio requests, clear QC and release artwork bottlenecks, resolve billing exceptions, and publish KH / CULTURE dispatches.
               </p>
             </div>
-
-            {/* Direct OS Launcher Bar */}
-            <div className="flex flex-wrap items-center gap-2 pt-1">
-              <button
-                type="button"
-                onClick={() => onNavigateTab("artist-artwork")}
-                className="px-3.5 py-2 rounded-md bg-theme-accent text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer hover:opacity-95 whitespace-nowrap"
-              >
-                <Sparkles className="w-3.5 h-3.5" />
-                <span>Artist Artwork Engine</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => onNavigateTab("operations")}
-                className="px-3.5 py-2 rounded-md border border-[var(--bento-border)] bg-[var(--bento-bg)] hover:border-[var(--accent-border)] text-xs font-bold text-[var(--bento-text)] inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
-              >
-                <Factory className="w-3.5 h-3.5 text-[var(--accent-pill-text)]" />
-                <span>Pipeline</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => onNavigateTab("cms")}
-                className="px-3.5 py-2 rounded-md border border-[var(--bento-border)] bg-[var(--bento-bg)] hover:border-[var(--accent-border)] text-xs font-semibold text-[var(--bento-text)] cursor-pointer whitespace-nowrap"
-              >
-                Public CMS
-              </button>
-              <button
-                type="button"
-                onClick={() => onNavigateTab("seo")}
-                className="px-3.5 py-2 rounded-md border border-[var(--bento-border)] bg-[var(--bento-bg)] hover:border-[var(--accent-border)] text-xs font-semibold text-[var(--bento-text)] cursor-pointer whitespace-nowrap"
-              >
-                SEO Audit
-              </button>
-              <button
-                type="button"
-                onClick={() => onNavigateTab("systems-inventory")}
-                className="px-3.5 py-2 rounded-md border border-[var(--bento-border)] bg-[var(--bento-bg)] hover:border-[var(--accent-border)] text-xs font-semibold text-[var(--bento-text)] cursor-pointer whitespace-nowrap"
-              >
-                Inventory
-              </button>
-              <button
-                type="button"
-                onClick={onRefresh}
-                disabled={loading}
-                className="px-3 py-2 rounded-md border border-[var(--bento-border)] bg-[var(--bento-bg)] hover:border-[var(--accent-border)] text-xs font-semibold text-[var(--bento-muted)] hover:text-[var(--bento-text)] inline-flex items-center gap-1.5 transition-colors disabled:opacity-50 cursor-pointer whitespace-nowrap"
-              >
-                <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin text-[var(--accent-pill-text)]" : ""}`} />
-                <span>Refresh</span>
-              </button>
-            </div>
           </div>
 
-          <div className="lg:col-span-5 flex items-center justify-center">
-            <WorkspaceVectorScene variant="admin-os" className="max-w-[400px]" />
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => onNavigateTab("production-jobs")}
+              className="px-3.5 py-2 rounded-lg bg-theme-accent text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer hover:opacity-95 whitespace-nowrap"
+            >
+              <Factory className="w-3.5 h-3.5" />
+              <span>Production Engine</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigateTab("ws-mgmt")}
+              className="px-3 py-2 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] hover:border-[var(--accent-border)] text-xs font-semibold text-[var(--bento-text)] cursor-pointer whitespace-nowrap"
+            >
+              Workspaces
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigateTab("artist-artwork")}
+              className="px-3 py-2 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] hover:border-[var(--accent-border)] text-xs font-semibold text-[var(--bento-text)] cursor-pointer whitespace-nowrap"
+            >
+              Artwork Studio
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigateTab("growth-discovery")}
+              className="px-3 py-2 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] hover:border-[var(--accent-border)] text-xs font-semibold text-[var(--bento-text)] cursor-pointer whitespace-nowrap"
+            >
+              Opportunities &amp; Feed
+            </button>
+            <button
+              type="button"
+              onClick={onRefresh}
+              disabled={loading}
+              className="px-3 py-2 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] hover:border-[var(--accent-border)] text-xs font-semibold text-[var(--bento-muted)] hover:text-[var(--bento-text)] inline-flex items-center gap-1.5 transition-colors disabled:opacity-50 cursor-pointer whitespace-nowrap"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin text-[var(--accent-pill-text)]" : ""}`} />
+              <span>Refresh</span>
+            </button>
           </div>
+        </div>
+
+        {/* Operational Triage Counters */}
+        <div className="mt-4 pt-4 border-t border-[var(--bento-border)] grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
+          {triageActions.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => onNavigateTab(item.target)}
+              className="px-3 py-2 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)]/70 hover:border-[var(--accent-border)] flex items-center justify-between gap-2 text-left transition-colors cursor-pointer"
+            >
+              <span className="text-[11px] font-medium text-[var(--bento-muted)] truncate">
+                {item.label}
+              </span>
+              <span
+                className={`font-mono text-xs font-bold tabular-nums shrink-0 ${
+                  item.tone === "red"
+                    ? "text-rose-500"
+                    : item.tone === "amber"
+                    ? "text-amber-500"
+                    : "text-[var(--bento-text)]"
+                }`}
+              >
+                {item.count}
+              </span>
+            </button>
+          ))}
         </div>
       </section>
 
@@ -370,14 +441,21 @@ export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({
             </button>
           </div>
 
-          <div className="flex items-center gap-2 pt-2">
+          <div className="flex flex-wrap items-center gap-2 pt-2">
             <button
               type="button"
               onClick={() => onNavigateTab("cms")}
               className="flex-1 py-2 px-3 rounded-xl bg-theme-accent text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
             >
-              <span>Public CMS</span>
+              <span>Editorial CMS</span>
               <ArrowUpRight className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigateTab("document-templates")}
+              className="py-2 px-3 rounded-xl border border-[var(--bento-border)] bg-transparent hover:bg-[var(--bento-elevated)]/45 text-xs font-semibold text-[var(--bento-text)] cursor-pointer"
+            >
+              Docs
             </button>
             <button
               type="button"
@@ -480,29 +558,31 @@ export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({
           </div>
 
           <div className="space-y-3.5">
-            {Object.entries(stats.workspacesByIdentity || {}).map(([type, count]) => {
-              const numericCount = typeof count === "number" ? count : Number(count) || 0;
-              const total = stats.totalWorkspaces || 1;
-              const percent = Math.round((numericCount / total) * 100);
-              const barColor = type === "artist" ? "bg-[var(--accent-color)]" : "bg-[var(--bento-subtle)]";
-              const label = type === "artist" ? "Artist OS" : "Legacy Brand (Retired)";
-              return (
-                <div key={type} className="space-y-1.5">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="font-semibold text-[var(--bento-text)]">{label}</span>
-                    <span className="text-[var(--bento-muted)] font-mono tabular-nums">
-                      {numericCount} ({percent}%)
-                    </span>
+            {Object.entries(stats.workspacesByIdentity || {})
+              .filter(([type, count]) => type === "artist" || Number(count) > 0)
+              .map(([type, count]) => {
+                const numericCount = typeof count === "number" ? count : Number(count) || 0;
+                const total = stats.totalWorkspaces || 1;
+                const percent = Math.round((numericCount / total) * 100);
+                const barColor = type === "artist" ? "bg-[var(--accent-color)]" : "bg-[var(--bento-subtle)]";
+                const label = type === "artist" ? "Artist OS" : "Historical Brand (Retired)";
+                return (
+                  <div key={type} className="space-y-1.5">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-semibold text-[var(--bento-text)]">{label}</span>
+                      <span className="text-[var(--bento-muted)] font-mono tabular-nums">
+                        {numericCount} ({percent}%)
+                      </span>
+                    </div>
+                    <div className="w-full h-1.5 rounded-sm bg-[var(--bento-border)] overflow-hidden">
+                      <div
+                        className={`h-full rounded-sm ${barColor}`}
+                        style={{ width: `${Math.max(percent, numericCount > 0 ? 4 : 0)}%` }}
+                      />
+                    </div>
                   </div>
-                  <div className="w-full h-1.5 rounded-sm bg-[var(--bento-border)] overflow-hidden">
-                    <div
-                      className={`h-full rounded-sm ${barColor}`}
-                      style={{ width: `${Math.max(percent, numericCount > 0 ? 4 : 0)}%` }}
-                    />
-                  </div>
-                </div>
-              );
-            })}
+                );
+              })}
           </div>
         </div>
 

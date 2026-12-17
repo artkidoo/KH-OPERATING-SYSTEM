@@ -157,14 +157,35 @@ export const OnboardingModal: React.FC = () => {
     setError(null);
 
     if (user && !isDemo) {
-      api.workspaces
-        .getOnboardingDraft(targetWsId)
-        .then((res) => {
+      Promise.all([
+        api.workspaces.getOnboardingDraft(targetWsId).catch(() => null),
+        targetWsId && (!activeWorkspace || activeWorkspace.id !== targetWsId || activeWorkspace.identityType === "artist")
+          ? api.artistDNA.get(targetWsId).catch(() => null)
+          : Promise.resolve(null),
+      ])
+        .then(([draftRes, dnaRes]) => {
           if (cancelled) return;
-          const serverDraft = res.draft;
+          const dna = dnaRes?.artistDNA;
+          const serverDraft = draftRes?.draft;
+          const dnaDefaults: Record<string, any> = dna
+            ? {
+                workspaceName: dna.stageName || dna.artistName || dna.artistIdentity || activeWorkspace?.name || "",
+                genreOrNiche: dna.genre || activeWorkspace?.genreOrNiche || "",
+                stage: dna.careerStage || dna.preferences?.careerStage || dna.preferences?.stage || "Emerging & Active",
+                primaryGoal: dna.goals || dna.preferences?.primaryGoal || "",
+                targetAudience: dna.audienceDemographics || "",
+                positioning: dna.bio || dna.story || activeWorkspace?.bio || "",
+                selectedPlatforms: Array.isArray(dna.platforms) && dna.platforms.length > 0
+                  ? dna.platforms.map((p: string) => String(p).trim().toLowerCase().replace(/\s+/g, "-"))
+                  : undefined,
+              }
+            : {};
+
           if (serverDraft && !serverDraft.completed && serverDraft.fields) {
-            applyFields(serverDraft.fields, serverDraft.currentStep);
+            applyFields({ ...dnaDefaults, ...serverDraft.fields }, serverDraft.currentStep);
             setDraftRestored(true);
+          } else if (dna && !restored) {
+            applyFields(dnaDefaults, 1);
           }
           hasHydratedRef.current = true;
         })

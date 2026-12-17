@@ -3001,6 +3001,23 @@ export const api = {
       );
     },
 
+    getWorkspaceArtistDna: async (workspaceId: string) => {
+      return request<{ success: boolean; artistDNA: any; workspace?: { id: string; name: string; identityType: string } }>(
+        `/api/admin/workspaces/${encodeURIComponent(workspaceId)}/artist-dna`
+      );
+    },
+
+    updateWorkspaceArtistDna: async (workspaceId: string, payload: Record<string, any>) => {
+      invalidateClientCache((k) => k.includes(`/admin/workspaces/${encodeURIComponent(workspaceId)}`));
+      return request<{ success: boolean; artistDNA: any }>(
+        `/api/admin/workspaces/${encodeURIComponent(workspaceId)}/artist-dna`,
+        {
+          method: "PUT",
+          body: JSON.stringify(payload),
+        }
+      );
+    },
+
     updateWorkspaceStatus: async (
       workspaceId: string,
       status: "active" | "archived" | "suspended",
@@ -3030,6 +3047,25 @@ export const api = {
         `/api/admin/workspaces/${encodeURIComponent(workspaceId)}/diagnostic`,
         {
           method: "POST",
+        }
+      );
+    },
+
+    updateReleaseBlueprint: async (
+      releaseId: string,
+      blueprint: {
+        summary?: string;
+        positioning?: string;
+        targetAudience?: string;
+        hooks?: string[];
+        recommendedNextAction?: string;
+      }
+    ) => {
+      return request<{ success: boolean; release: any; releaseBlueprint: any }>(
+        `/api/admin/releases/${encodeURIComponent(releaseId)}/blueprint`,
+        {
+          method: "PUT",
+          body: JSON.stringify({ blueprint }),
         }
       );
     },

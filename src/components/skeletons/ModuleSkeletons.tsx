@@ -147,70 +147,7 @@ export const CoverStudioSkeleton: React.FC = () => (
 // ==========================================
 
 // ==========================================
-// 5. EPK PRESS DOSSIER SKELETON
-// ==========================================
-
-export const EPKBuilderSkeleton: React.FC = () => (
-  <div className="space-y-8 text-left pb-16">
-    <div className="p-6 sm:p-8 bento-card border-[var(--bento-border)] space-y-4">
-      <SkeletonBadge width="w-52" className="h-6" />
-      <SkeletonLine width="w-3/5" height="h-8" />
-      <SkeletonLine width="w-4/5" height="h-4" />
-    </div>
-
-    <SkeletonStatusIndicator
-      label="Formatting EPK Press Dossier..."
-      subtext="Compiling stream analytics, bio narratives, discography and press releases"
-      icon={<FileText className="w-4 h-4 text-[var(--accent-pill-text)]" />}
-    />
-
-    {/* Artist Banner Skeleton */}
-    <div className="bento-card p-6 flex flex-wrap items-center gap-6">
-      <div className="w-24 h-24 rounded-2xl skeleton-shimmer shrink-0" />
-      <div className="space-y-2 flex-1 min-w-[200px]">
-        <SkeletonLine width="w-48" height="h-6" />
-        <SkeletonLine width="w-32" height="h-4" />
-        <div className="flex gap-2">
-          <SkeletonBadge width="w-20" className="h-5" />
-          <SkeletonBadge width="w-20" className="h-5" />
-        </div>
-      </div>
-      <div className="flex gap-3">
-        <SkeletonRect className="w-20 h-14 rounded-xl" />
-        <SkeletonRect className="w-20 h-14 rounded-xl" />
-      </div>
-    </div>
-
-    {/* Content Sections Skeleton */}
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-      <div className="lg:col-span-8 space-y-6">
-        <div className="bento-card p-5 space-y-3">
-          <SkeletonLine width="w-36" height="h-4" />
-          <SkeletonLine width="w-full" height="h-3.5" />
-          <SkeletonLine width="w-full" height="h-3.5" />
-          <SkeletonLine width="w-3/4" height="h-3.5" />
-        </div>
-        <div className="bento-card p-5 space-y-3">
-          <SkeletonLine width="w-44" height="h-4" />
-          <div className="space-y-2">
-            {[1, 2, 3].map((i) => (
-              <SkeletonRect key={i} className="w-full h-14 rounded-xl" />
-            ))}
-          </div>
-        </div>
-      </div>
-      <div className="lg:col-span-4 space-y-6">
-        <div className="bento-card p-5 space-y-3">
-          <SkeletonLine width="w-32" height="h-4" />
-          <SkeletonRect className="w-full h-40 rounded-2xl" />
-        </div>
-      </div>
-    </div>
-  </div>
-);
-
-// ==========================================
-// 6. SPLITS & ROYALTY SKELETON
+// 5. SPLITS & ROYALTY SKELETON
 // ==========================================
 
 export const SplitsCalculatorSkeleton: React.FC = () => (

@@ -26,11 +26,13 @@ import { SkeletonLine, SkeletonRect } from "../skeletons/ModuleSkeletons";
 interface UserManagementTabProps {
   currentUserRole: SystemAdminRole;
   onRefreshStats: () => void;
+  onOpenWorkspace?: (wsName: string, wsId?: string) => void;
 }
 
 export const UserManagementTab: React.FC<UserManagementTabProps> = ({
   currentUserRole,
   onRefreshStats,
+  onOpenWorkspace,
 }) => {
   const [users, setUsers] = useState<AdminUserSummary[]>([]);
   const [loading, setLoading] = useState(true);
@@ -165,13 +167,13 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = ({
         );
       case "admin":
         return (
-          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold font-mono bg-blue-500/20 text-blue-400 border border-blue-500/30 flex items-center gap-1">
-            <Shield className="w-3 h-3" /> ADMIN
+          <span className="px-2 py-0.5 rounded text-[10px] font-bold font-mono bg-[var(--bento-elevated)] text-[var(--bento-text)] border border-[var(--bento-border)] flex items-center gap-1">
+            <Shield className="w-3 h-3 text-[var(--accent-pill-text)]" /> ADMIN
           </span>
         );
       case "support":
         return (
-          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold font-mono bg-amber-500/20 text-amber-400 border border-amber-500/30 flex items-center gap-1">
+          <span className="px-2 py-0.5 rounded text-[10px] font-bold font-mono bg-amber-500/15 text-amber-400 border border-amber-500/30 flex items-center gap-1">
             <ShieldCheck className="w-3 h-3" /> SUPPORT
           </span>
         );
@@ -264,7 +266,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = ({
       </div>
 
       {/* Users Table */}
-      <div className="rounded-2xl border border-border/60 bg-card/60 overflow-hidden shadow-sm">
+      <div className="workspace-os-glass overflow-hidden shadow-sm">
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse text-xs">
             <thead>
@@ -448,7 +450,7 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = ({
                 {(selectedUser.workspaces || []).map((ws) => (
                   <div
                     key={ws.id}
-                    className="p-3 rounded-xl border border-border/40 bg-card/80 flex items-center justify-between text-xs"
+                    className="p-3 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-card)] flex flex-wrap items-center justify-between gap-2 text-xs"
                   >
                     <div>
                       <div className="font-semibold text-foreground">{ws.name}</div>
@@ -469,6 +471,19 @@ export const UserManagementTab: React.FC<UserManagementTabProps> = ({
                       >
                         {(ws.status || "active").toUpperCase()}
                       </span>
+                      {onOpenWorkspace && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setInspectModalOpen(false);
+                            onOpenWorkspace(ws.name, ws.id);
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-theme-accent text-white text-[10px] font-bold cursor-pointer inline-flex items-center gap-1"
+                        >
+                          <span>Inspect Workspace</span>
+                          <ChevronRight className="w-3 h-3" />
+                        </button>
+                      )}
                     </div>
                   </div>
                 ))}

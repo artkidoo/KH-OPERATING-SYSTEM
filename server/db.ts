@@ -3725,18 +3725,26 @@ export class Database {
     if (resolvedIdentity === "artist") {
       const existingDna = this.getArtistDNA(workspaceId);
       const artistPlatforms = Array.isArray(data.platforms) && data.platforms.length > 0 ? data.platforms.slice(0, 20) : ["Spotify", "Apple Music", "Instagram", "TikTok"];
+      const resolvedBio = data.rawDescription || data.positioning || existingDna?.bio || existingDna?.story || "";
+      const resolvedStageName = existingDna?.stageName || data.name || existingDna?.artistName || ws.name;
+      const resolvedGenre = data.genreOrNiche || existingDna?.genre || ws.genreOrNiche || "Contemporary";
+      if (data.genreOrNiche && !ws.genreOrNiche) ws.genreOrNiche = data.genreOrNiche;
+      if (resolvedBio && !ws.bio) ws.bio = resolvedBio.slice(0, 600);
+
       const dnaPatch: Partial<ArtistDNARecord> & Record<string, any> = {
         artistIdentity: data.name || existingDna?.artistIdentity || ws.name,
-        artistName: data.name || existingDna?.artistIdentity || ws.name,
-        genre: data.genreOrNiche || existingDna?.genre || "Contemporary",
-        location: data.location !== undefined ? data.location : existingDna?.preferences?.location,
+        artistName: data.name || existingDna?.artistName || existingDna?.artistIdentity || ws.name,
+        stageName: resolvedStageName,
+        genre: resolvedGenre,
+        location: data.location !== undefined ? data.location : existingDna?.location || existingDna?.preferences?.location,
         audienceDemographics: data.targetAudience || existingDna?.audienceDemographics || "",
         positioning: data.positioning || existingDna?.positioning || "",
         goals: data.primaryGoal || existingDna?.goals || "",
         platforms: artistPlatforms,
         targetPlatforms: artistPlatforms,
-        story: data.rawDescription || data.positioning || existingDna?.story || "",
-        careerStage: data.stage || existingDna?.preferences?.careerStage || existingDna?.preferences?.stage,
+        bio: resolvedBio,
+        story: resolvedBio,
+        careerStage: data.stage || existingDna?.careerStage || existingDna?.preferences?.careerStage || existingDna?.preferences?.stage,
         careerInterests: Array.isArray(data.careerInterests)
           ? data.careerInterests.slice(0, 12)
           : existingDna?.preferences?.careerInterests || [],
@@ -3757,9 +3765,9 @@ export class Database {
         const targetDate = data.upcomingRelease.releaseDate || new Date(Date.now() + 45 * 86400000).toISOString().split("T")[0];
         const release = this.createRelease(workspaceId, {
           title: data.upcomingRelease.title,
-          artistName: data.name || "Artist",
+          artistName: resolvedStageName || data.name || "Artist",
           releaseType: normalizeReleaseType(data.upcomingRelease.format || "Single"),
-          genre: data.genreOrNiche || "Music",
+          genre: resolvedGenre || "Music",
           releaseDate: targetDate,
           status: "planning",
           targetPlatforms: artistPlatforms,
@@ -15823,14 +15831,15 @@ export class Database {
       const result = evaluateCultureInteractiveTool(handoff.toolId, handoff.toolInput || {});
       const entityHint = result.workspaceSavePayload.entityHint;
       if (entityHint === "release" && ws.identityType === "artist") {
+        const artistDna = this.getArtistDNA(workspaceId);
         const rel = this.createRelease(workspaceId, {
           title: result.workspaceSavePayload.title,
-          artistName: ws.name,
+          artistName: artistDna?.stageName || artistDna?.artistName || ws.name,
           releaseType: "single",
-          genre: ws.genreOrNiche || "Contemporary",
+          genre: artistDna?.genre || ws.genreOrNiche || "Contemporary",
           releaseDate: new Date(Date.now() + 30 * 86400000).toISOString().split("T")[0],
           status: "planning",
-          targetPlatforms: ["Spotify", "Apple Music", "Instagram", "TikTok"],
+          targetPlatforms: artistDna?.platforms?.length ? artistDna.platforms : ["Spotify", "Apple Music", "Instagram", "TikTok"],
           phases: [],
           checklist: [],
           narrative: result.workspaceSavePayload.summary,
@@ -16164,6 +16173,7 @@ function applyArtistDnaProfilePatch(dna: ArtistDNARecord, patch: Record<string, 
       .replace(/^-|-$/g, "")
       .slice(0, 60);
     if (clean) prefs.publicSlug = clean;
+    else delete prefs.publicSlug;
   }
 
   if (Array.isArray(patch.contentPillars)) dna.contentPillars = patch.contentPillars;

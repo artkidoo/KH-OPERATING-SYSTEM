@@ -24,6 +24,8 @@ import { SkeletonLine, SkeletonRect } from "../skeletons/ModuleSkeletons";
 interface BillingAdminTabProps {
   currentUserRole: SystemAdminRole;
   onRefreshStats?: () => void;
+  initialSearch?: string | null;
+  onOpenWorkspace?: (wsName: string) => void;
 }
 
 type BillingSubView = "subscriptions" | "transactions" | "webhooks" | "catalog" | "audit";
@@ -38,11 +40,13 @@ type SubscriptionAdminActionType =
 export const BillingAdminTab: React.FC<BillingAdminTabProps> = ({
   currentUserRole,
   onRefreshStats,
+  initialSearch,
+  onOpenWorkspace,
 }) => {
   const [data, setData] = useState<AdminBillingOverviewResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [subView, setSubView] = useState<BillingSubView>("subscriptions");
-  const [searchQuery, setSearchQuery] = useState("");
+  const [searchQuery, setSearchQuery] = useState(initialSearch || "");
   const [statusFilter, setStatusFilter] = useState("all");
   const [notice, setNotice] = useState<{ type: "success" | "error"; message: string } | null>(
     null
@@ -85,6 +89,12 @@ export const BillingAdminTab: React.FC<BillingAdminTabProps> = ({
   useEffect(() => {
     void loadBilling();
   }, [loadBilling]);
+
+  useEffect(() => {
+    if (initialSearch) {
+      setSearchQuery(initialSearch);
+    }
+  }, [initialSearch]);
 
   const filteredSubscriptions = useMemo(() => {
     const list = data?.subscriptions || [];
@@ -201,6 +211,8 @@ export const BillingAdminTab: React.FC<BillingAdminTabProps> = ({
     planCode: string,
     field:
       | "storageMB"
+      | "generations"
+      | "exports"
       | "productionRequests"
       | "revisions"
       | "monthlyUSD"
@@ -212,7 +224,13 @@ export const BillingAdminTab: React.FC<BillingAdminTabProps> = ({
     setCatalogDraft((prev) =>
       prev.map((item) => {
         if (item.plan !== planCode) return item;
-        if (field === "storageMB" || field === "productionRequests" || field === "revisions") {
+        if (
+          field === "storageMB" ||
+          field === "generations" ||
+          field === "exports" ||
+          field === "productionRequests" ||
+          field === "revisions"
+        ) {
           return { ...item, [field]: Number.isFinite(val) ? Math.max(0, val) : 0 };
         }
         return {
@@ -501,15 +519,26 @@ export const BillingAdminTab: React.FC<BillingAdminTabProps> = ({
                         )}
                       </td>
                       <td className="py-3 px-4 text-right">
-                        {canMutate && (
-                          <button
-                            type="button"
-                            onClick={() => openActionModal(sub)}
-                            className="px-2.5 py-1 rounded-lg border border-theme-main hover:border-theme-accent text-xs font-semibold text-theme-main cursor-pointer"
-                          >
-                            Manage / Override
-                          </button>
-                        )}
+                        <div className="inline-flex items-center justify-end gap-1.5">
+                          {onOpenWorkspace && (
+                            <button
+                              type="button"
+                              onClick={() => onOpenWorkspace(sub.workspaceName)}
+                              className="px-2.5 py-1 rounded-lg border border-theme-main hover:border-theme-accent text-xs font-semibold text-theme-muted hover:text-theme-main cursor-pointer"
+                            >
+                              Workspace
+                            </button>
+                          )}
+                          {canMutate && (
+                            <button
+                              type="button"
+                              onClick={() => openActionModal(sub)}
+                              className="px-2.5 py-1 rounded-lg border border-theme-main hover:border-theme-accent text-xs font-semibold text-theme-main cursor-pointer"
+                            >
+                              Manage / Override
+                            </button>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   ))
@@ -696,11 +725,13 @@ export const BillingAdminTab: React.FC<BillingAdminTabProps> = ({
                   <th className="py-2.5 px-3 text-right">NGN/mo</th>
                   <th className="py-2.5 px-3 text-right">NGN/yr</th>
                   <th className="py-2.5 px-3 text-right">Storage MB</th>
+                  <th className="py-2.5 px-3 text-right">Generations</th>
+                  <th className="py-2.5 px-3 text-right">Exports</th>
                   <th className="py-2.5 px-3 text-right">Briefs</th>
                   <th className="py-2.5 px-3 text-right">Revisions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-theme-main/50">
+              <tbody className="divide-y divide-theme-main/50 tabular-nums">
                 {catalogDraft.map((item) => (
                   <tr key={item.plan}>
                     <td className="py-2.5 px-3">
@@ -725,6 +756,8 @@ export const BillingAdminTab: React.FC<BillingAdminTabProps> = ({
                         ["monthlyNGN", item.pricing.monthlyNGN],
                         ["annualNGN", item.pricing.annualNGN],
                         ["storageMB", item.storageMB],
+                        ["generations", item.generations ?? 0],
+                        ["exports", item.exports ?? 0],
                         ["productionRequests", item.productionRequests],
                         ["revisions", item.revisions],
                       ] as const
@@ -738,7 +771,7 @@ export const BillingAdminTab: React.FC<BillingAdminTabProps> = ({
                           onChange={(e) =>
                             updateCatalogField(item.plan, field, Number(e.target.value))
                           }
-                          className="w-20 text-right bg-theme-elevated/50 border border-theme-main rounded-lg px-2 py-1 text-xs font-mono text-theme-main disabled:opacity-50"
+                          className="w-20 text-right bg-theme-elevated/50 border border-theme-main rounded-lg px-2 py-1 text-xs font-mono tabular-nums text-theme-main disabled:opacity-50"
                         />
                       </td>
                     ))}

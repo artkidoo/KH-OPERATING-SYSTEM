@@ -135,7 +135,7 @@ export const DocumentTemplateManagementTab: React.FC<DocumentTemplateManagementT
   // Studio Template Editor / Create Modals
   const [editingTemplate, setEditingTemplate] = useState<BusinessDocumentTemplate | null>(null);
   const [editorVersionNote, setEditorVersionNote] = useState("Refined layout and schema bindings");
-  const [editorPersona, setEditorPersona] = useState<"brand" | "artist">("brand");
+  const [editorPersona, setEditorPersona] = useState<"brand" | "artist">("artist");
   const [editorPreviewWatermark, setEditorPreviewWatermark] = useState(false);
   const [isSavingTemplate, setIsSavingTemplate] = useState(false);
 
@@ -145,7 +145,7 @@ export const DocumentTemplateManagementTab: React.FC<DocumentTemplateManagementT
     description: "",
     category: "communication" as BusinessDocumentTemplate["category"],
     documentType: "proposal" as BusinessDocumentType,
-    audience: "shared" as DocumentAudience,
+    audience: "artist" as DocumentAudience,
     designFamily: "editorial" as DocumentDesignFamily,
     pageFormat: "A4" as DocumentPageFormat,
     accessTier: "all" as "all" | "pro",
@@ -155,7 +155,7 @@ export const DocumentTemplateManagementTab: React.FC<DocumentTemplateManagementT
   // Design System explorer state
   const [specimenFamily, setSpecimenFamily] = useState<DocumentDesignFamily>("editorial");
   const [specimenTemplateId, setSpecimenTemplateId] = useState<string>("company-profile-editorial");
-  const [specimenPersona, setSpecimenPersona] = useState<"brand" | "artist">("brand");
+  const [specimenPersona, setSpecimenPersona] = useState<"brand" | "artist">("artist");
 
   // Request inspection & approval drawer
   const [activeRequest, setActiveRequest] = useState<DocumentRequestDto | null>(null);
@@ -261,7 +261,7 @@ export const DocumentTemplateManagementTab: React.FC<DocumentTemplateManagementT
 
   const openTemplateEditor = (tpl: BusinessDocumentTemplate) => {
     setEditingTemplate(JSON.parse(JSON.stringify(tpl)));
-    setEditorPersona(tpl.audience === "artist" ? "artist" : "brand");
+    setEditorPersona(tpl.audience === "brand" ? "brand" : "artist");
     setEditorVersionNote("Updated master template layout and fields");
     setEditorPreviewWatermark(false);
   };
@@ -450,7 +450,7 @@ export const DocumentTemplateManagementTab: React.FC<DocumentTemplateManagementT
         <div className="space-y-6">
           <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
             {[
-              { label: "Total Masters", val: stats.total, sub: `${stats.brandCount} Brand · ${stats.artistCount} Artist · ${stats.sharedCount} Shared` },
+              { label: "Total Masters", val: stats.total, sub: `${stats.artistCount} Artist · ${stats.sharedCount} Shared${stats.brandCount > 0 ? ` · ${stats.brandCount} Legacy` : ""}` },
               { label: "Published", val: stats.published, sub: "Available in workspaces" },
               { label: "Pending Review", val: stats.pendingReqs, sub: "Active approval queue" },
               { label: "Issued Personalized", val: stats.issued, sub: "Authorized deliverables" },
@@ -560,7 +560,7 @@ export const DocumentTemplateManagementTab: React.FC<DocumentTemplateManagementT
                 className="w-60 rounded-xl bg-background border border-border px-3 py-2 text-xs text-foreground"
               />
               <div className="flex items-center gap-1 p-1 rounded-xl bg-muted/60 border border-border/60">
-                {(["all", "brand", "artist", "shared"] as const).map((aud) => (
+                {(["all", "artist", "shared", "brand"] as const).map((aud) => (
                   <button
                     key={aud}
                     type="button"
@@ -569,7 +569,7 @@ export const DocumentTemplateManagementTab: React.FC<DocumentTemplateManagementT
                       audienceFilter === aud ? "bg-card text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground"
                     }`}
                   >
-                    {aud === "all" ? "All Tracks" : aud}
+                    {aud === "all" ? "All Tracks" : aud === "brand" ? "Legacy Brand" : aud}
                   </button>
                 ))}
               </div>
@@ -785,7 +785,7 @@ export const DocumentTemplateManagementTab: React.FC<DocumentTemplateManagementT
                 </div>
 
                 <div className="flex items-center gap-1 p-1 rounded-xl bg-muted/60 border border-border/60">
-                  {(["brand", "artist"] as const).map((p) => (
+                  {(["artist", "brand"] as const).map((p) => (
                     <button
                       key={p}
                       type="button"
@@ -794,7 +794,7 @@ export const DocumentTemplateManagementTab: React.FC<DocumentTemplateManagementT
                         specimenPersona === p ? "bg-card text-foreground shadow-xs" : "text-muted-foreground"
                       }`}
                     >
-                      {p} Sample
+                      {p === "brand" ? "Legacy Brand" : "Artist"} Sample
                     </button>
                   ))}
                 </div>
@@ -1670,7 +1670,7 @@ export const DocumentTemplateManagementTab: React.FC<DocumentTemplateManagementT
               <div className="p-5 sm:p-8 bg-muted/30 overflow-y-auto space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                   <div className="flex items-center gap-1 p-1 rounded-lg bg-card border border-border/70">
-                    {(["brand", "artist"] as const).map((p) => (
+                    {(["artist", "brand"] as const).map((p) => (
                       <button
                         key={p}
                         type="button"
@@ -1679,7 +1679,7 @@ export const DocumentTemplateManagementTab: React.FC<DocumentTemplateManagementT
                           editorPersona === p ? "bg-theme-accent text-white" : "text-muted-foreground"
                         }`}
                       >
-                        {p} Preview
+                        {p === "brand" ? "Legacy Brand" : "Artist"} Preview
                       </button>
                     ))}
                   </div>

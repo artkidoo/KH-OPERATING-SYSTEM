@@ -734,7 +734,7 @@ export async function getSystemInventory(): Promise<SystemInventoryReport> {
         "/api/ai/dsp-pitch",
         "/api/ai/audio-critique",
       ],
-      frontendSurface: "EPKBuilder, Lyrics & Mastering Assist Views",
+      frontendSurface: "Documents Hub, Lyrics & Mastering Assist Views",
       persistence: "Stateless generation scoped to authenticated workspaces",
       status: ai.configured ? "Configured" : "Fallback Active",
       operationalState: ai.configured ? "Configured, Unverified" : "Fallback Mode",

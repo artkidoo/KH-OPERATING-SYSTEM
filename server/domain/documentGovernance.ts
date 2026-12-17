@@ -145,7 +145,13 @@ export function resolveWorkspaceDocumentIdentity(input: {
   ).trim();
   const ownerName = String(u.fullName || u.name || ws.ownerName || "Workspace Owner").trim();
   const tagline = String(
-    (isArtist ? aPrefs.tagline || aDna.soundDescription || aDna.visualDirection : bCore.tagline || bDna.positioning) ||
+    (isArtist
+      ? aPrefs.tagline ||
+        aDna.subgenre ||
+        aDna.soundDescription ||
+        aDna.creativeDirection?.visualMood ||
+        aDna.visualDirection
+      : bCore.tagline || bDna.positioning) ||
       ws.bio ||
       ""
   ).trim();
@@ -168,7 +174,7 @@ export function resolveWorkspaceDocumentIdentity(input: {
   ).trim();
 
   const headingFont = String(
-    (isArtist ? aPrefs.typographyPreferences?.heading : bCore.headingFont || bDna.headingFont) || ""
+    (isArtist ? aPrefs.typographyPreferences?.heading || aDna.creativeDirection?.typographyCharacter : bCore.headingFont || bDna.headingFont) || ""
   ).trim() || undefined;
   const bodyFont = String(
     (isArtist ? aPrefs.typographyPreferences?.body : bCore.bodyFont || bDna.bodyFont) || ""
@@ -193,7 +199,7 @@ export function resolveWorkspaceDocumentIdentity(input: {
     ? aDna.highlights.join("\n")
     : Array.isArray(aDna.recurringThemes) && aDna.recurringThemes.length > 0
     ? aDna.recurringThemes.join("\n")
-    : String(aDna.highlights || "").trim();
+    : String(aDna.highlights || aPrefs.recurringCreativePreferences || aDna.goals || "").trim();
 
   const discography =
     releasesArr.length > 0

@@ -27,19 +27,34 @@ import {
 import { api } from "../../services/api";
 import { IdentityType, SystemAdminRole } from "../../types";
 import { SkeletonLine, SkeletonRect } from "../skeletons/ModuleSkeletons";
+import { AdminArtistDnaPanel } from "./AdminArtistDnaPanel";
 
 interface WorkspaceManagementTabProps {
   currentUserRole: SystemAdminRole;
   onRefreshStats: () => void;
+  initialSearch?: string | null;
+  onClearInitialSearch?: () => void;
+  initialWorkspaceId?: string | null;
+  onClearInitialWorkspace?: () => void;
+  onOpenArtworkStudio?: (wsId: string) => void;
+  onOpenOpsWorkspace?: (wsId: string) => void;
+  onOpenWorkspaceBilling?: (wsName: string) => void;
 }
 
 export const WorkspaceManagementTab: React.FC<WorkspaceManagementTabProps> = ({
   currentUserRole,
   onRefreshStats,
+  initialSearch,
+  onClearInitialSearch,
+  initialWorkspaceId,
+  onClearInitialWorkspace,
+  onOpenArtworkStudio,
+  onOpenOpsWorkspace,
+  onOpenWorkspaceBilling,
 }) => {
   const [workspaces, setWorkspaces] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
-  const [searchQuery, setSearchQuery] = useState("");
+  const [searchQuery, setSearchQuery] = useState(initialSearch || "");
   const [identityFilter, setIdentityFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
 
@@ -47,6 +62,16 @@ export const WorkspaceManagementTab: React.FC<WorkspaceManagementTabProps> = ({
   const [selectedWs, setSelectedWs] = useState<any | null>(null);
   const [inspectModalOpen, setInspectModalOpen] = useState(false);
   const [inspectLoading, setInspectLoading] = useState(false);
+  const [inspectTab, setInspectTab] = useState<"overview" | "artist-dna" | "releases">("overview");
+
+  // Release Blueprint Editor Modal State
+  const [editingRelease, setEditingRelease] = useState<any | null>(null);
+  const [bpSummary, setBpSummary] = useState("");
+  const [bpPositioning, setBpPositioning] = useState("");
+  const [bpAudience, setBpAudience] = useState("");
+  const [bpHooks, setBpHooks] = useState("");
+  const [bpNextAction, setBpNextAction] = useState("");
+  const [savingBp, setSavingBp] = useState(false);
 
   // Diagnostic Modal State
   const [diagnosticReport, setDiagnosticReport] = useState<any | null>(null);
@@ -69,11 +94,11 @@ export const WorkspaceManagementTab: React.FC<WorkspaceManagementTabProps> = ({
 
   const [notification, setNotification] = useState<{ type: "success" | "error"; message: string } | null>(null);
 
-  const fetchWorkspaces = async () => {
+  const fetchWorkspaces = async (overrideSearch?: string) => {
     setLoading(true);
     try {
       const res = await api.admin.getWorkspaces({
-        search: searchQuery,
+        search: overrideSearch !== undefined ? overrideSearch : searchQuery,
         identityType: identityFilter,
         status: statusFilter,
       });
@@ -88,15 +113,31 @@ export const WorkspaceManagementTab: React.FC<WorkspaceManagementTabProps> = ({
   };
 
   useEffect(() => {
-    fetchWorkspaces();
+    if (initialSearch) {
+      setSearchQuery(initialSearch);
+      void fetchWorkspaces(initialSearch);
+      onClearInitialSearch?.();
+    }
+  }, [initialSearch]);
+
+  useEffect(() => {
+    if (initialWorkspaceId) {
+      void handleInspectWorkspace({ id: initialWorkspaceId });
+      onClearInitialWorkspace?.();
+    }
+  }, [initialWorkspaceId]);
+
+  useEffect(() => {
+    void fetchWorkspaces();
   }, [identityFilter, statusFilter]);
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    fetchWorkspaces();
+    void fetchWorkspaces();
   };
 
   const handleInspectWorkspace = async (ws: any) => {
+    setInspectTab("overview");
     setInspectLoading(true);
     setInspectModalOpen(true);
     try {
@@ -110,6 +151,43 @@ export const WorkspaceManagementTab: React.FC<WorkspaceManagementTabProps> = ({
       setSelectedWs({ workspace: ws, counts: {} });
     } finally {
       setInspectLoading(false);
+    }
+  };
+
+  const openBlueprintEditor = (rel: any) => {
+    setEditingRelease(rel);
+    setBpSummary(rel.releaseBlueprint?.summary || "");
+    setBpPositioning(rel.releaseBlueprint?.positioning || "");
+    setBpAudience(rel.releaseBlueprint?.targetAudience || "");
+    setBpHooks((rel.releaseBlueprint?.hooks || []).join("\n"));
+    setBpNextAction(rel.releaseBlueprint?.recommendedNextAction || "");
+  };
+
+  const handleSaveBlueprint = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingRelease) return;
+    setSavingBp(true);
+    try {
+      await api.admin.updateReleaseBlueprint(editingRelease.id, {
+        summary: bpSummary.trim(),
+        positioning: bpPositioning.trim(),
+        targetAudience: bpAudience.trim(),
+        hooks: bpHooks.split("\n").map((h) => h.trim()).filter(Boolean),
+        recommendedNextAction: bpNextAction.trim(),
+      });
+      setNotification({
+        type: "success",
+        message: `Updated Release Blueprint for "${editingRelease.title}".`,
+      });
+      setEditingRelease(null);
+      if (selectedWs?.workspace?.id) {
+        const refreshed = await api.admin.getWorkspace(selectedWs.workspace.id);
+        if (refreshed.workspace) setSelectedWs(refreshed.workspace);
+      }
+    } catch (err: any) {
+      setNotification({ type: "error", message: err?.message || "Failed to update release blueprint" });
+    } finally {
+      setSavingBp(false);
     }
   };
 
@@ -203,10 +281,10 @@ export const WorkspaceManagementTab: React.FC<WorkspaceManagementTabProps> = ({
   const getIdentityBadge = (type?: IdentityType) => {
     switch (type) {
       case "brand":
-        return <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-blue-500/20 text-blue-400 border border-blue-500/30">LEGACY BRAND</span>;
+        return <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-amber-500/15 text-amber-400 border border-amber-500/30">HISTORICAL BRAND</span>;
       case "artist":
       default:
-        return <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-red-500/20 text-red-400 border border-red-500/30">ARTIST OS</span>;
+        return <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-red-500/15 text-[var(--accent-pill-text)] border border-red-500/30">ARTIST OS</span>;
     }
   };
 
@@ -224,7 +302,7 @@ export const WorkspaceManagementTab: React.FC<WorkspaceManagementTabProps> = ({
           }`}
         >
           <span>{notification.message}</span>
-          <button onClick={() => setNotification(null)} className="p-1 hover:opacity-70">
+          <button onClick={() => setNotification(null)} className="p-1 hover:opacity-70 cursor-pointer">
             <X className="w-3.5 h-3.5" />
           </button>
         </div>
@@ -233,42 +311,42 @@ export const WorkspaceManagementTab: React.FC<WorkspaceManagementTabProps> = ({
       {/* Header & Filter Bar */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-          <h2 className="text-xl font-bold text-foreground flex items-center gap-2">
-            <HardDrive className="w-5 h-5 text-blue-500" />
-            Workspace & Tenant Management
+          <h2 className="text-xl font-bold font-['Space_Grotesk'] text-[var(--bento-text)] flex items-center gap-2">
+            <HardDrive className="w-5 h-5 text-[var(--accent-pill-text)]" />
+            Workspace &amp; Release Management
           </h2>
-          <p className="text-xs text-muted-foreground mt-0.5">
-            Monitor tenant health, inspect asset storage integrity, review active releases, and perform operational interventions
+          <p className="text-xs text-[var(--bento-muted)] mt-0.5">
+            Monitor artist workspaces, edit release blueprints, inspect asset integrity, and run operational interventions
           </p>
         </div>
 
         {/* Search & Filter Controls */}
         <form onSubmit={handleSearchSubmit} className="flex flex-wrap items-center gap-2.5">
           <div className="relative min-w-[220px]">
-            <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+            <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-[var(--bento-muted)]" />
             <input
               type="text"
               placeholder="Search workspace name, slug, ID..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pl-8 pr-3 py-1.5 rounded-lg border border-border/60 bg-card text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-blue-500"
+              className="w-full pl-8 pr-3 py-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-card)] text-xs text-[var(--bento-text)] placeholder:text-[var(--bento-muted)] focus:outline-none focus:border-[var(--accent-color)]"
             />
           </div>
 
           <select
             value={identityFilter}
             onChange={(e) => setIdentityFilter(e.target.value)}
-            className="px-2.5 py-1.5 rounded-lg border border-border/60 bg-card text-xs text-foreground focus:outline-none focus:border-blue-500"
+            className="px-2.5 py-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-card)] text-xs text-[var(--bento-text)] focus:outline-none focus:border-[var(--accent-color)]"
           >
-            <option value="all">All Identities</option>
+            <option value="all">All Workspaces</option>
             <option value="artist">Artist OS</option>
-            <option value="brand">Legacy Brand OS</option>
+            <option value="brand">Historical Brand (Legacy)</option>
           </select>
 
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
-            className="px-2.5 py-1.5 rounded-lg border border-border/60 bg-card text-xs text-foreground focus:outline-none focus:border-blue-500"
+            className="px-2.5 py-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-card)] text-xs text-[var(--bento-text)] focus:outline-none focus:border-[var(--accent-color)]"
           >
             <option value="all">All Statuses</option>
             <option value="active">Active</option>
@@ -279,7 +357,7 @@ export const WorkspaceManagementTab: React.FC<WorkspaceManagementTabProps> = ({
           <button
             type="submit"
             disabled={loading}
-            className="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold flex items-center gap-1.5 transition-colors disabled:opacity-50"
+            className="px-3.5 py-1.5 rounded-lg bg-theme-accent hover:opacity-95 text-white text-xs font-semibold flex items-center gap-1.5 transition-opacity disabled:opacity-50 cursor-pointer"
           >
             <RefreshCw className={`w-3 h-3 ${loading ? "animate-spin" : ""}`} />
             Filter
@@ -288,7 +366,7 @@ export const WorkspaceManagementTab: React.FC<WorkspaceManagementTabProps> = ({
       </div>
 
       {/* Workspaces Table */}
-      <div className="rounded-2xl border border-border/60 bg-card/60 overflow-hidden shadow-sm">
+      <div className="workspace-os-glass overflow-hidden shadow-sm">
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse text-xs">
             <thead>
@@ -326,7 +404,7 @@ export const WorkspaceManagementTab: React.FC<WorkspaceManagementTabProps> = ({
                   <tr key={ws.id} className="hover:bg-accent/30 transition-colors">
                     <td className="py-3 px-4">
                       <div className="flex items-center gap-3">
-                        <div className="w-8 h-8 rounded-lg bg-blue-600/20 border border-blue-500/30 flex items-center justify-center text-blue-400 font-bold text-xs flex-shrink-0">
+                        <div className="w-8 h-8 rounded-lg bg-[var(--accent-light)] border border-[var(--accent-border)] flex items-center justify-center text-[var(--accent-pill-text)] font-bold text-xs flex-shrink-0">
                           <Building2 className="w-4 h-4" />
                         </div>
                         <div>
@@ -437,154 +515,346 @@ export const WorkspaceManagementTab: React.FC<WorkspaceManagementTabProps> = ({
       {/* INSPECT WORKSPACE MODAL */}
       {inspectModalOpen && selectedWs && (
         <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="w-full max-w-2xl bg-card border border-border/80 rounded-2xl p-6 space-y-6 max-h-[90vh] overflow-y-auto shadow-2xl animate-scaleUp">
-            <div className="flex items-center justify-between pb-4 border-b border-border/60">
+          <div className="workspace-os-glass w-full max-w-3xl rounded-2xl p-6 space-y-5 max-h-[90vh] overflow-y-auto shadow-2xl animate-scaleUp">
+            <div className="flex items-center justify-between pb-4 border-b border-[var(--bento-border)]">
               <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-blue-600/20 border border-blue-500/40 flex items-center justify-center text-blue-400 font-bold">
+                <div className="w-10 h-10 rounded-xl bg-[var(--accent-light)] border border-[var(--accent-border)] flex items-center justify-center text-[var(--accent-pill-text)] font-bold">
                   <Building2 className="w-5 h-5" />
                 </div>
                 <div>
-                  <h3 className="text-base font-bold text-foreground flex items-center gap-2">
+                  <h3 className="text-base font-bold text-[var(--bento-text)] flex items-center gap-2">
                     {selectedWs.workspace?.name || "Workspace Details"}
                     {getIdentityBadge(selectedWs.workspace?.identityType)}
                   </h3>
-                  <p className="text-xs text-muted-foreground font-mono">
+                  <p className="text-xs text-[var(--bento-muted)] font-mono">
                     ID: {selectedWs.workspace?.id} • Slug: /{selectedWs.workspace?.slug}
+                    {selectedWs.owner?.email ? ` • Owner: ${selectedWs.owner.email}` : ""}
                   </p>
                 </div>
               </div>
               <button
                 onClick={() => setInspectModalOpen(false)}
-                className="p-1.5 rounded-lg border border-border/60 hover:bg-accent text-muted-foreground"
+                className="p-1.5 rounded-lg border border-[var(--bento-border)] hover:bg-[var(--bento-elevated)] text-[var(--bento-muted)] cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            {/* Entity Counts Grid */}
-            {selectedWs.counts && (
-              <div className="grid grid-cols-4 gap-2.5 text-xs text-center">
-                <div className="p-2.5 rounded-xl border border-border/40 bg-accent/20">
-                  <span className="text-muted-foreground block text-[10px]">Members</span>
-                  <span className="font-mono text-base font-bold text-foreground">
-                    {selectedWs.counts.members || 0}
-                  </span>
-                </div>
-                <div className="p-2.5 rounded-xl border border-border/40 bg-accent/20">
-                  <span className="text-muted-foreground block text-[10px]">Releases</span>
-                  <span className="font-mono text-base font-bold text-foreground">
-                    {selectedWs.counts.releases || 0}
-                  </span>
-                </div>
-                <div className="p-2.5 rounded-xl border border-border/40 bg-accent/20">
-                  <span className="text-muted-foreground block text-[10px]">Deliverables</span>
-                  <span className="font-mono text-base font-bold text-foreground">
-                    {selectedWs.counts.deliverables || 0}
-                  </span>
-                </div>
-                <div className="p-2.5 rounded-xl border border-border/40 bg-accent/20">
-                  <span className="text-muted-foreground block text-[10px]">Approvals</span>
-                  <span className="font-mono text-base font-bold text-amber-400">
-                    {selectedWs.counts.approvalRequests || 0}
-                  </span>
-                </div>
-              </div>
-            )}
-
-            {/* Owner & Team Roster */}
-            <div className="space-y-2">
-              <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                Team Roster & Members
-              </h4>
-              <div className="space-y-1.5 max-h-36 overflow-y-auto">
-                {(selectedWs.members || []).map((m: any) => (
-                  <div
-                    key={m.userId || m.id}
-                    className="p-2.5 rounded-lg border border-border/40 bg-card flex items-center justify-between text-xs"
+            {!inspectLoading && (
+              <div className="flex flex-wrap items-center gap-1.5 border-b border-[var(--bento-border)] pb-3">
+                {(
+                  [
+                    { id: "overview", label: "Overview & Roster" },
+                    { id: "artist-dna", label: "Artist DNA" },
+                    { id: "releases", label: `Releases (${selectedWs.releases?.length || 0})` },
+                  ] as const
+                ).map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => setInspectTab(t.id)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                      inspectTab === t.id
+                        ? "bg-[var(--accent-light)] text-[var(--accent-pill-text)] border border-[var(--accent-border)]"
+                        : "text-[var(--bento-muted)] hover:text-[var(--bento-text)] hover:bg-[var(--bento-elevated)]/40 border border-transparent"
+                    }`}
                   >
-                    <div>
-                      <span className="font-semibold text-foreground font-mono">{m.userId}</span>
-                      <span className="text-muted-foreground ml-2 text-[11px]">Role: {m.role}</span>
-                    </div>
-                    <span className="px-2 py-0.5 rounded text-[10px] font-mono bg-accent text-foreground font-bold">
-                      {m.role?.toUpperCase()}
-                    </span>
-                  </div>
+                    {t.label}
+                  </button>
                 ))}
               </div>
-            </div>
-
-            {Array.isArray(selectedWs.releases) && selectedWs.releases.length > 0 && (
-              <div className="space-y-2">
-                <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                  Artist Releases ({selectedWs.releases.length})
-                </h4>
-                <div className="space-y-1.5 max-h-40 overflow-y-auto">
-                  {selectedWs.releases.slice(0, 8).map((rel: any) => (
-                    <div
-                      key={rel.id}
-                      className="p-2.5 rounded-lg border border-border/40 bg-card flex items-center justify-between text-xs"
-                    >
-                      <div className="min-w-0">
-                        <span className="font-semibold text-foreground truncate block">{rel.title}</span>
-                        <span className="text-muted-foreground text-[11px]">
-                          {rel.releaseType || "Single"} · {rel.releaseDate || "Date TBA"}
-                        </span>
-                      </div>
-                      <span className="px-2 py-0.5 rounded text-[10px] font-mono bg-accent text-foreground font-bold uppercase">
-                        {rel.status || "planning"}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </div>
             )}
 
-            {Array.isArray(selectedWs.releases) && selectedWs.releases.length > 0 && (
-              <div className="space-y-2">
-                <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                  Artist Releases ({selectedWs.releases.length})
+            {inspectLoading ? (
+              <div className="py-8"><SkeletonLine width="w-full" height="h-16" /></div>
+            ) : inspectTab === "artist-dna" ? (
+              selectedWs.workspace?.identityType === "brand" ? (
+                <div className="rounded-xl border border-amber-500/35 bg-amber-500/10 p-4 text-xs text-amber-300">
+                  Historical Brand workspace records are retired and read-only. Artist DNA applies strictly to active Artist OS workspaces.
+                </div>
+              ) : (
+                <AdminArtistDnaPanel
+                  workspaceId={selectedWs.workspace.id}
+                  workspaceName={selectedWs.workspace.name}
+                  artistDna={selectedWs.artistDNA || null}
+                  canEdit={canModifyWorkspaces}
+                  onUpdated={(updatedDna) => {
+                    setSelectedWs((prev: any) => (prev ? { ...prev, artistDNA: updatedDna } : prev));
+                    onRefreshStats();
+                  }}
+                  onNotify={(message, type) => setNotification({ type: type || "success", message })}
+                />
+              )
+            ) : inspectTab === "releases" ? (
+              <div className="space-y-2.5">
+                <h4 className="text-xs font-bold uppercase tracking-wider text-[var(--bento-muted)]">
+                  Artist Releases ({selectedWs.releases?.length || 0})
                 </h4>
-                <div className="space-y-1.5 max-h-40 overflow-y-auto">
-                  {selectedWs.releases.slice(0, 8).map((rel: any) => (
-                    <div
-                      key={rel.id}
-                      className="p-2.5 rounded-lg border border-border/40 bg-card flex items-center justify-between text-xs"
-                    >
-                      <div className="min-w-0">
-                        <span className="font-semibold text-foreground truncate block">{rel.title}</span>
-                        <span className="text-muted-foreground text-[11px]">
-                          {rel.releaseType || "Single"} · {rel.releaseDate || "Date TBA"}
-                        </span>
+                {!Array.isArray(selectedWs.releases) || selectedWs.releases.length === 0 ? (
+                  <p className="text-xs text-[var(--bento-muted)] py-6 text-center rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)]/20">
+                    No releases registered in this workspace yet.
+                  </p>
+                ) : (
+                  <div className="space-y-1.5 max-h-72 overflow-y-auto">
+                    {selectedWs.releases.map((rel: any) => (
+                      <div
+                        key={rel.id}
+                        className="p-2.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-card)] flex items-center justify-between gap-2 text-xs"
+                      >
+                        <div className="min-w-0">
+                          <span className="font-semibold text-[var(--bento-text)] truncate block">{rel.title}</span>
+                          <span className="text-[var(--bento-muted)] text-[11px]">
+                            {rel.releaseType || "Single"} · {rel.releaseDate || "Date TBA"}
+                            {rel.releaseBlueprint?.summary ? ` · Blueprint: ${rel.releaseBlueprint.summary.slice(0, 60)}` : ""}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {canModifyWorkspaces && (
+                            <button
+                              type="button"
+                              onClick={() => openBlueprintEditor(rel)}
+                              className="px-2 py-0.5 rounded border border-[var(--bento-border)] hover:border-[var(--accent-border)] text-[10px] font-bold text-[var(--bento-text)] cursor-pointer"
+                            >
+                              Edit Blueprint
+                            </button>
+                          )}
+                          <span className="px-2 py-0.5 rounded text-[10px] font-mono bg-[var(--bento-elevated)] text-[var(--bento-text)] font-bold uppercase">
+                            {rel.status || "planning"}
+                          </span>
+                        </div>
                       </div>
-                      <span className="px-2 py-0.5 rounded text-[10px] font-mono bg-accent text-foreground font-bold uppercase">
-                        {rel.status || "planning"}
+                    ))}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <>
+                {/* Entity Counts Grid */}
+                {selectedWs.counts && (
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs text-center tabular-nums">
+                    <div className="p-2.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)]/30">
+                      <span className="text-[var(--bento-muted)] block text-[10px]">Members</span>
+                      <span className="font-mono text-base font-bold text-[var(--bento-text)]">
+                        {selectedWs.counts.members || 0}
                       </span>
                     </div>
-                  ))}
+                    <div className="p-2.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)]/30">
+                      <span className="text-[var(--bento-muted)] block text-[10px]">Releases</span>
+                      <span className="font-mono text-base font-bold text-[var(--bento-text)]">
+                        {selectedWs.counts.releases || 0}
+                      </span>
+                    </div>
+                    <div className="p-2.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)]/30">
+                      <span className="text-[var(--bento-muted)] block text-[10px]">Deliverables</span>
+                      <span className="font-mono text-base font-bold text-[var(--bento-text)]">
+                        {selectedWs.counts.deliverables || 0}
+                      </span>
+                    </div>
+                    <div className="p-2.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)]/30">
+                      <span className="text-[var(--bento-muted)] block text-[10px]">Approvals</span>
+                      <span className="font-mono text-base font-bold text-amber-400">
+                        {selectedWs.counts.approvalRequests || 0}
+                      </span>
+                    </div>
+                  </div>
+                )}
+
+                {/* Quick Consolidated Artist DNA Snapshot */}
+                {selectedWs.workspace?.identityType !== "brand" && (
+                  <div className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)]/25 p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div className="min-w-0">
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--bento-muted)] block">
+                        Authoritative Artist DNA
+                      </span>
+                      <span className="text-[var(--bento-text)] font-semibold">
+                        {selectedWs.artistDNA?.stageName || selectedWs.artistDNA?.artistName || selectedWs.workspace?.name}
+                      </span>
+                      {selectedWs.artistDNA?.genre && (
+                        <span className="text-[var(--bento-muted)]"> · {selectedWs.artistDNA.genre}</span>
+                      )}
+                      {selectedWs.artistDNA?.careerStage && (
+                        <span className="text-[var(--bento-muted)]"> · {selectedWs.artistDNA.careerStage}</span>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setInspectTab("artist-dna")}
+                      className="px-2.5 py-1 rounded-lg border border-[var(--bento-border)] hover:border-[var(--accent-border)] text-[11px] font-bold text-[var(--bento-text)] cursor-pointer"
+                    >
+                      {canModifyWorkspaces ? "Inspect / Edit DNA →" : "View Full DNA →"}
+                    </button>
+                  </div>
+                )}
+
+                {/* Owner & Team Roster */}
+                <div className="space-y-2">
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-[var(--bento-muted)]">
+                    Team Roster &amp; Members
+                  </h4>
+                  <div className="space-y-1.5 max-h-36 overflow-y-auto">
+                    {(selectedWs.members || []).map((m: any) => (
+                      <div
+                        key={m.userId || m.id}
+                        className="p-2.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-card)] flex items-center justify-between text-xs"
+                      >
+                        <div>
+                          <span className="font-semibold text-[var(--bento-text)] font-mono">{m.userId}</span>
+                          <span className="text-[var(--bento-muted)] ml-2 text-[11px]">Role: {m.role}</span>
+                        </div>
+                        <span className="px-2 py-0.5 rounded text-[10px] font-mono bg-[var(--bento-elevated)] text-[var(--bento-text)] font-bold">
+                          {m.role?.toUpperCase()}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
                 </div>
-              </div>
+              </>
             )}
 
-            <div className="pt-2 flex justify-between items-center">
-              <button
-                onClick={() => {
-                  setInspectModalOpen(false);
-                  handleRunDiagnostic(selectedWs.workspace.id);
-                }}
-                className="px-3 py-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/10 text-emerald-400 text-xs font-semibold flex items-center gap-1.5"
-              >
-                <Stethoscope className="w-3.5 h-3.5" /> Run Diagnostic Suite
-              </button>
+            <div className="pt-2 flex flex-wrap justify-between items-center gap-2 border-t border-[var(--bento-border)]">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setInspectModalOpen(false);
+                    handleRunDiagnostic(selectedWs.workspace.id);
+                  }}
+                  className="px-3 py-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/10 text-emerald-400 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Stethoscope className="w-3.5 h-3.5" /> Diagnostic Suite
+                </button>
+                {onOpenArtworkStudio && selectedWs.workspace?.id && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setInspectModalOpen(false);
+                      onOpenArtworkStudio(selectedWs.workspace.id);
+                    }}
+                    className="px-3 py-1.5 rounded-xl bg-theme-accent text-white text-xs font-semibold cursor-pointer"
+                  >
+                    Artwork Studio →
+                  </button>
+                )}
+                {onOpenOpsWorkspace && selectedWs.workspace?.id && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setInspectModalOpen(false);
+                      onOpenOpsWorkspace(selectedWs.workspace.id);
+                    }}
+                    className="px-3 py-1.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)]/40 text-[var(--bento-text)] text-xs font-semibold cursor-pointer"
+                  >
+                    Ops Console →
+                  </button>
+                )}
+                {onOpenWorkspaceBilling && selectedWs.workspace?.name && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setInspectModalOpen(false);
+                      onOpenWorkspaceBilling(selectedWs.workspace.name);
+                    }}
+                    className="px-3 py-1.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)]/40 text-[var(--bento-text)] text-xs font-semibold cursor-pointer"
+                  >
+                    Billing →
+                  </button>
+                )}
+              </div>
 
               <button
                 onClick={() => setInspectModalOpen(false)}
-                className="px-4 py-1.5 rounded-xl border border-border/60 bg-card hover:bg-accent text-xs font-semibold"
+                className="px-4 py-1.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-card)] hover:bg-[var(--bento-elevated)] text-xs font-semibold cursor-pointer"
               >
                 Close
               </button>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* ADMIN RELEASE BLUEPRINT EDITOR MODAL */}
+      {editingRelease && (
+        <div className="fixed inset-0 z-[60] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+          <form onSubmit={handleSaveBlueprint} className="workspace-os-glass w-full max-w-lg p-6 space-y-4 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-[var(--bento-border)] pb-3">
+              <div>
+                <p className="font-mono text-[10px] uppercase tracking-wider text-[var(--accent-pill-text)]">
+                  Admin Release Blueprint Editor
+                </p>
+                <h3 className="text-sm font-bold text-[var(--bento-text)]">{editingRelease.title}</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingRelease(null)}
+                className="p-1.5 rounded-lg border border-[var(--bento-border)] text-[var(--bento-muted)] cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="space-y-2.5 text-xs">
+              <div>
+                <label className="block text-[11px] font-semibold text-[var(--bento-muted)] mb-1">Summary</label>
+                <textarea
+                  rows={2}
+                  value={bpSummary}
+                  onChange={(e) => setBpSummary(e.target.value)}
+                  className="w-full p-2 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] text-xs text-[var(--bento-text)]"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-[var(--bento-muted)] mb-1">Positioning</label>
+                <textarea
+                  rows={2}
+                  value={bpPositioning}
+                  onChange={(e) => setBpPositioning(e.target.value)}
+                  className="w-full p-2 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] text-xs text-[var(--bento-text)]"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-[var(--bento-muted)] mb-1">Target Audience</label>
+                <input
+                  type="text"
+                  value={bpAudience}
+                  onChange={(e) => setBpAudience(e.target.value)}
+                  className="w-full p-2 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] text-xs text-[var(--bento-text)]"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-[var(--bento-muted)] mb-1">Campaign Hooks (one per line)</label>
+                <textarea
+                  rows={3}
+                  value={bpHooks}
+                  onChange={(e) => setBpHooks(e.target.value)}
+                  className="w-full p-2 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] text-xs text-[var(--bento-text)]"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-[var(--bento-muted)] mb-1">Recommended Next Action</label>
+                <input
+                  type="text"
+                  value={bpNextAction}
+                  onChange={(e) => setBpNextAction(e.target.value)}
+                  className="w-full p-2 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] text-xs text-[var(--bento-text)]"
+                />
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setEditingRelease(null)}
+                className="px-3.5 py-1.5 rounded-xl border border-[var(--bento-border)] text-xs font-semibold text-[var(--bento-muted)] cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={savingBp}
+                className="px-4 py-1.5 rounded-xl bg-theme-accent text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+              >
+                {savingBp ? "Saving…" : "Save Blueprint"}
+              </button>
+            </div>
+          </form>
         </div>
       )}
 
@@ -733,7 +1003,7 @@ export const WorkspaceManagementTab: React.FC<WorkspaceManagementTabProps> = ({
               <button
                 onClick={handleConfirmStatusChange}
                 disabled={actionLoading}
-                className="px-4 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold flex items-center gap-1.5"
+                className="px-4 py-1.5 rounded-xl bg-theme-accent hover:opacity-95 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
               >
                 {actionLoading ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : "Confirm Update"}
               </button>

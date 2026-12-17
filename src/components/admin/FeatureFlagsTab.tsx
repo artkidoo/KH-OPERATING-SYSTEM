@@ -110,7 +110,7 @@ export const FeatureFlagsTab: React.FC<FeatureFlagsTabProps> = ({
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <h2 className="text-xl font-bold text-foreground flex items-center gap-2">
-            <Sliders className="w-5 h-5 text-blue-500" />
+            <Sliders className="w-5 h-5 text-theme-accent" />
             Feature Flags & Gradual Rollouts
           </h2>
           <p className="text-xs text-muted-foreground mt-0.5">
@@ -124,7 +124,7 @@ export const FeatureFlagsTab: React.FC<FeatureFlagsTabProps> = ({
           className="p-2 rounded-xl border border-border/60 bg-card hover:bg-accent text-foreground disabled:opacity-50 self-start md:self-auto"
           title="Refresh flags"
         >
-          <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin text-blue-500" : ""}`} />
+          <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin text-theme-accent" : ""}`} />
         </button>
       </div>
 
@@ -195,12 +195,12 @@ export const FeatureFlagsTab: React.FC<FeatureFlagsTabProps> = ({
                     value={flag.rolloutPercentage}
                     onChange={(e) => handleRolloutChange(flag, parseInt(e.target.value, 10))}
                     disabled={!flag.enabled || savingFlagId === flag.id}
-                    className="w-full h-1.5 bg-accent rounded-lg appearance-none cursor-pointer accent-blue-500 disabled:opacity-40"
+                    className="w-full h-1.5 bg-accent rounded-lg appearance-none cursor-pointer accent-[#FF1E1E] disabled:opacity-40"
                   />
                 ) : (
                   <div className="w-full h-1.5 bg-accent rounded-full overflow-hidden">
                     <div
-                      className="h-full bg-blue-500 rounded-full"
+                      className="h-full bg-theme-accent rounded-full"
                       style={{ width: `${flag.rolloutPercentage}%` }}
                     />
                   </div>

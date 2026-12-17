@@ -1,4 +1,4 @@
-import { LegalContract, IntelArticle, EPKData } from "../types";
+import { LegalContract, IntelArticle } from "../types";
 
 export const SAMPLE_CONTRACTS: LegalContract[] = [
   {
@@ -201,30 +201,6 @@ export const INTEL_ARTICLES: IntelArticle[] = [
     ]
   }
 ];
-
-export const INITIAL_EPK_DATA: EPKData = {
-  artistName: "ZACK KHALIFA",
-  genre: "Afro-Fusion / Alté Trap",
-  hometown: "Lagos, Nigeria",
-  tagline: "Bridging West African Rhythmic Heritage with Global Stadium Energy.",
-  bioShort: "Zack Khalifa is a pioneering Nigerian recording artist blending infectious log drums, soaring vocal harmonies, and futuristic sonic architecture. With over 2.4M catalog streams, his records dominate radio and curated tastemaker playlists worldwide.",
-  bioFull: "Born in the electric streets of Lagos, Zack Khalifa has swiftly emerged as one of the most distinctive voices in contemporary African music. Fusing traditional rhythmic cadences with cutting-edge global production, his sonic signature transcends geographical boundaries.\n\nHis breakout project 'Neon Empire' received critical acclaim from Pulse, Native Mag, and BBC 1Xtra. Under the visual direction of Keedohub Creative OS, Zack commands a 360-degree brand universe spanning sold-out live showcases, viral visualizer rollouts, and multi-territory digital campaigns.",
-  monthlyListeners: "148,200",
-  totalStreams: "3.2M+",
-  instagramFollowers: "84.5K",
-  tiktokFollowers: "120K",
-  keyTracks: [
-    { title: "Midnight in Victoria Island", duration: "2:48", streams: "1.2M", dsp: "Spotify / Apple" },
-    { title: "Red Velvet & Log Drums", duration: "3:12", streams: "850K", dsp: "Spotify / Audiomack" },
-    { title: "Solar Waves (feat. Luna)", duration: "2:35", streams: "620K", dsp: "All DSPs" }
-  ],
-  pressQuotes: [
-    { quote: "Zack Khalifa has cracked the code of authentic African sound tailored for global arenas.", source: "The Native Mag" },
-    { quote: "A masterclass in modern rollouts, sonic worldbuilding, and vocal charisma.", source: "AfroVibes Global" }
-  ],
-  bookingEmail: "bookings@keedohub.com.ng",
-  management: "Keedohub Talent & Management Division (+234-810-446-5924)"
-};
 
 export const VIRAL_HOOKS_BANK = [
   { id: "h1", category: "Curiosity & Shock", hook: "Everyone thinks you need [X] to succeed, but here is what actually happened...", tag: "High CTR" },

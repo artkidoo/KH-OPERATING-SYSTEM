@@ -1,8 +1,9 @@
 import React from "react";
 import { api } from "../../services/api";
-import { CreativeRequest, ProductionJob, ProductionJobStatus } from "../../types";
+import { CreativeRequest, ProductionJob, ProductionJobStatus, SystemAdminRole } from "../../types";
 import { useOpsData } from "./useOpsData";
 import { OpsEmpty, OpsPill } from "./opsBits";
+import { AdminArtistDnaPanel } from "./AdminArtistDnaPanel";
 import {
   AdminPanelGridSkeleton,
   AdminTableSkeleton,
@@ -94,44 +95,19 @@ interface WsSummary {
     status?: string;
     coverStatus?: string;
     tracks?: unknown[];
+    releaseBlueprint?: {
+      summary?: string;
+      positioning?: string;
+      targetAudience?: string;
+      hooks?: string[];
+      recommendedNextAction?: string;
+    };
   }>;
   assets: Array<{ id: string; name: string; category?: string; createdAt?: string; folderName?: string }>;
   counts: Record<string, number>;
   recentActivity: Array<{ id: string; action?: string; description?: string; createdAt?: string; actorEmail?: string }>;
 }
 
-const DNA_KEYS_ARTIST = [
-  "identity",
-  "artistName",
-  "stageName",
-  "bio",
-  "artistStory",
-  "story",
-  "genre",
-  "subgenre",
-  "location",
-  "website",
-  "creativeDirection",
-  "visualIdentity",
-  "preferredColours",
-  "colours",
-  "colorPalette",
-  "typography",
-  "photography",
-  "mood",
-  "references",
-  "preferredReleaseStyle",
-  "rolloutPace",
-  "allowPerReleaseVisualOverride",
-  "recurringCreativePreferences",
-  "creativePreferences",
-  "preferences",
-  "contentTone",
-  "tone",
-  "socialLinks",
-  "streamingLinks",
-  "publicSlug",
-];
 const DNA_KEYS_BRAND = ["identity", "brandName", "businessIdentity", "visualIdentity", "colours", "colorPalette", "typography", "logo", "photography", "illustration", "motion", "brandVoice", "voice", "audience", "mission", "vision", "values", "creativeReferences", "references", "businessInfo"];
 
 function Card({ title, children, right }: { title: string; children: React.ReactNode; right?: React.ReactNode }) {
@@ -178,44 +154,135 @@ export function DnaGrid({ dna, keys }: { dna: Record<string, unknown> | null; ke
 
 // Workspace Operations — explicit admin inspection context (never
 // mutates the admin's identity; banner makes the context unambiguous).
-export function WorkspaceInspect({ wsId, onClose, openRequest }: { wsId: string; onClose: () => void; openRequest: (r: OpsReq) => void }) {
+export function WorkspaceInspect({
+  wsId,
+  onClose,
+  openRequest,
+  canEditDna = false,
+  onOpenArtworkStudio,
+  onOpenWorkspaceBilling,
+  onOpenWorkspaceAdmin,
+}: {
+  wsId: string;
+  onClose: () => void;
+  openRequest: (r: OpsReq) => void;
+  canEditDna?: boolean;
+  onOpenArtworkStudio?: (wsId: string) => void;
+  onOpenWorkspaceBilling?: (wsName: string) => void;
+  onOpenWorkspaceAdmin?: (wsName: string, wsId?: string) => void;
+}) {
   const [data, setData] = React.useState<WsSummary | null>(null);
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
-  React.useEffect(() => {
-    let alive = true;
+  const [editingRelease, setEditingRelease] = React.useState<NonNullable<WsSummary["releases"]>[number] | null>(null);
+  const [bpSummary, setBpSummary] = React.useState("");
+  const [bpPositioning, setBpPositioning] = React.useState("");
+  const [bpAudience, setBpAudience] = React.useState("");
+  const [bpHooks, setBpHooks] = React.useState("");
+  const [bpNextAction, setBpNextAction] = React.useState("");
+  const [savingBp, setSavingBp] = React.useState(false);
+  const [bpNotice, setBpNotice] = React.useState<string | null>(null);
+
+  const loadWs = React.useCallback(() => {
     setLoading(true);
     setError(null);
-    api.admin.getWorkspace(wsId).then((r: any) => {
-      if (!alive) return;
+    return api.admin.getWorkspace(wsId).then((r: any) => {
       setData((r.workspace || null) as WsSummary | null);
       setLoading(false);
     }).catch((e: any) => {
-      if (!alive) return;
       setError(e?.message || "Failed to inspect workspace");
       setLoading(false);
     });
-    return () => { alive = false; };
   }, [wsId]);
+
+  React.useEffect(() => {
+    void loadWs();
+  }, [loadWs]);
+
+  const openBlueprintEditor = (rel: NonNullable<WsSummary["releases"]>[number]) => {
+    setEditingRelease(rel);
+    setBpSummary(rel.releaseBlueprint?.summary || "");
+    setBpPositioning(rel.releaseBlueprint?.positioning || "");
+    setBpAudience(rel.releaseBlueprint?.targetAudience || "");
+    setBpHooks((rel.releaseBlueprint?.hooks || []).join("\n"));
+    setBpNextAction(rel.releaseBlueprint?.recommendedNextAction || "");
+    setBpNotice(null);
+  };
+
+  const handleSaveBlueprint = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingRelease) return;
+    setSavingBp(true);
+    setBpNotice(null);
+    try {
+      await api.admin.updateReleaseBlueprint(editingRelease.id, {
+        summary: bpSummary.trim(),
+        positioning: bpPositioning.trim(),
+        targetAudience: bpAudience.trim(),
+        hooks: bpHooks.split("\n").map((h) => h.trim()).filter(Boolean),
+        recommendedNextAction: bpNextAction.trim(),
+      });
+      setBpNotice(`Updated Release Blueprint for "${editingRelease.title}".`);
+      setEditingRelease(null);
+      await loadWs();
+    } catch (err: any) {
+      setError(err?.message || "Failed to update release blueprint");
+    } finally {
+      setSavingBp(false);
+    }
+  };
+
   const ws = data?.workspace;
   const identity = ws?.identityType === "brand" ? "brand" : "artist";
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-2 text-xs">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-2.5 text-xs">
         <span className="font-semibold text-amber-300">
-          Viewing workspace: {ws?.name || wsId} · {identity.toUpperCase()} — admin session unchanged
+          Viewing workspace: {ws?.name || wsId} · {identity === "brand" ? "HISTORICAL BRAND (RETIRED)" : "ARTIST OS"} — admin session unchanged
         </span>
-        <button onClick={onClose} className="rounded-lg border border-theme-main bg-theme-elevated px-3 py-1 font-bold text-theme-main">Return to Admin Operations</button>
+        <div className="flex flex-wrap items-center gap-2">
+          {onOpenArtworkStudio && ws && (
+            <button
+              type="button"
+              onClick={() => onOpenArtworkStudio(ws.id)}
+              className="rounded-lg bg-theme-accent px-3 py-1 font-bold text-white cursor-pointer"
+            >
+              Open Artwork Studio →
+            </button>
+          )}
+          {onOpenWorkspaceBilling && ws && (
+            <button
+              type="button"
+              onClick={() => onOpenWorkspaceBilling(ws.name)}
+              className="rounded-lg border border-theme-main bg-theme-elevated px-3 py-1 font-bold text-theme-main cursor-pointer"
+            >
+              Billing →
+            </button>
+          )}
+          {onOpenWorkspaceAdmin && ws && (
+            <button
+              type="button"
+              onClick={() => onOpenWorkspaceAdmin(ws.name, ws.id)}
+              className="rounded-lg border border-theme-main bg-theme-elevated px-3 py-1 font-bold text-theme-main cursor-pointer"
+            >
+              Workspace Admin →
+            </button>
+          )}
+          <button onClick={onClose} className="rounded-lg border border-theme-main bg-theme-elevated px-3 py-1 font-bold text-theme-main cursor-pointer">
+            Return to Admin Operations
+          </button>
+        </div>
       </div>
+      {bpNotice && <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-3 text-xs text-emerald-500">{bpNotice}</div>}
       {loading && <AdminPanelGridSkeleton panels={2} />}
-      {error && <div className="rounded-xl border border-red-500/40 bg-red-500/10 p-3 text-xs text-red-300">{error}</div>}
+      {error && <div className="rounded-xl border border-red-500/40 bg-red-500/10 p-3 text-xs text-red-500">{error}</div>}
       {data && ws && (
         <>
           <Card title="Workspace">
             <div className="grid grid-cols-2 gap-2 text-[11px] text-theme-main md:grid-cols-4">
               <div><span className="block text-theme-muted">Customer</span>{data.owner?.fullName || "—"}</div>
               <div><span className="block text-theme-muted">Email</span>{data.owner?.email || "—"}</div>
-              <div><span className="block text-theme-muted">Type</span>{identity}</div>
+              <div><span className="block text-theme-muted">Type</span>{identity === "brand" ? "Legacy Brand" : "Artist OS"}</div>
               <div><span className="block text-theme-muted">Status</span><OpsPill v={ws.status || "active"} /></div>
             </div>
             <div className="mt-2 flex flex-wrap gap-3 text-[11px] text-theme-muted">
@@ -223,79 +290,83 @@ export function WorkspaceInspect({ wsId, onClose, openRequest }: { wsId: string;
             </div>
           </Card>
           <div className="grid gap-4 lg:grid-cols-2">
-            <Card title={identity === "brand" ? "Brand DNA" : "Artist DNA"}>
-              <DnaGrid dna={identity === "brand" ? data.brandDNA : data.artistDNA} keys={identity === "brand" ? DNA_KEYS_BRAND : DNA_KEYS_ARTIST} />
+            <Card title={identity === "brand" ? "Historical Brand DNA (Retired)" : "Artist DNA"}>
+              {identity === "brand" ? (
+                <DnaGrid dna={data.brandDNA} keys={DNA_KEYS_BRAND} />
+              ) : (
+                <AdminArtistDnaPanel
+                  workspaceId={ws.id}
+                  workspaceName={ws.name}
+                  artistDna={data.artistDNA}
+                  canEdit={Boolean(canEditDna)}
+                  onUpdated={(updated) => {
+                    setData((prev) => (prev ? { ...prev, artistDNA: updated } : prev));
+                  }}
+                />
+              )}
             </Card>
             <Card title="Requests">
               {(data.requests || []).length === 0 ? <OpsEmpty title="No requests yet." hint="When this customer submits creative requests, they will appear here." /> : (
                 <div className="space-y-2">
                   {data.requests.slice(0, 8).map((r) => (
-                    <button key={r.id} onClick={() => openRequest(r)} className="flex w-full items-center justify-between gap-2 rounded-xl border border-zinc-800 bg-zinc-900/60 px-3 py-2 text-left">
-                      <span className="min-w-0"><span className="block truncate text-xs font-bold text-white">{r.title || r.serviceName}</span><span className="block truncate text-[11px] text-zinc-500">{r.serviceName}</span></span>
+                    <button key={r.id} onClick={() => openRequest(r)} className="flex w-full items-center justify-between gap-2 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)]/40 hover:border-[var(--accent-border)] px-3 py-2 text-left cursor-pointer">
+                      <span className="min-w-0"><span className="block truncate text-xs font-bold text-[var(--bento-text)]">{r.title || r.serviceName}</span><span className="block truncate text-[11px] text-[var(--bento-muted)]">{r.serviceName}</span></span>
                       <OpsPill v={r.lifecycleStatus || r.status || "SUBMITTED"} />
                     </button>
                   ))}
                 </div>
               )}
             </Card>
-            <Card title="Artist Releases">
-              {(data.releases || []).length === 0 ? <p className="text-[11px] text-zinc-500">No releases registered yet.</p> : (
+            <Card title={`Artist Releases (${(data.releases || []).length})`}>
+              {(data.releases || []).length === 0 ? <p className="text-[11px] text-[var(--bento-muted)]">No releases registered yet.</p> : (
                 <div className="space-y-2">{(data.releases || []).slice(0, 8).map((rel) => (
-                  <div key={rel.id} className="flex items-center justify-between gap-2 rounded-xl border border-zinc-800 bg-zinc-900/60 px-3 py-2">
+                  <div key={rel.id} className="flex items-center justify-between gap-2 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)]/40 px-3 py-2">
                     <div className="min-w-0">
-                      <span className="block truncate text-xs font-semibold text-zinc-100">{rel.title}</span>
-                      <span className="block text-[10px] text-zinc-400">
+                      <span className="block truncate text-xs font-semibold text-[var(--bento-text)]">{rel.title}</span>
+                      <span className="block text-[10px] text-[var(--bento-muted)]">
                         {rel.releaseType || "Single"} · {rel.releaseDate || "Date TBA"}
                         {Array.isArray(rel.tracks) ? ` · ${rel.tracks.length} tracks` : ""}
                         {rel.coverStatus ? ` · cover: ${rel.coverStatus}` : ""}
                       </span>
                     </div>
-                    <OpsPill v={rel.status || "planning"} />
-                  </div>
-                ))}</div>
-              )}
-            </Card>
-            <Card title="Artist Releases">
-              {(data.releases || []).length === 0 ? <p className="text-[11px] text-zinc-500">No releases registered yet.</p> : (
-                <div className="space-y-2">{(data.releases || []).slice(0, 8).map((rel) => (
-                  <div key={rel.id} className="flex items-center justify-between gap-2 rounded-xl border border-zinc-800 bg-zinc-900/60 px-3 py-2">
-                    <div className="min-w-0">
-                      <span className="block truncate text-xs font-semibold text-zinc-100">{rel.title}</span>
-                      <span className="block text-[10px] text-zinc-400">
-                        {rel.releaseType || "Single"} · {rel.releaseDate || "Date TBA"}
-                        {Array.isArray(rel.tracks) ? ` · ${rel.tracks.length} tracks` : ""}
-                        {rel.coverStatus ? ` · cover: ${rel.coverStatus}` : ""}
-                      </span>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => openBlueprintEditor(rel)}
+                        className="rounded-lg border border-[var(--bento-border)] hover:border-[var(--accent-border)] px-2 py-1 text-[10px] font-bold text-[var(--bento-text)] cursor-pointer"
+                      >
+                        Edit Blueprint
+                      </button>
+                      <OpsPill v={rel.status || "planning"} />
                     </div>
-                    <OpsPill v={rel.status || "planning"} />
                   </div>
                 ))}</div>
               )}
             </Card>
             <Card title="Projects">
-              {(data.projects || []).length === 0 ? <p className="text-[11px] text-zinc-500">No projects yet.</p> : (
+              {(data.projects || []).length === 0 ? <p className="text-[11px] text-[var(--bento-muted)]">No projects yet.</p> : (
                 <div className="space-y-2">{data.projects.slice(0, 8).map((p) => (
-                  <div key={p.id} className="flex items-center justify-between gap-2 rounded-xl border border-zinc-800 bg-zinc-900/60 px-3 py-2">
-                    <span className="truncate text-xs text-zinc-200">{p.title}</span><OpsPill v={p.status || "planning"} />
+                  <div key={p.id} className="flex items-center justify-between gap-2 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)]/40 px-3 py-2">
+                    <span className="truncate text-xs text-[var(--bento-text)]">{p.title}</span><OpsPill v={p.status || "planning"} />
                   </div>
                 ))}</div>
               )}
             </Card>
             <Card title="Assets / Library">
-              {(data.assets || []).length === 0 ? <p className="text-[11px] text-zinc-500">No assets delivered yet.</p> : (
+              {(data.assets || []).length === 0 ? <p className="text-[11px] text-[var(--bento-muted)]">No assets delivered yet.</p> : (
                 <div className="space-y-2">{data.assets.slice(0, 8).map((a) => (
-                  <div key={a.id} className="rounded-xl border border-zinc-800 bg-zinc-900/60 px-3 py-2 text-xs text-zinc-200">
-                    {a.name} <span className="text-zinc-500">· {a.folderName || a.category || "asset"}</span>
+                  <div key={a.id} className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)]/40 px-3 py-2 text-xs text-[var(--bento-text)]">
+                    {a.name} <span className="text-[var(--bento-muted)]">· {a.folderName || a.category || "asset"}</span>
                   </div>
                 ))}</div>
               )}
             </Card>
             <Card title="Recent Activity">
-              {(data.recentActivity || []).length === 0 ? <p className="text-[11px] text-zinc-500">No activity recorded.</p> : (
-                <ul className="space-y-1.5 text-[11px] text-zinc-300">
+              {(data.recentActivity || []).length === 0 ? <p className="text-[11px] text-[var(--bento-muted)]">No activity recorded.</p> : (
+                <ul className="space-y-1.5 text-[11px] text-[var(--bento-muted)]">
                   {data.recentActivity.slice(0, 10).map((l) => (
-                    <li key={l.id} className="rounded-lg bg-zinc-900/60 px-2.5 py-1.5">
-                      <span className="font-bold text-zinc-100">{l.action || "EVENT"}</span> — {l.description || ""} <span className="text-zinc-500">{l.createdAt ? new Date(l.createdAt).toLocaleString() : ""}</span>
+                    <li key={l.id} className="rounded-lg bg-[var(--bento-elevated)]/40 px-2.5 py-1.5">
+                      <span className="font-bold text-[var(--bento-text)]">{l.action || "EVENT"}</span> — {l.description || ""} <span className="text-[var(--bento-subtle)] font-mono tabular-nums">{l.createdAt ? new Date(l.createdAt).toLocaleString() : ""}</span>
                     </li>
                   ))}
                 </ul>
@@ -304,6 +375,48 @@ export function WorkspaceInspect({ wsId, onClose, openRequest }: { wsId: string;
           </div>
         </>
       )}
+
+      {editingRelease && (
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+          <form onSubmit={handleSaveBlueprint} className="workspace-os-glass w-full max-w-lg p-6 space-y-3.5 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-[var(--bento-border)] pb-3">
+              <div>
+                <p className="font-mono text-[10px] uppercase tracking-wider text-[var(--accent-pill-text)]">Admin Release Blueprint Editor</p>
+                <h3 className="text-sm font-bold text-[var(--bento-text)]">{editingRelease.title}</h3>
+              </div>
+              <button type="button" onClick={() => setEditingRelease(null)} className="rounded-lg border border-[var(--bento-border)] px-2 py-1 text-xs text-[var(--bento-muted)] cursor-pointer">Close</button>
+            </div>
+            <div className="space-y-2 text-xs">
+              <div>
+                <label className="block text-[11px] font-semibold text-[var(--bento-muted)] mb-1">Summary</label>
+                <textarea rows={2} value={bpSummary} onChange={(e) => setBpSummary(e.target.value)} className="w-full rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-2 text-xs text-[var(--bento-text)]" />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-[var(--bento-muted)] mb-1">Positioning</label>
+                <textarea rows={2} value={bpPositioning} onChange={(e) => setBpPositioning(e.target.value)} className="w-full rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-2 text-xs text-[var(--bento-text)]" />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-[var(--bento-muted)] mb-1">Target Audience</label>
+                <input type="text" value={bpAudience} onChange={(e) => setBpAudience(e.target.value)} className="w-full rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-2 text-xs text-[var(--bento-text)]" />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-[var(--bento-muted)] mb-1">Campaign Hooks (one per line)</label>
+                <textarea rows={3} value={bpHooks} onChange={(e) => setBpHooks(e.target.value)} className="w-full rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-2 text-xs text-[var(--bento-text)]" />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-[var(--bento-muted)] mb-1">Recommended Next Action</label>
+                <input type="text" value={bpNextAction} onChange={(e) => setBpNextAction(e.target.value)} className="w-full rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-2 text-xs text-[var(--bento-text)]" />
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button type="button" onClick={() => setEditingRelease(null)} className="rounded-xl border border-[var(--bento-border)] px-3.5 py-1.5 text-xs font-semibold text-[var(--bento-muted)] cursor-pointer">Cancel</button>
+              <button type="submit" disabled={savingBp} className="rounded-xl bg-theme-accent px-4 py-1.5 text-xs font-bold text-white cursor-pointer disabled:opacity-50">
+                {savingBp ? "Saving…" : "Save Blueprint"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }
@@ -311,7 +424,7 @@ export function WorkspaceInspect({ wsId, onClose, openRequest }: { wsId: string;
 // Production Detail — everything Admin needs to produce the work:
 // customer, workspace, DNA, request, project, brief, references, requirements,
 // notes, transitions, assignment, revisions, approvals, delivery.
-export function RequestDetail({ req, onClose, onRefresh, onError, openWorkspace, pairedJobId, openProduction }: {
+export function RequestDetail({ req, onClose, onRefresh, onError, openWorkspace, pairedJobId, openProduction, canEditDna = false }: {
   req: OpsReq;
   onClose: () => void;
   onRefresh: () => Promise<void>;
@@ -319,6 +432,7 @@ export function RequestDetail({ req, onClose, onRefresh, onError, openWorkspace,
   openWorkspace: (wsId: string) => void;
   pairedJobId?: string;
   openProduction?: (jobId: string) => void;
+  canEditDna?: boolean;
 }) {
   const prod = api.production as unknown as OpsProdApi;
   const status = req.lifecycleStatus || "SUBMITTED";
@@ -345,42 +459,55 @@ export function RequestDetail({ req, onClose, onRefresh, onError, openWorkspace,
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-zinc-800 bg-zinc-950 px-4 py-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-theme-main bg-theme-card px-4 py-3">
         <div className="min-w-0">
-          <p className="truncate text-sm font-bold text-white">{req.title || req.serviceName}</p>
-          <p className="text-[11px] text-zinc-500">{req.customerName} · {req.workspaceName} · {identity} {req.projectTitle ? `· project: ${req.projectTitle}` : ""}</p>
+          <p className="truncate text-sm font-bold text-theme-main">{req.title || req.serviceName}</p>
+          <p className="text-[11px] text-theme-muted">{req.customerName} · {req.workspaceName} · {identity} {req.projectTitle ? `· project: ${req.projectTitle}` : ""}</p>
         </div>
         <div className="flex items-center gap-2">
           <OpsPill v={status} />
           {openProduction && pairedJobId && (
-            <button onClick={() => openProduction(pairedJobId)} className="rounded-lg bg-red-600 px-2.5 py-1 text-[11px] font-bold text-white cursor-pointer">Art Direction & Job →</button>
+            <button onClick={() => openProduction(pairedJobId)} className="rounded-lg bg-theme-accent px-2.5 py-1 text-[11px] font-bold text-white cursor-pointer">Art Direction & Job →</button>
           )}
-          <button onClick={() => openWorkspace(req.workspaceId)} className="rounded-lg bg-zinc-800 px-2.5 py-1 text-[11px] font-bold text-white">Open workspace</button>
-          <button onClick={onClose} className="rounded-lg bg-zinc-800 px-2.5 py-1 text-[11px] font-bold text-white">Close</button>
+          <button onClick={() => openWorkspace(req.workspaceId)} className="rounded-lg border border-theme-main bg-theme-elevated px-2.5 py-1 text-[11px] font-bold text-theme-main cursor-pointer">Open workspace</button>
+          <button onClick={onClose} className="rounded-lg border border-theme-main bg-theme-elevated px-2.5 py-1 text-[11px] font-bold text-theme-main cursor-pointer">Close</button>
         </div>
       </div>
 
       <div className="grid gap-4 md:grid-cols-2">
         <Card title="Brief & Requirements">
-          <div className="space-y-2 text-[11px] text-zinc-300">
-            <p><span className="font-bold text-zinc-100">Service:</span> {req.serviceName}</p>
-            <p><span className="font-bold text-zinc-100">Brief:</span> {req.briefDetails || req.description || "— (missing brief — see attention queue)"}</p>
-            {req.instructions && <p><span className="font-bold text-zinc-100">Requirements:</span> {req.instructions}</p>}
-            {req.deadline && <p><span className="font-bold text-zinc-100">Deadline:</span> {req.deadline}</p>}
-            <p><span className="font-bold text-zinc-100">Priority:</span> <OpsPill v={req.priority || "medium"} /></p>
+          <div className="space-y-2 text-[11px] text-theme-muted">
+            <p><span className="font-bold text-theme-main">Service:</span> {req.serviceName}</p>
+            <p><span className="font-bold text-theme-main">Brief:</span> {req.briefDetails || req.description || "— (missing brief — see attention queue)"}</p>
+            {req.instructions && <p><span className="font-bold text-theme-main">Requirements:</span> {req.instructions}</p>}
+            {req.deadline && <p><span className="font-bold text-theme-main">Deadline:</span> {req.deadline}</p>}
+            <p><span className="font-bold text-theme-main">Priority:</span> <OpsPill v={req.priority || "medium"} /></p>
           </div>
           {(req.references || []).length > 0 && (
             <div className="mt-2">
-              <p className="text-[10px] font-bold uppercase text-zinc-500">Creative references</p>
+              <p className="text-[10px] font-bold uppercase text-theme-muted">Creative references</p>
               <ul className="mt-1 space-y-1">{req.references!.map((u, i) => (
-                <li key={i} className="truncate text-[11px] text-cyan-300"><a href={u} target="_blank" rel="noreferrer" className="hover:underline">{u}</a></li>
+                <li key={i} className="truncate text-[11px] text-[var(--accent-pill-text)]"><a href={u} target="_blank" rel="noreferrer" className="hover:underline">{u}</a></li>
               ))}</ul>
             </div>
           )}
         </Card>
 
-        <Card title={identity === "brand" ? "Brand DNA" : "Artist DNA"}>
-          <DnaGrid dna={identity === "brand" ? wsData?.brandDNA || null : wsData?.artistDNA || null} keys={identity === "brand" ? DNA_KEYS_BRAND : DNA_KEYS_ARTIST} />
+        <Card title={identity === "brand" ? "Historical Brand DNA" : "Artist DNA"}>
+          {identity === "brand" ? (
+            <DnaGrid dna={wsData?.brandDNA || null} keys={DNA_KEYS_BRAND} />
+          ) : (
+            <AdminArtistDnaPanel
+              workspaceId={req.workspaceId}
+              workspaceName={req.workspaceName}
+              artistDna={wsData?.artistDNA || null}
+              canEdit={Boolean(canEditDna)}
+              compact={true}
+              onUpdated={(updated) => {
+                setWsData((prev) => (prev ? { ...prev, artistDNA: updated } : prev));
+              }}
+            />
+          )}
         </Card>
 
         <Card title="Lifecycle Transitions">
@@ -452,16 +579,16 @@ function AssignmentRow({ req, busy, run }: { req: OpsReq; busy: string | null; r
   return (
     <>
       <div className="flex flex-wrap gap-2">
-        <select value={studio} onChange={(e) => setStudio(e.target.value)} className="rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-[11px] text-zinc-200">
+        <select value={studio} onChange={(e) => setStudio(e.target.value)} className="rounded-lg border border-theme-main bg-theme-input px-2.5 py-1.5 text-[11px] text-theme-main">
           <option value="">Route to internal studio…</option>
           {STUDIOS.map((s) => <option key={s} value={s}>{s}</option>)}
         </select>
-        <input value={producer} onChange={(e) => setProducer(e.target.value)} placeholder="Assigned person" className="flex-1 rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-[11px] text-zinc-200" />
+        <input value={producer} onChange={(e) => setProducer(e.target.value)} placeholder="Assigned person" className="flex-1 rounded-lg border border-theme-main bg-theme-input px-2.5 py-1.5 text-[11px] text-theme-main" />
         <button disabled={!studio || busy !== null} onClick={() => run("assign", () => prod.assign(req.id, { assignedStudio: studio, assignedProducer: producer || undefined }))}
-          className="rounded-lg bg-red-600 px-3 py-1.5 text-[11px] font-bold text-white disabled:opacity-50">Assign</button>
+          className="rounded-lg bg-theme-accent px-3 py-1.5 text-[11px] font-bold text-white disabled:opacity-50 cursor-pointer">Assign</button>
       </div>
       {(req.assignedProducer || req.assignedStudio) && (
-        <p className="mt-2 text-[11px] text-zinc-500">Currently: {req.assignedProducer || "—"} @ {req.assignedStudio || "—"}</p>
+        <p className="mt-2 text-[11px] text-theme-muted">Currently: {req.assignedProducer || "—"} @ {req.assignedStudio || "—"}</p>
       )}
     </>
   );
@@ -472,12 +599,12 @@ function NotesCard({ req, busy, run }: { req: OpsReq; busy: string | null; run: 
   const [internalNotes, setInternalNotes] = React.useState(req.internalNotes || "");
   const [clientNotes, setClientNotes] = React.useState(req.clientVisibleNotes || "");
   return (
-    <>
-      <textarea value={internalNotes} onChange={(e) => setInternalNotes(e.target.value)} placeholder="Internal notes (never customer-visible)" className="h-16 w-full rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-[11px] text-zinc-200" />
-      <textarea value={clientNotes} onChange={(e) => setClientNotes(e.target.value)} placeholder="Client-visible notes" className="mt-2 h-12 w-full rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-[11px] text-zinc-200" />
+    <Card title="Production Notes">
+      <textarea value={internalNotes} onChange={(e) => setInternalNotes(e.target.value)} placeholder="Internal notes (never customer-visible)" className="h-16 w-full rounded-lg border border-theme-main bg-theme-input px-2.5 py-1.5 text-[11px] text-theme-main" />
+      <textarea value={clientNotes} onChange={(e) => setClientNotes(e.target.value)} placeholder="Client-visible notes" className="mt-2 h-12 w-full rounded-lg border border-theme-main bg-theme-input px-2.5 py-1.5 text-[11px] text-theme-main" />
       <button disabled={busy !== null} onClick={() => run("notes", () => prod.notes(req.id, { internalNotes, clientVisibleNotes: clientNotes }))}
-        className="mt-2 rounded-lg bg-zinc-800 px-3 py-1.5 text-[11px] font-bold text-white">Save notes</button>
-    </>
+        className="mt-2 rounded-lg border border-theme-main bg-theme-elevated px-3 py-1.5 text-[11px] font-bold text-theme-main cursor-pointer">Save notes</button>
+    </Card>
   );
 }
 
@@ -491,17 +618,17 @@ function ReviewCard({ req, busy, run }: { req: OpsReq; busy: string | null; run:
   const [reason, setReason] = React.useState("");
   return (
     <>
-      <div className="space-y-1 text-[11px] text-zinc-400">
-        {(req.revisions || []).length === 0 ? <p className="text-zinc-500">No revisions yet.</p> : req.revisions!.map((r) => (
-          <p key={r.id} className="rounded-lg bg-zinc-900/60 px-2.5 py-1.5">
-            <strong className="text-zinc-200">R{r.revisionNumber}</strong> · {r.reason} · <OpsPill v={r.status} />
+      <div className="space-y-1 text-[11px] text-theme-muted">
+        {(req.revisions || []).length === 0 ? <p className="text-theme-muted">No revisions yet.</p> : req.revisions!.map((r) => (
+          <p key={r.id} className="rounded-lg bg-theme-elevated/60 px-2.5 py-1.5">
+            <strong className="text-theme-main">R{r.revisionNumber}</strong> · {r.reason} · <OpsPill v={r.status} />
           </p>
         ))}
       </div>
       <div className="mt-2 flex gap-2">
-        <input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Request changes — reason" className="flex-1 rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-[11px] text-zinc-200" />
+        <input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Request changes — reason" className="flex-1 rounded-lg border border-theme-main bg-theme-input px-2.5 py-1.5 text-[11px] text-theme-main" />
         <button disabled={!reason.trim() || busy !== null} onClick={() => run("rev", () => prod.requestRevision(req.id, { reason: reason.trim() }).then(() => setReason("")))}
-          className="rounded-lg bg-amber-600 px-3 py-1.5 text-[11px] font-bold text-white disabled:opacity-50">Request changes</button>
+          className="rounded-lg bg-amber-600 px-3 py-1.5 text-[11px] font-bold text-white disabled:opacity-50 cursor-pointer">Request changes</button>
       </div>
     </>
   );
@@ -541,9 +668,9 @@ function DeliverModal({ req, onClose, onRefresh, onError }: {
     <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-4">
       <h4 className="text-sm font-bold text-theme-main">Delivery — {(req.deliveries || []).length > 0 ? "Delivery Record" : "New Delivery"}</h4>
       {(req.deliveries || []).length > 0 && (
-        <div className="mt-2 space-y-1 text-[11px] text-zinc-300">
+        <div className="mt-2 space-y-1 text-[11px] text-theme-main">
           {req.deliveries!.map((d, i) => (
-            <p key={i} className="rounded-lg bg-zinc-900/60 px-2.5 py-1.5">
+            <p key={i} className="rounded-lg bg-theme-elevated/60 px-2.5 py-1.5">
               Delivered {(d.assetIds || []).length} asset(s){d.deliveredByName ? ` by ${d.deliveredByName}` : ""}{d.deliveredAt ? ` · ${new Date(d.deliveredAt).toLocaleString()}` : ""}
               {d.note ? ` · ${d.note}` : ""}
             </p>
@@ -552,29 +679,29 @@ function DeliverModal({ req, onClose, onRefresh, onError }: {
       )}
       {(req.deliveries || []).length === 0 && (
         <>
-          <p className="mt-1 text-[11px] text-zinc-400">Final assets become available in the customer&apos;s Library and are recorded with Delivered At / By.</p>
+          <p className="mt-1 text-[11px] text-theme-muted">Final assets become available in the customer&apos;s Library and are recorded with Delivered At / By.</p>
           <div className="mt-2 space-y-2">
             {rows.map((r, i) => (
               <div key={i} className="flex flex-wrap gap-2">
-                <input value={r.name} onChange={(e) => setRows((rs) => rs.map((x, j) => j === i ? { ...x, name: e.target.value } : x))} placeholder="Asset name" className="w-40 rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-[11px] text-zinc-200" />
-                <input value={r.url} onChange={(e) => setRows((rs) => rs.map((x, j) => j === i ? { ...x, url: e.target.value } : x))} placeholder="File URL (secure storage)" className="min-w-0 flex-1 rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-[11px] text-zinc-200" />
-                <select value={r.category} onChange={(e) => setRows((rs) => rs.map((x, j) => j === i ? { ...x, category: e.target.value } : x))} className="rounded-lg border border-zinc-800 bg-zinc-900 px-2 py-1.5 text-[11px] text-zinc-200">
+                <input value={r.name} onChange={(e) => setRows((rs) => rs.map((x, j) => j === i ? { ...x, name: e.target.value } : x))} placeholder="Asset name" className="w-40 rounded-lg border border-theme-main bg-theme-input px-2.5 py-1.5 text-[11px] text-theme-main" />
+                <input value={r.url} onChange={(e) => setRows((rs) => rs.map((x, j) => j === i ? { ...x, url: e.target.value } : x))} placeholder="File URL (secure storage)" className="min-w-0 flex-1 rounded-lg border border-theme-main bg-theme-input px-2.5 py-1.5 text-[11px] text-theme-main" />
+                <select value={r.category} onChange={(e) => setRows((rs) => rs.map((x, j) => j === i ? { ...x, category: e.target.value } : x))} className="rounded-lg border border-theme-main bg-theme-input px-2 py-1.5 text-[11px] text-theme-main">
                   {["artwork", "motion", "document", "brand_asset", "social", "epk"].map((c) => <option key={c} value={c}>{c}</option>)}
                 </select>
-                {rows.length > 1 && <button onClick={() => setRows((rs) => rs.filter((_, j) => j !== i))} className="rounded-lg border border-zinc-800 px-2 text-[11px] font-bold text-red-300">✕</button>}
+                {rows.length > 1 && <button onClick={() => setRows((rs) => rs.filter((_, j) => j !== i))} className="rounded-lg border border-theme-main px-2 text-[11px] font-bold text-rose-500 cursor-pointer">✕</button>}
               </div>
             ))}
           </div>
           <div className="mt-2 flex flex-wrap items-center gap-2">
-            <button onClick={() => setRows((rs) => [...rs, { name: "", url: "", category: "artwork" }])} className="rounded-lg border border-zinc-800 px-2.5 py-1.5 text-[11px] font-bold text-zinc-300">+ asset</button>
-            <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Delivery note (optional)" className="min-w-0 flex-1 rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-[11px] text-zinc-200" />
-            <button disabled={valid.length === 0 || busy} onClick={submit} className="rounded-lg bg-emerald-600 px-4 py-1.5 text-[11px] font-bold text-white disabled:opacity-50">
+            <button onClick={() => setRows((rs) => [...rs, { name: "", url: "", category: "artwork" }])} className="rounded-lg border border-theme-main px-2.5 py-1.5 text-[11px] font-bold text-theme-main cursor-pointer">+ asset</button>
+            <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Delivery note (optional)" className="min-w-0 flex-1 rounded-lg border border-theme-main bg-theme-input px-2.5 py-1.5 text-[11px] text-theme-main" />
+            <button disabled={valid.length === 0 || busy} onClick={submit} className="rounded-lg bg-emerald-600 px-4 py-1.5 text-[11px] font-bold text-white disabled:opacity-50 cursor-pointer">
               {busy ? "Delivering…" : `Deliver ${valid.length} asset(s)`}
             </button>
           </div>
         </>
       )}
-      <button onClick={onClose} className="mt-2 rounded-lg bg-zinc-800 px-3 py-1.5 text-[11px] font-bold text-white">Close</button>
+      <button onClick={onClose} className="mt-2 rounded-lg border border-theme-main bg-theme-elevated px-3 py-1.5 text-[11px] font-bold text-theme-main cursor-pointer">Close</button>
     </div>
   );
 }
@@ -616,13 +743,13 @@ export function OpsAudio() {
       {audio ? (
         <div className="mt-3 space-y-1 text-[11px]">
           {Object.entries(audio).map(([k, v]) => (
-            <div key={k} className="grid grid-cols-[140px_1fr] gap-2 rounded-lg bg-zinc-900/60 px-2.5 py-1.5">
-              <span className="font-bold uppercase text-zinc-500">{k}</span>
-              <span className="text-zinc-200 break-words">{typeof v === "object" ? JSON.stringify(v) : String(v)}</span>
+            <div key={k} className="grid grid-cols-[140px_1fr] gap-2 rounded-lg bg-theme-elevated/60 px-2.5 py-1.5">
+              <span className="font-bold uppercase text-theme-muted">{k}</span>
+              <span className="text-theme-main break-words">{typeof v === "object" ? JSON.stringify(v) : String(v)}</span>
             </div>
           ))}
         </div>
-      ) : <p className="mt-3 text-[11px] text-zinc-500">Select an audio file to inspect format, sample rate, peak, duration & clipping.</p>}
+      ) : <p className="mt-3 text-[11px] text-theme-muted">Select an audio file to inspect format, sample rate, peak, duration &amp; clipping.</p>}
     </div>
   );
 }
@@ -647,7 +774,9 @@ function ProjectsSection() {
       <div className="flex flex-wrap gap-2">
         <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search projects…" className="rounded-lg border border-theme-main bg-theme-input px-3 py-2 text-xs text-theme-main outline-none focus:border-theme-accent" />
         <select value={identity} onChange={(e) => setIdentity(e.target.value)} className="rounded-lg border border-theme-main bg-theme-input px-3 py-2 text-xs text-theme-main">
-          {["ALL", "artist", "brand"].map((v) => <option key={v} value={v}>{v}</option>)}
+          <option value="ALL">All Workspaces</option>
+          <option value="artist">Artist OS</option>
+          <option value="brand">Historical Brand (Legacy)</option>
         </select>
       </div>
       <div className="mt-3 space-y-2">
@@ -712,6 +841,7 @@ interface OpsCtx {
   openRequest: (r: OpsReq) => void;
   openWorkspace: (id: string) => void;
   openProduction?: (jobId: string) => void;
+  onOpenWorkspaceAdmin?: (wsName: string, wsId?: string) => void;
 }
 interface OpsCustomer { id: string; email: string; fullName?: string; status?: string }
 interface OpsWorkspaceRow {
@@ -808,7 +938,9 @@ function RequestsSection({ ctx }: { ctx: OpsCtx }) {
           {statuses.map((s) => <option key={s} value={s}>{s}</option>)}
         </select>
         <select value={identity} onChange={(e) => setIdentity(e.target.value)} className="rounded-lg border border-theme-main bg-theme-input px-3 py-2 text-xs text-theme-main">
-          {["ALL", "artist", "brand"].map((v) => <option key={v} value={v}>{v}</option>)}
+          <option value="ALL">All Workspaces</option>
+          <option value="artist">Artist OS</option>
+          <option value="brand">Historical Brand (Legacy)</option>
         </select>
       </div>
       <div className="mt-3 space-y-2">
@@ -856,45 +988,47 @@ function QueueSection({ ctx }: { ctx: OpsCtx }) {
   return (
     <div className="rounded-xl border border-theme-main bg-theme-card p-4">
       <div className="flex flex-wrap gap-2">
-        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search jobs…" className="rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-zinc-200 outline-none" />
-        <select value={status} onChange={(e) => setStatus(e.target.value)} className="rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-zinc-200">
+        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search jobs…" className="rounded-xl border border-[var(--bento-border)] bg-transparent px-3 py-2 text-xs text-[var(--bento-text)] outline-none focus:border-[var(--accent-color)]" />
+        <select value={status} onChange={(e) => setStatus(e.target.value)} className="rounded-xl border border-[var(--bento-border)] bg-theme-input px-3 py-2 text-xs text-[var(--bento-text)]">
           {["ALL", "SUBMITTED", "TRIAGED", "ASSIGNED", "IN_PRODUCTION", "INTERNAL_REVIEW", "CLIENT_REVIEW", "REVISION_REQUESTED", "APPROVED", "DELIVERED", "CANCELLED"].map((s) => <option key={s} value={s}>{s}</option>)}
         </select>
-        <select value={identity} onChange={(e) => setIdentity(e.target.value)} className="rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-zinc-200">
-          {["ALL", "artist", "brand"].map((v) => <option key={v} value={v}>{v}</option>)}
+        <select value={identity} onChange={(e) => setIdentity(e.target.value)} className="rounded-xl border border-[var(--bento-border)] bg-theme-input px-3 py-2 text-xs text-[var(--bento-text)]">
+          <option value="ALL">All Workspaces</option>
+          <option value="artist">Artist OS</option>
+          <option value="brand">Historical Brand (Legacy)</option>
         </select>
       </div>
       <div className="mt-3 grid gap-3 lg:grid-cols-2 xl:grid-cols-3">
         {list.length === 0 ? <OpsEmpty title="No production items." hint="Approved requests become jobs that appear here." /> : list.map((j) => {
           const nexts = nextStatuses(j.status);
           return (
-            <div key={j.id} className="rounded-xl border border-zinc-800 bg-zinc-900/50 p-3">
+            <div key={j.id} className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)]/35 p-3">
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
-                  <p className="truncate text-sm font-bold text-white">{j.serviceName}</p>
-                  <p className="text-[11px] text-zinc-500">{j.customerName} · {j.identity || "artist"} · {j.assignedStudio || "Unassigned"} / {j.assignedProducer || "Unassigned"}</p>
+                  <p className="truncate text-sm font-bold text-[var(--bento-text)]">{j.serviceName}</p>
+                  <p className="text-[11px] text-[var(--bento-muted)]">{j.customerName} · {j.identity || "artist"} · {j.assignedStudio || "Unassigned"} / {j.assignedProducer || "Unassigned"}</p>
                 </div>
                 <OpsPill v={j.status} />
               </div>
-              <div className="mt-1 text-[11px] text-zinc-400">{j.deliverables?.length || 0} deliverable(s){j.dueDate ? ` · due ${new Date(j.dueDate).toLocaleDateString()}` : ""}</div>
+              <div className="mt-1 text-[11px] text-[var(--bento-muted)] font-mono tabular-nums">{j.deliverables?.length || 0} deliverable(s){j.dueDate ? ` · due ${new Date(j.dueDate).toLocaleDateString()}` : ""}</div>
               <div className="mt-2 flex flex-wrap gap-2">
-                {nexts.map((s) => <button key={s} onClick={() => run(j, s)} className="rounded-lg border border-zinc-700 bg-zinc-800 px-2 py-1 text-[11px] font-bold text-white">→ {s}</button>)}
+                {nexts.map((s) => <button key={s} onClick={() => run(j, s)} className="rounded-lg border border-theme-main bg-theme-elevated px-2 py-1 text-[11px] font-bold text-theme-main hover:border-theme-accent cursor-pointer">→ {s}</button>)}
                 {j.status === "DELIVERED" ? (
-                  <span className="rounded-lg bg-zinc-800 px-2 py-1 text-[11px] font-bold text-emerald-300">
+                  <span className="rounded-lg bg-theme-elevated border border-theme-main px-2 py-1 text-[11px] font-bold text-emerald-500">
                     {(j.deliverables || []).reduce((acc, d) => acc + (d.versions || []).length, 0)} version(s) · delivered
                   </span>
                 ) : j.status === "CANCELLED" ? (
-                  <span className="rounded-lg bg-zinc-800 px-2 py-1 text-[11px] font-bold text-red-400">
+                  <span className="rounded-lg bg-theme-elevated border border-theme-main px-2 py-1 text-[11px] font-bold text-rose-500">
                     cancelled
                   </span>
                 ) : (
-                  <button onClick={() => prod.jobs.deliver(j.id).then(ctx.refresh).catch((e: any) => ctx.setError(e?.message || "Deliver failed"))} className="rounded-lg bg-emerald-600 px-2 py-1 text-[11px] font-bold text-white">Deliver</button>
+                  <button onClick={() => prod.jobs.deliver(j.id).then(ctx.refresh).catch((e: any) => ctx.setError(e?.message || "Deliver failed"))} className="rounded-lg bg-emerald-600 px-2 py-1 text-[11px] font-bold text-white cursor-pointer">Deliver</button>
                 )}
               </div>
               {ctx.openProduction && (
                 <button
                   onClick={() => { if (ctx.openProduction) ctx.openProduction(j.id); }}
-                  className="mt-2 w-full rounded-lg bg-red-600/20 hover:bg-red-600 border border-red-500/30 px-2 py-1.5 text-[11px] font-bold text-white transition-colors cursor-pointer text-center"
+                  className="mt-2 w-full rounded-lg bg-theme-accent/15 hover:bg-theme-accent border border-theme-accent/40 px-2 py-1.5 text-[11px] font-bold text-theme-main hover:text-white transition-colors cursor-pointer text-center"
                 >
                   Open in Production Engine →
                 </button>
@@ -1049,7 +1183,16 @@ function CustomersSection({ ctx }: { ctx: OpsCtx }) {
               <td className="py-2.5 px-2 text-right font-mono tabular-nums text-[var(--bento-text)]">{w?.requestCount || 0}</td>
               <td className="py-2.5 px-2 text-right font-mono tabular-nums text-[var(--bento-text)]">{w?.assetCount || 0}</td>
               <td className="py-2.5 px-2 text-right font-mono tabular-nums text-[var(--bento-muted)]">{w?.updatedAt ? new Date(w.updatedAt).toLocaleDateString() : "—"}</td>
-              <td className="py-2.5 px-2">{w ? <button onClick={() => ctx.openWorkspace(w.id)} className="rounded bg-theme-accent px-2 py-1 text-[10px] font-bold text-white cursor-pointer">Inspect</button> : <span className="text-[var(--bento-muted)]">no ws</span>}</td>
+              <td className="py-2.5 px-2">
+                {w ? (
+                  <div className="flex items-center gap-1.5">
+                    <button onClick={() => ctx.openWorkspace(w.id)} className="rounded bg-theme-accent px-2 py-1 text-[10px] font-bold text-white cursor-pointer">Inspect</button>
+                    {ctx.onOpenWorkspaceAdmin && (
+                      <button onClick={() => ctx.onOpenWorkspaceAdmin!(w.name, w.id)} className="rounded border border-theme-main bg-theme-elevated px-2 py-1 text-[10px] font-bold text-theme-main cursor-pointer">Admin</button>
+                    )}
+                  </div>
+                ) : <span className="text-[var(--bento-muted)]">no ws</span>}
+              </td>
             </tr>
           ))}
         </tbody>
@@ -1075,7 +1218,14 @@ function WorkspacesSection({ ctx }: { ctx: OpsCtx }) {
               <td className="py-2 px-2 text-theme-muted">{w.customerName || w.ownerEmail || "—"}</td>
               <td className="py-2 px-2"><OpsPill v={w.status || "active"} /></td>
               <td className="py-2 px-2 text-right font-mono tabular-nums text-theme-muted">{w.projectCount || 0} proj · {w.requestCount || 0} req · {w.assetCount || 0} assets</td>
-              <td className="py-2 px-2"><button onClick={() => ctx.openWorkspace(w.id)} className="rounded bg-theme-accent px-2 py-1 text-[10px] font-bold text-white cursor-pointer">Inspect</button></td>
+              <td className="py-2 px-2">
+                <div className="flex items-center gap-1.5">
+                  <button onClick={() => ctx.openWorkspace(w.id)} className="rounded bg-theme-accent px-2 py-1 text-[10px] font-bold text-white cursor-pointer">Inspect</button>
+                  {ctx.onOpenWorkspaceAdmin && (
+                    <button onClick={() => ctx.onOpenWorkspaceAdmin!(w.name, w.id)} className="rounded border border-theme-main bg-theme-elevated px-2 py-1 text-[10px] font-bold text-theme-main cursor-pointer">Admin</button>
+                  )}
+                </div>
+              </td>
             </tr>
           ))}
         </tbody>
@@ -1122,15 +1272,59 @@ function SearchSection({ ctx }: { ctx: OpsCtx }) {
 // OpsConsole — the canonical Admin Studio Operations environment.
 // Rendered inside the Admin HQ shell as the production-facing workspace.
 // ============================================================
-export function OpsConsole({ section, canProduction, openProduction }: {
+const OPS_NAV_BAR: Array<{ id: OpsSection; label: string }> = [
+  { id: "operations", label: "Pipeline" },
+  { id: "attention", label: "Attention" },
+  { id: "queue", label: "Queue" },
+  { id: "review", label: "Review & QC" },
+  { id: "deliveries", label: "Deliveries" },
+  { id: "projects", label: "Projects" },
+  { id: "library", label: "Assets" },
+  { id: "studio", label: "Engines" },
+  { id: "audio", label: "Audio QA" },
+  { id: "customers", label: "Customers" },
+  { id: "workspaces", label: "Workspaces" },
+  { id: "search", label: "Search" },
+];
+
+export function OpsConsole({
+  section,
+  canProduction,
+  currentUserRole,
+  onSelectSection,
+  initialWorkspaceId,
+  onClearWorkspace,
+  openProduction,
+  onOpenArtworkStudio,
+  onOpenWorkspaceBilling,
+  onOpenWorkspaceAdmin,
+}: {
   section: OpsSection;
   canProduction: boolean;
+  currentUserRole?: SystemAdminRole;
+  onSelectSection?: (sec: OpsSection) => void;
+  initialWorkspaceId?: string | null;
+  onClearWorkspace?: () => void;
   openProduction?: (jobId: string) => void;
+  onOpenArtworkStudio?: (wsId: string) => void;
+  onOpenWorkspaceBilling?: (wsName: string) => void;
+  onOpenWorkspaceAdmin?: (wsName: string, wsId?: string) => void;
 }) {
   const ops = useOpsData(canProduction);
+  const canEditDna = currentUserRole
+    ? currentUserRole === "super_admin" || currentUserRole === "admin"
+    : canProduction;
   const [detailReq, setDetailReq] = React.useState<OpsReq | null>(null);
   const [viewWs, setViewWs] = React.useState<string | null>(null);
   const [flash, setFlash] = React.useState<{ kind: "ok" | "err"; text: string } | null>(null);
+
+  React.useEffect(() => {
+    if (initialWorkspaceId) {
+      setDetailReq(null);
+      setViewWs(initialWorkspaceId);
+      onClearWorkspace?.();
+    }
+  }, [initialWorkspaceId, onClearWorkspace]);
 
   const setNotice = (m: string) => {
     if (m.startsWith("__ok__")) { setFlash({ kind: "ok", text: m.replace("__ok__: ", "") }); }
@@ -1148,14 +1342,36 @@ export function OpsConsole({ section, canProduction, openProduction }: {
     openRequest: (r) => { setFlash(null); setDetailReq(r); },
     openWorkspace: (id) => { setFlash(null); setDetailReq(null); setViewWs(id); },
     openProduction,
+    onOpenWorkspaceAdmin,
   };
 
   const openWorkspaceFromDetail = (id: string) => { setDetailReq(null); setViewWs(id); };
 
   return (
     <div className="min-w-0 flex-1 space-y-4">
-      {flash && <div className={`rounded-xl border px-4 py-2.5 text-xs ${flash.kind === "ok" ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300" : "border-red-500/40 bg-red-500/10 text-red-300"}`}>{flash.text}</div>}
-      {ops.error && <div className="rounded-xl border border-red-500/40 bg-red-500/10 p-3 text-xs text-red-300">{ops.error} <button onClick={() => void ops.load()} className="ml-2 underline">Retry</button></div>}
+      {!detailReq && !viewWs && section !== "requests" && onSelectSection && (
+        <nav aria-label="Operations sub-sections" className="flex flex-wrap items-center gap-1.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-2">
+          {OPS_NAV_BAR.map((item) => {
+            const active = section === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => onSelectSection(item.id)}
+                className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                  active
+                    ? "bg-theme-accent text-white"
+                    : "text-[var(--bento-muted)] hover:text-[var(--bento-text)] hover:bg-[var(--bento-elevated)]/45"
+                }`}
+              >
+                {item.label}
+              </button>
+            );
+          })}
+        </nav>
+      )}
+      {flash && <div className={`rounded-xl border px-4 py-2.5 text-xs ${flash.kind === "ok" ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-500" : "border-red-500/40 bg-red-500/10 text-red-500"}`}>{flash.text}</div>}
+      {ops.error && <div className="rounded-xl border border-red-500/40 bg-red-500/10 p-3 text-xs text-red-500">{ops.error} <button onClick={() => void ops.load()} className="ml-2 underline">Retry</button></div>}
 
       {detailReq ? (
         <RequestDetail
@@ -1166,9 +1382,18 @@ export function OpsConsole({ section, canProduction, openProduction }: {
           openWorkspace={openWorkspaceFromDetail}
           pairedJobId={(ops.jobs as OpsJob[]).find((j) => j.requestId === detailReq.id)?.id}
           openProduction={canProduction ? openProduction : undefined}
+          canEditDna={canEditDna}
         />
       ) : viewWs ? (
-        <WorkspaceInspect wsId={viewWs} onClose={() => setViewWs(null)} openRequest={(r) => { setViewWs(null); setDetailReq(r); }} />
+        <WorkspaceInspect
+          wsId={viewWs}
+          onClose={() => setViewWs(null)}
+          openRequest={(r) => { setViewWs(null); setDetailReq(r); }}
+          canEditDna={canEditDna}
+          onOpenArtworkStudio={onOpenArtworkStudio}
+          onOpenWorkspaceBilling={onOpenWorkspaceBilling}
+          onOpenWorkspaceAdmin={onOpenWorkspaceAdmin}
+        />
       ) : section === "operations" ? (
         <CommandCenter ctx={ctx} />
       ) : section === "requests" ? (

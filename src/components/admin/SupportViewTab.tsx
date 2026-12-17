@@ -198,7 +198,7 @@ export const SupportViewTab: React.FC<SupportViewTabProps> = ({
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <h2 className="text-xl font-bold text-foreground flex items-center gap-2">
-            <LifeBuoy className="w-5 h-5 text-rose-500" />
+            <LifeBuoy className="w-5 h-5 text-theme-accent" />
             Support View & Tenant Issue Resolution
           </h2>
           <p className="text-xs text-muted-foreground mt-0.5">
@@ -209,7 +209,7 @@ export const SupportViewTab: React.FC<SupportViewTabProps> = ({
         <div className="flex items-center gap-2">
           <button
             onClick={() => setCreateModalOpen(true)}
-            className="px-3.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold flex items-center gap-1.5 transition-colors"
+            className="px-3.5 py-1.5 rounded-lg bg-theme-accent hover:brightness-110 text-white text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
           >
             <MessageSquare className="w-3.5 h-3.5" /> Create Test Ticket
           </button>
@@ -219,7 +219,7 @@ export const SupportViewTab: React.FC<SupportViewTabProps> = ({
             className="p-2 rounded-xl border border-border/60 bg-card hover:bg-accent text-foreground disabled:opacity-50"
             title="Refresh tickets"
           >
-            <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin text-rose-500" : ""}`} />
+            <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin text-theme-accent" : ""}`} />
           </button>
         </div>
       </div>

@@ -39,9 +39,10 @@ import { CultureGrowthStudio } from "./CultureGrowthStudio";
 interface CmsAdminTabProps {
   currentUserRole: SystemAdminRole;
   onRefreshStats?: () => void;
+  onOpenPlatformSettings?: () => void;
 }
 
-export const CmsAdminTab: React.FC<CmsAdminTabProps> = ({ currentUserRole, onRefreshStats }) => {
+export const CmsAdminTab: React.FC<CmsAdminTabProps> = ({ currentUserRole, onRefreshStats, onOpenPlatformSettings }) => {
   const canMutateCms = currentUserRole === "super_admin" || currentUserRole === "admin";
   const isSuperAdmin = currentUserRole === "super_admin";
 
@@ -1061,72 +1062,27 @@ export const CmsAdminTab: React.FC<CmsAdminTabProps> = ({ currentUserRole, onRef
         </div>
       ) : (
         <>
-          {/* Public Announcement Banner Control */}
-          <form
-            onSubmit={handleSaveBanner}
-            className="rounded-2xl border border-theme-main bg-theme-card p-5 space-y-3"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h3 className="text-sm font-bold text-theme-main flex items-center gap-2">
-                  <Megaphone className="w-4 h-4 text-theme-accent" />
-                  <span>Public Platform Announcement Banner</span>
-                </h3>
-                <p className="text-xs text-theme-muted">
-                  Controls the top public announcement banner fetched alongside `/api/public/blog`.
-                </p>
-              </div>
-              {!isSuperAdmin && (
-                <span className="text-[11px] font-mono text-amber-500 flex items-center gap-1">
-                  <ShieldAlert className="w-3.5 h-3.5" />
-                  <span>Super Admin required to modify global banner</span>
-                </span>
-              )}
+          {/* Public Announcement Banner Summary & Link */}
+          <div className="rounded-2xl border border-theme-main bg-theme-card p-5 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="text-sm font-bold text-theme-main flex items-center gap-2">
+                <Megaphone className="w-4 h-4 text-theme-accent" />
+                <span>Public Platform Announcement Banner</span>
+              </h3>
+              <p className="text-xs text-theme-muted mt-0.5">
+                Global announcement banners are managed centrally in Platform Guardrails & Settings.
+              </p>
             </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-center">
-              <label className="md:col-span-2 flex items-center gap-2 text-xs text-theme-main cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={bannerEnabled}
-                  disabled={!isSuperAdmin}
-                  onChange={(e) => setBannerEnabled(e.target.checked)}
-                  className="rounded border-theme-main"
-                />
-                <span>Enabled</span>
-              </label>
-
-              <select
-                value={bannerType}
-                disabled={!isSuperAdmin}
-                onChange={(e) => setBannerType(e.target.value as "info" | "warning" | "critical")}
-                className="md:col-span-2 px-3 py-2 rounded-xl bg-theme-input border border-theme-main text-xs text-theme-main"
+            {onOpenPlatformSettings && (
+              <button
+                type="button"
+                onClick={onOpenPlatformSettings}
+                className="rounded-xl border border-theme-main bg-theme-elevated px-3.5 py-2 text-xs font-bold text-theme-main hover:border-theme-accent cursor-pointer"
               >
-                <option value="info">Info</option>
-                <option value="warning">Warning</option>
-                <option value="critical">Critical</option>
-              </select>
-
-              <input
-                type="text"
-                value={bannerText}
-                disabled={!isSuperAdmin}
-                onChange={(e) => setBannerText(e.target.value)}
-                placeholder="Optional public announcement copy..."
-                className="md:col-span-6 px-3 py-2 rounded-xl bg-theme-input border border-theme-main text-xs text-theme-main"
-              />
-
-              {isSuperAdmin && (
-                <button
-                  type="submit"
-                  disabled={savingBanner}
-                  className="md:col-span-2 py-2 px-3 rounded-xl bg-theme-accent text-white text-xs font-bold cursor-pointer disabled:opacity-50"
-                >
-                  {savingBanner ? "Saving…" : "Update Banner"}
-                </button>
-              )}
-            </div>
-          </form>
+                Manage Banner in Platform Settings →
+              </button>
+            )}
+          </div>
 
           {/* Blog Articles CMS */}
           <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
@@ -1728,7 +1684,9 @@ export const CmsAdminTab: React.FC<CmsAdminTabProps> = ({ currentUserRole, onRef
                       className="w-full px-3 py-2 rounded-xl bg-theme-input border border-theme-main text-xs text-theme-main"
                     >
                       <option value="artist_signup">Artist Workspace Signup</option>
-                      <option value="brand_signup">Artist Workspace (Legacy Redirect)</option>
+                      {ctaAction === "brand_signup" && (
+                        <option value="brand_signup">Artist Workspace (Legacy Redirect)</option>
+                      )}
                     </select>
                   </div>
                 </div>

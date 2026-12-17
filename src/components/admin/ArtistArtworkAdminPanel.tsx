@@ -105,14 +105,15 @@ type AdminWorkspaceSummary = {
 export const ArtistArtworkAdminPanel: React.FC<{
   currentUserRole: SystemAdminRole;
   onRefreshStats?: () => void;
-}> = ({ currentUserRole, onRefreshStats }) => {
+  initialWorkspaceId?: string | null;
+}> = ({ currentUserRole, onRefreshStats, initialWorkspaceId }) => {
   const canMutate = hasFullAdminAccess(currentUserRole);
   const [loading, setLoading] = useState(true);
   const [overview, setOverview] = useState<AdminArtworkStudioOverview | null>(null);
   const [config, setConfig] = useState<AdminArtworkStudioConfig | null>(null);
   const [catalogTemplates, setCatalogTemplates] = useState<CatalogTemplateItem[]>([]);
   const [workspaces, setWorkspaces] = useState<AdminWorkspaceSummary[]>([]);
-  const [selectedWorkspaceId, setSelectedWorkspaceId] = useState<string>("");
+  const [selectedWorkspaceId, setSelectedWorkspaceId] = useState<string>(initialWorkspaceId || "");
   const [blockedTermsText, setBlockedTermsText] = useState("");
   const [savingConfig, setSavingConfig] = useState(false);
   const [notice, setNotice] = useState<{ type: "success" | "error"; text: string } | null>(null);
@@ -214,9 +215,12 @@ export const ArtistArtworkAdminPanel: React.FC<{
       setCatalogTemplates(catRes.catalogTemplates || []);
       const wsList = wsRes.workspaces || [];
       setWorkspaces(wsList);
-      setSelectedWorkspaceId((prev) =>
-        prev && wsList.some((w) => w.id === prev) ? prev : wsList[0]?.id || ""
-      );
+      setSelectedWorkspaceId((prev) => {
+        if (initialWorkspaceId && wsList.some((w) => w.id === initialWorkspaceId)) {
+          return initialWorkspaceId;
+        }
+        return prev && wsList.some((w) => w.id === prev) ? prev : wsList[0]?.id || "";
+      });
       if (ovRes.directions.length > 0 && !newProjDirectionId) {
         setNewProjDirectionId(ovRes.directions[0].id);
       }
@@ -225,11 +229,17 @@ export const ArtistArtworkAdminPanel: React.FC<{
     } finally {
       setLoading(false);
     }
-  }, [newProjDirectionId]);
+  }, [newProjDirectionId, initialWorkspaceId]);
 
   useEffect(() => {
     void loadData();
   }, [loadData]);
+
+  useEffect(() => {
+    if (initialWorkspaceId) {
+      setSelectedWorkspaceId(initialWorkspaceId);
+    }
+  }, [initialWorkspaceId]);
 
   const loadWorkspaceStudio = useCallback(async (wsId: string) => {
     if (!wsId) {

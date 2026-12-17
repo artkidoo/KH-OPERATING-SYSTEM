@@ -2137,7 +2137,22 @@ apiRouter.post("/workspaces/:workspaceId/releases", requireAuth, requireWorkspac
     coverStatus, assetKitStatus
   } = req.body || {};
   
-  if (!title || !artistName) {
+  const artistDna = db.getArtistDNA(req.params.workspaceId);
+  const workspaceRecord = db.getWorkspaceById(req.params.workspaceId);
+  const resolvedArtistName =
+    (typeof artistName === "string" ? artistName.trim() : "") ||
+    artistDna?.stageName ||
+    artistDna?.artistName ||
+    artistDna?.artistIdentity ||
+    workspaceRecord?.name ||
+    "";
+  const resolvedGenre =
+    (typeof genre === "string" ? genre.trim() : "") ||
+    artistDna?.genre ||
+    workspaceRecord?.genreOrNiche ||
+    "Afro-Fusion";
+
+  if (!title || !resolvedArtistName) {
     return res.status(400).json({ error: "Track title and artist name are required" });
   }
   if (coverStatus !== undefined && coverStatus !== "not_requested") {
@@ -2186,8 +2201,8 @@ apiRouter.post("/workspaces/:workspaceId/releases", requireAuth, requireWorkspac
   try {
     const release = db.createRelease(req.params.workspaceId, {
       title,
-      artistName,
-      genre: genre || "Afro-Fusion",
+      artistName: resolvedArtistName,
+      genre: resolvedGenre,
       subgenres: Array.isArray(subgenres) ? subgenres : [],
       releaseType: releaseType || "Single",
       releaseDate: releaseDate || new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().split("T")[0],
@@ -3287,7 +3302,7 @@ apiRouter.put(
   "/admin/releases/:releaseId/blueprint",
   requireAuth,
   requireAdmin(["super_admin", "admin"]),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const { releaseId } = req.params;
     const allWorkspaces = db.getAllWorkspaces();
     let targetRelease: any = null;
@@ -3332,6 +3347,27 @@ apiRouter.put(
         ...nextBlueprint,
       } as any,
     });
+    db.createAdminAuditLog({
+      adminUserId: req.user!.id,
+      adminEmail: req.user!.email,
+      adminName: req.user!.fullName,
+      adminRole: req.user!.systemRole || "admin",
+      action: "RELEASE_BLUEPRINT_UPDATED",
+      targetType: "workspace",
+      targetId: releaseId,
+      targetName: targetRelease.title || releaseId,
+      details: {
+        workspaceId,
+        updatedFields: blueprint && typeof blueprint === "object" ? Object.keys(blueprint) : [],
+      },
+      ipAddress: req.ip || "127.0.0.1",
+      result: "success",
+    });
+    try {
+      await db.flushPersistence();
+    } catch {
+      return res.status(503).json({ error: "Persistence write failed", code: "PERSISTENCE_WRITE_FAILED" });
+    }
     res.json({ success: true, release: updated, releaseBlueprint: updated.releaseBlueprint });
   }
 );
@@ -3727,22 +3763,18 @@ apiRouter.get("/workspaces/:workspaceId/artist-dna", requireAuth, requireWorkspa
   res.json({ artistDNA: dna });
 });
 
-const handleUpdateArtistDna = (req: AuthenticatedRequest, res: Response) => {
-  if (!canEditWorkspaceContent(req.user!, req.params.workspaceId)) {
-    return res.status(403).json({ error: "Forbidden: Insufficient permissions to update Artist DNA" });
-  }
-  const body = req.body || {};
+function validateArtistDnaPayload(body: Record<string, any>): { ok: true; error?: undefined } | { ok: false; error: string } {
   const logoCheck = validateAssetUrlField(body.logoUrl, "logoUrl");
-  if (!logoCheck.ok) return res.status(400).json({ error: logoCheck.error });
+  if (!logoCheck.ok) return { ok: false, error: (logoCheck as { ok: false; error: string }).error };
   const websiteCheck = validateAssetUrlField(body.website, "website");
-  if (!websiteCheck.ok) return res.status(400).json({ error: websiteCheck.error });
+  if (!websiteCheck.ok) return { ok: false, error: (websiteCheck as { ok: false; error: string }).error };
 
   for (const listKey of ["visualReferences", "moodReferences", "photography"] as const) {
     if (Array.isArray(body[listKey])) {
       for (const item of body[listKey]) {
         if (item && typeof item === "string" && (item.includes("://") || item.startsWith("data:") || item.startsWith("javascript:") || item.startsWith("//") || item.startsWith("/uploads"))) {
           if (!isSafeAssetUrl(item)) {
-            return res.status(400).json({ error: `${listKey} contains an unsafe URL scheme` });
+            return { ok: false, error: `${listKey} contains an unsafe URL scheme` };
           }
         }
       }
@@ -3754,7 +3786,7 @@ const handleUpdateArtistDna = (req: AuthenticatedRequest, res: Response) => {
       for (const [k, v] of Object.entries(body[mapKey])) {
         if (typeof v === "string" && v.trim() && (v.includes("://") || v.includes(":") || v.startsWith("//"))) {
           if (!isSafeAssetUrl(v.trim())) {
-            return res.status(400).json({ error: `${mapKey}.${k} contains an unsafe URL scheme` });
+            return { ok: false, error: `${mapKey}.${k} contains an unsafe URL scheme` };
           }
         }
       }
@@ -3765,7 +3797,7 @@ const handleUpdateArtistDna = (req: AuthenticatedRequest, res: Response) => {
     for (const show of body.upcomingShows) {
       if (show?.ticketUrl) {
         const c = validateAssetUrlField(show.ticketUrl, "upcomingShows.ticketUrl");
-        if (!c.ok) return res.status(400).json({ error: c.error });
+        if (!c.ok) return { ok: false, error: (c as { ok: false; error: string }).error };
       }
     }
   }
@@ -3773,7 +3805,7 @@ const handleUpdateArtistDna = (req: AuthenticatedRequest, res: Response) => {
     for (const ann of body.announcements) {
       if (ann?.linkUrl) {
         const c = validateAssetUrlField(ann.linkUrl, "announcements.linkUrl");
-        if (!c.ok) return res.status(400).json({ error: c.error });
+        if (!c.ok) return { ok: false, error: (c as { ok: false; error: string }).error };
       }
     }
   }
@@ -3781,14 +3813,24 @@ const handleUpdateArtistDna = (req: AuthenticatedRequest, res: Response) => {
     for (const lnk of body.featuredLinks) {
       if (lnk?.url) {
         const c = validateAssetUrlField(lnk.url, "featuredLinks.url");
-        if (!c.ok) return res.status(400).json({ error: c.error });
+        if (!c.ok) return { ok: false, error: (c as { ok: false; error: string }).error };
       }
     }
   }
   if (body.supportCta?.url) {
     const c = validateAssetUrlField(body.supportCta.url, "supportCta.url");
-    if (!c.ok) return res.status(400).json({ error: c.error });
+    if (!c.ok) return { ok: false, error: (c as { ok: false; error: string }).error };
   }
+  return { ok: true };
+}
+
+const handleUpdateArtistDna = (req: AuthenticatedRequest, res: Response) => {
+  if (!canEditWorkspaceContent(req.user!, req.params.workspaceId)) {
+    return res.status(403).json({ error: "Forbidden: Insufficient permissions to update Artist DNA" });
+  }
+  const body = req.body || {};
+  const validation = validateArtistDnaPayload(body);
+  if (!validation.ok) return res.status(400).json({ error: validation.error });
 
   try {
     const updated = db.updateArtistDNA(req.params.workspaceId, body);
@@ -12238,6 +12280,89 @@ apiRouter.get(
       res.status(500).json({ error: "Failed to retrieve workspace details" });
     }
   }
+);
+
+// 7b. Authoritative Artist DNA — Admin Read & Audited Update
+apiRouter.get(
+  "/admin/workspaces/:workspaceId/artist-dna",
+  requireAuth,
+  requireAdmin(["super_admin", "admin", "support"]),
+  (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const ws = db.getWorkspaceById(req.params.workspaceId);
+      if (!ws) {
+        return res.status(404).json({ error: "Workspace not found" });
+      }
+      if (ws.identityType === "brand") {
+        return res.status(410).json({
+          error: "Legacy Brand workspace does not have an active Artist DNA profile",
+          code: "LEGACY_WORKSPACE_RETIRED",
+        });
+      }
+      const artistDNA = db.getArtistDNA(ws.id);
+      res.json({ success: true, artistDNA, workspace: { id: ws.id, name: ws.name, identityType: ws.identityType } });
+    } catch (err: any) {
+      console.error("[Admin Artist DNA Read Error]", err);
+      res.status(500).json({ error: "Failed to retrieve Artist DNA" });
+    }
+  }
+);
+
+const handleAdminUpdateArtistDna = async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const ws = db.getWorkspaceById(req.params.workspaceId);
+    if (!ws) {
+      return res.status(404).json({ error: "Workspace not found" });
+    }
+    if (ws.identityType === "brand") {
+      return res.status(410).json({
+        error: "Legacy Brand workspace Artist DNA mutation is retired",
+        code: "LEGACY_WORKSPACE_RETIRED",
+      });
+    }
+    const body = req.body && typeof req.body === "object" ? req.body : {};
+    const validation = validateArtistDnaPayload(body);
+    if (!validation.ok) {
+      return res.status(400).json({ error: validation.error });
+    }
+    const updated = db.updateArtistDNA(ws.id, body);
+    const updatedKeys = Object.keys(body).filter((k) => body[k] !== undefined).slice(0, 30);
+    db.createAdminAuditLog({
+      adminUserId: req.user!.id,
+      adminEmail: req.user!.email,
+      adminName: req.user!.fullName,
+      adminRole: req.user!.systemRole || "admin",
+      action: "ARTIST_DNA_UPDATED",
+      targetType: "workspace",
+      targetId: ws.id,
+      targetName: ws.name,
+      details: { updatedKeys },
+      ipAddress: req.ip || "127.0.0.1",
+      result: "success",
+    });
+    try {
+      await db.flushPersistence();
+    } catch {
+      return res.status(503).json({ error: "Persistence write failed", code: "PERSISTENCE_WRITE_FAILED" });
+    }
+    res.json({ success: true, artistDNA: updated });
+  } catch (err: any) {
+    console.error("[Admin Artist DNA Update Error]", err);
+    res.status(400).json({ error: err?.message || "Failed to update Artist DNA" });
+  }
+};
+
+apiRouter.put(
+  "/admin/workspaces/:workspaceId/artist-dna",
+  requireAuth,
+  requireAdmin(["super_admin", "admin"]),
+  handleAdminUpdateArtistDna
+);
+apiRouter.patch(
+  "/admin/workspaces/:workspaceId/artist-dna",
+  requireAuth,
+  requireAdmin(["super_admin", "admin"]),
+  handleAdminUpdateArtistDna
 );
 
 // 8. Workspace Status — Active / Archived / Suspended (Admin & Super Admin)

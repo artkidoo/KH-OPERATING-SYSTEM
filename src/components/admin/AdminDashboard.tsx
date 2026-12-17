@@ -45,6 +45,11 @@ import {
   Layers,
   Megaphone,
   Bell,
+  Flag,
+  TrendingUp,
+  Award,
+  Wrench,
+  BookOpen,
 } from "lucide-react";
 import { useAuth } from "../../context/AuthContext";
 import { api } from "../../services/api";
@@ -220,6 +225,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     typeof window !== "undefined" ? subTabFromPath(window.location.pathname) : "overview"
   );
   const [pendingJobId, setPendingJobId] = useState<string | null>(null);
+  const [contextWorkspaceId, setContextWorkspaceId] = useState<string | null>(null);
+  const [contextSearch, setContextSearch] = useState<string | null>(null);
   const [stats, setStats] = useState<AdminOverviewStats | null>(null);
   const [loading, setLoading] = useState(true);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -249,9 +256,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const effectiveRole: SystemAdminRole = getEffectiveAdminRole(user?.systemRole);
   const canAccessProduction = hasFullAdminAccess(effectiveRole);
 
-  const setActiveSubTab = (tab: AdminSubTab) => {
+  const navigateAdmin = (
+    tab: AdminSubTab,
+    opts?: { jobId?: string | null; workspaceId?: string | null; search?: string | null }
+  ) => {
+    const normalized = tab === "brand-room" ? "artist-artwork" : tab;
     const safeTab =
-      !canAccessProduction && PRODUCTION_ONLY_TABS.has(tab) ? "overview" : tab;
+      !canAccessProduction && PRODUCTION_ONLY_TABS.has(normalized) ? "overview" : normalized;
+    if (opts?.jobId !== undefined) setPendingJobId(opts.jobId);
+    if (opts?.workspaceId !== undefined) setContextWorkspaceId(opts.workspaceId);
+    if (opts?.search !== undefined) setContextSearch(opts.search);
     setActiveSubTabState(safeTab);
     if (typeof window !== "undefined") {
       const target = "/admin/" + SUB_TAB_PATH[safeTab];
@@ -260,6 +274,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       }
     }
   };
+
+  const setActiveSubTab = (tab: AdminSubTab) => navigateAdmin(tab);
 
   useEffect(() => {
     const handleBack = (e: PopStateEvent) => {
@@ -354,32 +370,33 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   const alertsCount = stats?.operationalAlerts?.length || 0;
 
-  // Streamlined 4-Domain Admin Architecture
+  // Unified 6-Domain Admin HQ Architecture (zero orphaned capabilities)
   const domainHubs: DomainHub[] = useMemo(
     () => [
       {
         id: "overview",
-        label: "Overview",
+        label: "HQ Home",
         icon: <Compass className="w-4 h-4" />,
-        summary: "Operational pulse, live queues, and platform alerts",
+        summary: "Operational triage, blockers, live queues, and platform pulse",
         defaultTab: "overview",
+        badge: alertsCount > 0 ? `${alertsCount}` : undefined,
         items: [
           {
             id: "overview",
-            label: "Command Overview",
-            shortLabel: "Pulse",
+            label: "Triage & Pulse",
+            shortLabel: "Triage",
             icon: <Activity className="w-3.5 h-3.5" />,
-            description: "Live operational queues, alerts, and system audit activity",
+            description: "Actionable studio, billing, moderation, support, and readiness triage",
           },
         ],
       },
       {
         id: "artists",
-        label: "Artists & Workspaces",
+        label: "Artists & Support",
         icon: <Users className="w-4 h-4" />,
-        summary: "Artist accounts, workspace quotas, and lifecycle activation",
-        defaultTab: "users",
-        badge: stats ? `${stats.totalUsers}` : undefined,
+        summary: "Artist accounts, workspaces, releases, lifecycle telemetry, and support queue",
+        defaultTab: "ws-mgmt",
+        badge: stats && stats.openSupportTickets > 0 ? `${stats.openSupportTickets}` : stats ? `${stats.totalUsers}` : undefined,
         items: [
           {
             id: "users",
@@ -391,75 +408,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           },
           {
             id: "ws-mgmt",
-            label: "Workspaces",
+            label: "Workspaces & Releases",
             shortLabel: "Workspaces",
             icon: <HardDrive className="w-3.5 h-3.5" />,
             badge: stats ? `${stats.totalWorkspaces}` : undefined,
-            description: "Storage quotas, suspension governance, and artist workspace overview",
+            description: "Inspect artist workspaces, release blueprints, diagnostics, and status controls",
           },
           {
             id: "lifecycle-command",
             label: "Lifecycle & Activation",
             shortLabel: "Lifecycle",
-            icon: <Activity className="w-3.5 h-3.5" />,
-            description: "Member funnel, activation states, and retention metrics",
-          },
-        ],
-      },
-      {
-        id: "operations",
-        label: "Studio & Content",
-        icon: <Factory className="w-4 h-4" />,
-        summary: "Production pipeline, creative requests, artwork studio, and public CMS",
-        defaultTab: "operations",
-        badge: alertsCount > 0 ? `${alertsCount}` : undefined,
-        items: [
-          {
-            id: "operations",
-            label: "Production Pipeline",
-            shortLabel: "Pipeline",
-            icon: <LayoutDashboard className="w-3.5 h-3.5" />,
-            productionOnly: true,
-            description: "Live production dispatch and milestone tracking",
-          },
-          {
-            id: "requests",
-            label: "Creative Requests",
-            shortLabel: "Requests",
-            icon: <FolderOpen className="w-3.5 h-3.5" />,
-            productionOnly: true,
-            description: "Artist project and asset briefs awaiting studio triage",
-          },
-          {
-            id: "artist-artwork",
-            label: "Artwork & Content Studio",
-            shortLabel: "Artwork",
-            icon: <Wand2 className="w-3.5 h-3.5" />,
-            description: "Admin artwork production, master Creative Catalog, and Content Engine",
-          },
-          {
-            id: "cms",
-            label: "Portfolio & Blog CMS",
-            shortLabel: "Public CMS",
-            icon: <FileEdit className="w-3.5 h-3.5" />,
-            description: "Manage portfolio case studies, KH Culture journal articles, and announcements",
-          },
-        ],
-      },
-      {
-        id: "finance",
-        label: "Finance & Platform",
-        icon: <Settings className="w-4 h-4" />,
-        summary: "Billing subscriptions, support tickets, system health, and platform settings",
-        defaultTab: "billing",
-        badge: stats && stats.openSupportTickets > 0 ? `${stats.openSupportTickets}` : undefined,
-        items: [
-          {
-            id: "billing",
-            label: "Billing & Plans",
-            shortLabel: "Billing",
-            icon: <CreditCard className="w-3.5 h-3.5" />,
-            description: "Subscriptions, transactions, and membership tier governance",
+            icon: <TrendingUp className="w-3.5 h-3.5" />,
+            description: "Artist onboarding funnel, 12-state activation distribution, and retention sweeps",
           },
           {
             id: "support",
@@ -467,19 +427,172 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             shortLabel: "Support",
             icon: <LifeBuoy className="w-3.5 h-3.5" />,
             badge: stats && stats.openSupportTickets > 0 ? `${stats.openSupportTickets}` : undefined,
-            description: "Artist support tickets and operator resolutions",
+            description: "Artist support tickets, sanitized diagnostics, and operator resolutions",
+          },
+        ],
+      },
+      {
+        id: "operations",
+        label: "Studio & Production",
+        icon: <Factory className="w-4 h-4" />,
+        summary: "Ops pipeline, creative requests, production engine, artwork studio, and document templates",
+        defaultTab: canAccessProduction ? "operations" : "artist-artwork",
+        badge: stats?.pendingApprovals ? `${stats.pendingApprovals}` : undefined,
+        items: [
+          {
+            id: "operations",
+            label: "Ops Console",
+            shortLabel: "Ops",
+            icon: <LayoutDashboard className="w-3.5 h-3.5" />,
+            productionOnly: true,
+            description: "Live dispatch, attention queue, review, deliveries, audio QA, and ops search",
           },
           {
+            id: "requests",
+            label: "Creative Requests",
+            shortLabel: "Requests",
+            icon: <FolderOpen className="w-3.5 h-3.5" />,
+            productionOnly: true,
+            description: "Artist project and deliverable briefs awaiting studio triage and assignment",
+          },
+          {
+            id: "production-jobs",
+            label: "Production Engine",
+            shortLabel: "Production",
+            icon: <Wrench className="w-3.5 h-3.5" />,
+            productionOnly: true,
+            description: "Job execution, art direction console, QC checklists, versions, and final delivery",
+          },
+          {
+            id: "artist-artwork",
+            label: "Artwork & Content Studio",
+            shortLabel: "Artwork",
+            icon: <Wand2 className="w-3.5 h-3.5" />,
+            description: "Admin artwork studio, visual directions, master catalog, and workspace content engine",
+          },
+          {
+            id: "document-templates",
+            label: "Document Studio",
+            shortLabel: "Documents",
+            icon: <FileText className="w-3.5 h-3.5" />,
+            description: "Document templates, live layout builder, artist doc requests, and issued deliverables",
+          },
+        ],
+      },
+      {
+        id: "growth",
+        label: "KH / CULTURE & Growth",
+        icon: <Megaphone className="w-4 h-4" />,
+        summary: "KH / CULTURE journal, portfolio, artist opportunities, feed announcements, homepage, and SEO",
+        defaultTab: "cms",
+        items: [
+          {
+            id: "cms",
+            label: "Editorial & CMS",
+            shortLabel: "Editorial",
+            icon: <FileEdit className="w-3.5 h-3.5" />,
+            description: "Manage KH / CULTURE journal articles, Culture Growth Studio, and portfolio case studies",
+          },
+          {
+            id: "growth-discovery",
+            label: "Opportunities & Feed",
+            shortLabel: "Discovery",
+            icon: <Award className="w-3.5 h-3.5" />,
+            description: "Opportunities, artist feed announcements, curators, playlists, and moderation reports",
+          },
+          {
+            id: "homepage",
+            label: "Homepage Experience",
+            shortLabel: "Homepage",
+            icon: <BookOpen className="w-3.5 h-3.5" />,
+            description: "Configure, preview, and publish live public homepage variants and sections",
+          },
+          {
+            id: "seo",
+            label: "SEO & Discoverability",
+            shortLabel: "SEO",
+            icon: <Globe className="w-3.5 h-3.5" />,
+            description: "Canonical URLs, route metadata, sitemap, robots.txt, and JSON-LD schema audit",
+          },
+        ],
+      },
+      {
+        id: "finance",
+        label: "Billing & Plans",
+        icon: <CreditCard className="w-4 h-4" />,
+        summary: "Paystack/Flutterwave reconciliation, subscriptions, overrides, catalog pricing, and studios",
+        defaultTab: "billing",
+        items: [
+          {
+            id: "billing",
+            label: "Subscriptions & Gateways",
+            shortLabel: "Billing",
+            icon: <CreditCard className="w-3.5 h-3.5" />,
+            description: "Subscriptions, transaction reconciliation, webhooks, Pro overrides, and plan catalog",
+          },
+          {
+            id: "production-config",
+            label: "Studios & Plan Matrix",
+            shortLabel: "Config",
+            icon: <Sliders className="w-3.5 h-3.5" />,
+            productionOnly: true,
+            description: "Production studio routing, priorities, request categories, and plan quota sync",
+          },
+        ],
+      },
+      {
+        id: "platform",
+        label: "Platform & Governance",
+        icon: <Settings className="w-4 h-4" />,
+        summary: "System health, outbox & integrations, connections inventory, feature flags, audit logs, and guardrails",
+        defaultTab: "system-health",
+        items: [
+          {
             id: "system-health",
-            label: "System Health & Settings",
+            label: "System Health",
             shortLabel: "Health",
             icon: <Cpu className="w-3.5 h-3.5" />,
-            description: "Database telemetry, storage readiness, and platform configuration",
+            description: "Database telemetry, AI readiness, storage health, and deployment blockers",
+          },
+          {
+            id: "comms-integrations",
+            label: "Outbox & Integrations",
+            shortLabel: "Integrations",
+            icon: <MailCheck className="w-3.5 h-3.5" />,
+            description: "Email outbox retries, payment gateways, AI status, and music connector posture",
+          },
+          {
+            id: "systems-inventory",
+            label: "Systems Inventory",
+            shortLabel: "Inventory",
+            icon: <Boxes className="w-3.5 h-3.5" />,
+            description: "Complete runtime system & connector verification matrix",
+          },
+          {
+            id: "feature-flags",
+            label: "Feature Flags",
+            shortLabel: "Flags",
+            icon: <Flag className="w-3.5 h-3.5" />,
+            description: "Toggle feature rollouts and progressive capability percentages",
+          },
+          {
+            id: "activity",
+            label: "Audit & Activity Logs",
+            shortLabel: "Audit Logs",
+            icon: <ShieldCheck className="w-3.5 h-3.5" />,
+            description: "Immutable admin audit trail and platform-wide tenant activity feed",
+          },
+          {
+            id: "settings",
+            label: "Platform Guardrails",
+            shortLabel: "Guardrails",
+            icon: <Lock className="w-3.5 h-3.5" />,
+            description: "Super-admin maintenance mode, signup gates, upload/AI limits, and demo reset",
           },
         ],
       },
     ],
-    [stats, alertsCount]
+    [stats, alertsCount, canAccessProduction]
   );
 
   // Filter items by role permission (`productionOnly`) and omit empty hubs
@@ -509,28 +622,45 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       : activeSubTab;
 
   const activeDomain = useMemo(() => {
+    if (OPS_SECTIONS.includes(safeSubTab as OpsSection) && safeSubTab !== "requests") {
+      return visibleDomains.find((hub) => hub.id === "operations") || visibleDomains[0];
+    }
     return (
       visibleDomains.find((hub) => hub.items.some((item) => item.id === safeSubTab)) ||
       visibleDomains[0]
     );
   }, [visibleDomains, safeSubTab]);
 
-  const activeItem = useMemo(
-    () => activeDomain.items.find((item) => item.id === safeSubTab) || activeDomain.items[0],
-    [activeDomain, safeSubTab]
-  );
+  const activeItem = useMemo(() => {
+    const exact = activeDomain.items.find((item) => item.id === safeSubTab);
+    if (exact) return exact;
+    if (OPS_SECTIONS.includes(safeSubTab as OpsSection)) {
+      return activeDomain.items.find((item) => item.id === "operations") || activeDomain.items[0];
+    }
+    return activeDomain.items[0];
+  }, [activeDomain, safeSubTab]);
 
-  const allFlatItems = useMemo(
-    () =>
-      visibleDomains.flatMap((hub) =>
-        hub.items.map((item) => ({
-          ...item,
-          domainId: hub.id,
-          domainLabel: hub.label,
-        }))
-      ),
-    [visibleDomains]
-  );
+  const allFlatItems = useMemo(() => {
+    const domainItems = visibleDomains.flatMap((hub) =>
+      hub.items.map((item) => ({
+        ...item,
+        domainId: hub.id,
+        domainLabel: hub.label,
+      }))
+    );
+    if (!canAccessProduction) return domainItems;
+    const opsSubShortcuts: Array<(typeof domainItems)[number]> = [
+      { id: "attention", label: "Ops · Attention Queue", shortLabel: "Attention", icon: <AlertTriangle className="w-3.5 h-3.5" />, description: "Missing briefs, unassigned jobs, and overdue production items", domainId: "operations", domainLabel: "Studio & Production" },
+      { id: "queue", label: "Ops · Production Queue", shortLabel: "Queue", icon: <Layers className="w-3.5 h-3.5" />, description: "Filter and transition active production jobs", domainId: "operations", domainLabel: "Studio & Production" },
+      { id: "review", label: "Ops · QC & Review", shortLabel: "Review", icon: <Eye className="w-3.5 h-3.5" />, description: "Internal QC and client review approvals", domainId: "operations", domainLabel: "Studio & Production" },
+      { id: "deliveries", label: "Ops · Deliveries Vault", shortLabel: "Deliveries", icon: <FolderOpen className="w-3.5 h-3.5" />, description: "Completed delivery history and delivered versions", domainId: "operations", domainLabel: "Studio & Production" },
+      { id: "projects", label: "Ops · Global Projects", shortLabel: "Projects", icon: <Briefcase className="w-3.5 h-3.5" />, description: "Cross-workspace production project ledger", domainId: "operations", domainLabel: "Studio & Production" },
+      { id: "library", label: "Ops · Delivered Assets", shortLabel: "Assets", icon: <Database className="w-3.5 h-3.5" />, description: "Global delivered customer asset ledger", domainId: "operations", domainLabel: "Studio & Production" },
+      { id: "audio", label: "Ops · Audio QA Inspector", shortLabel: "Audio QA", icon: <AudioLines className="w-3.5 h-3.5" />, description: "Client-side audio sample rate, peak & clipping inspection", domainId: "operations", domainLabel: "Studio & Production" },
+      { id: "search", label: "Ops · Global Search", shortLabel: "Search", icon: <Search className="w-3.5 h-3.5" />, description: "Search customers, workspaces, requests, projects & assets", domainId: "operations", domainLabel: "Studio & Production" },
+    ];
+    return [...domainItems, ...opsSubShortcuts];
+  }, [visibleDomains, canAccessProduction]);
 
   const quickSearchMatches = useMemo(() => {
     const q = navSearch.trim().toLowerCase();
@@ -718,12 +848,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             <Menu className="w-4 h-4 text-[var(--accent-pill-text)]" />
           </button>
 
-          <div className="hidden lg:flex items-center gap-1 pr-2 border-r border-[var(--bento-border)] shrink-0">
-            <span className="w-2 h-2 rounded-full bg-[var(--accent-color)]" />
-            <span className="w-2 h-2 rounded-full bg-[var(--bento-border)]" />
-            <span className="w-2 h-2 rounded-full bg-[var(--bento-border)]" />
-          </div>
-
           <button
             type="button"
             onClick={() => setActiveSubTab("overview")}
@@ -732,7 +856,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           >
             <KeedohubLogo showText={false} size="xs" animateOnHover={false} />
             <span className="text-xs sm:text-sm font-extrabold tracking-tight text-[var(--bento-text)] uppercase font-['Space_Grotesk'] shrink-0">
-              Admin OS
+              Admin HQ
             </span>
           </button>
 
@@ -1044,7 +1168,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 className="flex items-center gap-1.5 overflow-x-auto pb-0.5 scrollbar-thin"
               >
                 {activeDomain.items.map((tab) => {
-                  const isActive = activeSubTab === tab.id;
+                  const isActive =
+                    activeSubTab === tab.id ||
+                    (tab.id === "operations" &&
+                      OPS_SECTIONS.includes(safeSubTab as OpsSection) &&
+                      safeSubTab !== "requests");
                   return (
                     <button
                       key={tab.id}
@@ -1101,10 +1229,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               <OpsConsole
                 section={safeSubTab as OpsSection}
                 canProduction={canAccessProduction}
-                openProduction={(jobId) => {
-                  setPendingJobId(jobId);
-                  setActiveSubTab("production-jobs");
-                }}
+                currentUserRole={effectiveRole}
+                onSelectSection={(sec) => navigateAdmin(sec)}
+                initialWorkspaceId={contextWorkspaceId}
+                onClearWorkspace={() => setContextWorkspaceId(null)}
+                openProduction={(jobId) => navigateAdmin("production-jobs", { jobId })}
+                onOpenArtworkStudio={(wsId) => navigateAdmin("artist-artwork", { workspaceId: wsId })}
+                onOpenWorkspaceBilling={(wsName) => navigateAdmin("billing", { search: wsName })}
+                onOpenWorkspaceAdmin={(wsName, wsId) =>
+                  navigateAdmin("ws-mgmt", { search: wsName, workspaceId: wsId || null })
+                }
               />
             )}
             {safeSubTab === "overview" && (
@@ -1112,14 +1246,22 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 stats={stats}
                 loading={loading}
                 onRefresh={fetchOverviewStats}
-                onNavigateTab={(tabId) => setActiveSubTab(tabId as AdminSubTab)}
+                onNavigateTab={(tabId, opts) => navigateAdmin(tabId as AdminSubTab, opts)}
               />
             )}
             {safeSubTab === "artist-artwork" && (
-              <ArtistArtworkAdminPanel currentUserRole={effectiveRole} onRefreshStats={fetchOverviewStats} />
+              <ArtistArtworkAdminPanel
+                currentUserRole={effectiveRole}
+                onRefreshStats={fetchOverviewStats}
+                initialWorkspaceId={contextWorkspaceId}
+              />
             )}
             {safeSubTab === "cms" && (
-              <CmsAdminTab currentUserRole={effectiveRole} onRefreshStats={fetchOverviewStats} />
+              <CmsAdminTab
+                currentUserRole={effectiveRole}
+                onRefreshStats={fetchOverviewStats}
+                onOpenPlatformSettings={() => navigateAdmin("settings")}
+              />
             )}
             {safeSubTab === "homepage" && (
               <HomepageExperienceTab
@@ -1141,7 +1283,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               <OutboxIntegrationsTab
                 currentUserRole={effectiveRole}
                 onRefreshStats={fetchOverviewStats}
-                onOpenInventory={() => setActiveSubTab("systems-inventory")}
+                onOpenInventory={() => navigateAdmin("systems-inventory")}
               />
             )}
             {safeSubTab === "production-jobs" && (
@@ -1157,12 +1299,22 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               <UserManagementTab
                 currentUserRole={effectiveRole}
                 onRefreshStats={fetchOverviewStats}
+                onOpenWorkspace={(wsName, wsId) =>
+                  navigateAdmin("ws-mgmt", { search: wsName, workspaceId: wsId || null })
+                }
               />
             )}
             {safeSubTab === "ws-mgmt" && (
               <WorkspaceManagementTab
                 currentUserRole={effectiveRole}
                 onRefreshStats={fetchOverviewStats}
+                initialSearch={contextSearch}
+                onClearInitialSearch={() => setContextSearch(null)}
+                initialWorkspaceId={contextWorkspaceId}
+                onClearInitialWorkspace={() => setContextWorkspaceId(null)}
+                onOpenArtworkStudio={(wsId) => navigateAdmin("artist-artwork", { workspaceId: wsId })}
+                onOpenOpsWorkspace={(wsId) => navigateAdmin("operations", { workspaceId: wsId })}
+                onOpenWorkspaceBilling={(wsName) => navigateAdmin("billing", { search: wsName })}
               />
             )}
             {safeSubTab === "lifecycle-command" && (
@@ -1175,6 +1327,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               <BillingAdminTab
                 currentUserRole={effectiveRole}
                 onRefreshStats={fetchOverviewStats}
+                initialSearch={contextSearch}
+                onOpenWorkspace={(wsName) => navigateAdmin("ws-mgmt", { search: wsName })}
               />
             )}
             {safeSubTab === "activity" && (
@@ -1192,7 +1346,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               <DocumentTemplateManagementTab currentUserRole={effectiveRole} />
             )}
             {safeSubTab === "production-config" && (
-              <ProductionConfigTab currentUserRole={effectiveRole} />
+              <ProductionConfigTab
+                currentUserRole={effectiveRole}
+                onOpenBillingCatalog={() => navigateAdmin("billing")}
+              />
             )}
           </div>
         </main>

@@ -171,7 +171,9 @@ export const LifecycleCommandTab: React.FC<LifecycleCommandTabProps> = ({
           {
             label: "Total Workspaces",
             value: totals.totalWorkspaces,
-            sub: `${totals.artistWorkspaces} Artist · ${totals.brandWorkspaces} Brand`,
+            sub: totals.brandWorkspaces > 0
+              ? `${totals.artistWorkspaces} Artist · ${totals.brandWorkspaces} Historical Brand`
+              : `${totals.artistWorkspaces} Artist workspaces`,
           },
           {
             label: "Onboarding Done",
@@ -245,7 +247,7 @@ export const LifecycleCommandTab: React.FC<LifecycleCommandTabProps> = ({
             <div className="flex items-center gap-2">
               <Users className="w-4 h-4 text-[#FF1E1E]" />
               <h3 className="text-sm font-bold text-[var(--bento-text)]">
-                12-State Lifecycle Distribution (Artist vs Brand)
+                12-State Lifecycle Distribution
               </h3>
             </div>
           </div>
@@ -265,7 +267,8 @@ export const LifecycleCommandTab: React.FC<LifecycleCommandTabProps> = ({
                   </span>
                 </div>
                 <p className="text-[10px] text-[var(--bento-subtle)] tabular-nums">
-                  Artist: {row.artistCount} · Brand: {row.brandCount}
+                  Artist: {row.artistCount}
+                  {row.brandCount > 0 ? ` · Historical Brand: ${row.brandCount}` : ""}
                 </p>
               </div>
             ))}

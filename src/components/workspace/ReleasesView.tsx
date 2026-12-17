@@ -223,6 +223,7 @@ export function ReleasesView({
 }) {
   const {
     releases: contextReleases,
+    artistDNA,
     activeReleaseId,
     setActiveReleaseId,
     workspaceNavIntent,
@@ -237,6 +238,16 @@ export function ReleasesView({
     refreshWorkspace,
   } = useWorkspace();
   const { activeWorkspace } = useAuth();
+
+  const dnaArtistName =
+    artistDNA?.stageName?.trim() ||
+    artistDNA?.artistName?.trim() ||
+    activeWorkspace?.name ||
+    "";
+  const dnaGenre =
+    artistDNA?.genre?.trim() ||
+    activeWorkspace?.genreOrNiche ||
+    "";
 
   // Include archived releases for full release catalog browsing
   const [allWorkspaceReleases, setAllWorkspaceReleases] = useState<Release[]>([]);
@@ -341,13 +352,13 @@ export function ReleasesView({
   const [releasePublicSlug, setReleasePublicSlug] = useState("");
   const [linksSaving, setLinksSaving] = useState(false);
 
-  // New Release Modal State
+  // New Release Modal State (pre-filled from Artist DNA)
   const [isNewReleaseModalOpen, setIsNewReleaseModalOpen] = useState(false);
   const [newTitle, setNewTitle] = useState("");
-  const [newArtist, setNewArtist] = useState(activeWorkspace?.name || "");
+  const [newArtist, setNewArtist] = useState(dnaArtistName);
   const [newReleaseType, setNewReleaseType] = useState("Single");
   const [newReleaseDate, setNewReleaseDate] = useState("");
-  const [newGenre, setNewGenre] = useState("");
+  const [newGenre, setNewGenre] = useState(dnaGenre);
   const [newFeaturedArtists, setNewFeaturedArtists] = useState("");
   const [newProducer, setNewProducer] = useState("");
   const [newSongwriter, setNewSongwriter] = useState("");
@@ -376,13 +387,17 @@ export function ReleasesView({
   }, [loadAllReleases, contextReleases]);
 
   useEffect(() => {
-    if (!isNewReleaseModalOpen) return;
+    if (!isNewReleaseModalOpen) {
+      setNewArtist(dnaArtistName);
+      setNewGenre(dnaGenre);
+      return;
+    }
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") setIsNewReleaseModalOpen(false);
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [isNewReleaseModalOpen]);
+  }, [isNewReleaseModalOpen, dnaArtistName, dnaGenre]);
 
   // Merge context updates with full workspace release list (including archived)
   const mergedReleases = useMemo(() => {
@@ -1077,10 +1092,10 @@ export function ReleasesView({
         newReleaseDate || new Date(Date.now() + 30 * 86400000).toISOString().split("T")[0];
       const created = await createRelease({
         title: newTitle.trim(),
-        artistName: newArtist.trim() || activeWorkspace?.name || "Artist",
+        artistName: newArtist.trim() || dnaArtistName || "Artist",
         releaseType: newReleaseType,
         releaseDate: targetDate,
-        genre: newGenre.trim() || "Alternative",
+        genre: newGenre.trim() || dnaGenre || "Alternative",
         status: "planning",
         coverStatus: "not_requested",
         featuredArtists: newFeaturedArtists
@@ -1121,6 +1136,8 @@ export function ReleasesView({
 
       setIsNewReleaseModalOpen(false);
       setNewTitle("");
+      setNewArtist(dnaArtistName);
+      setNewGenre(dnaGenre);
       setNewFeaturedArtists("");
       setNewProducer("");
       setNewSongwriter("");
@@ -3481,9 +3498,14 @@ export function ReleasesView({
                   type="text"
                   value={newArtist}
                   onChange={(e) => setNewArtist(e.target.value)}
-                  placeholder={activeWorkspace?.name || "Artist Name"}
+                  placeholder={dnaArtistName || "Artist Name"}
                   className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)]"
                 />
+                {(artistDNA?.stageName || artistDNA?.artistName) && (
+                  <p className="mt-1 text-[10px] text-[var(--bento-subtle)]">
+                    Pre-filled from Artist DNA
+                  </p>
+                )}
               </div>
               <div>
                 <label className="block text-[11px] font-bold text-[var(--bento-text)] mb-1">
@@ -3521,7 +3543,7 @@ export function ReleasesView({
                   type="text"
                   value={newGenre}
                   onChange={(e) => setNewGenre(e.target.value)}
-                  placeholder="e.g. Afro-Soul, Alt-R&B"
+                  placeholder={dnaGenre || "e.g. Afro-Soul, Alt-R&B"}
                   className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)]"
                 />
               </div>

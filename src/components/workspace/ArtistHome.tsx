@@ -134,6 +134,7 @@ export function ArtistHome({
     projects,
     creativeRequests,
     notifications,
+    artistDNA: contextArtistDNA,
     markNotificationAsRead,
     loadArtistDNA,
     setActiveReleaseId,
@@ -143,7 +144,8 @@ export function ArtistHome({
   const { activeWorkspace, user, openOnboarding, isDemo } = useAuth();
 
   const [homeTab, setHomeTab] = useState<CommandCenterTab>("overview");
-  const [artistDNA, setArtistDNA] = useState<any>(null);
+  const [loadedArtistDNA, setLoadedArtistDNA] = useState<any>(null);
+  const artistDNA = contextArtistDNA || loadedArtistDNA;
   const [activePlan, setActivePlan] = useState<ArtistReleasePlan | null>(null);
   const [lifecycleSummary, setLifecycleSummary] = useState<LifecycleWorkspaceSummary | null>(null);
   const [growthIntelligence, setGrowthIntelligence] = useState<ArtistGrowthIntelligence | null>(null);
@@ -182,7 +184,7 @@ export function ArtistHome({
           : Promise.resolve(null),
       ]);
 
-      if (dna) setArtistDNA(dna);
+      if (dna) setLoadedArtistDNA(dna);
       setLifecycleSummary(lifecycleRes?.summary || null);
       setGrowthIntelligence(intelRes?.intelligence || null);
       setCareerJourney(journeyRes?.journey || null);
