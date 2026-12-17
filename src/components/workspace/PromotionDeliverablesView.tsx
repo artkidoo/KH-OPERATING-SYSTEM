@@ -22,6 +22,7 @@ import { useAuth } from "../../context/AuthContext";
 import { useWorkspace } from "../../context/WorkspaceContext";
 import { api } from "../../services/api";
 import { PromoPackPostItem, ReleasePromoPack } from "../../types";
+import { dedupePromotionDeliverables } from "../../utils/canonicalCover";
 
 export type PromotionDeliverableStatusKey =
   | "in_production"
@@ -170,6 +171,10 @@ export function PromotionDeliverablesView({
       serviceName: string;
       linkedReleaseTab?: string;
       eligibleForPlan: boolean;
+      accessType?: "included_in_membership" | "paid_product" | "studio_service";
+      actionMode?: "open_tool" | "upgrade" | "commission";
+      accessLabel?: string;
+      destinationSection?: string;
     }>
   >([]);
   const [catalogDirections, setCatalogDirections] = useState<
@@ -202,7 +207,7 @@ export function PromotionDeliverablesView({
         api.promotionDeliverables.list(activeWorkspace.id, releaseFilter),
         api.creativeCatalog.get(activeWorkspace.id).catch(() => null),
       ]);
-      setItems((res.items || []) as PromotionDeliverableItem[]);
+      setItems(dedupePromotionDeliverables((res.items || []) as PromotionDeliverableItem[]));
       setPromoPacks(res.promoPacks || []);
       setReleaseOptions(res.releases || []);
       if (catRes) {
@@ -384,15 +389,48 @@ export function PromotionDeliverablesView({
     }
   };
 
+  const getDeliveredProductMatch = (prod: (typeof catalogProducts)[number]) =>
+    items.find(
+      (it) =>
+        (it.statusKey === "ready_to_download" ||
+          it.statusKey === "approved" ||
+          it.statusKey === "completed") &&
+        ((it.category && it.category.toLowerCase().includes(prod.requestType.toLowerCase())) ||
+          (it.title && it.title.toLowerCase().includes(prod.title.split(" ")[0].toLowerCase())))
+    );
+
   const openProductBrief = (prod: (typeof catalogProducts)[number]) => {
-    if (!prod.eligibleForPlan && prod.tierAccess === "pro") {
+    const deliveredMatch = getDeliveredProductMatch(prod);
+    if (deliveredMatch) {
+      if (deliveredMatch.downloadUrl) {
+        void handleDownload(deliveredMatch);
+      } else {
+        setReviewingItem(deliveredMatch);
+      }
+      return;
+    }
+
+    if (prod.accessType === "paid_product" || (!prod.eligibleForPlan && prod.tierAccess === "pro")) {
       onNavigateSection?.("membership");
       return;
     }
+
     const targetRel =
       (releaseFilter !== "all" && releases.find((r) => r.id === releaseFilter)) ||
       activeRelease ||
       releases.find((r) => !r.archived && r.status !== "cancelled");
+
+    if (prod.accessType === "included_in_membership" || prod.actionMode === "open_tool") {
+      if (prod.destinationSection === "documents") {
+        onNavigateSection?.("documents");
+      } else if (targetRel) {
+        onNavigateSection?.("releases", targetRel.id);
+      } else {
+        onNavigateSection?.("releases");
+      }
+      return;
+    }
+
     setBriefTitle(targetRel ? `${prod.title} — ${targetRel.title}` : prod.title);
     setBriefServiceName(prod.serviceName || prod.title);
     setBriefRequestType(prod.requestType || "promo_deliverable");
@@ -518,49 +556,77 @@ export function PromotionDeliverablesView({
             </span>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-            {catalogProducts.map((prod) => (
-              <div
-                key={prod.id}
-                className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] p-4 flex flex-col justify-between gap-3"
-              >
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono text-[10px] uppercase tracking-wider text-[var(--bento-subtle)]">
-                      {prod.category.replace(/_/g, " ")}
-                    </span>
-                    <span
-                      className={`rounded px-1.5 py-0.5 text-[10px] font-mono font-bold uppercase border ${
-                        prod.tierAccess === "pro"
-                          ? "bg-amber-500/10 text-amber-300 border-amber-500/30"
-                          : "bg-emerald-500/10 text-emerald-300 border-emerald-500/30"
-                      }`}
-                    >
-                      {prod.tierAccess === "pro" ? "Pro" : "Included"}
-                    </span>
-                  </div>
-                  <h4 className="text-sm font-bold text-[var(--bento-text)] leading-snug">
-                    {prod.title}
-                  </h4>
-                  <p className="text-xs text-[var(--bento-muted)] leading-relaxed line-clamp-2">
-                    {prod.description}
-                  </p>
-                  <p className="text-[10px] font-mono text-[var(--bento-subtle)] pt-1">
-                    {prod.deliverableFormat} · {prod.estimatedTurnaround}
-                  </p>
-                </div>
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            {catalogProducts.map((prod) => {
+              const deliveredMatch = getDeliveredProductMatch(prod);
+              const isPaidLocked =
+                prod.accessType === "paid_product" || (!prod.eligibleForPlan && prod.tierAccess === "pro");
+              const isIncludedTool =
+                prod.accessType === "included_in_membership" || prod.actionMode === "open_tool";
 
-                <button
-                  type="button"
-                  onClick={() => openProductBrief(prod)}
-                  className="w-full rounded-xl border border-[var(--bento-border)] bg-[var(--bento-card)] hover:border-[var(--accent-border)] px-3 py-2 text-xs font-bold text-[var(--bento-text)] cursor-pointer transition-colors whitespace-nowrap"
+              const badgeText = deliveredMatch
+                ? "Delivered"
+                : isPaidLocked
+                ? "Pro"
+                : isIncludedTool
+                ? "Included"
+                : prod.tierAccess === "pro"
+                ? "Pro Studio"
+                : "Studio";
+
+              const badgeCls = deliveredMatch || isIncludedTool
+                ? "bg-emerald-500/10 text-emerald-300 border-emerald-500/30"
+                : isPaidLocked
+                ? "bg-amber-500/10 text-amber-300 border-amber-500/30"
+                : "bg-[var(--bento-card)] text-[var(--bento-muted)] border-[var(--bento-border)]";
+
+              const ctaLabel = deliveredMatch
+                ? "Download / Preview"
+                : isPaidLocked
+                ? "Upgrade to Pro"
+                : isIncludedTool
+                ? prod.destinationSection === "documents"
+                  ? "Open Documents"
+                  : "Open Release Tool"
+                : "Request Deliverable";
+
+              return (
+                <div
+                  key={prod.id}
+                  className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] p-3.5 sm:p-4 flex flex-col justify-between gap-3"
                 >
-                  {!prod.eligibleForPlan && prod.tierAccess === "pro"
-                    ? "Upgrade to Pro"
-                    : "Request Deliverable"}
-                </button>
-              </div>
-            ))}
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-1.5">
+                      <span className="font-mono text-[9px] sm:text-[10px] uppercase tracking-wider text-[var(--bento-subtle)] truncate">
+                        {prod.category.replace(/_/g, " ")}
+                      </span>
+                      <span
+                        className={`rounded px-1.5 py-0.5 text-[9px] sm:text-[10px] font-mono font-bold uppercase border shrink-0 whitespace-nowrap ${badgeCls}`}
+                      >
+                        {badgeText}
+                      </span>
+                    </div>
+                    <h4 className="text-xs sm:text-sm font-bold text-[var(--bento-text)] leading-snug line-clamp-2">
+                      {prod.title}
+                    </h4>
+                    <p className="text-[11px] sm:text-xs text-[var(--bento-muted)] leading-relaxed line-clamp-2">
+                      {prod.description}
+                    </p>
+                    <p className="text-[10px] font-mono text-[var(--bento-subtle)] pt-1 line-clamp-1">
+                      {prod.deliverableFormat}
+                    </p>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => openProductBrief(prod)}
+                    className="w-full rounded-xl border border-[var(--bento-border)] bg-[var(--bento-card)] hover:border-[var(--accent-border)] px-3 py-2 text-[11px] sm:text-xs font-bold text-[var(--bento-text)] cursor-pointer transition-colors whitespace-nowrap"
+                  >
+                    {ctaLabel}
+                  </button>
+                </div>
+              );
+            })}
           </div>
 
           {catalogDirections.length > 0 && (

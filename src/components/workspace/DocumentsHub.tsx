@@ -970,16 +970,23 @@ export function DocumentsHub({
                               </p>
                             </div>
 
-                            <div className="flex flex-wrap items-center gap-2 pt-2.5 border-t border-[var(--bento-border)]">
+                            <div className="pt-2.5 border-t border-[var(--bento-border)]">
                               <button
                                 type="button"
-                                onClick={() => openInspectModal(tpl)}
-                                className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-theme-accent px-3 py-2 text-xs font-bold text-white hover:brightness-110 cursor-pointer whitespace-nowrap"
+                                onClick={() =>
+                                  readyDoc ? setActiveGeneratedDoc(readyDoc) : openInspectModal(tpl)
+                                }
+                                className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl bg-theme-accent px-3 py-2 text-xs font-bold text-white hover:brightness-110 cursor-pointer whitespace-nowrap"
                               >
-                                {proLocked ? (
+                                {readyDoc ? (
+                                  <>
+                                    <Download className="w-3.5 h-3.5 shrink-0" />
+                                    <span>View &amp; Export</span>
+                                  </>
+                                ) : proLocked ? (
                                   <>
                                     <Lock className="w-3.5 h-3.5 shrink-0" />
-                                    <span>Inspect (Pro)</span>
+                                    <span>Unlock with Pro</span>
                                   </>
                                 ) : (
                                   <>
@@ -988,17 +995,6 @@ export function DocumentsHub({
                                   </>
                                 )}
                               </button>
-
-                              {readyDoc && (
-                                <button
-                                  type="button"
-                                  onClick={() => setActiveGeneratedDoc(readyDoc)}
-                                  className="inline-flex items-center gap-1 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-xs font-bold text-emerald-600 dark:text-emerald-300 hover:bg-emerald-500/20 cursor-pointer whitespace-nowrap"
-                                >
-                                  <Download className="w-3.5 h-3.5" />
-                                  <span>Open</span>
-                                </button>
-                              )}
                             </div>
                           </div>
                         </article>
@@ -1209,43 +1205,63 @@ export function DocumentsHub({
                 )}
 
                 {inspectTemplate.scope === "release_specific" ? (
-                  <div className="p-4 rounded-xl border border-sky-500/30 bg-sky-500/5 space-y-2">
+                  <div className="p-4 rounded-xl border border-sky-500/30 bg-sky-500/5 space-y-2.5">
                     <div className="flex items-center justify-between gap-2">
                       <label
                         htmlFor="doc-linked-release"
                         className="font-bold text-[var(--bento-text)]"
                       >
-                        Linked Release (Optional)
+                        Linked Release
                       </label>
                       <span className="font-mono text-[10px] uppercase text-sky-400">
                         Release-Specific
                       </span>
                     </div>
-                    <select
-                      id="doc-linked-release"
-                      value={selectedReleaseId}
-                      onChange={(e) => {
-                        const nextId = e.target.value;
-                        setSelectedReleaseId(nextId);
-                        if (nextId && inspectTemplate) {
-                          setFieldValues((prev) =>
-                            applyReleaseFields(prev, inspectTemplate, nextId)
-                          );
-                        }
-                      }}
-                      className="w-full rounded-xl bg-[var(--bento-card)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)]"
-                    >
-                      <option value="">No specific release selected</option>
-                      {activeReleasesList.map((rel) => (
-                        <option key={rel.id} value={rel.id}>
-                          {rel.title} ({rel.releaseType || "Single"} · {rel.releaseDate || "TBA"})
-                        </option>
-                      ))}
-                    </select>
+                    {activeReleasesList.length === 0 ? (
+                      <div className="space-y-2">
+                        <p className="text-[11px] text-[var(--bento-muted)]">
+                          This template pairs directly with a release in your catalog. Create a release first to auto-fill title, release date, and credits, or fill the fields below manually.
+                        </p>
+                        {onNavigateSection && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setInspectTemplate(null);
+                              onNavigateSection("creative-department");
+                            }}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-sky-500/40 bg-sky-500/10 px-3 py-1.5 text-[11px] font-bold text-sky-300 hover:bg-sky-500/20 cursor-pointer whitespace-nowrap"
+                          >
+                            Create Release First
+                            <ExternalLink className="w-3 h-3" />
+                          </button>
+                        )}
+                      </div>
+                    ) : (
+                      <select
+                        id="doc-linked-release"
+                        value={selectedReleaseId}
+                        onChange={(e) => {
+                          const nextId = e.target.value;
+                          setSelectedReleaseId(nextId);
+                          if (nextId && inspectTemplate) {
+                            setFieldValues((prev) =>
+                              applyReleaseFields(prev, inspectTemplate, nextId)
+                            );
+                          }
+                        }}
+                        className="w-full rounded-xl bg-[var(--bento-card)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)]"
+                      >
+                        {activeReleasesList.map((rel) => (
+                          <option key={rel.id} value={rel.id}>
+                            {rel.title} ({rel.releaseType || "Single"} · {rel.releaseDate || "TBA"})
+                          </option>
+                        ))}
+                      </select>
+                    )}
                   </div>
                 ) : (
                   <div className="px-3.5 py-2.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] text-[11px] text-[var(--bento-muted)]">
-                    Evergreen Artist Document — no release link required.
+                    Evergreen Artist Document — ready immediately without a release link.
                   </div>
                 )}
 

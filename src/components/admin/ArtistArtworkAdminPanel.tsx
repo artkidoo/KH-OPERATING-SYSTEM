@@ -1096,13 +1096,16 @@ export const ArtistArtworkAdminPanel: React.FC<{
                       <div className="flex items-center justify-between gap-2 text-[10px] font-mono uppercase">
                         <span className="font-bold text-theme-accent">{tpl.category.replace(/_/g, " ")}</span>
                         <span className="text-theme-muted">
-                          {isPublished ? "Published" : "Hidden"} · {tpl.tierAccess} · {tpl.estimatedTurnaround}
+                          {isPublished ? "Published" : "Hidden"} · {tpl.tierAccess} ·{" "}
+                          {(tpl as any).accessType === "included_in_membership"
+                            ? "Included Tool"
+                            : "Studio Service"}
                         </span>
                       </div>
                       <h4 className="text-xs font-bold text-theme-main">{tpl.title}</h4>
                       <p className="text-[11px] text-theme-muted leading-relaxed">{tpl.description}</p>
                       <p className="text-[10px] font-mono text-theme-muted">
-                        Spec: {tpl.deliverableFormat}
+                        Spec: {tpl.deliverableFormat} · {tpl.estimatedTurnaround}
                       </p>
                     </div>
                     {canMutate && (

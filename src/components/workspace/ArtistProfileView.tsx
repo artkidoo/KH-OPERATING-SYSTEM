@@ -4,7 +4,6 @@ import { useAuth } from "../../context/AuthContext";
 import { api } from "../../services/api";
 import {
   User,
-  Palette,
   Save,
   CheckCircle2,
   Globe,
@@ -12,52 +11,16 @@ import {
   ExternalLink,
   ChevronDown,
   ChevronUp,
-  Plus,
-  Trash2,
   Sparkles,
   Loader2,
   Check,
 } from "lucide-react";
 import { ArtistDNA } from "../../types";
 
-const VISUAL_MOOD_PRESETS = [
-  "Minimalist Noir",
-  "Warm 35mm Analog",
-  "High-Contrast Editorial",
-  "Afrofuturistic Neon",
-  "Vintage Soul & Vinyl",
-  "Soft Ethereal Film",
-  "Raw Street Documentary",
-  "Monochrome Studio",
-];
-
-const TYPOGRAPHY_CHARACTER_PRESETS = [
-  "Bold Grotesk Display",
-  "Editorial High-Contrast Serif",
-  "Brutalist Condensed Sans",
-  "Classic Monospace Credits",
-  "Handwritten Personal Script",
-];
-
 const CAREER_STAGE_OPTIONS = [
   "Building Foundations",
   "Emerging & Active",
   "Scaling & Professional",
-];
-
-const RELEASE_STYLES = [
-  {
-    title: "Single-Driven Rollout",
-    desc: "Lead with focused singles before a larger project era.",
-  },
-  {
-    title: "Conceptual EP / Album",
-    desc: "Multi-stage visual world with cohesive storytelling.",
-  },
-  {
-    title: "Rapid Surprise Drop",
-    desc: "Tight teaser window leading into launch week momentum.",
-  },
 ];
 
 export function ArtistProfileView({
@@ -76,7 +39,6 @@ export function ArtistProfileView({
   // Progressive disclosure toggles
   const [showOptionalIdentity, setShowOptionalIdentity] = useState(false);
   const [showMoreLinks, setShowMoreLinks] = useState(false);
-  const [showVisualAssets, setShowVisualAssets] = useState(false);
   const [showShowcasePanel, setShowShowcasePanel] = useState(false);
 
   // Grounded AI SEO Bio Assistant state
@@ -114,24 +76,7 @@ export function ArtistProfileView({
   const [soundcloud, setSoundcloud] = useState("");
   const [twitter, setTwitter] = useState("");
 
-  // 2. Creative & Release Direction
-  const [visualMood, setVisualMood] = useState("Minimalist Noir");
-  const [typographyCharacter, setTypographyCharacter] = useState("Bold Grotesk Display");
-  const [customTypographyMode, setCustomTypographyMode] = useState(false);
-  const [directionNotes, setDirectionNotes] = useState("");
-  const [preferredReleaseStyle, setPreferredReleaseStyle] = useState("Single-Driven Rollout");
-  const [rolloutPace, setRolloutPace] = useState<"measured" | "standard" | "rapid">("standard");
-  const [allowPerReleaseVisualOverride, setAllowPerReleaseVisualOverride] = useState(true);
-
-  // Optional Visual Assets & Guardrails
-  const [referencesText, setReferencesText] = useState("");
-  const [photography, setPhotography] = useState("");
-  const [logoUrl, setLogoUrl] = useState("");
-  const [recurringCreativePreferences, setRecurringCreativePreferences] = useState("");
-  const [toneDos, setToneDos] = useState("");
-  const [toneDonts, setToneDonts] = useState("");
-
-  // 3. Public Showcase & Discovery (Optional)
+  // 2. Public Showcase & Discovery (Optional)
   const [publicEnabled, setPublicEnabled] = useState(false);
   const [publicSlug, setPublicSlug] = useState("");
   const [upcomingShows, setUpcomingShows] = useState<
@@ -148,17 +93,6 @@ export function ArtistProfileView({
   const [openToCollaborations, setOpenToCollaborations] = useState(false);
   const [collaborationRoles, setCollaborationRoles] = useState("");
   const [collaborationNote, setCollaborationNote] = useState("");
-
-  // Draft row inputs for Showcase lists
-  const [newShowTitle, setNewShowTitle] = useState("");
-  const [newShowVenue, setNewShowVenue] = useState("");
-  const [newShowDate, setNewShowDate] = useState("");
-  const [newShowCity, setNewShowCity] = useState("");
-  const [newShowTicket, setNewShowTicket] = useState("");
-  const [newAnnTitle, setNewAnnTitle] = useState("");
-  const [newAnnMsg, setNewAnnMsg] = useState("");
-  const [newLinkLabel, setNewLinkLabel] = useState("");
-  const [newLinkUrl, setNewLinkUrl] = useState("");
 
   const loadedDnaRef = useRef<ArtistDNA | null>(null);
   const hydratedRef = useRef(false);
@@ -200,60 +134,6 @@ export function ArtistProfileView({
           if (st.audiomack || st.soundcloud || st.youtubeMusic || sl.youtube || sl.twitter) {
             setShowMoreLinks(true);
           }
-
-          const cd = dna.creativeDirection || {};
-          setVisualMood(
-            cd.visualMood || dna.visualPersonality || dna.visualDirection || "Minimalist Noir"
-          );
-
-          const resolvedTypo =
-            cd.typographyCharacter ||
-            dna.typographyPreferences?.heading ||
-            "Bold Grotesk Display";
-          setTypographyCharacter(resolvedTypo);
-          setCustomTypographyMode(!TYPOGRAPHY_CHARACTER_PRESETS.includes(resolvedTypo));
-
-          const combinedNotes = [cd.directionNotes, cd.preferredImagery]
-            .map((v) => String(v || "").trim())
-            .filter(Boolean);
-          const uniqueNotes = Array.from(new Set(combinedNotes)).join("\n\n");
-          setDirectionNotes(
-            uniqueNotes || dna.preferredVisualDirection || dna.designDirection || ""
-          );
-
-          const mergedRefs =
-            cd.references ||
-            (Array.isArray(dna.visualReferences) ? dna.visualReferences : []);
-          const refsVal = Array.isArray(mergedRefs) ? mergedRefs.join("\n") : "";
-          setReferencesText(refsVal);
-
-          const photoVal = dna.photography
-            ? Array.isArray(dna.photography)
-              ? dna.photography.join("\n")
-              : String(dna.photography)
-            : "";
-          setPhotography(photoVal);
-          setLogoUrl(dna.logoUrl || "");
-
-          const dosVal = dna.contentTone?.dos?.join("\n") || "";
-          const dontsVal =
-            dna.contentTone?.donts?.join("\n") ||
-            (Array.isArray(dna.thingsToAvoid) ? dna.thingsToAvoid.join("\n") : "");
-          setToneDos(dosVal);
-          setToneDonts(dontsVal);
-
-          const recVal =
-            dna.recurringCreativePreferences ||
-            (Array.isArray(dna.recurringThemes) ? dna.recurringThemes.join("\n") : "");
-          setRecurringCreativePreferences(recVal);
-
-          if (refsVal || photoVal || dna.logoUrl || dosVal || dontsVal || recVal) {
-            setShowVisualAssets(true);
-          }
-
-          setPreferredReleaseStyle(dna.preferredReleaseStyle || "Single-Driven Rollout");
-          setRolloutPace((dna.rolloutPace as "measured" | "standard" | "rapid") || "standard");
-          setAllowPerReleaseVisualOverride(dna.allowPerReleaseVisualOverride !== false);
 
           const pub = Boolean(dna.publicEnabled);
           setPublicEnabled(pub);
@@ -313,11 +193,6 @@ export function ArtistProfileView({
   }, [activeWorkspace?.id]);
 
   const buildPayload = useCallback((): ArtistDNA => {
-    const refs = referencesText
-      .split("\n")
-      .map((s) => s.trim())
-      .filter(Boolean);
-    const trimmedNotes = directionNotes.trim();
     const existing = loadedDnaRef.current || {};
 
     return {
@@ -347,40 +222,6 @@ export function ArtistProfileView({
         soundcloud: soundcloud.trim(),
         youtubeMusic: youtubeMusic.trim(),
       },
-      creativeDirection: {
-        visualMood: visualMood.trim(),
-        preferredImagery: trimmedNotes || existing.creativeDirection?.preferredImagery || "",
-        typographyCharacter: typographyCharacter.trim(),
-        references: refs,
-        directionNotes: trimmedNotes,
-      },
-      visualPersonality: visualMood.trim(),
-      preferredVisualDirection: trimmedNotes,
-      visualReferences: refs,
-      photography: photography
-        .split("\n")
-        .map((s) => s.trim())
-        .filter(Boolean),
-      logoUrl: logoUrl.trim(),
-      typographyPreferences: {
-        ...(existing.typographyPreferences || {}),
-        heading: typographyCharacter.trim() || existing.typographyPreferences?.heading,
-      },
-      contentTone: {
-        ...(existing.contentTone || {}),
-        dos: toneDos
-          .split("\n")
-          .map((s) => s.trim())
-          .filter(Boolean),
-        donts: toneDonts
-          .split("\n")
-          .map((s) => s.trim())
-          .filter(Boolean),
-      },
-      preferredReleaseStyle: preferredReleaseStyle.trim(),
-      rolloutPace,
-      allowPerReleaseVisualOverride,
-      recurringCreativePreferences: recurringCreativePreferences.trim(),
       publicEnabled,
       publicSlug: publicSlug.trim(),
       upcomingShows,
@@ -417,18 +258,6 @@ export function ArtistProfileView({
     audiomack,
     soundcloud,
     youtubeMusic,
-    visualMood,
-    typographyCharacter,
-    referencesText,
-    directionNotes,
-    photography,
-    logoUrl,
-    toneDos,
-    toneDonts,
-    preferredReleaseStyle,
-    rolloutPace,
-    allowPerReleaseVisualOverride,
-    recurringCreativePreferences,
     publicEnabled,
     publicSlug,
     upcomingShows,
@@ -502,18 +331,6 @@ export function ArtistProfileView({
     audiomack,
     soundcloud,
     youtubeMusic,
-    visualMood,
-    typographyCharacter,
-    referencesText,
-    directionNotes,
-    photography,
-    logoUrl,
-    toneDos,
-    toneDonts,
-    preferredReleaseStyle,
-    rolloutPace,
-    allowPerReleaseVisualOverride,
-    recurringCreativePreferences,
     publicEnabled,
     publicSlug,
     upcomingShows,
@@ -532,7 +349,6 @@ export function ArtistProfileView({
     { name: "Stage or Artist Name", filled: Boolean((stageName || artistName).trim()) },
     { name: "Primary Genre", filled: Boolean(genre.trim()) },
     { name: "Artist Bio", filled: Boolean(bio.trim().length >= 20) },
-    { name: "Visual Mood", filled: Boolean(visualMood.trim()) },
   ];
   const coreDone = coreSignals.filter((s) => s.filled).length;
   const completionPct = Math.round((coreDone / coreSignals.length) * 100);
@@ -1048,256 +864,98 @@ export function ArtistProfileView({
         </div>
       </section>
 
-      {/* SECTION 2: CREATIVE & RELEASE DIRECTION */}
-      <section className="bento-card p-5 sm:p-7 space-y-6">
-        <div className="flex items-center gap-3 border-b border-[var(--bento-border)] pb-4">
-          <div className="w-8 h-8 rounded-lg bg-[var(--accent-light)] border border-[var(--accent-border)] flex items-center justify-center text-[var(--accent-pill-text)] shrink-0">
-            <Palette className="w-4 h-4" />
-          </div>
-          <div>
-            <h2 className="text-base font-bold text-[var(--bento-text)]">
-              2. Creative &amp; Release Direction
-            </h2>
-            <p className="text-xs text-[var(--bento-muted)]">
-              Baseline aesthetic and rollout defaults for studio briefs—individual releases can always override these.
-            </p>
-          </div>
-        </div>
-
-        <div>
-          <label className="block text-xs font-semibold text-[var(--bento-text)] mb-2">
-            Visual Mood
-          </label>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-            {VISUAL_MOOD_PRESETS.map((mood) => (
-              <button
-                key={mood}
-                type="button"
-                onClick={() => setVisualMood(mood)}
-                className={`rounded-xl border px-3 py-2.5 text-left text-xs transition-colors cursor-pointer ${
-                  visualMood === mood
-                    ? "border-[var(--accent-color)] bg-[var(--accent-light)] text-[var(--bento-text)] font-bold"
-                    : "border-[var(--bento-border)] bg-[var(--bento-elevated)] text-[var(--bento-muted)] hover:text-[var(--bento-text)]"
-                }`}
-              >
-                {mood}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <div>
-            <label className="block text-xs font-semibold text-[var(--bento-text)] mb-1.5">
-              Typography Character
-            </label>
-            <select
-              value={
-                customTypographyMode || !TYPOGRAPHY_CHARACTER_PRESETS.includes(typographyCharacter)
-                  ? "__custom"
-                  : typographyCharacter
-              }
-              onChange={(e) => {
-                if (e.target.value === "__custom") {
-                  setCustomTypographyMode(true);
-                } else {
-                  setCustomTypographyMode(false);
-                  setTypographyCharacter(e.target.value);
-                }
-              }}
-              className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3.5 py-2.5 text-xs text-[var(--bento-text)] cursor-pointer"
-            >
-              {TYPOGRAPHY_CHARACTER_PRESETS.map((preset) => (
-                <option key={preset} value={preset}>
-                  {preset}
-                </option>
-              ))}
-              <option value="__custom">Custom typography character...</option>
-            </select>
-            {(customTypographyMode || !TYPOGRAPHY_CHARACTER_PRESETS.includes(typographyCharacter)) && (
-              <input
-                type="text"
-                value={typographyCharacter}
-                onChange={(e) => setTypographyCharacter(e.target.value)}
-                placeholder="Describe your custom typography style..."
-                className="mt-2 w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3.5 py-2 text-xs text-[var(--bento-text)]"
-              />
-            )}
-          </div>
-
-          <div>
-            <label className="block text-xs font-semibold text-[var(--bento-text)] mb-1.5">
-              Preferred Rollout Pace
-            </label>
-            <div className="grid grid-cols-3 gap-2">
-              {(["measured", "standard", "rapid"] as const).map((pace) => (
-                <button
-                  key={pace}
-                  type="button"
-                  onClick={() => setRolloutPace(pace)}
-                  className={`rounded-xl border px-3 py-2.5 text-xs font-semibold capitalize cursor-pointer ${
-                    rolloutPace === pace
-                      ? "border-[var(--accent-color)] bg-[var(--accent-light)] text-[var(--bento-text)]"
-                      : "border-[var(--bento-border)] bg-[var(--bento-input)] text-[var(--bento-muted)]"
-                  }`}
-                >
-                  {pace}
-                </button>
-              ))}
+      {/* SECTION 2 (OPTIONAL): PUBLIC ARTIST SHOWCASE */}
+      <section className="bento-card p-5 sm:p-6 space-y-4">
+        <button
+          type="button"
+          onClick={() => setShowShowcasePanel((v) => !v)}
+          className="w-full flex items-center justify-between gap-3 text-left cursor-pointer"
+        >
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-8 h-8 rounded-lg bg-[var(--bento-elevated)] border border-[var(--bento-border)] flex items-center justify-center text-[var(--accent-pill-text)] shrink-0">
+              <Globe className="w-4 h-4" />
+            </div>
+            <div className="min-w-0">
+              <h2 className="text-sm sm:text-base font-bold text-[var(--bento-text)]">
+                Public Artist Showcase <span className="text-xs font-normal text-[var(--bento-subtle)]">(optional)</span>
+              </h2>
+              <p className="text-xs text-[var(--bento-muted)] truncate">
+                {publicEnabled
+                  ? `Live at ${publicUrl}`
+                  : "Share a clean public artist page and press link when ready."}
+              </p>
             </div>
           </div>
-        </div>
-
-        <div>
-          <label className="block text-xs font-semibold text-[var(--bento-text)] mb-1.5">
-            Aesthetic &amp; Imagery Direction <span className="text-[var(--bento-subtle)] font-normal">(optional)</span>
-          </label>
-          <textarea
-            rows={2}
-            value={directionNotes}
-            onChange={(e) => setDirectionNotes(e.target.value)}
-            placeholder="Describe recurring textures, photography lighting, or visual motifs across your releases (e.g. night street portraiture, tactile vinyl grain)."
-            className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3.5 py-2.5 text-xs text-[var(--bento-text)]"
-          />
-        </div>
-
-        {/* Release Style & Per-Release Override */}
-        <div className="space-y-3 pt-2 border-t border-[var(--bento-border)]">
-          <label className="block text-xs font-semibold text-[var(--bento-text)]">
-            Default Release Approach
-          </label>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-            {RELEASE_STYLES.map((item) => (
-              <button
-                key={item.title}
-                type="button"
-                onClick={() => setPreferredReleaseStyle(item.title)}
-                className={`rounded-xl border p-3.5 text-left transition-colors cursor-pointer ${
-                  preferredReleaseStyle === item.title
-                    ? "border-[var(--accent-color)] bg-[var(--accent-light)] text-[var(--bento-text)]"
-                    : "border-[var(--bento-border)] bg-[var(--bento-elevated)] text-[var(--bento-muted)] hover:text-[var(--bento-text)]"
-                }`}
-              >
-                <p className="text-xs font-bold text-[var(--bento-text)]">{item.title}</p>
-                <p className="text-[11px] text-[var(--bento-muted)] mt-1 leading-snug">{item.desc}</p>
-              </button>
-            ))}
-          </div>
-
-          <label className="flex items-start gap-2.5 pt-1 text-xs cursor-pointer">
-            <input
-              type="checkbox"
-              checked={allowPerReleaseVisualOverride}
-              onChange={(e) => setAllowPerReleaseVisualOverride(e.target.checked)}
-              className="mt-0.5 rounded border-[var(--bento-border)]"
-            />
-            <span>
-              <span className="font-semibold text-[var(--bento-text)]">
-                Allow each release to define its own visual direction
-              </span>
-              <span className="block text-[11px] text-[var(--bento-muted)]">
-                Artist DNA sets your baseline while singles, EPs, or albums stay free to shift palette and mood.
-              </span>
-            </span>
-          </label>
-        </div>
-
-        {/* Collapsible Optional Visual Assets & Guardrails */}
-        <div className="pt-3 border-t border-[var(--bento-border)]">
-          <button
-            type="button"
-            onClick={() => setShowVisualAssets((v) => !v)}
-            className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--bento-muted)] hover:text-[var(--bento-text)] cursor-pointer"
-          >
-            {showVisualAssets ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-            <span>Optional References, Wordmark &amp; Visual Guardrails</span>
-          </button>
-
-          {showVisualAssets && (
-            <div className="mt-4 space-y-4">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-semibold text-[var(--bento-text)] mb-1">
-                    Visual Reference URLs (one per line)
-                  </label>
-                  <textarea
-                    rows={2}
-                    value={referencesText}
-                    onChange={(e) => setReferencesText(e.target.value)}
-                    placeholder="Moodboard, photography, or sleeve inspiration URLs"
-                    className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)]"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-[var(--bento-text)] mb-1">
-                    Press Photography URLs (one per line)
-                  </label>
-                  <textarea
-                    rows={2}
-                    value={photography}
-                    onChange={(e) => setPhotography(e.target.value)}
-                    placeholder="Cloud folder or press photo URLs"
-                    className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)]"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-semibold text-[var(--bento-text)] mb-1">
-                    Artist Wordmark / Logo URL
-                  </label>
-                  <input
-                    type="text"
-                    value={logoUrl}
-                    onChange={(e) => setLogoUrl(e.target.value)}
-                    placeholder="https://... SVG or PNG monogram"
-                    className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)]"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-[var(--bento-text)] mb-1">
-                    Recurring Themes &amp; Release Notes
-                  </label>
-                  <input
-                    type="text"
-                    value={recurringCreativePreferences}
-                    onChange={(e) => setRecurringCreativePreferences(e.target.value)}
-                    placeholder="e.g. Lyric-first teasers, analog acoustic sessions"
-                    className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)]"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-semibold text-emerald-600 dark:text-emerald-400 mb-1">
-                    Always Lean Into (Dos)
-                  </label>
-                  <textarea
-                    rows={2}
-                    value={toneDos}
-                    onChange={(e) => setToneDos(e.target.value)}
-                    placeholder="e.g. Tactile grain, generous negative space"
-                    className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)]"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-rose-600 dark:text-rose-400 mb-1">
-                    Things to Avoid (Don&apos;ts)
-                  </label>
-                  <textarea
-                    rows={2}
-                    value={toneDonts}
-                    onChange={(e) => setToneDonts(e.target.value)}
-                    placeholder="e.g. Stock 3D renders, neon pastel gradients"
-                    className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)]"
-                  />
-                </div>
-              </div>
-            </div>
+          {showShowcasePanel ? (
+            <ChevronUp className="w-4 h-4 text-[var(--bento-muted)] shrink-0" />
+          ) : (
+            <ChevronDown className="w-4 h-4 text-[var(--bento-muted)] shrink-0" />
           )}
-        </div>
+        </button>
+
+        {showShowcasePanel && (
+          <div className="pt-4 border-t border-[var(--bento-border)] space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <label className="inline-flex items-center gap-2.5 text-xs font-semibold text-[var(--bento-text)] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={publicEnabled}
+                  onChange={(e) => setPublicEnabled(e.target.checked)}
+                  className="rounded border-[var(--bento-border)]"
+                />
+                <span>Publish public artist showcase page</span>
+              </label>
+
+              {publicEnabled && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={copyPublicUrl}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-3 py-1.5 text-xs font-semibold text-[var(--bento-text)] cursor-pointer"
+                  >
+                    <Copy className="w-3.5 h-3.5" />
+                    <span>Copy Link</span>
+                  </button>
+                  <a
+                    href={`/artist/${resolvedSlug}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--accent-border)] bg-[var(--accent-light)] px-3 py-1.5 text-xs font-semibold text-[var(--accent-pill-text)]"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    <span>View Page</span>
+                  </a>
+                </div>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-semibold text-[var(--bento-text)] mb-1">
+                  Public URL Slug
+                </label>
+                <input
+                  type="text"
+                  value={publicSlug}
+                  onChange={(e) => setPublicSlug(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, "-"))}
+                  placeholder={resolvedSlug}
+                  className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3.5 py-2 text-xs text-[var(--bento-text)]"
+                />
+              </div>
+              <div className="flex items-end">
+                <label className="inline-flex items-center gap-2.5 text-xs text-[var(--bento-text)] cursor-pointer pb-2">
+                  <input
+                    type="checkbox"
+                    checked={openToCollaborations}
+                    onChange={(e) => setOpenToCollaborations(e.target.checked)}
+                    className="rounded border-[var(--bento-border)]"
+                  />
+                  <span>Open to verified music collaborations</span>
+                </label>
+              </div>
+            </div>
+          </div>
+        )}
       </section>
     </div>
   );

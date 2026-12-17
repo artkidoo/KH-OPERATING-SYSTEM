@@ -102,31 +102,31 @@ export const ResourcesPage: React.FC<PageProps> = ({ onNavigateTab, openBriefMod
           </button>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5">
+        <div className="grid grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-5">
           {drops.map((drop) => (
             <div
               key={drop.id}
-              className="workspace-os-glass p-5 sm:p-6 flex flex-col justify-between gap-5 transition-transform hover:-translate-y-0.5"
+              className="workspace-os-glass p-3.5 sm:p-6 flex flex-col justify-between gap-3 sm:gap-5 transition-transform hover:-translate-y-0.5 min-w-0"
             >
-              <div className="space-y-3">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-mono text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-md bg-[var(--bento-elevated)] text-[var(--accent-pill-text)] border border-[var(--bento-border)] truncate">
+              <div className="space-y-2 sm:space-y-3 min-w-0">
+                <div className="flex flex-wrap items-center justify-between gap-1.5 sm:gap-2">
+                  <span className="font-mono text-[9px] sm:text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-md bg-[var(--bento-elevated)] text-[var(--accent-pill-text)] border border-[var(--bento-border)] truncate max-w-full">
                     {drop.category}
                   </span>
-                  <span className="font-mono text-[10px] text-[var(--bento-subtle)] flex items-center gap-1">
+                  <span className="font-mono text-[9px] sm:text-[10px] text-[var(--bento-subtle)] hidden sm:inline-flex items-center gap-1 shrink-0">
                     <FileText className="w-3 h-3" />
                     <span>Pro PDF</span>
                   </span>
                 </div>
-                <h3 className="font-['Space_Grotesk'] text-base sm:text-lg font-bold text-[var(--bento-text)] leading-snug">
+                <h3 className="font-['Space_Grotesk'] text-sm sm:text-lg font-bold text-[var(--bento-text)] leading-snug break-words">
                   {drop.title}
                 </h3>
-                <p className="text-xs sm:text-sm text-[var(--bento-muted)] leading-relaxed">
+                <p className="text-[11px] sm:text-sm text-[var(--bento-muted)] leading-relaxed line-clamp-3 sm:line-clamp-none">
                   {drop.summary}
                 </p>
 
                 {Array.isArray(drop.deliverableItems) && drop.deliverableItems.length > 0 && (
-                  <ul className="space-y-1 pt-1 border-t border-[var(--bento-border)]/60">
+                  <ul className="hidden sm:block space-y-1 pt-1 border-t border-[var(--bento-border)]/60">
                     {drop.deliverableItems.map((item, idx) => (
                       <li key={idx} className="text-[11px] text-[var(--bento-subtle)] flex items-center gap-1.5 truncate">
                         <span className="text-emerald-500 font-bold">✓</span>
@@ -137,18 +137,18 @@ export const ResourcesPage: React.FC<PageProps> = ({ onNavigateTab, openBriefMod
                 )}
               </div>
 
-              <div className="pt-4 border-t border-[var(--bento-border)] flex items-center justify-between gap-3">
-                <span className="font-mono text-[11px] text-[var(--bento-subtle)] tabular-nums">
+              <div className="pt-3 sm:pt-4 border-t border-[var(--bento-border)] flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-3">
+                <span className="font-mono text-[10px] sm:text-[11px] text-[var(--bento-subtle)] tabular-nums truncate">
                   {drop.downloadCount.toLocaleString()} downloads
                 </span>
                 <button
                   type="button"
                   disabled={downloadingId === drop.id}
                   onClick={() => handleDownloadDrop(drop)}
-                  className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-theme-accent text-white font-['Space_Grotesk'] font-bold text-xs cursor-pointer hover:opacity-95 whitespace-nowrap shadow-xs disabled:opacity-50"
+                  className="inline-flex items-center justify-center gap-1.5 sm:gap-2 px-2.5 sm:px-4 py-2 rounded-xl bg-theme-accent text-white font-['Space_Grotesk'] font-bold text-[11px] sm:text-xs cursor-pointer hover:opacity-95 whitespace-nowrap shadow-xs disabled:opacity-50 w-full sm:w-auto"
                 >
-                  <Download className="w-3.5 h-3.5" />
-                  <span>{downloadingId === drop.id ? "Generating PDF..." : "Download Pro PDF"}</span>
+                  <Download className="w-3.5 h-3.5 shrink-0" />
+                  <span>{downloadingId === drop.id ? "Generating..." : "Download PDF"}</span>
                 </button>
               </div>
             </div>

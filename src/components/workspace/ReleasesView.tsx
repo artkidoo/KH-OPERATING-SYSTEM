@@ -64,6 +64,10 @@ import { ReleaseDestinationsPanel } from "./ReleaseDestinationsPanel";
 import { ReleaseDistributionReadinessPanel } from "./ReleaseDistributionReadinessPanel";
 import { ReleaseCampaignKitPanel } from "./ReleaseCampaignKitPanel";
 import type { PromotionDeliverableItem } from "./PromotionDeliverablesView";
+import {
+  dedupePromotionDeliverables,
+  resolveCanonicalReleaseCover,
+} from "../../utils/canonicalCover";
 
 type DetailTab = "overview" | "creative" | "promotion" | "links" | "results";
 type ReleaseStatusFilter = "all" | "draft" | "upcoming" | "active" | "released" | "archived";
@@ -223,6 +227,7 @@ export function ReleasesView({
 }) {
   const {
     releases: contextReleases,
+    assets,
     artistDNA,
     activeReleaseId,
     setActiveReleaseId,
@@ -365,7 +370,12 @@ export function ReleasesView({
       recommendedStage: string;
       requestType: string;
       serviceName: string;
+      linkedReleaseTab?: string;
       eligibleForPlan: boolean;
+      accessType?: "included_in_membership" | "paid_product" | "studio_service";
+      actionMode?: "open_tool" | "upgrade" | "commission";
+      accessLabel?: string;
+      destinationSection?: string;
     }>
   >([]);
   const [releaseDocTemplates, setReleaseDocTemplates] = useState<
@@ -382,6 +392,10 @@ export function ReleasesView({
     Array<{ id: string; templateId: string; status: string; releaseId?: string }>
   >([]);
   const [commissioningProdId, setCommissioningProdId] = useState<string | null>(null);
+  const [commissionModalProd, setCommissionModalProd] = useState<
+    (typeof catalogProducts)[number] | null
+  >(null);
+  const [commissionBriefNotes, setCommissionBriefNotes] = useState("");
   const [requestingDocTplId, setRequestingDocTplId] = useState<string | null>(null);
 
   // New Release Modal State (pre-filled from Artist DNA)
@@ -537,7 +551,9 @@ export function ReleasesView({
       setGoals(goalsRes.goals || []);
       setIntelligence(intelRes?.intelligence || null);
       setPreflightReport(readinessRes?.report || null);
-      setPromoDeliverables((promoRes?.items || []) as PromotionDeliverableItem[]);
+      setPromoDeliverables(
+        dedupePromotionDeliverables((promoRes?.items || []) as PromotionDeliverableItem[])
+      );
       if (catRes) {
         setCatalogProducts((catRes.products || []).filter((p) => p.published !== false));
       }
@@ -1248,12 +1264,44 @@ export function ReleasesView({
     }
   };
 
-  const handleCommissionCatalogProduct = async (prod: (typeof catalogProducts)[number]) => {
+  const handleCatalogProductAction = (
+    prod: (typeof catalogProducts)[number],
+    isDelivered: boolean
+  ) => {
     if (!selectedRelease) return;
-    if (!prod.eligibleForPlan && prod.tierAccess === "pro") {
+    if (isDelivered) {
+      setDetailTab("promotion");
+      return;
+    }
+    if ((!prod.eligibleForPlan && prod.tierAccess === "pro") || prod.actionMode === "upgrade") {
       onNavigateSection?.("membership");
       return;
     }
+    if (prod.actionMode === "open_tool" || prod.accessType === "included_in_membership") {
+      if (prod.destinationSection === "documents") {
+        onNavigateSection?.("documents");
+      } else {
+        setDetailTab("promotion");
+      }
+      return;
+    }
+    const dnaNotes = [
+      `Artist: ${selectedRelease.artistName || dnaArtistName || "Artist"}`,
+      `Release: "${selectedRelease.title}" (${selectedRelease.releaseType || "Single"})`,
+      selectedRelease.genre || dnaGenre ? `Genre: ${selectedRelease.genre || dnaGenre}` : "",
+      selectedRelease.songStory ? `Direction & Story: ${selectedRelease.songStory}` : artistDNA?.bio ? `Artist Bio Cue: ${artistDNA.bio.slice(0, 180)}` : "",
+      `Format: ${prod.deliverableFormat}`,
+    ]
+      .filter(Boolean)
+      .join("\n");
+    setCommissionBriefNotes(dnaNotes);
+    setCommissionModalProd(prod);
+  };
+
+  const handleConfirmCommissionCatalogProduct = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedRelease || !commissionModalProd) return;
+    const prod = commissionModalProd;
     setCommissioningProdId(prod.id);
     try {
       const linkedAudioId = releaseTracks[0]?.audioAssetId || selectedRelease.masterAudioAssetId;
@@ -1264,7 +1312,9 @@ export function ReleasesView({
         releaseId: selectedRelease.id,
         ...(linkedAudioId ? { sourceAudioAssetId: linkedAudioId } : {}),
         deadline: selectedRelease.releaseDate,
-        briefDetails: `${prod.description}\n\nRelease: "${selectedRelease.title}" (${selectedRelease.releaseType || "Single"}) by ${selectedRelease.artistName}\nFormat: ${prod.deliverableFormat}`,
+        briefDetails:
+          commissionBriefNotes.trim() ||
+          `${prod.description}\n\nRelease: "${selectedRelease.title}" (${selectedRelease.releaseType || "Single"}) by ${selectedRelease.artistName}\nFormat: ${prod.deliverableFormat}`,
         priority: "medium",
         metadata: {
           releaseId: selectedRelease.id,
@@ -1272,6 +1322,8 @@ export function ReleasesView({
           catalogProductId: prod.id,
         },
       } as any);
+      setCommissionModalProd(null);
+      setCommissionBriefNotes("");
       onNotify(`Requested "${prod.title}" for "${selectedRelease.title}".`, "success");
       await loadReleaseWorkspaceData();
     } catch (err: any) {
@@ -1475,12 +1527,35 @@ export function ReleasesView({
   const showDelayedPlanSkeleton = useDelayedLoading(isLoadingPlan && (!releasePlan || isPlanSwitching), 90);
   const showPlanSkeleton = (isLoadingPlan && isPlanSwitching) || showDelayedPlanSkeleton;
   const activeReleasePlan = isPlanSwitching ? null : releasePlan;
+  const activeCoverJob = activeReleasePlan?.activeJobs.find(
+    (j) => j.id === activeReleasePlan?.coverMilestone?.latestJobId
+  );
 
-  const activeCoverUrl =
-    activeReleasePlan?.coverMilestone?.coverUrl || selectedRelease?.coverUrl || "";
+  const canonicalCover = useMemo(
+    () =>
+      resolveCanonicalReleaseCover({
+        release: selectedRelease,
+        planCoverUrl: activeReleasePlan?.coverMilestone?.coverUrl,
+        coverJob: activeCoverJob,
+        assets,
+      }),
+    [selectedRelease, activeReleasePlan?.coverMilestone?.coverUrl, activeCoverJob, assets]
+  );
+
+  const activeCoverUrl = canonicalCover.canonicalUrl;
   const coverMilestoneStatus = activeReleasePlan?.coverMilestone?.status || "not_requested";
   const coverInActiveProduction =
     coverMilestoneStatus === "requested" || coverMilestoneStatus === "in_production";
+
+  const visiblePromoDeliverables = useMemo(() => {
+    const normCover = activeCoverUrl ? activeCoverUrl.split("#")[0].trim() : "";
+    return dedupePromotionDeliverables(promoDeliverables).filter((item) => {
+      const itemUrl = (item.previewUrl || item.downloadUrl || "").split("#")[0].trim();
+      if (normCover && itemUrl && itemUrl === normCover) return false;
+      if (item.category === "Release Cover Master") return false;
+      return true;
+    });
+  }, [promoDeliverables, activeCoverUrl]);
 
   const selectedReadiness = selectedRelease
     ? getReleaseReadinessProgress(selectedRelease)
@@ -1710,10 +1785,11 @@ export function ReleasesView({
               </button>
             </div>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+            <div className="grid grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-5">
               {filteredReleases.map((release) => {
                 const lifecycle = getLifecycleInfo(release);
                 const progress = getReleaseReadinessProgress(release);
+                const cardCoverUrl = resolveCanonicalReleaseCover({ release, assets }).canonicalUrl;
                 const tracksCount = Array.isArray(release.tracks)
                   ? release.tracks.length
                   : release.masterAudioAssetId || release.audioAssetId
@@ -1722,38 +1798,38 @@ export function ReleasesView({
                 return (
                   <article
                     key={release.id}
-                    className="group rounded-3xl border border-[var(--bento-border)] bg-[var(--bento-card)] hover:border-[var(--accent-border)] transition-all overflow-hidden flex flex-col justify-between shadow-sm"
+                    className="group rounded-2xl sm:rounded-3xl border border-[var(--bento-border)] bg-[var(--bento-card)] hover:border-[var(--accent-border)] transition-all overflow-hidden flex flex-col justify-between shadow-sm"
                   >
                     <div>
                       <div className="relative aspect-square w-full bg-[#23232A] border-b border-[var(--bento-border)] overflow-hidden">
                         <ProgressiveArtworkImage
-                          src={release.coverUrl}
+                          src={cardCoverUrl}
                           alt={release.title}
                           fallback={
-                            <div className="flex flex-col items-center justify-center gap-2 p-6 text-center text-zinc-400">
-                              <Disc3 className="w-10 h-10 opacity-75" />
-                              <span className="font-mono text-[10px] uppercase tracking-widest">
+                            <div className="flex flex-col items-center justify-center gap-2 p-4 sm:p-6 text-center text-zinc-400">
+                              <Disc3 className="w-8 h-8 sm:w-10 sm:h-10 opacity-75" />
+                              <span className="font-mono text-[9px] sm:text-[10px] uppercase tracking-widest">
                                 Artwork Pending
                               </span>
                             </div>
                           }
                         />
                         <span
-                          className={`absolute top-3 right-3 rounded-lg border px-2.5 py-1 font-mono text-[10px] font-bold uppercase backdrop-blur-md ${lifecycle.cls}`}
+                          className={`absolute top-2.5 right-2.5 rounded-lg border px-2 py-0.5 font-mono text-[9px] sm:text-[10px] font-bold uppercase backdrop-blur-md ${lifecycle.cls}`}
                         >
                           {lifecycle.label}
                         </span>
-                        <span className="absolute bottom-3 left-3 rounded-lg border border-white/15 bg-black/70 px-2.5 py-1 font-mono text-[10px] font-bold uppercase text-white">
+                        <span className="hidden sm:inline-block absolute bottom-3 left-3 rounded-lg border border-white/15 bg-black/70 px-2.5 py-1 font-mono text-[10px] font-bold uppercase text-white">
                           {release.releaseType || "Single"}
                         </span>
                       </div>
 
-                      <div className="p-5 space-y-3">
+                      <div className="p-3.5 sm:p-5 space-y-2.5 sm:space-y-3">
                         <div className="space-y-0.5">
-                          <h3 className="font-['Space_Grotesk'] text-lg font-bold text-[var(--bento-text)] truncate">
+                          <h3 className="font-['Space_Grotesk'] text-sm sm:text-lg font-bold text-[var(--bento-text)] truncate">
                             {release.title}
                           </h3>
-                          <p className="text-xs font-medium text-[var(--bento-muted)] truncate">
+                          <p className="text-[11px] sm:text-xs font-medium text-[var(--bento-muted)] truncate">
                             {release.artistName}
                             {release.featuredArtists?.length
                               ? ` ft. ${release.featuredArtists.join(", ")}`
@@ -1761,23 +1837,23 @@ export function ReleasesView({
                           </p>
                         </div>
 
-                        <div className="flex items-center justify-between text-[11px] text-[var(--bento-subtle)] font-mono">
-                          <span className="inline-flex items-center gap-1.5">
-                            <Calendar className="w-3.5 h-3.5" />
-                            <span>{release.releaseDate || "Date TBA"}</span>
+                        <div className="flex items-center justify-between text-[10px] sm:text-[11px] text-[var(--bento-subtle)] font-mono">
+                          <span className="inline-flex items-center gap-1 truncate">
+                            <Calendar className="w-3 h-3 shrink-0" />
+                            <span className="truncate">{release.releaseDate || "Date TBA"}</span>
                           </span>
-                          <span>
-                            {tracksCount} track{tracksCount === 1 ? "" : "s"}
+                          <span className="shrink-0">
+                            {tracksCount} trk{tracksCount === 1 ? "" : "s"}
                           </span>
                         </div>
 
-                        <div className="space-y-1.5 pt-1">
-                          <div className="flex items-center justify-between text-[11px] tabular-nums">
+                        <div className="space-y-1 pt-0.5">
+                          <div className="flex items-center justify-between text-[10px] sm:text-[11px] tabular-nums">
                             <span className="font-semibold text-[var(--bento-muted)]">
-                              Launch Readiness
+                              Readiness
                             </span>
                             <span className="font-mono font-bold text-[var(--bento-text)]">
-                              {progress.pct}% ({progress.completed}/{progress.total})
+                              {progress.pct}%
                             </span>
                           </div>
                           <div className="h-1.5 w-full rounded-full bg-[var(--bento-elevated)] overflow-hidden">
@@ -1790,14 +1866,14 @@ export function ReleasesView({
                       </div>
                     </div>
 
-                    <div className="px-5 pb-5">
+                    <div className="px-3.5 pb-3.5 sm:px-5 sm:pb-5">
                       <button
                         type="button"
                         onClick={() => openReleaseDetail(release, "overview")}
-                        className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-theme-accent px-4 py-2.5 text-xs font-bold text-white cursor-pointer"
+                        className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl bg-theme-accent px-3 py-2 sm:px-4 sm:py-2.5 text-[11px] sm:text-xs font-bold text-white cursor-pointer whitespace-nowrap"
                       >
                         <span>Open Release</span>
-                        <ArrowRight className="w-3.5 h-3.5" />
+                        <ArrowRight className="w-3.5 h-3.5 shrink-0" />
                       </button>
                     </div>
                   </article>
@@ -2174,7 +2250,7 @@ export function ReleasesView({
 
             {/* 5 Canonical Release Tabs */}
             <div
-              className="flex gap-1.5 overflow-x-auto pt-3 border-t border-[var(--bento-border)] no-scrollbar"
+              className="flex flex-wrap gap-1.5 pt-3 border-t border-[var(--bento-border)]"
               role="tablist"
               aria-label="Release sections"
             >
@@ -2193,7 +2269,7 @@ export function ReleasesView({
                   role="tab"
                   aria-selected={detailTab === t.id}
                   onClick={() => setDetailTab(t.id)}
-                  className={`inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-xl px-3.5 text-xs font-bold cursor-pointer transition-colors ${
+                  className={`inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-xl px-2.5 sm:px-3 py-1.5 text-[11px] sm:text-xs font-bold cursor-pointer transition-colors whitespace-nowrap ${
                     detailTab === t.id
                       ? "bg-theme-accent text-white"
                       : "border border-[var(--bento-border)] bg-[var(--bento-elevated)] text-[var(--bento-muted)] hover:text-[var(--bento-text)]"
@@ -2211,106 +2287,71 @@ export function ReleasesView({
           {/* ================================================================= */}
           {detailTab === "overview" && (
             <div className="space-y-5">
-              {/* Top Next Action + Readiness Checklist */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div className="bento-card p-5 space-y-3">
-                  <div className="flex items-center justify-between">
-                    <p className="text-xs font-bold text-[var(--bento-text)]">
-                      Next Relevant Action
-                    </p>
-                    <span className="font-mono text-[10px] uppercase text-[var(--accent-pill-text)] font-bold">
-                      Focus
-                    </span>
-                  </div>
-                  {upcomingTasks[0] ? (
-                    <div className="space-y-2">
-                      <p className="text-sm font-bold text-[var(--bento-text)]">
-                        {upcomingTasks[0].title}
-                      </p>
-                      <p className="text-xs text-[var(--bento-muted)]">
-                        Target date: {upcomingTasks[0].targetDate || "TBA"}
-                      </p>
-                      <button
-                        type="button"
-                        onClick={() => void toggleTask(upcomingTasks[0])}
-                        className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent-light)] border border-[var(--accent-border)] px-3 py-1.5 text-xs font-bold text-[var(--accent-pill-text)] cursor-pointer"
-                      >
-                        <CheckCircle2 className="w-3.5 h-3.5" />
-                        <span>Mark Task Complete</span>
-                      </button>
-                    </div>
-                  ) : releaseConnection?.outcomeNextStep ? (
-                    <div className="space-y-2">
-                      <p className="text-sm font-bold text-[var(--bento-text)]">
-                        {releaseConnection.outcomeNextStep.title}
-                      </p>
-                      <p className="text-xs text-[var(--bento-muted)]">
-                        {releaseConnection.outcomeNextStep.reason}
-                      </p>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          navigateOutcomeTarget(releaseConnection.outcomeNextStep.targetSection)
-                        }
-                        className="inline-flex items-center gap-1 text-xs font-bold text-[var(--accent-pill-text)] hover:underline cursor-pointer"
-                      >
-                        <span>{releaseConnection.outcomeNextStep.actionLabel}</span>
-                        <ArrowRight className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  ) : !activeCoverUrl ? (
-                    <div className="space-y-2">
-                      <p className="text-xs text-[var(--bento-muted)]">
-                        Set up cover artwork to unlock visual deliverables and distribution prep.
-                      </p>
-                      <button
-                        type="button"
-                        onClick={() => setDetailTab("creative")}
-                        className="inline-flex items-center gap-1 text-xs font-bold text-[var(--accent-pill-text)] hover:underline cursor-pointer"
-                      >
-                        <span>Open Creative &amp; Artwork</span>
-                        <ArrowRight className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  ) : (
-                    <p className="text-xs text-[var(--bento-muted)]">
-                      Add your next milestone below or inspect Links &amp; Distribution before launch day.
-                    </p>
-                  )}
+              {/* Next Relevant Action */}
+              <div className="bento-card p-5 space-y-3">
+                <div className="flex items-center justify-between">
+                  <p className="text-xs font-bold text-[var(--bento-text)]">
+                    Next Relevant Action
+                  </p>
+                  <span className="font-mono text-[10px] uppercase text-[var(--accent-pill-text)] font-bold">
+                    Focus
+                  </span>
                 </div>
-
-                <div className="bento-card p-5 space-y-3">
-                  <div className="flex items-center justify-between">
-                    <p className="text-xs font-bold text-[var(--bento-text)]">
-                      Release Readiness Criteria
-                    </p>
-                    <span className="font-mono text-[11px] font-bold text-[var(--bento-muted)] tabular-nums">
-                      {selectedReadiness.completed}/{selectedReadiness.total}
-                    </span>
-                  </div>
+                {upcomingTasks[0] ? (
                   <div className="space-y-2">
-                    {selectedReadiness.criteria.map((c) => (
-                      <div
-                        key={c.label}
-                        className="flex items-center justify-between text-xs text-[var(--bento-muted)]"
-                      >
-                        <div className="flex items-center gap-2">
-                          {c.complete ? (
-                            <Check className="w-3.5 h-3.5 text-emerald-500" />
-                          ) : (
-                            <Circle className="w-3.5 h-3.5 text-[var(--bento-subtle)]" />
-                          )}
-                          <span className={c.complete ? "text-[var(--bento-text)] font-medium" : ""}>
-                            {c.label}
-                          </span>
-                        </div>
-                        <span className="font-mono text-[10px] uppercase">
-                          {c.complete ? "Ready" : "Pending"}
-                        </span>
-                      </div>
-                    ))}
+                    <p className="text-sm font-bold text-[var(--bento-text)]">
+                      {upcomingTasks[0].title}
+                    </p>
+                    <p className="text-xs text-[var(--bento-muted)]">
+                      Target date: {upcomingTasks[0].targetDate || "TBA"}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => void toggleTask(upcomingTasks[0])}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent-light)] border border-[var(--accent-border)] px-3 py-1.5 text-xs font-bold text-[var(--accent-pill-text)] cursor-pointer"
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      <span>Mark Task Complete</span>
+                    </button>
                   </div>
-                </div>
+                ) : releaseConnection?.outcomeNextStep ? (
+                  <div className="space-y-2">
+                    <p className="text-sm font-bold text-[var(--bento-text)]">
+                      {releaseConnection.outcomeNextStep.title}
+                    </p>
+                    <p className="text-xs text-[var(--bento-muted)]">
+                      {releaseConnection.outcomeNextStep.reason}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        navigateOutcomeTarget(releaseConnection.outcomeNextStep.targetSection)
+                      }
+                      className="inline-flex items-center gap-1 text-xs font-bold text-[var(--accent-pill-text)] hover:underline cursor-pointer"
+                    >
+                      <span>{releaseConnection.outcomeNextStep.actionLabel}</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ) : !activeCoverUrl ? (
+                  <div className="space-y-2">
+                    <p className="text-xs text-[var(--bento-muted)]">
+                      Set up cover artwork to unlock visual deliverables and distribution prep.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setDetailTab("creative")}
+                      className="inline-flex items-center gap-1 text-xs font-bold text-[var(--accent-pill-text)] hover:underline cursor-pointer"
+                    >
+                      <span>Open Creative &amp; Artwork</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ) : (
+                  <p className="text-xs text-[var(--bento-muted)]">
+                    Inspect Links &amp; Distribution or Creative &amp; Artwork to keep this release launch-ready.
+                  </p>
+                )}
               </div>
             </div>
           )}
@@ -2508,7 +2549,9 @@ export function ReleasesView({
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div>
                           <p className="text-xs font-bold text-[var(--bento-text)]">
-                            Delivered Cover Proof Versions
+                            {canonicalCover.revisionProofs.length > 0
+                              ? "Delivered Cover Proof Review"
+                              : "Current Cover Proof Ready"}
                           </p>
                           {coverJob.clientVisibleNotes && (
                             <p className="text-[11px] text-[var(--bento-muted)]">
@@ -2528,28 +2571,26 @@ export function ReleasesView({
                         )}
                       </div>
 
-                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-                        {coverJob.deliverables.flatMap((d) =>
-                          (d.versions || []).map((v) => (
+                      {canonicalCover.revisionProofs.length > 0 && (
+                        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                          {canonicalCover.revisionProofs.map((v) => (
                             <div
                               key={v.id}
                               className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-2 space-y-1.5"
                             >
-                              {v.previewUrl && (
-                                <div className="aspect-square rounded-lg overflow-hidden bg-[#23232A]">
-                                  <ProgressiveArtworkImage src={v.previewUrl} alt={v.title} />
-                                </div>
-                              )}
+                              <div className="aspect-square rounded-lg overflow-hidden bg-[#23232A]">
+                                <ProgressiveArtworkImage src={v.previewUrl} alt={v.title} />
+                              </div>
                               <p className="text-[11px] font-bold text-[var(--bento-text)] truncate">
                                 {v.title}
                               </p>
                               <p className="text-[10px] text-[var(--bento-muted)]">
-                                v{v.versionNumber}
+                                Revision Proof v{v.versionNumber}
                               </p>
                             </div>
-                          ))
-                        )}
-                      </div>
+                          ))}
+                        </div>
+                      )}
 
                       {showRevisionInput && coverMilestoneStatus === "awaiting_review" && (
                         <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[var(--bento-border)]">
@@ -2570,6 +2611,41 @@ export function ReleasesView({
                           </button>
                         </div>
                       )}
+                    </div>
+                  )}
+
+                {/* Dedicated Revision Proof History (separate from canonical Master Cover) */}
+                {coverJob &&
+                  coverMilestoneStatus !== "awaiting_review" &&
+                  coverMilestoneStatus !== "revision_requested" &&
+                  canonicalCover.revisionProofs.length > 0 && (
+                    <div className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-4 space-y-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="text-xs font-bold text-[var(--bento-text)]">
+                          Revision Proof History ({canonicalCover.revisionProofs.length})
+                        </p>
+                        <span className="font-mono text-[10px] uppercase text-[var(--bento-subtle)]">
+                          Archive Proofs
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                        {canonicalCover.revisionProofs.map((v) => (
+                          <div
+                            key={v.id}
+                            className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-2 space-y-1.5"
+                          >
+                            <div className="aspect-square rounded-lg overflow-hidden bg-[#23232A]">
+                              <ProgressiveArtworkImage src={v.previewUrl} alt={v.title} />
+                            </div>
+                            <p className="text-[11px] font-bold text-[var(--bento-text)] truncate">
+                              {v.title}
+                            </p>
+                            <p className="text-[10px] font-mono text-[var(--bento-muted)]">
+                              v{v.versionNumber} · {v.status || "archived"}
+                            </p>
+                          </div>
+                        ))}
+                      </div>
                     </div>
                   )}
               </div>
@@ -2747,10 +2823,10 @@ export function ReleasesView({
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
                       <h3 className="text-base font-bold text-[var(--bento-text)]">
-                        Studio Creative Products
+                        Creative Products &amp; Release Tools ({catalogProducts.length})
                       </h3>
                       <p className="text-xs text-[var(--bento-muted)]">
-                        Commission published KeedoHub deliverables directly for &ldquo;{selectedRelease.title}&rdquo;.
+                        Live catalog synced for &ldquo;{selectedRelease.title}&rdquo;. Open included tools immediately or request custom studio production.
                       </p>
                     </div>
                     <button
@@ -2762,42 +2838,88 @@ export function ReleasesView({
                     </button>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                    {catalogProducts.slice(0, 4).map((prod) => (
-                      <div
-                        key={prod.id}
-                        className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-3.5 flex flex-col justify-between gap-3"
-                      >
-                        <div className="space-y-1">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="font-mono text-[10px] uppercase text-[var(--bento-subtle)]">
-                              {prod.category.replace(/_/g, " ")}
-                            </span>
-                            <span className="font-mono text-[10px] uppercase text-[var(--accent-pill-text)]">
-                              {prod.tierAccess === "pro" ? "Pro" : "Included"}
-                            </span>
-                          </div>
-                          <p className="text-xs font-bold text-[var(--bento-text)] leading-snug">
-                            {prod.title}
-                          </p>
-                          <p className="text-[11px] text-[var(--bento-muted)] line-clamp-2">
-                            {prod.deliverableFormat}
-                          </p>
-                        </div>
-                        <button
-                          type="button"
-                          disabled={commissioningProdId === prod.id}
-                          onClick={() => void handleCommissionCatalogProduct(prod)}
-                          className="w-full rounded-lg border border-[var(--bento-border)] bg-[var(--bento-elevated)] hover:border-[var(--accent-border)] px-3 py-1.5 text-[11px] font-bold text-[var(--bento-text)] cursor-pointer disabled:opacity-50"
+                  <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                    {catalogProducts.map((prod) => {
+                      const deliveredMatch = visiblePromoDeliverables.find(
+                        (item) =>
+                          (item.statusKey === "ready_to_download" ||
+                            item.statusKey === "approved" ||
+                            item.statusKey === "completed") &&
+                          (item.title.toLowerCase().includes(prod.title.toLowerCase()) ||
+                            (prod.requestType && item.category.toLowerCase().includes(prod.requestType.replace(/_/g, " "))))
+                      );
+                      const isDelivered = Boolean(deliveredMatch);
+                      const needsUpgrade =
+                        !isDelivered &&
+                        ((!prod.eligibleForPlan && prod.tierAccess === "pro") ||
+                          prod.actionMode === "upgrade");
+                      const isIncludedTool =
+                        !isDelivered &&
+                        !needsUpgrade &&
+                        (prod.actionMode === "open_tool" ||
+                          prod.accessType === "included_in_membership");
+                      const badgeText = isDelivered
+                        ? "Delivered"
+                        : isIncludedTool
+                        ? prod.accessLabel || "Included"
+                        : needsUpgrade
+                        ? "Pro"
+                        : "Studio Service";
+                      const ctaLabel =
+                        commissioningProdId === prod.id
+                          ? "Requesting..."
+                          : isDelivered
+                          ? "View Asset"
+                          : needsUpgrade
+                          ? "Upgrade to Pro"
+                          : isIncludedTool
+                          ? "Open Tool"
+                          : "Request for Release";
+
+                      return (
+                        <div
+                          key={prod.id}
+                          className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-3 sm:p-3.5 flex flex-col justify-between gap-3"
                         >
-                          {commissioningProdId === prod.id
-                            ? "Requesting..."
-                            : !prod.eligibleForPlan && prod.tierAccess === "pro"
-                            ? "Upgrade to Pro"
-                            : "Commission for Release"}
-                        </button>
-                      </div>
-                    ))}
+                          <div className="space-y-1">
+                            <div className="flex items-center justify-between gap-1.5">
+                              <span className="font-mono text-[9px] sm:text-[10px] uppercase text-[var(--bento-subtle)] truncate">
+                                {prod.category.replace(/_/g, " ")}
+                              </span>
+                              <span
+                                className={`font-mono text-[9px] sm:text-[10px] uppercase font-bold shrink-0 ${
+                                  isDelivered
+                                    ? "text-emerald-400"
+                                    : needsUpgrade
+                                    ? "text-amber-400"
+                                    : "text-[var(--accent-pill-text)]"
+                                }`}
+                              >
+                                {badgeText}
+                              </span>
+                            </div>
+                            <p className="text-xs font-bold text-[var(--bento-text)] leading-snug line-clamp-2">
+                              {prod.title}
+                            </p>
+                            <p className="text-[11px] text-[var(--bento-muted)] line-clamp-2">
+                              {prod.deliverableFormat}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            disabled={commissioningProdId === prod.id}
+                            onClick={() => handleCatalogProductAction(prod, isDelivered)}
+                            className={`w-full rounded-lg border px-2.5 py-1.5 text-[11px] font-bold cursor-pointer disabled:opacity-50 whitespace-nowrap ${
+                              isDelivered || isIncludedTool
+                                ? "border-[var(--accent-border)] bg-[var(--accent-light)] text-[var(--accent-pill-text)]"
+                                : "border-[var(--bento-border)] bg-[var(--bento-elevated)] hover:border-[var(--accent-border)] text-[var(--bento-text)]"
+                            }`}
+                          >
+                            {ctaLabel}
+                          </button>
+                        </div>
+                      );
+                    })}
                   </div>
                 </div>
               )}
@@ -2904,13 +3026,13 @@ export function ReleasesView({
                   </button>
                 </div>
 
-                {promoDeliverables.length === 0 ? (
+                {visiblePromoDeliverables.length === 0 ? (
                   <p className="rounded-xl border border-dashed border-[var(--bento-border)] p-4 text-xs text-[var(--bento-muted)]">
                     No promotional deliverables have been delivered for this release yet.
                   </p>
                 ) : (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    {promoDeliverables.map((item) => (
+                    {visiblePromoDeliverables.map((item) => (
                       <div
                         key={item.id}
                         className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-3.5 flex items-center justify-between gap-3"
@@ -3611,6 +3733,73 @@ export function ReleasesView({
                   {isSubmitting ? "Creating..." : "Create & Launch Release"}
                 </button>
               </div>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Studio Service Prefilled Brief Confirmation Modal */}
+      {commissionModalProd && selectedRelease && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Request ${commissionModalProd.title}`}
+          className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4"
+        >
+          <form
+            onSubmit={handleConfirmCommissionCatalogProduct}
+            className="w-full max-w-lg rounded-3xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-6 space-y-4 shadow-2xl"
+          >
+            <div className="flex items-start justify-between gap-3 border-b border-[var(--bento-border)] pb-3">
+              <div>
+                <p className="text-[10px] font-mono uppercase tracking-wider text-[var(--accent-pill-text)] font-bold">
+                  Studio Service Request · {commissionModalProd.estimatedTurnaround}
+                </p>
+                <h2 className="font-['Space_Grotesk'] text-lg font-bold text-[var(--bento-text)]">
+                  {commissionModalProd.title}
+                </h2>
+                <p className="text-xs text-[var(--bento-muted)] mt-0.5">
+                  Prefilled from your Artist DNA &amp; &ldquo;{selectedRelease.title}&rdquo;.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCommissionModalProd(null)}
+                className="text-xs text-[var(--bento-muted)] hover:text-[var(--bento-text)] cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="block text-[11px] font-bold text-[var(--bento-text)]">
+                Creative Direction &amp; Release Brief
+              </label>
+              <textarea
+                rows={5}
+                value={commissionBriefNotes}
+                onChange={(e) => setCommissionBriefNotes(e.target.value)}
+                className="w-full rounded-xl border border-[var(--bento-border)] bg-[var(--bento-input)] p-3 text-xs text-[var(--bento-text)]"
+              />
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2 border-t border-[var(--bento-border)]">
+              <button
+                type="button"
+                onClick={() => setCommissionModalProd(null)}
+                className="rounded-xl border border-[var(--bento-border)] px-4 py-2 text-xs font-semibold text-[var(--bento-muted)] cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={commissioningProdId === commissionModalProd.id}
+                className="bg-theme-accent rounded-xl px-5 py-2 text-xs font-bold text-white cursor-pointer disabled:opacity-50"
+              >
+                {commissioningProdId === commissionModalProd.id
+                  ? "Submitting..."
+                  : "Submit Studio Request"}
+              </button>
             </div>
           </form>
         </div>

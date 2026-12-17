@@ -1,3 +1,10 @@
+export type ArtistCatalogAccessType =
+  | "included_in_membership"
+  | "paid_product"
+  | "studio_service";
+
+export type ArtistCatalogActionMode = "open_tool" | "upgrade" | "commission";
+
 export interface ArtistCreativeProductItem {
   id: string;
   title: string;
@@ -11,7 +18,66 @@ export interface ArtistCreativeProductItem {
   requestType: string;
   serviceName: string;
   linkedReleaseTab?: "overview" | "artwork" | "promotion" | "links" | "results";
+  accessType?: ArtistCatalogAccessType;
+  actionMode?: ArtistCatalogActionMode;
+  destinationSection?: string;
 }
+
+export interface ArtistSelfServeToolItem {
+  id: string;
+  title: string;
+  category: string;
+  description: string;
+  accessType: "included_in_membership";
+  accessLabel: string;
+  destinationSection: string;
+  linkedReleaseTab?: "overview" | "artwork" | "promotion" | "links" | "results";
+}
+
+export const MASTER_SELF_SERVE_TOOLS: ArtistSelfServeToolItem[] = [
+  {
+    id: "tool-release-readiness",
+    title: "Distribution Readiness Preflight Inspector",
+    category: "Release Prep",
+    description:
+      "Validate square cover dimensions, sRGB color profile, WAV/FLAC master audio specs, and ISRC/UPC formatting.",
+    accessType: "included_in_membership",
+    accessLabel: "Included Tool",
+    destinationSection: "releases",
+    linkedReleaseTab: "links",
+  },
+  {
+    id: "tool-promo-pack",
+    title: "10-Post Artist Promo Pack Builder",
+    category: "Release Promotion",
+    description:
+      "Customize show, club, tour, and listening party details across 1080×1080 square campaign graphics.",
+    accessType: "included_in_membership",
+    accessLabel: "Included Tool",
+    destinationSection: "releases",
+    linkedReleaseTab: "promotion",
+  },
+  {
+    id: "tool-artist-documents",
+    title: "10 Artist Press, Release & Rights Templates",
+    category: "Documents",
+    description:
+      "EPK, artist bio, press release, one-sheet, split sheet, management, booking, and tour rider templates synced with Artist DNA.",
+    accessType: "included_in_membership",
+    accessLabel: "Included Library",
+    destinationSection: "documents",
+  },
+  {
+    id: "tool-opportunities",
+    title: "Curated Artist Opportunities & Open Calls",
+    category: "Career Discovery",
+    description:
+      "Apply to verified live showcases, sync briefs, editorial fellowships, and grant submissions.",
+    accessType: "included_in_membership",
+    accessLabel: "Included Directory",
+    destinationSection: "opportunities",
+  },
+];
 
 export const MASTER_CREATIVE_CATALOG_ITEMS: ArtistCreativeProductItem[] = [
   {
@@ -28,6 +94,9 @@ export const MASTER_CREATIVE_CATALOG_ITEMS: ArtistCreativeProductItem[] = [
     requestType: "Cover Art",
     serviceName: "Cover Artwork & Single Packaging",
     linkedReleaseTab: "artwork",
+    accessType: "studio_service",
+    actionMode: "commission",
+    destinationSection: "releases",
   },
   {
     id: "ep-album-packaging",
@@ -43,6 +112,9 @@ export const MASTER_CREATIVE_CATALOG_ITEMS: ArtistCreativeProductItem[] = [
     requestType: "Cover Art",
     serviceName: "EP / Album Packaging & Tracklist Art",
     linkedReleaseTab: "artwork",
+    accessType: "studio_service",
+    actionMode: "commission",
+    destinationSection: "releases",
   },
   {
     id: "motion-canvas-visuals",
@@ -58,6 +130,9 @@ export const MASTER_CREATIVE_CATALOG_ITEMS: ArtistCreativeProductItem[] = [
     requestType: "Canvas / Visualizer",
     serviceName: "Spotify Canvas & Motion Cover Loop",
     linkedReleaseTab: "artwork",
+    accessType: "studio_service",
+    actionMode: "commission",
+    destinationSection: "releases",
   },
   {
     id: "announcement-rollout-pack",
@@ -73,6 +148,9 @@ export const MASTER_CREATIVE_CATALOG_ITEMS: ArtistCreativeProductItem[] = [
     requestType: "Release Rollout Graphics",
     serviceName: "10-Post Artist Promo Pack & Release Rollout Suite",
     linkedReleaseTab: "promotion",
+    accessType: "included_in_membership",
+    actionMode: "open_tool",
+    destinationSection: "releases",
   },
   {
     id: "streaming-banners",
@@ -88,6 +166,9 @@ export const MASTER_CREATIVE_CATALOG_ITEMS: ArtistCreativeProductItem[] = [
     requestType: "Release Rollout Graphics",
     serviceName: "DSP Profile Headers & Storefront Banners",
     linkedReleaseTab: "promotion",
+    accessType: "studio_service",
+    actionMode: "commission",
+    destinationSection: "promotion-deliverables",
   },
   {
     id: "press-kit-epk",
@@ -103,6 +184,9 @@ export const MASTER_CREATIVE_CATALOG_ITEMS: ArtistCreativeProductItem[] = [
     requestType: "EPK / Press Kit",
     serviceName: "Artist Press Kit & Bio Deck",
     linkedReleaseTab: "overview",
+    accessType: "included_in_membership",
+    actionMode: "open_tool",
+    destinationSection: "documents",
   },
   {
     id: "pitch-one-sheet",
@@ -118,6 +202,9 @@ export const MASTER_CREATIVE_CATALOG_ITEMS: ArtistCreativeProductItem[] = [
     requestType: "EPK / Press Kit",
     serviceName: "Curator & Radio Pitch One-Sheet",
     linkedReleaseTab: "overview",
+    accessType: "studio_service",
+    actionMode: "commission",
+    destinationSection: "documents",
   },
   {
     id: "short-form-teasers",
@@ -133,6 +220,9 @@ export const MASTER_CREATIVE_CATALOG_ITEMS: ArtistCreativeProductItem[] = [
     requestType: "Teaser Video",
     serviceName: "Short-Form Teaser Reels & Sound Hooks",
     linkedReleaseTab: "promotion",
+    accessType: "studio_service",
+    actionMode: "commission",
+    destinationSection: "promotion-deliverables",
   },
 ];
 
@@ -173,6 +263,19 @@ export function resolveArtistCreativeCatalog(
             ? raw.description.trim()
             : prev.description,
         published: typeof raw.published === "boolean" ? raw.published : prev.published,
+        accessType:
+          raw.accessType &&
+          ["included_in_membership", "paid_product", "studio_service"].includes(raw.accessType)
+            ? raw.accessType
+            : prev.accessType,
+        actionMode:
+          raw.actionMode && ["open_tool", "upgrade", "commission"].includes(raw.actionMode)
+            ? raw.actionMode
+            : prev.actionMode,
+        destinationSection:
+          typeof raw.destinationSection === "string" && raw.destinationSection.trim()
+            ? raw.destinationSection.trim()
+            : prev.destinationSection,
       });
     } else if (typeof raw.title === "string" && raw.title.trim()) {
       byId.set(id, {
@@ -192,6 +295,9 @@ export function resolveArtistCreativeCatalog(
         requestType: String(raw.requestType || raw.title).trim(),
         serviceName: String(raw.serviceName || raw.title).trim(),
         linkedReleaseTab: raw.linkedReleaseTab || "promotion",
+        accessType: raw.accessType || "studio_service",
+        actionMode: raw.actionMode || "commission",
+        destinationSection: raw.destinationSection || "promotion-deliverables",
       });
     }
   }

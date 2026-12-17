@@ -406,17 +406,54 @@ export function resolveCoverMilestoneState(
   jobs: ProductionJobRecord[],
   assets: AssetRecord[]
 ): CoverMilestoneState {
-  const relAssets = assets.filter(
-    (a) =>
-      a.workspaceId === release.workspaceId &&
-      a.releaseId === release.id &&
-      (a.category === "cover" ||
-        (a.category as string) === "artwork" ||
-        a.tags?.includes("cover-art") ||
-        a.metadata?.releaseAssetKey === "cover-artwork") &&
-      (a as any).status !== "needs_revision" &&
-      (a as any).status !== "in_review"
-  );
+  const promoOnlyTags = new Set([
+    "social_promo",
+    "promo_pack",
+    "release-announcement",
+    "announcement",
+    "teaser",
+    "countdown",
+    "banner",
+    "poster",
+  ]);
+  const isPromoAsset = (a: AssetRecord) => {
+    const rKey = String(a.metadata?.releaseAssetKey || "").toLowerCase();
+    if (rKey && rKey !== "cover-artwork" && rKey !== "cover_artwork") return true;
+    const tags = Array.isArray(a.tags) ? a.tags.map((t) => String(t).toLowerCase()) : [];
+    return tags.some((t) => promoOnlyTags.has(t));
+  };
+
+  const rawRelAssets = assets
+    .filter(
+      (a) =>
+        a.workspaceId === release.workspaceId &&
+        a.releaseId === release.id &&
+        (a as any).archived !== true &&
+        !(a as any).supersededByAssetId &&
+        !isPromoAsset(a) &&
+        (a.id === release.coverAssetId ||
+          a.category === "cover" ||
+          (a.category as string) === "artwork" ||
+          a.tags?.includes("cover-art") ||
+          a.tags?.includes("cover-artwork") ||
+          a.metadata?.releaseAssetKey === "cover-artwork") &&
+        (a as any).status !== "needs_revision" &&
+        (a as any).status !== "in_review"
+    )
+    .sort((a, b) => {
+      if (a.id === release.coverAssetId) return -1;
+      if (b.id === release.coverAssetId) return 1;
+      return String(b.createdAt || "").localeCompare(String(a.createdAt || ""));
+    });
+
+  const seenAssetUrls = new Set<string>();
+  const relAssets: AssetRecord[] = [];
+  for (const asset of rawRelAssets) {
+    const normUrl = String(asset.url || "").trim().split("#")[0];
+    if (normUrl && seenAssetUrls.has(normUrl)) continue;
+    if (normUrl) seenAssetUrls.add(normUrl);
+    relAssets.push(asset);
+  }
 
   const coverRequests = requests
     .filter((r) => r.workspaceId === release.workspaceId && getRequestReleaseId(r) === release.id)
@@ -458,9 +495,13 @@ export function resolveCoverMilestoneState(
       )
     : 0;
 
+  const activeMasterAsset = release.coverAssetId
+    ? relAssets.find((a) => a.id === release.coverAssetId) || relAssets[0]
+    : relAssets[0];
+
   const coverUrl =
+    activeMasterAsset?.url ||
     release.coverUrl ||
-    relAssets[0]?.url ||
     (latestJob?.deliverables || [])
       .flatMap((d) => d.versions || [])
       .filter((v) => v.status === "approved" || v.status === "delivered")
@@ -927,7 +968,11 @@ export function buildArtistReleasePlan(params: {
     .filter((j) => j.workspaceId === release.workspaceId && getJobReleaseId(j, requests) === release.id)
     .sort((a, b) => (b.updatedAt || b.createdAt || "").localeCompare(a.updatedAt || a.createdAt || ""));
   const releaseAssets = assets.filter(
-    (a) => a.workspaceId === release.workspaceId && a.releaseId === release.id
+    (a) =>
+      a.workspaceId === release.workspaceId &&
+      a.releaseId === release.id &&
+      (a as any).archived !== true &&
+      !(a as any).supersededByAssetId
   );
 
   const dnaPrefs = artistDNA?.preferences || {};

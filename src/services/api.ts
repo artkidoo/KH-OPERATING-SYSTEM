@@ -1656,6 +1656,20 @@ export const api = {
           serviceName: string;
           linkedReleaseTab?: string;
           eligibleForPlan: boolean;
+          accessType?: "included_in_membership" | "paid_product" | "studio_service";
+          actionMode?: "open_tool" | "upgrade" | "commission";
+          accessLabel?: string;
+          destinationSection?: string;
+        }>;
+        selfServeTools?: Array<{
+          id: string;
+          title: string;
+          category: string;
+          description: string;
+          accessType: "included_in_membership";
+          accessLabel: string;
+          destinationSection: string;
+          linkedReleaseTab?: string;
         }>;
         directions: Array<{
           id: string;

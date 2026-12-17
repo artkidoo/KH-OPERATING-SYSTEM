@@ -61,7 +61,7 @@ import { musicConnectionManager } from "./music/musicConnectionManager";
 import { inspectReleaseDistributionReadiness } from "./distribution/releaseReadinessInspector";
 import { listDistributorRequirementProfiles } from "./distribution/distributorRequirements";
 import { resolveArtworkDirections } from "./ai/illustratedArtworkEngine";
-import { resolveArtistCreativeCatalog, sanitizeDirectionsForArtist } from "./domain/artistProductCatalog";
+import { MASTER_SELF_SERVE_TOOLS, resolveArtistCreativeCatalog, sanitizeDirectionsForArtist } from "./domain/artistProductCatalog";
 import { generateGroundedArtistBio } from "./ai/artistBioGenerator";
 import {
   CULTURE_CONTENT_TYPES,
@@ -1709,10 +1709,37 @@ apiRouter.get(
     const allProducts = resolveArtistCreativeCatalog(settings?.artistCreativeCatalog);
     const products = allProducts
       .filter((item) => item.published !== false)
-      .map((item) => ({
-        ...item,
-        eligibleForPlan: effectiveTier === "pro" || item.tierAccess === "free",
-      }));
+      .map((item) => {
+        const eligibleForPlan = effectiveTier === "pro" || item.tierAccess === "free";
+        const resolvedAccessType =
+          !eligibleForPlan && item.tierAccess === "pro"
+            ? "paid_product"
+            : item.accessType === "included_in_membership"
+            ? "included_in_membership"
+            : "studio_service";
+        const resolvedActionMode =
+          resolvedAccessType === "paid_product"
+            ? "upgrade"
+            : resolvedAccessType === "included_in_membership"
+            ? "open_tool"
+            : "commission";
+        const accessLabel =
+          resolvedAccessType === "paid_product"
+            ? "Pro Plan"
+            : resolvedAccessType === "included_in_membership"
+            ? "Included Tool"
+            : item.tierAccess === "pro"
+            ? "Included in Pro"
+            : "Studio Service";
+        return {
+          ...item,
+          eligibleForPlan,
+          accessType: resolvedAccessType,
+          actionMode: resolvedActionMode,
+          accessLabel,
+          destinationSection: item.destinationSection || "promotion-deliverables",
+        };
+      });
 
     const resolvedDirections = resolveArtworkDirections(settings?.artistArtworkDirections);
     const directions = sanitizeDirectionsForArtist(resolvedDirections).map((dir) => ({
@@ -1724,6 +1751,7 @@ apiRouter.get(
       success: true,
       effectiveTier,
       products,
+      selfServeTools: MASTER_SELF_SERVE_TOOLS,
       directions,
     });
   }
@@ -5734,6 +5762,8 @@ apiRouter.get(
 
     const items: any[] = [];
     const seenAssetIds = new Set<string>();
+    const seenUrls = new Set<string>();
+    const normalizeUrl = (u?: string) => (u ? String(u).trim().split("#")[0] : "");
     const handledRequestIds = new Set<string>();
 
     const mapJobToArtistStatus = (job: any, deliv?: any, ver?: any) => {
@@ -5776,6 +5806,10 @@ apiRouter.get(
           const status = mapJobToArtistStatus(job, d, latestVer);
           const linkedAssetId = (latestVer as any)?.libraryAssetId;
           if (linkedAssetId) seenAssetIds.add(linkedAssetId);
+          for (const rawU of [latestVer?.previewUrl, latestVer?.fileUrl]) {
+            const norm = normalizeUrl(rawU);
+            if (norm) seenUrls.add(`${releaseId || "ws"}::${norm}`);
+          }
 
           items.push({
             id: `deliv:${job.id}:${d.id}`,
@@ -5893,16 +5927,25 @@ apiRouter.get(
       });
     }
 
-    // Delivered / library assets linked to releases or studio deliverables
+    // Delivered / library assets linked to releases or studio deliverables (exclude archived/superseded/duplicates)
     for (const asset of assets) {
+      if ((asset as any).archived === true || (asset as any).supersededByAssetId) continue;
       if (seenAssetIds.has(asset.id)) continue;
       if (asset.category === "audio") continue;
       const relId = asset.releaseId || asset.metadata?.releaseId;
       if (filterReleaseId && relId !== filterReleaseId) continue;
       const release = relId ? releaseMap.get(relId) : undefined;
+      if (release?.coverAssetId && asset.category === "cover" && asset.id !== release.coverAssetId) {
+        continue;
+      }
+      const normUrl = normalizeUrl(asset.url);
+      if (normUrl && seenUrls.has(`${relId || "ws"}::${normUrl}`)) {
+        continue;
+      }
       if (!release && asset.category !== "cover" && asset.category !== "artwork" && asset.metadata?.source !== "artist_artwork_studio") {
         continue;
       }
+      if (normUrl) seenUrls.add(`${relId || "ws"}::${normUrl}`);
       items.push({
         id: `asset:${asset.id}`,
         sourceType: "library_asset",

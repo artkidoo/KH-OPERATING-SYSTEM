@@ -102,6 +102,26 @@ export function MyWorkView({
     [creativeRequests]
   );
 
+  const visibleLibraryCount = useMemo(
+    () => assets.filter((a: any) => a.archived !== true && !a.supersededByAssetId).length,
+    [assets]
+  );
+
+  const completedAndDeliveredCount = useMemo(
+    () =>
+      allJobs.filter((j) => j.status === "APPROVED" || j.status === "DELIVERED").length +
+      projects.filter((p) => p.status === "completed").length,
+    [allJobs, projects]
+  );
+
+  const inProgressCount = useMemo(
+    () =>
+      allJobs.filter((j) =>
+        ["SUBMITTED", "TRIAGED", "ASSIGNED", "IN_PRODUCTION", "INTERNAL_REVIEW"].includes(j.status)
+      ).length || activeRequestsCount,
+    [allJobs, activeRequestsCount]
+  );
+
   const tabs: {
     id: MyWorkSubTab;
     label: string;
@@ -131,7 +151,7 @@ export function MyWorkView({
     {
       id: "library",
       label: "Library",
-      count: assets.length,
+      count: visibleLibraryCount,
       icon: <LibraryBig className="w-3.5 h-3.5" />,
     },
   ];
@@ -183,13 +203,15 @@ export function MyWorkView({
           })}
         </div>
 
-        {(activeRequestsCount > 0 || awaitingReviewCount > 0) && (
-          <p className="text-[11px] font-mono text-[var(--bento-muted)] tabular-nums">
-            {awaitingReviewCount > 0
-              ? `${awaitingReviewCount} proof${awaitingReviewCount === 1 ? "" : "s"} awaiting review`
-              : `${activeRequestsCount} active studio brief${activeRequestsCount === 1 ? "" : "s"}`}
-          </p>
-        )}
+        <div className="flex flex-wrap items-center gap-3 text-[11px] font-mono tabular-nums text-[var(--bento-muted)]">
+          <span>In progress: {inProgressCount}</span>
+          <span>·</span>
+          <span className={awaitingReviewCount > 0 ? "text-amber-400 font-bold" : ""}>
+            Awaiting action: {awaitingReviewCount}
+          </span>
+          <span>·</span>
+          <span>Delivered: {completedAndDeliveredCount}</span>
+        </div>
       </div>
 
       <Suspense

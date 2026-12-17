@@ -174,8 +174,14 @@ export function LibraryView({
   };
 
   // Filter logic
+  const releaseById = new Map(releases.map((r) => [r.id, r]));
   const filteredAssets = assets
-    .filter((a) => {
+    .filter((a: any) => {
+      if (a.archived === true || Boolean(a.supersededByAssetId)) return false;
+      if (a.releaseId && a.category === "cover") {
+        const rel = releaseById.get(a.releaseId);
+        if (rel?.coverAssetId && a.id !== rel.coverAssetId) return false;
+      }
       // Tab filter
       if (activeTab === "approved" && a.status !== "approved") return false;
       if (activeTab === "in_review" && a.status !== "in_review" && a.status !== "review") return false;
