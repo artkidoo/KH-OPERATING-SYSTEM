@@ -3,6 +3,7 @@ import { ActiveTab } from "../../types";
 import { WorkspaceModuleSkeleton } from "../skeletons/ModuleSkeletons";
 import { NativePromotionSlot } from "../culture/NativePromotionSlot";
 import { lazyWithRetry } from "../../utils/lazyWithRetry";
+import { useWorkspace } from "../../context/WorkspaceContext";
 import {
   Disc3,
   Award,
@@ -26,7 +27,6 @@ type ArtistSubTab = "releases" | "promotion-deliverables" | "opportunities";
 function mapSectionToSubTab(initialSection: string): ArtistSubTab {
   if (
     initialSection === "promotion-deliverables" ||
-    initialSection === "content" ||
     initialSection === "asset-kits" ||
     initialSection === "brand-kits" ||
     initialSection === "presentations" ||
@@ -52,11 +52,18 @@ export function CreativeDepartmentView({
   onNavigateSection: (sec: string) => void;
   onNavigateTab: (t: ActiveTab, sec?: any) => void;
 }) {
+  const { activeReleaseId, setWorkspaceNavIntent } = useWorkspace();
   const [artistTab, setArtistTab] = useState<ArtistSubTab>(() => mapSectionToSubTab(initialSection));
 
   useEffect(() => {
     setArtistTab(mapSectionToSubTab(initialSection));
-  }, [initialSection]);
+    if (initialSection === "content") {
+      setWorkspaceNavIntent({
+        ...(activeReleaseId ? { releaseId: activeReleaseId } : {}),
+        releaseTab: "content",
+      });
+    }
+  }, [activeReleaseId, initialSection, setWorkspaceNavIntent]);
 
   const subTabs: { id: ArtistSubTab; label: string; shortLabel?: string; icon: React.ReactNode }[] = [
     { id: "releases", label: "Releases", icon: <Disc3 className="w-3.5 h-3.5 shrink-0" /> },
