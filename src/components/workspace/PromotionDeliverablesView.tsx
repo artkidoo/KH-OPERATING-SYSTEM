@@ -4,8 +4,10 @@ import {
   Clock,
   Download,
   ExternalLink,
+  Eye,
   FileCheck2,
   Filter,
+  Grid,
   Image as ImageIcon,
   Layers,
   MessageSquare,
@@ -19,6 +21,7 @@ import {
 import { useAuth } from "../../context/AuthContext";
 import { useWorkspace } from "../../context/WorkspaceContext";
 import { api } from "../../services/api";
+import { PromoPackPostItem, ReleasePromoPack } from "../../types";
 
 export type PromotionDeliverableStatusKey =
   | "in_production"
@@ -123,11 +126,28 @@ export function PromotionDeliverablesView({
   const { activeRelease, releases, submitStudioRequest, refreshWorkspace } = useWorkspace();
 
   const [items, setItems] = useState<PromotionDeliverableItem[]>([]);
+  const [promoPacks, setPromoPacks] = useState<
+    Array<
+      ReleasePromoPack & {
+        releaseId: string;
+        releaseTitle: string;
+        artistName: string;
+        releaseDate: string;
+        deliveredAt?: string;
+      }
+    >
+  >([]);
   const [releaseOptions, setReleaseOptions] = useState<Array<{ id: string; title: string }>>([]);
   const [loading, setLoading] = useState(true);
   const [releaseFilter, setReleaseFilter] = useState<string>("all");
   const [statusFilter, setStatusFilter] = useState<"all" | PromotionDeliverableStatusKey>("all");
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [downloadingPackKey, setDownloadingPackKey] = useState<string | null>(null);
+  const [previewPackPost, setPreviewPackPost] = useState<{
+    releaseId: string;
+    releaseTitle: string;
+    post: PromoPackPostItem;
+  } | null>(null);
 
   // Proof review & revision UI state
   const [reviewingItem, setReviewingItem] = useState<PromotionDeliverableItem | null>(null);
@@ -147,14 +167,42 @@ export function PromotionDeliverablesView({
     try {
       const res = await api.promotionDeliverables.list(activeWorkspace.id, releaseFilter);
       setItems((res.items || []) as PromotionDeliverableItem[]);
+      setPromoPacks(res.promoPacks || []);
       setReleaseOptions(res.releases || []);
     } catch (err: any) {
       onNotify(err?.message || "Unable to load promotional deliverables", "error");
       setItems([]);
+      setPromoPacks([]);
     } finally {
       setLoading(false);
     }
   }, [activeWorkspace?.id, releaseFilter, onNotify]);
+
+  const handlePromoPackDownload = async (
+    releaseId: string,
+    kind: "contact_sheet" | "zip" | "post",
+    post?: PromoPackPostItem
+  ) => {
+    if (!activeWorkspace?.id) return;
+    const key = `${releaseId}_${kind}_${post?.key || "all"}`;
+    setDownloadingPackKey(key);
+    try {
+      if (kind === "contact_sheet") {
+        await api.releases.downloadPromoPackContactSheet(activeWorkspace.id, releaseId);
+        onNotify("Downloaded 10-Post Promo Pack Contact Sheet PNG.", "success");
+      } else if (kind === "zip") {
+        await api.releases.downloadPromoPackZip(activeWorkspace.id, releaseId);
+        onNotify("Downloaded complete 10-Post 1080×1080 Promo Pack (.zip).", "success");
+      } else if (post) {
+        await api.releases.downloadPromoPackPostPng(activeWorkspace.id, releaseId, post.key);
+        onNotify(`Downloaded #${post.index} ${post.title} (1080×1080 PNG).`, "success");
+      }
+    } catch (err: any) {
+      onNotify(err?.message || "Promo pack download failed", "error");
+    } finally {
+      setDownloadingPackKey(null);
+    }
+  };
 
   useEffect(() => {
     void loadDeliverables();
@@ -473,6 +521,114 @@ export function PromotionDeliverablesView({
             </button>
           </div>
         </form>
+      )}
+
+      {/* Delivered 10-Post 1080x1080 Artist Promo Packs */}
+      {!loading && promoPacks.length > 0 && (
+        <div className="space-y-4">
+          {promoPacks.map((pack) => (
+            <div
+              key={pack.releaseId}
+              className="rounded-3xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-5 sm:p-6 space-y-4"
+            >
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[var(--bento-border)] pb-3.5">
+                <div className="space-y-1">
+                  <div className="inline-flex items-center gap-1.5 font-mono text-[10px] font-bold uppercase tracking-[0.16em] text-emerald-400">
+                    <Grid className="w-3.5 h-3.5" />
+                    <span>10-Post Artist Promo Pack · 1080×1080 Ready</span>
+                  </div>
+                  <h3 className="text-base sm:text-lg font-bold text-[var(--bento-text)]">
+                    {pack.releaseTitle} — Complete 10-Design Promo Suite
+                  </h3>
+                  <p className="text-xs text-[var(--bento-muted)]">
+                    10 distinct 1080×1080 promo posters crafted from your Artist DNA, artwork, and verified show details.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    disabled={Boolean(downloadingPackKey)}
+                    onClick={() => void handlePromoPackDownload(pack.releaseId, "contact_sheet")}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-3 py-2 text-xs font-bold text-[var(--bento-text)] cursor-pointer disabled:opacity-50"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>Contact Sheet</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={Boolean(downloadingPackKey)}
+                    onClick={() => void handlePromoPackDownload(pack.releaseId, "zip")}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-theme-accent px-4 py-2 text-xs font-bold text-white cursor-pointer disabled:opacity-50"
+                  >
+                    <Package className="w-3.5 h-3.5" />
+                    <span>Download Complete Pack (.zip)</span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+                {pack.posts.map((post) => (
+                  <div
+                    key={post.key}
+                    className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-2.5 flex flex-col justify-between gap-2"
+                  >
+                    <div className="space-y-1.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPreviewPackPost({
+                            releaseId: pack.releaseId,
+                            releaseTitle: pack.releaseTitle,
+                            post,
+                          })
+                        }
+                        className="w-full aspect-square rounded-lg border border-[var(--bento-border)] bg-black overflow-hidden cursor-pointer hover:opacity-90"
+                        title="Preview 1080×1080 poster"
+                      >
+                        <img
+                          src={post.visualPreviewUrl}
+                          alt={post.title}
+                          className="w-full h-full object-contain"
+                        />
+                      </button>
+                      <p className="text-[10px] font-mono uppercase text-[var(--accent-pill-text)] font-bold">
+                        #{String(post.index).padStart(2, "0")} · 1080×1080
+                      </p>
+                      <p className="text-xs font-bold text-[var(--bento-text)] leading-tight line-clamp-2">
+                        {post.title}
+                      </p>
+                    </div>
+                    <div className="flex items-center justify-between gap-1 pt-1.5 border-t border-[var(--bento-border)]">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPreviewPackPost({
+                            releaseId: pack.releaseId,
+                            releaseTitle: pack.releaseTitle,
+                            post,
+                          })
+                        }
+                        className="inline-flex items-center gap-1 rounded-md border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-2 py-1 text-[10px] font-bold text-[var(--bento-text)] cursor-pointer"
+                      >
+                        <Eye className="w-3 h-3" />
+                        <span>View</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={Boolean(downloadingPackKey)}
+                        onClick={() => void handlePromoPackDownload(pack.releaseId, "post", post)}
+                        className="inline-flex items-center gap-1 rounded-md bg-theme-accent px-2 py-1 text-[10px] font-bold text-white cursor-pointer disabled:opacity-50"
+                      >
+                        <Download className="w-3 h-3" />
+                        <span>PNG</span>
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
       )}
 
       {/* Deliverables List */}
@@ -831,6 +987,78 @@ export function PromotionDeliverablesView({
                   )}
               </div>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* Promo Pack 1080x1080 Poster Preview Modal */}
+      {previewPackPost && (
+        <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4">
+          <div className="w-full max-w-xl max-h-[90vh] overflow-y-auto rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-5 space-y-4">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <p className="text-[10px] font-mono uppercase text-[var(--accent-pill-text)] font-bold">
+                  {previewPackPost.releaseTitle} · #{String(previewPackPost.post.index).padStart(2, "0")} · 1080×1080 PNG
+                </p>
+                <h3 className="text-base font-bold text-[var(--bento-text)]">
+                  {previewPackPost.post.title}
+                </h3>
+                <p className="text-xs text-[var(--bento-muted)]">
+                  {previewPackPost.post.creativePurpose}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPreviewPackPost(null)}
+                className="text-[var(--bento-muted)] hover:text-[var(--bento-text)] cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="rounded-xl border border-[var(--bento-border)] bg-black p-3 flex justify-center">
+              <img
+                src={previewPackPost.post.visualPreviewUrl}
+                alt={previewPackPost.post.title}
+                className="max-h-96 object-contain rounded"
+              />
+            </div>
+
+            <div className="flex flex-wrap justify-between gap-2 pt-2 border-t border-[var(--bento-border)]">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={Boolean(downloadingPackKey)}
+                  onClick={() =>
+                    void handlePromoPackDownload(
+                      previewPackPost.releaseId,
+                      "post",
+                      previewPackPost.post
+                    )
+                  }
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-theme-accent px-4 py-2 text-xs font-bold text-white cursor-pointer disabled:opacity-50"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Download 1080×1080 PNG</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={Boolean(downloadingPackKey)}
+                  onClick={() => void handlePromoPackDownload(previewPackPost.releaseId, "zip")}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-3 py-2 text-xs font-bold text-[var(--bento-text)] cursor-pointer disabled:opacity-50"
+                >
+                  <Package className="w-3.5 h-3.5" />
+                  <span>Complete Pack (.zip)</span>
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPreviewPackPost(null)}
+                className="rounded-xl border border-[var(--bento-border)] px-4 py-2 text-xs font-bold text-[var(--bento-text)] cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
           </div>
         </div>
       )}

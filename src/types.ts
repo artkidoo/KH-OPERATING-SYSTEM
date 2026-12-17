@@ -794,7 +794,20 @@ export interface CampaignDeliverableItem {
     hookWindow: string;
     shots: Array<{ timecode: string; visualAction: string; textOverlay: string; audioCue: string }>;
   };
-  exportFormats: Array<'png' | 'txt' | 'json'>;
+  carouselSlide?: {
+    slideIndex: number;
+    totalSlides: number;
+    chapterTitle: string;
+    slideRole: 'hook' | 'narrative' | 'payoff';
+  };
+  videoStatus?: 'rendered_mp4' | 'storyboard_only';
+  videoPreviewUrl?: string;
+  videoWidth?: number;
+  videoHeight?: number;
+  videoDurationSeconds?: number;
+  videoSizeBytes?: number;
+  videoHasAudio?: boolean;
+  exportFormats: Array<'png' | 'txt' | 'json' | 'mp4'>;
   qcPassed?: boolean;
   qcChecks?: Array<{ id: string; label: string; passed: boolean; detail: string }>;
   approvalStatus?: 'pending_approval' | 'approved' | 'adjustment_requested';
@@ -808,6 +821,102 @@ export interface CampaignDeliverableItem {
   artistStatus: 'not_started' | 'in_progress' | 'posted';
   artistNote?: string;
   artistUpdatedAt?: string;
+}
+
+export type PromoPackPostKey =
+  | 'promo_01_next_gig'
+  | 'promo_02_night_club'
+  | 'promo_03_weekend_tour'
+  | 'promo_04_artist_poster'
+  | 'promo_05_out_now'
+  | 'promo_06_booking_promo'
+  | 'promo_07_mixtape_download'
+  | 'promo_08_listening_party'
+  | 'promo_09_social_media'
+  | 'promo_10_event_recap';
+
+export interface PromoPackDetails {
+  gigTitle?: string;
+  gigVenue?: string;
+  gigCity?: string;
+  gigDate?: string;
+  gigDoorsTime?: string;
+  ticketUrl?: string;
+  clubName?: string;
+  clubCity?: string;
+  clubDate?: string;
+  clubTime?: string;
+  tourTitle?: string;
+  tourDatesSummary?: string;
+  tourCities?: string;
+  bookingEmail?: string;
+  bookingPhone?: string;
+  bookingAgent?: string;
+  downloadUrl?: string;
+  listeningPartyVenue?: string;
+  listeningPartyDate?: string;
+  listeningPartyTime?: string;
+  listeningPartyRsvp?: string;
+  socialHandle?: string;
+  recapHeadline?: string;
+  recapSubline?: string;
+  recapVenueOrCity?: string;
+}
+
+export interface PromoPackPostItem {
+  index: number;
+  id: string;
+  key: PromoPackPostKey;
+  title: string;
+  creativePurpose: string;
+  compositionFamilyId: string;
+  compositionDirection: string;
+  artDirectionNotes: string[];
+  width: 1080;
+  height: 1080;
+  aspectRatio: '1:1';
+  visualPreviewUrl: string;
+  visualPreviewSha256: string;
+  visualPreviewSizeBytes: number;
+  rendererUsed: 'imagemagick_native' | 'node_png_fallback';
+  usedCoverArt: boolean;
+  usedArtistPhoto: boolean;
+  hasPlaceholders: boolean;
+  missingPlaceholders: string[];
+  approvalStatus: 'pending_approval' | 'approved' | 'adjustment_requested';
+  versionNumber: number;
+  reviewedAt?: string;
+  reviewedByName?: string;
+  adjustmentReason?: string;
+  internalFounderNote?: string;
+  internalQcNotes?: string[];
+  deliveredAssetId?: string;
+  updatedAt: string;
+}
+
+export interface ReleasePromoPack {
+  enabled: boolean;
+  libraryVersion: string;
+  status: 'pending_founder_review' | 'changes_requested' | 'approved' | 'delivered';
+  delivered?: boolean;
+  contactSheetUrl: string;
+  contactSheetSha256: string;
+  contactSheetSizeBytes: number;
+  promoDetails: PromoPackDetails;
+  missingFields: Array<{ key: keyof PromoPackDetails; label: string; placeholderToken: string }>;
+  honestNotices: string[];
+  usedCoverArt: boolean;
+  usedArtistPhoto: boolean;
+  posts: PromoPackPostItem[];
+  qcSummary: {
+    totalPosts: number;
+    approvedCount: number;
+    pendingApprovalCount: number;
+    adjustmentRequestedCount: number;
+    postsWithPlaceholdersCount: number;
+  };
+  promoPackAssetIds?: string[];
+  updatedAt: string;
 }
 
 export interface ReleaseCampaignPackage {
@@ -852,6 +961,7 @@ export interface ReleaseCampaignPackage {
     postedCount: number;
   }>;
   deliverables: CampaignDeliverableItem[];
+  promoPack?: ReleasePromoPack | null;
   qcSummary: {
     totalDeliverables: number;
     qcPassedCount?: number;

@@ -18,6 +18,9 @@ import {
   resolveStoredCoverPath,
   storeCoverImageBuffer,
 } from "../audio/imageInspector.js";
+import {
+  resolvePrivateArtworkPath,
+} from "../audio/artworkStudioStorage.js";
 import { renderVideoDeliverableMp4 } from "../audio/videoRenderer.js";
 import { addDaysToIsoDate } from "./artistReleaseOS.js";
 import { evaluateBriefDirection } from "../ai/creativeIntelligenceService.js";
@@ -29,8 +32,20 @@ import {
   CampaignDeliveryNature,
   CampaignPlatformVariantSpec,
   CampaignStage,
+  PROMO_PACK_DETAILS_FIELD_LABELS,
+  PROMO_PACK_LIBRARY_VERSION,
+  PROMO_PACK_TEMPLATES,
+  PromoPackDetails,
+  PromoPackPostKey,
+  PromoPackPostTemplate,
   getCampaignTemplateByKey,
+  getPromoPackTemplateByKey,
 } from "./campaignTemplates.js";
+import {
+  buildStoredZipArchive,
+  renderPromoPackContactSheetPng,
+  renderPromoPackPosterPng,
+} from "./promoPackRenderer.js";
 
 export type CampaignDeliverableApprovalStatus =
   | "pending_approval"
@@ -114,6 +129,62 @@ export interface CampaignDeliverableRecord {
   artistUpdatedAt?: string;
 }
 
+export interface PromoPackPostRecord {
+  index: number;
+  id: string;
+  key: PromoPackPostKey;
+  title: string;
+  creativePurpose: string;
+  compositionFamilyId: string;
+  compositionDirection: string;
+  artDirectionNotes: string[];
+  width: 1080;
+  height: 1080;
+  aspectRatio: "1:1";
+  visualPreviewUrl: string;
+  visualPreviewSha256: string;
+  visualPreviewSizeBytes: number;
+  rendererUsed: "imagemagick_native" | "node_png_fallback";
+  usedCoverArt: boolean;
+  usedArtistPhoto: boolean;
+  hasPlaceholders: boolean;
+  missingPlaceholders: string[];
+  approvalStatus: CampaignDeliverableApprovalStatus;
+  versionNumber: number;
+  reviewedAt?: string;
+  reviewedByName?: string;
+  founderActorId?: string;
+  adjustmentReason?: string;
+  internalFounderNote?: string;
+  internalQcNotes?: string[];
+  deliveredAssetId?: string;
+  updatedAt: string;
+}
+
+export interface ReleasePromoPackRecord {
+  enabled: boolean;
+  libraryVersion: string;
+  status: "pending_founder_review" | "changes_requested" | "approved" | "delivered";
+  contactSheetUrl: string;
+  contactSheetSha256: string;
+  contactSheetSizeBytes: number;
+  promoDetails: PromoPackDetails;
+  missingFields: Array<{ key: keyof PromoPackDetails; label: string; placeholderToken: string }>;
+  honestNotices: string[];
+  usedCoverArt: boolean;
+  usedArtistPhoto: boolean;
+  posts: PromoPackPostRecord[];
+  qcSummary: {
+    totalPosts: number;
+    approvedCount: number;
+    pendingApprovalCount: number;
+    adjustmentRequestedCount: number;
+    postsWithPlaceholdersCount: number;
+  };
+  promoPackAssetIds?: string[];
+  updatedAt: string;
+}
+
 export interface ReleaseCampaignPackageRecord {
   id: string;
   releaseId: string;
@@ -148,6 +219,7 @@ export interface ReleaseCampaignPackageRecord {
     postedCount: number;
   }>;
   deliverables: CampaignDeliverableRecord[];
+  promoPack?: ReleasePromoPackRecord;
   qcSummary: {
     totalDeliverables: number;
     qcPassedCount: number;
@@ -236,12 +308,7 @@ function wrapLines(text: string, maxCharsPerLine: number, maxLines: number): str
   return lines.slice(0, maxLines);
 }
 
-function resolveVerifiedCoverPath(coverUrl?: string | null): string | null {
-  if (!coverUrl || typeof coverUrl !== "string") return null;
-  const trimmed = coverUrl.trim();
-  if (!trimmed.startsWith("/uploads/covers/")) return null;
-  const fileName = trimmed.slice("/uploads/covers/".length);
-  const fullPath = resolveStoredCoverPath(fileName);
+function inspectLocalRasterImage(fullPath: string | null): string | null {
   if (!fullPath || !fs.existsSync(fullPath)) return null;
   try {
     const buf = fs.readFileSync(fullPath);
@@ -251,6 +318,68 @@ function resolveVerifiedCoverPath(coverUrl?: string | null): string | null {
   } catch {
     return null;
   }
+}
+
+function resolveVerifiedCoverPath(coverUrl?: string | null): string | null {
+  if (!coverUrl || typeof coverUrl !== "string") return null;
+  const trimmed = coverUrl.trim();
+  if (!trimmed.startsWith("/uploads/covers/")) return null;
+  const fileName = trimmed.slice("/uploads/covers/".length);
+  return inspectLocalRasterImage(resolveStoredCoverPath(fileName));
+}
+
+function resolveVerifiedArtistPhotoPath(
+  workspaceId: string,
+  artistDNA: (ArtistDNARecord & Record<string, any>) | null,
+  release: ReleaseRecord
+): string | null {
+  const candidateUrls: string[] = [];
+  if (typeof artistDNA?.pressPhotoUrl === "string") candidateUrls.push(artistDNA.pressPhotoUrl);
+  if (typeof artistDNA?.portraitUrl === "string") candidateUrls.push(artistDNA.portraitUrl);
+  if (typeof artistDNA?.avatarUrl === "string") candidateUrls.push(artistDNA.avatarUrl);
+  if (typeof (artistDNA?.preferences as any)?.pressPhotoUrl === "string") {
+    candidateUrls.push((artistDNA?.preferences as any).pressPhotoUrl);
+  }
+  if (typeof (artistDNA?.preferences as any)?.portraitUrl === "string") {
+    candidateUrls.push((artistDNA?.preferences as any).portraitUrl);
+  }
+  const ws = db.getWorkspaceById(workspaceId);
+  if (typeof ws?.avatarUrl === "string") candidateUrls.push(ws.avatarUrl);
+  const assets = db.getAssets(workspaceId);
+  for (const a of assets) {
+    if (
+      (a.category === "image" || a.category === "artwork" || a.tags?.includes("press-photo")) &&
+      a.url?.startsWith("/uploads/covers/") &&
+      a.url !== release.coverUrl
+    ) {
+      candidateUrls.push(a.url);
+    }
+  }
+  for (const u of candidateUrls) {
+    const resolved = resolveVerifiedCoverPath(u);
+    if (resolved) return resolved;
+  }
+
+  // Fallback to approved Artist Artwork Studio portrait/artist_visual revision stored on disk
+  try {
+    const artworkProjects = db
+      .getArtistArtworkProjects(workspaceId)
+      .filter((p) => p.status !== "archived");
+    for (const proj of artworkProjects) {
+      const revs = Array.isArray(proj.revisions) ? proj.revisions : [];
+      const picked =
+        revs.find((r) => r.id === proj.approvedRevisionId && r.moderationStatus !== "flagged") ||
+        revs.find((r) => r.id === proj.activeRevisionId && r.moderationStatus !== "flagged") ||
+        revs.find((r) => r.moderationStatus === "approved");
+      if (picked?.storageKey) {
+        const privPath = inspectLocalRasterImage(resolvePrivateArtworkPath(picked.storageKey));
+        if (privPath) return privPath;
+      }
+    }
+  } catch {
+    /* ignore lookup error */
+  }
+  return null;
 }
 
 /**
@@ -605,20 +734,20 @@ function renderArtboardPngBuffer(input: {
     "-fill",
     accent,
     "-draw",
-    `roundrectangle ${pillX},${pillY} ${pillX + pillW},${pillY + pillH} 6,6`,
+    `roundrectangle ${pillX},${pillY} ${pillX + pillW},${pillY + pillH} 4,4`,
     "-font",
-    "DejaVu-Sans-Bold",
+    "Liberation-Sans-Narrow-Bold",
     "-pointsize",
-    String(pillFont),
+    String(pillFont + 1),
     "-fill",
     "#FFFFFF",
     "-annotate",
-    `+${pillX + 18}+${pillY + Math.round((pillH - pillFont) * 0.45)}`,
+    `+${pillX + 18}+${pillY + Math.round((pillH - pillFont) * 0.44)}`,
     escapeMagickText(pillText),
     "-font",
-    "DejaVu-Sans-Mono-Bold",
+    "JetBrains-Mono-Bold",
     "-pointsize",
-    String(Math.max(12, Math.round(pillFont * 0.86))),
+    String(Math.max(12, Math.round(pillFont * 0.84))),
     "-fill",
     "#A1A1AA",
     "-annotate",
@@ -628,32 +757,32 @@ function renderArtboardPngBuffer(input: {
 
   // Main Headline & Subline
   const titleFontSize = isLandscape
-    ? Math.max(26, Math.round(minDim * 0.062))
+    ? Math.max(28, Math.round(minDim * 0.066))
     : isTall
-    ? Math.max(34, Math.round(w * 0.054))
-    : Math.max(32, Math.round(w * 0.048));
+    ? Math.max(36, Math.round(w * 0.058))
+    : Math.max(34, Math.round(w * 0.052));
   const subFontSize = isLandscape
     ? Math.max(16, Math.round(minDim * 0.03))
-    : Math.max(18, Math.round(w * 0.025));
+    : Math.max(18, Math.round(w * 0.024));
 
-  const maxTitleChars = Math.max(12, Math.floor(textMaxW / (titleFontSize * 0.62)));
+  const maxTitleChars = Math.max(14, Math.floor(textMaxW / (titleFontSize * 0.52)));
   const maxSubChars = Math.max(18, Math.floor(textMaxW / (subFontSize * 0.56)));
-  const titleLines = wrapLines(input.headline, maxTitleChars, isLandscape ? 3 : 3);
+  const titleLines = wrapLines(input.headline, maxTitleChars, 3);
   const subLines = wrapLines(input.subline, maxSubChars, 2);
-  const titleLineH = Math.round(titleFontSize * 1.18);
+  const titleLineH = Math.round(titleFontSize * 1.12);
   const subLineH = Math.round(subFontSize * 1.38);
 
   let cursorY = textStartY;
   for (const line of titleLines) {
     args.push(
       "-font",
-      "DejaVu-Sans-Bold",
+      "Liberation-Sans-Narrow-Bold",
       "-pointsize",
       String(titleFontSize),
       "-fill",
-      "rgba(0,0,0,0.65)",
+      "rgba(0,0,0,0.7)",
       "-annotate",
-      `+${textLeftX + 2}+${cursorY + 2}`,
+      `+${textLeftX + 3}+${cursorY + 3}`,
       escapeMagickText(line),
       "-fill",
       "#FFFFFF",
@@ -668,9 +797,9 @@ function renderArtboardPngBuffer(input: {
   for (const line of subLines) {
     args.push(
       "-font",
-      "DejaVu-Sans",
+      "Liberation-Sans-Narrow",
       "-pointsize",
-      String(subFontSize),
+      String(subFontSize + 2),
       "-fill",
       "#D4D4D8",
       "-annotate",
@@ -706,9 +835,9 @@ function renderArtboardPngBuffer(input: {
     "-stroke",
     "none",
     "-font",
-    "DejaVu-Sans-Bold",
+    "Liberation-Sans-Narrow-Bold",
     "-pointsize",
-    String(footerFont),
+    String(footerFont + 2),
     "-fill",
     "#FFFFFF",
     "-annotate",
@@ -721,9 +850,9 @@ function renderArtboardPngBuffer(input: {
       "-gravity",
       "NorthEast",
       "-font",
-      "DejaVu-Sans",
+      "JetBrains-Mono-Bold",
       "-pointsize",
-      String(Math.max(12, Math.round(footerFont * 0.88))),
+      String(Math.max(12, Math.round(footerFont * 0.82))),
       "-fill",
       "#A1A1AA",
       "-annotate",
@@ -735,9 +864,9 @@ function renderArtboardPngBuffer(input: {
       "-gravity",
       "NorthWest",
       "-font",
-      "DejaVu-Sans",
+      "JetBrains-Mono-Bold",
       "-pointsize",
-      String(Math.max(12, Math.round(footerFont * 0.88))),
+      String(Math.max(12, Math.round(footerFont * 0.82))),
       "-fill",
       "#A1A1AA",
       "-annotate",
@@ -1232,6 +1361,31 @@ function buildStageBreakdown(deliverables: CampaignDeliverableRecord[]) {
   });
 }
 
+function recomputePromoPackSummary(promoPack: ReleasePromoPackRecord, pkgDelivered: boolean): ReleasePromoPackRecord {
+  const approvedCount = promoPack.posts.filter((p) => p.approvalStatus === "approved").length;
+  const pendingApprovalCount = promoPack.posts.filter((p) => p.approvalStatus === "pending_approval").length;
+  const adjustmentRequestedCount = promoPack.posts.filter((p) => p.approvalStatus === "adjustment_requested").length;
+  const postsWithPlaceholdersCount = promoPack.posts.filter((p) => p.hasPlaceholders).length;
+  promoPack.qcSummary = {
+    totalPosts: promoPack.posts.length,
+    approvedCount,
+    pendingApprovalCount,
+    adjustmentRequestedCount,
+    postsWithPlaceholdersCount,
+  };
+  if (pkgDelivered && adjustmentRequestedCount === 0 && approvedCount === promoPack.posts.length) {
+    promoPack.status = "delivered";
+  } else if (adjustmentRequestedCount > 0) {
+    promoPack.status = "changes_requested";
+  } else if (approvedCount === promoPack.posts.length && promoPack.posts.length > 0) {
+    promoPack.status = "approved";
+  } else {
+    promoPack.status = "pending_founder_review";
+  }
+  promoPack.updatedAt = new Date().toISOString();
+  return promoPack;
+}
+
 function recomputePackageSummary(pkg: ReleaseCampaignPackageRecord): ReleaseCampaignPackageRecord {
   const approvedCount = pkg.deliverables.filter((d) => d.approvalStatus === "approved").length;
   const pendingApprovalCount = pkg.deliverables.filter((d) => d.approvalStatus === "pending_approval").length;
@@ -1249,10 +1403,19 @@ function recomputePackageSummary(pkg: ReleaseCampaignPackageRecord): ReleaseCamp
   };
   pkg.stageBreakdown = buildStageBreakdown(pkg.deliverables);
 
+  if (pkg.promoPack) {
+    recomputePromoPackSummary(pkg.promoPack, pkg.status === "delivered");
+  }
+
+  const promoHasAdjustments = Boolean(pkg.promoPack && pkg.promoPack.qcSummary.adjustmentRequestedCount > 0);
+  const promoUnapprovedCount = pkg.promoPack
+    ? pkg.promoPack.posts.filter((p) => p.approvalStatus !== "approved").length
+    : 0;
+
   if (pkg.status !== "delivered" && pkg.status !== "failed") {
-    if (adjustmentRequestedCount > 0) {
+    if (adjustmentRequestedCount > 0 || promoHasAdjustments) {
       pkg.status = "changes_requested";
-    } else if (approvedCount === pkg.deliverables.length && pkg.deliverables.length > 0) {
+    } else if (approvedCount === pkg.deliverables.length && pkg.deliverables.length > 0 && promoUnapprovedCount === 0) {
       pkg.status = "approved_ready_to_deliver";
       pkg.approvedAt = pkg.approvedAt || new Date().toISOString();
     } else {
@@ -1261,6 +1424,222 @@ function recomputePackageSummary(pkg: ReleaseCampaignPackageRecord): ReleaseCamp
   }
   pkg.updatedAt = new Date().toISOString();
   return pkg;
+}
+
+function extractPromoDetailsFromContext(
+  _workspaceId: string,
+  release: ReleaseRecord,
+  artistDNA: (ArtistDNARecord & Record<string, any>) | null,
+  overrideDetails?: PromoPackDetails | null
+): PromoPackDetails {
+  const social = artistDNA?.socialLinks || {};
+  const instagramHandle = typeof social.instagram === "string" && social.instagram.trim()
+    ? social.instagram.trim()
+    : typeof social.tiktok === "string" && social.tiktok.trim()
+    ? social.tiktok.trim()
+    : undefined;
+  const cleanedSocial = instagramHandle
+    ? instagramHandle.startsWith("http")
+      ? instagramHandle
+      : instagramHandle.startsWith("@")
+      ? instagramHandle
+      : `@${instagramHandle}`
+    : undefined;
+
+  const base: PromoPackDetails = {
+    bookingEmail: typeof (artistDNA as any)?.bookingEmail === "string" && (artistDNA as any).bookingEmail.trim()
+      ? (artistDNA as any).bookingEmail.trim()
+      : typeof (artistDNA as any)?.preferences?.bookingEmail === "string" && (artistDNA as any).preferences.bookingEmail.trim()
+      ? (artistDNA as any).preferences.bookingEmail.trim()
+      : undefined,
+    downloadUrl: resolveSmartLink(release, "release_day").startsWith("http")
+      ? resolveSmartLink(release, "release_day")
+      : undefined,
+    socialHandle: cleanedSocial,
+  };
+
+  if (!overrideDetails) return base;
+  const merged: PromoPackDetails = { ...base };
+  for (const key of Object.keys(PROMO_PACK_DETAILS_FIELD_LABELS) as Array<keyof PromoPackDetails>) {
+    const val = overrideDetails[key];
+    if (typeof val === "string") {
+      const clean = cleanGraphicText(val, 140);
+      if (clean) merged[key] = clean;
+      else if (val === "") delete merged[key];
+    }
+  }
+  return merged;
+}
+
+function buildPromoPackForRelease(params: {
+  release: ReleaseRecord;
+  artistDNA: (ArtistDNARecord & Record<string, any>) | null;
+  artistName: string;
+  genre: string;
+  verifiedCoverPath: string | null;
+  verifiedArtistPhotoPath: string | null;
+  primaryColor: string;
+  secondaryColor: string;
+  accentColor: string;
+  details: PromoPackDetails;
+  existingPromoPack?: ReleasePromoPackRecord;
+  actor?: { id: string; name: string; role: string };
+}): ReleasePromoPackRecord {
+  const now = new Date().toISOString();
+  const lyricExcerpt = extractRealLyricExcerpt(params.release);
+  const smartLink = resolveSmartLink(params.release, "release_day");
+  const missingFieldSet = new Set<keyof PromoPackDetails>();
+  const renderedPostTiles: Array<{
+    index: number;
+    key: PromoPackPostKey;
+    title: string;
+    compositionDirection: string;
+    hasPlaceholders: boolean;
+    pngBuffer: Buffer;
+  }> = [];
+
+  const posts: PromoPackPostRecord[] = PROMO_PACK_TEMPLATES.map((tpl) => {
+    const prev = params.existingPromoPack?.posts.find((p) => p.key === tpl.key);
+    for (const fKey of tpl.requiredRealOrPlaceholderFields) {
+      if (!String(params.details[fKey] || "").trim()) {
+        missingFieldSet.add(fKey);
+      }
+    }
+
+    const renderRes = renderPromoPackPosterPng({
+      postTemplate: tpl,
+      artistName: params.artistName,
+      releaseTitle: params.release.title,
+      releaseType: params.release.releaseType || "Single",
+      genre: params.genre,
+      releaseDate: params.release.releaseDate,
+      songStory: params.release.songStory,
+      lyrics: lyricExcerpt,
+      smartLink,
+      primaryHex: params.accentColor, // Accent primary highlight (#FF1E1E / artist DNA)
+      accentHex: params.primaryColor === "#18181B" ? "#F59E0B" : params.primaryColor,
+      secondaryHex: params.secondaryColor === "#27272A" ? "#E2E8F0" : params.secondaryColor,
+      bgHex: "#0B0C10",
+      coverPath: params.verifiedCoverPath,
+      artistPhotoPath: params.verifiedArtistPhotoPath,
+      details: params.details,
+    });
+
+    const stored = storeCoverImageBuffer({
+      workspaceId: params.release.workspaceId,
+      releaseId: params.release.id,
+      ext: ".png",
+      buffer: renderRes.buffer,
+    });
+
+    renderedPostTiles.push({
+      index: tpl.index,
+      key: tpl.key,
+      title: tpl.title,
+      compositionDirection: tpl.compositionDirection,
+      hasPlaceholders: renderRes.missingPlaceholders.length > 0,
+      pngBuffer: renderRes.buffer,
+    });
+
+    return {
+      index: tpl.index,
+      id: tpl.id,
+      key: tpl.key,
+      title: tpl.title,
+      creativePurpose: tpl.creativePurpose,
+      compositionFamilyId: tpl.compositionFamilyId,
+      compositionDirection: tpl.compositionDirection,
+      artDirectionNotes: tpl.artDirectionNotes,
+      width: 1080,
+      height: 1080,
+      aspectRatio: "1:1",
+      visualPreviewUrl: stored.publicPath,
+      visualPreviewSha256: stored.sha256,
+      visualPreviewSizeBytes: stored.sizeBytes,
+      rendererUsed: renderRes.rendererUsed,
+      usedCoverArt: renderRes.usedCoverArt,
+      usedArtistPhoto: renderRes.usedArtistPhoto,
+      hasPlaceholders: renderRes.missingPlaceholders.length > 0,
+      missingPlaceholders: renderRes.missingPlaceholders,
+      approvalStatus: prev?.approvalStatus || "pending_approval",
+      versionNumber: prev ? prev.versionNumber + 1 : 1,
+      reviewedAt: prev?.reviewedAt,
+      reviewedByName: prev?.reviewedByName,
+      founderActorId: prev?.founderActorId,
+      adjustmentReason: prev?.adjustmentReason,
+      internalFounderNote: prev?.internalFounderNote,
+      internalQcNotes: [
+        ...renderRes.rendererNotes,
+        `Artist photo used: ${renderRes.usedArtistPhoto ? "yes" : "no"}`,
+        `Cover art used: ${renderRes.usedCoverArt ? "yes" : "no"}`,
+      ],
+      deliveredAssetId: prev?.deliveredAssetId,
+      updatedAt: now,
+    };
+  });
+
+  const missingFields = Array.from(missingFieldSet).map((key) => ({
+    key,
+    label: PROMO_PACK_DETAILS_FIELD_LABELS[key].label,
+    placeholderToken: PROMO_PACK_DETAILS_FIELD_LABELS[key].placeholderToken,
+  }));
+
+  const honestNotices: string[] = [];
+  if (!params.verifiedArtistPhotoPath) {
+    honestNotices.push("No verified Artist Portrait/Photo uploaded; poster slots use release cover/illustrated silhouette without fabricating artist photography.");
+  }
+  if (!params.verifiedCoverPath) {
+    honestNotices.push("No master release cover image attached yet; vinyl/release plates use Artist DNA identity framing.");
+  }
+  if (missingFields.length > 0) {
+    honestNotices.push(
+      `${missingFields.length} real promo detail field(s) not provided (${missingFields.map((m) => m.label).slice(0, 4).join(", ")}${missingFields.length > 4 ? ", ..." : ""}) — rendered cleanly as editable placeholders with zero invented events or contacts.`
+    );
+  }
+
+  const sheetBuffer = renderPromoPackContactSheetPng({
+    artistName: params.artistName,
+    releaseTitle: params.release.title,
+    genre: params.genre,
+    paletteHexes: [params.accentColor, params.primaryColor, params.secondaryColor, "#0B0C10"],
+    honestNotice:
+      honestNotices[0] || "All 10 1080x1080 promo designs generated using verified Artist DNA and real campaign inputs.",
+    items: renderedPostTiles,
+  });
+
+  const sheetStored = storeCoverImageBuffer({
+    workspaceId: params.release.workspaceId,
+    releaseId: params.release.id,
+    ext: ".png",
+    buffer: sheetBuffer,
+  });
+
+  return recomputePromoPackSummary(
+    {
+      enabled: true,
+      libraryVersion: PROMO_PACK_LIBRARY_VERSION,
+      status: "pending_founder_review",
+      contactSheetUrl: sheetStored.publicPath,
+      contactSheetSha256: sheetStored.sha256,
+      contactSheetSizeBytes: sheetStored.sizeBytes,
+      promoDetails: params.details,
+      missingFields,
+      honestNotices,
+      usedCoverArt: Boolean(params.verifiedCoverPath),
+      usedArtistPhoto: Boolean(params.verifiedArtistPhotoPath),
+      posts,
+      qcSummary: {
+        totalPosts: posts.length,
+        approvedCount: 0,
+        pendingApprovalCount: posts.length,
+        adjustmentRequestedCount: 0,
+        postsWithPlaceholdersCount: posts.filter((p) => p.hasPlaceholders).length,
+      },
+      promoPackAssetIds: params.existingPromoPack?.promoPackAssetIds || [],
+      updatedAt: now,
+    },
+    false
+  );
 }
 
 async function maybeEnrichCopyWithGemini(params: {
@@ -1763,6 +2142,32 @@ export async function assembleReleaseCampaignPackage(params: {
       };
     });
 
+    const verifiedArtistPhotoPath = resolveVerifiedArtistPhotoPath(
+      release.workspaceId,
+      artistDNA,
+      release
+    );
+    const initialPromoDetails = extractPromoDetailsFromContext(
+      release.workspaceId,
+      release,
+      artistDNA,
+      existingPkg?.promoPack?.promoDetails
+    );
+    const promoPack = buildPromoPackForRelease({
+      release,
+      artistDNA,
+      artistName,
+      genre,
+      verifiedCoverPath,
+      verifiedArtistPhotoPath,
+      primaryColor: dnaReadiness.primaryColor,
+      secondaryColor: dnaReadiness.secondaryColor,
+      accentColor: dnaReadiness.accentColor,
+      details: initialPromoDetails,
+      existingPromoPack: existingPkg?.promoPack,
+      actor: params.actor,
+    });
+
     const sortedDates = deliverables.map((d) => d.scheduledDate).sort();
     const minOffset = Math.min(...deliverables.map((d) => d.dayOffset));
     const maxOffset = Math.max(...deliverables.map((d) => d.dayOffset));
@@ -1785,7 +2190,7 @@ export async function assembleReleaseCampaignPackage(params: {
       missingDnaFields: dnaReadiness.missingDnaFields,
       honestReadinessNotes: dnaReadiness.honestReadinessNotes,
       contextBrief: {
-        summary: `${release.title} (${release.releaseType}) by ${artistName} · ${genre} · ${maxOffset - minOffset}-day rollout (${deliverables.length} deliverables).`,
+        summary: `${release.title} (${release.releaseType}) by ${artistName} · ${genre} · ${maxOffset - minOffset}-day rollout (${deliverables.length} deliverables) + ${promoPack.posts.length}-post 1080×1080 Artist Promo Pack.`,
         sonicDirection: artistDNA?.soundDescription || `${genre} contemporary sound profile`,
         visualPalette: [dnaReadiness.primaryColor, dnaReadiness.secondaryColor, dnaReadiness.accentColor],
         compositionDirection: recommendedCompositionName,
@@ -1793,6 +2198,7 @@ export async function assembleReleaseCampaignPackage(params: {
       },
       stageBreakdown: [],
       deliverables,
+      promoPack,
       qcSummary: {
         totalDeliverables: deliverables.length,
         qcPassedCount: 0,
@@ -1806,8 +2212,8 @@ export async function assembleReleaseCampaignPackage(params: {
         fallbackUsed: aiCopy.fallbackUsed,
         modelUsed: aiCopy.modelUsed,
         summary: aiCopy.aiUsed
-          ? `Gemini (${aiCopy.modelUsed}) enriched campaign narrative hooks; deterministic render engine assembled ${deliverables.length} multi-platform master graphics.`
-          : `Deterministic Production Engine rendered all ${deliverables.length} PNG graphics, storyboard packs, and structured captions cleanly from Artist DNA & Release metadata.`,
+          ? `Gemini (${aiCopy.modelUsed}) enriched campaign narrative hooks; deterministic render engine assembled ${deliverables.length} multi-platform master graphics + 10-post 1080×1080 Promo Pack.`
+          : `Deterministic Production Engine rendered all ${deliverables.length} PNG graphics, 10-post 1080×1080 Artist Promo Pack, storyboard packs, and structured captions cleanly from Artist DNA & Release metadata.`,
       },
       requestedAt: now,
       requestedByUserId: params.actor.id,
@@ -2086,14 +2492,35 @@ export function approveAllCampaignDeliverables(params: {
     };
   });
 
-  if (pkg.deliverables.every((d) => d.approvalStatus === "approved")) {
+  if (pkg.promoPack) {
+    pkg.promoPack.posts = pkg.promoPack.posts.map((p) => {
+      if (p.approvalStatus === "approved") return p;
+      if (p.approvalStatus === "adjustment_requested" && !params.resolveAdjustments) {
+        return p;
+      }
+      return {
+        ...p,
+        approvalStatus: "approved",
+        adjustmentReason: undefined,
+        reviewedAt: now,
+        reviewedByName: params.actor.name,
+        founderActorId: params.actor.id,
+      };
+    });
+  }
+
+  const allDeliverablesApproved = pkg.deliverables.every((d) => d.approvalStatus === "approved");
+  const allPromoApproved = !pkg.promoPack || pkg.promoPack.posts.every((p) => p.approvalStatus === "approved");
+  if (allDeliverablesApproved && allPromoApproved) {
     pkg.approvedAt = now;
     pkg.approvedByName = params.actor.name;
   }
 
   recomputePackageSummary(pkg);
   db.setReleaseCampaignPackage(release.id, release.workspaceId, pkg);
-  const remainingBlockedCount = pkg.deliverables.filter((d) => d.approvalStatus !== "approved").length;
+  const remainingBlockedCount =
+    pkg.deliverables.filter((d) => d.approvalStatus !== "approved").length +
+    (pkg.promoPack ? pkg.promoPack.posts.filter((p) => p.approvalStatus !== "approved").length : 0);
 
   return {
     campaignPackage: pkg,
@@ -2147,6 +2574,22 @@ export function deliverCampaignPackageToArtist(params: {
     err.statusCode = 409;
     err.code = "FOUNDER_APPROVAL_REQUIRED";
     err.blockingKeys = unapproved.map((d) => d.key);
+    throw err;
+  }
+
+  const unapprovedPromo = pkg.promoPack
+    ? pkg.promoPack.posts.filter((p) => p.approvalStatus !== "approved")
+    : [];
+  if (unapprovedPromo.length > 0) {
+    const err: any = new Error(
+      `Founder approval required before delivery: ${unapprovedPromo.length} 10-Post Promo Pack item(s) still require approval or adjustment resolution (${unapprovedPromo
+        .slice(0, 4)
+        .map((p) => p.title)
+        .join(", ")}).`
+    );
+    err.statusCode = 409;
+    err.code = "PROMO_PACK_APPROVAL_REQUIRED";
+    err.blockingKeys = unapprovedPromo.map((p) => p.key);
     throw err;
   }
 
@@ -2253,6 +2696,51 @@ export function deliverCampaignPackageToArtist(params: {
     return next;
   });
 
+  // Provision Library Assets for delivered 10-Post 1080x1080 Promo Pack items (tracked separately from rollout createdAssetIds)
+  if (pkg.promoPack) {
+    const promoPackAssetIds: string[] = [];
+    pkg.promoPack.posts = pkg.promoPack.posts.map((post) => {
+      const nextPost = { ...post };
+      const existingPromoAsset = existingAssets.find(
+        (a) =>
+          a.releaseId === release.id &&
+          a.metadata?.source === "release_promo_pack" &&
+          a.metadata?.promoPostKey === post.key &&
+          Number(a.metadata?.versionNumber || 1) === post.versionNumber
+      );
+      if (existingPromoAsset) {
+        nextPost.deliveredAssetId = existingPromoAsset.id;
+      } else {
+        const createdPromoAsset = db.createAsset(release.workspaceId, {
+          name: `${release.title} — Promo ${String(post.index).padStart(2, "0")}: ${post.title} (v${post.versionNumber})`,
+          category: "image",
+          url: post.visualPreviewUrl,
+          size: post.visualPreviewSizeBytes || 4096,
+          dimensions: "1080×1080",
+          mimeType: "image/png",
+          fileExtension: "png",
+          tags: ["promo-pack", "1080x1080", post.key],
+          releaseId: release.id,
+          assetKind: "deliverable",
+          visibility: "workspace_shared",
+          metadata: {
+            source: "release_promo_pack",
+            releaseId: release.id,
+            promoPostKey: post.key,
+            versionNumber: post.versionNumber,
+            compositionDirection: post.compositionDirection,
+          },
+        });
+        nextPost.deliveredAssetId = createdPromoAsset.id;
+        promoPackAssetIds.push(createdPromoAsset.id);
+      }
+      return nextPost;
+    });
+    pkg.promoPack.promoPackAssetIds = Array.from(
+      new Set([...(pkg.promoPack.promoPackAssetIds || []), ...promoPackAssetIds])
+    );
+  }
+
   const now = new Date().toISOString();
   pkg.status = "delivered";
   pkg.approvedAt = pkg.approvedAt || now;
@@ -2346,6 +2834,16 @@ export function sanitizeCampaignPackageForArtist(
     return {
       ...baseSummary,
       deliverables: [],
+      promoPack: pkg.promoPack
+        ? {
+            enabled: true,
+            delivered: false,
+            libraryVersion: pkg.promoPack.libraryVersion,
+            status: pkg.promoPack.status,
+            postCount: pkg.promoPack.posts.length,
+            posts: [],
+          }
+        : undefined,
       statusMessage:
         pkg.status === "changes_requested"
           ? "KeedoHub Studio is refining selected items before final founder release approval."
@@ -2357,7 +2855,7 @@ export function sanitizeCampaignPackageForArtist(
 
   return {
     ...baseSummary,
-    statusMessage: `All ${pkg.deliverables.length} campaign assets, captions, and schedule posts are delivered and ready to execute.`,
+    statusMessage: `All ${pkg.deliverables.length} campaign assets, 10-post 1080×1080 Promo Pack, captions, and schedule posts are delivered and ready to execute.`,
     deliverables: pkg.deliverables.map((d) => ({
       key: d.key,
       templateId: d.templateId,
@@ -2395,6 +2893,47 @@ export function sanitizeCampaignPackageForArtist(
       artistNote: d.artistNote,
       artistUpdatedAt: d.artistUpdatedAt,
     })),
+    promoPack: pkg.promoPack
+      ? {
+          enabled: true,
+          delivered: true,
+          libraryVersion: pkg.promoPack.libraryVersion,
+          status: pkg.promoPack.status,
+          contactSheetUrl: pkg.promoPack.contactSheetUrl,
+          contactSheetSha256: pkg.promoPack.contactSheetSha256,
+          contactSheetSizeBytes: pkg.promoPack.contactSheetSizeBytes,
+          promoDetails: pkg.promoPack.promoDetails,
+          missingFields: pkg.promoPack.missingFields,
+          honestNotices: pkg.promoPack.honestNotices,
+          usedCoverArt: pkg.promoPack.usedCoverArt,
+          usedArtistPhoto: pkg.promoPack.usedArtistPhoto,
+          qcSummary: pkg.promoPack.qcSummary,
+          posts: pkg.promoPack.posts.map((p) => ({
+            index: p.index,
+            id: p.id,
+            key: p.key,
+            title: p.title,
+            creativePurpose: p.creativePurpose,
+            compositionFamilyId: p.compositionFamilyId,
+            compositionDirection: p.compositionDirection,
+            artDirectionNotes: p.artDirectionNotes,
+            width: p.width,
+            height: p.height,
+            aspectRatio: p.aspectRatio,
+            visualPreviewUrl: p.visualPreviewUrl,
+            visualPreviewSha256: p.visualPreviewSha256,
+            visualPreviewSizeBytes: p.visualPreviewSizeBytes,
+            usedCoverArt: p.usedCoverArt,
+            usedArtistPhoto: p.usedArtistPhoto,
+            hasPlaceholders: p.hasPlaceholders,
+            missingPlaceholders: p.missingPlaceholders,
+            versionNumber: p.versionNumber,
+            deliveredAssetId: p.deliveredAssetId,
+            updatedAt: p.updatedAt,
+          })),
+          updatedAt: pkg.promoPack.updatedAt,
+        }
+      : undefined,
   };
 }
 
@@ -2494,3 +3033,354 @@ export function buildCampaignDeliverableTextExport(
 
   return lines.join("\n");
 }
+
+// ============================================================================
+// 10-POST PROMO PACK OPERATIONS (UPDATE DETAILS, REVIEW, APPROVE, ZIP EXPORT)
+// ============================================================================
+
+export function updatePromoPackDetails(params: {
+  releaseId: string;
+  details: PromoPackDetails;
+  actor: { id: string; name: string; role: string };
+  preserveApprovals?: boolean;
+}): ReleaseCampaignPackageRecord {
+  const release = db.getReleaseByIdGlobal(params.releaseId);
+  if (!release || !release.campaignPackage) {
+    const err: any = new Error("Campaign package not found for this release");
+    err.statusCode = 404;
+    throw err;
+  }
+
+  const pkg = release.campaignPackage as ReleaseCampaignPackageRecord;
+  const artistDNA = db.getArtistDNA(release.workspaceId);
+  const verifiedCoverPath = resolveVerifiedCoverPath(release.coverUrl);
+  const verifiedArtistPhotoPath = resolveVerifiedArtistPhotoPath(release.workspaceId, artistDNA, release);
+  const dnaReadiness = evaluateDnaReadiness(release, artistDNA, verifiedCoverPath);
+  const genre = release.genre || artistDNA?.genre || "Contemporary";
+
+  const existingDetails = pkg.promoPack?.promoDetails || {};
+  const nextDetails = extractPromoDetailsFromContext(release.workspaceId, release, artistDNA, {
+    ...existingDetails,
+    ...(params.details || {}),
+  });
+
+  const nextPromoPack = buildPromoPackForRelease({
+    release,
+    artistDNA,
+    artistName: pkg.artistName,
+    genre,
+    verifiedCoverPath,
+    verifiedArtistPhotoPath,
+    primaryColor: dnaReadiness.primaryColor,
+    secondaryColor: dnaReadiness.secondaryColor,
+    accentColor: dnaReadiness.accentColor,
+    details: nextDetails,
+    existingPromoPack: pkg.promoPack,
+    actor: params.actor,
+  });
+
+  if (params.preserveApprovals && pkg.status === "delivered") {
+    nextPromoPack.posts = nextPromoPack.posts.map((p) => ({
+      ...p,
+      approvalStatus: "approved",
+    }));
+  }
+
+  pkg.promoPack = nextPromoPack;
+  recomputePackageSummary(pkg);
+  db.setReleaseCampaignPackage(release.id, release.workspaceId, pkg);
+  return pkg;
+}
+
+export function reviewPromoPackPost(params: {
+  releaseId: string;
+  postKey: string;
+  action: "approve" | "request_adjustment" | "regenerate";
+  note?: string;
+  directionOverride?: string;
+  detailsOverride?: PromoPackDetails;
+  actor: { id: string; name: string; role: string };
+}): ReleaseCampaignPackageRecord {
+  const release = db.getReleaseByIdGlobal(params.releaseId);
+  if (!release || !release.campaignPackage) {
+    const err: any = new Error("Campaign package not found for this release");
+    err.statusCode = 404;
+    throw err;
+  }
+
+  const pkg = release.campaignPackage as ReleaseCampaignPackageRecord;
+  if (!pkg.promoPack) {
+    const err: any = new Error("10-Post Promo Pack has not been assembled for this release yet");
+    err.statusCode = 404;
+    throw err;
+  }
+
+  const idx = pkg.promoPack.posts.findIndex((p) => p.key === params.postKey || p.id === params.postKey);
+  if (idx === -1) {
+    const err: any = new Error(`Promo Pack post "${params.postKey}" not found`);
+    err.statusCode = 404;
+    throw err;
+  }
+
+  const target = { ...pkg.promoPack.posts[idx] };
+  const now = new Date().toISOString();
+
+  if (params.action === "approve") {
+    target.approvalStatus = "approved";
+    target.adjustmentReason = undefined;
+    target.reviewedAt = now;
+    target.reviewedByName = params.actor.name;
+    target.founderActorId = params.actor.id;
+    if (params.note) target.internalFounderNote = params.note.trim().slice(0, 600);
+    pkg.promoPack.posts[idx] = target;
+  } else if (params.action === "request_adjustment") {
+    const reason = (params.note || params.directionOverride || "").trim();
+    if (!reason) {
+      const err: any = new Error("Adjustment reason is required when requesting an adjustment");
+      err.statusCode = 400;
+      throw err;
+    }
+    target.approvalStatus = "adjustment_requested";
+    target.adjustmentReason = reason.slice(0, 600);
+    target.reviewedAt = now;
+    target.reviewedByName = params.actor.name;
+    target.founderActorId = params.actor.id;
+    pkg.promoPack.posts[idx] = target;
+    if (pkg.status === "delivered") {
+      pkg.status = "changes_requested";
+    }
+  } else if (params.action === "regenerate") {
+    const tpl = getPromoPackTemplateByKey(target.key);
+    if (!tpl) {
+      const err: any = new Error("Promo Pack post template definition missing");
+      err.statusCode = 500;
+      throw err;
+    }
+    const artistDNA = db.getArtistDNA(release.workspaceId);
+    const verifiedCoverPath = resolveVerifiedCoverPath(release.coverUrl);
+    const verifiedArtistPhotoPath = resolveVerifiedArtistPhotoPath(release.workspaceId, artistDNA, release);
+    const dnaReadiness = evaluateDnaReadiness(release, artistDNA, verifiedCoverPath);
+    const genre = release.genre || artistDNA?.genre || "Contemporary";
+
+    const mergedDetails = extractPromoDetailsFromContext(release.workspaceId, release, artistDNA, {
+      ...pkg.promoPack.promoDetails,
+      ...(params.detailsOverride || {}),
+    });
+    pkg.promoPack.promoDetails = mergedDetails;
+
+    const guidance = (params.directionOverride || params.note || target.adjustmentReason || "").trim();
+    const nextVersion = (target.versionNumber || 1) + 1;
+
+    const renderRes = renderPromoPackPosterPng({
+      postTemplate: tpl,
+      artistName: pkg.artistName,
+      releaseTitle: release.title,
+      releaseType: release.releaseType || "Single",
+      genre,
+      releaseDate: release.releaseDate,
+      songStory: guidance ? `${guidance} — ${release.songStory || ""}` : release.songStory,
+      lyrics: extractRealLyricExcerpt(release),
+      smartLink: resolveSmartLink(release, "release_day"),
+      primaryHex: dnaReadiness.accentColor,
+      accentHex: dnaReadiness.primaryColor === "#18181B" ? "#F59E0B" : dnaReadiness.primaryColor,
+      secondaryHex: dnaReadiness.secondaryColor === "#27272A" ? "#E2E8F0" : dnaReadiness.secondaryColor,
+      bgHex: "#0B0C10",
+      coverPath: verifiedCoverPath,
+      artistPhotoPath: verifiedArtistPhotoPath,
+      details: mergedDetails,
+      seedOffset: nextVersion,
+    });
+
+    const stored = storeCoverImageBuffer({
+      workspaceId: release.workspaceId,
+      releaseId: release.id,
+      ext: ".png",
+      buffer: renderRes.buffer,
+    });
+
+    target.versionNumber = nextVersion;
+    target.visualPreviewUrl = stored.publicPath;
+    target.visualPreviewSha256 = stored.sha256;
+    target.visualPreviewSizeBytes = stored.sizeBytes;
+    target.rendererUsed = renderRes.rendererUsed;
+    target.usedCoverArt = renderRes.usedCoverArt;
+    target.usedArtistPhoto = renderRes.usedArtistPhoto;
+    target.hasPlaceholders = renderRes.missingPlaceholders.length > 0;
+    target.missingPlaceholders = renderRes.missingPlaceholders;
+    target.approvalStatus = "pending_approval";
+    target.adjustmentReason = undefined;
+    target.reviewedAt = now;
+    target.reviewedByName = params.actor.name;
+    target.founderActorId = params.actor.id;
+    target.internalFounderNote = guidance ? `Regenerated (${guidance})` : "Regenerated cleanly";
+    target.internalQcNotes = [
+      ...renderRes.rendererNotes,
+      `Artist photo used: ${renderRes.usedArtistPhoto ? "yes" : "no"}`,
+      `Cover art used: ${renderRes.usedCoverArt ? "yes" : "no"}`,
+    ];
+    target.updatedAt = now;
+    pkg.promoPack.posts[idx] = target;
+
+    // Refresh Contact Sheet PNG cleanly so updated post is immediately visible
+    const tileItems = pkg.promoPack.posts.map((p) => ({
+      index: p.index,
+      key: p.key,
+      title: p.title,
+      compositionDirection: p.compositionDirection,
+      hasPlaceholders: p.hasPlaceholders,
+      pngBuffer: readPromoPackPostPngBuffer(release.workspaceId, p) || renderRes.buffer,
+    }));
+    const sheetBuf = renderPromoPackContactSheetPng({
+      artistName: pkg.artistName,
+      releaseTitle: release.title,
+      genre,
+      paletteHexes: [dnaReadiness.accentColor, dnaReadiness.primaryColor, dnaReadiness.secondaryColor, "#0B0C10"],
+      honestNotice: pkg.promoPack.honestNotices[0] || "10-Post 1080x1080 Artist Promo Pack",
+      items: tileItems,
+    });
+    const sheetStored = storeCoverImageBuffer({
+      workspaceId: release.workspaceId,
+      releaseId: release.id,
+      ext: ".png",
+      buffer: sheetBuf,
+    });
+    pkg.promoPack.contactSheetUrl = sheetStored.publicPath;
+    pkg.promoPack.contactSheetSha256 = sheetStored.sha256;
+    pkg.promoPack.contactSheetSizeBytes = sheetStored.sizeBytes;
+
+    if (pkg.status === "delivered") {
+      pkg.status = "pending_founder_review";
+    }
+  }
+
+  recomputePackageSummary(pkg);
+  db.setReleaseCampaignPackage(release.id, release.workspaceId, pkg);
+  return pkg;
+}
+
+export function approveAllPromoPackPosts(params: {
+  releaseId: string;
+  actor: { id: string; name: string; role: string };
+  resolveAdjustments?: boolean;
+}): {
+  campaignPackage: ReleaseCampaignPackageRecord;
+  approvedNowCount: number;
+  remainingBlockedCount: number;
+} {
+  const release = db.getReleaseByIdGlobal(params.releaseId);
+  if (!release || !release.campaignPackage || !(release.campaignPackage as ReleaseCampaignPackageRecord).promoPack) {
+    const err: any = new Error("Promo pack not found for this release");
+    err.statusCode = 404;
+    throw err;
+  }
+
+  const pkg = release.campaignPackage as ReleaseCampaignPackageRecord;
+  const now = new Date().toISOString();
+  let approvedNowCount = 0;
+
+  pkg.promoPack!.posts = pkg.promoPack!.posts.map((p) => {
+    if (p.approvalStatus === "approved") return p;
+    if (p.approvalStatus === "adjustment_requested" && !params.resolveAdjustments) {
+      return p;
+    }
+    approvedNowCount += 1;
+    return {
+      ...p,
+      approvalStatus: "approved",
+      adjustmentReason: undefined,
+      reviewedAt: now,
+      reviewedByName: params.actor.name,
+      founderActorId: params.actor.id,
+    };
+  });
+
+  recomputePackageSummary(pkg);
+  db.setReleaseCampaignPackage(release.id, release.workspaceId, pkg);
+  const remainingBlockedCount = pkg.promoPack!.posts.filter((p) => p.approvalStatus !== "approved").length;
+  return {
+    campaignPackage: pkg,
+    approvedNowCount,
+    remainingBlockedCount,
+  };
+}
+
+export function readPromoPackPostPngBuffer(
+  _workspaceId: string,
+  post: PromoPackPostRecord
+): Buffer | null {
+  const pathOnDisk = resolveVerifiedCoverPath(post.visualPreviewUrl);
+  if (pathOnDisk && fs.existsSync(pathOnDisk)) {
+    return fs.readFileSync(pathOnDisk);
+  }
+  return null;
+}
+
+export function readPromoPackContactSheetBuffer(pkg: ReleaseCampaignPackageRecord): Buffer | null {
+  if (!pkg.promoPack?.contactSheetUrl) return null;
+  const pathOnDisk = resolveVerifiedCoverPath(pkg.promoPack.contactSheetUrl);
+  if (pathOnDisk && fs.existsSync(pathOnDisk)) {
+    return fs.readFileSync(pathOnDisk);
+  }
+  return null;
+}
+
+export function buildPromoPackZipArchive(pkg: ReleaseCampaignPackageRecord): Buffer {
+  if (!pkg.promoPack) {
+    const err: any = new Error("Promo Pack not assembled");
+    err.statusCode = 404;
+    throw err;
+  }
+  const safeBase = `${pkg.artistName}_${pkg.releaseTitle}`
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "")
+    .slice(0, 40) || "artist_promo_pack";
+
+  const entries: Array<{ name: string; data: Buffer }> = [];
+
+  const sheetBuf = readPromoPackContactSheetBuffer(pkg);
+  if (sheetBuf) {
+    entries.push({
+      name: `${safeBase}_00_contact_sheet.png`,
+      data: sheetBuf,
+    });
+  }
+
+  for (const post of pkg.promoPack.posts) {
+    const buf = readPromoPackPostPngBuffer(pkg.workspaceId, post);
+    if (buf) {
+      const idxStr = String(post.index).padStart(2, "0");
+      entries.push({
+        name: `${safeBase}_${idxStr}_${post.key}_1080x1080.png`,
+        data: buf,
+      });
+    }
+  }
+
+  const readmeLines = [
+    `KEEDOHUB — 10-POST ARTIST PROMO PACK (1080x1080)`,
+    `================================================`,
+    `Artist: ${pkg.artistName}`,
+    `Release: ${pkg.releaseTitle} (${pkg.releaseDate})`,
+    `Library Version: ${pkg.promoPack.libraryVersion}`,
+    ``,
+    `INCLUDED DESIGNS:`,
+    ...pkg.promoPack.posts.map(
+      (p) =>
+        `${String(p.index).padStart(2, "0")}. ${p.title} (${p.width}x${p.height}) — ${p.compositionDirection}${
+          p.hasPlaceholders ? ` | Placeholders: ${p.missingPlaceholders.join(", ")}` : ""
+        }`
+    ),
+    ``,
+    `HONEST READINESS & MISSING PLACEHOLDERS:`,
+    ...(pkg.promoPack.honestNotices.length > 0 ? pkg.promoPack.honestNotices : ["All artwork & metadata populated."]),
+  ];
+
+  entries.push({
+    name: `${safeBase}_README_AND_SPECS.txt`,
+    data: Buffer.from(readmeLines.join("\n"), "utf8"),
+  });
+
+  return buildStoredZipArchive(entries);
+}
+

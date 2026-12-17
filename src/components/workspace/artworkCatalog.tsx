@@ -216,67 +216,94 @@ export const DirectionArtworkPreview: React.FC<DirectionPreviewProps> = ({
         aria-hidden="true"
       >
         <defs>
-          <radialGradient id={`glow-${patternId}`} cx="50%" cy="42%" r="60%">
-            <stop offset="0%" stopColor={c1} stopOpacity="0.45" />
-            <stop offset="55%" stopColor={c2} stopOpacity="0.18" />
+          <radialGradient id={`glow-${patternId}`} cx="50%" cy="42%" r="62%">
+            <stop offset="0%" stopColor={c1} stopOpacity="0.48" />
+            <stop offset="52%" stopColor={c2} stopOpacity="0.2" />
             <stop offset="100%" stopColor={c0} stopOpacity="0" />
           </radialGradient>
-          <pattern id={patternId} width="10" height="10" patternUnits="userSpaceOnUse">
-            <circle cx="2" cy="2" r="1.1" fill={c3} fillOpacity="0.16" />
+          <linearGradient id={`chrome-${patternId}`} x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.95" />
+            <stop offset="45%" stopColor="#94A3B8" stopOpacity="0.85" />
+            <stop offset="100%" stopColor="#0F172A" stopOpacity="0.9" />
+          </linearGradient>
+          <pattern id={patternId} width="9" height="9" patternUnits="userSpaceOnUse">
+            <circle cx="2" cy="2" r="1.15" fill={c3} fillOpacity="0.16" />
           </pattern>
         </defs>
 
         <rect width="320" height="200" fill={c0} />
         <rect width="320" height="200" fill={`url(#glow-${patternId})`} />
         <rect width="320" height="200" fill={`url(#${patternId})`} />
+        {/* Subtle distressed edge frame */}
+        <rect x="8" y="8" width="304" height="184" fill="none" stroke={c3} strokeOpacity="0.12" strokeWidth="1" />
+
+        {directionId === "narrative-hip-hop-comic" && (
+          <>
+            <polygon points="0,150 120,130 320,168 320,200 0,200" fill={c3} fillOpacity="0.12" />
+            <circle cx="230" cy="58" r="42" fill={c1} fillOpacity="0.88" />
+            <circle cx="230" cy="58" r="52" fill="none" stroke={c2} strokeWidth="2" strokeDasharray="5 3" />
+            {/* Expressive character silhouette with comic framing */}
+            <path d="M70 200 C 74 135, 110 115, 160 115 C 210 115, 246 135, 250 200 Z" fill={c0} stroke={c3} strokeWidth="3.5" />
+            <polygon points="120,115 160,82 200,115" fill={c2} stroke={c1} strokeWidth="3" />
+            <rect x="36" y="28" width="64" height="64" transform="rotate(-12 68 60)" fill={c3} fillOpacity="0.9" stroke={c0} strokeWidth="3.5" />
+            <path d="M12 138 Q 160 98 308 142" fill="none" stroke={`url(#chrome-${patternId})`} strokeWidth="3" />
+          </>
+        )}
 
         {directionId === "surreal-comic-universe" && (
           <>
-            <circle cx="228" cy="64" r="46" fill={c2} fillOpacity="0.88" />
-            <circle cx="228" cy="64" r="56" fill="none" stroke={c3} strokeWidth="2" strokeDasharray="6 4" />
-            <polygon points="36,196 138,76 238,196" fill={c1} fillOpacity="0.86" stroke={c0} strokeWidth="4" />
-            <rect x="86" y="42" width="54" height="54" transform="rotate(-14 113 69)" fill={c3} fillOpacity="0.9" stroke={c0} strokeWidth="4" />
-            <path d="M18 148 Q 160 110 302 152" fill="none" stroke={c3} strokeWidth="3" />
+            <polygon points="0,164 118,144 320,178 320,200 0,200" fill={c3} fillOpacity="0.09" />
+            <circle cx="228" cy="64" r="46" fill={c2} fillOpacity="0.9" />
+            <circle cx="228" cy="64" r="57" fill="none" stroke={c3} strokeWidth="2" strokeDasharray="6 4" />
+            <polygon points="34,198 136,72 242,198" fill={c1} fillOpacity="0.88" stroke={c0} strokeWidth="4" />
+            <polygon points="44,198 136,86 154,198" fill={c0} fillOpacity="0.32" />
+            <rect x="82" y="38" width="56" height="56" transform="rotate(-14 110 66)" fill={c3} fillOpacity="0.92" stroke={c0} strokeWidth="4" />
+            <path d="M16 148 Q 160 108 304 152" fill="none" stroke={`url(#chrome-${patternId})`} strokeWidth="3.5" />
           </>
         )}
 
         {directionId === "illustrated-rap-character" && (
           <>
-            <rect x="0" y="132" width="320" height="68" fill={c1} fillOpacity="0.22" />
-            <circle cx="160" cy="84" r="58" fill={c2} fillOpacity="0.92" />
-            <path d="M104 200 C 110 132, 210 132, 216 200 Z" fill={c0} stroke={c3} strokeWidth="3.5" />
-            <circle cx="160" cy="86" r="24" fill={c0} stroke={c3} strokeWidth="3.5" />
-            <path d="M138 78 L182 78" stroke={c1} strokeWidth="5" strokeLinecap="round" />
-            <rect x="28" y="34" width="24" height="72" fill={c1} fillOpacity="0.7" />
-            <rect x="268" y="48" width="20" height="56" fill={c3} fillOpacity="0.28" />
+            <polygon points="0,136 96,126 218,142 320,124 320,200 0,200" fill={c1} fillOpacity="0.22" />
+            <circle cx="160" cy="84" r="60" fill={c2} fillOpacity="0.9" />
+            <circle cx="160" cy="84" r="69" fill="none" stroke={c3} strokeOpacity="0.3" strokeWidth="1.5" strokeDasharray="4 4" />
+            {/* Layered shoulders + jawline silhouette with rim-light */}
+            <path d="M98 200 C 102 142, 128 128, 160 128 C 192 128, 218 142, 222 200 Z" fill={c0} stroke={c3} strokeWidth="3.5" />
+            <path d="M138 128 L160 152 L182 128" fill="none" stroke={`url(#chrome-${patternId})`} strokeWidth="3.5" />
+            <path d="M136 82 C 136 62, 184 62, 184 82 L182 102 C 180 116, 140 116, 138 102 Z" fill={c0} stroke={c3} strokeWidth="3.5" />
+            <path d="M138 78 L182 78" stroke={c1} strokeWidth="5.5" strokeLinecap="round" />
+            <rect x="26" y="30" width="22" height="78" fill={c1} fillOpacity="0.72" />
+            <rect x="266" y="42" width="24" height="62" fill={c3} fillOpacity="0.22" stroke={c3} strokeOpacity="0.35" strokeWidth="1" />
           </>
         )}
 
         {directionId === "graphic-novel-cinematic" && (
           <>
-            <polygon points="0,0 190,0 110,200 0,200" fill={c1} fillOpacity="0.28" />
-            <rect x="200" y="28" width="84" height="172" fill={c2} fillOpacity="0.24" stroke={c3} strokeOpacity="0.35" strokeWidth="1.5" />
-            <path d="M68 200 L108 82 L148 112 L176 200 Z" fill={c0} stroke={c3} strokeWidth="2.5" />
-            <circle cx="114" cy="64" r="16" fill={c3} />
+            <polygon points="0,0 194,0 112,200 0,200" fill={c1} fillOpacity="0.28" />
+            <rect x="198" y="24" width="88" height="176" fill={c2} fillOpacity="0.22" stroke={c3} strokeOpacity="0.4" strokeWidth="1.5" />
+            <path d="M64 200 L108 82 L134 94 L148 112 L178 200 Z" fill={c0} stroke={c3} strokeWidth="2.5" />
+            <path d="M108 82 L124 200 L178 200 L148 112 Z" fill={c1} fillOpacity="0.22" />
+            <circle cx="114" cy="62" r="16" fill={c3} />
             <line x1="0" y1="158" x2="320" y2="124" stroke={c1} strokeWidth="2.5" />
           </>
         )}
 
         {directionId === "psychedelic-fantasy" && (
           <>
-            <circle cx="160" cy="96" r="64" fill="none" stroke={c2} strokeWidth="3" />
-            <circle cx="160" cy="96" r="42" fill={c1} fillOpacity="0.65" stroke={c3} strokeWidth="2" />
+            <circle cx="160" cy="96" r="66" fill="none" stroke={c2} strokeWidth="3" />
+            <circle cx="160" cy="96" r="44" fill={c1} fillOpacity="0.68" stroke={c3} strokeWidth="2" />
             <path d="M20 176 Q 90 92 160 144 T 300 112" fill="none" stroke={c2} strokeWidth="5" />
             <path d="M20 194 Q 100 120 176 164 T 304 146" fill="none" stroke={c3} strokeOpacity="0.7" strokeWidth="2.5" />
-            <circle cx="84" cy="52" r="14" fill={c3} fillOpacity="0.85" />
+            <circle cx="84" cy="52" r="14" fill={c3} fillOpacity="0.88" />
           </>
         )}
 
         {directionId === "neo-graffiti-illustration" && (
           <>
-            <polygon points="18,162 276,26 304,68 46,204" fill={c1} fillOpacity="0.82" />
-            <polygon points="44,44 148,28 134,110 26,96" fill={c2} fillOpacity="0.85" stroke={c0} strokeWidth="4" />
-            <path d="M96 170 L176 62 L236 168 Z" fill={c3} fillOpacity="0.92" stroke={c0} strokeWidth="4" />
+            <polygon points="18,162 276,26 304,68 46,204" fill={c1} fillOpacity="0.84" />
+            <polygon points="40,44 150,26 134,112 24,96" fill={c2} fillOpacity="0.86" stroke={c0} strokeWidth="4" />
+            <path d="M96 172 L176 62 L236 168 Z" fill={c3} fillOpacity="0.92" stroke={c0} strokeWidth="4" />
+            <rect x="210" y="20" width="76" height="22" transform="rotate(14 248 31)" fill={c3} fillOpacity="0.28" stroke={c3} strokeOpacity="0.45" strokeWidth="1" />
             <circle cx="242" cy="140" r="22" fill={c0} stroke={c2} strokeWidth="4" />
           </>
         )}
@@ -292,17 +319,17 @@ export const DirectionArtworkPreview: React.FC<DirectionPreviewProps> = ({
 
         {directionId === "dark-illustrated-mythology" && (
           <>
-            <polygon points="160,22 232,174 88,174" fill="none" stroke={c2} strokeWidth="3" />
+            <polygon points="160,20 234,176 86,176" fill="none" stroke={`url(#chrome-${patternId})`} strokeWidth="3" />
             <circle cx="160" cy="88" r="26" fill={c1} fillOpacity="0.88" stroke={c3} strokeWidth="2" />
             <path d="M112 186 L160 96 L208 186 Z" fill={c0} stroke={c2} strokeWidth="2.5" />
-            <line x1="60" y1="88" x2="260" y2="88" stroke={c3} strokeOpacity="0.35" strokeWidth="1.5" />
+            <line x1="56" y1="88" x2="264" y2="88" stroke={c3} strokeOpacity="0.38" strokeWidth="1.5" />
           </>
         )}
 
         {directionId === "experimental-afrofuturist" && (
           <>
             <circle cx="160" cy="92" r="56" fill="none" stroke={c1} strokeWidth="5" />
-            <circle cx="160" cy="92" r="36" fill={c2} fillOpacity="0.88" />
+            <circle cx="160" cy="92" r="36" fill={c2} fillOpacity="0.9" />
             <polygon points="160,26 196,92 160,158 124,92" fill={c0} stroke={c3} strokeWidth="3" />
             <path d="M40 168 L112 132 L208 132 L280 168" fill="none" stroke={c1} strokeWidth="3" />
           </>
@@ -310,7 +337,7 @@ export const DirectionArtworkPreview: React.FC<DirectionPreviewProps> = ({
 
         {directionId === "hand-inked-underground" && (
           <>
-            <rect x="18" y="18" width="284" height="164" fill="none" stroke={c1} strokeWidth="3" strokeDasharray="10 4" />
+            <polygon points="14,16 306,14 298,184 18,180" fill="none" stroke={c1} strokeWidth="2.5" strokeDasharray="10 4" />
             <path d="M54 166 C 88 54, 154 54, 184 166" fill="none" stroke={c1} strokeWidth="5" />
             <circle cx="218" cy="78" r="28" fill={c2} stroke={c1} strokeWidth="3.5" />
             <line x1="36" y1="126" x2="284" y2="92" stroke={c1} strokeWidth="2.5" />
@@ -321,12 +348,13 @@ export const DirectionArtworkPreview: React.FC<DirectionPreviewProps> = ({
           <>
             <circle cx="212" cy="64" r="32" fill={c2} fillOpacity="0.88" />
             <path d="M0 132 Q 96 102 182 138 T 320 120 L 320 200 L 0 200 Z" fill={c1} fillOpacity="0.55" />
-            <path d="M0 156 Q 112 132 214 162 T 320 148 L 320 200 L 0 200 Z" fill={c0} fillOpacity="0.85" />
+            <path d="M0 156 Q 112 132 214 162 T 320 148 L 320 200 L 0 200 Z" fill={c0} stroke={c0} fillOpacity="0.85" />
             <rect x="92" y="114" width="12" height="36" fill={c3} fillOpacity="0.9" />
           </>
         )}
 
         {![
+          "narrative-hip-hop-comic",
           "surreal-comic-universe",
           "illustrated-rap-character",
           "graphic-novel-cinematic",

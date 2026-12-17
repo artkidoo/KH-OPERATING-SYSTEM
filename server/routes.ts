@@ -165,10 +165,18 @@ import {
   updateArtistDeliverableProgress,
   buildCampaignDeliverableTextExport,
   renderCampaignVariantPngBuffer,
+  updatePromoPackDetails,
+  reviewPromoPackPost,
+  approveAllPromoPackPosts,
+  buildPromoPackZipArchive,
+  readPromoPackContactSheetBuffer,
+  readPromoPackPostPngBuffer,
 } from "./domain/releaseCampaignEngine.js";
 import {
   CAMPAIGN_TEMPLATE_LIBRARY_VERSION,
   CAMPAIGN_TEMPLATES,
+  PROMO_PACK_LIBRARY_VERSION,
+  PROMO_PACK_TEMPLATES,
 } from "./domain/campaignTemplates.js";
 import {
   BRAND_INDUSTRIES,
@@ -3656,6 +3664,127 @@ apiRouter.get(
   }
 );
 
+// --- Artist 10-Post Promo Pack Routes (Strict Post-Delivery Privacy Gate) ---
+apiRouter.put(
+  "/workspaces/:workspaceId/releases/:releaseId/promo-pack/details",
+  requireAuth,
+  requireWorkspaceAccess,
+  requireWorkspaceIdentity("artist"),
+  async (req: AuthenticatedRequest, res: Response) => {
+    if (!canEditWorkspaceContent(req.user!, req.params.workspaceId)) {
+      return res.status(403).json({ error: "Forbidden: Insufficient permissions to update promo pack details" });
+    }
+    const { workspaceId, releaseId } = req.params;
+    const release = db.getReleases(workspaceId, { includeArchived: true }).find((r) => r.id === releaseId);
+    if (!release || !release.campaignPackage) {
+      return res.status(404).json({ error: "Campaign kit not found for this release" });
+    }
+    const pkg = release.campaignPackage as any;
+    if (pkg.status !== "delivered") {
+      return res.status(409).json({
+        error: "Promo Pack customization is unlocked after Founder approval and delivery.",
+      });
+    }
+    try {
+      const updatedPkg = updatePromoPackDetails({
+        releaseId,
+        details: req.body?.details || req.body || {},
+        preserveApprovals: true,
+        actor: {
+          id: req.user!.id,
+          name: req.user!.fullName || req.user!.email || "Artist",
+          role: "artist",
+        },
+      });
+      await db.flushPersistence();
+      return res.json({
+        success: true,
+        campaignPackage: sanitizeCampaignPackageForArtist(updatedPkg),
+      });
+    } catch (err: any) {
+      return res.status(err?.statusCode || 400).json({ error: err?.message || "Failed to update promo details" });
+    }
+  }
+);
+
+apiRouter.get(
+  "/workspaces/:workspaceId/releases/:releaseId/promo-pack/contact-sheet",
+  requireAuth,
+  requireWorkspaceAccess,
+  requireWorkspaceIdentity("artist"),
+  (req: AuthenticatedRequest, res: Response) => {
+    const { workspaceId, releaseId } = req.params;
+    const release = db.getReleases(workspaceId, { includeArchived: true }).find((r) => r.id === releaseId);
+    if (!release || !release.campaignPackage) {
+      return res.status(404).json({ error: "Campaign kit not found" });
+    }
+    const pkg = release.campaignPackage as any;
+    if (pkg.status !== "delivered") {
+      return res.status(409).json({ error: "Promo Pack contact sheet becomes downloadable after Founder approval and delivery." });
+    }
+    const buf = readPromoPackContactSheetBuffer(pkg);
+    if (!buf) return res.status(404).json({ error: "Contact sheet PNG not found" });
+    const safePrefix = `${release.id}_promo_pack`.replace(/[^a-zA-Z0-9_-]/g, "_");
+    res.setHeader("Content-Type", "image/png");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Content-Disposition", `attachment; filename="${safePrefix}_contact_sheet.png"`);
+    return res.send(buf);
+  }
+);
+
+apiRouter.get(
+  "/workspaces/:workspaceId/releases/:releaseId/promo-pack/download-all",
+  requireAuth,
+  requireWorkspaceAccess,
+  requireWorkspaceIdentity("artist"),
+  (req: AuthenticatedRequest, res: Response) => {
+    const { workspaceId, releaseId } = req.params;
+    const release = db.getReleases(workspaceId, { includeArchived: true }).find((r) => r.id === releaseId);
+    if (!release || !release.campaignPackage) {
+      return res.status(404).json({ error: "Campaign kit not found" });
+    }
+    const pkg = release.campaignPackage as any;
+    if (pkg.status !== "delivered") {
+      return res.status(409).json({ error: "Complete 10-post Promo Pack ZIP becomes downloadable after Founder approval and delivery." });
+    }
+    const zipBuf = buildPromoPackZipArchive(pkg);
+    const safePrefix = `${pkg.artistName || "artist"}_${pkg.releaseTitle || release.id}_promo_pack`
+      .toLowerCase()
+      .replace(/[^a-z0-9_-]+/g, "_");
+    res.setHeader("Content-Type", "application/zip");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Content-Disposition", `attachment; filename="${safePrefix}.zip"`);
+    return res.send(zipBuf);
+  }
+);
+
+apiRouter.get(
+  "/workspaces/:workspaceId/releases/:releaseId/promo-pack/:postKey/export",
+  requireAuth,
+  requireWorkspaceAccess,
+  requireWorkspaceIdentity("artist"),
+  (req: AuthenticatedRequest, res: Response) => {
+    const { workspaceId, releaseId, postKey } = req.params;
+    const release = db.getReleases(workspaceId, { includeArchived: true }).find((r) => r.id === releaseId);
+    if (!release || !release.campaignPackage) {
+      return res.status(404).json({ error: "Campaign kit not found" });
+    }
+    const pkg = release.campaignPackage as any;
+    if (pkg.status !== "delivered") {
+      return res.status(409).json({ error: "Promo Pack posters become downloadable after Founder approval and delivery." });
+    }
+    const post = (pkg.promoPack?.posts || []).find((p: any) => p.key === postKey || p.id === postKey);
+    if (!post) return res.status(404).json({ error: "Promo Pack post not found" });
+    const buf = readPromoPackPostPngBuffer(workspaceId, post);
+    if (!buf) return res.status(404).json({ error: "Promo Pack poster PNG missing on disk" });
+    const safePrefix = `${release.id}_${String(post.index).padStart(2, "0")}_${post.key}`.replace(/[^a-zA-Z0-9_-]/g, "_");
+    res.setHeader("Content-Type", "image/png");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Content-Disposition", `attachment; filename="${safePrefix}_1080x1080.png"`);
+    return res.send(buf);
+  }
+);
+
 const handleReleaseAiRecommendations = (req: AuthenticatedRequest, res: Response) => {
   try {
     const { workspaceId, releaseId } = req.params;
@@ -5643,9 +5772,28 @@ apiRouter.get(
 
     items.sort((a, b) => String(b.updatedAt || "").localeCompare(String(a.updatedAt || "")));
 
+    const promoPacks = releases
+      .filter((rel) => !filterReleaseId || rel.id === filterReleaseId)
+      .filter((rel) => rel.campaignPackage?.status === "delivered" && rel.campaignPackage?.promoPack)
+      .map((rel) => {
+        const sanitized = sanitizeCampaignPackageForArtist(rel.campaignPackage as any);
+        return sanitized?.promoPack
+          ? {
+              releaseId: rel.id,
+              releaseTitle: rel.title,
+              artistName: sanitized.artistName,
+              releaseDate: rel.releaseDate,
+              deliveredAt: sanitized.deliveredAt,
+              ...sanitized.promoPack,
+            }
+          : null;
+      })
+      .filter(Boolean);
+
     res.json({
       success: true,
       items,
+      promoPacks,
       releases: releases.filter((r) => !r.archived).map((r) => ({ id: r.id, title: r.title })),
     });
   }
@@ -8411,6 +8559,181 @@ apiRouter.get(
     res.setHeader("Content-Type", "text/plain; charset=utf-8");
     res.setHeader("Content-Disposition", `attachment; filename="${safeFilePrefix}_studio.txt"`);
     return res.send(txt);
+  }
+);
+
+// --- Admin 10-Post 1080x1080 Artist Promo Pack Routes ---
+apiRouter.put(
+  "/admin/production/campaigns/:releaseId/promo-pack/details",
+  requireAuth,
+  requireAdmin(["super_admin", "admin"]),
+  async (req: AuthenticatedRequest, res: Response) => {
+    const { releaseId } = req.params;
+    try {
+      const campaignPackage = updatePromoPackDetails({
+        releaseId,
+        details: req.body?.details || req.body || {},
+        actor: {
+          id: req.user!.id,
+          name: req.user!.fullName || req.user!.email || "Founder Studio Admin",
+          role: req.user!.systemRole || "admin",
+        },
+      });
+      logProductionAudit(
+        req,
+        "PROMO_PACK_DETAILS_UPDATED",
+        "release_campaign",
+        campaignPackage.id,
+        campaignPackage.releaseTitle,
+        { releaseId }
+      );
+      await db.flushPersistence();
+      return res.json({ success: true, campaignPackage });
+    } catch (err: any) {
+      return res.status(err?.statusCode || 400).json({ error: err?.message || "Failed to update Promo Pack details" });
+    }
+  }
+);
+
+apiRouter.post(
+  "/admin/production/campaigns/:releaseId/promo-pack/:postKey/review",
+  requireAuth,
+  requireAdmin(["super_admin", "admin"]),
+  async (req: AuthenticatedRequest, res: Response) => {
+    const { releaseId, postKey } = req.params;
+    const { action, note, directionOverride, detailsOverride } = req.body || {};
+    if (!["approve", "request_adjustment", "regenerate"].includes(action)) {
+      return res.status(400).json({
+        error: "Invalid review action; expected approve, request_adjustment, or regenerate",
+      });
+    }
+    try {
+      const campaignPackage = reviewPromoPackPost({
+        releaseId,
+        postKey,
+        action,
+        note: typeof note === "string" ? note : undefined,
+        directionOverride: typeof directionOverride === "string" ? directionOverride : undefined,
+        detailsOverride: detailsOverride && typeof detailsOverride === "object" ? detailsOverride : undefined,
+        actor: {
+          id: req.user!.id,
+          name: req.user!.fullName || req.user!.email || "Founder Studio Admin",
+          role: req.user!.systemRole || "admin",
+        },
+      });
+      logProductionAudit(
+        req,
+        `PROMO_PACK_POST_${String(action).toUpperCase()}`,
+        "release_campaign",
+        campaignPackage.id,
+        `${campaignPackage.releaseTitle} · ${postKey}`,
+        { releaseId, postKey, action }
+      );
+      await db.flushPersistence();
+      return res.json({ success: true, campaignPackage });
+    } catch (err: any) {
+      return res.status(err?.statusCode || 400).json({ error: err?.message || "Promo post review failed" });
+    }
+  }
+);
+
+apiRouter.post(
+  "/admin/production/campaigns/:releaseId/promo-pack/approve-all",
+  requireAuth,
+  requireAdmin(["super_admin", "admin"]),
+  async (req: AuthenticatedRequest, res: Response) => {
+    const { releaseId } = req.params;
+    const { resolveAdjustments } = req.body || {};
+    try {
+      const result = approveAllPromoPackPosts({
+        releaseId,
+        resolveAdjustments: Boolean(resolveAdjustments),
+        actor: {
+          id: req.user!.id,
+          name: req.user!.fullName || req.user!.email || "Founder Studio Admin",
+          role: req.user!.systemRole || "admin",
+        },
+      });
+      logProductionAudit(
+        req,
+        "PROMO_PACK_APPROVE_ALL",
+        "release_campaign",
+        result.campaignPackage.id,
+        result.campaignPackage.releaseTitle,
+        {
+          releaseId,
+          approvedNowCount: result.approvedNowCount,
+          remainingBlockedCount: result.remainingBlockedCount,
+        }
+      );
+      await db.flushPersistence();
+      return res.json({ success: true, ...result });
+    } catch (err: any) {
+      return res.status(err?.statusCode || 400).json({ error: err?.message || "Approve all promo posts failed" });
+    }
+  }
+);
+
+apiRouter.get(
+  "/admin/production/campaigns/:releaseId/promo-pack/contact-sheet",
+  requireAuth,
+  requireAdmin(["super_admin", "admin", "support"]),
+  (req: AuthenticatedRequest, res: Response) => {
+    const release = db.getReleaseByIdGlobal(req.params.releaseId);
+    if (!release || !release.campaignPackage) {
+      return res.status(404).json({ error: "Campaign package not found" });
+    }
+    const buf = readPromoPackContactSheetBuffer(release.campaignPackage as any);
+    if (!buf) return res.status(404).json({ error: "Promo pack contact sheet not found" });
+    const safePrefix = `${release.id}_promo_pack`.replace(/[^a-zA-Z0-9_-]/g, "_");
+    res.setHeader("Content-Type", "image/png");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Content-Disposition", `attachment; filename="${safePrefix}_contact_sheet_studio.png"`);
+    return res.send(buf);
+  }
+);
+
+apiRouter.get(
+  "/admin/production/campaigns/:releaseId/promo-pack/download-all",
+  requireAuth,
+  requireAdmin(["super_admin", "admin", "support"]),
+  (req: AuthenticatedRequest, res: Response) => {
+    const release = db.getReleaseByIdGlobal(req.params.releaseId);
+    if (!release || !release.campaignPackage) {
+      return res.status(404).json({ error: "Campaign package not found" });
+    }
+    const pkg = release.campaignPackage as any;
+    const zipBuf = buildPromoPackZipArchive(pkg);
+    const safePrefix = `${pkg.artistName || "artist"}_${pkg.releaseTitle || release.id}_studio_promo_pack`
+      .toLowerCase()
+      .replace(/[^a-z0-9_-]+/g, "_");
+    res.setHeader("Content-Type", "application/zip");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Content-Disposition", `attachment; filename="${safePrefix}.zip"`);
+    return res.send(zipBuf);
+  }
+);
+
+apiRouter.get(
+  "/admin/production/campaigns/:releaseId/promo-pack/:postKey/export",
+  requireAuth,
+  requireAdmin(["super_admin", "admin", "support"]),
+  (req: AuthenticatedRequest, res: Response) => {
+    const { releaseId, postKey } = req.params;
+    const release = db.getReleaseByIdGlobal(releaseId);
+    if (!release || !release.campaignPackage) {
+      return res.status(404).json({ error: "Campaign package not found" });
+    }
+    const pkg = release.campaignPackage as any;
+    const post = (pkg.promoPack?.posts || []).find((p: any) => p.key === postKey || p.id === postKey);
+    if (!post) return res.status(404).json({ error: "Promo Pack post not found" });
+    const buf = readPromoPackPostPngBuffer(release.workspaceId, post);
+    if (!buf) return res.status(404).json({ error: "Promo Pack poster PNG missing on disk" });
+    const safePrefix = `${release.id}_${String(post.index).padStart(2, "0")}_${post.key}`.replace(/[^a-zA-Z0-9_-]/g, "_");
+    res.setHeader("Content-Type", "image/png");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Content-Disposition", `attachment; filename="${safePrefix}_1080x1080_studio.png"`);
+    return res.send(buf);
   }
 );
 

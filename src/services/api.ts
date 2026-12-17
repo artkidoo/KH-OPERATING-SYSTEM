@@ -6,6 +6,9 @@ import {
   Release,
   ReleaseCampaignPackage,
   AdminProductionCampaignEntry,
+  PromoPackDetails,
+  PromoPackPostKey,
+  ReleasePromoPack,
   ArtistReleasePlan,
   ReleaseAiRecommendations,
   BrandCreativePlan,
@@ -1373,7 +1376,7 @@ export const api = {
       workspaceId: string,
       releaseId: string,
       deliverableKey: string,
-      format: "txt" | "json" | "png" = "txt",
+      format: "txt" | "json" | "png" | "mp4" = "txt",
       variantId?: string
     ) => {
       const qs = new URLSearchParams({ format });
@@ -1385,14 +1388,47 @@ export const api = {
       workspaceId: string,
       releaseId: string,
       deliverableKey: string,
-      format: "txt" | "json" | "png" = "txt",
+      format: "txt" | "json" | "png" | "mp4" = "txt",
       variantId?: string
     ) => {
       const qs = new URLSearchParams({ format });
       if (variantId) qs.set("variantId", variantId);
       const url = `/api/workspaces/${encodeURIComponent(workspaceId)}/releases/${encodeURIComponent(releaseId)}/campaign-kit/${encodeURIComponent(deliverableKey)}/export?${qs.toString()}`;
-      const ext = format === "png" ? "png" : format === "json" ? "json" : "txt";
+      const ext = format === "png" ? "png" : format === "json" ? "json" : format === "mp4" ? "mp4" : "txt";
       await downloadAuthorizedFile(url, `${releaseId}_${deliverableKey}.${ext}`);
+    },
+
+    updatePromoPackDetails: async (
+      workspaceId: string,
+      releaseId: string,
+      details: PromoPackDetails
+    ) => {
+      return request<{ success: boolean; campaignPackage: ReleaseCampaignPackage }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/releases/${encodeURIComponent(releaseId)}/promo-pack/details`,
+        {
+          method: "PUT",
+          body: JSON.stringify({ details }),
+        }
+      );
+    },
+
+    downloadPromoPackContactSheet: async (workspaceId: string, releaseId: string) => {
+      const url = `/api/workspaces/${encodeURIComponent(workspaceId)}/releases/${encodeURIComponent(releaseId)}/promo-pack/contact-sheet`;
+      await downloadAuthorizedFile(url, `${releaseId}_promo_pack_contact_sheet.png`);
+    },
+
+    downloadPromoPackZip: async (workspaceId: string, releaseId: string) => {
+      const url = `/api/workspaces/${encodeURIComponent(workspaceId)}/releases/${encodeURIComponent(releaseId)}/promo-pack/download-all`;
+      await downloadAuthorizedFile(url, `${releaseId}_10_post_promo_pack.zip`);
+    },
+
+    downloadPromoPackPostPng: async (
+      workspaceId: string,
+      releaseId: string,
+      postKey: PromoPackPostKey | string
+    ) => {
+      const url = `/api/workspaces/${encodeURIComponent(workspaceId)}/releases/${encodeURIComponent(releaseId)}/promo-pack/${encodeURIComponent(postKey)}/export`;
+      await downloadAuthorizedFile(url, `${releaseId}_${postKey}_1080x1080.png`);
     },
 
     uploadMasterAudio: (
@@ -2371,7 +2407,7 @@ export const api = {
       getExportUrl: (
         releaseId: string,
         deliverableKey: string,
-        format: "txt" | "json" | "png" = "txt",
+        format: "txt" | "json" | "png" | "mp4" = "txt",
         variantId?: string
       ) => {
         const qs = new URLSearchParams({ format });
@@ -2381,14 +2417,64 @@ export const api = {
       downloadExport: async (
         releaseId: string,
         deliverableKey: string,
-        format: "txt" | "json" | "png" = "txt",
+        format: "txt" | "json" | "png" | "mp4" = "txt",
         variantId?: string
       ) => {
         const qs = new URLSearchParams({ format });
         if (variantId) qs.set("variantId", variantId);
         const url = `/api/admin/production/campaigns/${encodeURIComponent(releaseId)}/deliverables/${encodeURIComponent(deliverableKey)}/export?${qs.toString()}`;
-        const ext = format === "png" ? "png" : format === "json" ? "json" : "txt";
+        const ext = format === "png" ? "png" : format === "json" ? "json" : format === "mp4" ? "mp4" : "txt";
         await downloadAuthorizedFile(url, `${releaseId}_${deliverableKey}_studio.${ext}`);
+      },
+      updatePromoPackDetails: async (releaseId: string, details: PromoPackDetails) => {
+        return request<{ success: boolean; campaignPackage: ReleaseCampaignPackage }>(
+          `/api/admin/production/campaigns/${encodeURIComponent(releaseId)}/promo-pack/details`,
+          {
+            method: "PUT",
+            body: JSON.stringify({ details }),
+          }
+        );
+      },
+      reviewPromoPackPost: async (
+        releaseId: string,
+        postKey: PromoPackPostKey | string,
+        payload: {
+          action: "approve" | "request_adjustment" | "regenerate";
+          note?: string;
+          directionOverride?: string;
+          detailsOverride?: PromoPackDetails;
+        }
+      ) => {
+        return request<{ success: boolean; campaignPackage: ReleaseCampaignPackage }>(
+          `/api/admin/production/campaigns/${encodeURIComponent(releaseId)}/promo-pack/${encodeURIComponent(postKey)}/review`,
+          {
+            method: "POST",
+            body: JSON.stringify(payload),
+          }
+        );
+      },
+      approveAllPromoPackPosts: async (releaseId: string, resolveAdjustments = false) => {
+        return request<{
+          success: boolean;
+          campaignPackage: ReleaseCampaignPackage;
+          approvedNowCount: number;
+          remainingBlockedCount: number;
+        }>(`/api/admin/production/campaigns/${encodeURIComponent(releaseId)}/promo-pack/approve-all`, {
+          method: "POST",
+          body: JSON.stringify({ resolveAdjustments }),
+        });
+      },
+      downloadPromoPackContactSheet: async (releaseId: string) => {
+        const url = `/api/admin/production/campaigns/${encodeURIComponent(releaseId)}/promo-pack/contact-sheet`;
+        await downloadAuthorizedFile(url, `${releaseId}_promo_pack_contact_sheet_studio.png`);
+      },
+      downloadPromoPackZip: async (releaseId: string) => {
+        const url = `/api/admin/production/campaigns/${encodeURIComponent(releaseId)}/promo-pack/download-all`;
+        await downloadAuthorizedFile(url, `${releaseId}_10_post_promo_pack_studio.zip`);
+      },
+      downloadPromoPackPostPng: async (releaseId: string, postKey: PromoPackPostKey | string) => {
+        const url = `/api/admin/production/campaigns/${encodeURIComponent(releaseId)}/promo-pack/${encodeURIComponent(postKey)}/export`;
+        await downloadAuthorizedFile(url, `${releaseId}_${postKey}_1080x1080_studio.png`);
       },
     },
     list: async (filters?: { status?: string; studio?: string; priority?: string; identity?: string; membership?: string; project?: string }) => {
@@ -5653,6 +5739,15 @@ export const api = {
           publicationUrl?: string;
           updatedAt?: string;
         }>;
+        promoPacks?: Array<
+          ReleasePromoPack & {
+            releaseId: string;
+            releaseTitle: string;
+            artistName: string;
+            releaseDate: string;
+            deliveredAt?: string;
+          }
+        >;
         releases: Array<{ id: string; title: string }>;
       }>(`/api/workspaces/${encodeURIComponent(workspaceId)}/promotion-deliverables${qs}`);
     },

@@ -1,0 +1,1287 @@
+import { spawnSync } from "child_process";
+import fs from "fs";
+import os from "os";
+import path from "path";
+import type { PromoPackDetails, PromoPackPostKey, PromoPackPostTemplate } from "./campaignTemplates.js";
+
+export interface PromoPackRenderInput {
+  postTemplate: PromoPackPostTemplate;
+  artistName: string;
+  releaseTitle: string;
+  releaseType: string;
+  genre: string;
+  releaseDate?: string;
+  songStory?: string;
+  lyrics?: string;
+  smartLink?: string;
+  primaryHex: string;
+  accentHex: string;
+  secondaryHex: string;
+  bgHex?: string;
+  coverPath?: string | null;
+  artistPhotoPath?: string | null;
+  details: PromoPackDetails;
+  visualDirectionLabel?: string;
+  visualDirectionTag?: string;
+  seedOffset?: number;
+}
+
+export interface PromoPackRenderResult {
+  buffer: Buffer;
+  width: number;
+  height: number;
+  rendererUsed: "imagemagick_native" | "node_png_fallback";
+  rendererNotes: string[];
+  usedCoverArt: boolean;
+  usedArtistPhoto: boolean;
+  missingPlaceholders: string[];
+}
+
+export interface PromoPackContactSheetInput {
+  artistName: string;
+  releaseTitle: string;
+  genre: string;
+  paletteHexes: string[];
+  honestNotice: string;
+  items: Array<{
+    index: number;
+    key: PromoPackPostKey;
+    title: string;
+    compositionDirection: string;
+    hasPlaceholders: boolean;
+    pngBuffer: Buffer;
+  }>;
+}
+
+// ----------------------------------------------------------------------------
+// PURE-NODE PNG FALLBACK & CRC32 ZIP ARCHIVE WRITER
+// ----------------------------------------------------------------------------
+
+const CRC_TABLE = (() => {
+  const table = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) {
+      c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    }
+    table[n] = c >>> 0;
+  }
+  return table;
+})();
+
+export function crc32(buf: Buffer): number {
+  let c = 0xffffffff;
+  for (let i = 0; i < buf.length; i++) {
+    c = CRC_TABLE[(c ^ buf[i]) & 0xff] ^ (c >>> 8);
+  }
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+function adler32(buf: Buffer): number {
+  let a = 1;
+  let b = 0;
+  for (let i = 0; i < buf.length; i++) {
+    a = (a + buf[i]) % 65521;
+    b = (b + a) % 65521;
+  }
+  return ((b << 16) | a) >>> 0;
+}
+
+function makePngChunk(type: string, data: Buffer): Buffer {
+  const lenBuf = Buffer.alloc(4);
+  lenBuf.writeUInt32BE(data.length, 0);
+  const typeBuf = Buffer.from(type, "ascii");
+  const crcInput = Buffer.concat([typeBuf, data]);
+  const crcBuf = Buffer.alloc(4);
+  crcBuf.writeUInt32BE(crc32(crcInput), 0);
+  return Buffer.concat([lenBuf, typeBuf, data, crcBuf]);
+}
+
+function hexToRgbTuple(hex: string | undefined, fallback: [number, number, number]): [number, number, number] {
+  const cleaned = String(hex || "").trim().replace(/^#/, "");
+  if (/^[0-9a-fA-F]{6}$/.test(cleaned)) {
+    return [
+      parseInt(cleaned.slice(0, 2), 16),
+      parseInt(cleaned.slice(2, 4), 16),
+      parseInt(cleaned.slice(4, 6), 16),
+    ];
+  }
+  return fallback;
+}
+
+export function buildSolidPromoPngFallback(width: number, height: number, bgHex: string, accentHex: string): Buffer {
+  const [br, bg, bb] = hexToRgbTuple(bgHex, [12, 13, 18]);
+  const [ar, ag, ab] = hexToRgbTuple(accentHex, [255, 30, 30]);
+  const rowSize = 1 + width * 3;
+  const raw = Buffer.alloc(rowSize * height);
+  for (let y = 0; y < height; y++) {
+    const rowOff = y * rowSize;
+    raw[rowOff] = 0;
+    const isBand = y < 18 || y > height - 22 || (y > Math.floor(height * 0.48) && y < Math.floor(height * 0.51));
+    for (let x = 0; x < width; x++) {
+      const px = rowOff + 1 + x * 3;
+      const border = x < 14 || x > width - 15;
+      if (isBand || border) {
+        raw[px] = ar;
+        raw[px + 1] = ag;
+        raw[px + 2] = ab;
+      } else {
+        raw[px] = br;
+        raw[px + 1] = bg;
+        raw[px + 2] = bb;
+      }
+    }
+  }
+  const blocks: Buffer[] = [];
+  blocks.push(Buffer.from([0x78, 0x01]));
+  const maxBlock = 65535;
+  for (let offset = 0; offset < raw.length; offset += maxBlock) {
+    const slice = raw.subarray(offset, Math.min(raw.length, offset + maxBlock));
+    const isFinal = offset + maxBlock >= raw.length ? 1 : 0;
+    const hdr = Buffer.alloc(5);
+    hdr[0] = isFinal;
+    hdr.writeUInt16LE(slice.length, 1);
+    hdr.writeUInt16LE(slice.length ^ 0xffff, 3);
+    blocks.push(hdr, slice);
+  }
+  const adlerBuf = Buffer.alloc(4);
+  adlerBuf.writeUInt32BE(adler32(raw), 0);
+  blocks.push(adlerBuf);
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr[8] = 8;
+  ihdr[9] = 2;
+  const sig = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+  return Buffer.concat([
+    sig,
+    makePngChunk("IHDR", ihdr),
+    makePngChunk("IDAT", Buffer.concat(blocks)),
+    makePngChunk("IEND", Buffer.alloc(0)),
+  ]);
+}
+
+/**
+ * Pure-Node uncompressed (STORE method 0) ZIP container with authentic CRC32 & Central Directory.
+ * PNG files are already zlib-compressed, so STORE yields minimal CPU overhead and universal extraction.
+ */
+export function buildStoredZipArchive(
+  entries: Array<{ name: string; data: Buffer }>
+): Buffer {
+  const localParts: Buffer[] = [];
+  const centralParts: Buffer[] = [];
+  let offset = 0;
+
+  const now = new Date();
+  const dosTime =
+    ((now.getHours() & 0x1f) << 11) |
+    ((now.getMinutes() & 0x3f) << 5) |
+    ((now.getSeconds() >> 1) & 0x1f);
+  const dosDate =
+    (((Math.max(1980, now.getFullYear()) - 1980) & 0x7f) << 9) |
+    (((now.getMonth() + 1) & 0x0f) << 5) |
+    (now.getDate() & 0x1f);
+
+  for (const entry of entries) {
+    const safeName = entry.name.replace(/^\/+/, "");
+    const nameBuf = Buffer.from(safeName, "utf8");
+    const crc = crc32(entry.data);
+    const size = entry.data.length;
+
+    const localHeader = Buffer.alloc(30);
+    localHeader.writeUInt32LE(0x04034b50, 0);
+    localHeader.writeUInt16LE(20, 4); // version needed
+    localHeader.writeUInt16LE(0x0800, 6); // UTF-8 filename flag
+    localHeader.writeUInt16LE(0, 8); // compression method: STORE (0)
+    localHeader.writeUInt16LE(dosTime, 10);
+    localHeader.writeUInt16LE(dosDate, 12);
+    localHeader.writeUInt32LE(crc, 14);
+    localHeader.writeUInt32LE(size, 18);
+    localHeader.writeUInt32LE(size, 22);
+    localHeader.writeUInt16LE(nameBuf.length, 26);
+    localHeader.writeUInt16LE(0, 28);
+
+    localParts.push(localHeader, nameBuf, entry.data);
+
+    const centralHeader = Buffer.alloc(46);
+    centralHeader.writeUInt32LE(0x02014b50, 0);
+    centralHeader.writeUInt16LE(20, 4); // version made by
+    centralHeader.writeUInt16LE(20, 6); // version needed
+    centralHeader.writeUInt16LE(0x0800, 8);
+    centralHeader.writeUInt16LE(0, 10); // STORE
+    centralHeader.writeUInt16LE(dosTime, 12);
+    centralHeader.writeUInt16LE(dosDate, 14);
+    centralHeader.writeUInt32LE(crc, 16);
+    centralHeader.writeUInt32LE(size, 20);
+    centralHeader.writeUInt32LE(size, 24);
+    centralHeader.writeUInt16LE(nameBuf.length, 28);
+    centralHeader.writeUInt16LE(0, 30);
+    centralHeader.writeUInt16LE(0, 32);
+    centralHeader.writeUInt16LE(0, 34);
+    centralHeader.writeUInt16LE(0, 36);
+    centralHeader.writeUInt32LE(0, 38);
+    centralHeader.writeUInt32LE(offset, 42);
+
+    centralParts.push(centralHeader, nameBuf);
+    offset += 30 + nameBuf.length + size;
+  }
+
+  const centralDir = Buffer.concat(centralParts);
+  const eocd = Buffer.alloc(22);
+  eocd.writeUInt32LE(0x06054b50, 0);
+  eocd.writeUInt16LE(0, 4);
+  eocd.writeUInt16LE(0, 6);
+  eocd.writeUInt16LE(entries.length, 8);
+  eocd.writeUInt16LE(entries.length, 10);
+  eocd.writeUInt32LE(centralDir.length, 12);
+  eocd.writeUInt32LE(offset, 16);
+  eocd.writeUInt16LE(0, 20);
+
+  return Buffer.concat([...localParts, centralDir, eocd]);
+}
+
+// ----------------------------------------------------------------------------
+// TEXT SANITIZATION, WRAPPING & HONEST PLACEHOLDER HELPERS
+// ----------------------------------------------------------------------------
+
+function mvgText(text: string): string {
+  return String(text || "")
+    .replace(/[\r\n\t]+/g, " ")
+    .replace(/['\\"`]/g, "")
+    .replace(/[^\x20-\x7E]/g, " ")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+}
+
+function wrapWords(text: string, maxChars: number, maxLines: number): string[] {
+  const cleaned = mvgText(text);
+  if (!cleaned) return [];
+  const words = cleaned.split(" ");
+  const lines: string[] = [];
+  let current = "";
+  for (const w of words) {
+    const candidate = current ? `${current} ${w}` : w;
+    if (candidate.length <= maxChars) {
+      current = candidate;
+    } else {
+      if (current) lines.push(current);
+      current = w.length > maxChars ? `${w.slice(0, maxChars - 1)}` : w;
+      if (lines.length >= maxLines) break;
+    }
+  }
+  if (current && lines.length < maxLines) lines.push(current);
+  return lines.slice(0, maxLines);
+}
+
+function fitCondensedFontSize(text: string, maxWidthPx: number, baseSize: number, minSize = 34): number {
+  const len = Math.max(1, mvgText(text).length);
+  // Liberation-Sans-Narrow-Bold average uppercase glyph width ≈ 0.50 * fontSize
+  const estSize = Math.floor(maxWidthPx / (len * 0.52));
+  return Math.max(minSize, Math.min(baseSize, estSize));
+}
+
+function normalizeHex(hex: string | undefined, fallback: string): string {
+  const cleaned = String(hex || "").trim();
+  if (/^#[0-9a-fA-F]{6}$/.test(cleaned)) return cleaned.toUpperCase();
+  if (/^[0-9a-fA-F]{6}$/.test(cleaned)) return `#${cleaned.toUpperCase()}`;
+  return fallback;
+}
+
+function hasUsableFile(p?: string | null): p is string {
+  return Boolean(p && fs.existsSync(p) && fs.statSync(p).size > 200);
+}
+
+// ----------------------------------------------------------------------------
+// IMAGEMAGICK MVG GRAPHIC PRIMITIVES (TORN PAPER, POLYWRAP, CHROME CHAINS)
+// ----------------------------------------------------------------------------
+
+function buildTornHorizontalBandMvg(
+  yTop: number,
+  yBottom: number,
+  fill: string,
+  shadowFill = "#050507",
+  seed = 1
+): string {
+  const ptsTop: string[] = [];
+  const ptsBottom: string[] = [];
+  const steps = 18;
+  for (let i = 0; i <= steps; i++) {
+    const x = Math.round((i / steps) * 1080);
+    const jitterTop = Math.round(Math.sin(i * 2.7 + seed * 1.9) * 9 + Math.cos(i * 5.1) * 5);
+    const jitterBot = Math.round(Math.cos(i * 3.1 + seed * 2.3) * 10 + Math.sin(i * 4.4) * 5);
+    ptsTop.push(`${x},${yTop + jitterTop}`);
+    ptsBottom.unshift(`${x},${yBottom + jitterBot}`);
+  }
+  const poly = [...ptsTop, ...ptsBottom].join(" ");
+  const shadowPts = [...ptsTop, ...ptsBottom]
+    .map((pt) => {
+      const [sx, sy] = pt.split(",").map(Number);
+      return `${sx},${sy + 7}`;
+    })
+    .join(" ");
+  return [
+    `fill ${shadowFill} stroke none polygon ${shadowPts}`,
+    `fill ${fill} stroke none polygon ${poly}`,
+  ].join("\n");
+}
+
+function buildTornCardMvg(
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  fill: string,
+  lipColor = "#ECE6DA",
+  seed = 3
+): string {
+  const topPts: string[] = [];
+  const botPts: string[] = [];
+  const steps = 14;
+  for (let i = 0; i <= steps; i++) {
+    const x = Math.round(x1 + ((x2 - x1) * i) / steps);
+    const jt = Math.round(Math.sin(i * 2.9 + seed) * 6);
+    const jb = Math.round(Math.cos(i * 3.3 + seed * 1.7) * 6);
+    topPts.push(`${x},${y1 + jt}`);
+    botPts.unshift(`${x},${y2 + jb}`);
+  }
+  const poly = [...topPts, ...botPts].join(" ");
+  const lipPoly = [...topPts, ...botPts]
+    .map((pt) => {
+      const [px, py] = pt.split(",").map(Number);
+      return `${px + 5},${py + 6}`;
+    })
+    .join(" ");
+  const shadowPoly = [...topPts, ...botPts]
+    .map((pt) => {
+      const [px, py] = pt.split(",").map(Number);
+      return `${px + 11},${py + 14}`;
+    })
+    .join(" ");
+  return [
+    `fill rgba(4,5,8,0.72) stroke none polygon ${shadowPoly}`,
+    `fill ${lipColor} stroke none polygon ${lipPoly}`,
+    `fill ${fill} stroke rgba(255,255,255,0.16) stroke-width 1.5 polygon ${poly}`,
+  ].join("\n");
+}
+
+function buildChromeChainMvg(
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  links = 14,
+  linkRadiusX = 20,
+  linkRadiusY = 10,
+  sag = 34
+): string {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const angleDeg = (Math.atan2(dy, dx) * 180) / Math.PI;
+  const lines: string[] = [];
+  for (let i = 0; i <= links; i++) {
+    const t = i / links;
+    const cx = Math.round(x1 + dx * t);
+    const sagOffset = Math.round(Math.sin(t * Math.PI) * sag);
+    const cy = Math.round(y1 + dy * t + sagOffset);
+    const altAngle = angleDeg + (i % 2 === 0 ? 18 : -18);
+    lines.push(`push graphic-context`);
+    lines.push(`translate ${cx},${cy} rotate ${altAngle.toFixed(1)}`);
+    // Shadow
+    lines.push(`fill none stroke rgba(0,0,0,0.65) stroke-width 7 ellipse 2,4 ${linkRadiusX},${linkRadiusY} 0,360`);
+    // Dark steel core
+    lines.push(`fill none stroke #475569 stroke-width 6 ellipse 0,0 ${linkRadiusX},${linkRadiusY} 0,360`);
+    // Mid silver bevel
+    lines.push(`fill none stroke #CBD5E1 stroke-width 3.5 ellipse -1,-1 ${linkRadiusX},${linkRadiusY} 0,360`);
+    // Specular chrome glint
+    lines.push(`fill none stroke #FFFFFF stroke-width 1.5 ellipse -2,-2 ${linkRadiusX - 1},${linkRadiusY - 1} 190,340`);
+    lines.push(`pop graphic-context`);
+  }
+  return lines.join("\n");
+}
+
+function buildChromeStarMvg(cx: number, cy: number, size: number, fill = "#F8FAFC"): string {
+  const rInner = Math.round(size * 0.24);
+  const pts = [
+    `${cx},${cy - size}`,
+    `${cx + rInner},${cy - rInner}`,
+    `${cx + size},${cy}`,
+    `${cx + rInner},${cy + rInner}`,
+    `${cx},${cy + size}`,
+    `${cx - rInner},${cy + rInner}`,
+    `${cx - size},${cy}`,
+    `${cx - rInner},${cy - rInner}`,
+  ].join(" ");
+  return [
+    `fill rgba(0,0,0,0.55) stroke none polygon ${cx + 3},${cy - size + 3} ${cx + rInner + 3},${cy - rInner + 3} ${cx + size + 3},${cy + 3} ${cx + rInner + 3},${cy + rInner + 3} ${cx + 3},${cy + size + 3} ${cx - rInner + 3},${cy + rInner + 3} ${cx - size + 3},${cy + 3} ${cx - rInner + 3},${cy - rInner + 3}`,
+    `fill ${fill} stroke #64748B stroke-width 1.5 polygon ${pts}`,
+  ].join("\n");
+}
+
+function buildChromeRivetMvg(cx: number, cy: number, radius = 12): string {
+  return [
+    `fill rgba(0,0,0,0.7) stroke none circle ${cx + 2},${cy + 2} ${cx + 2 + radius},${cy + 2}`,
+    `fill #CBD5E1 stroke #475569 stroke-width 2 circle ${cx},${cy} ${cx + radius},${cy}`,
+    `fill none stroke #FFFFFF stroke-width 1.5 circle ${cx - 2},${cy - 2} ${cx + radius - 4},${cy - 2}`,
+    `fill none stroke #1E293B stroke-width 2.2 line ${cx - radius + 4},${cy - 3} ${cx + radius - 4},${cy + 3}`,
+  ].join("\n");
+}
+
+function buildTranslucentTapeMvg(cx: number, cy: number, width: number, height: number, angleDeg: number): string {
+  const hw = Math.round(width / 2);
+  const hh = Math.round(height / 2);
+  return [
+    `push graphic-context`,
+    `translate ${cx},${cy} rotate ${angleDeg}`,
+    `fill rgba(255,255,255,0.16) stroke rgba(255,255,255,0.34) stroke-width 1.5 rectangle -${hw},-${hh} ${hw},${hh}`,
+    `fill rgba(255,255,255,0.22) stroke none rectangle -${hw - 6},-${hh - 4} ${hw - 12},-${hh - 8}`,
+    `pop graphic-context`,
+  ].join("\n");
+}
+
+function buildPolywrapSheenMvg(x: number, y: number, w: number, h: number): string {
+  return [
+    `fill rgba(255,255,255,0.06) stroke rgba(255,255,255,0.22) stroke-width 2 rectangle ${x},${y} ${x + w},${y + h}`,
+    `fill rgba(255,255,255,0.13) stroke none polygon ${x + 28},${y} ${x + 88},${y} ${x + w - 95},${y + h} ${x + w - 155},${y + h}`,
+    `fill rgba(255,255,255,0.08) stroke none polygon ${x + 124},${y} ${x + 150},${y} ${x + w - 40},${y + h} ${x + w - 68},${y + h}`,
+    `fill none stroke rgba(255,255,255,0.28) stroke-width 1.5 line ${x + 14},${y + 18} ${x + w - 14},${y + 18}`,
+    `fill none stroke rgba(255,255,255,0.16) stroke-width 1 line ${x + 18},${y + h - 18} ${x + w - 18},${y + h - 18}`,
+  ].join("\n");
+}
+
+function buildHalftoneGridMvg(x0: number, y0: number, cols: number, rows: number, step: number, color: string): string {
+  const parts: string[] = [`fill ${color} stroke none`];
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const cx = x0 + c * step;
+      const cy = y0 + r * step;
+      parts.push(`circle ${cx},${cy} ${cx + 2},${cy}`);
+    }
+  }
+  return parts.join(" ");
+}
+
+function buildInfoSlotChipMvg(
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  label: string,
+  value: string,
+  accentHex: string,
+  isPlaceholder: boolean
+): string {
+  const borderColor = isPlaceholder ? accentHex : "rgba(255,255,255,0.28)";
+  const bg = isPlaceholder ? "rgba(18,16,22,0.92)" : "rgba(10,11,15,0.90)";
+  const valueFill = isPlaceholder ? "#FBBF24" : "#F8FAFC";
+  const lbl = mvgText(label).toUpperCase();
+  const maxChars = Math.max(12, Math.floor((w - 28) / 11));
+  const val = mvgText(value).slice(0, maxChars);
+  const valSize =
+    w < 240
+      ? (val.length > 15 ? 20 : 23)
+      : w < 300
+      ? (val.length > 18 ? 21 : 24)
+      : val.length > 30
+      ? 21
+      : val.length > 22
+      ? 24
+      : 27;
+  return [
+    `fill ${bg} stroke ${borderColor} stroke-width ${isPlaceholder ? 2 : 1.5} rectangle ${x},${y} ${x + w},${y + h}`,
+    isPlaceholder
+      ? `fill ${accentHex} stroke none rectangle ${x},${y} ${x + 6},${y + h}`
+      : `fill ${accentHex} stroke none rectangle ${x},${y} ${x + 8},${y + h}`,
+    `font JetBrains-Mono-Bold font-size 14 fill #94A3B8 stroke none text ${x + 18},${y + 23} '${lbl}'`,
+    `font Liberation-Sans-Narrow-Bold font-size ${valSize} fill ${valueFill} stroke none text ${x + 18},${y + h - 15} '${val}'`,
+  ].join("\n");
+}
+
+function buildSilhouettePortraitMvg(
+  cx: number,
+  cy: number,
+  scale: number,
+  bgFill: string,
+  accentHex: string,
+  highlightHex: string
+): string {
+  const s = scale;
+  const rHead = Math.round(58 * s);
+  const topShoulder = Math.round(cy + 42 * s);
+  const bottom = Math.round(cy + 260 * s);
+  return [
+    // Glow rim behind figure
+    `fill ${accentHex} stroke none circle ${cx},${cy - 22 * s} ${cx + Math.round(135 * s)},${cy - 22 * s}`,
+    `fill rgba(5,5,9,0.72) stroke none circle ${cx + 6},${cy - 18 * s} ${cx + Math.round(126 * s)},${cy - 18 * s}`,
+    // Shoulders & jacket collar
+    `fill #11131A stroke ${highlightHex} stroke-width 3 polygon ${cx - Math.round(168 * s)},${bottom} ${cx - Math.round(124 * s)},${topShoulder + 22} ${cx - Math.round(42 * s)},${topShoulder - 12} ${cx + Math.round(42 * s)},${topShoulder - 12} ${cx + Math.round(124 * s)},${topShoulder + 22} ${cx + Math.round(168 * s)},${bottom}`,
+    // Inner lapel shadow & metallic chain around neck
+    `fill ${bgFill} stroke none polygon ${cx - Math.round(36 * s)},${topShoulder - 10} ${cx},${topShoulder + Math.round(64 * s)} ${cx + Math.round(36 * s)},${topShoulder - 10}`,
+    `fill none stroke #E2E8F0 stroke-width 4 arc ${cx - Math.round(40 * s)},${topShoulder - 14} ${cx + Math.round(40 * s)},${topShoulder + Math.round(46 * s)} 15,165`,
+    // Sculpted head silhouette
+    `fill #11131A stroke ${highlightHex} stroke-width 3 ellipse ${cx},${cy - Math.round(32 * s)} ${rHead},${Math.round(rHead * 1.24)} 0,360`,
+    // Editorial visor / rim-lit brow accent
+    `fill ${accentHex} stroke none rectangle ${cx - Math.round(44 * s)},${cy - Math.round(42 * s)} ${cx + Math.round(44 * s)},${cy - Math.round(28 * s)}`,
+  ].join("\n");
+}
+
+function resolveField(
+  value: string | undefined,
+  placeholder: string,
+  missingCollector: string[]
+): { text: string; isPlaceholder: boolean } {
+  const cleaned = mvgText(value || "");
+  if (cleaned) return { text: cleaned, isPlaceholder: false };
+  missingCollector.push(placeholder);
+  return { text: placeholder, isPlaceholder: true };
+}
+
+function runConvert(args: string[]): { ok: boolean; stderr: string } {
+  const proc = spawnSync("convert", args, { timeout: 25000, maxBuffer: 8 * 1024 * 1024 });
+  if (proc.error || proc.status !== 0) {
+    return {
+      ok: false,
+      stderr: proc.error ? proc.error.message : (proc.stderr?.toString("utf8") || `exit_${proc.status}`),
+    };
+  }
+  return { ok: true, stderr: "" };
+}
+
+function preparePlateImage(
+  sourcePath: string,
+  destPath: string,
+  width: number,
+  height: number,
+  treatment: "monochrome_high_contrast" | "duotone" | "full_color_grade" | "sepia_archival",
+  accentHex: string
+): boolean {
+  const baseArgs = [
+    sourcePath,
+    "-auto-orient",
+    "-resize",
+    `${width}x${height}^`,
+    "-gravity",
+    "Center",
+    "-extent",
+    `${width}x${height}`,
+    "-strip",
+  ];
+
+  if (treatment === "monochrome_high_contrast") {
+    baseArgs.push("-colorspace", "Gray", "-sigmoidal-contrast", "6,48%", "-modulate", "96,0,100");
+  } else if (treatment === "duotone") {
+    baseArgs.push("-colorspace", "Gray", "-sigmoidal-contrast", "5,50%", "-fill", accentHex, "-tint", "62");
+  } else if (treatment === "sepia_archival") {
+    baseArgs.push("-modulate", "126,100,100", "-colorspace", "Gray", "-fill", "#D6B792", "-tint", "55", "-sigmoidal-contrast", "4,44%");
+  } else {
+    baseArgs.push("-modulate", "98,108,100", "-sigmoidal-contrast", "3,50%");
+  }
+
+  baseArgs.push("PNG32:" + destPath);
+  return runConvert(baseArgs).ok && fs.existsSync(destPath);
+}
+
+// ----------------------------------------------------------------------------
+// 10 GENUINELY DISTINCT 1080×1080 POSTER COMPOSITIONS
+// ----------------------------------------------------------------------------
+
+export function renderPromoPackPosterPng(input: PromoPackRenderInput): PromoPackRenderResult {
+  const width = 1080;
+  const height = 1080;
+  const primaryHex = normalizeHex(input.primaryHex, "#FF1E1E");
+  const accentHex = normalizeHex(input.accentHex, "#F59E0B");
+  const secondaryHex = normalizeHex(input.secondaryHex, "#E2E8F0");
+  const bgHex = normalizeHex(input.bgHex, "#0B0C10");
+
+  const artistName = (mvgText(input.artistName) || "KEEDOHUB ARTIST").toUpperCase();
+  const releaseTitle = (mvgText(input.releaseTitle) || "UNTITLED RELEASE").toUpperCase();
+  const releaseType = (mvgText(input.releaseType) || "SINGLE").toUpperCase();
+  const genre = (mvgText(input.genre) || "INDEPENDENT MUSIC").toUpperCase();
+  const releaseDate = mvgText(input.releaseDate || "") || "[DATE TBD]";
+  const songStory = mvgText(input.songStory || "");
+  const lyrics = mvgText(input.lyrics || "");
+  const smartLink = mvgText(input.smartLink || "");
+
+  const hasCover = hasUsableFile(input.coverPath);
+  const hasPhoto = hasUsableFile(input.artistPhotoPath);
+
+  const missingPlaceholders: string[] = [];
+  const d = input.details || {};
+  const postKey = input.postTemplate.key;
+
+  // Resolve factual slots with zero invention
+  const fGigTitle = mvgText(d.gigTitle || "") || `${artistName} LIVE`;
+  const fGigVenue = resolveField(d.gigVenue, "[ADD VENUE NAME]", missingPlaceholders);
+  const fGigCity = resolveField(d.gigCity, "[ADD CITY]", missingPlaceholders);
+  const fGigDate = resolveField(d.gigDate, "[DATE TBD]", missingPlaceholders);
+  const fGigDoors = resolveField(d.gigDoorsTime, "[DOORS / SET TIME]", missingPlaceholders);
+  const fTicketUrl = resolveField(d.ticketUrl, "[TICKET LINK]", missingPlaceholders);
+
+  const fClubName = resolveField(d.clubName, "[ADD CLUB / VENUE]", missingPlaceholders);
+  const fClubCity = resolveField(d.clubCity, "[ADD CITY]", missingPlaceholders);
+  const fClubDate = resolveField(d.clubDate, "[DATE TBD]", missingPlaceholders);
+  const fClubTime = resolveField(d.clubTime, "[SET TIME]", missingPlaceholders);
+
+  const fTourTitle = resolveField(d.tourTitle, "[ADD WEEKEND TOUR NAME]", missingPlaceholders);
+  const fTourDates = resolveField(d.tourDatesSummary, "[ADD TOUR DATES]", missingPlaceholders);
+  const fTourCities = resolveField(d.tourCities, "[ADD CITIES / STOPS]", missingPlaceholders);
+
+  const fBookEmail = resolveField(d.bookingEmail, "[ADD BOOKING EMAIL]", missingPlaceholders);
+  const fBookPhone = resolveField(d.bookingPhone, "[BOOKING CONTACT]", missingPlaceholders);
+  const fBookAgent = resolveField(d.bookingAgent, "[MANAGEMENT / AGENT]", missingPlaceholders);
+
+  const fDownloadUrl = resolveField(d.downloadUrl || smartLink, "[ADD STREAM / DOWNLOAD LINK]", missingPlaceholders);
+
+  const fPartyVenue = resolveField(d.listeningPartyVenue, "[ADD VENUE OR STREAM LINK]", missingPlaceholders);
+  const fPartyDate = resolveField(d.listeningPartyDate, "[DATE TBD]", missingPlaceholders);
+  const fPartyTime = resolveField(d.listeningPartyTime, "[TIME TBD]", missingPlaceholders);
+  const fPartyRsvp = resolveField(d.listeningPartyRsvp, "[RSVP DETAILS]", missingPlaceholders);
+
+  const fSocialHandle = resolveField(d.socialHandle, "[ADD @HANDLE]", missingPlaceholders);
+
+  const fRecapHeadline = mvgText(d.recapHeadline || "") || `${releaseTitle} CHAPTER RECAP`;
+  const fRecapCity = resolveField(d.recapVenueOrCity, "[CITY / VENUE TBD]", missingPlaceholders);
+  const fRecapNote = mvgText(d.recapSubline || "") || songStory || "Built for listeners following the journey from first demo to stage.";
+
+  // Probe & work inside temporary directory for multi-pass compositing
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "kh-promo-"));
+  const rendererNotes: string[] = [];
+
+  try {
+    const outPath = path.join(tmpDir, "poster_out.png");
+    const bgPath = path.join(tmpDir, "bg.png");
+
+    // Step 1: Build base distressed dark editorial paper plate
+    const bgMvg = [
+      `fill ${bgHex} stroke none rectangle 0,0 1080,1080`,
+      // Subtle atmospheric off-center spotlight gradients
+      `fill ${primaryHex} stroke none circle 880,220 1240,220`,
+      `fill rgba(10,11,16,0.88) stroke none rectangle 0,0 1080,1080`,
+      `fill ${accentHex} stroke none circle 160,920 460,920`,
+      `fill rgba(10,11,16,0.88) stroke none rectangle 0,0 1080,1080`,
+      // Fine architectural grid lines & halftone screen
+      `fill none stroke rgba(255,255,255,0.05) stroke-width 1 line 56,0 56,1080`,
+      `fill none stroke rgba(255,255,255,0.05) stroke-width 1 line 1024,0 1024,1080`,
+      `fill none stroke rgba(255,255,255,0.05) stroke-width 1 line 0,56 1080,56`,
+      `fill none stroke rgba(255,255,255,0.05) stroke-width 1 line 0,1024 1080,1024`,
+    ].join("\n");
+
+    const bgBuild = runConvert([
+      "-size",
+      "1080x1080",
+      "xc:" + bgHex,
+      "-draw",
+      bgMvg,
+      "+noise",
+      "Gaussian",
+      "-evaluate",
+      "multiply",
+      "0.98",
+      "-attenuate",
+      "0.35",
+      "PNG32:" + bgPath,
+    ]);
+
+    if (!bgBuild.ok) {
+      rendererNotes.push(`node_png_fallback: ${bgBuild.stderr || "imagemagick_unavailable"}`);
+      return {
+        buffer: buildSolidPromoPngFallback(width, height, bgHex, primaryHex),
+        width,
+        height,
+        rendererUsed: "node_png_fallback",
+        rendererNotes,
+        usedCoverArt: false,
+        usedArtistPhoto: false,
+        missingPlaceholders: Array.from(new Set(missingPlaceholders)),
+      };
+    }
+
+    // Prepare primary & secondary photographic/artwork plates if available
+    const photoPlatePath = path.join(tmpDir, "plate_photo.png");
+    const coverPlatePath = path.join(tmpDir, "plate_cover.png");
+    let usedArtistPhoto = false;
+    let usedCoverArt = false;
+
+    const primaryImageSource = hasPhoto ? input.artistPhotoPath! : hasCover ? input.coverPath! : null;
+    const secondaryImageSource = hasCover ? input.coverPath! : hasPhoto ? input.artistPhotoPath! : null;
+
+    // Select bespoke composition per post key
+    const compositeArgs: string[] = [bgPath];
+    const overlayMvg: string[] = [];
+
+    if (postKey === "promo_01_next_gig") {
+      // 01: NEXT GIG ANNOUNCEMENT — Torn-Flyer Diagonal Cutout + Condensed Stack + Chrome Fasteners
+      if (primaryImageSource && preparePlateImage(primaryImageSource, photoPlatePath, 540, 720, "monochrome_high_contrast", primaryHex)) {
+        usedArtistPhoto = hasPhoto;
+        usedCoverArt = !hasPhoto && hasCover;
+        overlayMvg.push(buildTornCardMvg(490, 96, 1028, 826, "#14161D", "#EAE4D7", 1));
+        compositeArgs.push("-draw", overlayMvg.splice(0, overlayMvg.length).join("\n"));
+        compositeArgs.push(photoPlatePath, "-geometry", "+506+114", "-composite");
+      } else {
+        overlayMvg.push(buildTornCardMvg(490, 96, 1028, 826, "#161822", "#EAE4D7", 1));
+        overlayMvg.push(buildSilhouettePortraitMvg(760, 440, 1.15, "#161822", primaryHex, secondaryHex));
+      }
+
+      overlayMvg.push(
+        // Frosted tape fastening upper corners of flyer cutout
+        buildTranslucentTapeMvg(535, 118, 128, 34, -36),
+        buildTranslucentTapeMvg(992, 124, 120, 34, 34),
+        // Diagonal red/accent caution bar + chrome chain bottom
+        `fill ${primaryHex} stroke none polygon 42,68 446,68 418,118 42,118`,
+        `font JetBrains-Mono-Bold font-size 19 fill #FFFFFF stroke none text 62,100 'LIVE PERFORMANCE // NEXT GIG'`,
+        // Outlined echo + Solid Giant Typography on left column
+        `font Liberation-Sans-Narrow-Bold font-size 144 fill none stroke rgba(255,255,255,0.22) stroke-width 2.5 text 44,252 'NEXT GIG'`,
+        `font Liberation-Sans-Narrow-Bold font-size 144 fill #F8FAFC stroke none text 48,370 'NEXT'`,
+        `font Liberation-Sans-Narrow-Bold font-size 152 fill ${primaryHex} stroke none text 48,500 'GIG'`,
+        // Artist Name + Show Lockup
+        `font Liberation-Sans-Narrow-Bold font-size ${fitCondensedFontSize(fGigTitle, 410, 46, 28)} fill #EAE4D7 stroke none text 48,568 '${fGigTitle}'`,
+        `font JetBrains-Mono-Bold font-size 18 fill ${accentHex} stroke none text 48,604 '${genre}'`,
+        // Torn bone paper divider strip across bottom stage
+        buildTornHorizontalBandMvg(840, 1026, "#ECE6DA", "#040508", 2),
+        buildChromeChainMvg(500, 818, 1028, 862, 11, 18, 9, 14),
+        // Dark factual grid chips anchored along lower left & bottom strip
+        buildInfoSlotChipMvg(48, 632, 424, 72, "VENUE", fGigVenue.text, primaryHex, fGigVenue.isPlaceholder),
+        buildInfoSlotChipMvg(48, 718, 206, 72, "CITY", fGigCity.text, accentHex, fGigCity.isPlaceholder),
+        buildInfoSlotChipMvg(266, 718, 206, 72, "DATE", fGigDate.text, accentHex, fGigDate.isPlaceholder),
+        // High-contrast ink info on torn paper band
+        `font JetBrains-Mono-Bold font-size 16 fill #111827 stroke none text 58,906 'DOORS / SET: ${fGigDoors.text}'`,
+        `font Liberation-Sans-Narrow-Bold font-size 40 fill #090A0F stroke none text 58,964 'TICKETS: ${fTicketUrl.text}'`,
+        buildChromeRivetMvg(58, 868, 11),
+        buildChromeRivetMvg(1022, 868, 11),
+        buildChromeStarMvg(456, 174, 22, "#FFFFFF")
+      );
+    } else if (postKey === "promo_02_night_club") {
+      // 02: NIGHT CLUB PERFORMANCE — Dual-Aperture Diamond + Duotone Club Light + Chrome Chain
+      if (primaryImageSource && preparePlateImage(primaryImageSource, photoPlatePath, 760, 760, "duotone", primaryHex)) {
+        usedArtistPhoto = hasPhoto;
+        usedCoverArt = !hasPhoto && hasCover;
+        // Diamond/skewed center-right aperture mask via outer obsidian frame shapes
+        compositeArgs.push(photoPlatePath, "-geometry", "+252+138", "-composite");
+      } else {
+        overlayMvg.push(`fill #161722 stroke ${primaryHex} stroke-width 2 rectangle 252,138 1012,898`);
+        overlayMvg.push(buildSilhouettePortraitMvg(632, 480, 1.25, "#161722", primaryHex, "#FFFFFF"));
+      }
+      overlayMvg.push(
+        // Heavy asymmetric vignette framing & chrome chain drape
+        `fill rgba(9,10,15,0.78) stroke none rectangle 0,0 280,1080`,
+        `fill rgba(9,10,15,0.52) stroke ${primaryHex} stroke-width 2 polygon 252,138 1012,138 1012,898 252,898`,
+        buildPolywrapSheenMvg(252, 138, 760, 760),
+        buildChromeChainMvg(20, 170, 1060, 110, 18, 20, 10, 42),
+        // Giant outlined NIGHT / CLUB lockup bridging left column over photo
+        `font Liberation-Sans-Narrow-Bold font-size 168 fill none stroke ${secondaryHex} stroke-width 3 text 52,320 'NIGHT'`,
+        `font Liberation-Sans-Narrow-Bold font-size 168 fill ${primaryHex} stroke #090A0F stroke-width 2 text 52,472 'CLUB'`,
+        `font JetBrains-Mono-Bold font-size 20 fill #FFFFFF stroke none text 58,526 'LIVE CLUB APPEARANCE'`,
+        `font Liberation-Sans-Narrow-Bold font-size ${fitCondensedFontSize(artistName, 540, 62, 34)} fill #F8FAFC stroke #090A0F stroke-width 1.5 text 56,608 '${artistName}'`,
+        // Lower frosted metallic VIP pass block
+        buildTornCardMvg(48, 668, 594, 1012, "#101219", primaryHex, 5),
+        buildInfoSlotChipMvg(72, 694, 496, 68, "CLUB / VENUE", fClubName.text, primaryHex, fClubName.isPlaceholder),
+        buildInfoSlotChipMvg(72, 774, 240, 68, "CITY", fClubCity.text, accentHex, fClubCity.isPlaceholder),
+        buildInfoSlotChipMvg(328, 774, 240, 68, "DATE", fClubDate.text, accentHex, fClubDate.isPlaceholder),
+        buildInfoSlotChipMvg(72, 854, 496, 68, "SET TIME", fClubTime.text, primaryHex, fClubTime.isPlaceholder),
+        `font JetBrains-Mono-Bold font-size 16 fill #CBD5E1 stroke none text 74,966 'FEATURING ${releaseTitle} // ${genre}'`,
+        buildChromeStarMvg(964, 964, 28, secondaryHex),
+        buildTranslucentTapeMvg(630, 146, 150, 32, -8)
+      );
+    } else if (postKey === "promo_03_weekend_tour") {
+      // 03: WEEKEND TOUR ANNOUNCEMENT — Vertical Spine Type + Brutalist 3-Row Routing Ledger + Taped Portrait
+      overlayMvg.push(
+        `fill #121318 stroke rgba(255,255,255,0.14) stroke-width 2 rectangle 36,36 1044,1044`,
+        // Left vertical dark column with giant rotated TOUR typography
+        `fill ${primaryHex} stroke none rectangle 36,36 228,1044`,
+        `push graphic-context`,
+        `translate 178,996 rotate -90`,
+        `font Liberation-Sans-Narrow-Bold font-size 142 fill #0B0C10 stroke none text 0,0 'WEEKEND'`,
+        `pop graphic-context`,
+        `push graphic-context`,
+        `translate 292,996 rotate -90`,
+        `font Liberation-Sans-Narrow-Bold font-size 142 fill none stroke ${secondaryHex} stroke-width 2.5 text 0,0 'TOUR RUN'`,
+        `pop graphic-context`
+      );
+      compositeArgs.push("-draw", overlayMvg.splice(0, overlayMvg.length).join("\n"));
+
+      // Right-top taped photo/artwork panel
+      if (primaryImageSource && preparePlateImage(primaryImageSource, photoPlatePath, 676, 360, "monochrome_high_contrast", accentHex)) {
+        usedArtistPhoto = hasPhoto;
+        usedCoverArt = !hasPhoto && hasCover;
+        compositeArgs.push(photoPlatePath, "-geometry", "+332+76", "-composite");
+      } else {
+        overlayMvg.push(`fill #191B24 stroke #E2E8F0 stroke-width 2 rectangle 332,76 1008,436`);
+        overlayMvg.push(buildSilhouettePortraitMvg(670, 260, 0.72, "#191B24", primaryHex, "#FFFFFF"));
+      }
+
+      const cityLines = wrapWords(fTourCities.text, 34, 2);
+      overlayMvg.push(
+        buildPolywrapSheenMvg(332, 76, 676, 360),
+        buildTranslucentTapeMvg(360, 86, 114, 30, -35),
+        buildTranslucentTapeMvg(980, 424, 114, 30, -35),
+        // Artist + Tour Title band
+        `font Liberation-Sans-Narrow-Bold font-size ${fitCondensedFontSize(artistName, 670, 74, 38)} fill #FFFFFF stroke none text 334,514 '${artistName}'`,
+        `font Liberation-Sans-Narrow-Bold font-size 44 fill none stroke ${accentHex} stroke-width 2 text 334,568 '${fTourTitle.text.slice(0, 30)}'`,
+        buildChromeChainMvg(332, 594, 1008, 594, 14, 17, 8, 6),
+        // Torn-paper itinerary box
+        buildTornCardMvg(326, 628, 1012, 960, "#ECE6DA", primaryHex, 7),
+        `font JetBrains-Mono-Bold font-size 16 fill #111827 stroke none text 358,666 'OFFICIAL WEEKEND ITINERARY // ${genre}'`,
+        `fill #111827 stroke none rectangle 358,686 980,762`,
+        `font JetBrains-Mono-Bold font-size 15 fill ${accentHex} stroke none text 376,712 'DATES'`,
+        `font Liberation-Sans-Narrow-Bold font-size 30 fill #F8FAFC stroke none text 376,748 '${fTourDates.text.slice(0, 36)}'`,
+        `fill #181A22 stroke none rectangle 358,778 980,916`,
+        `font JetBrains-Mono-Bold font-size 15 fill ${primaryHex} stroke none text 376,804 'ROUTING & CITIES'`,
+        `font Liberation-Sans-Narrow-Bold font-size 32 fill #FFFFFF stroke none text 376,850 '${cityLines[0] || fTourCities.text}'`,
+        cityLines[1]
+          ? `font Liberation-Sans-Narrow-Bold font-size 30 fill #CBD5E1 stroke none text 376,892 '${cityLines[1]}'`
+          : `font JetBrains-Mono-Bold font-size 16 fill #94A3B8 stroke none text 376,892 'TICKETS & UPDATES: ${fTicketUrl.text}'`,
+        `font JetBrains-Mono-Bold font-size 17 fill #94A3B8 stroke none text 334,1012 '${releaseTitle} ERA // ZERO INVENTED DATES'`
+      );
+    } else if (postKey === "promo_04_artist_poster") {
+      // 04: ARTIST PROMOTIONAL POSTER — Centered Monolith inside Glossy Polywrap Sleeve + Outlined Echo
+      const bgEcho = artistName.slice(0, 14);
+      overlayMvg.push(
+        `font Liberation-Sans-Narrow-Bold font-size 184 fill none stroke rgba(255,255,255,0.10) stroke-width 2.5 text 40,210 '${bgEcho}'`,
+        `font Liberation-Sans-Narrow-Bold font-size 184 fill none stroke rgba(255,255,255,0.10) stroke-width 2.5 text 40,560 '${bgEcho}'`,
+        `font Liberation-Sans-Narrow-Bold font-size 184 fill none stroke rgba(255,255,255,0.10) stroke-width 2.5 text 40,910 '${bgEcho}'`
+      );
+      compositeArgs.push("-draw", overlayMvg.splice(0, overlayMvg.length).join("\n"));
+
+      if (primaryImageSource && preparePlateImage(primaryImageSource, photoPlatePath, 680, 740, "full_color_grade", primaryHex)) {
+        usedArtistPhoto = hasPhoto;
+        usedCoverArt = !hasPhoto && hasCover;
+        overlayMvg.push(`fill rgba(0,0,0,0.65) stroke none rectangle 216,126 896,866`);
+        compositeArgs.push("-draw", overlayMvg.splice(0, overlayMvg.length).join("\n"));
+        compositeArgs.push(photoPlatePath, "-geometry", "+200+106", "-composite");
+      } else {
+        overlayMvg.push(`fill #161822 stroke ${secondaryHex} stroke-width 2 rectangle 200,106 880,846`);
+        overlayMvg.push(buildSilhouettePortraitMvg(540, 470, 1.32, "#161822", primaryHex, accentHex));
+      }
+
+      overlayMvg.push(
+        // Translucent polywrap sleeve + tape fasteners
+        buildPolywrapSheenMvg(182, 88, 716, 776),
+        buildTranslucentTapeMvg(208, 108, 134, 34, -40),
+        buildTranslucentTapeMvg(872, 108, 134, 34, 40),
+        buildChromeStarMvg(152, 152, 34, "#FFFFFF"),
+        buildChromeStarMvg(928, 796, 34, accentHex),
+        // Upper accent seal
+        `fill ${primaryHex} stroke none rectangle 74,74 352,118`,
+        `font JetBrains-Mono-Bold font-size 18 fill #FFFFFF stroke none text 94,104 'OFFICIAL ARTIST POSTER'`,
+        // Giant condensed bottom artist lockup spanning frame
+        `fill rgba(9,10,15,0.88) stroke ${primaryHex} stroke-width 2 rectangle 54,792 1026,1022`,
+        `font Liberation-Sans-Narrow-Bold font-size ${fitCondensedFontSize(artistName, 920, 118, 52)} fill #F8FAFC stroke none text 78,912 '${artistName}'`,
+        `font JetBrains-Mono-Bold font-size 22 fill ${accentHex} stroke none text 80,966 '${genre}  //  FEATURED: ${releaseTitle}'`,
+        `font JetBrains-Mono-Bold font-size 16 fill #94A3B8 stroke none text 80,1000 'KEEDOHUB ARTIST EDITION  //  ${releaseDate}'`
+      );
+    } else if (postKey === "promo_05_out_now") {
+      // 05: OUT NOW / MUSIC RELEASE — Physical Vinyl/CD Jewel Case + Verified Release Cover Art + Chrome Chains
+      overlayMvg.push(
+        // Diagonal accent wedge behind sleeve
+        `fill ${primaryHex} stroke none polygon 0,0 640,0 440,1080 0,1080`,
+        `fill rgba(10,11,16,0.82) stroke none rectangle 48,48 1032,1032`
+      );
+      compositeArgs.push("-draw", overlayMvg.splice(0, overlayMvg.length).join("\n"));
+
+      // Vinyl disc edge peeking right from behind the release sleeve
+      overlayMvg.push(
+        `fill #0D0E12 stroke #475569 stroke-width 4 circle 688,430 960,430`,
+        `fill none stroke rgba(255,255,255,0.14) stroke-width 2 circle 688,430 924,430`,
+        `fill none stroke rgba(255,255,255,0.10) stroke-width 2 circle 688,430 882,430`,
+        `fill ${accentHex} stroke #111827 stroke-width 3 circle 688,430 762,430`,
+        `fill #0B0C10 stroke none circle 688,430 704,430`
+      );
+      compositeArgs.push("-draw", overlayMvg.splice(0, overlayMvg.length).join("\n"));
+
+      // Verified cover art plate centered-left inside beveled sleeve box
+      const coverSrc = secondaryImageSource || primaryImageSource;
+      if (coverSrc && preparePlateImage(coverSrc, coverPlatePath, 540, 540, "full_color_grade", primaryHex)) {
+        usedCoverArt = hasCover;
+        usedArtistPhoto = !hasCover && hasPhoto;
+        overlayMvg.push(`fill rgba(0,0,0,0.75) stroke none rectangle 154,174 694,714`);
+        compositeArgs.push("-draw", overlayMvg.splice(0, overlayMvg.length).join("\n"));
+        compositeArgs.push(coverPlatePath, "-geometry", "+134+154", "-composite");
+      } else {
+        overlayMvg.push(`fill #171923 stroke ${secondaryHex} stroke-width 3 rectangle 134,154 674,694`);
+        overlayMvg.push(buildSilhouettePortraitMvg(404, 420, 0.95, "#171923", primaryHex, accentHex));
+      }
+
+      overlayMvg.push(
+        buildPolywrapSheenMvg(134, 154, 540, 540),
+        buildChromeChainMvg(80, 128, 740, 168, 12, 18, 9, 18),
+        // Outlined echo behind + solid OUT NOW banner lockup cleanly separated
+        `font Liberation-Sans-Narrow-Bold font-size 102 fill none stroke rgba(255,255,255,0.20) stroke-width 2 text 64,812 'OUT NOW  //  STREAM'`,
+        `font Liberation-Sans-Narrow-Bold font-size 108 fill ${primaryHex} stroke none text 64,848 'OUT NOW'`,
+        `font Liberation-Sans-Narrow-Bold font-size 108 fill none stroke ${secondaryHex} stroke-width 2.5 text 548,848 'STREAM'`,
+        `font Liberation-Sans-Narrow-Bold font-size ${fitCondensedFontSize(releaseTitle, 940, 86, 40)} fill #FFFFFF stroke none text 64,942 '${releaseTitle}'`,
+        `font JetBrains-Mono-Bold font-size 21 fill ${accentHex} stroke none text 66,988 '${artistName}  //  ${releaseType} ON ALL PLATFORMS'`,
+        // Holographic hype sticker on sleeve corner
+        `fill ${accentHex} stroke #FFFFFF stroke-width 2.5 circle 650,210 722,210`,
+        `font JetBrains-Mono-Bold font-size 15 fill #0B0C10 stroke none text 620,202 'STREAM'`,
+        `font Liberation-Sans-Narrow-Bold font-size 26 fill #0B0C10 stroke none text 627,232 'NOW'`
+      );
+    } else if (postKey === "promo_06_booking_promo") {
+      // 06: BOOKING PROMOTION — 7/5 Editorial Split with Monochrome Portrait & Honest Contact Ledger
+      if (primaryImageSource && preparePlateImage(primaryImageSource, photoPlatePath, 490, 960, "monochrome_high_contrast", primaryHex)) {
+        usedArtistPhoto = hasPhoto;
+        usedCoverArt = !hasPhoto && hasCover;
+        compositeArgs.push(photoPlatePath, "-geometry", "+54+60", "-composite");
+      } else {
+        overlayMvg.push(`fill #161822 stroke rgba(255,255,255,0.2) stroke-width 2 rectangle 54,60 544,1020`);
+        overlayMvg.push(buildSilhouettePortraitMvg(299, 520, 1.24, "#161822", primaryHex, "#FFFFFF"));
+      }
+
+      overlayMvg.push(
+        buildPolywrapSheenMvg(54, 60, 490, 960),
+        buildTranslucentTapeMvg(532, 130, 110, 32, 42),
+        // Right editorial booking column
+        `fill rgba(14,16,22,0.94) stroke ${primaryHex} stroke-width 2 rectangle 518,92 1026,988`,
+        `fill ${primaryHex} stroke none rectangle 518,92 1026,158`,
+        `font JetBrains-Mono-Bold font-size 20 fill #FFFFFF stroke none text 548,134 'BOOKINGS & LIVE AVAILABILITY'`,
+        `font Liberation-Sans-Narrow-Bold font-size 102 fill none stroke #F8FAFC stroke-width 2.5 text 544,264 'BOOKING'`,
+        `font Liberation-Sans-Narrow-Bold font-size ${fitCondensedFontSize(artistName, 450, 74, 38)} fill ${accentHex} stroke none text 546,356 '${artistName}'`,
+        `font JetBrains-Mono-Bold font-size 14 fill #CBD5E1 stroke none text 548,396 '${`${genre} // OFFICIAL ROSTER`.slice(0, 38)}'`,
+        buildChromeChainMvg(544, 434, 998, 434, 10, 16, 8, 6),
+        buildInfoSlotChipMvg(546, 476, 452, 82, "BOOKING EMAIL", fBookEmail.text, primaryHex, fBookEmail.isPlaceholder),
+        buildInfoSlotChipMvg(546, 574, 452, 82, "MANAGEMENT / AGENT", fBookAgent.text, accentHex, fBookAgent.isPlaceholder),
+        buildInfoSlotChipMvg(546, 672, 452, 82, "DIRECT CONTACT / PHONE", fBookPhone.text, primaryHex, fBookPhone.isPlaceholder),
+        buildTornCardMvg(546, 782, 998, 948, "#ECE6DA", accentHex, 9),
+        `font JetBrains-Mono-Bold font-size 15 fill #111827 stroke none text 568,828 'LIVE SET // FESTIVAL // CLUB // PRESS'`,
+        `font Liberation-Sans-Narrow-Bold font-size ${fitCondensedFontSize(`DROP: ${releaseTitle}`, 408, 30, 20)} fill #0B0C10 stroke none text 568,876 'DROP: ${releaseTitle.slice(0, 28)}'`,
+        `font JetBrains-Mono-Bold font-size 14 fill #334155 stroke none text 568,918 'EPK & STAGE RIDER AVAILABLE ON REQUEST'`,
+        buildChromeRivetMvg(538, 114, 9),
+        buildChromeRivetMvg(1004, 968, 9)
+      );
+    } else if (postKey === "promo_07_mixtape_download") {
+      // 07: MIXTAPE / MUSIC DOWNLOAD — Torn Bootleg Sleeve Collage + Street Spec Barcode
+      overlayMvg.push(
+        // Heavy hazard / accent diagonal band across concrete sheet
+        `fill ${primaryHex} stroke none polygon 0,210 1080,68 1080,278 0,420`,
+        buildTornHorizontalBandMvg(76, 210, "#ECE6DA", "#040508", 4),
+        `font Liberation-Sans-Narrow-Bold font-size 78 fill #0B0C10 stroke none text 54,168 'MIXTAPE // DIGITAL DOWNLOAD'`,
+        `font JetBrains-Mono-Bold font-size 18 fill #334155 stroke none text 56,198 'OFFICIAL RELEASE EDITION  //  ${releaseType}'`
+      );
+      compositeArgs.push("-draw", overlayMvg.splice(0, overlayMvg.length).join("\n"));
+
+      const mixImg = secondaryImageSource || primaryImageSource;
+      if (mixImg && preparePlateImage(mixImg, coverPlatePath, 540, 540, "monochrome_high_contrast", accentHex)) {
+        usedCoverArt = hasCover;
+        usedArtistPhoto = !hasCover && hasPhoto;
+        overlayMvg.push(`fill rgba(0,0,0,0.8) stroke ${accentHex} stroke-width 3 rectangle 84,264 636,816`);
+        compositeArgs.push("-draw", overlayMvg.splice(0, overlayMvg.length).join("\n"));
+        compositeArgs.push(coverPlatePath, "-geometry", "+90+270", "-composite");
+      } else {
+        overlayMvg.push(`fill #171922 stroke ${accentHex} stroke-width 3 rectangle 90,270 630,810`);
+        overlayMvg.push(buildSilhouettePortraitMvg(360, 540, 0.96, "#171922", primaryHex, "#FFFFFF"));
+      }
+
+      overlayMvg.push(
+        buildPolywrapSheenMvg(90, 270, 540, 540),
+        buildTranslucentTapeMvg(112, 286, 128, 32, -38),
+        buildTranslucentTapeMvg(610, 790, 128, 32, -38),
+        buildChromeStarMvg(720, 324, 30, "#FFFFFF"),
+        // Right side condensed download callouts
+        `font Liberation-Sans-Narrow-Bold font-size 78 fill none stroke #F8FAFC stroke-width 2.2 text 674,436 'STREAM'`,
+        `font Liberation-Sans-Narrow-Bold font-size 78 fill ${accentHex} stroke none text 674,522 'DOWNLOAD'`,
+        `font Liberation-Sans-Narrow-Bold font-size ${fitCondensedFontSize(releaseTitle, 360, 52, 28)} fill #FFFFFF stroke none text 674,598 '${releaseTitle}'`,
+        `font JetBrains-Mono-Bold font-size 19 fill #CBD5E1 stroke none text 674,638 'BY ${artistName}'`,
+        buildChromeChainMvg(670, 690, 1020, 668, 9, 15, 8, 10),
+        // Bottom full-width download bar
+        buildInfoSlotChipMvg(54, 864, 972, 86, "OFFICIAL STREAM & DOWNLOAD LINK", fDownloadUrl.text, primaryHex, fDownloadUrl.isPlaceholder),
+        `font JetBrains-Mono-Bold font-size 17 fill #94A3B8 stroke none text 58,996 'FORMAT: HQ DIGITAL MASTER  //  GENRE: ${genre}  //  DATE: ${releaseDate}'`
+      );
+    } else if (postKey === "promo_08_listening_party") {
+      // 08: LISTENING PARTY — Perforated VIP Pass + Circular Aperture + Torn Footer
+      overlayMvg.push(
+        `fill #121319 stroke rgba(255,255,255,0.22) stroke-width 2 rectangle 52,52 1028,1028`,
+        // Vertical left dark accent rail
+        `fill ${accentHex} stroke none rectangle 52,52 146,1028`,
+        `push graphic-context`,
+        `translate 116,994 rotate -90`,
+        `font JetBrains-Mono-Bold font-size 28 fill #0B0C10 stroke none text 0,0 'EXCLUSIVE LISTENING SESSION  //  ${releaseDate}'`,
+        `pop graphic-context`
+      );
+      compositeArgs.push("-draw", overlayMvg.splice(0, overlayMvg.length).join("\n"));
+
+      // Circular cover/photo medallion right
+      const discSrc = secondaryImageSource || primaryImageSource;
+      const circlePlatePath = path.join(tmpDir, "plate_circle.png");
+      if (discSrc && preparePlateImage(discSrc, coverPlatePath, 420, 420, "full_color_grade", accentHex)) {
+        const maskOk = runConvert([
+          coverPlatePath,
+          "(",
+          "-size",
+          "420x420",
+          "xc:black",
+          "-fill",
+          "white",
+          "-draw",
+          "circle 210,210 210,6",
+          ")",
+          "-alpha",
+          "off",
+          "-compose",
+          "CopyOpacity",
+          "-composite",
+          "PNG32:" + circlePlatePath,
+        ]).ok;
+        if (maskOk && fs.existsSync(circlePlatePath)) {
+          usedCoverArt = hasCover;
+          usedArtistPhoto = !hasCover && hasPhoto;
+          compositeArgs.push(circlePlatePath, "-geometry", "+572+124", "-composite");
+        }
+      } else {
+        overlayMvg.push(`fill #181A24 stroke ${accentHex} stroke-width 4 circle 782,334 990,334`);
+        overlayMvg.push(buildSilhouettePortraitMvg(782, 334, 0.72, "#181A24", primaryHex, "#FFFFFF"));
+      }
+
+      overlayMvg.push(
+        `fill none stroke ${secondaryHex} stroke-width 3 circle 782,334 998,334`,
+        `fill none stroke ${accentHex} stroke-width 2 stroke-dasharray 12 8 circle 782,334 1012,334`,
+        buildChromeStarMvg(572, 148, 24, accentHex),
+        `font Liberation-Sans-Narrow-Bold font-size 110 fill #F8FAFC stroke none text 192,202 'LISTENING'`,
+        `font Liberation-Sans-Narrow-Bold font-size 110 fill none stroke ${accentHex} stroke-width 2.5 text 192,312 'PARTY'`,
+        `font Liberation-Sans-Narrow-Bold font-size ${fitCondensedFontSize(releaseTitle, 360, 52, 28)} fill ${primaryHex} stroke none text 192,396 '${releaseTitle}'`,
+        `font JetBrains-Mono-Bold font-size 19 fill #CBD5E1 stroke none text 192,438 'HOSTED BY ${artistName}'`,
+        buildChromeChainMvg(188, 520, 540, 540, 9, 15, 7, 12),
+        buildTornHorizontalBandMvg(584, 622, "#ECE6DA", "#050507", 8),
+        `font JetBrains-Mono-Bold font-size 17 fill #111827 stroke none text 194,610 'FIRST LISTEN INVITATION // ${genre}'`,
+        buildInfoSlotChipMvg(188, 660, 520, 78, "VENUE OR STREAMING ROOM", fPartyVenue.text, accentHex, fPartyVenue.isPlaceholder),
+        buildInfoSlotChipMvg(726, 660, 266, 78, "DATE", fPartyDate.text, primaryHex, fPartyDate.isPlaceholder),
+        buildInfoSlotChipMvg(188, 754, 240, 78, "TIME", fPartyTime.text, primaryHex, fPartyTime.isPlaceholder),
+        buildInfoSlotChipMvg(446, 754, 546, 78, "ACCESS / RSVP", fPartyRsvp.text, accentHex, fPartyRsvp.isPlaceholder),
+        `font JetBrains-Mono-Bold font-size 17 fill #94A3B8 stroke none text 190,906 'PERFORATED PASS // NO FABRICATED GUEST COUNTS'`,
+        buildChromeRivetMvg(976, 948, 12)
+      );
+    } else if (postKey === "promo_09_social_media") {
+      // 09: SOCIAL MEDIA PROMOTION — Quoted Story Zine + Overlaid Taped Polaroid + Follow Lockup
+      const quoteRaw = lyrics || songStory || `New chapter: ${releaseTitle} by ${artistName}.`;
+      const quoteLines = wrapWords(quoteRaw, 20, 3);
+      const q0 = quoteLines[0] || releaseTitle;
+      const q1 = quoteLines[1];
+      const q2 = quoteLines[2];
+      const line0Text = q1 ? `\"${q0}` : `\"${q0}\"`;
+      const line1Text = q1 ? (q2 ? q1 : `${q1}\"`) : "";
+      const line2Text = q2 ? `${q2}\"` : "";
+
+      overlayMvg.push(
+        `font Liberation-Sans-Narrow-Bold font-size 116 fill none stroke rgba(255,255,255,0.13) stroke-width 2 text 44,146 'NEW SOUND'`,
+        `font Liberation-Sans-Narrow-Bold font-size 116 fill none stroke rgba(255,255,255,0.13) stroke-width 2 text 44,980 'FOLLOW NOW'`,
+        // Polaroid bone card shadow + base
+        buildTornCardMvg(492, 126, 1004, 718, "#ECE6DA", primaryHex, 11)
+      );
+      compositeArgs.push("-draw", overlayMvg.splice(0, overlayMvg.length).join("\n"));
+
+      const socialSrc = primaryImageSource || secondaryImageSource;
+      if (socialSrc && preparePlateImage(socialSrc, photoPlatePath, 444, 444, "full_color_grade", primaryHex)) {
+        usedArtistPhoto = hasPhoto;
+        usedCoverArt = !hasPhoto && hasCover;
+        compositeArgs.push(photoPlatePath, "-geometry", "+526+160", "-composite");
+      } else {
+        overlayMvg.push(`fill #171923 stroke #0F172A stroke-width 2 rectangle 526,160 970,604`);
+        overlayMvg.push(buildSilhouettePortraitMvg(748, 382, 0.85, "#171923", primaryHex, "#FFFFFF"));
+      }
+
+      overlayMvg.push(
+        buildPolywrapSheenMvg(526, 160, 444, 444),
+        buildTranslucentTapeMvg(748, 130, 174, 34, -4),
+        `font JetBrains-Mono-Bold font-size 20 fill #0F172A stroke none text 528,656 '${artistName}'`,
+        `font Liberation-Sans-Narrow-Bold font-size 30 fill ${primaryHex} stroke none text 528,694 '${releaseTitle.slice(0, 26)}'`,
+        // Left high-voltage quote & social CTA column
+        `fill ${primaryHex} stroke none rectangle 48,180 434,234`,
+        `font JetBrains-Mono-Bold font-size 19 fill #FFFFFF stroke none text 68,215 'SOCIAL PROMO // SHARE'`,
+        `font Liberation-Sans-Narrow-Bold font-size 44 fill #F8FAFC stroke none text 48,322 '${line0Text}'`,
+        line1Text
+          ? `font Liberation-Sans-Narrow-Bold font-size 44 fill ${accentHex} stroke none text 48,382 '${line1Text}'`
+          : `font JetBrains-Mono-Bold font-size 18 fill #94A3B8 stroke none text 48,382 '${genre}'`,
+        line2Text
+          ? `font Liberation-Sans-Narrow-Bold font-size 42 fill #CBD5E1 stroke none text 48,442 '${line2Text}'`
+          : `fill ${accentHex} stroke none rectangle 48,414 148,420`,
+        buildChromeChainMvg(48, 558, 456, 520, 9, 15, 8, 12),
+        buildInfoSlotChipMvg(48, 762, 954, 92, "OFFICIAL HANDLE / TAG & SHARE", fSocialHandle.text, accentHex, fSocialHandle.isPlaceholder),
+        `font JetBrains-Mono-Bold font-size 18 fill #CBD5E1 stroke none text 52,912 'STREAMING NOW: ${smartLink ? smartLink.slice(0, 44) : "[OFFICIAL SMART LINK IN BIO]"}'`,
+        buildChromeStarMvg(964, 928, 26, "#FFFFFF")
+      );
+    } else {
+      // 10: EVENT / CAMPAIGN RECAP — 3-Panel Archival Contact Film Frame + Metallic Corner Bolts
+      overlayMvg.push(
+        `fill #0F1016 stroke rgba(255,255,255,0.22) stroke-width 2 rectangle 46,46 1034,1034`,
+        `fill ${primaryHex} stroke none rectangle 46,46 1034,158`,
+        `font Liberation-Sans-Narrow-Bold font-size 72 fill #F8FAFC stroke none text 106,126 'EVENT & CAMPAIGN RECAP'`,
+        buildChromeRivetMvg(72, 74, 9),
+        buildChromeRivetMvg(1008, 74, 9)
+      );
+      compositeArgs.push("-draw", overlayMvg.splice(0, overlayMvg.length).join("\n"));
+
+      const leftSrc = primaryImageSource;
+      const rightSrc = secondaryImageSource || primaryImageSource;
+      if (leftSrc && preparePlateImage(leftSrc, photoPlatePath, 460, 430, "monochrome_high_contrast", primaryHex)) {
+        usedArtistPhoto = hasPhoto;
+        compositeArgs.push(photoPlatePath, "-geometry", "+76+194", "-composite");
+      } else {
+        overlayMvg.push(`fill #171923 stroke #475569 stroke-width 2 rectangle 76,194 536,624`);
+        overlayMvg.push(buildSilhouettePortraitMvg(306, 410, 0.85, "#171923", primaryHex, "#FFFFFF"));
+      }
+      if (rightSrc && preparePlateImage(rightSrc, coverPlatePath, 436, 430, "sepia_archival", accentHex)) {
+        usedCoverArt = hasCover;
+        compositeArgs.push(coverPlatePath, "-geometry", "+568+194", "-composite");
+      } else {
+        overlayMvg.push(`fill #1B1D26 stroke ${accentHex} stroke-width 2 rectangle 568,194 1004,624`);
+        overlayMvg.push(buildSilhouettePortraitMvg(786, 410, 0.78, "#1B1D26", accentHex, "#FFFFFF"));
+      }
+
+      const recapLines = wrapWords(fRecapNote, 52, 2);
+      overlayMvg.push(
+        buildPolywrapSheenMvg(76, 194, 460, 430),
+        buildPolywrapSheenMvg(568, 194, 436, 430),
+        buildTranslucentTapeMvg(552, 214, 108, 30, 6),
+        buildTornCardMvg(70, 654, 1010, 998, "#ECE6DA", accentHex, 13),
+        `font Liberation-Sans-Narrow-Bold font-size ${fitCondensedFontSize(fRecapHeadline, 860, 58, 30)} fill #0B0C10 stroke none text 102,726 '${fRecapHeadline}'`,
+        `font JetBrains-Mono-Bold font-size 18 fill #334155 stroke none text 104,768 '${recapLines[0] || releaseTitle}'`,
+        recapLines[1]
+          ? `font JetBrains-Mono-Bold font-size 18 fill #334155 stroke none text 104,798 '${recapLines[1]}'`
+          : `font JetBrains-Mono-Bold font-size 18 fill #475569 stroke none text 104,798 '${artistName} // ${genre}'`,
+        buildInfoSlotChipMvg(104, 836, 424, 78, "RECAP VENUE OR CITY", fRecapCity.text, primaryHex, fRecapCity.isPlaceholder),
+        buildInfoSlotChipMvg(552, 836, 424, 78, "ARTIST & RELEASE", `${artistName} / ${releaseTitle}`, accentHex, false),
+        `font JetBrains-Mono-Bold font-size 15 fill #1E293B stroke none text 104,956 'HONEST CAMPAIGN ARCHIVE  //  ${releaseDate}'`,
+        buildChromeStarMvg(962, 704, 22, primaryHex)
+      );
+    }
+
+    // Common distressed edge micro-texture & KeedoHub halftone stamp subtle watermark corner
+    overlayMvg.push(
+      buildHalftoneGridMvg(968, 16, 12, 6, 8, "rgba(255,255,255,0.16)"),
+      buildHalftoneGridMvg(18, 1016, 12, 6, 8, "rgba(255,255,255,0.14)"),
+      `fill none stroke rgba(255,255,255,0.12) stroke-width 2 rectangle 16,16 1064,1064`
+    );
+
+    compositeArgs.push("-draw", overlayMvg.join("\n"));
+    compositeArgs.push("PNG32:" + outPath);
+
+    const finalRender = runConvert(compositeArgs);
+    if (!finalRender.ok || !fs.existsSync(outPath)) {
+      rendererNotes.push(`node_png_fallback: ${finalRender.stderr || "composite_failed"}`);
+      return {
+        buffer: buildSolidPromoPngFallback(width, height, bgHex, primaryHex),
+        width,
+        height,
+        rendererUsed: "node_png_fallback",
+        rendererNotes,
+        usedCoverArt: false,
+        usedArtistPhoto: false,
+        missingPlaceholders: Array.from(new Set(missingPlaceholders)),
+      };
+    }
+
+    const buffer = fs.readFileSync(outPath);
+    return {
+      buffer,
+      width,
+      height,
+      rendererUsed: "imagemagick_native",
+      rendererNotes: [
+        `rendered_${postKey}_1080x1080_via_imagemagick`,
+        `composition_${input.postTemplate.compositionFamilyId}`,
+      ],
+      usedCoverArt,
+      usedArtistPhoto,
+      missingPlaceholders: Array.from(new Set(missingPlaceholders)),
+    };
+  } finally {
+    try {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    } catch {
+      // ignore cleanup error
+    }
+  }
+}
+
+// ----------------------------------------------------------------------------
+// 5×2 DARK STUDIO CONTACT SHEET RENDERER
+// ----------------------------------------------------------------------------
+
+export function renderPromoPackContactSheetPng(input: PromoPackContactSheetInput): Buffer {
+  const sheetW = 2800;
+  const sheetH = 1360;
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "kh-sheet-"));
+
+  try {
+    const outPath = path.join(tmpDir, "contact_sheet.png");
+    const safeArtist = mvgText(input.artistName).toUpperCase();
+    const safeRelease = mvgText(input.releaseTitle).toUpperCase();
+    const safeGenre = mvgText(input.genre || "MUSIC ARTIST").toUpperCase();
+    const primary = normalizeHex(input.paletteHexes[0], "#FF1E1E");
+    const accent = normalizeHex(input.paletteHexes[1], "#F59E0B");
+
+    const drawLines: string[] = [
+      `fill #0B0C10 stroke none rectangle 0,0 ${sheetW},${sheetH}`,
+      `fill ${primary} stroke none rectangle 60,48 2740,56`,
+      `font Liberation-Sans-Narrow-Bold font-size 52 fill #F8FAFC stroke none text 60,124 'KEEDOHUB // 10-POST ARTIST PROMO PACK CONTACT SHEET'`,
+      `font JetBrains-Mono-Bold font-size 22 fill #CBD5E1 stroke none text 60,162 'ARTIST: ${safeArtist}   |   RELEASE: ${safeRelease}   |   GENRE: ${safeGenre}   |   10 x 1080x1080 EXPORTS'`,
+      `font JetBrains-Mono-Bold font-size 18 fill ${accent} stroke none text 60,194 '${mvgText(input.honestNotice).slice(0, 125)}'`,
+    ];
+
+    // Palette swatches in header right
+    input.paletteHexes.slice(0, 4).forEach((hex, idx) => {
+      const sx = 2480 + idx * 62;
+      const safeHex = normalizeHex(hex, "#FFFFFF");
+      drawLines.push(`fill ${safeHex} stroke rgba(255,255,255,0.4) stroke-width 2 rectangle ${sx},82 ${sx + 44},126`);
+    });
+
+    const args: string[] = ["-size", `${sheetW}x${sheetH}`, "xc:#0B0C10", "-draw", drawLines.join("\n")];
+
+    const thumbSize = 480;
+    const gapX = 64;
+    const startX = 72;
+    const rowY = [232, 796];
+
+    const boxDraw: string[] = [];
+    const textDraw: string[] = [];
+    const compositeTiles: string[] = [];
+
+    for (let i = 0; i < input.items.length && i < 10; i++) {
+      const item = input.items[i];
+      const col = i % 5;
+      const row = Math.floor(i / 5);
+      const x = startX + col * (thumbSize + gapX);
+      const y = rowY[row];
+
+      const tileRawPath = path.join(tmpDir, `tile_${i}.png`);
+      const tileThumbPath = path.join(tmpDir, `thumb_${i}.png`);
+      fs.writeFileSync(tileRawPath, item.pngBuffer);
+
+      const resizedOk = runConvert([
+        tileRawPath,
+        "-resize",
+        `${thumbSize}x${thumbSize}`,
+        "PNG32:" + tileThumbPath,
+      ]).ok;
+
+      boxDraw.push(`fill #12141C stroke ${item.hasPlaceholders ? accent : "rgba(255,255,255,0.28)"} stroke-width 3 rectangle ${x - 3},${y - 3} ${x + thumbSize + 3},${y + thumbSize + 3}`);
+
+      if (resizedOk && fs.existsSync(tileThumbPath)) {
+        compositeTiles.push(tileThumbPath, "-geometry", `+${x}+${y}`, "-composite");
+      }
+
+      const numStr = String(item.index).padStart(2, "0");
+      textDraw.push(
+        `font JetBrains-Mono-Bold font-size 18 fill ${primary} stroke none text ${x},${y + thumbSize + 28} '${numStr} // ${mvgText(item.title).toUpperCase().slice(0, 26)}'`,
+        `font JetBrains-Mono-Bold font-size 13 fill ${item.hasPlaceholders ? "#FBBF24" : "#94A3B8"} stroke none text ${x},${y + thumbSize + 50} '${item.hasPlaceholders ? "[EDITABLE EVENT PLACEHOLDERS]" : mvgText(item.compositionDirection).slice(0, 44)}'`
+      );
+    }
+
+    if (boxDraw.length > 0) {
+      args.push("-draw", boxDraw.join("\n"));
+    }
+    args.push(...compositeTiles);
+    if (textDraw.length > 0) {
+      args.push("-draw", textDraw.join("\n"));
+    }
+    args.push("PNG32:" + outPath);
+    const res = runConvert(args);
+    if (res.ok && fs.existsSync(outPath)) {
+      return fs.readFileSync(outPath);
+    }
+    return buildSolidPromoPngFallback(sheetW, sheetH, "#0B0C10", primary);
+  } finally {
+    try {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    } catch {
+      // ignore
+    }
+  }
+}

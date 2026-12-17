@@ -23,25 +23,46 @@ export interface IllustratedVisualDirection {
 
 export const CANONICAL_ARTWORK_DIRECTIONS: IllustratedVisualDirection[] = [
   {
+    id: "narrative-hip-hop-comic",
+    name: "Narrative Hip-Hop Comic Art",
+    familyLabel: "Comic Storytelling",
+    tagline: "Expressive character illustration, rich story-driven environments, and cinematic comic-book worldbuilding.",
+    visualLanguage:
+      "Rich comic-book illustration featuring expressive recognisable characters, exaggerated intentional facial expressions, detailed environments and backgrounds, bold weighted ink outlines, sophisticated painterly shading, cinematic storytelling, and integrated comic lettering styling. Encompasses sub-directions: Street Chronicles (urban storytelling & neighbourhood culture), Studio Stories (recording sessions & artist journeys), Cinematic Comic (dramatic lighting & emotional scenes), Character Universe (playful character-led artwork), and Illustrated Afrofuturism (futuristic cultural heritage).",
+    lineworkAndShading:
+      "Confident weighted ink outlines, sophisticated painterly cel and gradient shading, atmospheric lighting, crosshatched depth, and dramatic rim-light contours",
+    colorStrategy:
+      "Rich cinematic color palettes balancing warm neon key lights, urban tungsten glows, and moody atmospheric shadow grading",
+    textureNotes:
+      "Distressed halftone dot screens, archival paper tooth, ink bleed, and subtle analog print registration depth",
+    typographyPairing: "comic_display",
+    avoidNotes: "generic cartoon flat style, stiff mannequin proportions, photorealistic stock photography, lazy digital airbrushing",
+    swatchHexes: ["#12131A", "#FF2A5F", "#FFB703", "#3A86EF"],
+    tierAccess: "free",
+    enabled: true,
+    featured: true,
+    sortOrder: 1,
+  },
+  {
     id: "surreal-comic-universe",
     name: "Surreal Comic Universe",
     familyLabel: "Expressive Illustration",
     tagline: "Bold ink outlines, impossible spatial architecture, and electric comic storytelling.",
     visualLanguage:
-      "Expressive cartoon-meets-comic illustration with confident bold outlines, surreal floating perspective, atmospheric environments, and strong focal hierarchy",
+      "Expressive cartoon-meets-comic illustration with confident weighted ink outlines, grounded anatomical expression, surreal floating architecture, and unmistakable foreground-midground-background separation",
     lineworkAndShading:
-      "Hand-inked variable weight outlines with rich cel-shaded planes, subtle crosshatching, and dramatic rim-light highlights",
+      "Hand-inked variable weight outlines, sculpted dynamic facial expression and gesture, rich cel-shaded planes, fine crosshatching, and dramatic rim-light contours",
     colorStrategy:
-      "High-contrast experimental color harmonies balancing vibrant foreground character lighting against deep atmospheric shadow tones",
+      "High-contrast editorial color harmonies balancing warm/electric foreground subject key-light against deep obsidian atmospheric shadow tones",
     textureNotes:
-      "Subtle screenprint halftone grain, analog comic ink bleed, crisp tactile surface depth",
+      "Distressed screenprint halftone grain, analog comic ink bleed, subtle torn-paper border cues, and tactile archival matte depth",
     typographyPairing: "comic_display",
     avoidNotes: "photorealistic stock lighting, flat clip-art geometry, generic 3D plastic sheen",
     swatchHexes: ["#140F2D", "#FF3D7F", "#FFB800", "#00E5FF"],
     tierAccess: "free",
     enabled: true,
     featured: true,
-    sortOrder: 1,
+    sortOrder: 2,
   },
   {
     id: "illustrated-rap-character",
@@ -49,13 +70,13 @@ export const CANONICAL_ARTWORK_DIRECTIONS: IllustratedVisualDirection[] = [
     familyLabel: "Character Storytelling",
     tagline: "Charismatic illustrated protagonist anchored in rich hip-hop & Afrobeats worldbuilding.",
     visualLanguage:
-      "Character-driven music cover illustration featuring expressive posture, distinctive styling, expressive facial attitude, and narrative props grounded in street or studio lore",
+      "Character-driven music cover illustration featuring grounded human anatomy, unmistakable facial attitude, expressive hands/posture, tailored styling, and narrative props anchored in studio or street lore",
     lineworkAndShading:
-      "Heavy ink contours, sculptural stylization, confident painterly color blocking with dynamic key light",
+      "Heavy sculpted ink contours, layered silhouette depth, strong directional key/rim lighting with subtle chrome and fabric specular highlights",
     colorStrategy:
-      "Bold complementary palette tailored to track mood — warm streetlights, neon signage, or rich crimson and charcoal contrast",
+      "Deep nocturnal charcoal base lifted by bold complementary Artist DNA accent lighting — warm tungsten streetlights, sodium amber, or crisp crimson edge highlights",
     textureNotes:
-      "Spray-textured ambient atmosphere, halftone shadows, crisp streetwear fabric folds",
+      "Spray-textured concrete atmosphere, crisp halftone shadow gradients, worn paper tooth, and detailed garment creases",
     typographyPairing: "editorial_bold",
     avoidNotes: "stiff mannequin poses, blurred facial features, generic stock microphone icons",
     swatchHexes: ["#111116", "#FF1E1E", "#F59E0B", "#E2E8F0"],
@@ -70,12 +91,12 @@ export const CANONICAL_ARTWORK_DIRECTIONS: IllustratedVisualDirection[] = [
     familyLabel: "Narrative Ink & Shadow",
     tagline: "High-drama sequential art framing with chiaroscuro lighting and cinematic tension.",
     visualLanguage:
-      "Widescreen graphic-novel tableau translated into a tight 1:1 cover composition with dramatic silhouette storytelling and moody depth",
+      "Widescreen graphic-novel tableau translated into tight editorial framing with authentic anatomical proportion, dramatic foreground/background silhouette depth, and chiaroscuro tension",
     lineworkAndShading:
-      "Chiaroscuro brush-ink shadows, crisp architectural perspective lines, painterly volumetric fog",
+      "Chiaroscuro brush-ink shadows, razor-sharp architectural perspective lines, rim-lit facial planes, and layered volumetric fog",
     colorStrategy:
-      "Controlled noir-tinted palette punctuated by a single emotional accent hue",
-    textureNotes: "Matte Bristol-board paper tooth, fine ink splatter, subtle filmic grain",
+      "Controlled monochrome noir palette punctuated by one disciplined high-contrast emotional accent hue",
+    textureNotes: "Matte Bristol-board paper tooth, fine ink splatter, subtle distressed fold creases, and filmic grain",
     typographyPairing: "classic_serif",
     avoidNotes: "over-saturated rainbow clutter, cartoonish slapstick distortion",
     swatchHexes: ["#0B0D12", "#DC2626", "#D97706", "#CBD5E1"],
@@ -110,12 +131,12 @@ export const CANONICAL_ARTWORK_DIRECTIONS: IllustratedVisualDirection[] = [
     familyLabel: "Street Mural Energy",
     tagline: "Layered urban mural craft blending wildstyle momentum with illustrated characters.",
     visualLanguage:
-      "Contemporary neo-graffiti cover illustration combining expressive characters, dynamic diagonal movement, and textured concrete/poster backdrops",
+      "Contemporary neo-graffiti cover illustration combining grounded anatomical characters, dynamic diagonal movement, wheatpaste torn-poster planes, and layered concrete backdrops",
     lineworkAndShading:
-      "Sharp paint-marker outlines, spray-can overspray gradients, crisp drip and stencil accents",
+      "Sharp paint-marker outlines, layered bevel highlights, spray-can overspray gradients, and crisp drip/stencil depth",
     colorStrategy:
-      "Punchy street contrast — asphalt charcoal, safety orange, electric cyan, and bone white",
-    textureNotes: "Weathered wall tooth, acrylic marker strokes, aerosol mist texture",
+      "Punchy dark editorial contrast — asphalt obsidian, safety amber, electric cyan, and torn-paper bone white",
+    textureNotes: "Weathered wheatpaste paper tears, acrylic marker tooth, aerosol mist texture, and subtle metallic tape sheen",
     typographyPairing: "mono_street",
     avoidNotes: "illegible messy wall chaos hiding the main subject, cheesy stock brick filters",
     swatchHexes: ["#18181B", "#F97316", "#06B6D4", "#FAFAFA"],
@@ -190,12 +211,12 @@ export const CANONICAL_ARTWORK_DIRECTIONS: IllustratedVisualDirection[] = [
     familyLabel: "Zine & Sketchbook",
     tagline: "Raw expressive nib-pen hatching, tactile paper grit, and indie credibility.",
     visualLanguage:
-      "Authentic underground comic and album-zine art drawn with raw emotional energy, off-kilter framing, and unmistakable human penmanship",
+      "Authentic underground comic and zine artwork drawn with expressive anatomy, off-kilter editorial framing, wheatpaste layering, and unmistakable human penmanship",
     lineworkAndShading:
-      "Dense nib-pen crosshatching, expressive scratchy contours, stark black-and-paper contrast with selective spot color",
+      "Dense nib-pen crosshatching, weighted expressive contours, stark black-and-paper contrast, and sharp shadow casting",
     colorStrategy:
-      "Warm off-white cotton paper base, India ink black, and 1–2 punchy screenprint spot colors",
-    textureNotes: "Heavy cold-press paper grain, risograph ink imperfection, hand-cut collage edges",
+      "Tactile distressed charcoal or cotton paper ground, India ink black, and 1–2 punchy screenprint spot colors",
+    textureNotes: "Heavy cold-press paper grain, torn deckle edges, translucent tape strips, and crisp halftone dots",
     typographyPairing: "mono_street",
     avoidNotes: "over-polished AI airbrushing, plastic 3D gradients",
     swatchHexes: ["#F5F0E6", "#18181B", "#E11D48", "#3F3F46"],

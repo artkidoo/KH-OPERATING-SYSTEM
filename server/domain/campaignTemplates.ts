@@ -835,3 +835,291 @@ export function getCampaignTemplateByKey(key: string): CampaignDeliverableTempla
   const baseKey = key.replace(/_slide_\d+$/, "");
   return CAMPAIGN_TEMPLATES.find((t) => t.key === baseKey || t.id === baseKey);
 }
+
+// ============================================================================
+// 10-POST PREMIUM ARTIST PROMO PACK (1080×1080) TEMPLATES
+// ============================================================================
+
+export const PROMO_PACK_LIBRARY_VERSION = "2.1.0";
+
+export type PromoPackPostKey =
+  | "promo_01_next_gig"
+  | "promo_02_night_club"
+  | "promo_03_weekend_tour"
+  | "promo_04_artist_poster"
+  | "promo_05_out_now"
+  | "promo_06_booking_promo"
+  | "promo_07_mixtape_download"
+  | "promo_08_listening_party"
+  | "promo_09_social_media"
+  | "promo_10_event_recap";
+
+export interface PromoPackDetails {
+  gigTitle?: string;
+  gigVenue?: string;
+  gigCity?: string;
+  gigDate?: string;
+  gigDoorsTime?: string;
+  ticketUrl?: string;
+  clubName?: string;
+  clubCity?: string;
+  clubDate?: string;
+  clubTime?: string;
+  tourTitle?: string;
+  tourDatesSummary?: string;
+  tourCities?: string;
+  bookingEmail?: string;
+  bookingPhone?: string;
+  bookingAgent?: string;
+  downloadUrl?: string;
+  listeningPartyVenue?: string;
+  listeningPartyDate?: string;
+  listeningPartyTime?: string;
+  listeningPartyRsvp?: string;
+  socialHandle?: string;
+  recapHeadline?: string;
+  recapSubline?: string;
+  recapVenueOrCity?: string;
+}
+
+export interface PromoPackPostTemplate {
+  index: number;
+  id: string;
+  key: PromoPackPostKey;
+  title: string;
+  creativePurpose: string;
+  compositionFamilyId: string;
+  compositionDirection: string;
+  artDirectionNotes: string[];
+  width: 1080;
+  height: 1080;
+  aspectRatio: "1:1";
+  requiredRealOrPlaceholderFields: Array<keyof PromoPackDetails>;
+  defaultVisualTreatment: string;
+}
+
+export const PROMO_PACK_DETAILS_FIELD_LABELS: Record<keyof PromoPackDetails, { label: string; placeholderToken: string }> = {
+  gigTitle: { label: "Show / Headline Title", placeholderToken: "[ADD SHOW TITLE]" },
+  gigVenue: { label: "Gig Venue Name", placeholderToken: "[ADD VENUE NAME]" },
+  gigCity: { label: "Gig City", placeholderToken: "[ADD CITY]" },
+  gigDate: { label: "Gig Date", placeholderToken: "[DATE TBD]" },
+  gigDoorsTime: { label: "Doors / Set Time", placeholderToken: "[DOORS / SET TIME]" },
+  ticketUrl: { label: "Ticket Link", placeholderToken: "[TICKET LINK]" },
+  clubName: { label: "Nightclub / Venue Name", placeholderToken: "[ADD CLUB / VENUE]" },
+  clubCity: { label: "Club City", placeholderToken: "[ADD CITY]" },
+  clubDate: { label: "Club Night Date", placeholderToken: "[DATE TBD]" },
+  clubTime: { label: "Club Set Time", placeholderToken: "[SET TIME]" },
+  tourTitle: { label: "Weekend Tour Title", placeholderToken: "[ADD WEEKEND TOUR NAME]" },
+  tourDatesSummary: { label: "Tour Weekend Dates", placeholderToken: "[ADD TOUR DATES]" },
+  tourCities: { label: "Tour Cities / Stops", placeholderToken: "[ADD CITIES / STOPS]" },
+  bookingEmail: { label: "Booking Email", placeholderToken: "[ADD BOOKING EMAIL]" },
+  bookingPhone: { label: "Booking Phone / WhatsApp", placeholderToken: "[BOOKING CONTACT]" },
+  bookingAgent: { label: "Booking Agent / Management", placeholderToken: "[MANAGEMENT / AGENT]" },
+  downloadUrl: { label: "Mixtape / Download URL", placeholderToken: "[ADD STREAM / DOWNLOAD LINK]" },
+  listeningPartyVenue: { label: "Listening Party Venue / Stream", placeholderToken: "[ADD VENUE OR STREAM LINK]" },
+  listeningPartyDate: { label: "Listening Party Date", placeholderToken: "[DATE TBD]" },
+  listeningPartyTime: { label: "Listening Party Time", placeholderToken: "[TIME TBD]" },
+  listeningPartyRsvp: { label: "Listening Party RSVP Note", placeholderToken: "[RSVP DETAILS]" },
+  socialHandle: { label: "Official Social Handle", placeholderToken: "[ADD @HANDLE]" },
+  recapHeadline: { label: "Recap Headline", placeholderToken: "[ADD RECAP MOMENT]" },
+  recapSubline: { label: "Recap Note", placeholderToken: "[ADD REAL CAMPAIGN NOTE]" },
+  recapVenueOrCity: { label: "Recap City / Venue", placeholderToken: "[CITY / VENUE TBD]" },
+};
+
+export const PROMO_PACK_TEMPLATES: PromoPackPostTemplate[] = [
+  {
+    index: 1,
+    id: "promo_tpl_01_next_gig",
+    key: "promo_01_next_gig",
+    title: "Next Gig Announcement",
+    creativePurpose: "High-urgency live show flyer driving ticket awareness and local attendance with unmistakable date/venue slots.",
+    compositionFamilyId: "layered_collage_texture",
+    compositionDirection: "Split Diagonal Torn-Flyer + Monolith Condensed Stack",
+    artDirectionNotes: [
+      "Dark obsidian weathered wheatpaste backdrop with halftone corner screen",
+      "Right-tilted artist cutout framed by torn bone-white deckle paper edge & frosted packing tape",
+      "Stacked solid + hollow-outlined condensed LIVE/NEXT GIG typography with chrome grommets",
+    ],
+    width: 1080,
+    height: 1080,
+    aspectRatio: "1:1",
+    requiredRealOrPlaceholderFields: ["gigVenue", "gigCity", "gigDate", "gigDoorsTime", "ticketUrl"],
+    defaultVisualTreatment: "High-contrast monochrome portrait plate + torn paper tear-line + chrome fasteners",
+  },
+  {
+    index: 2,
+    id: "promo_tpl_02_night_club",
+    key: "promo_02_night_club",
+    title: "Night Club Performance",
+    creativePurpose: "Nocturnal late-night club appearance card built for DJ/club promoters, VIP tables, and midnight energy.",
+    compositionFamilyId: "geometric_framing",
+    compositionDirection: "Nocturnal Dual-Aperture Diamond & Neon Strokes",
+    artDirectionNotes: [
+      "Deep club obsidian with duotone high-contrast spotlight frame",
+      "Outlined NIGHT / CLUB display lockup crossing diagonal metallic chain drape",
+      "Translucent frosted acrylic pass badge at lower left for real club/date/time details",
+    ],
+    width: 1080,
+    height: 1080,
+    aspectRatio: "1:1",
+    requiredRealOrPlaceholderFields: ["clubName", "clubCity", "clubDate", "clubTime"],
+    defaultVisualTreatment: "Duotone club contrast with metallic bevel card & chrome chain suspension",
+  },
+  {
+    index: 3,
+    id: "promo_tpl_03_weekend_tour",
+    key: "promo_03_weekend_tour",
+    title: "Weekend Tour Announcement",
+    creativePurpose: "Structured multi-stop weekend run poster balancing bold tour titling with clean 3-stop routing ledger.",
+    compositionFamilyId: "modular_grid_system",
+    compositionDirection: "Asymmetric Brutalist Itinerary Ledger + Torn Photo Strip",
+    artDirectionNotes: [
+      "Dark concrete archival paper base with vertical metallic spine bar",
+      "Left-column oversized rotated WEEKEND TOUR outlined echo typography",
+      "Right-column stacked tour-stop ledger cards + polywrap-sheen portrait inset",
+    ],
+    width: 1080,
+    height: 1080,
+    aspectRatio: "1:1",
+    requiredRealOrPlaceholderFields: ["tourTitle", "tourDatesSummary", "tourCities"],
+    defaultVisualTreatment: "Swiss tour-table hierarchy over distressed ink ground with taped portrait frame",
+  },
+  {
+    index: 4,
+    id: "promo_tpl_04_artist_poster",
+    key: "promo_04_artist_poster",
+    title: "Artist Promotional Poster",
+    creativePurpose: "Signature editorial brand poster elevating Artist DNA identity, genre positioning, and iconic visual silhouette.",
+    compositionFamilyId: "subject_centered_hero",
+    compositionDirection: "Centered Monolith Portrait inside Transparent Polywrap Sleeve",
+    artDirectionNotes: [
+      "Gallery-grade obsidian frame with large shadowed background artist name repeat",
+      "Center high-contrast portrait/cover inside translucent glossy poly-sleeve wrap & tape corners",
+      "Four-point chrome starburst rivets and crisp condensed bottom identity bar",
+    ],
+    width: 1080,
+    height: 1080,
+    aspectRatio: "1:1",
+    requiredRealOrPlaceholderFields: [],
+    defaultVisualTreatment: "Polywrap specular streaks over full-bleed center plate & outlined oversized watermark",
+  },
+  {
+    index: 5,
+    id: "promo_tpl_05_out_now",
+    key: "promo_05_out_now",
+    title: "Out Now / Music Release",
+    creativePurpose: "Flagship single/EP drop poster spotlighting verified release cover art and driving immediate streaming saves.",
+    compositionFamilyId: "product_spotlight_macro",
+    compositionDirection: "Floating Beveled Release Sleeve + Chrome Chain Drop Lockup",
+    artDirectionNotes: [
+      "Layered dark vinyl-rack shadow backdrop with diagonal accent slash",
+      "Angled verified release cover sleeve cast with soft key shadow & holographic sticker seal",
+      "Heavy condensed OUT NOW display + solid/outline stacked release title lockup",
+    ],
+    width: 1080,
+    height: 1080,
+    aspectRatio: "1:1",
+    requiredRealOrPlaceholderFields: [],
+    defaultVisualTreatment: "Physical vinyl/jewel-case shadow box framing real cover art + chrome links",
+  },
+  {
+    index: 6,
+    id: "promo_tpl_06_booking_promo",
+    key: "promo_06_booking_promo",
+    title: "Booking Promotion",
+    creativePurpose: "B2B festival/promoter/venue outreach card presenting artist identity, genre, and real booking contact routing.",
+    compositionFamilyId: "typography_led_editorial",
+    compositionDirection: "Editorial Executive Dossier Card + Monochrome Portrait Bleed",
+    artDirectionNotes: [
+      "Sharp 7/5 editorial split with full-height monochrome artist visual on left",
+      "Right-hand distressed charcoal contact ledger enclosed in metallic border",
+      "Oversized outlined BOOKINGS display banner with zero invented email or agent names",
+    ],
+    width: 1080,
+    height: 1080,
+    aspectRatio: "1:1",
+    requiredRealOrPlaceholderFields: ["bookingEmail", "bookingPhone", "bookingAgent"],
+    defaultVisualTreatment: "Editorial booking spec card paired with high-contrast monochrome portrait",
+  },
+  {
+    index: 7,
+    id: "promo_tpl_07_mixtape_download",
+    key: "promo_07_mixtape_download",
+    title: "Mixtape / Music Download",
+    creativePurpose: "Raw street-zine mixtape & direct download drop graphic built around archival bootleg packaging craft.",
+    compositionFamilyId: "layered_collage_texture",
+    compositionDirection: "Torn Bootleg Jewel-Sleeve Collage + Street Stamp Spec",
+    artDirectionNotes: [
+      "Distressed xerox paper ground with bold diagonal accent hazard stripe",
+      "Torn-paper top/bottom horizontal strip framing tilted release cover/portrait plate",
+      "Track count / release type barcode block + translucent tape fasteners",
+    ],
+    width: 1080,
+    height: 1080,
+    aspectRatio: "1:1",
+    requiredRealOrPlaceholderFields: ["downloadUrl"],
+    defaultVisualTreatment: "Bootleg CD/mixtape collage with bone torn edges, halftone plate & mono stamps",
+  },
+  {
+    index: 8,
+    id: "promo_tpl_08_listening_party",
+    key: "promo_08_listening_party",
+    title: "Listening Party",
+    creativePurpose: "Intimate fan/media premiere invitation spotlighting the release aesthetic and honest RSVP/date/venue fields.",
+    compositionFamilyId: "asymmetric_editorial",
+    compositionDirection: "Off-Grid Editorial Pass + Circular Metallic Aperture",
+    artDirectionNotes: [
+      "Warm smoky noir field intersected by sweeping vertical edge lockup",
+      "Circular beveled frame featuring cover art + torn paper lower caption strip",
+      "VIP pass perforation ticks & outlined LISTENING PARTY masthead",
+    ],
+    width: 1080,
+    height: 1080,
+    aspectRatio: "1:1",
+    requiredRealOrPlaceholderFields: ["listeningPartyVenue", "listeningPartyDate", "listeningPartyTime", "listeningPartyRsvp"],
+    defaultVisualTreatment: "Editorial invitation layout with circular vignette, perforated pass edge & chrome chain accent",
+  },
+  {
+    index: 9,
+    id: "promo_tpl_09_social_media",
+    key: "promo_09_social_media",
+    title: "Social Media Promotion",
+    creativePurpose: "Algorithm-ready shareable hook card pairing standout song story/lyric excerpt with crisp artist follow prompt.",
+    compositionFamilyId: "high_impact_typographic",
+    compositionDirection: "Kinetic Quoted Zine Card + Overlaid Polywrap Polaroid",
+    artDirectionNotes: [
+      "High-voltage asymmetrical typography with alternating filled & hollow-outlined headline rows",
+      "Rotated taped polaroid inset displaying artist photo or release artwork",
+      "Bottom social handle strip and clean shareable song-story pull quote",
+    ],
+    width: 1080,
+    height: 1080,
+    aspectRatio: "1:1",
+    requiredRealOrPlaceholderFields: ["socialHandle"],
+    defaultVisualTreatment: "Taped polaroid overlay over repeating outlined backdrop typography",
+  },
+  {
+    index: 10,
+    id: "promo_tpl_10_event_recap",
+    key: "promo_10_event_recap",
+    title: "Event / Campaign Recap",
+    creativePurpose: "Post-event & campaign chapter closing visual honoring real release/event notes without fabricated numbers.",
+    compositionFamilyId: "narrative_photographic",
+    compositionDirection: "Archival Contact-Frame Triptych + Stamped Recap Banner",
+    artDirectionNotes: [
+      "Film-strip perforated border with 3-zone layered photographic/artwork framing",
+      "Bold condensed RECAP display block with metallic corner screws & torn memo footer",
+      "Honest story/city/date slots — zero fabricated attendance or stream counts",
+    ],
+    width: 1080,
+    height: 1080,
+    aspectRatio: "1:1",
+    requiredRealOrPlaceholderFields: ["recapVenueOrCity"],
+    defaultVisualTreatment: "Triptych archival film frame + metallic corner bolts + distressed texture overlay",
+  },
+];
+
+export function getPromoPackTemplateByKey(key: string): PromoPackPostTemplate | undefined {
+  return PROMO_PACK_TEMPLATES.find((t) => t.key === key || t.id === key);
+}
+

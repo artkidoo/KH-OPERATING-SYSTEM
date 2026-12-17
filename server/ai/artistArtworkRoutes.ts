@@ -462,12 +462,13 @@ export function registerArtistArtworkRoutes(
     },
     {
       id: "announcement-rollout-pack",
-      title: "Release Announcement & Pre-Save Pack",
+      title: "10-Post Artist Promo Pack & Release Rollout Suite",
       category: "social_promo",
-      deliverableFormat: "1:1 Feed, 4:5 Portrait, 9:16 Story Suite",
+      deliverableFormat: "10× 1080×1080 Promo Posters + Contact Sheet + 30-Day Rollout Pack",
       tierAccess: "free",
       estimatedTurnaround: "2–4 days",
-      description: "Coordinated announcement cards, pre-save teasers, and Out Now graphics anchored to cover artwork.",
+      description:
+        "Complete dark-editorial 10-post 1080×1080 artist promo pack (gig, club, weekend tour, artist poster, out now, booking, mixtape/download, listening party, social promo, recap) plus coordinated 30-day release rollout graphics.",
     },
     {
       id: "streaming-banners",

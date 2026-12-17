@@ -16179,6 +16179,8 @@ function applyArtistDnaProfilePatch(dna: ArtistDNARecord, patch: Record<string, 
   if (patch.moodReferences !== undefined) prefs.moodReferences = patch.moodReferences;
   if (patch.photography !== undefined) prefs.photography = patch.photography;
   if (patch.logoUrl !== undefined) prefs.logoUrl = patch.logoUrl;
+  if (patch.pressPhotoUrl !== undefined) prefs.pressPhotoUrl = patch.pressPhotoUrl;
+  if (patch.portraitUrl !== undefined) prefs.portraitUrl = patch.portraitUrl;
   if (patch.designDirection !== undefined) {
     prefs.designDirection = patch.designDirection;
     if (!patch.positioning) dna.positioning = patch.designDirection;
@@ -16333,6 +16335,8 @@ function normalizeArtistDnaRecord(dna: ArtistDNARecord, ws?: WorkspaceRecord): A
     moodReferences: prefs.moodReferences || [],
     photography: prefs.photography || [],
     logoUrl: prefs.logoUrl || "",
+    pressPhotoUrl: prefs.pressPhotoUrl || "",
+    portraitUrl: prefs.portraitUrl || "",
     designDirection: prefs.designDirection || dna.positioning || "",
     contentTone: prefs.contentTone || {
       traits: [],

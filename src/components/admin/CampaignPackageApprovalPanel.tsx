@@ -6,10 +6,13 @@ import {
   CheckCircle2,
   Cpu,
   Download,
+  Edit3,
   Eye,
   Film,
+  Grid,
   Layers,
   MessageSquare,
+  Package,
   RefreshCw,
   Send,
   ShieldCheck,
@@ -21,7 +24,37 @@ import {
   AdminProductionCampaignEntry,
   CampaignDeliverableItem,
   CampaignStageKey,
+  PromoPackDetails,
+  PromoPackPostItem,
 } from "../../types";
+
+const PROMO_DETAIL_FIELDS: Array<{ key: keyof PromoPackDetails; label: string; placeholder: string }> = [
+  { key: "gigTitle", label: "Next Gig Headline", placeholder: "e.g. Midnight Sessions Live" },
+  { key: "gigVenue", label: "Gig Venue Name", placeholder: "Leave blank if unbooked" },
+  { key: "gigCity", label: "Gig City", placeholder: "e.g. Lagos / London" },
+  { key: "gigDate", label: "Gig Date", placeholder: "e.g. FRI NOV 28" },
+  { key: "gigDoorsTime", label: "Doors / Set Time", placeholder: "e.g. DOORS 8PM" },
+  { key: "ticketUrl", label: "Ticket Link", placeholder: "e.g. tickets.artist.com" },
+  { key: "clubName", label: "Nightclub Name", placeholder: "Club venue (if booked)" },
+  { key: "clubCity", label: "Club City", placeholder: "Club city" },
+  { key: "clubDate", label: "Club Date", placeholder: "e.g. SAT DEC 06" },
+  { key: "clubTime", label: "Club Set Time", placeholder: "e.g. 11:30 PM – 2:00 AM" },
+  { key: "tourTitle", label: "Weekend Tour Title", placeholder: "e.g. 3-City Weekend Run" },
+  { key: "tourDatesSummary", label: "Weekend Tour Dates", placeholder: "e.g. DEC 12 – DEC 14" },
+  { key: "tourCities", label: "Tour Cities / Stops", placeholder: "e.g. Abuja • Accra • Lagos" },
+  { key: "bookingEmail", label: "Booking Email", placeholder: "e.g. bookings@..." },
+  { key: "bookingPhone", label: "Booking Phone / WhatsApp", placeholder: "Direct rep phone" },
+  { key: "bookingAgent", label: "Management / Agent", placeholder: "Agency or rep name" },
+  { key: "downloadUrl", label: "Mixtape / Download URL", placeholder: "Direct fan link" },
+  { key: "listeningPartyVenue", label: "Listening Party Venue", placeholder: "Venue or Live Stream" },
+  { key: "listeningPartyDate", label: "Listening Party Date", placeholder: "e.g. THU NOV 20" },
+  { key: "listeningPartyTime", label: "Listening Party Time", placeholder: "e.g. 7:00 PM" },
+  { key: "listeningPartyRsvp", label: "Listening Party RSVP", placeholder: "e.g. Free RSVP via link" },
+  { key: "socialHandle", label: "Official Social Handle", placeholder: "e.g. @artistname" },
+  { key: "recapHeadline", label: "Recap Headline", placeholder: "Verified milestone or moment" },
+  { key: "recapVenueOrCity", label: "Recap Venue / City", placeholder: "City or venue of moment" },
+  { key: "recapSubline", label: "Recap Story Note", placeholder: "Honest recap highlight" },
+];
 
 const STAGE_FILTERS: Array<{ key: "all" | CampaignStageKey; label: string }> = [
   { key: "all", label: "All Stages" },
@@ -60,18 +93,25 @@ export function CampaignPackageApprovalPanel({
   const [loading, setLoading] = useState(true);
   const [selectedReleaseId, setSelectedReleaseId] = useState<string | null>(initialReleaseId || null);
   const [stageFilter, setStageFilter] = useState<"all" | CampaignStageKey>("all");
+  const [activeView, setActiveView] = useState<"rollout" | "promo_pack">("rollout");
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [assemblingId, setAssemblingId] = useState<string | null>(null);
   const [delivering, setDelivering] = useState(false);
   const [approvingAll, setApprovingAll] = useState(false);
+  const [approvingPromoAll, setApprovingPromoAll] = useState(false);
+  const [showDetailsEditor, setShowDetailsEditor] = useState(false);
+  const [savingDetails, setSavingDetails] = useState(false);
+  const [promoDetailsForm, setPromoDetailsForm] = useState<PromoPackDetails>({});
 
   // Inline note / regeneration modals
   const [activeNoteTarget, setActiveNoteTarget] = useState<{
     key: string;
     mode: "adjust" | "regenerate";
+    targetType: "deliverable" | "promo_post";
   } | null>(null);
   const [noteInput, setNoteInput] = useState("");
   const [previewItem, setPreviewItem] = useState<CampaignDeliverableItem | null>(null);
+  const [previewPromoPost, setPreviewPromoPost] = useState<PromoPackPostItem | null>(null);
 
   const loadCampaigns = useCallback(async () => {
     setLoading(true);
@@ -109,9 +149,13 @@ export function CampaignPackageApprovalPanel({
     }
   }, [previewItem]);
 
+  useEffect(() => {
+    setPromoDetailsForm(pkg?.promoPack?.promoDetails || {});
+  }, [selectedEntry?.releaseId, pkg?.promoPack?.updatedAt]);
+
   const handleDownloadExport = async (
     item: CampaignDeliverableItem,
-    format: "txt" | "json" | "png",
+    format: "txt" | "json" | "png" | "mp4",
     variantId?: string
   ) => {
     if (!selectedEntry) return;
@@ -172,21 +216,39 @@ export function CampaignPackageApprovalPanel({
     if (activeNoteTarget.mode === "adjust" && !noteInput.trim()) return;
     setBusyKey(activeNoteTarget.key);
     try {
-      await api.production.campaigns.reviewDeliverable(
-        selectedEntry.releaseId,
-        activeNoteTarget.key,
-        {
-          action: activeNoteTarget.mode === "adjust" ? "request_adjustment" : "regenerate",
-          note: noteInput.trim() || undefined,
-          directionOverride: activeNoteTarget.mode === "regenerate" ? noteInput.trim() : undefined,
-        }
-      );
-      onNotify(
-        activeNoteTarget.mode === "adjust"
-          ? "Adjustment requested. Delivery remains gated until resolved."
-          : "Deliverable regenerated with fresh PNG & updated copy.",
-        "success"
-      );
+      if (activeNoteTarget.targetType === "promo_post") {
+        await api.production.campaigns.reviewPromoPackPost(
+          selectedEntry.releaseId,
+          activeNoteTarget.key,
+          {
+            action: activeNoteTarget.mode === "adjust" ? "request_adjustment" : "regenerate",
+            note: noteInput.trim() || undefined,
+            directionOverride: activeNoteTarget.mode === "regenerate" ? noteInput.trim() : undefined,
+          }
+        );
+        onNotify(
+          activeNoteTarget.mode === "adjust"
+            ? "Promo poster adjustment requested. Delivery gated until regenerated."
+            : "1080×1080 promo poster regenerated & contact sheet refreshed.",
+          "success"
+        );
+      } else {
+        await api.production.campaigns.reviewDeliverable(
+          selectedEntry.releaseId,
+          activeNoteTarget.key,
+          {
+            action: activeNoteTarget.mode === "adjust" ? "request_adjustment" : "regenerate",
+            note: noteInput.trim() || undefined,
+            directionOverride: activeNoteTarget.mode === "regenerate" ? noteInput.trim() : undefined,
+          }
+        );
+        onNotify(
+          activeNoteTarget.mode === "adjust"
+            ? "Adjustment requested. Delivery remains gated until resolved."
+            : "Deliverable regenerated with fresh PNG & updated copy.",
+          "success"
+        );
+      }
       setActiveNoteTarget(null);
       setNoteInput("");
       await loadCampaigns();
@@ -194,6 +256,81 @@ export function CampaignPackageApprovalPanel({
       onNotify(err?.message || "Action failed", "error");
     } finally {
       setBusyKey(null);
+    }
+  };
+
+  const handleApprovePromoPost = async (releaseId: string, postKey: string) => {
+    setBusyKey(postKey);
+    try {
+      await api.production.campaigns.reviewPromoPackPost(releaseId, postKey, { action: "approve" });
+      onNotify("Promo Pack poster approved.", "success");
+      await loadCampaigns();
+    } catch (err: any) {
+      onNotify(err?.message || "Failed to approve promo poster", "error");
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const handleApproveAllPromoPosts = async () => {
+    if (!selectedEntry) return;
+    setApprovingPromoAll(true);
+    try {
+      const res = await api.production.campaigns.approveAllPromoPackPosts(selectedEntry.releaseId, false);
+      if (res.remainingBlockedCount > 0) {
+        onNotify(
+          `Approved ${res.approvedNowCount} pending promo poster(s). ${res.remainingBlockedCount} with requested adjustments require regeneration.`,
+          "info"
+        );
+      } else {
+        onNotify("All 10 Promo Pack posters (1080×1080) approved!", "success");
+      }
+      await loadCampaigns();
+    } catch (err: any) {
+      onNotify(err?.message || "Approve all promo posts failed", "error");
+    } finally {
+      setApprovingPromoAll(false);
+    }
+  };
+
+  const handleSavePromoDetails = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedEntry) return;
+    setSavingDetails(true);
+    try {
+      await api.production.campaigns.updatePromoPackDetails(selectedEntry.releaseId, promoDetailsForm);
+      onNotify("Verified promo details saved and all 10 1080×1080 posters re-rendered.", "success");
+      setShowDetailsEditor(false);
+      await loadCampaigns();
+    } catch (err: any) {
+      onNotify(err?.message || "Failed to save promo details", "error");
+    } finally {
+      setSavingDetails(false);
+    }
+  };
+
+  const handleDownloadPromoAsset = async (
+    kind: "contact_sheet" | "zip" | "post",
+    post?: PromoPackPostItem
+  ) => {
+    if (!selectedEntry) return;
+    const dlKey = `promo_${kind}_${post?.key || "all"}`;
+    setDownloadingKey(dlKey);
+    try {
+      if (kind === "contact_sheet") {
+        await api.production.campaigns.downloadPromoPackContactSheet(selectedEntry.releaseId);
+        onNotify("Downloaded 10-post Promo Pack Contact Sheet PNG.", "success");
+      } else if (kind === "zip") {
+        await api.production.campaigns.downloadPromoPackZip(selectedEntry.releaseId);
+        onNotify("Downloaded complete 10-post 1080×1080 Promo Pack (.zip).", "success");
+      } else if (post) {
+        await api.production.campaigns.downloadPromoPackPostPng(selectedEntry.releaseId, post.key);
+        onNotify(`Downloaded #${post.index} ${post.title} (1080×1080 PNG).`, "success");
+      }
+    } catch (err: any) {
+      onNotify(err?.message || "Failed to download promo pack file", "error");
+    } finally {
+      setDownloadingKey(null);
     }
   };
 
@@ -324,14 +461,17 @@ export function CampaignPackageApprovalPanel({
                   {qc ? (
                     <div className="flex items-center justify-between text-[10px] font-mono tabular-nums text-zinc-400">
                       <span>
-                        {qc.approvedCount}/{qc.totalDeliverables} approved
-                        {qc.adjustmentRequestedCount > 0 ? ` · ${qc.adjustmentRequestedCount} adjustments` : ""}
+                        {qc.approvedCount}/{qc.totalDeliverables} rollout
+                        {entry.campaignPackage?.promoPack
+                          ? ` · ${entry.campaignPackage.promoPack.qcSummary.approvedCount}/10 promo`
+                          : ""}
+                        {qc.adjustmentRequestedCount > 0 ? ` · ${qc.adjustmentRequestedCount} adj` : ""}
                       </span>
                       <span>DNA {entry.campaignPackage?.dnaCompletenessScore}%</span>
                     </div>
                   ) : (
                     <p className="text-[10px] text-zinc-500">
-                      Eligible for automated 17-item campaign assembly
+                      Eligible for automated campaign rollout assembly
                     </p>
                   )}
                 </button>
@@ -354,7 +494,7 @@ export function CampaignPackageApprovalPanel({
                   No Campaign Package Assembled for &ldquo;{selectedEntry.releaseTitle}&rdquo;
                 </h3>
                 <p className="text-xs text-zinc-400 max-w-lg mx-auto">
-                  Production Brain will synthesize Artist DNA, release metadata, and Creative Memory into a complete 30-day rollout (17 deliverables spanning Foundation, Pre-release, Release Day, and Post-release) for your approval.
+                  Production Brain will synthesize Artist DNA, release metadata, and Creative Memory into a complete 30-day rollout (carousels, video storyboards, short-form MP4s, graphics, and press briefs) for your approval.
                 </p>
               </div>
               <button
@@ -414,7 +554,9 @@ export function CampaignPackageApprovalPanel({
                     type="button"
                     disabled={
                       delivering ||
-                      pkg.qcSummary.approvedCount !== pkg.qcSummary.totalDeliverables
+                      pkg.qcSummary.approvedCount !== pkg.qcSummary.totalDeliverables ||
+                      (Boolean(pkg.promoPack?.enabled) &&
+                        pkg.promoPack!.qcSummary.approvedCount !== pkg.promoPack!.qcSummary.totalPosts)
                     }
                     onClick={() => void handleDeliver()}
                     className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 px-4 py-2 text-xs font-bold text-white cursor-pointer disabled:opacity-40"
@@ -431,46 +573,370 @@ export function CampaignPackageApprovalPanel({
                 </div>
               </div>
 
+              {/* View Switcher: 30-Day Rollout vs 10-Post Promo Pack */}
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800 pb-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setActiveView("rollout")}
+                    className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold cursor-pointer transition-colors ${
+                      activeView === "rollout"
+                        ? "bg-red-600 text-white"
+                        : "border border-zinc-800 bg-zinc-900 text-zinc-300 hover:text-white"
+                    }`}
+                  >
+                    <Layers className="w-3.5 h-3.5" />
+                    <span>30-Day Rollout ({pkg.deliverables.length})</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveView("promo_pack")}
+                    className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold cursor-pointer transition-colors ${
+                      activeView === "promo_pack"
+                        ? "bg-red-600 text-white"
+                        : "border border-zinc-800 bg-zinc-900 text-zinc-300 hover:text-white"
+                    }`}
+                  >
+                    <Grid className="w-3.5 h-3.5" />
+                    <span>
+                      10-Post Artist Promo Pack ({pkg.promoPack?.posts.length || 0} · 1080×1080)
+                    </span>
+                    {pkg.promoPack && (
+                      <span className="ml-1 rounded bg-black/40 px-1.5 py-0.5 text-[10px] font-mono tabular-nums">
+                        {pkg.promoPack.qcSummary.approvedCount}/{pkg.promoPack.qcSummary.totalPosts}
+                      </span>
+                    )}
+                  </button>
+                </div>
+
+                {pkg.promoPack && (
+                  <button
+                    type="button"
+                    disabled={Boolean(downloadingKey)}
+                    onClick={() => void handleDownloadPromoAsset("zip")}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-[11px] font-bold text-zinc-200 hover:text-white cursor-pointer disabled:opacity-50"
+                  >
+                    <Package className="w-3.5 h-3.5 text-red-400" />
+                    <span>Download Complete 10-Post Pack (.zip)</span>
+                  </button>
+                )}
+              </div>
+
               {/* Readiness & Gate Notice */}
-              {pkg.qcSummary.approvedCount !== pkg.qcSummary.totalDeliverables && (
+              {(pkg.qcSummary.approvedCount !== pkg.qcSummary.totalDeliverables ||
+                (Boolean(pkg.promoPack?.enabled) &&
+                  pkg.promoPack!.qcSummary.approvedCount !== pkg.promoPack!.qcSummary.totalPosts)) && (
                 <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5 flex items-center justify-between gap-3 text-xs text-amber-200">
                   <div className="flex items-center gap-2">
                     <AlertTriangle className="w-4 h-4 shrink-0 text-amber-400" />
                     <span>
-                      Artist delivery gated: {pkg.qcSummary.pendingApprovalCount} pending review
-                      {pkg.qcSummary.adjustmentRequestedCount > 0
-                        ? ` and ${pkg.qcSummary.adjustmentRequestedCount} adjustment(s) requiring regeneration`
-                        : ""}
-                      .
+                      Artist delivery gated: Rollout {pkg.qcSummary.approvedCount}/{pkg.qcSummary.totalDeliverables}
+                      {pkg.promoPack ? ` · Promo Pack ${pkg.promoPack.qcSummary.approvedCount}/10` : ""}
+                      {(pkg.qcSummary.adjustmentRequestedCount > 0 || (pkg.promoPack?.qcSummary.adjustmentRequestedCount || 0) > 0)
+                        ? " — resolve requested adjustments before delivery."
+                        : "."}
                     </span>
                   </div>
-                  <span className="font-mono text-[11px] tabular-nums font-bold">
-                    {pkg.qcSummary.approvedCount}/{pkg.qcSummary.totalDeliverables}
-                  </span>
                 </div>
               )}
 
-              {pkg.honestReadinessNotes.length > 0 && (
-                <div className="rounded-xl border border-zinc-800 bg-zinc-900/50 px-3.5 py-2.5 text-[11px] text-zinc-400 space-y-1">
-                  <p className="font-bold text-zinc-300">
-                    Readiness &amp; DNA Context ({pkg.dnaCompletenessScore}% complete)
-                  </p>
-                  {pkg.honestReadinessNotes.map((note, idx) => (
-                    <p key={idx}>• {note}</p>
-                  ))}
-                </div>
-              )}
+              {activeView === "promo_pack" ? (
+                pkg.promoPack ? (
+                  <div className="space-y-4">
+                    {/* Promo Pack Controls & Honest Notices */}
+                    <div className="rounded-xl border border-zinc-800 bg-zinc-900/50 p-4 space-y-3">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div className="space-y-1">
+                          <h4 className="text-sm font-bold text-white">
+                            10-Post 1080×1080 Promo Pack · Editorial Suite v{pkg.promoPack.libraryVersion}
+                          </h4>
+                          <p className="text-[11px] text-zinc-400">
+                            Cover Art: {pkg.promoPack.usedCoverArt ? "Real Release Cover Integrated" : "Identity Plate"} · Artist Photo:{" "}
+                            {pkg.promoPack.usedArtistPhoto ? "Verified Portrait Layered" : "Silhouette / Cover Framing"} · Placeholders:{" "}
+                            {pkg.promoPack.qcSummary.postsWithPlaceholdersCount}/10 posts
+                          </p>
+                        </div>
 
-              {/* Visual Contact Sheet Strip (All Deliverables at a Glance) */}
-              <div className="rounded-xl border border-zinc-800 bg-zinc-900/40 p-3 space-y-2">
-                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                  <span className="font-bold text-zinc-200 uppercase tracking-wider font-mono">
-                    Campaign Contact Sheet ({pkg.deliverables.length} Deliverables · Chronological)
-                  </span>
-                  <span className="text-zinc-400 font-mono">
-                    Click any frame to inspect artboard, QC &amp; variants
-                  </span>
-                </div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setShowDetailsEditor((v) => !v)}
+                            className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-xs font-bold text-zinc-200 hover:text-white cursor-pointer"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" />
+                            <span>{showDetailsEditor ? "Hide Show / Booking Inputs" : "Edit Real Show & Booking Details"}</span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={
+                              approvingPromoAll ||
+                              pkg.promoPack.qcSummary.approvedCount === pkg.promoPack.qcSummary.totalPosts
+                            }
+                            onClick={() => void handleApproveAllPromoPosts()}
+                            className="inline-flex items-center gap-1.5 rounded-xl border border-cyan-500/40 bg-cyan-500/15 px-3 py-1.5 text-xs font-bold text-cyan-200 hover:bg-cyan-500/25 cursor-pointer disabled:opacity-40"
+                          >
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            <span>{approvingPromoAll ? "Approving..." : "Approve All 10 Posters"}</span>
+                          </button>
+                        </div>
+                      </div>
+
+                      {pkg.promoPack.honestNotices.length > 0 && (
+                        <div className="rounded-lg border border-zinc-800 bg-zinc-950 p-3 text-[11px] text-zinc-300 space-y-1">
+                          {pkg.promoPack.honestNotices.map((notice, i) => (
+                            <p key={i}>• {notice}</p>
+                          ))}
+                        </div>
+                      )}
+
+                      {showDetailsEditor && (
+                        <form onSubmit={handleSavePromoDetails} className="rounded-xl border border-zinc-700 bg-zinc-950 p-4 space-y-3">
+                          <div className="flex items-center justify-between gap-2">
+                            <p className="text-xs font-bold text-white">
+                              Verified Show, Club, Tour, Booking &amp; Social Details (Blank = Honest Editable Placeholder)
+                            </p>
+                          </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                            {PROMO_DETAIL_FIELDS.map((field) => (
+                              <div key={field.key}>
+                                <label className="block text-[10px] font-mono uppercase text-zinc-400 mb-1">
+                                  {field.label}
+                                </label>
+                                <input
+                                  type="text"
+                                  value={(promoDetailsForm[field.key] as string) || ""}
+                                  onChange={(e) =>
+                                    setPromoDetailsForm((prev) => ({
+                                      ...prev,
+                                      [field.key]: e.target.value,
+                                    }))
+                                  }
+                                  placeholder={field.placeholder}
+                                  className="w-full rounded-lg border border-zinc-700 bg-zinc-900 px-2.5 py-1.5 text-xs text-white"
+                                />
+                              </div>
+                            ))}
+                          </div>
+                          <div className="flex justify-end gap-2 pt-2 border-t border-zinc-800">
+                            <button
+                              type="button"
+                              onClick={() => setShowDetailsEditor(false)}
+                              className="rounded-lg border border-zinc-700 px-3 py-1.5 text-xs font-semibold text-zinc-300 cursor-pointer"
+                            >
+                              Cancel
+                            </button>
+                            <button
+                              type="submit"
+                              disabled={savingDetails}
+                              className="rounded-lg bg-red-600 hover:bg-red-500 px-4 py-1.5 text-xs font-bold text-white cursor-pointer disabled:opacity-50"
+                            >
+                              {savingDetails ? "Re-rendering 10 Posters..." : "Save Details & Re-render Pack"}
+                            </button>
+                          </div>
+                        </form>
+                      )}
+                    </div>
+
+                    {/* Contact Sheet Preview */}
+                    <div className="rounded-xl border border-zinc-800 bg-zinc-900/40 p-3.5 space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-xs font-bold text-white uppercase tracking-wider font-mono">
+                          Contact Sheet (All 10 Designs · 1080×1080 Exports)
+                        </span>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            disabled={Boolean(downloadingKey)}
+                            onClick={() => void handleDownloadPromoAsset("contact_sheet")}
+                            className="inline-flex items-center gap-1 rounded-lg border border-zinc-700 bg-zinc-900 px-2.5 py-1 text-[11px] font-bold text-zinc-200 hover:text-white cursor-pointer disabled:opacity-50"
+                          >
+                            <Download className="w-3 h-3" />
+                            <span>Contact Sheet PNG</span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={Boolean(downloadingKey)}
+                            onClick={() => void handleDownloadPromoAsset("zip")}
+                            className="inline-flex items-center gap-1 rounded-lg bg-red-600 hover:bg-red-500 px-2.5 py-1 text-[11px] font-bold text-white cursor-pointer disabled:opacity-50"
+                          >
+                            <Package className="w-3 h-3" />
+                            <span>Complete Pack (.zip)</span>
+                          </button>
+                        </div>
+                      </div>
+                      <div className="rounded-lg border border-zinc-800 bg-black overflow-hidden">
+                        <img
+                          src={pkg.promoPack.contactSheetUrl}
+                          alt={`${pkg.releaseTitle} 10-Post Contact Sheet`}
+                          className="w-full h-auto object-contain"
+                        />
+                      </div>
+                    </div>
+
+                    {/* All 10 Promo Post Cards */}
+                    <div className="grid grid-cols-1 xl:grid-cols-2 gap-3.5">
+                      {pkg.promoPack.posts.map((post) => {
+                        const isBusy = busyKey === post.key;
+                        const statusCls =
+                          post.approvalStatus === "approved"
+                            ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/35"
+                            : post.approvalStatus === "adjustment_requested"
+                            ? "bg-orange-500/15 text-orange-300 border-orange-500/35"
+                            : "bg-amber-500/15 text-amber-300 border-amber-500/35";
+                        const statusText =
+                          post.approvalStatus === "approved"
+                            ? "Approved"
+                            : post.approvalStatus === "adjustment_requested"
+                            ? "Adjustment Needed"
+                            : "Pending Review";
+
+                        return (
+                          <div
+                            key={post.key}
+                            className="rounded-xl border border-zinc-800 bg-zinc-900/50 p-3.5 space-y-3 flex flex-col justify-between"
+                          >
+                            <div className="space-y-2.5">
+                              <div className="flex items-start gap-3">
+                                <button
+                                  type="button"
+                                  onClick={() => setPreviewPromoPost(post)}
+                                  className="w-28 h-28 rounded-lg border border-zinc-700 bg-black overflow-hidden shrink-0 cursor-pointer hover:opacity-90"
+                                  title="Inspect full 1080×1080 poster"
+                                >
+                                  <img
+                                    src={post.visualPreviewUrl}
+                                    alt={post.title}
+                                    className="w-full h-full object-contain"
+                                  />
+                                </button>
+                                <div className="min-w-0 flex-1 space-y-1">
+                                  <div className="flex flex-wrap items-center justify-between gap-1">
+                                    <span className="text-[10px] font-mono uppercase text-zinc-400">
+                                      #{String(post.index).padStart(2, "0")} · 1080×1080 · v{post.versionNumber}
+                                    </span>
+                                    <span className={`rounded border px-1.5 py-0.5 text-[9px] font-bold uppercase ${statusCls}`}>
+                                      {statusText}
+                                    </span>
+                                  </div>
+                                  <h4 className="text-xs font-bold text-white leading-snug">{post.title}</h4>
+                                  <p className="text-[11px] text-zinc-400 line-clamp-2">{post.creativePurpose}</p>
+                                  <p className="text-[10px] font-mono text-cyan-300/90 truncate">
+                                    {post.compositionDirection}
+                                  </p>
+                                </div>
+                              </div>
+
+                              {post.hasPlaceholders && (
+                                <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-[10px] text-amber-200">
+                                  Editable placeholders: {post.missingPlaceholders.join(", ")}
+                                </div>
+                              )}
+
+                              {post.adjustmentReason && (
+                                <p className="rounded-lg border border-orange-500/30 bg-orange-500/10 px-2.5 py-1.5 text-[11px] text-orange-200">
+                                  Adjustment note: {post.adjustmentReason}
+                                </p>
+                              )}
+                            </div>
+
+                            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-zinc-800/80">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  disabled={isBusy || post.approvalStatus === "approved"}
+                                  onClick={() => void handleApprovePromoPost(selectedEntry.releaseId, post.key)}
+                                  className="inline-flex items-center gap-1 rounded-lg bg-emerald-600/90 hover:bg-emerald-500 px-2.5 py-1 text-[11px] font-bold text-white cursor-pointer disabled:opacity-40"
+                                >
+                                  <Check className="w-3 h-3" />
+                                  <span>Approve</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() => {
+                                    setActiveNoteTarget({
+                                      key: post.key,
+                                      mode: "adjust",
+                                      targetType: "promo_post",
+                                    });
+                                    setNoteInput(post.adjustmentReason || "");
+                                  }}
+                                  className="inline-flex items-center gap-1 rounded-lg border border-zinc-700 bg-zinc-900 px-2.5 py-1 text-[11px] font-semibold text-zinc-200 hover:bg-zinc-800 cursor-pointer"
+                                >
+                                  <MessageSquare className="w-3 h-3" />
+                                  <span>Adjust</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() => {
+                                    setActiveNoteTarget({
+                                      key: post.key,
+                                      mode: "regenerate",
+                                      targetType: "promo_post",
+                                    });
+                                    setNoteInput("");
+                                  }}
+                                  className="inline-flex items-center gap-1 rounded-lg border border-cyan-500/30 bg-cyan-500/10 px-2.5 py-1 text-[11px] font-semibold text-cyan-200 hover:bg-cyan-500/20 cursor-pointer"
+                                >
+                                  <RefreshCw className={`w-3 h-3 ${isBusy ? "animate-spin" : ""}`} />
+                                  <span>Regenerate</span>
+                                </button>
+                              </div>
+
+                              <div className="flex items-center gap-2">
+                                <button
+                                  type="button"
+                                  disabled={Boolean(downloadingKey)}
+                                  onClick={() => void handleDownloadPromoAsset("post", post)}
+                                  className="text-[11px] font-bold text-zinc-300 hover:text-white inline-flex items-center gap-1 cursor-pointer"
+                                >
+                                  <Download className="w-3 h-3" />
+                                  <span>1080 PNG</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setPreviewPromoPost(post)}
+                                  className="text-[11px] font-bold text-red-400 hover:text-red-300 inline-flex items-center gap-1 cursor-pointer"
+                                >
+                                  <Eye className="w-3 h-3" />
+                                  <span>Inspect</span>
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="rounded-xl border border-dashed border-zinc-800 p-6 text-center text-xs text-zinc-400">
+                    Promo Pack not generated on this legacy package yet. Click &ldquo;Rebuild All&rdquo; above to assemble the 10-post 1080×1080 Promo Pack.
+                  </div>
+                )
+              ) : (
+                <>
+                  {pkg.honestReadinessNotes.length > 0 && (
+                    <div className="rounded-xl border border-zinc-800 bg-zinc-900/50 px-3.5 py-2.5 text-[11px] text-zinc-400 space-y-1">
+                      <p className="font-bold text-zinc-300">
+                        Readiness &amp; DNA Context ({pkg.dnaCompletenessScore}% complete)
+                      </p>
+                      {pkg.honestReadinessNotes.map((note, idx) => (
+                        <p key={idx}>• {note}</p>
+                      ))}
+                    </div>
+                  )}
+
+                  {/* Visual Contact Sheet Strip (All Deliverables at a Glance) */}
+                  <div className="rounded-xl border border-zinc-800 bg-zinc-900/40 p-3 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                      <span className="font-bold text-zinc-200 uppercase tracking-wider font-mono">
+                        Campaign Contact Sheet ({pkg.deliverables.length} Deliverables · Chronological)
+                      </span>
+                      <span className="text-zinc-400 font-mono">
+                        Click any frame to inspect artboard, QC &amp; variants
+                      </span>
+                    </div>
                 <div className="grid grid-cols-3 sm:grid-cols-6 lg:grid-cols-9 gap-2">
                   {pkg.deliverables.map((d) => {
                     const ringCls =
@@ -579,10 +1045,25 @@ export function CampaignPackageApprovalPanel({
                               </span>
                             </div>
                             <h4 className="text-xs font-bold text-white leading-snug">{d.title}</h4>
-                            <p className="text-[10px] font-mono text-cyan-300/90">
-                              {d.deliveryNature === "storyboard_and_visual_frame" && (
-                                <Film className="w-3 h-3 inline mr-1" />
+                            <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                              {d.carouselSlide && (
+                                <span className="rounded bg-indigo-500/15 text-indigo-300 border border-indigo-500/30 px-1.5 py-0.5 text-[9px] font-bold">
+                                  Slide {d.carouselSlide.slideIndex}/{d.carouselSlide.totalSlides} · {d.carouselSlide.chapterTitle}
+                                </span>
                               )}
+                              {d.videoStatus === "rendered_mp4" ? (
+                                <span className="rounded bg-purple-500/15 text-purple-300 border border-purple-500/30 px-1.5 py-0.5 text-[9px] font-bold flex items-center gap-1">
+                                  <Film className="w-2.5 h-2.5" />
+                                  <span>MP4 Video Ready{d.videoDurationSeconds ? ` (${d.videoDurationSeconds}s)` : ""}</span>
+                                </span>
+                              ) : d.deliverableKind === "storyboard" ? (
+                                <span className="rounded bg-zinc-800 text-zinc-400 border border-zinc-700 px-1.5 py-0.5 text-[9px] font-bold flex items-center gap-1">
+                                  <Film className="w-2.5 h-2.5" />
+                                  <span>Storyboard Only</span>
+                                </span>
+                              ) : null}
+                            </div>
+                            <p className="text-[10px] font-mono text-cyan-300/90">
                               {d.provenanceLabel}
                             </p>
                             <p className="text-[10px] text-zinc-400">
@@ -643,7 +1124,7 @@ export function CampaignPackageApprovalPanel({
                             type="button"
                             disabled={isBusy}
                             onClick={() => {
-                              setActiveNoteTarget({ key: d.key, mode: "adjust" });
+                              setActiveNoteTarget({ key: d.key, mode: "adjust", targetType: "deliverable" });
                               setNoteInput(d.adjustmentReason || "");
                             }}
                             className="inline-flex items-center gap-1 rounded-lg border border-zinc-700 bg-zinc-900 px-2.5 py-1 text-[11px] font-semibold text-zinc-200 hover:bg-zinc-800 cursor-pointer"
@@ -655,7 +1136,7 @@ export function CampaignPackageApprovalPanel({
                             type="button"
                             disabled={isBusy}
                             onClick={() => {
-                              setActiveNoteTarget({ key: d.key, mode: "regenerate" });
+                              setActiveNoteTarget({ key: d.key, mode: "regenerate", targetType: "deliverable" });
                               setNoteInput("");
                             }}
                             className="inline-flex items-center gap-1 rounded-lg border border-cyan-500/30 bg-cyan-500/10 px-2.5 py-1 text-[11px] font-semibold text-cyan-200 hover:bg-cyan-500/20 cursor-pointer"
@@ -666,6 +1147,17 @@ export function CampaignPackageApprovalPanel({
                         </div>
 
                         <div className="flex items-center gap-2">
+                          {d.videoStatus === "rendered_mp4" && (
+                            <button
+                              type="button"
+                              disabled={Boolean(downloadingKey)}
+                              onClick={() => void handleDownloadExport(d, "mp4")}
+                              className="text-[11px] font-bold text-purple-300 hover:text-purple-200 inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              <Download className="w-3 h-3" />
+                              <span>MP4</span>
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => setPreviewItem(d)}
@@ -680,6 +1172,8 @@ export function CampaignPackageApprovalPanel({
                   );
                 })}
               </div>
+                </>
+              )}
             </div>
           )}
         </div>
@@ -763,12 +1257,33 @@ export function CampaignPackageApprovalPanel({
               </button>
             </div>
 
-            <div className="rounded-xl border border-zinc-800 bg-black p-3 flex justify-center">
-              <img
-                src={previewItem.visualPreviewUrl}
-                alt={previewItem.title}
-                className="max-h-96 object-contain rounded"
-              />
+            <div className="rounded-xl border border-zinc-800 bg-black p-3 flex flex-col items-center justify-center gap-3">
+              {previewItem.videoStatus === "rendered_mp4" && previewItem.videoPreviewUrl ? (
+                <div className="w-full flex flex-col items-center gap-2">
+                  <video
+                    controls
+                    playsInline
+                    preload="metadata"
+                    poster={previewItem.visualPreviewUrl}
+                    src={previewItem.videoPreviewUrl}
+                    className="max-h-96 w-auto max-w-full rounded border border-zinc-800 bg-zinc-950"
+                  />
+                  <div className="flex items-center gap-2 text-[10px] font-mono text-purple-300">
+                    <Film className="w-3 h-3" />
+                    <span>
+                      Rendered MP4 · {previewItem.videoWidth || 720}×{previewItem.videoHeight || 1280}
+                      {previewItem.videoDurationSeconds ? ` · ${previewItem.videoDurationSeconds}s` : ""}
+                      {previewItem.videoHasAudio ? " · AAC Master Audio Muxed" : " · Silent Visual Reel"}
+                    </span>
+                  </div>
+                </div>
+              ) : (
+                <img
+                  src={previewItem.visualPreviewUrl}
+                  alt={previewItem.title}
+                  className="max-h-96 object-contain rounded"
+                />
+              )}
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
@@ -839,6 +1354,17 @@ export function CampaignPackageApprovalPanel({
                   <Download className="w-3.5 h-3.5" />
                   <span>Master PNG</span>
                 </a>
+                {previewItem.videoStatus === "rendered_mp4" && (
+                  <button
+                    type="button"
+                    disabled={Boolean(downloadingKey)}
+                    onClick={() => void handleDownloadExport(previewItem, "mp4")}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-purple-500/40 bg-purple-500/15 px-3 py-1.5 text-xs font-bold text-purple-200 hover:bg-purple-500/25 cursor-pointer disabled:opacity-50"
+                  >
+                    <Film className="w-3.5 h-3.5" />
+                    <span>MP4 Video</span>
+                  </button>
+                )}
                 {previewVariantId && (
                   <button
                     type="button"
@@ -872,6 +1398,86 @@ export function CampaignPackageApprovalPanel({
                 type="button"
                 onClick={() => setPreviewItem(null)}
                 className="rounded-xl bg-red-600 px-4 py-1.5 text-xs font-bold text-white cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* Full Promo Pack 1080x1080 Poster Inspection Modal */}
+      {previewPromoPost && selectedEntry && (
+        <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4">
+          <div className="w-full max-w-2xl max-h-[92vh] overflow-y-auto rounded-2xl border border-zinc-700 bg-zinc-950 p-5 space-y-4">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <p className="text-[10px] font-mono uppercase text-red-400 font-bold">
+                  Promo Post #{String(previewPromoPost.index).padStart(2, "0")} · 1080×1080 PNG · v{previewPromoPost.versionNumber}
+                </p>
+                <h3 className="text-base font-bold text-white">{previewPromoPost.title}</h3>
+                <p className="text-xs text-zinc-400">{previewPromoPost.creativePurpose}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPreviewPromoPost(null)}
+                className="text-zinc-400 hover:text-white cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="rounded-xl border border-zinc-800 bg-black p-3 flex justify-center">
+              <img
+                src={previewPromoPost.visualPreviewUrl}
+                alt={previewPromoPost.title}
+                className="max-h-[420px] w-auto object-contain rounded"
+              />
+            </div>
+
+            <div className="rounded-xl border border-zinc-800 bg-zinc-900/60 p-3 space-y-1.5 text-xs">
+              <p className="font-bold text-white">Art Direction &amp; Assets Used</p>
+              <p className="text-zinc-300">{previewPromoPost.compositionDirection}</p>
+              <p className="text-[11px] font-mono text-zinc-400">
+                Cover Integrated: {previewPromoPost.usedCoverArt ? "Yes" : "Fallback"} · Artist Photo:{" "}
+                {previewPromoPost.usedArtistPhoto ? "Yes" : "Silhouette / Cover"} · Renderer: {previewPromoPost.rendererUsed}
+              </p>
+              {previewPromoPost.artDirectionNotes.map((n, idx) => (
+                <p key={idx} className="text-[11px] text-zinc-400">
+                  • {n}
+                </p>
+              ))}
+              {previewPromoPost.hasPlaceholders && (
+                <p className="text-[11px] text-amber-300 pt-1">
+                  Missing real inputs (rendered honestly as placeholders): {previewPromoPost.missingPlaceholders.join(", ")}
+                </p>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-zinc-800">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={Boolean(downloadingKey)}
+                  onClick={() => void handleDownloadPromoAsset("post", previewPromoPost)}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-red-600 hover:bg-red-500 px-3.5 py-1.5 text-xs font-bold text-white cursor-pointer disabled:opacity-50"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Download 1080×1080 PNG</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={Boolean(downloadingKey)}
+                  onClick={() => void handleDownloadPromoAsset("zip")}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-xs font-bold text-zinc-200 cursor-pointer disabled:opacity-50"
+                >
+                  <Package className="w-3.5 h-3.5" />
+                  <span>Complete Pack (.zip)</span>
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPreviewPromoPost(null)}
+                className="rounded-xl border border-zinc-700 px-4 py-1.5 text-xs font-bold text-white cursor-pointer"
               >
                 Close
               </button>
