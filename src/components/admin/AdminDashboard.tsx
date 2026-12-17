@@ -93,7 +93,6 @@ export type AdminSubTab =
   | "production-config"
   | "document-templates"
   | "artist-artwork"
-  | "brand-room"
   | "cms"
   | "homepage"
   | "seo"
@@ -137,7 +136,6 @@ const SUB_TAB_PATH: Record<AdminSubTab, string> = {
   "production-config": "services",
   "document-templates": "templates",
   "artist-artwork": "artwork",
-  "brand-room": "brand-room",
   cms: "cms",
   homepage: "homepage",
   seo: "seo",
@@ -260,9 +258,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     tab: AdminSubTab,
     opts?: { jobId?: string | null; workspaceId?: string | null; search?: string | null }
   ) => {
-    const normalized = tab === "brand-room" ? "artist-artwork" : tab;
     const safeTab =
-      !canAccessProduction && PRODUCTION_ONLY_TABS.has(normalized) ? "overview" : normalized;
+      !canAccessProduction && PRODUCTION_ONLY_TABS.has(tab) ? "overview" : tab;
     if (opts?.jobId !== undefined) setPendingJobId(opts.jobId);
     if (opts?.workspaceId !== undefined) setContextWorkspaceId(opts.workspaceId);
     if (opts?.search !== undefined) setContextSearch(opts.search);
@@ -615,9 +612,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   );
 
   const safeSubTab: AdminSubTab =
-    activeSubTab === "brand-room"
-      ? "artist-artwork"
-      : !canAccessProduction && PRODUCTION_ONLY_TABS.has(activeSubTab)
+    !canAccessProduction && PRODUCTION_ONLY_TABS.has(activeSubTab)
       ? "overview"
       : activeSubTab;
 

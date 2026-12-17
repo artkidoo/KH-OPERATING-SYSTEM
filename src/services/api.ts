@@ -4,6 +4,8 @@ import {
   Project,
   Asset,
   Release,
+  ReleaseCampaignPackage,
+  AdminProductionCampaignEntry,
   ArtistReleasePlan,
   ReleaseAiRecommendations,
   BrandCreativePlan,
@@ -537,6 +539,39 @@ export async function apiRequest<T>(endpoint: string, options: RequestInit = {})
 }
 
 const request = apiRequest;
+
+async function downloadAuthorizedFile(url: string, fallbackFilename: string): Promise<void> {
+  const token = getStoredToken();
+  const headers: Record<string, string> = {};
+  if (token) headers["Authorization"] = `Bearer ${token}`;
+  const res = await fetch(url, { headers });
+  if (!res.ok) {
+    let message = `Download failed (HTTP ${res.status})`;
+    try {
+      const parsed = await res.json();
+      if (parsed?.error) message = parsed.error;
+    } catch {
+      /* ignore non-json */
+    }
+    throw new Error(message);
+  }
+  const blob = await res.blob();
+  const cd = res.headers.get("Content-Disposition") || "";
+  const match = /filename\*?=(?:UTF-8''|")?([^";\n]+)"?/i.exec(cd);
+  const resolvedName = match?.[1] ? decodeURIComponent(match[1].trim()) : fallbackFilename;
+  const objUrl = URL.createObjectURL(blob);
+  try {
+    const a = document.createElement("a");
+    a.href = objUrl;
+    a.download = resolvedName;
+    a.style.display = "none";
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+  } finally {
+    setTimeout(() => URL.revokeObjectURL(objUrl), 1500);
+  }
+}
 
 export const api = {
   auth: {
@@ -1293,6 +1328,71 @@ export const api = {
       return request<{ recommendations: ReleaseAiRecommendations }>(
         `/api/workspaces/${encodeURIComponent(workspaceId)}/releases/${encodeURIComponent(releaseId)}/ai-recommendations`
       );
+    },
+
+    getCampaignKit: async (workspaceId: string, releaseId: string) => {
+      return request<{
+        success: boolean;
+        templateLibraryVersion: string;
+        campaignPackage: ReleaseCampaignPackage | null;
+      }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/releases/${encodeURIComponent(releaseId)}/campaign-kit`
+      );
+    },
+
+    requestCampaignKit: async (workspaceId: string, releaseId: string, options?: { forceRegenerate?: boolean }) => {
+      return request<{
+        success: boolean;
+        reused: boolean;
+        campaignPackage: ReleaseCampaignPackage;
+      }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/releases/${encodeURIComponent(releaseId)}/request-campaign-kit`,
+        {
+          method: "POST",
+          body: JSON.stringify(options || {}),
+        }
+      );
+    },
+
+    updateCampaignProgress: async (
+      workspaceId: string,
+      releaseId: string,
+      deliverableKey: string,
+      payload: { artistStatus: "not_started" | "in_progress" | "posted"; artistNote?: string }
+    ) => {
+      return request<{ success: boolean; campaignPackage: ReleaseCampaignPackage }>(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/releases/${encodeURIComponent(releaseId)}/campaign-kit/${encodeURIComponent(deliverableKey)}/progress`,
+        {
+          method: "POST",
+          body: JSON.stringify(payload),
+        }
+      );
+    },
+
+    getCampaignExportUrl: (
+      workspaceId: string,
+      releaseId: string,
+      deliverableKey: string,
+      format: "txt" | "json" | "png" = "txt",
+      variantId?: string
+    ) => {
+      const qs = new URLSearchParams({ format });
+      if (variantId) qs.set("variantId", variantId);
+      return `/api/workspaces/${encodeURIComponent(workspaceId)}/releases/${encodeURIComponent(releaseId)}/campaign-kit/${encodeURIComponent(deliverableKey)}/export?${qs.toString()}`;
+    },
+
+    downloadCampaignExport: async (
+      workspaceId: string,
+      releaseId: string,
+      deliverableKey: string,
+      format: "txt" | "json" | "png" = "txt",
+      variantId?: string
+    ) => {
+      const qs = new URLSearchParams({ format });
+      if (variantId) qs.set("variantId", variantId);
+      const url = `/api/workspaces/${encodeURIComponent(workspaceId)}/releases/${encodeURIComponent(releaseId)}/campaign-kit/${encodeURIComponent(deliverableKey)}/export?${qs.toString()}`;
+      const ext = format === "png" ? "png" : format === "json" ? "json" : "txt";
+      await downloadAuthorizedFile(url, `${releaseId}_${deliverableKey}.${ext}`);
     },
 
     uploadMasterAudio: (
@@ -2198,6 +2298,97 @@ export const api = {
           `/api/admin/production/orchestration/runs/${encodeURIComponent(runId)}/cancel`,
           { method: "POST", body: JSON.stringify({ reason }) }
         );
+      },
+    },
+    campaigns: {
+      list: async () => {
+        return request<{
+          success: boolean;
+          campaigns: AdminProductionCampaignEntry[];
+          summary: {
+            totalReleases: number;
+            totalPackages: number;
+            pendingFounderReview: number;
+            changesRequested: number;
+            approvedReadyToDeliver: number;
+            delivered: number;
+            eligibleUnassembled: number;
+            templateLibraryVersion: string;
+            templatesCount: number;
+          };
+        }>(`/api/admin/production/campaigns`);
+      },
+      assemble: async (releaseId: string, options?: { forceRegenerate?: boolean }) => {
+        return request<{
+          success: boolean;
+          reused: boolean;
+          campaignPackage: ReleaseCampaignPackage;
+          run: any;
+        }>(`/api/admin/production/releases/${encodeURIComponent(releaseId)}/assemble-campaign`, {
+          method: "POST",
+          body: JSON.stringify(options || {}),
+        });
+      },
+      reviewDeliverable: async (
+        releaseId: string,
+        deliverableKey: string,
+        payload: {
+          action: "approve" | "request_adjustment" | "regenerate";
+          note?: string;
+          directionOverride?: string;
+        }
+      ) => {
+        return request<{ success: boolean; campaignPackage: ReleaseCampaignPackage }>(
+          `/api/admin/production/campaigns/${encodeURIComponent(releaseId)}/deliverables/${encodeURIComponent(deliverableKey)}/review`,
+          {
+            method: "POST",
+            body: JSON.stringify(payload),
+          }
+        );
+      },
+      approveAll: async (releaseId: string, resolveAdjustments = false) => {
+        return request<{
+          success: boolean;
+          campaignPackage: ReleaseCampaignPackage;
+          approvedNowCount: number;
+          remainingBlockedCount: number;
+        }>(`/api/admin/production/campaigns/${encodeURIComponent(releaseId)}/approve-all`, {
+          method: "POST",
+          body: JSON.stringify({ resolveAdjustments }),
+        });
+      },
+      deliver: async (releaseId: string) => {
+        return request<{
+          success: boolean;
+          campaignPackage: ReleaseCampaignPackage;
+          createdAssetIds: string[];
+          createdContentItemIds: string[];
+        }>(`/api/admin/production/campaigns/${encodeURIComponent(releaseId)}/deliver`, {
+          method: "POST",
+          body: JSON.stringify({}),
+        });
+      },
+      getExportUrl: (
+        releaseId: string,
+        deliverableKey: string,
+        format: "txt" | "json" | "png" = "txt",
+        variantId?: string
+      ) => {
+        const qs = new URLSearchParams({ format });
+        if (variantId) qs.set("variantId", variantId);
+        return `/api/admin/production/campaigns/${encodeURIComponent(releaseId)}/deliverables/${encodeURIComponent(deliverableKey)}/export?${qs.toString()}`;
+      },
+      downloadExport: async (
+        releaseId: string,
+        deliverableKey: string,
+        format: "txt" | "json" | "png" = "txt",
+        variantId?: string
+      ) => {
+        const qs = new URLSearchParams({ format });
+        if (variantId) qs.set("variantId", variantId);
+        const url = `/api/admin/production/campaigns/${encodeURIComponent(releaseId)}/deliverables/${encodeURIComponent(deliverableKey)}/export?${qs.toString()}`;
+        const ext = format === "png" ? "png" : format === "json" ? "json" : "txt";
+        await downloadAuthorizedFile(url, `${releaseId}_${deliverableKey}_studio.${ext}`);
       },
     },
     list: async (filters?: { status?: string; studio?: string; priority?: string; identity?: string; membership?: string; project?: string }) => {

@@ -63,6 +63,7 @@ import {
 import { ReleaseGrowthPlanPanel } from "./ReleaseGrowthPlanPanel";
 import { ReleaseDestinationsPanel } from "./ReleaseDestinationsPanel";
 import { ReleaseDistributionReadinessPanel } from "./ReleaseDistributionReadinessPanel";
+import { ReleaseCampaignKitPanel } from "./ReleaseCampaignKitPanel";
 import type { PromotionDeliverableItem } from "./PromotionDeliverablesView";
 
 type DetailTab = "overview" | "creative" | "promotion" | "links" | "results";
@@ -2932,6 +2933,18 @@ export function ReleasesView({
           {/* ================================================================= */}
           {detailTab === "promotion" && (
             <div className="space-y-5">
+              {activeWorkspace?.id && (
+                <ReleaseCampaignKitPanel
+                  workspaceId={activeWorkspace.id}
+                  release={selectedRelease}
+                  onNotify={onNotify}
+                  onUpdated={async () => {
+                    await refreshWorkspace();
+                    await loadReleaseWorkspaceData();
+                  }}
+                />
+              )}
+
               {/* Release-Linked Promotion & Deliverables */}
               <div className="bento-card p-5 space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">

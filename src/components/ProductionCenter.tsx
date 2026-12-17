@@ -45,6 +45,7 @@ import {
 
 import { canAdvanceProduction } from "../domain/productionWorkflow";
 import { ProductionQueueSkeleton } from "./skeletons/ModuleSkeletons";
+import { CampaignPackageApprovalPanel } from "./admin/CampaignPackageApprovalPanel";
 
 const PROVENANCE_BADGES: Record<DeliverableProvenanceStage, { label: string; cls: string }> = {
   ai_generated_draft: { label: "1 · AI Draft", cls: "bg-purple-500/15 text-purple-300 border-purple-500/30" },
@@ -164,6 +165,7 @@ export function ProductionCenter({
   const [loadError, setLoadError] = useState<string | null>(null);
   const [selectedJobId, setSelectedJobId] = useState<string | null>(null);
   const [showWorkloadPanel, setShowWorkloadPanel] = useState(false);
+  const [centerMode, setCenterMode] = useState<"jobs" | "campaigns">("campaigns");
 
   // Filters
   const [queueFilter, setQueueFilter] = useState<string>("all");
@@ -897,6 +899,38 @@ export function ProductionCenter({
         </div>
       </div>
 
+      {/* Top Mode Switcher: Campaign Packages (Founder Approval) vs Production Jobs Queue */}
+      <div className="flex flex-wrap items-center gap-2 border-b border-zinc-800 pb-3">
+        <button
+          type="button"
+          onClick={() => setCenterMode("campaigns")}
+          className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold cursor-pointer transition-colors ${
+            centerMode === "campaigns"
+              ? "bg-red-600 text-white"
+              : "border border-zinc-800 bg-zinc-950 text-zinc-400 hover:text-white"
+          }`}
+        >
+          <Sparkles className="w-3.5 h-3.5" />
+          <span>30-Day Campaign Packages · Founder Approval</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setCenterMode("jobs")}
+          className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold cursor-pointer transition-colors ${
+            centerMode === "jobs"
+              ? "bg-red-600 text-white"
+              : "border border-zinc-800 bg-zinc-950 text-zinc-400 hover:text-white"
+          }`}
+        >
+          <Layers className="w-3.5 h-3.5" />
+          <span>Production Jobs Queue ({jobs.length})</span>
+        </button>
+      </div>
+
+      {centerMode === "campaigns" ? (
+        <CampaignPackageApprovalPanel onNotify={onNotify} />
+      ) : (
+        <>
       {/* Live Operational Queue Tabs */}
       <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
         {QUEUE_TABS.map((qt) => {
@@ -2900,6 +2934,8 @@ export function ProductionCenter({
           </div>
         )}
       </div>
+        </>
+      )}
     </div>
   );
 }

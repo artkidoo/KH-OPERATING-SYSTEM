@@ -1290,7 +1290,7 @@ export const CmsAdminTab: React.FC<CmsAdminTabProps> = ({ currentUserRole, onRef
                       <option value="craft">The Craft</option>
                       <option value="opportunities">Opportunities</option>
                       <option value="artist">Artist OS (Legacy)</option>
-                      <option value="brand">Brand OS (Archive)</option>
+                      {pillar === ("brand" as any) && <option value="brand">Legacy Archive</option>}
                       <option value="creative_intelligence">Creative Intelligence (Legacy)</option>
                     </select>
                   </div>

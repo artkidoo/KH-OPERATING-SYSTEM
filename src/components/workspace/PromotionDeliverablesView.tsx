@@ -30,7 +30,12 @@ export type PromotionDeliverableStatusKey =
 
 export interface PromotionDeliverableItem {
   id: string;
-  sourceType: "production_deliverable" | "production_request" | "promotional_item" | "library_asset";
+  sourceType:
+    | "production_deliverable"
+    | "production_request"
+    | "promotional_item"
+    | "library_asset"
+    | "campaign_kit_deliverable";
   title: string;
   category: string;
   format?: string;
@@ -52,6 +57,8 @@ export interface PromotionDeliverableItem {
   hook?: string;
   copy?: string;
   cta?: string;
+  hashtags?: string[];
+  smartLinkUrl?: string;
   publicationUrl?: string;
   updatedAt?: string;
 }
@@ -594,10 +601,33 @@ export function PromotionDeliverablesView({
                       {item.copy && (
                         <p className="text-[var(--bento-muted)]">{item.copy}</p>
                       )}
+                      {Array.isArray(item.hashtags) && item.hashtags.length > 0 && (
+                        <p className="text-[10px] font-mono text-[var(--bento-subtle)]">
+                          {item.hashtags.join(" ")}
+                        </p>
+                      )}
                       {item.cta && (
                         <p className="text-[11px] font-mono text-[var(--accent-pill-text)]">
                           CTA: {item.cta}
                         </p>
+                      )}
+                      {item.copy && (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            try {
+                              await navigator.clipboard.writeText(
+                                [item.copy, ...(item.hashtags || [])].filter(Boolean).join("\n")
+                              );
+                              onNotify("Caption copied to clipboard.", "success");
+                            } catch {
+                              onNotify("Clipboard copy unavailable.", "error");
+                            }
+                          }}
+                          className="rounded-lg border border-[var(--bento-border)] bg-[var(--bento-card)] px-2 py-1 text-[10px] font-bold text-[var(--bento-text)] cursor-pointer"
+                        >
+                          Copy Caption
+                        </button>
                       )}
                     </div>
                   )}

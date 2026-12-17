@@ -157,6 +157,20 @@ import {
   syncReleaseStarterWorkflow,
 } from "./domain/artistReleaseOS.js";
 import {
+  assembleReleaseCampaignPackage,
+  reviewCampaignDeliverable,
+  approveAllCampaignDeliverables,
+  deliverCampaignPackageToArtist,
+  sanitizeCampaignPackageForArtist,
+  updateArtistDeliverableProgress,
+  buildCampaignDeliverableTextExport,
+  renderCampaignVariantPngBuffer,
+} from "./domain/releaseCampaignEngine.js";
+import {
+  CAMPAIGN_TEMPLATE_LIBRARY_VERSION,
+  CAMPAIGN_TEMPLATES,
+} from "./domain/campaignTemplates.js";
+import {
   BRAND_INDUSTRIES,
   MOMENT_CATEGORIES,
   RESERVED_BRAND_PUBLIC_SLUGS,
@@ -2119,7 +2133,10 @@ apiRouter.delete("/workspaces/:workspaceId/assets/:assetId", requireAuth, requir
 // --- Releases Routes (Strictly Artist Workspaces) ---
 apiRouter.get("/workspaces/:workspaceId/releases", requireAuth, requireWorkspaceAccess, requireWorkspaceIdentity("artist"), (req: AuthenticatedRequest, res: Response) => {
   const includeArchived = String(req.query.includeArchived || "").toLowerCase() === "true";
-  const releases = db.getReleases(req.params.workspaceId, { includeArchived });
+  const releases = db.getReleases(req.params.workspaceId, { includeArchived }).map((r) => ({
+    ...r,
+    campaignPackage: sanitizeCampaignPackageForArtist(r.campaignPackage),
+  }));
   res.json({ releases });
 });
 
@@ -2458,7 +2475,12 @@ function handleUpdateRelease(req: AuthenticatedRequest, res: Response) {
         channels: ["in_app"],
       });
     }
-    res.json({ release: updated });
+    res.json({
+      release: {
+        ...updated,
+        campaignPackage: sanitizeCampaignPackageForArtist(updated.campaignPackage),
+      },
+    });
   } catch (err: any) {
     const status =
       err?.message === "Release not found"
@@ -3462,7 +3484,7 @@ apiRouter.get("/audio/stream/:assetId", (req: Request, res: Response) => {
   return streamAudioFileWithRange(req, res, fullPath, asset.mimeType, asset.name);
 });
 
-apiRouter.post("/workspaces/:workspaceId/releases/:releaseId/reschedule", requireAuth, requireWorkspaceAccess, requireWorkspaceIdentity("artist"), (req: AuthenticatedRequest, res: Response) => {
+apiRouter.post("/workspaces/:workspaceId/releases/:releaseId/reschedule", requireAuth, requireWorkspaceAccess, requireWorkspaceIdentity("artist"), async (req: AuthenticatedRequest, res: Response) => {
   if (!canEditWorkspaceContent(req.user!, req.params.workspaceId)) {
     return res.status(403).json({ error: "Forbidden: Insufficient permissions to reschedule release" });
   }
@@ -3479,11 +3501,160 @@ apiRouter.post("/workspaces/:workspaceId/releases/:releaseId/reschedule", requir
 
   try {
     const updated = db.updateRelease(releaseId, workspaceId, { releaseDate });
-    res.json({ release: updated });
+    await db.flushPersistence();
+    res.json({
+      release: {
+        ...updated,
+        campaignPackage: sanitizeCampaignPackageForArtist(updated.campaignPackage),
+      },
+    });
   } catch (err: any) {
     res.status(400).json({ error: err.message || "Failed to reschedule release" });
   }
 });
+
+// --- Artist 30-Day Release Campaign Kit Routes ---
+apiRouter.get(
+  "/workspaces/:workspaceId/releases/:releaseId/campaign-kit",
+  requireAuth,
+  requireWorkspaceAccess,
+  requireWorkspaceIdentity("artist"),
+  (req: AuthenticatedRequest, res: Response) => {
+    const { workspaceId, releaseId } = req.params;
+    const release = db.getReleases(workspaceId, { includeArchived: true }).find((r) => r.id === releaseId);
+    if (!release) return res.status(404).json({ error: "Release not found" });
+    return res.json({
+      success: true,
+      templateLibraryVersion: CAMPAIGN_TEMPLATE_LIBRARY_VERSION,
+      campaignPackage: sanitizeCampaignPackageForArtist(release.campaignPackage),
+    });
+  }
+);
+
+apiRouter.post(
+  "/workspaces/:workspaceId/releases/:releaseId/request-campaign-kit",
+  requireAuth,
+  requireWorkspaceAccess,
+  requireWorkspaceIdentity("artist"),
+  async (req: AuthenticatedRequest, res: Response) => {
+    if (!canEditWorkspaceContent(req.user!, req.params.workspaceId)) {
+      return res.status(403).json({ error: "Forbidden: Insufficient permissions to request campaign kit" });
+    }
+    const { workspaceId, releaseId } = req.params;
+    const release = db.getReleases(workspaceId).find((r) => r.id === releaseId);
+    if (!release) return res.status(404).json({ error: "Release not found" });
+
+    try {
+      const forceRegenerate = Boolean(req.body?.forceRegenerate);
+      const result = await assembleReleaseCampaignPackage({
+        releaseId,
+        forceRegenerate,
+        actor: {
+          id: req.user!.id,
+          name: req.user!.fullName || req.user!.email || "Artist",
+          role: "artist",
+        },
+      });
+      await db.flushPersistence();
+      return res.json({
+        success: true,
+        reused: result.reused,
+        campaignPackage: sanitizeCampaignPackageForArtist(result.campaignPackage),
+      });
+    } catch (err: any) {
+      return res.status(err?.statusCode || 500).json({
+        error: err?.message || "Failed to assemble release campaign kit",
+      });
+    }
+  }
+);
+
+apiRouter.post(
+  "/workspaces/:workspaceId/releases/:releaseId/campaign-kit/:deliverableKey/progress",
+  requireAuth,
+  requireWorkspaceAccess,
+  requireWorkspaceIdentity("artist"),
+  async (req: AuthenticatedRequest, res: Response) => {
+    if (!canEditWorkspaceContent(req.user!, req.params.workspaceId)) {
+      return res.status(403).json({ error: "Forbidden: Insufficient permissions to update campaign progress" });
+    }
+    const { workspaceId, releaseId, deliverableKey } = req.params;
+    const { artistStatus, artistNote } = req.body || {};
+    const validStatuses = new Set(["not_started", "in_progress", "posted"]);
+    if (!validStatuses.has(artistStatus)) {
+      return res.status(400).json({ error: "Invalid artistStatus; expected not_started, in_progress, or posted" });
+    }
+    try {
+      const updated = updateArtistDeliverableProgress({
+        workspaceId,
+        releaseId,
+        deliverableKey,
+        artistStatus,
+        artistNote: typeof artistNote === "string" ? artistNote : undefined,
+      });
+      await db.flushPersistence();
+      return res.json({ success: true, campaignPackage: updated });
+    } catch (err: any) {
+      return res.status(err?.statusCode || 400).json({ error: err?.message || "Failed to update campaign progress" });
+    }
+  }
+);
+
+apiRouter.get(
+  "/workspaces/:workspaceId/releases/:releaseId/campaign-kit/:deliverableKey/export",
+  requireAuth,
+  requireWorkspaceAccess,
+  requireWorkspaceIdentity("artist"),
+  (req: AuthenticatedRequest, res: Response) => {
+    const { workspaceId, releaseId, deliverableKey } = req.params;
+    const format = String(req.query.format || "txt").toLowerCase();
+    const variantId = typeof req.query.variantId === "string" ? req.query.variantId.trim() : undefined;
+    const release = db.getReleases(workspaceId, { includeArchived: true }).find((r) => r.id === releaseId);
+    if (!release || !release.campaignPackage) {
+      return res.status(404).json({ error: "Delivered campaign kit not found" });
+    }
+    const pkg = release.campaignPackage as any;
+    if (pkg.status !== "delivered") {
+      return res.status(409).json({ error: "Campaign kit deliverables become downloadable after Founder approval and delivery." });
+    }
+    const deliverable = (pkg.deliverables || []).find((d: any) => d.key === deliverableKey);
+    if (!deliverable) return res.status(404).json({ error: "Deliverable not found" });
+
+    const safeFilePrefix = `${release.id}_${deliverable.key}`.replace(/[^a-zA-Z0-9_-]/g, "_");
+    if (format === "png") {
+      const variantPng = renderCampaignVariantPngBuffer({
+        release,
+        deliverable,
+        variantId,
+      });
+      res.setHeader("Content-Type", "image/png");
+      res.setHeader("X-Content-Type-Options", "nosniff");
+      res.setHeader(
+        "Content-Disposition",
+        `attachment; filename="${safeFilePrefix}_${variantPng.variantLabel}.png"`
+      );
+      return res.send(variantPng.buffer);
+    }
+
+    if (format === "json") {
+      const sanitized = sanitizeCampaignPackageForArtist(pkg)?.deliverables?.find((d: any) => d.key === deliverableKey);
+      res.setHeader("Content-Type", "application/json; charset=utf-8");
+      res.setHeader(
+        "Content-Disposition",
+        `attachment; filename="${safeFilePrefix}_brief.json"`
+      );
+      return res.send(JSON.stringify(sanitized, null, 2));
+    }
+
+    const txt = buildCampaignDeliverableTextExport(deliverable, pkg.releaseTitle, pkg.artistName);
+    res.setHeader("Content-Type", "text/plain; charset=utf-8");
+    res.setHeader(
+      "Content-Disposition",
+      `attachment; filename="${safeFilePrefix}_brief.txt"`
+    );
+    return res.send(txt);
+  }
+);
 
 const handleReleaseAiRecommendations = (req: AuthenticatedRequest, res: Response) => {
   try {
@@ -5432,6 +5603,42 @@ apiRouter.get(
         canReview: false,
         updatedAt: asset.createdAt,
       });
+    }
+
+    // Delivered 30-day Release Campaign Kit deliverables (strictly after founder approval & delivery)
+    for (const rel of releases) {
+      if (filterReleaseId && rel.id !== filterReleaseId) continue;
+      const pkg = rel.campaignPackage as any;
+      if (!pkg || pkg.status !== "delivered" || !Array.isArray(pkg.deliverables)) continue;
+      for (const deliv of pkg.deliverables) {
+        items.push({
+          id: `campkit:${rel.id}:${deliv.key}`,
+          sourceType: "campaign_kit_deliverable",
+          title: `${deliv.offsetLabel} · ${deliv.title}`,
+          category: `${deliv.stageLabel} · ${deliv.category}`,
+          format: deliv.primaryDimensions?.label || "",
+          specs: deliv.provenanceLabel,
+          statusKey: deliv.artistStatus === "posted" ? "completed" : "ready_to_download",
+          statusLabel: deliv.artistStatus === "posted" ? "Posted" : "Ready in Campaign Kit",
+          releaseId: rel.id,
+          releaseTitle: rel.title,
+          platform: deliv.platformVariants?.[0]?.platform || "Instagram",
+          scheduledDate: deliv.scheduledDate,
+          hook: deliv.headline,
+          copy: deliv.caption,
+          cta: deliv.cta,
+          hashtags: deliv.hashtags,
+          smartLinkUrl: deliv.smartLinkUrl,
+          previewUrl: deliv.visualPreviewUrl,
+          downloadUrl: deliv.visualPreviewUrl,
+          storyboard: deliv.storyboard,
+          deliverableKey: deliv.key,
+          artistStatus: deliv.artistStatus,
+          deliveryNature: deliv.deliveryNature,
+          canReview: false,
+          updatedAt: deliv.artistUpdatedAt || pkg.deliveredAt || pkg.updatedAt,
+        });
+      }
     }
 
     items.sort((a, b) => String(b.updatedAt || "").localeCompare(String(a.updatedAt || "")));
@@ -7930,6 +8137,282 @@ apiRouter.post("/admin/production/orchestration/runs/:runId/cancel", requireAuth
     return res.status(409).json({ error: err.message || "Failed to cancel execution run" });
   }
 });
+
+// --- Production Intelligence: 30-Day Release Campaign Package & Founder Approval Routes ---
+apiRouter.get(
+  "/admin/production/campaigns",
+  requireAuth,
+  requireAdmin(["super_admin", "admin", "support"]),
+  (_req: AuthenticatedRequest, res: Response) => {
+    const allWorkspaces = db.getAllWorkspaces();
+    const wsMap = new Map(allWorkspaces.map((w) => [w.id, w]));
+    const allReleases = db.getAllReleases().filter((r: any) => !r.archived && r.status !== "archived");
+
+    const campaigns = allReleases
+      .map((r: any) => {
+        const ws = wsMap.get(r.workspaceId);
+        return {
+          releaseId: r.id,
+          workspaceId: r.workspaceId,
+          workspaceName: ws?.name || r.artistName || "Artist Workspace",
+          releaseTitle: r.title,
+          artistName: r.artistName || ws?.name || "Artist",
+          releaseType: r.releaseType,
+          releaseDate: r.releaseDate,
+          releaseStatus: r.status,
+          hasCover: Boolean(r.coverUrl),
+          coverUrl: r.coverUrl,
+          hasPackage: Boolean(r.campaignPackage),
+          campaignPackage: r.campaignPackage || null,
+          updatedAt: r.campaignPackage?.updatedAt || r.updatedAt || r.createdAt,
+        };
+      })
+      .sort((a: any, b: any) => {
+        const score = (c: any) => {
+          const st = c.campaignPackage?.status;
+          if (st === "pending_founder_review" || st === "changes_requested") return 0;
+          if (st === "approved_ready_to_deliver") return 1;
+          if (st === "delivered") return 2;
+          return 3;
+        };
+        const diff = score(a) - score(b);
+        if (diff !== 0) return diff;
+        return String(b.updatedAt || "").localeCompare(String(a.updatedAt || ""));
+      });
+
+    const summary = {
+      totalReleases: campaigns.length,
+      totalPackages: campaigns.filter((c: any) => c.hasPackage).length,
+      pendingFounderReview: campaigns.filter(
+        (c: any) => c.campaignPackage?.status === "pending_founder_review"
+      ).length,
+      changesRequested: campaigns.filter(
+        (c: any) => c.campaignPackage?.status === "changes_requested"
+      ).length,
+      approvedReadyToDeliver: campaigns.filter(
+        (c: any) => c.campaignPackage?.status === "approved_ready_to_deliver"
+      ).length,
+      delivered: campaigns.filter(
+        (c: any) => c.campaignPackage?.status === "delivered"
+      ).length,
+      eligibleUnassembled: campaigns.filter(
+        (c: any) => !c.hasPackage && c.releaseStatus !== "cancelled"
+      ).length,
+      templateLibraryVersion: CAMPAIGN_TEMPLATE_LIBRARY_VERSION,
+      templatesCount: CAMPAIGN_TEMPLATES.length,
+    };
+
+    return res.json({ success: true, campaigns, summary });
+  }
+);
+
+apiRouter.post(
+  "/admin/production/releases/:releaseId/assemble-campaign",
+  requireAuth,
+  requireAdmin(["super_admin", "admin"]),
+  async (req: AuthenticatedRequest, res: Response) => {
+    const { releaseId } = req.params;
+    const { forceRegenerate, simulateAiFailure, runAiCopyEnrichment } = req.body || {};
+    try {
+      const result = await assembleReleaseCampaignPackage({
+        releaseId,
+        forceRegenerate: Boolean(forceRegenerate),
+        simulateAiFailure: Boolean(simulateAiFailure),
+        runAiCopyEnrichment: runAiCopyEnrichment !== false,
+        actor: {
+          id: req.user!.id,
+          name: req.user!.fullName || req.user!.email || "Founder Studio Admin",
+          role: req.user!.systemRole || "admin",
+        },
+      });
+      logProductionAudit(
+        req,
+        "RELEASE_CAMPAIGN_ASSEMBLED",
+        "release_campaign",
+        result.campaignPackage.id,
+        result.campaignPackage.releaseTitle,
+        {
+          releaseId,
+          reused: result.reused,
+          deliverablesCount: result.campaignPackage.deliverables.length,
+        }
+      );
+      await db.flushPersistence();
+      return res.json({
+        success: true,
+        reused: result.reused,
+        campaignPackage: result.campaignPackage,
+        run: result.run,
+      });
+    } catch (err: any) {
+      return res.status(err?.statusCode || 500).json({
+        error: err?.message || "Failed to assemble release campaign package",
+        runId: err?.runId,
+      });
+    }
+  }
+);
+
+apiRouter.post(
+  "/admin/production/campaigns/:releaseId/deliverables/:deliverableKey/review",
+  requireAuth,
+  requireAdmin(["super_admin", "admin"]),
+  async (req: AuthenticatedRequest, res: Response) => {
+    const { releaseId, deliverableKey } = req.params;
+    const { action, note, directionOverride } = req.body || {};
+    if (!["approve", "request_adjustment", "regenerate"].includes(action)) {
+      return res.status(400).json({
+        error: "Invalid review action; expected approve, request_adjustment, or regenerate",
+      });
+    }
+    try {
+      const campaignPackage = reviewCampaignDeliverable({
+        releaseId,
+        deliverableKey,
+        action,
+        note: typeof note === "string" ? note : undefined,
+        directionOverride: typeof directionOverride === "string" ? directionOverride : undefined,
+        actor: {
+          id: req.user!.id,
+          name: req.user!.fullName || req.user!.email || "Founder",
+          role: req.user!.systemRole || "admin",
+        },
+      });
+      logProductionAudit(
+        req,
+        `RELEASE_CAMPAIGN_DELIVERABLE_${String(action).toUpperCase()}`,
+        "release_campaign",
+        campaignPackage.id,
+        `${campaignPackage.releaseTitle} · ${deliverableKey}`,
+        { releaseId, deliverableKey, action }
+      );
+      await db.flushPersistence();
+      return res.json({ success: true, campaignPackage });
+    } catch (err: any) {
+      return res.status(err?.statusCode || 400).json({ error: err?.message || "Review action failed" });
+    }
+  }
+);
+
+apiRouter.post(
+  "/admin/production/campaigns/:releaseId/approve-all",
+  requireAuth,
+  requireAdmin(["super_admin", "admin"]),
+  async (req: AuthenticatedRequest, res: Response) => {
+    const { releaseId } = req.params;
+    const { resolveAdjustments } = req.body || {};
+    try {
+      const result = approveAllCampaignDeliverables({
+        releaseId,
+        resolveAdjustments: Boolean(resolveAdjustments),
+        actor: {
+          id: req.user!.id,
+          name: req.user!.fullName || req.user!.email || "Founder",
+          role: req.user!.systemRole || "admin",
+        },
+      });
+      logProductionAudit(
+        req,
+        "RELEASE_CAMPAIGN_APPROVE_ALL",
+        "release_campaign",
+        result.campaignPackage.id,
+        result.campaignPackage.releaseTitle,
+        {
+          releaseId,
+          approvedNowCount: result.approvedNowCount,
+          remainingBlockedCount: result.remainingBlockedCount,
+        }
+      );
+      await db.flushPersistence();
+      return res.json({ success: true, ...result });
+    } catch (err: any) {
+      return res.status(err?.statusCode || 400).json({ error: err?.message || "Approve all failed" });
+    }
+  }
+);
+
+apiRouter.post(
+  "/admin/production/campaigns/:releaseId/deliver",
+  requireAuth,
+  requireAdmin(["super_admin", "admin"]),
+  async (req: AuthenticatedRequest, res: Response) => {
+    const { releaseId } = req.params;
+    try {
+      const result = deliverCampaignPackageToArtist({
+        releaseId,
+        actor: {
+          id: req.user!.id,
+          name: req.user!.fullName || req.user!.email || "Founder",
+          role: req.user!.systemRole || "admin",
+        },
+      });
+      logProductionAudit(
+        req,
+        "RELEASE_CAMPAIGN_DELIVERED",
+        "release_campaign",
+        result.campaignPackage.id,
+        result.campaignPackage.releaseTitle,
+        {
+          releaseId,
+          createdAssetCount: result.createdAssetIds.length,
+          createdContentItemCount: result.createdContentItemIds.length,
+        }
+      );
+      await db.flushPersistence();
+      return res.json({ success: true, ...result });
+    } catch (err: any) {
+      return res.status(err?.statusCode || 409).json({
+        error: err?.message || "Campaign delivery blocked",
+        code: err?.code,
+        blockingKeys: err?.blockingKeys,
+      });
+    }
+  }
+);
+
+apiRouter.get(
+  "/admin/production/campaigns/:releaseId/deliverables/:deliverableKey/export",
+  requireAuth,
+  requireAdmin(["super_admin", "admin", "support"]),
+  (req: AuthenticatedRequest, res: Response) => {
+    const { releaseId, deliverableKey } = req.params;
+    const format = String(req.query.format || "txt").toLowerCase();
+    const variantId = typeof req.query.variantId === "string" ? req.query.variantId.trim() : undefined;
+    const release = db.getReleaseByIdGlobal(releaseId);
+    if (!release || !release.campaignPackage) {
+      return res.status(404).json({ error: "Campaign package not found" });
+    }
+    const pkg = release.campaignPackage as any;
+    const deliv = (pkg.deliverables || []).find((d: any) => d.key === deliverableKey);
+    if (!deliv) return res.status(404).json({ error: "Deliverable not found" });
+
+    const safeFilePrefix = `${release.id}_${deliv.key}`.replace(/[^a-zA-Z0-9_-]/g, "_");
+    if (format === "png") {
+      const variantPng = renderCampaignVariantPngBuffer({
+        release,
+        deliverable: deliv,
+        variantId,
+      });
+      res.setHeader("Content-Type", "image/png");
+      res.setHeader("X-Content-Type-Options", "nosniff");
+      res.setHeader(
+        "Content-Disposition",
+        `attachment; filename="${safeFilePrefix}_${variantPng.variantLabel}.png"`
+      );
+      return res.send(variantPng.buffer);
+    }
+
+    if (format === "json") {
+      res.setHeader("Content-Type", "application/json; charset=utf-8");
+      res.setHeader("Content-Disposition", `attachment; filename="${safeFilePrefix}_studio.json"`);
+      return res.send(JSON.stringify(deliv, null, 2));
+    }
+    const txt = buildCampaignDeliverableTextExport(deliv, pkg.releaseTitle, pkg.artistName);
+    res.setHeader("Content-Type", "text/plain; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="${safeFilePrefix}_studio.txt"`);
+    return res.send(txt);
+  }
+);
 
 // Phase 5: Admin Art Director assigns/updates Composition Family & Visual Grammar for a Production Job
 apiRouter.put("/admin/production/jobs/:jobId/art-direction", requireAuth, requireAdmin(["super_admin", "admin"]), (req: AuthenticatedRequest, res: Response) => {

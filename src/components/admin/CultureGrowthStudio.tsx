@@ -1114,7 +1114,9 @@ export const CultureGrowthStudio: React.FC<CultureGrowthStudioProps> = ({
                   className="px-3 py-2 rounded-xl bg-theme-input border border-theme-main text-xs text-theme-main"
                 >
                   <option value="signup_artist">Signup Artist Workspace</option>
-                  <option value="signup_brand">Signup Brand Workspace</option>
+                  {pTargetType === ("signup_brand" as any) && (
+                    <option value="signup_brand">Legacy Artist Redirect</option>
+                  )}
                   <option value="workspace_tab">Open Workspace Section</option>
                   <option value="membership">Membership Upgrade</option>
                   <option value="external_safe">Safe Internal/HTTPS Path</option>

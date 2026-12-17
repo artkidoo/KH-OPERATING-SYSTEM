@@ -245,7 +245,7 @@ export interface AdminAuditLogRecord {
   adminName: string;
   adminRole: SystemAdminRole;
   action: string;
-  targetType: 'user' | 'workspace' | 'feature_flag' | 'system' | 'support' | 'security' | 'brand_room' | 'brand_creative_catalog' | 'cms' | 'homepage' | 'creative_request' | 'production_job' | 'asset' | 'billing' | 'document_template' | 'document_request' | 'generated_document' | 'culture_radar' | 'culture_submission' | 'culture_drop' | 'culture_challenge' | 'native_promotion' | 'newsletter' | 'artist_artwork_studio' | 'artist_artwork_direction' | 'artist_artwork_revision' | 'growth_engine' | 'curator_profile' | 'discovery_playlist' | 'playlist_submission' | 'artist_opportunity' | 'moderation_report';
+  targetType: 'user' | 'workspace' | 'feature_flag' | 'system' | 'support' | 'security' | 'brand_room' | 'brand_creative_catalog' | 'cms' | 'homepage' | 'creative_request' | 'production_job' | 'asset' | 'billing' | 'document_template' | 'document_request' | 'generated_document' | 'culture_radar' | 'culture_submission' | 'culture_drop' | 'culture_challenge' | 'native_promotion' | 'newsletter' | 'artist_artwork_studio' | 'artist_artwork_direction' | 'artist_artwork_revision' | 'growth_engine' | 'curator_profile' | 'discovery_playlist' | 'playlist_submission' | 'artist_opportunity' | 'moderation_report' | 'release_campaign';
   targetId: string;
   targetName?: string;
   details: string | Record<string, any>;
@@ -650,6 +650,7 @@ export interface ReleaseRecord {
   publicSlug?: string;
   coverStatus?: 'not_requested' | 'requested' | 'in_production' | 'awaiting_review' | 'revision_requested' | 'approved' | 'delivered';
   assetKitStatus?: Record<string, string>;
+  campaignPackage?: any;
   postponedReason?: string;
   previousReleaseDate?: string;
   rescheduledAt?: string;
@@ -4686,6 +4687,21 @@ export class Database {
     );
   }
 
+  public getReleaseByIdGlobal(releaseId: string): ReleaseRecord | undefined {
+    return (this.data.releases || []).find((r) => r.id === releaseId);
+  }
+
+  public setReleaseCampaignPackage(releaseId: string, workspaceId: string, pkg: any): ReleaseRecord {
+    const release = (this.data.releases || []).find(
+      (r) => r.id === releaseId && r.workspaceId === workspaceId
+    );
+    if (!release) throw new Error("Release not found");
+    release.campaignPackage = pkg;
+    release.updatedAt = new Date().toISOString();
+    this.save();
+    return release;
+  }
+
   private buildUniqueReleasePublicSlug(title: string, workspaceId: string, excludeReleaseId?: string): string {
     const base =
       String(title || "release")
@@ -4800,6 +4816,7 @@ export class Database {
       "masterAudioSha256",
       "masterAudioUploadedAt",
       "tracks",
+      "campaignPackage",
     ]);
     const now = new Date().toISOString();
 
@@ -4901,6 +4918,46 @@ export class Database {
                 if (shifted) t.deadline = shifted;
               }
             }
+          }
+        }
+        if (deltaDays !== 0 && release.campaignPackage && Array.isArray(release.campaignPackage.deliverables)) {
+          const shiftedDeliverables = release.campaignPackage.deliverables.map((d: any) => {
+            if (d?.artistStatus === "posted" || !d?.scheduledDate) return d;
+            return {
+              ...d,
+              scheduledDate: addDaysToIsoDate(d.scheduledDate, deltaDays) || d.scheduledDate,
+            };
+          });
+          const sortedShifted = shiftedDeliverables.map((d: any) => d.scheduledDate).sort();
+          safeUpdates.campaignPackage = {
+            ...release.campaignPackage,
+            releaseDate: nextDate,
+            earliestScheduledDate: sortedShifted[0] || release.campaignPackage.earliestScheduledDate,
+            latestScheduledDate:
+              sortedShifted[sortedShifted.length - 1] || release.campaignPackage.latestScheduledDate,
+            deliverables: shiftedDeliverables,
+            updatedAt: now,
+          };
+
+          const unpostedContentItemIds = new Set(
+            shiftedDeliverables
+              .filter((d: any) => d?.artistStatus !== "posted" && d?.deliveredContentItemId)
+              .map((d: any) => String(d.deliveredContentItemId))
+          );
+          if (Array.isArray(this.data.content_items)) {
+            this.data.content_items.forEach((item: any) => {
+              if (item.workspaceId !== workspaceId || item.releaseId !== releaseId) return;
+              if (item.status === "published" || !item.scheduledDate) return;
+              const isCampaignItem =
+                unpostedContentItemIds.has(item.id) ||
+                Boolean(item.aiMetadata?.promptUsed?.startsWith(`release_campaign_package:${releaseId}:`));
+              if (!isCampaignItem) return;
+              const shiftedDate = addDaysToIsoDate(item.scheduledDate, deltaDays);
+              if (shiftedDate) {
+                item.scheduledDate = shiftedDate;
+                item.updatedAt = now;
+              }
+            });
           }
         }
         if (release.status === "postponed" && !safeUpdates.status) {

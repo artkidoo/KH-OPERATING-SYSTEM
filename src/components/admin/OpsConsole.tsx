@@ -1104,13 +1104,12 @@ function DeliveriesSection({ ctx }: { ctx: OpsCtx }) {
 // Internal Studio Engines — registry only; operated by Studio via the queue.
 function StudioSection() {
   const engines: Array<[string, string]> = [
+    ["30-Day Release Campaign Engine", "Automated multi-platform rollout assembly & Founder approval (internal)"],
     ["Cover Renderer", "Artwork engine for artist cover art (internal)"],
-    ["Lyrics Renderer", "Typographic lyric visuals (internal)"],
-    ["Motion Generator", "Motion & video output (internal)"],
-    ["Document Generator", "Business documents / contracts (internal)"],
-    ["Presentation Generator", "Brand presentations (internal)"],
-    ["Brand Kit Generator", "Brand identity kits (internal)"],
-    ["Asset Packager", "Release/brand asset kits (internal)"],
+    ["Lyrics Renderer", "Typographic lyric visuals & quote cards (internal)"],
+    ["Storyboard & Motion Planner", "Short-form teaser & Spotify Canvas direction packs (internal)"],
+    ["Document & Press Generator", "Artist press kits, contracts & EPK dossiers (internal)"],
+    ["Asset Packager", "Release campaign asset kits & zip bundles (internal)"],
     ["Audio QA / Loudness Radar", "Mastering inspection — see Audio QA section"],
   ];
   return (

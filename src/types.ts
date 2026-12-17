@@ -739,7 +739,154 @@ export interface Release {
   archiveReason?: string;
   archivedBy?: string;
   growthPlan?: ReleaseGrowthPlan;
+  campaignPackage?: ReleaseCampaignPackage | null;
   createdAt: string;
+  updatedAt: string;
+}
+
+export type CampaignStageKey = 'foundation' | 'pre_release' | 'release_day' | 'post_release';
+
+export interface CampaignPlatformVariant {
+  id: string;
+  platform: string;
+  placement: string;
+  aspectRatio: string;
+  width: number;
+  height: number;
+  notes: string;
+}
+
+export interface CampaignDeliverableItem {
+  key: string;
+  templateId: string;
+  templateVersion: string;
+  title: string;
+  stage: CampaignStageKey;
+  stageLabel: string;
+  dayOffset: number;
+  offsetLabel: string;
+  scheduledDate: string;
+  category: string;
+  deliverableKind: 'graphic' | 'storyboard' | 'editorial_pack' | 'thumbnail' | 'carousel';
+  purpose: string;
+  executionMode: 'ai_image_or_copy' | 'deterministic_render' | 'human_production';
+  deliveryNature: 'visual_png_and_copy' | 'editorial_copy_pack' | 'storyboard_and_visual_frame';
+  provenanceLabel: string;
+  compositionFamilyId: string;
+  primaryDimensions: {
+    width: number;
+    height: number;
+    aspectRatio: string;
+    label: string;
+  };
+  platformVariants: CampaignPlatformVariant[];
+  headline: string;
+  subline: string;
+  caption: string;
+  hashtags: string[];
+  cta: string;
+  smartLinkUrl: string;
+  visualPreviewUrl: string;
+  visualPreviewWidth: number;
+  visualPreviewHeight: number;
+  storyboard?: {
+    durationSeconds: number;
+    hookWindow: string;
+    shots: Array<{ timecode: string; visualAction: string; textOverlay: string; audioCue: string }>;
+  };
+  exportFormats: Array<'png' | 'txt' | 'json'>;
+  qcPassed?: boolean;
+  qcChecks?: Array<{ id: string; label: string; passed: boolean; detail: string }>;
+  approvalStatus?: 'pending_approval' | 'approved' | 'adjustment_requested';
+  versionNumber: number;
+  reviewedAt?: string;
+  reviewedByName?: string;
+  adjustmentReason?: string;
+  internalFounderNote?: string;
+  deliveredAssetId?: string;
+  deliveredContentItemId?: string;
+  artistStatus: 'not_started' | 'in_progress' | 'posted';
+  artistNote?: string;
+  artistUpdatedAt?: string;
+}
+
+export interface ReleaseCampaignPackage {
+  id: string;
+  releaseId: string;
+  workspaceId?: string;
+  releaseTitle: string;
+  artistName: string;
+  releaseDate: string;
+  templateLibraryVersion: string;
+  status:
+    | 'assembling'
+    | 'pending_founder_review'
+    | 'changes_requested'
+    | 'approved_ready_to_deliver'
+    | 'delivered'
+    | 'failed';
+  delivered?: boolean;
+  statusMessage?: string;
+  executionRunId?: string;
+  campaignSpanDays: number;
+  earliestScheduledDate: string;
+  latestScheduledDate: string;
+  coverAnchored: boolean;
+  dnaCompletenessScore: number;
+  missingDnaFields: string[];
+  honestReadinessNotes: string[];
+  contextBrief: {
+    summary: string;
+    sonicDirection: string;
+    visualPalette: string[];
+    compositionDirection: string;
+    memorySignalsUsed: string[];
+  };
+  stageBreakdown: Array<{
+    stage: CampaignStageKey;
+    label: string;
+    windowLabel: string;
+    summary: string;
+    totalCount: number;
+    approvedCount: number;
+    postedCount: number;
+  }>;
+  deliverables: CampaignDeliverableItem[];
+  qcSummary: {
+    totalDeliverables: number;
+    qcPassedCount?: number;
+    approvedCount: number;
+    pendingApprovalCount: number;
+    adjustmentRequestedCount: number;
+  };
+  aiProvenance?: {
+    aiConfigured: boolean;
+    aiUsed: boolean;
+    fallbackUsed: boolean;
+    modelUsed?: string;
+    summary: string;
+  };
+  requestedAt: string;
+  approvedAt?: string;
+  approvedByName?: string;
+  deliveredAt?: string;
+  deliveredByName?: string;
+  updatedAt: string;
+}
+
+export interface AdminProductionCampaignEntry {
+  releaseId: string;
+  workspaceId: string;
+  workspaceName: string;
+  releaseTitle: string;
+  artistName: string;
+  releaseType: string;
+  releaseDate: string;
+  releaseStatus: string;
+  hasCover: boolean;
+  coverUrl?: string;
+  hasPackage: boolean;
+  campaignPackage: ReleaseCampaignPackage | null;
   updatedAt: string;
 }
 

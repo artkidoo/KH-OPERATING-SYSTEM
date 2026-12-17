@@ -7,6 +7,7 @@ import type {
   ReleaseRecord,
   ReleaseStatus,
 } from "../db.js";
+import { sanitizeCampaignPackageForArtist } from "./releaseCampaignEngine.js";
 
 export type CanonicalReleaseType = "Single" | "EP" | "Album" | "Mixtape" | "Remix" | "Deluxe";
 
@@ -144,6 +145,7 @@ export interface ArtistReleasePlan {
   releaseAssets: AssetRecord[];
   activeJobs: SanitizedReleaseJob[];
   releaseBlueprint: ReleaseBlueprintDocument;
+  campaignPackage?: ReturnType<typeof sanitizeCampaignPackageForArtist>;
   stats: {
     suggested: number;
     requested: number;
@@ -1237,6 +1239,7 @@ export function buildArtistReleasePlan(params: {
     releaseAssets,
     activeJobs: releaseJobsRaw.map(sanitizeJobForArtistClient),
     releaseBlueprint,
+    campaignPackage: sanitizeCampaignPackageForArtist(release.campaignPackage),
     stats,
     personalizationContext: {
       artistName,
