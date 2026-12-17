@@ -1153,7 +1153,7 @@ apiRouter.post("/auth/demo", authRateLimit, async (req: Request, res: Response) 
   }
 
   try {
-    const demoName = "Demo Artist";
+    const demoName = "Ziko Lomoyen";
     const demoEmail = `demo.artist.${Date.now()}.${crypto.randomBytes(3).toString("hex")}@keedohub.demo`;
 
     const demoPassword = crypto.randomBytes(24).toString("hex");
@@ -1169,23 +1169,35 @@ apiRouter.post("/auth/demo", authRateLimit, async (req: Request, res: Response) 
     // Create demo workspace
     const demoWorkspace = db.createWorkspace(
       persistedDemoUser.id,
-      "Demo Artist Workspace",
+      "Ziko Lomoyen",
       "artist",
-      "Independent artist pushing creative boundaries.",
-      "Afro-Fusion",
+      "Afro-Fusion & Contemporary African Pop artist building intentional sonic and visual worlds.",
+      "Afro-Fusion / Contemporary African Pop",
       "",
     );
     
     // Set as default workspace
     db.updateDefaultWorkspaceId(persistedDemoUser.id, demoWorkspace.id);
     persistedDemoUser.defaultWorkspaceId = demoWorkspace.id;
+
+    db.updateArtistDNA(demoWorkspace.id, {
+      artistIdentity: "Ziko Lomoyen",
+      genre: "Afro-Fusion / Contemporary African Pop",
+      soundDescription: "Warm rhythmic percussion, resonant vocal delivery, and syncopated highlife guitar grooves.",
+      audienceDemographics: "Contemporary African music listeners, global Afro-fusion curators, diaspora tastemakers.",
+      visualDirection: "Warm amber and deep obsidian tones, narrative cinematic compositions, brutalist typography.",
+      contentPillars: ["Studio Sessions", "Lyric Storytelling", "Visual Worldbuilding"],
+      platforms: ["Spotify", "Apple Music", "Instagram", "TikTok"],
+    });
+
+    db.upsertWorkspaceSubscription(demoWorkspace.id, { userId: persistedDemoUser.id, tier: "pro", status: "active", planCode: "artist_pro" });
     
     // Seed demo data (self-contained inline artwork — zero external hotlinks)
     const demoCoverPng = makeInlineArtworkPngDataUri([11, 12, 18], [28, 16, 36], [225, 29, 72]);
     const demoPromoPng = makeInlineArtworkPngDataUri([16, 24, 39], [28, 25, 42], [245, 158, 11]);
     const project = db.createProject(demoWorkspace.id, {
-      title: "Midnight in Lagos 2026 Rollout",
-      description: "New Afrobeats single with full creative package",
+      title: "ENU WIRE 2026 Rollout",
+      description: "New Afro-fusion single with full creative package",
       category: "music",
       status: "in-progress",
       priority: "high",
@@ -1197,20 +1209,20 @@ apiRouter.post("/auth/demo", authRateLimit, async (req: Request, res: Response) 
     });
       
       db.createRelease(demoWorkspace.id, {
-        title: "Midnight in Lagos",
-        artistName: "Demo Artist",
+        title: "ENU WIRE",
+        artistName: "Ziko Lomoyen",
         genre: "Afro-Fusion",
         releaseType: "Single",
         releaseDate: "2026-12-15",
         status: "ready",
         coverUrl: demoCoverPng,
-        narrative: "A late-night drive through Lagos streets.",
+        narrative: "A vibrant contemporary Afro-fusion exploration of rhythm, heritage, and connection.",
         phases: [],
         checklist: [],
       });
       
       db.createAsset(demoWorkspace.id, {
-        name: "Album Cover Art",
+        name: "ENU WIRE Cover Art",
         category: "cover",
         url: demoCoverPng,
         size: 184000,
@@ -1237,7 +1249,7 @@ apiRouter.post("/auth/demo", authRateLimit, async (req: Request, res: Response) 
       budget: 50,
       currency: "USD",
       deadline: "Flexible",
-      briefDetails: "Professional cover artwork for single release",
+      briefDetails: "Professional cover artwork for ENU WIRE single release",
       status: "completed",
       title: "Album Cover Request",
       requestType: "artwork",
@@ -1274,7 +1286,7 @@ apiRouter.post("/auth/demo", authRateLimit, async (req: Request, res: Response) 
       });
       if (seededArtistJob.deliverables[0]) {
         db.addDeliverableVersion(seededArtistJob.id, seededArtistJob.deliverables[0].id, {
-          title: "Midnight in Lagos — Cover v1 Proof",
+          title: "ENU WIRE — Cover v1 Proof",
           previewUrl: demoCoverPng,
           fileUrl: demoCoverPng,
           fileType: "image/png",
@@ -13940,6 +13952,39 @@ apiRouter.post(
     } catch (err: any) {
       console.error("[Admin Update Settings Error]", err);
       res.status(500).json({ error: "Failed to update platform settings" });
+    }
+  }
+);
+
+// 20. Prune Unused Demo Accounts & Workspaces (Super Admin Only)
+apiRouter.post(
+  "/admin/maintenance/prune-demos",
+  requireAuth,
+  requireAdmin(["super_admin"]),
+  (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const result = db.pruneUnusedDemoAccounts();
+      db.createAdminAuditLog({
+        adminUserId: req.user!.id,
+        adminEmail: req.user!.email,
+        adminName: req.user!.fullName,
+        adminRole: req.user!.systemRole || "super_admin",
+        action: "PRUNE_UNUSED_DEMOS",
+        targetType: "system",
+        targetId: "demos",
+        targetName: "Unused Demo Accounts & Workspaces",
+        details: result,
+        ipAddress: req.ip || "127.0.0.1",
+        result: "success",
+      });
+      res.json({
+        success: true,
+        ...result,
+        message: `Successfully pruned ${result.prunedUsers} unused demo account(s) and ${result.prunedWorkspaces} workspace(s).`,
+      });
+    } catch (err: any) {
+      console.error("[Prune Demos Error]", err);
+      res.status(500).json({ error: "Failed to prune unused demo accounts" });
     }
   }
 );

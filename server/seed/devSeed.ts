@@ -1290,7 +1290,7 @@ function ensureArtistSeeded(coverPng: string, promoPng: string): boolean {
   }
 
   const devArtistPass = process.env.DEV_ARTIST_PASSWORD || "KeedoArtistDev!2026";
-  const artistUser = existingArtist || db.createUser(DEV_SEED_ARTIST_EMAIL, devArtistPass, "Luna Vance");
+  const artistUser = existingArtist || db.createUser(DEV_SEED_ARTIST_EMAIL, devArtistPass, "Ziko Lomoyen");
   db.updateUserSystemRole(artistUser.id, "user");
   db.updateUserStatus(artistUser.id, "active");
   artistUser.emailVerified = true;
@@ -1298,10 +1298,10 @@ function ensureArtistSeeded(coverPng: string, promoPng: string): boolean {
 
   const artistWs = db.createWorkspace(
     artistUser.id,
-    "Luna Vance Studio OS",
+    "Ziko Lomoyen",
     "artist",
-    "Afro-Fusion & Alt-R&B artist building intentional sonic and visual worlds.",
-    "Afro-Fusion / Alt-R&B",
+    "Afro-Fusion & Contemporary African Pop artist building intentional sonic and visual worlds.",
+    "Afro-Fusion / Contemporary African Pop",
     coverPng
   );
   artistWs.settings = {
@@ -1311,20 +1311,20 @@ function ensureArtistSeeded(coverPng: string, promoPng: string): boolean {
   };
   db.updateDefaultWorkspaceId(artistUser.id, artistWs.id);
 
-  db.upsertWorkspaceSubscription(artistWs.id, { userId: artistUser.id, tier: "free" });
+  db.upsertWorkspaceSubscription(artistWs.id, { userId: artistUser.id, tier: "pro", status: "active", planCode: "artist_pro" });
 
   db.updateArtistDNA(artistWs.id, {
-    artistIdentity: "Luna Vance",
-    genre: "Afro-Fusion",
-    soundDescription: "Warm analog Rhodes, syncopated Lagos percussion, and late-night vocal harmonies.",
-    audienceDemographics: "Night-drive listeners, indie R&B curators, Lagos/London diaspora.",
-    visualDirection: "Crimson obsidian grain, brutalist swiss typography, high-contrast film stills.",
+    artistIdentity: "Ziko Lomoyen",
+    genre: "Afro-Fusion / Contemporary African Pop",
+    soundDescription: "Warm rhythmic percussion, resonant vocal delivery, and syncopated highlife guitar grooves.",
+    audienceDemographics: "Contemporary African music listeners, global Afro-fusion curators, diaspora tastemakers.",
+    visualDirection: "Warm amber and deep obsidian tones, narrative cinematic compositions, brutalist typography.",
     contentPillars: ["Studio Sessions", "Lyric Storytelling", "Visual Worldbuilding"],
     platforms: ["Spotify", "Apple Music", "Instagram", "TikTok"],
   });
 
   const project = db.createProject(artistWs.id, {
-    title: "Midnight in Lagos — Q4 Release Campaign",
+    title: "ENU WIRE — Q4 Release Campaign",
     description: "Full cover system, 6-week rollout sequence, and EPK deliverables for lead single.",
     category: "release",
     status: "in-progress",
@@ -1340,20 +1340,20 @@ function ensureArtistSeeded(coverPng: string, promoPng: string): boolean {
   });
 
   const release = db.createRelease(artistWs.id, {
-    title: "Midnight in Lagos",
-    artistName: "Luna Vance",
+    title: "ENU WIRE",
+    artistName: "Ziko Lomoyen",
     genre: "Afro-Fusion",
     releaseType: "Single",
     releaseDate: new Date(Date.now() + 28 * 86400000).toISOString().split("T")[0],
     status: "ready",
-    narrative: "A nocturnal drive from Victoria Island to Lekki captured over warm analog synths.",
+    narrative: "A vibrant contemporary Afro-fusion exploration of rhythm, heritage, and connection.",
     coverUrl: coverPng,
     phases: [],
     checklist: [],
   });
 
   db.createAsset(artistWs.id, {
-    name: "Midnight in Lagos — Cover Master",
+    name: "ENU WIRE — Cover Master",
     category: "cover",
     url: coverPng,
     size: 184000,
@@ -1367,7 +1367,7 @@ function ensureArtistSeeded(coverPng: string, promoPng: string): boolean {
   });
 
   db.createAsset(artistWs.id, {
-    name: "Midnight in Lagos — Social Teaser Still",
+    name: "ENU WIRE — Social Teaser Still",
     category: "image",
     url: promoPng,
     size: 142000,
@@ -1383,9 +1383,9 @@ function ensureArtistSeeded(coverPng: string, promoPng: string): boolean {
   db.createBusinessDocument(artistWs.id, {
     documentType: "company_letter",
     status: "draft",
-    title: "Midnight in Lagos — Producer Split Agreement",
+    title: "ENU WIRE — Producer Split Agreement",
     content: {
-      html: "<p>Master &amp; Publishing split allocation for Midnight in Lagos (Luna Vance 70% / Studio Producer 30%).</p>",
+      html: "<p>Master &amp; Publishing split allocation for ENU WIRE (Ziko Lomoyen 70% / Studio Producer 30%).</p>",
     },
   });
 
@@ -1398,9 +1398,9 @@ function ensureArtistSeeded(coverPng: string, promoPng: string): boolean {
     budget: 280,
     currency: "USD",
     deadline: new Date(Date.now() + 14 * 86400000).toISOString().split("T")[0],
-    briefDetails: "3000x3000px square cover + social rollout crops adhering to crimson/obsidian palette.",
+    briefDetails: "3000x3000px square cover + social rollout crops adhering to warm amber and obsidian palette.",
     status: "review",
-    title: "Midnight in Lagos — Cover Packaging",
+    title: "ENU WIRE — Cover Packaging",
     requestType: "artwork",
     lifecycleStatus: "CLIENT_REVIEW",
     assignedStudio: "artwork",
@@ -1412,7 +1412,7 @@ function ensureArtistSeeded(coverPng: string, promoPng: string): boolean {
   const job = db.getProductionJobByRequestId(req.id);
   if (job && job.deliverables[0]) {
     db.addDeliverableVersion(job.id, job.deliverables[0].id, {
-      title: "Midnight in Lagos — Cover v1 Proof",
+      title: "ENU WIRE — Cover v1 Proof",
       previewUrl: coverPng,
       fileUrl: coverPng,
       fileType: "image/png",

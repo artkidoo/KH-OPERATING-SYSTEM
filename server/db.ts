@@ -3215,6 +3215,62 @@ export class Database {
     return true;
   }
 
+  public pruneUnusedDemoAccounts(): { prunedUsers: number; prunedWorkspaces: number } {
+    const keepEmails = [
+      "artist@keedohub.local",
+      (process.env.ADMIN_BOOTSTRAP_EMAIL || "").toLowerCase().trim(),
+    ].filter(Boolean);
+
+    const usersToPrune = (this.data.users || []).filter((u) => {
+      const email = (u.email || "").toLowerCase();
+      if (keepEmails.includes(email)) return false;
+      if (u.systemRole === "super_admin" || u.systemRole === "admin") return false;
+      if (email.endsWith("@keedohub.demo") || email.startsWith("demo.artist.") || email.startsWith("demo.admin.")) {
+        return true;
+      }
+      return false;
+    });
+
+    const userIdsToPrune = new Set(usersToPrune.map((u) => u.id));
+    if (userIdsToPrune.size === 0) {
+      return { prunedUsers: 0, prunedWorkspaces: 0 };
+    }
+
+    const prunedUsersCount = userIdsToPrune.size;
+    this.data.users = (this.data.users || []).filter((u) => !userIdsToPrune.has(u.id));
+
+    const workspacesToPrune = (this.data.workspaces || []).filter((ws) => userIdsToPrune.has(ws.ownerId));
+    const workspaceIdsToPrune = new Set(workspacesToPrune.map((ws) => ws.id));
+    const prunedWorkspacesCount = workspaceIdsToPrune.size;
+
+    this.data.workspaces = (this.data.workspaces || []).filter((ws) => !workspaceIdsToPrune.has(ws.id));
+    this.data.sessions = (this.data.sessions || []).filter((s) => !userIdsToPrune.has(s.userId));
+    if (this.data.workspace_members) {
+      this.data.workspace_members = this.data.workspace_members.filter((m) => !workspaceIdsToPrune.has(m.workspaceId) && !userIdsToPrune.has(m.userId));
+    }
+    if (this.data.projects) {
+      this.data.projects = this.data.projects.filter((p) => !workspaceIdsToPrune.has(p.workspaceId));
+    }
+    if (this.data.releases) {
+      this.data.releases = this.data.releases.filter((r) => !workspaceIdsToPrune.has(r.workspaceId));
+    }
+    if (this.data.assets) {
+      this.data.assets = this.data.assets.filter((a) => !workspaceIdsToPrune.has(a.workspaceId));
+    }
+    if (this.data.creative_requests) {
+      this.data.creative_requests = this.data.creative_requests.filter((cr) => !workspaceIdsToPrune.has(cr.workspaceId));
+    }
+    if (this.data.business_documents) {
+      this.data.business_documents = this.data.business_documents.filter((bd) => !workspaceIdsToPrune.has(bd.workspaceId));
+    }
+    if (this.data.artist_dna) {
+      this.data.artist_dna = this.data.artist_dna.filter((dna) => !workspaceIdsToPrune.has(dna.workspaceId));
+    }
+
+    this.save();
+    return { prunedUsers: prunedUsersCount, prunedWorkspaces: prunedWorkspacesCount };
+  }
+
   public hasSuperAdmin(): boolean {
     return (this.data.users || []).some(
       (u) => u.systemRole === "super_admin" && u.status !== "suspended"
