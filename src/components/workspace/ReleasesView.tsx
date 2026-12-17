@@ -47,7 +47,6 @@ import {
   ArtistGrowthIntelligence,
   ArtistReleasePlan,
   CanonicalRolloutStage,
-  ContentItem,
   Milestone,
   Release,
   ReleaseDeliverableStatus,
@@ -274,7 +273,6 @@ export function ReleasesView({
   const [isLoadingPlan, setIsLoadingPlan] = useState(false);
   const activeFetchSeqRef = useRef(0);
   const [milestones, setMilestones] = useState<Milestone[]>([]);
-  const [contentItems, setContentItems] = useState<ContentItem[]>([]);
   const [promoDeliverables, setPromoDeliverables] = useState<PromotionDeliverableItem[]>([]);
   const [goals, setGoals] = useState<WorkspaceGoal[]>([]);
   const [intelligence, setIntelligence] = useState<ArtistGrowthIntelligence | null>(null);
@@ -286,11 +284,9 @@ export function ReleasesView({
     slug: string;
   } | null>(null);
 
-  // Tasks & Promo Items creation
+  // Release task creation
   const [newTaskTitle, setNewTaskTitle] = useState("");
   const [newTaskDate, setNewTaskDate] = useState("");
-  const [newPromoTitle, setNewPromoTitle] = useState("");
-  const [newPromoDate, setNewPromoDate] = useState("");
   const [savingTask, setSavingTask] = useState(false);
   const [seedingStarter, setSeedingStarter] = useState(false);
   const [draftingSpotlight, setDraftingSpotlight] = useState(false);
@@ -507,7 +503,7 @@ export function ReleasesView({
     if (workspaceNavIntent.releaseTab) {
       const mappedTab = workspaceNavIntent.releaseTab;
       if (mappedTab === "creative") setDetailTab("creative");
-      else if (mappedTab === "content") setDetailTab("promotion");
+      else if (mappedTab === "content") setDetailTab("creative");
       else if (mappedTab === "links" || mappedTab === "readiness") setDetailTab("links");
       else if (mappedTab === "results") setDetailTab("overview");
       else setDetailTab("overview");
@@ -528,11 +524,10 @@ export function ReleasesView({
     const fetchSeq = ++activeFetchSeqRef.current;
     setIsLoadingPlan(true);
     try {
-      const [planRes, milestoneRes, contentRes, goalsRes, intelRes, spotlightRes, readinessRes, promoRes, catRes, docRes] =
+      const [planRes, milestoneRes, goalsRes, intelRes, spotlightRes, readinessRes, promoRes, catRes, docRes] =
         await Promise.all([
           api.releases.getPlan(activeWorkspace.id, selectedRelease.id).catch(() => null),
           api.milestones.list(activeWorkspace.id, undefined, selectedRelease.id).catch(() => ({ milestones: [] })),
-          api.contentItems.list(activeWorkspace.id).catch(() => ({ contentItems: [] })),
           api.goals.list(activeWorkspace.id).catch(() => ({ goals: [] })),
           api.growth.getIntelligence(activeWorkspace.id).catch(() => null),
           api.releases.getEditorialDraftStatus(activeWorkspace.id, selectedRelease.id).catch(() => null),
@@ -544,9 +539,6 @@ export function ReleasesView({
       if (activeFetchSeqRef.current !== fetchSeq) return;
       setReleasePlan(planRes?.plan || null);
       setMilestones((milestoneRes.milestones || []).filter((item) => item.releaseId === selectedRelease.id));
-      setContentItems(
-        (contentRes.contentItems || []).filter((item) => item.releaseId === selectedRelease.id)
-      );
       setGoals(goalsRes.goals || []);
       setIntelligence(intelRes?.intelligence || null);
       setPreflightReport(readinessRes?.report || null);
@@ -598,7 +590,6 @@ export function ReleasesView({
   useEffect(() => {
     if (!selectedRelease) return;
     setNewTaskDate(selectedRelease.releaseDate || "");
-    setNewPromoDate(selectedRelease.releaseDate || "");
     setSelectedGoalId(selectedRelease.growthPlan?.careerGoalId || "");
     setStreamsEntered(
       selectedRelease.growthPlan?.actualReachSummary?.streamsEntered !== undefined
@@ -1042,31 +1033,6 @@ export function ReleasesView({
     }
   };
 
-  const addPromoItem = async () => {
-    if (!activeWorkspace?.id || !selectedRelease || !newPromoTitle.trim()) return;
-    setSavingTask(true);
-    try {
-      await api.contentItems.create(activeWorkspace.id, {
-        title: newPromoTitle.trim(),
-        platform: "instagram",
-        contentType: "Announcement",
-        scheduledDate: newPromoDate,
-        status: "idea",
-        priority: "MEDIUM",
-        releaseId: selectedRelease.id,
-        releaseTitle: selectedRelease.title,
-      });
-      setNewPromoTitle("");
-      await loadReleaseWorkspaceData();
-      await refreshWorkspace();
-      onNotify("Promotional note saved for this release.", "success");
-    } catch (err: any) {
-      onNotify(err?.message || "Unable to save promotional note", "error");
-    } finally {
-      setSavingTask(false);
-    }
-  };
-
   const handleSaveEditorialSpotlightDraft = async () => {
     if (!activeWorkspace?.id || !selectedRelease) return;
     setDraftingSpotlight(true);
@@ -1269,7 +1235,7 @@ export function ReleasesView({
   ) => {
     if (!selectedRelease) return;
     if (isDelivered) {
-      setDetailTab("promotion");
+      onNavigateSection?.("promotion-deliverables");
       return;
     }
     if ((!prod.eligibleForPlan && prod.tierAccess === "pro") || prod.actionMode === "upgrade") {
@@ -1280,7 +1246,7 @@ export function ReleasesView({
       if (prod.destinationSection === "documents") {
         onNavigateSection?.("documents");
       } else {
-        setDetailTab("promotion");
+        setDetailTab("creative");
       }
       return;
     }
@@ -1641,8 +1607,12 @@ export function ReleasesView({
       setDetailTab("creative");
       return;
     }
-    if (targetSection === "content" || targetSection === "promotion-deliverables") {
-      setDetailTab("promotion");
+    if (targetSection === "content") {
+      setDetailTab("creative");
+      return;
+    }
+    if (targetSection === "promotion-deliverables") {
+      onNavigateSection?.(targetSection);
       return;
     }
     if (targetSection === "playlists" || targetSection === "opportunities") {
@@ -2258,7 +2228,7 @@ export function ReleasesView({
                 [
                   { id: "overview", label: "Overview", icon: <Target className="w-3.5 h-3.5" /> },
                   { id: "creative", label: "Creative & Rollout", icon: <ImageIcon className="w-3.5 h-3.5" /> },
-                  { id: "promotion", label: "Campaign & Assets", icon: <Megaphone className="w-3.5 h-3.5" /> },
+                  { id: "promotion", label: "Press & Documents", icon: <FileText className="w-3.5 h-3.5" /> },
                   { id: "links", label: "Links & Distribution", icon: <Globe className="w-3.5 h-3.5" /> },
                 ] as const
               ).map((t) => (
@@ -2910,7 +2880,7 @@ export function ReleasesView({
           )}
 
           {/* ================================================================= */}
-          {/* TAB 3: PROMOTION                                                  */}
+          {/* TAB 3: PRESS & DOCUMENTS                                           */}
           {/* ================================================================= */}
           {detailTab === "promotion" && (
             <div className="space-y-5">
@@ -2976,105 +2946,21 @@ export function ReleasesView({
                 </div>
               )}
 
-              {/* Release-Linked Promotion & Deliverables */}
-              <div className="bento-card p-5 space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <h3 className="text-sm font-bold text-[var(--bento-text)]">
-                      Release Promotional Assets &amp; Deliverables
-                    </h3>
-                    <p className="text-xs text-[var(--bento-muted)]">
-                      Promotional materials, proofs, and approved campaign copy linked to &ldquo;{selectedRelease.title}&rdquo;.
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => onNavigateSection?.("promotion-deliverables")}
-                    className="inline-flex items-center gap-1 text-xs font-bold text-[var(--accent-pill-text)] hover:underline cursor-pointer"
-                  >
-                    <span>Open Studio Asset Vault</span>
-                    <ArrowRight className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-
-                {visiblePromoDeliverables.length === 0 ? (
-                  <p className="rounded-xl border border-dashed border-[var(--bento-border)] p-4 text-xs text-[var(--bento-muted)]">
-                    No promotional deliverables have been delivered for this release yet.
+              <div className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <p className="text-xs font-bold text-[var(--bento-text)]">Your release campaign lives in one place</p>
+                  <p className="text-xs text-[var(--bento-muted)]">
+                    The 30-day calendar, streaming assets, Canvas motion deliverables, and 10-post pack are in Creative &amp; Rollout. Proofs and revisions stay in the cross-release Studio Asset Vault.
                   </p>
-                ) : (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    {visiblePromoDeliverables.map((item) => (
-                      <div
-                        key={item.id}
-                        className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-3.5 flex items-center justify-between gap-3"
-                      >
-                        <div className="min-w-0">
-                          <p className="text-xs font-bold text-[var(--bento-text)] truncate">
-                            {item.title}
-                          </p>
-                          <p className="text-[10px] font-mono text-[var(--bento-muted)]">
-                            {item.category} · {item.statusLabel}
-                          </p>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => onNavigateSection?.("promotion-deliverables")}
-                          className="shrink-0 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-2.5 py-1 text-[11px] font-bold text-[var(--bento-text)] cursor-pointer"
-                        >
-                          Open
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                )}
-
-                {/* Quick Release Promo Schedule Item */}
-                <div className="pt-2 border-t border-[var(--bento-border)] space-y-2.5">
-                  <p className="text-xs font-bold text-[var(--bento-text)]">
-                    Scheduled Release Posts ({contentItems.length})
-                  </p>
-                  <div className="grid gap-2 sm:grid-cols-[1fr_150px_auto]">
-                    <input
-                      value={newPromoTitle}
-                      onChange={(e) => setNewPromoTitle(e.target.value)}
-                      placeholder="Log a promotional post or teaser date..."
-                      className="min-h-10 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-input)] px-3 text-xs text-[var(--bento-text)]"
-                    />
-                    <input
-                      type="date"
-                      value={newPromoDate}
-                      onChange={(e) => setNewPromoDate(e.target.value)}
-                      className="min-h-10 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-input)] px-3 text-xs text-[var(--bento-text)]"
-                    />
-                    <button
-                      type="button"
-                      disabled={savingTask || !newPromoTitle.trim()}
-                      onClick={() => void addPromoItem()}
-                      className="min-h-10 rounded-xl bg-theme-accent px-4 text-xs font-bold text-white disabled:opacity-50 cursor-pointer"
-                    >
-                      <Plus className="mr-1 inline w-3.5 h-3.5" />
-                      Add Promo Note
-                    </button>
-                  </div>
-                  {contentItems.map((ci) => (
-                    <div
-                      key={ci.id}
-                      className="flex items-center justify-between gap-3 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] px-3.5 py-2.5"
-                    >
-                      <div className="min-w-0">
-                        <p className="text-xs font-semibold text-[var(--bento-text)] truncate">
-                          {ci.title}
-                        </p>
-                        <p className="text-[10px] text-[var(--bento-muted)]">
-                          {ci.platform} · {ci.status}
-                        </p>
-                      </div>
-                      <span className="text-[11px] font-mono text-[var(--bento-muted)] tabular-nums">
-                        {ci.scheduledDate}
-                      </span>
-                    </div>
-                  ))}
                 </div>
+                <button
+                  type="button"
+                  onClick={() => setDetailTab("creative")}
+                  className="shrink-0 inline-flex min-h-9 items-center justify-center gap-1.5 rounded-xl bg-theme-accent px-3.5 text-xs font-bold text-white cursor-pointer"
+                >
+                  Open Creative &amp; Rollout
+                  <ArrowRight className="size-3.5" />
+                </button>
               </div>
 
               {/* Press Snippet, Hooks & KH / CULTURE Spotlight */}
