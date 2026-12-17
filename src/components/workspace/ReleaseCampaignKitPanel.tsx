@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Calendar,
   Check,
@@ -21,7 +21,6 @@ import {
 import { api } from "../../services/api";
 import {
   CampaignDeliverableItem,
-  CampaignStageKey,
   PromoPackDetails,
   PromoPackPostItem,
   Release,
@@ -56,14 +55,6 @@ const ARTIST_PROMO_FIELDS: Array<{ key: keyof PromoPackDetails; label: string; p
   { key: "recapSubline", label: "Recap Highlight Note", placeholder: "Authentic story note" },
 ];
 
-const STAGE_TABS: Array<{ key: "all" | CampaignStageKey; label: string }> = [
-  { key: "all", label: "All Stages" },
-  { key: "foundation", label: "Foundation" },
-  { key: "pre_release", label: "Pre-release" },
-  { key: "release_day", label: "Release Day" },
-  { key: "post_release", label: "Post-release" },
-];
-
 export function ReleaseCampaignKitPanel({
   workspaceId,
   release,
@@ -78,9 +69,12 @@ export function ReleaseCampaignKitPanel({
   const [pkg, setPkg] = useState<ReleaseCampaignPackage | null>(
     release.campaignPackage || null
   );
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [requesting, setRequesting] = useState(false);
-  const [stageFilter, setStageFilter] = useState<"all" | CampaignStageKey>("all");
+  const [setupError, setSetupError] = useState<string | null>(null);
+  const autoSetupAttempted = useRef(false);
+  const callbacksRef = useRef({ onNotify, onUpdated });
+  callbacksRef.current = { onNotify, onUpdated };
   const [viewMode, setViewMode] = useState<"kit" | "calendar" | "promo_pack">("kit");
   const [selectedVariantByKey, setSelectedVariantByKey] = useState<Record<string, string>>({});
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -100,13 +94,41 @@ export function ReleaseCampaignKitPanel({
     setLoading(true);
     try {
       const res = await api.releases.getCampaignKit(workspaceId, release.id);
-      setPkg(res.campaignPackage || null);
-    } catch {
-      /* retain release snapshot */
+      const existingPackage = res.campaignPackage || null;
+      setPkg(existingPackage);
+
+      if (
+        !existingPackage &&
+        !autoSetupAttempted.current &&
+        release.status !== "cancelled" &&
+        !release.archived
+      ) {
+        autoSetupAttempted.current = true;
+        setRequesting(true);
+        setSetupError(null);
+        try {
+          const generated = await api.releases.requestCampaignKit(workspaceId, release.id);
+          setPkg(generated.campaignPackage);
+          callbacksRef.current.onNotify(
+            generated.campaignPackage?.delivered
+              ? "Your release campaign kit is ready in this release."
+              : "Your release campaign kit is being prepared and queued for Founder review.",
+            "success"
+          );
+          await callbacksRef.current.onUpdated?.();
+        } catch (error: any) {
+          setSetupError(error?.message || "Campaign setup could not be completed.");
+          callbacksRef.current.onNotify(error?.message || "Campaign setup could not be completed.", "error");
+        } finally {
+          setRequesting(false);
+        }
+      }
+    } catch (error: any) {
+      setSetupError(error?.message || "Campaign setup could not be loaded.");
     } finally {
       setLoading(false);
     }
-  }, [workspaceId, release.id]);
+  }, [workspaceId, release.id, release.status, release.archived]);
 
   useEffect(() => {
     void loadCampaignKit();
@@ -114,18 +136,20 @@ export function ReleaseCampaignKitPanel({
 
   const handleRequestKit = async () => {
     setRequesting(true);
+    setSetupError(null);
     try {
       const res = await api.releases.requestCampaignKit(workspaceId, release.id);
       setPkg(res.campaignPackage);
       onNotify(
         res.campaignPackage?.delivered
-          ? "30-day Campaign Kit ready."
-          : "30-day Campaign Kit assembled cleanly and queued for Founder review & delivery.",
+          ? "Your release campaign kit is ready in this release."
+          : "Your campaign kit is queued for Founder review and delivery.",
         "success"
       );
       await onUpdated?.();
     } catch (err: any) {
-      onNotify(err?.message || "Unable to request 30-day campaign kit", "error");
+      setSetupError(err?.message || "Unable to prepare this release campaign kit.");
+      onNotify(err?.message || "Unable to prepare this release campaign kit.", "error");
     } finally {
       setRequesting(false);
     }
@@ -237,43 +261,48 @@ export function ReleaseCampaignKitPanel({
 
   const deliverables = useMemo(() => {
     if (!pkg?.deliverables) return [];
-    const filtered = pkg.deliverables.filter((d) =>
-      stageFilter === "all" ? true : d.stage === stageFilter
-    );
-    return [...filtered].sort((a, b) => a.scheduledDate.localeCompare(b.scheduledDate));
-  }, [pkg, stageFilter]);
+    return [...pkg.deliverables].sort((a, b) => a.scheduledDate.localeCompare(b.scheduledDate));
+  }, [pkg]);
 
   const postedCount = useMemo(
     () => (pkg?.deliverables || []).filter((d) => d.artistStatus === "posted").length,
     [pkg]
   );
 
-  // State A: Not yet assembled
+  // Campaign setup happens when a release is opened; only failures need an explicit retry.
   if (!pkg) {
     return (
-      <div className="bento-card p-5 space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="space-y-1">
-            <div className="inline-flex items-center gap-1.5 font-mono text-[10px] font-bold uppercase tracking-[0.16em] text-[var(--accent-pill-text)]">
-              <Sparkles className="w-3.5 h-3.5" />
-              <span>30-Day Release Campaign Kit</span>
-            </div>
-            <h3 className="text-base font-bold text-[var(--bento-text)]">
-              Assemble Your Complete 4-Stage Rollout Campaign
-            </h3>
-            <p className="text-xs text-[var(--bento-muted)] max-w-2xl">
-              Generate a coordinated 35-day promotional kit anchored to &ldquo;{release.title}&rdquo;: studio carousels, short-form video reels, graphics, press &amp; curator dossiers, ready-to-post captions, hashtags, and a scheduled calendar — reviewed by KeedoHub before delivery.
-            </p>
+      <div className="bento-card p-5 space-y-3" aria-live="polite">
+        <div className="flex items-start gap-3">
+          <div className="grid size-9 shrink-0 place-items-center rounded-xl border border-[var(--accent-border)] bg-[var(--accent-light)] text-[var(--accent-pill-text)]">
+            {setupError ? <Clock className="size-4" /> : <Sparkles className="size-4" />}
           </div>
-          <button
-            type="button"
-            disabled={requesting || loading || release.status === "cancelled"}
-            onClick={() => void handleRequestKit()}
-            className="shrink-0 min-h-10 inline-flex items-center gap-2 rounded-xl bg-theme-accent px-4 py-2 text-xs font-bold text-white cursor-pointer disabled:opacity-50"
-          >
-            <Layers className="w-4 h-4" />
-            <span>{requesting ? "Assembling Kit..." : "Build 30-Day Campaign Kit"}</span>
-          </button>
+          <div className="min-w-0 flex-1 space-y-1">
+            <p className="font-mono text-[10px] font-bold uppercase tracking-[0.16em] text-[var(--accent-pill-text)]">
+              Release campaign · {release.title}
+            </p>
+            <h3 className="text-sm font-bold text-[var(--bento-text)]">
+              {setupError ? "Campaign setup needs attention" : requesting || loading ? "Preparing your release rollout" : "Campaign kit is being prepared"}
+            </h3>
+            <p className="text-xs leading-relaxed text-[var(--bento-muted)]">
+              {setupError
+                ? setupError
+                : release.status === "cancelled" || release.archived
+                ? "Archived or cancelled releases do not start new campaign setup."
+                : "The staged campaign, release-day assets, post-release content, and 10-post promo pack are prepared here automatically. Founder review remains in place before final assets are delivered."}
+            </p>
+            {setupError && (
+              <button
+                type="button"
+                disabled={requesting}
+                onClick={() => void handleRequestKit()}
+                className="mt-2 inline-flex min-h-9 items-center gap-2 rounded-lg bg-theme-accent px-3 py-2 text-xs font-bold text-white disabled:opacity-50"
+              >
+                <Layers className="size-4" />
+                {requesting ? "Retrying setup…" : "Retry campaign setup"}
+              </button>
+            )}
+          </div>
         </div>
       </div>
     );
@@ -294,6 +323,9 @@ export function ReleaseCampaignKitPanel({
             </h3>
             <p className="text-xs text-[var(--bento-muted)]">
               {pkg.statusMessage}
+            </p>
+            <p className="text-xs leading-relaxed text-[var(--bento-muted)]">
+              Includes all 19 staged rollout deliverables plus the 10-post 1080×1080 social pack. Final files appear here after Founder approval.
             </p>
           </div>
           <div className="text-right font-mono text-xs tabular-nums">
@@ -394,15 +426,9 @@ export function ReleaseCampaignKitPanel({
           {/* Stage Breakdown Cards */}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
             {pkg.stageBreakdown.map((st) => (
-              <button
+              <div
                 key={st.stage}
-                type="button"
-                onClick={() => setStageFilter(stageFilter === st.stage ? "all" : st.stage)}
-                className={`rounded-xl border p-3 text-left transition-colors cursor-pointer space-y-1 ${
-                  stageFilter === st.stage
-                    ? "border-[var(--accent-color)] bg-[var(--bento-elevated)]"
-                    : "border-[var(--bento-border)] bg-[var(--bento-bg)] hover:border-[var(--accent-border)]"
-                }`}
+                className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-3 space-y-1"
               >
                 <div className="flex items-center justify-between gap-2 text-[10px] font-mono uppercase">
                   <span className="font-bold text-[var(--accent-pill-text)]">{st.windowLabel}</span>
@@ -411,25 +437,7 @@ export function ReleaseCampaignKitPanel({
                   </span>
                 </div>
                 <p className="text-xs font-bold text-[var(--bento-text)]">{st.label}</p>
-              </button>
-            ))}
-          </div>
-
-          {/* Stage Pills */}
-          <div className="flex flex-wrap items-center gap-1.5">
-            {STAGE_TABS.map((t) => (
-              <button
-                key={t.key}
-                type="button"
-                onClick={() => setStageFilter(t.key)}
-                className={`rounded-lg px-2.5 py-1.5 text-[11px] font-bold cursor-pointer ${
-                  stageFilter === t.key
-                    ? "bg-theme-accent text-white"
-                    : "border border-[var(--bento-border)] bg-[var(--bento-elevated)] text-[var(--bento-muted)]"
-                }`}
-              >
-                {t.label}
-              </button>
+              </div>
             ))}
           </div>
         </>

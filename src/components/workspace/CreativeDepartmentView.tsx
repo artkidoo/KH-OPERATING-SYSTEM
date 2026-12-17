@@ -62,8 +62,8 @@ export function CreativeDepartmentView({
     { id: "releases", label: "Releases", icon: <Disc3 className="w-3.5 h-3.5 shrink-0" /> },
     {
       id: "promotion-deliverables",
-      label: "Promotion & Deliverables",
-      shortLabel: "Promotion",
+      label: "Studio Asset Vault",
+      shortLabel: "Asset Vault",
       icon: <Sparkles className="w-3.5 h-3.5 shrink-0" />,
     },
     { id: "opportunities", label: "Opportunities", icon: <Award className="w-3.5 h-3.5 shrink-0" /> },
