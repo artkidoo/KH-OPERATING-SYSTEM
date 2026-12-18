@@ -16,6 +16,7 @@ import {
   addDaysToIsoDate,
   extractReleaseAssetKeyFromInput,
   isCoverArtworkRequest,
+  isEligibleDroppedMusicCoverAsset,
   normalizeReleaseType,
   validateReleaseDateInput,
 } from "./domain/artistReleaseOS";
@@ -4639,6 +4640,135 @@ export class Database {
 
     return {
       asset: sanitizeAssetRecord(newAsset),
+      release,
+      replacedAssetId,
+    };
+  }
+
+  public attachExistingCoverAssetToRelease(
+    workspaceId: string,
+    releaseId: string,
+    assetId: string,
+    overrides?: {
+      storedUrl?: string;
+      storedStorageKey?: string;
+      storedSha256?: string;
+      storedSizeBytes?: number;
+      coverMetadata?: Partial<ReleaseCoverMetadata>;
+    }
+  ): { asset: AssetRecord; release: ReleaseRecord; replacedAssetId?: string } {
+    const release = (this.data.releases || []).find(
+      (r) => r.id === releaseId && r.workspaceId === workspaceId
+    );
+    if (!release) {
+      throw Object.assign(new Error("Release not found in this workspace"), { statusCode: 404 });
+    }
+    if (release.status === "cancelled" || release.archived) {
+      throw Object.assign(
+        new Error("Cannot attach cover artwork to a cancelled or archived release."),
+        { statusCode: 409, code: "CANCELLED_RELEASE_COVER_BLOCKED" }
+      );
+    }
+
+    const asset = (this.data.assets || []).find(
+      (a) => a.id === assetId && a.workspaceId === workspaceId
+    );
+    if (!asset || !isEligibleDroppedMusicCoverAsset(asset)) {
+      throw Object.assign(
+        new Error("Selected asset is not an available dropped music cover artwork in this workspace."),
+        { statusCode: 400, code: "INVALID_DROPPED_COVER_ASSET" }
+      );
+    }
+
+    const claimingRelease = (this.data.releases || []).find(
+      (r) =>
+        r.workspaceId === workspaceId &&
+        r.id !== releaseId &&
+        !r.archived &&
+        r.status !== "cancelled" &&
+        r.coverAssetId === asset.id
+    );
+    if (claimingRelease) {
+      throw Object.assign(
+        new Error(`This dropped cover artwork is already attached to "${claimingRelease.title}".`),
+        { statusCode: 409, code: "COVER_ASSET_ALREADY_ASSIGNED" }
+      );
+    }
+
+    const now = new Date().toISOString();
+    let replacedAssetId: string | undefined;
+    if (release.coverAssetId && release.coverAssetId !== asset.id) {
+      const prevCover = (this.data.assets || []).find(
+        (a) => a.id === release.coverAssetId && a.workspaceId === workspaceId
+      );
+      if (prevCover) {
+        replacedAssetId = prevCover.id;
+        if (this.isAssetReferencedInProduction(prevCover.id, workspaceId)) {
+          prevCover.archived = true;
+          prevCover.archivedAt = now;
+          prevCover.supersededByAssetId = asset.id;
+        } else {
+          this.data.assets = (this.data.assets || []).filter((a) => a.id !== prevCover.id);
+          if (prevCover.storageKey) deleteStoredCoverFile(prevCover.storageKey);
+        }
+      }
+    }
+
+    if (overrides?.storedUrl) asset.url = overrides.storedUrl;
+    if (overrides?.storedStorageKey) asset.storageKey = overrides.storedStorageKey;
+    if (overrides?.storedSha256) asset.sha256 = overrides.storedSha256;
+    if (typeof overrides?.storedSizeBytes === "number" && overrides.storedSizeBytes > 0) {
+      asset.size = overrides.storedSizeBytes;
+    }
+
+    asset.releaseId = releaseId;
+    asset.projectId = release.projectId || asset.projectId;
+    asset.category = "cover";
+    asset.assetKind = "cover";
+    asset.visibility = "workspace_shared";
+    asset.metadata = {
+      ...(asset.metadata || {}),
+      releaseId,
+      releaseTitle: release.title,
+      attachedAsReleaseCoverAt: now,
+    };
+
+    const dimParts = String(asset.dimensions || "")
+      .toLowerCase()
+      .split("x")
+      .map((n) => parseInt(n.trim(), 10));
+    const parsedWidth =
+      overrides?.coverMetadata?.width || (Number.isFinite(dimParts[0]) && dimParts[0] > 0 ? dimParts[0] : 3000);
+    const parsedHeight =
+      overrides?.coverMetadata?.height || (Number.isFinite(dimParts[1]) && dimParts[1] > 0 ? dimParts[1] : 3000);
+    const meetsSquareMaster =
+      overrides?.coverMetadata?.meetsSquareMaster ??
+      (parsedWidth >= 3000 && parsedHeight >= 3000 && parsedWidth === parsedHeight);
+
+    release.coverAssetId = asset.id;
+    release.coverUrl = asset.url;
+    release.coverStatus = "approved";
+    release.coverMetadata = {
+      width: parsedWidth,
+      height: parsedHeight,
+      aspectRatio:
+        overrides?.coverMetadata?.aspectRatio ||
+        Math.round((parsedWidth / Math.max(1, parsedHeight)) * 100) / 100,
+      format:
+        overrides?.coverMetadata?.format ||
+        (String(asset.mimeType || "").includes("jpeg") ? "JPEG" : "PNG"),
+      mimeType: overrides?.coverMetadata?.mimeType || asset.mimeType || "image/png",
+      sizeBytes: overrides?.coverMetadata?.sizeBytes || asset.size || 0,
+      warnings: overrides?.coverMetadata?.warnings || [],
+      meetsSquareMaster,
+      source: "commissioned",
+      updatedAt: now,
+    };
+    release.updatedAt = now;
+    this.save();
+
+    return {
+      asset: sanitizeAssetRecord(asset),
       release,
       replacedAssetId,
     };

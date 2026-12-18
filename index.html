@@ -48,13 +48,48 @@
     <link rel="dns-prefetch" href="https://fonts.gstatic.com" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500&family=JetBrains+Mono:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Playfair+Display:ital,wght@0,500;0,600;0,700;0,800;1,500&family=Plus+Jakarta+Sans:ital,wght@0,400;0,500;0,600;0,700;0,800;1,400&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet" />
     <link rel="modulepreload" href="/src/main.tsx" />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@1,600&display=swap" />
     <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='110 115 295 220'%3E%3Cpath d='M 120 126 H 226 L 126 226 L 226 326 H 120 Z' fill='%23FF1E1E'/%3E%3Cpath d='M 180 226 L 286 126 V 202 H 346 V 126 H 396 V 326 H 346 V 250 H 286 V 326 Z' fill='%23F1EEE7'/%3E%3C/svg%3E" />
     <meta name="theme-color" content="#080808" />
+    <style>
+      .kh-boot-preloader {
+        min-height: 100vh;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 12px;
+        background: #080808;
+      }
+      .kh-boot-mark {
+        width: 60px;
+        height: 45px;
+        opacity: 1;
+      }
+      .kh-boot-text {
+        margin: 0;
+        font-family: 'Cormorant Garamond', Georgia, serif;
+        font-style: italic;
+        font-weight: 600;
+        font-size: 17px;
+        letter-spacing: 0.08em;
+        color: #F1EEE7;
+        opacity: 1;
+        line-height: 1;
+      }
+    </style>
   </head>
   <body class="bg-[var(--bento-bg)] text-[var(--bento-text)] antialiased selection:bg-[#FF1E1E] selection:text-white">
-    <div id="root"></div>
+    <div id="root">
+      <div class="kh-boot-preloader" role="status" aria-label="Loading KeedoHub">
+        <svg class="kh-boot-mark" viewBox="110 115 295 220" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+          <path d="M 120 126 H 226 L 126 226 L 226 326 H 120 Z" fill="#FF1E1E" />
+          <path d="M 180 226 L 286 126 V 202 H 346 V 126 H 396 V 326 H 346 V 250 H 286 V 326 Z" fill="#F1EEE7" />
+        </svg>
+        <p class="kh-boot-text" aria-hidden="true">Loading...</p>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

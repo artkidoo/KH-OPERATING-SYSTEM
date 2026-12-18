@@ -31,6 +31,30 @@ export interface HomepageRouterProps {
   previewBundle?: PublicHomepageBundle | null;
 }
 
+const HOMEPAGE_CACHE_KEY = "kh_public_homepage_v1";
+
+function readCachedHomepage(): PublicHomepageBundle | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.sessionStorage.getItem(HOMEPAGE_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { ts?: number; data?: PublicHomepageBundle };
+    if (!parsed?.data || Date.now() - Number(parsed.ts || 0) > 10 * 60 * 1000) return null;
+    return parsed.data;
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedHomepage(data: PublicHomepageBundle): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.sessionStorage.setItem(HOMEPAGE_CACHE_KEY, JSON.stringify({ ts: Date.now(), data }));
+  } catch {
+    // storage unavailable
+  }
+}
+
 export const HomepageRouter: React.FC<HomepageRouterProps> = ({
   setActiveTab,
   openBriefModal,
@@ -39,10 +63,11 @@ export const HomepageRouter: React.FC<HomepageRouterProps> = ({
   previewConfigOverride,
   previewBundle,
 }) => {
+  const initialCached = !previewBundle ? readCachedHomepage() : null;
   const [bundle, setBundle] = useState<PublicHomepageBundle | null>(
-    previewBundle ?? null
+    previewBundle ?? initialCached ?? null
   );
-  const [loading, setLoading] = useState<boolean>(!previewBundle);
+  const [loading, setLoading] = useState<boolean>(!previewBundle && !initialCached);
 
   useEffect(() => {
     if (previewBundle) {
@@ -60,6 +85,7 @@ export const HomepageRouter: React.FC<HomepageRouterProps> = ({
         .then((res) => {
           if (!active) return;
           setBundle(res);
+          writeCachedHomepage(res);
           setLoading(false);
         })
         .catch(() => {

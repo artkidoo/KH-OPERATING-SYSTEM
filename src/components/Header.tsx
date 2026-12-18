@@ -345,7 +345,7 @@ export const Header: React.FC<HeaderProps> = ({
                 }`}
               >
                 <BookOpen className="hidden xl:inline w-3.5 h-3.5 shrink-0 opacity-85" />
-                <span>Blog</span>
+                <span>Blog &amp; Discovery</span>
               </button>
 
               <button

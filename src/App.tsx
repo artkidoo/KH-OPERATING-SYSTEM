@@ -183,6 +183,7 @@ import {
   isPublicTab,
 } from "./utils/navigation";
 import { hasAdminAccess } from "./utils/adminAccess";
+import { getStoredToken } from "./services/api";
 
 // Code-split heavy workspace/admin views with retry resilience so the initial bundle stays small.
 const WorkspaceShell = lazyWithRetry(() =>
@@ -197,6 +198,23 @@ const IntegrationsHub = lazyWithRetry(() =>
 const ProductionCenter = lazyWithRetry(() =>
   import("./components/ProductionCenter").then((m) => ({ default: m.ProductionCenter }))
 );
+
+// Kick off route-chunk preloading immediately on module load so chunks download in parallel with auth/API calls
+if (typeof window !== "undefined") {
+  const path = window.location.pathname.toLowerCase();
+  const hasToken = Boolean(getStoredToken());
+  if (path.startsWith("/admin") && hasToken) {
+    void import("./components/admin/AdminDashboard");
+  } else if (
+    hasToken ||
+    path.startsWith("/workspace") ||
+    path.startsWith("/releases") ||
+    path.startsWith("/creative")
+  ) {
+    void import("./components/workspace/WorkspaceShell");
+    void import("./components/workspace/ArtistHome");
+  }
+}
 
 const LazyFallback = <AppRouteSkeleton />;
 

@@ -5,10 +5,7 @@ import {
   Download,
   ExternalLink,
   Eye,
-  FileCheck2,
-  Filter,
   Grid,
-  Image as ImageIcon,
   Layers,
   MessageSquare,
   Package,
@@ -23,6 +20,7 @@ import { useWorkspace } from "../../context/WorkspaceContext";
 import { api } from "../../services/api";
 import { PromoPackPostItem, ReleasePromoPack } from "../../types";
 import { dedupePromotionDeliverables } from "../../utils/canonicalCover";
+import { BundlePackThumbnail, resolveBundleTone } from "./BundlePackThumbnail";
 
 export type PromotionDeliverableStatusKey =
   | "in_production"
@@ -67,15 +65,8 @@ export interface PromotionDeliverableItem {
   updatedAt?: string;
 }
 
-const STATUS_FILTERS: Array<{ id: "all" | PromotionDeliverableStatusKey; label: string }> = [
-  { id: "all", label: "All Deliverables" },
-  { id: "awaiting_review", label: "Awaiting Review" },
-  { id: "in_production", label: "In Production" },
-  { id: "revision_requested", label: "Revision Requested" },
-  { id: "approved", label: "Approved" },
-  { id: "ready_to_download", label: "Ready to Download" },
-  { id: "completed", label: "Completed" },
-];
+type VaultTabMode = "active" | "history";
+type ActiveSubFilter = "all" | "awaiting_review" | "in_production" | "revision_requested" | "ready_to_download";
 
 function getStatusBadgeStyle(statusKey: PromotionDeliverableStatusKey): {
   cls: string;
@@ -141,7 +132,8 @@ export function PromotionDeliverablesView({
   const [releaseOptions, setReleaseOptions] = useState<Array<{ id: string; title: string }>>([]);
   const [loading, setLoading] = useState(true);
   const [releaseFilter, setReleaseFilter] = useState<string>("all");
-  const [statusFilter, setStatusFilter] = useState<"all" | PromotionDeliverableStatusKey>("all");
+  const [vaultTab, setVaultTab] = useState<VaultTabMode>("active");
+  const [activeSubFilter, setActiveSubFilter] = useState<ActiveSubFilter>("all");
   const [busyId, setBusyId] = useState<string | null>(null);
   const [downloadingPackKey, setDownloadingPackKey] = useState<string | null>(null);
   const [previewPackPost, setPreviewPackPost] = useState<{
@@ -155,46 +147,9 @@ export function PromotionDeliverablesView({
   const [revisionNote, setRevisionNote] = useState("");
   const [showRevisionForm, setShowRevisionForm] = useState(false);
 
-  // Admin-published Creative Catalog (single source of truth)
-  const [catalogProducts, setCatalogProducts] = useState<
-    Array<{
-      id: string;
-      title: string;
-      category: string;
-      deliverableFormat: string;
-      tierAccess: "free" | "pro";
-      estimatedTurnaround: string;
-      description: string;
-      published: boolean;
-      recommendedStage: string;
-      requestType: string;
-      serviceName: string;
-      linkedReleaseTab?: string;
-      eligibleForPlan: boolean;
-      accessType?: "included_in_membership" | "paid_product" | "studio_service";
-      actionMode?: "open_tool" | "upgrade" | "commission";
-      accessLabel?: string;
-      destinationSection?: string;
-    }>
-  >([]);
-  const [catalogDirections, setCatalogDirections] = useState<
-    Array<{
-      id: string;
-      name: string;
-      familyLabel: string;
-      tagline: string;
-      swatchHexes: string[];
-      tierAccess: "free" | "pro";
-      featured: boolean;
-      eligibleForPlan: boolean;
-    }>
-  >([]);
-
   // Quick promo brief request state
   const [showBriefForm, setShowBriefForm] = useState(false);
   const [briefTitle, setBriefTitle] = useState("");
-  const [briefServiceName, setBriefServiceName] = useState("Promotional Campaign Deliverable");
-  const [briefRequestType, setBriefRequestType] = useState("promo_deliverable");
   const [briefReleaseId, setBriefReleaseId] = useState(activeRelease?.id || "");
   const [briefDetails, setBriefDetails] = useState("");
   const [submittingBrief, setSubmittingBrief] = useState(false);
@@ -203,17 +158,10 @@ export function PromotionDeliverablesView({
     if (!activeWorkspace?.id) return;
     setLoading(true);
     try {
-      const [res, catRes] = await Promise.all([
-        api.promotionDeliverables.list(activeWorkspace.id, releaseFilter),
-        api.creativeCatalog.get(activeWorkspace.id).catch(() => null),
-      ]);
+      const res = await api.promotionDeliverables.list(activeWorkspace.id, releaseFilter);
       setItems(dedupePromotionDeliverables((res.items || []) as PromotionDeliverableItem[]));
       setPromoPacks(res.promoPacks || []);
       setReleaseOptions(res.releases || []);
-      if (catRes) {
-        setCatalogProducts((catRes.products || []).filter((p) => p.published !== false));
-        setCatalogDirections(catRes.directions || []);
-      }
     } catch (err: any) {
       onNotify(err?.message || "Unable to load promotional deliverables", "error");
       setItems([]);
@@ -255,7 +203,8 @@ export function PromotionDeliverablesView({
 
   const counts = useMemo(() => {
     const map: Record<string, number> = {
-      all: items.length,
+      activeTotal: 0,
+      historyTotal: 0,
       awaiting_review: 0,
       in_production: 0,
       revision_requested: 0,
@@ -265,16 +214,24 @@ export function PromotionDeliverablesView({
     };
     for (const item of items) {
       map[item.statusKey] = (map[item.statusKey] || 0) + 1;
+      if (item.statusKey === "approved" || item.statusKey === "completed") {
+        map.historyTotal += 1;
+      } else {
+        map.activeTotal += 1;
+      }
     }
     return map;
   }, [items]);
 
   const visibleItems = useMemo(() => {
     return items.filter((item) => {
-      if (statusFilter !== "all" && item.statusKey !== statusFilter) return false;
+      const isHistory = item.statusKey === "approved" || item.statusKey === "completed";
+      if (vaultTab === "history") return isHistory;
+      if (isHistory) return false;
+      if (activeSubFilter !== "all" && item.statusKey !== activeSubFilter) return false;
       return true;
     });
-  }, [items, statusFilter]);
+  }, [items, vaultTab, activeSubFilter]);
 
   const handleApprove = async (item: PromotionDeliverableItem) => {
     if (!activeWorkspace?.id || !item.jobId) return;
@@ -366,8 +323,8 @@ export function PromotionDeliverablesView({
     try {
       await submitStudioRequest({
         title: briefTitle.trim(),
-        serviceName: briefServiceName || "Promotional Campaign Deliverable",
-        requestType: briefRequestType || "promo_deliverable",
+        serviceName: "Promotional Campaign Deliverable",
+        requestType: "promo_deliverable",
         releaseId: rel?.id || undefined,
         briefDetails:
           briefDetails.trim() ||
@@ -377,8 +334,6 @@ export function PromotionDeliverablesView({
       } as never);
       onNotify(`Requested "${briefTitle.trim()}" from KeedoHub Studio.`, "success");
       setBriefTitle("");
-      setBriefServiceName("Promotional Campaign Deliverable");
-      setBriefRequestType("promo_deliverable");
       setBriefDetails("");
       setShowBriefForm(false);
       await loadDeliverables();
@@ -389,59 +344,9 @@ export function PromotionDeliverablesView({
     }
   };
 
-  const getDeliveredProductMatch = (prod: (typeof catalogProducts)[number]) =>
-    items.find(
-      (it) =>
-        (it.statusKey === "ready_to_download" ||
-          it.statusKey === "approved" ||
-          it.statusKey === "completed") &&
-        ((it.category && it.category.toLowerCase().includes(prod.requestType.toLowerCase())) ||
-          (it.title && it.title.toLowerCase().includes(prod.title.split(" ")[0].toLowerCase())))
-    );
-
-  const openProductBrief = (prod: (typeof catalogProducts)[number]) => {
-    const deliveredMatch = getDeliveredProductMatch(prod);
-    if (deliveredMatch) {
-      if (deliveredMatch.downloadUrl) {
-        void handleDownload(deliveredMatch);
-      } else {
-        setReviewingItem(deliveredMatch);
-      }
-      return;
-    }
-
-    if (prod.accessType === "paid_product" || (!prod.eligibleForPlan && prod.tierAccess === "pro")) {
-      onNavigateSection?.("membership");
-      return;
-    }
-
-    const targetRel =
-      (releaseFilter !== "all" && releases.find((r) => r.id === releaseFilter)) ||
-      activeRelease ||
-      releases.find((r) => !r.archived && r.status !== "cancelled");
-
-    if (prod.accessType === "included_in_membership" || prod.actionMode === "open_tool") {
-      if (prod.destinationSection === "documents") {
-        onNavigateSection?.("documents");
-      } else if (targetRel) {
-        onNavigateSection?.("releases", targetRel.id);
-      } else {
-        onNavigateSection?.("releases");
-      }
-      return;
-    }
-
-    setBriefTitle(targetRel ? `${prod.title} — ${targetRel.title}` : prod.title);
-    setBriefServiceName(prod.serviceName || prod.title);
-    setBriefRequestType(prod.requestType || "promo_deliverable");
-    setBriefReleaseId(targetRel?.id || "");
-    setBriefDetails(`${prod.deliverableFormat} · Est. ${prod.estimatedTurnaround}`);
-    setShowBriefForm(true);
-  };
-
   return (
     <div className="space-y-5 max-w-6xl mx-auto">
-      {/* Header & Summary */}
+      {/* Header & Vault Mode Switch */}
       <div className="rounded-3xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-5 sm:p-7 space-y-4">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div className="space-y-1.5">
@@ -453,7 +358,7 @@ export function PromotionDeliverablesView({
               Proofs &amp; Delivery Vault
             </h2>
             <p className="text-xs sm:text-sm text-[var(--bento-muted)] max-w-2xl">
-              Review studio proofs, request revisions, and manage final delivery across releases. Release-specific campaign calendars and the 10-post launch pack live in each release under Creative & Rollout.
+              Review studio proofs, request revisions, and download active deliverables. Approved and completed files move automatically to Delivery History.
             </p>
           </div>
 
@@ -492,174 +397,81 @@ export function PromotionDeliverablesView({
             <p className="text-xl font-bold text-emerald-400 mt-0.5">{counts.ready_to_download}</p>
           </div>
           <div className="py-2 sm:pl-4">
-            <p className="text-[10px] font-mono uppercase tracking-wider text-[var(--bento-subtle)]">Completed</p>
-            <p className="text-xl font-bold text-[var(--bento-text)] mt-0.5">
-              {counts.approved + counts.completed}
-            </p>
+            <p className="text-[10px] font-mono uppercase tracking-wider text-[var(--bento-subtle)]">Delivery History</p>
+            <p className="text-xl font-bold text-[var(--bento-text)] mt-0.5">{counts.historyTotal}</p>
           </div>
         </div>
 
-        {/* Filters */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2 border-t border-[var(--bento-border)]">
-          <div className="flex flex-wrap items-center gap-1.5">
-            {STATUS_FILTERS.map((st) => {
-              const count = counts[st.id] || 0;
-              return (
-                <button
-                  key={st.id}
-                  type="button"
-                  onClick={() => setStatusFilter(st.id)}
-                  className={`rounded-lg px-2.5 py-1.5 text-[11px] font-bold cursor-pointer transition-colors whitespace-nowrap ${
-                    statusFilter === st.id
-                      ? "bg-theme-accent text-white"
-                      : "border border-[var(--bento-border)] bg-[var(--bento-elevated)] text-[var(--bento-muted)] hover:text-[var(--bento-text)]"
-                  }`}
-                >
-                  {st.label}{st.id === "all" || count > 0 ? ` (${count})` : ""}
-                </button>
-              );
-            })}
-          </div>
-
-          <div className="flex items-center gap-2 shrink-0">
-            <Filter className="w-3.5 h-3.5 text-[var(--bento-subtle)]" />
-            <select
-              value={releaseFilter}
-              onChange={(e) => setReleaseFilter(e.target.value)}
-              className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-input)] px-3 py-1.5 text-xs text-[var(--bento-text)]"
-            >
-              <option value="all">All Releases &amp; General</option>
-              {releaseOptions.map((r) => (
-                <option key={r.id} value={r.id}>
-                  {r.title}
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
-      </div>
-
-      {/* Published Studio Products & Visual Directions (Admin-Synced) */}
-      {catalogProducts.length > 0 && (
-        <section className="rounded-3xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-5 sm:p-6 space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[var(--bento-border)] pb-3">
-            <div>
-              <p className="font-mono text-[10px] font-bold uppercase tracking-[0.16em] text-[var(--accent-pill-text)]">
-                Studio Catalog
-              </p>
-              <h3 className="font-['Space_Grotesk'] text-base sm:text-lg font-bold text-[var(--bento-text)]">
-                Commissionable Products &amp; Creative Services
-              </h3>
+        {/* 2-Tab Primary Switch + Release Filter */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-[var(--bento-border)]">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-1 gap-1">
+              <button
+                type="button"
+                onClick={() => setVaultTab("active")}
+                className={`rounded-lg px-3 py-1.5 text-xs font-bold cursor-pointer transition-colors ${
+                  vaultTab === "active"
+                    ? "bg-theme-accent text-white"
+                    : "text-[var(--bento-muted)] hover:text-[var(--bento-text)]"
+                }`}
+              >
+                Active &amp; Review ({counts.activeTotal})
+              </button>
+              <button
+                type="button"
+                onClick={() => setVaultTab("history")}
+                className={`rounded-lg px-3 py-1.5 text-xs font-bold cursor-pointer transition-colors ${
+                  vaultTab === "history"
+                    ? "bg-theme-accent text-white"
+                    : "text-[var(--bento-muted)] hover:text-[var(--bento-text)]"
+                }`}
+              >
+                Delivery History ({counts.historyTotal})
+              </button>
             </div>
-            <span className="text-[11px] font-mono text-[var(--bento-subtle)]">
-              {catalogProducts.length} active packages
-            </span>
-          </div>
 
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-            {catalogProducts.map((prod) => {
-              const deliveredMatch = getDeliveredProductMatch(prod);
-              const isPaidLocked =
-                prod.accessType === "paid_product" || (!prod.eligibleForPlan && prod.tierAccess === "pro");
-              const isIncludedTool =
-                prod.accessType === "included_in_membership" || prod.actionMode === "open_tool";
-
-              const badgeText = deliveredMatch
-                ? "Delivered"
-                : isPaidLocked
-                ? "Pro"
-                : isIncludedTool
-                ? "Included"
-                : prod.tierAccess === "pro"
-                ? "Pro Studio"
-                : "Studio";
-
-              const badgeCls = deliveredMatch || isIncludedTool
-                ? "bg-emerald-500/10 text-emerald-300 border-emerald-500/30"
-                : isPaidLocked
-                ? "bg-amber-500/10 text-amber-300 border-amber-500/30"
-                : "bg-[var(--bento-card)] text-[var(--bento-muted)] border-[var(--bento-border)]";
-
-              const ctaLabel = deliveredMatch
-                ? "Download / Preview"
-                : isPaidLocked
-                ? "Upgrade to Pro"
-                : isIncludedTool
-                ? prod.destinationSection === "documents"
-                  ? "Open Documents"
-                  : "Open Release Tool"
-                : "Request Deliverable";
-
-              return (
-                <div
-                  key={prod.id}
-                  className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] p-3.5 sm:p-4 flex flex-col justify-between gap-3"
-                >
-                  <div className="space-y-1.5">
-                    <div className="flex items-center justify-between gap-1.5">
-                      <span className="font-mono text-[9px] sm:text-[10px] uppercase tracking-wider text-[var(--bento-subtle)] truncate">
-                        {prod.category.replace(/_/g, " ")}
-                      </span>
-                      <span
-                        className={`rounded px-1.5 py-0.5 text-[9px] sm:text-[10px] font-mono font-bold uppercase border shrink-0 whitespace-nowrap ${badgeCls}`}
-                      >
-                        {badgeText}
-                      </span>
-                    </div>
-                    <h4 className="text-xs sm:text-sm font-bold text-[var(--bento-text)] leading-snug line-clamp-2">
-                      {prod.title}
-                    </h4>
-                    <p className="text-[11px] sm:text-xs text-[var(--bento-muted)] leading-relaxed line-clamp-2">
-                      {prod.description}
-                    </p>
-                    <p className="text-[10px] font-mono text-[var(--bento-subtle)] pt-1 line-clamp-1">
-                      {prod.deliverableFormat}
-                    </p>
-                  </div>
-
+            {vaultTab === "active" && counts.activeTotal > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(
+                  [
+                    { id: "all", label: "All Active" },
+                    { id: "awaiting_review", label: `Review (${counts.awaiting_review})` },
+                    { id: "in_production", label: `In Studio (${counts.in_production})` },
+                    { id: "ready_to_download", label: `Downloads (${counts.ready_to_download})` },
+                  ] as const
+                ).map((sub) => (
                   <button
+                    key={sub.id}
                     type="button"
-                    onClick={() => openProductBrief(prod)}
-                    className="w-full rounded-xl border border-[var(--bento-border)] bg-[var(--bento-card)] hover:border-[var(--accent-border)] px-3 py-2 text-[11px] sm:text-xs font-bold text-[var(--bento-text)] cursor-pointer transition-colors whitespace-nowrap"
+                    onClick={() => setActiveSubFilter(sub.id)}
+                    className={`rounded-lg px-2.5 py-1 text-[11px] font-bold cursor-pointer transition-colors ${
+                      activeSubFilter === sub.id
+                        ? "border border-[var(--accent-border)] bg-[var(--accent-light)] text-[var(--accent-pill-text)]"
+                        : "border border-[var(--bento-border)] bg-[var(--bento-elevated)] text-[var(--bento-muted)] hover:text-[var(--bento-text)]"
+                    }`}
                   >
-                    {ctaLabel}
+                    {sub.label}
                   </button>
-                </div>
-              );
-            })}
-          </div>
-
-          {catalogDirections.length > 0 && (
-            <div className="pt-3 border-t border-[var(--bento-border)] space-y-2">
-              <p className="text-[11px] font-mono uppercase tracking-wider text-[var(--bento-subtle)]">
-                Available Visual Directions ({catalogDirections.length})
-              </p>
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-                {catalogDirections.slice(0, 6).map((dir) => (
-                  <div
-                    key={dir.id}
-                    className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] px-3 py-2.5 flex items-center justify-between gap-3"
-                  >
-                    <div className="min-w-0">
-                      <p className="text-xs font-bold text-[var(--bento-text)] truncate">{dir.name}</p>
-                      <p className="text-[11px] text-[var(--bento-muted)] truncate">{dir.tagline || dir.familyLabel}</p>
-                    </div>
-                    <div className="flex items-center gap-1 shrink-0" aria-hidden="true">
-                      {(dir.swatchHexes || []).slice(0, 3).map((hex, idx) => (
-                        <span
-                          key={`${dir.id}-${idx}`}
-                          className="w-3.5 h-3.5 rounded border border-white/15"
-                          style={{ backgroundColor: hex }}
-                        />
-                      ))}
-                    </div>
-                  </div>
                 ))}
               </div>
-            </div>
-          )}
-        </section>
-      )}
+            )}
+          </div>
+
+          <select
+            aria-label="Filter by release"
+            value={releaseFilter}
+            onChange={(e) => setReleaseFilter(e.target.value)}
+            className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-input)] px-3 py-1.5 text-xs text-[var(--bento-text)] shrink-0"
+          >
+            <option value="all">All Releases &amp; General</option>
+            {releaseOptions.map((r) => (
+              <option key={r.id} value={r.id}>
+                {r.title}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
 
       {/* Quick Request Promo Brief Drawer */}
       {showBriefForm && (
@@ -754,17 +566,29 @@ export function PromotionDeliverablesView({
               className="rounded-3xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-5 sm:p-6 space-y-4"
             >
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[var(--bento-border)] pb-3.5">
-                <div className="space-y-1">
-                  <div className="inline-flex items-center gap-1.5 font-mono text-[10px] font-bold uppercase tracking-[0.16em] text-emerald-400">
-                    <Grid className="w-3.5 h-3.5" />
-                    <span>10-Post Artist Promo Pack · 1080×1080 Ready</span>
+                <div className="flex items-center gap-3.5 min-w-0">
+                  <div className="hidden sm:block w-36 shrink-0">
+                    <BundlePackThumbnail
+                      title={`${pack.releaseTitle} 10-Post Pack`}
+                      subtitle="1080×1080 PNG"
+                      badgeText="Social Pack"
+                      countLabel="10 posts"
+                      tone="emerald"
+                      compact
+                    />
                   </div>
-                  <h3 className="text-base sm:text-lg font-bold text-[var(--bento-text)]">
-                    {pack.releaseTitle} — Complete 10-Design Promo Suite
-                  </h3>
-                  <p className="text-xs text-[var(--bento-muted)]">
-                    10 distinct 1080×1080 promo posters crafted from your Artist DNA, artwork, and verified show details.
-                  </p>
+                  <div className="space-y-1 min-w-0">
+                    <div className="inline-flex items-center gap-1.5 font-mono text-[10px] font-bold uppercase tracking-[0.16em] text-emerald-400">
+                      <Grid className="w-3.5 h-3.5" />
+                      <span>10-Post Artist Promo Pack · 1080×1080 Ready</span>
+                    </div>
+                    <h3 className="text-base sm:text-lg font-bold text-[var(--bento-text)] truncate">
+                      {pack.releaseTitle} — Complete 10-Design Promo Suite
+                    </h3>
+                    <p className="text-xs text-[var(--bento-muted)]">
+                      10 distinct 1080×1080 promo posters crafted from your Artist DNA, artwork, and verified show details.
+                    </p>
+                  </div>
                 </div>
                 <div className="flex flex-wrap items-center gap-2 shrink-0">
                   <button
@@ -891,7 +715,7 @@ export function PromotionDeliverablesView({
           </div>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="grid grid-cols-2 gap-2.5 sm:gap-4">
           {visibleItems.map((item) => {
             const badge = getStatusBadgeStyle(item.statusKey);
             const canApproveOrRevise =
@@ -907,13 +731,13 @@ export function PromotionDeliverablesView({
             return (
               <div
                 key={item.id}
-                className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-5 flex flex-col justify-between gap-4"
+                className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-2.5 sm:p-5 flex flex-col justify-between gap-2.5 sm:gap-4 min-w-0"
               >
-                <div className="space-y-3">
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="flex items-start gap-3 min-w-0">
+                <div className="space-y-2.5 sm:space-y-3 min-w-0">
+                  <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2 sm:gap-3">
+                    <div className="flex flex-col sm:flex-row sm:items-start gap-2 sm:gap-3 min-w-0">
                       {item.previewUrl ? (
-                        <div className="w-16 h-16 rounded-xl bg-[#23232A] border border-[var(--bento-border)] overflow-hidden shrink-0">
+                        <div className="w-full aspect-square sm:w-16 sm:h-16 rounded-xl bg-[#23232A] border border-[var(--bento-border)] overflow-hidden shrink-0">
                           <img
                             src={item.previewUrl}
                             alt={item.title}
@@ -922,35 +746,37 @@ export function PromotionDeliverablesView({
                           />
                         </div>
                       ) : (
-                        <div className="w-12 h-12 rounded-xl bg-[var(--bento-elevated)] border border-[var(--bento-border)] flex items-center justify-center shrink-0 text-[var(--accent-pill-text)]">
-                          {item.sourceType === "promotional_item" ? (
-                            <FileCheck2 className="w-5 h-5" />
-                          ) : (
-                            <ImageIcon className="w-5 h-5" />
-                          )}
+                        <div className="w-full sm:w-28 shrink-0">
+                          <BundlePackThumbnail
+                            title={item.title}
+                            subtitle={item.format || item.specs || "Studio Asset"}
+                            badgeText={item.category}
+                            tone={resolveBundleTone(item.category)}
+                            compact
+                          />
                         </div>
                       )}
 
                       <div className="min-w-0 space-y-1">
-                        <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono uppercase">
-                          <span className="font-bold text-[var(--accent-pill-text)]">
+                        <div className="flex flex-wrap items-center gap-1 text-[9px] sm:text-[10px] font-mono uppercase">
+                          <span className="font-bold text-[var(--accent-pill-text)] truncate">
                             {item.category}
                           </span>
                           {item.format && (
-                            <span className="text-[var(--bento-subtle)]">· {item.format}</span>
+                            <span className="text-[var(--bento-subtle)] truncate">· {item.format}</span>
                           )}
                           {typeof item.versionNumber === "number" && (
                             <span className="text-[var(--bento-subtle)]">· v{item.versionNumber}</span>
                           )}
                         </div>
-                        <h3 className="font-['Space_Grotesk'] text-sm sm:text-base font-bold text-[var(--bento-text)] truncate">
+                        <h3 className="font-['Space_Grotesk'] text-xs sm:text-base font-bold text-[var(--bento-text)] truncate">
                           {item.title}
                         </h3>
                         {item.releaseTitle && (
                           <button
                             type="button"
                             onClick={() => onNavigateSection?.("releases", item.releaseId)}
-                            className="text-[11px] font-semibold text-[var(--bento-muted)] hover:text-[var(--accent-pill-text)] cursor-pointer text-left"
+                            className="text-[10px] sm:text-[11px] font-semibold text-[var(--bento-muted)] hover:text-[var(--accent-pill-text)] cursor-pointer text-left truncate block w-full"
                           >
                             Release: {item.releaseTitle}
                           </button>
@@ -959,7 +785,7 @@ export function PromotionDeliverablesView({
                     </div>
 
                     <span
-                      className={`shrink-0 rounded-lg border px-2.5 py-1 text-[10px] font-mono font-bold uppercase ${badge.cls}`}
+                      className={`self-start shrink-0 rounded-lg border px-2 py-0.5 sm:px-2.5 sm:py-1 text-[9px] sm:text-[10px] font-mono font-bold uppercase whitespace-nowrap ${badge.cls}`}
                     >
                       {badge.label}
                     </span>

@@ -257,7 +257,7 @@ describe("Phase 13.1 — Brand Studio Engine, Official Brand Kit, Illustrations 
   it("allows Admin and Artist demos in non-prod while rejecting retired Brand identities", async () => {
     const adminDemo = await apiFetch("/api/auth/demo/admin", { method: "POST" });
     assert.equal(adminDemo.status, 201);
-    assert.equal(adminDemo.json?.user?.systemRole, "admin");
+    assert.equal(adminDemo.json?.user?.systemRole, "super_admin");
 
     const artistDemo = await apiFetch("/api/auth/demo", { method: "POST", body: { demoType: "artist" } });
     assert.equal(artistDemo.status, 201);

@@ -26,6 +26,7 @@ import {
   MessageSquareWarning,
   ShieldAlert,
   FileAudio,
+  Disc3,
 } from "lucide-react";
 import { RequestListSkeleton } from "./skeletons/ModuleSkeletons";
 import { customerLabelFor, revisionLimitForPlan } from "../domain/productionWorkflow";
@@ -105,7 +106,15 @@ export function RequestsView({
   onNavigateSection?: (section: string) => void;
 }) {
   const { activeWorkspace } = useAuth();
-  const { workspace, projects, releases, assets } = useWorkspace();
+  const {
+    workspace,
+    projects,
+    releases,
+    assets,
+    activeReleaseId,
+    setActiveReleaseId,
+    setWorkspaceNavIntent,
+  } = useWorkspace();
   const { identity, plan, tier, details, entitlements, refresh: refreshEntitlements } = useMembership({
     loadDetails: true,
   });
@@ -124,10 +133,10 @@ export function RequestsView({
   const [showNewModal, setShowNewModal] = useState(false);
 
   // Form states
-  const visibleTypes = REQUEST_TYPES.filter((t) => (t as any).for !== "brand");
+  const visibleTypes = REQUEST_TYPES;
   const [selectedType, setSelectedType] = useState("single_artwork");
   const [selectedProjectId, setSelectedProjectId] = useState(projects[0]?.id || "");
-  const [selectedReleaseId, setSelectedReleaseId] = useState("");
+  const [selectedReleaseId, setSelectedReleaseId] = useState(activeReleaseId || "");
   const [selectedAudioAssetId, setSelectedAudioAssetId] = useState("");
   const [title, setTitle] = useState("");
   const [creativeDirection, setCreativeDirection] = useState("");
@@ -149,17 +158,22 @@ export function RequestsView({
   const [evaluatingBrief, setEvaluatingBrief] = useState(false);
 
   useEffect(() => {
-    const allowed = REQUEST_TYPES.filter((t) => (t as any).for !== "brand");
-    if (!allowed.some((t) => t.id === selectedType)) {
+    if (!REQUEST_TYPES.some((t) => t.id === selectedType)) {
       setSelectedType("single_artwork");
     }
-  }, [identity]);
+  }, [selectedType]);
 
   useEffect(() => {
     if (!selectedProjectId && projects.length > 0) {
       setSelectedProjectId(projects[0].id);
     }
   }, [projects, selectedProjectId]);
+
+  useEffect(() => {
+    if (!selectedReleaseId && activeReleaseId) {
+      setSelectedReleaseId(activeReleaseId);
+    }
+  }, [activeReleaseId, selectedReleaseId]);
 
   const handleEvaluateBrief = async () => {
     if (!wsId) return;
@@ -218,8 +232,8 @@ export function RequestsView({
         requestType: selectedType,
         serviceName: selectedType,
         projectId: selectedProjectId || undefined,
-        ...(identity === "artist" && selectedReleaseId ? { releaseId: selectedReleaseId } : {}),
-        ...(identity === "artist" && selectedAudioAssetId ? { sourceAudioAssetId: selectedAudioAssetId } : {}),
+        ...(selectedReleaseId ? { releaseId: selectedReleaseId } : {}),
+        ...(selectedAudioAssetId ? { sourceAudioAssetId: selectedAudioAssetId } : {}),
         description: fullDescription,
         briefDetails: fullDescription,
         lifecycleStatus: "SUBMITTED",
@@ -229,7 +243,7 @@ export function RequestsView({
       setTitle("");
       setCreativeDirection("");
       setReferenceLinks("");
-      setSelectedReleaseId("");
+      setSelectedReleaseId(activeReleaseId || "");
       setSelectedAudioAssetId("");
       setDirectionPreview(null);
       setQuotaErrorBanner(null);
@@ -295,13 +309,13 @@ export function RequestsView({
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
             <span className="text-[10px] font-bold tracking-[0.2em] text-[var(--accent-pill-text)] uppercase">
-              KeedoHub Production Services
+              Artist OS · Studio Requests
             </span>
             <h1 className="mt-1 text-xl sm:text-2xl md:text-3xl font-bold text-[var(--bento-text)] tracking-tight">
               Creative Request Desk
             </h1>
               <p className="mt-1 text-xs text-[var(--bento-muted)]">
-                Request bespoke agency deliverables, track real-time production lifecycle, and review staging assets before final approval.
+                Commission bespoke release artwork, promo visuals, motion loops, and press assets linked directly to your releases and library.
               </p>
               <div className="mt-2.5 flex flex-wrap items-center gap-2 text-[11px] font-mono tabular-nums text-[var(--bento-subtle)]">
                 <span className="rounded-md border border-[var(--bento-border)] bg-[var(--bento-bg)] px-2.5 py-1 text-[var(--bento-text)] font-semibold">
@@ -362,6 +376,7 @@ export function RequestsView({
               color: "text-[var(--bento-muted)] bg-[var(--bento-elevated)] border-[var(--bento-border)]",
             };
           const project = projects.find((p) => p.id === req.projectId);
+          const linkedRelease = releases.find((r) => r.id === req.releaseId);
           const openClarification = req.clarifications?.find((c) => c.status === "open");
           const revisionsUsed = req.revisions?.length || 0;
           const revisionCap = revisionLimitForPlan(plan);
@@ -388,6 +403,21 @@ export function RequestsView({
                         Action Required
                       </span>
                     )}
+                    {linkedRelease && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setActiveReleaseId(linkedRelease.id);
+                          setWorkspaceNavIntent({ releaseId: linkedRelease.id });
+                          onNavigateSection?.("releases");
+                        }}
+                        className="inline-flex items-center gap-1 rounded-md border border-[var(--accent-border)] bg-[var(--accent-light)] px-2 py-0.5 text-[10px] font-bold text-[var(--accent-pill-text)] hover:underline cursor-pointer"
+                      >
+                        <Disc3 className="w-3 h-3" />
+                        <span>{linkedRelease.title}</span>
+                      </button>
+                    )}
                     {project && (
                       <span className="text-[11px] font-semibold text-[var(--bento-muted)]">
                         Project: {project.title}
@@ -405,7 +435,7 @@ export function RequestsView({
                   </div>
                   <h3 className="text-base font-bold text-[var(--bento-text)]">{req.title}</h3>
                   <p className="text-xs text-[var(--bento-muted)] line-clamp-1">
-                    {originalBrief?.split("\n")[0] || "Agency production request"}
+                    {originalBrief?.split("\n")[0] || "Artist studio production request"}
                   </p>
                 </div>
 
@@ -719,7 +749,7 @@ export function RequestsView({
               </div>
             </div>
 
-            {identity === "artist" && (releases.length > 0 || artistAudioAssets.length > 0) && (
+            {(releases.length > 0 || artistAudioAssets.length > 0) && (
               <div className="grid gap-4 sm:grid-cols-2 rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-3.5">
                 <div>
                   <label className="block text-xs font-semibold text-[var(--bento-text)] mb-1">

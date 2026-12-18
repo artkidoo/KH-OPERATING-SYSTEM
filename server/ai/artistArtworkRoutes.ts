@@ -1892,6 +1892,8 @@ export function registerArtistArtworkRoutes(
       let savedAsset: any;
       let updatedRelease: any = null;
 
+      const artworkPurpose = project.brief?.artworkPurpose || "cover_artwork";
+
       if (applyToRelease && targetReleaseId) {
         const storedCover = storeCoverImageBuffer({
           workspaceId,
@@ -1917,6 +1919,7 @@ export function registerArtistArtworkRoutes(
             tags: ["illustrated-artwork-studio", rev.directionId, project.title],
             metadata: {
               source: "artist_artwork_studio",
+              artworkPurpose,
               artworkProjectId: project.id,
               revisionId: rev.id,
               versionNumber: rev.versionNumber,
@@ -1951,9 +1954,9 @@ export function registerArtistArtworkRoutes(
         savedAsset = db.createAsset(workspaceId, {
           name: assetName,
           category: "artwork",
-          assetKind: "visual",
+          assetKind: artworkPurpose === "cover_artwork" ? "cover" : "visual",
           visibility: "workspace_private",
-          releaseId: project.releaseId,
+          releaseId: artworkPurpose === "cover_artwork" ? undefined : project.releaseId,
           url: dataUrl,
           size: rendered.sizeBytes,
           mimeType: rendered.mimeType,
@@ -1963,6 +1966,7 @@ export function registerArtistArtworkRoutes(
           tags: ["illustrated-artwork-studio", rev.directionId, project.title],
           metadata: {
             source: "artist_artwork_studio",
+            artworkPurpose,
             artworkProjectId: project.id,
             revisionId: rev.id,
             versionNumber: rev.versionNumber,

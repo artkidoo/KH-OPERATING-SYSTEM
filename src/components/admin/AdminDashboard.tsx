@@ -994,7 +994,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           <div className="flex items-center gap-2 min-w-0">
             <AlertTriangle className="w-4 h-4 shrink-0 text-amber-500" />
             <span className="truncate">
-              <strong>Demo Admin Sandbox:</strong> Edits apply only to editorial drafts and demo records (<code>@keedohub.demo</code>). Permanent tenant accounts, real billing payouts, and global platform configuration require a real authorized admin.
+              <strong>Demo Super Admin Sandbox:</strong> Full non-production Admin HQ and Production Brain controls are enabled for testing. Demo admin login is strictly disabled in production.
             </span>
           </div>
           <button

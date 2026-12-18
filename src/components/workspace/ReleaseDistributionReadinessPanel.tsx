@@ -191,7 +191,7 @@ export function ReleaseDistributionReadinessPanel({
   const handleFixNavigation = (item: ReadinessCheckItem) => {
     const target = item.whereToFix.sectionTarget;
     if (item.whereToFix.releaseTab && onSelectReleaseTab && target === "releases") {
-      onSelectReleaseTab(item.whereToFix.releaseTab);
+      onSelectReleaseTab(item.whereToFix.releaseTab === "results" || item.whereToFix.releaseTab === "overview" ? "creative" : item.whereToFix.releaseTab);
       return;
     }
     if (target && onNavigateSection) {
@@ -328,7 +328,7 @@ export function ReleaseDistributionReadinessPanel({
                 onClick={() => onNavigateSection("creative")}
                 className="text-[11px] font-bold text-[var(--accent-pill-text)] hover:underline cursor-pointer"
               >
-                Open Creative &amp; Artwork
+                Open Creative &amp; Rollout
               </button>
             )}
           </div>

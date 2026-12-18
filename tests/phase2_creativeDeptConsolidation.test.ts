@@ -169,13 +169,20 @@ describe("PHASE 2 — CREATIVE DEPARTMENT & CANONICAL RELEASE CONSOLIDATION", ()
       "Customer Release Blueprint UI must be retired"
     );
     for (const section of [
-      "Overview",
-      "Creative & Artwork",
-      "Promotion",
-      "Links & Distribution",
-      "Results",
+      "FOCUSED RELEASE CREATIVE & ROLLOUT VIEW",
+      "ReleaseCampaignKitPanel",
+      "Revision Proof History",
     ]) {
       assert.ok(releasesSrc.includes(section), `ReleasesView detail should support ${section}`);
+    }
+    for (const retired of [
+      "Links & Distribution",
+      "Public Release Page & Additional Links",
+      "Press & Documents",
+      "Cover Artwork Production",
+      "Creative Products & Release Tools",
+    ]) {
+      assert.equal(releasesSrc.includes(retired), false, `ReleasesView must not expose ${retired}`);
     }
 
     const readinessSrc = fs.readFileSync(
@@ -183,7 +190,7 @@ describe("PHASE 2 — CREATIVE DEPARTMENT & CANONICAL RELEASE CONSOLIDATION", ()
       "utf8"
     );
     assert.equal(readinessSrc.includes("Open Artwork Studio"), false);
-    assert.ok(readinessSrc.includes("Open Creative &amp; Artwork"));
+    assert.ok(readinessSrc.includes("Open Creative &amp; Rollout"));
 
     // Preserve Phase 1 Artist Home cleanly
     const homeSrc = fs.readFileSync(

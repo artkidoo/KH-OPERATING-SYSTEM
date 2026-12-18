@@ -26,6 +26,7 @@ import {
   Release,
   ReleaseCampaignPackage,
 } from "../../types";
+import { BundlePackThumbnail } from "./BundlePackThumbnail";
 
 const ARTIST_PROMO_FIELDS: Array<{ key: keyof PromoPackDetails; label: string; placeholder: string }> = [
   { key: "gigTitle", label: "Next Gig Headline", placeholder: "Show or event headline" },
@@ -76,6 +77,8 @@ export function ReleaseCampaignKitPanel({
   const callbacksRef = useRef({ onNotify, onUpdated });
   callbacksRef.current = { onNotify, onUpdated };
   const [viewMode, setViewMode] = useState<"kit" | "calendar" | "promo_pack">("kit");
+  const [stageFilter, setStageFilter] = useState<"all" | "pre_release" | "launch" | "post_release">("all");
+  const [showPostedHistory, setShowPostedHistory] = useState(false);
   const [selectedVariantByKey, setSelectedVariantByKey] = useState<Record<string, string>>({});
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [updatingKey, setUpdatingKey] = useState<string | null>(null);
@@ -90,6 +93,12 @@ export function ReleaseCampaignKitPanel({
     setPromoDetailsForm(pkg?.promoPack?.promoDetails || {});
   }, [pkg?.promoPack?.updatedAt]);
 
+  const isCoverPending =
+    !release.coverUrl &&
+    !release.coverAssetId &&
+    release.coverStatus !== "approved" &&
+    release.coverStatus !== "delivered";
+
   const loadCampaignKit = useCallback(async () => {
     setLoading(true);
     try {
@@ -99,6 +108,7 @@ export function ReleaseCampaignKitPanel({
 
       if (
         !existingPackage &&
+        !isCoverPending &&
         !autoSetupAttempted.current &&
         release.status !== "cancelled" &&
         !release.archived
@@ -128,7 +138,7 @@ export function ReleaseCampaignKitPanel({
     } finally {
       setLoading(false);
     }
-  }, [workspaceId, release.id, release.status, release.archived]);
+  }, [workspaceId, release.id, release.status, release.archived, isCoverPending]);
 
   useEffect(() => {
     void loadCampaignKit();
@@ -264,34 +274,74 @@ export function ReleaseCampaignKitPanel({
     return [...pkg.deliverables].sort((a, b) => a.scheduledDate.localeCompare(b.scheduledDate));
   }, [pkg]);
 
-  const postedCount = useMemo(
-    () => (pkg?.deliverables || []).filter((d) => d.artistStatus === "posted").length,
-    [pkg]
+  const activeDeliverables = useMemo(
+    () =>
+      deliverables.filter((d) => {
+        if (d.artistStatus === "posted") return false;
+        if (stageFilter !== "all") {
+          const st = (d.stage || "").toLowerCase();
+          if (stageFilter === "pre_release" && !st.includes("pre")) return false;
+          if (stageFilter === "launch" && !st.includes("launch") && !st.includes("release_day")) return false;
+          if (stageFilter === "post_release" && !st.includes("post")) return false;
+        }
+        return true;
+      }),
+    [deliverables, stageFilter]
   );
 
-  // Campaign setup happens when a release is opened; only failures need an explicit retry.
+  const postedDeliverables = useMemo(
+    () => deliverables.filter((d) => d.artistStatus === "posted"),
+    [deliverables]
+  );
+
+  const postedCount = postedDeliverables.length;
+
+  // Campaign setup happens once cover artwork is attached/approved; if cover is pending, pause clearly.
   if (!pkg) {
+    const waitingForStudioCover =
+      isCoverPending &&
+      (release.coverStatus === "requested" ||
+        release.coverStatus === "in_production" ||
+        release.coverStatus === "awaiting_review" ||
+        release.coverStatus === "revision_requested");
+
     return (
       <div className="bento-card p-5 space-y-3" aria-live="polite">
         <div className="flex items-start gap-3">
           <div className="grid size-9 shrink-0 place-items-center rounded-xl border border-[var(--accent-border)] bg-[var(--accent-light)] text-[var(--accent-pill-text)]">
-            {setupError ? <Clock className="size-4" /> : <Sparkles className="size-4" />}
+            {setupError || isCoverPending ? <Clock className="size-4" /> : <Sparkles className="size-4" />}
           </div>
           <div className="min-w-0 flex-1 space-y-1">
             <p className="font-mono text-[10px] font-bold uppercase tracking-[0.16em] text-[var(--accent-pill-text)]">
               Release campaign · {release.title}
             </p>
             <h3 className="text-sm font-bold text-[var(--bento-text)]">
-              {setupError ? "Campaign setup needs attention" : requesting || loading ? "Preparing your release rollout" : "Campaign kit is being prepared"}
+              {setupError
+                ? "Campaign setup needs attention"
+                : waitingForStudioCover
+                ? release.coverStatus === "awaiting_review"
+                  ? "Cover Artwork proof ready for your approval"
+                  : "Release paused — waiting for Cover Artwork drop"
+                : isCoverPending
+                ? "Cover Artwork required before rollout begins"
+                : requesting || loading
+                ? "Preparing your release rollout"
+                : "Campaign kit is being prepared"}
             </h3>
             <p className="text-xs leading-relaxed text-[var(--bento-muted)]">
               {setupError
                 ? setupError
                 : release.status === "cancelled" || release.archived
                 ? "Archived or cancelled releases do not start new campaign setup."
+                : waitingForStudioCover
+                ? release.coverStatus === "awaiting_review"
+                  ? "Your Studio Cover Artwork proof is ready below. Approve it to automatically build your rollout campaign and 10-post promo pack."
+                  : "Your Cover Artwork request is in Artwork Studio. This release stays paused until the cover drops—or upload/use an available dropped cover above to resume immediately."
+                : isCoverPending
+                ? "Upload a Cover Artwork file, pick an available dropped cover, or request Studio Cover Artwork above. Your 30-day campaign and promo packs will assemble automatically once cover artwork is set."
                 : "The staged campaign, release-day assets, post-release content, and 10-post promo pack are prepared here automatically. Founder review remains in place before final assets are delivered."}
             </p>
-            {setupError && (
+            {setupError && !isCoverPending && (
               <button
                 type="button"
                 disabled={requesting}
@@ -312,29 +362,30 @@ export function ReleaseCampaignKitPanel({
   if (!pkg.delivered || pkg.status !== "delivered") {
     return (
       <div className="bento-card p-5 space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="space-y-1">
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-center">
+          <div className="md:col-span-4 max-w-[260px]">
+            <BundlePackThumbnail
+              title={`${release.title} Rollout`}
+              subtitle={`${pkg.earliestScheduledDate} → ${pkg.latestScheduledDate}`}
+              badgeText="IN REVIEW"
+              countLabel={`${pkg.qcSummary.totalDeliverables} + 10`}
+              tone="amber"
+            />
+          </div>
+          <div className="md:col-span-8 space-y-2">
             <div className="inline-flex items-center gap-2 font-mono text-[10px] font-bold uppercase text-amber-400">
               <Clock className="w-3.5 h-3.5" />
               <span>Campaign Package In Founder Review</span>
             </div>
             <h3 className="text-base font-bold text-[var(--bento-text)]">
-              {pkg.qcSummary.totalDeliverables}-Item Rollout Kit Assembled ({pkg.earliestScheduledDate} → {pkg.latestScheduledDate})
+              {pkg.qcSummary.totalDeliverables}-Item Rollout Kit + 10-Post Promo Pack
             </h3>
-            <p className="text-xs text-[var(--bento-muted)]">
-              {pkg.statusMessage}
-            </p>
-            <p className="text-xs leading-relaxed text-[var(--bento-muted)]">
-              Includes all 19 staged rollout deliverables plus the 10-post 1080×1080 social pack. Final files appear here after Founder approval.
-            </p>
-          </div>
-          <div className="text-right font-mono text-xs tabular-nums">
-            <p className="font-bold text-[var(--bento-text)]">
-              {pkg.qcSummary.approvedCount} / {pkg.qcSummary.totalDeliverables} Approved
-            </p>
-            <p className="text-[11px] text-[var(--bento-muted)]">
-              DNA Readiness {pkg.dnaCompletenessScore}%
-            </p>
+            <p className="text-xs text-[var(--bento-muted)]">{pkg.statusMessage}</p>
+            <div className="flex flex-wrap items-center gap-3 text-[11px] font-mono text-[var(--bento-subtle)] pt-1">
+              <span>{pkg.qcSummary.approvedCount} / {pkg.qcSummary.totalDeliverables} Approved</span>
+              <span>·</span>
+              <span>DNA Readiness {pkg.dnaCompletenessScore}%</span>
+            </div>
           </div>
         </div>
 
@@ -421,26 +472,113 @@ export function ReleaseCampaignKitPanel({
         </div>
       </div>
 
-      {viewMode !== "promo_pack" && (
-        <>
-          {/* Stage Breakdown Cards */}
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
-            {pkg.stageBreakdown.map((st) => (
-              <div
-                key={st.stage}
-                className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-3 space-y-1"
+      {/* Released Campaign Bundle Vector Overview */}
+      <div className="grid grid-cols-2 gap-2.5 sm:gap-3.5">
+        <button
+          type="button"
+          onClick={() => setViewMode("kit")}
+          className={`text-left rounded-2xl border p-2.5 sm:p-3 transition-all cursor-pointer flex flex-col md:flex-row md:items-center gap-2 sm:gap-3.5 min-w-0 ${
+            viewMode === "kit" || viewMode === "calendar"
+              ? "border-[var(--accent-border)] bg-[var(--bento-bg)]"
+              : "border-[var(--bento-border)] bg-[var(--bento-bg)]/60 hover:border-[var(--accent-border)]"
+          }`}
+        >
+          <div className="w-full md:w-36 shrink-0">
+            <BundlePackThumbnail
+              title="30-Day Rollout Kit"
+              subtitle="Pre · Launch · Post"
+              badgeText="ROLLOUT"
+              countLabel={`${totalCount} ASSETS`}
+              tone="emerald"
+              compact
+            />
+          </div>
+          <div className="min-w-0 space-y-1">
+            <p className="font-mono text-[9px] sm:text-[10px] font-bold uppercase text-emerald-400 truncate">
+              Included With Release
+            </p>
+            <h4 className="text-xs sm:text-sm font-bold text-[var(--bento-text)] truncate">
+              30-Day Campaign &amp; Schedule
+            </h4>
+            <p className="text-[10px] sm:text-[11px] text-[var(--bento-muted)] line-clamp-2">
+              {totalCount - postedCount} ready to publish · {postedCount} posted across pre-release, launch day &amp; post-release.
+            </p>
+          </div>
+        </button>
+
+        {pkg.promoPack?.enabled && (
+          <button
+            type="button"
+            onClick={() => setViewMode("promo_pack")}
+            className={`text-left rounded-2xl border p-2.5 sm:p-3 transition-all cursor-pointer flex flex-col md:flex-row md:items-center gap-2 sm:gap-3.5 min-w-0 ${
+              viewMode === "promo_pack"
+                ? "border-[var(--accent-border)] bg-[var(--bento-bg)]"
+                : "border-[var(--bento-border)] bg-[var(--bento-bg)]/60 hover:border-[var(--accent-border)]"
+            }`}
+          >
+            <div className="w-full md:w-36 shrink-0">
+              <BundlePackThumbnail
+                title="10-Post Promo Pack"
+                subtitle="1080×1080 Social Suite"
+                badgeText="PROMO PACK"
+                countLabel={`${pkg.promoPack.posts.length} PNG`}
+                tone="accent"
+                compact
+              />
+            </div>
+            <div className="min-w-0 space-y-1">
+              <p className="font-mono text-[9px] sm:text-[10px] font-bold uppercase text-[var(--accent-pill-text)] truncate">
+                Ready to Download &amp; Share
+              </p>
+              <h4 className="text-xs sm:text-sm font-bold text-[var(--bento-text)] truncate">
+                10-Post Artist Promo Suite
+              </h4>
+              <p className="text-[10px] sm:text-[11px] text-[var(--bento-muted)] line-clamp-2">
+                Gig, club, tour, out-now, booking &amp; listening party 1080×1080 posters with instant ZIP &amp; share links.
+              </p>
+            </div>
+          </button>
+        )}
+      </div>
+
+      {viewMode === "kit" && (
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {(
+              [
+                { id: "all", label: "All Active" },
+                { id: "pre_release", label: "Pre-Release" },
+                { id: "launch", label: "Release Day" },
+                { id: "post_release", label: "Post-Release" },
+              ] as const
+            ).map((cat) => (
+              <button
+                key={cat.id}
+                type="button"
+                onClick={() => setStageFilter(cat.id)}
+                className={`rounded-lg px-2.5 py-1 text-[11px] font-bold cursor-pointer ${
+                  stageFilter === cat.id
+                    ? "bg-theme-accent text-white"
+                    : "border border-[var(--bento-border)] bg-[var(--bento-bg)] text-[var(--bento-muted)] hover:text-[var(--bento-text)]"
+                }`}
               >
-                <div className="flex items-center justify-between gap-2 text-[10px] font-mono uppercase">
-                  <span className="font-bold text-[var(--accent-pill-text)]">{st.windowLabel}</span>
-                  <span className="text-[var(--bento-muted)] tabular-nums">
-                    {st.postedCount}/{st.totalCount} posted
-                  </span>
-                </div>
-                <p className="text-xs font-bold text-[var(--bento-text)]">{st.label}</p>
-              </div>
+                {cat.label}
+              </button>
             ))}
           </div>
-        </>
+
+          {postedDeliverables.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setShowPostedHistory((v) => !v)}
+              className="rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] px-2.5 py-1 text-[11px] font-bold text-[var(--bento-muted)] hover:text-[var(--bento-text)] cursor-pointer"
+            >
+              {showPostedHistory
+                ? "Hide Posted History"
+                : `Posted History (${postedDeliverables.length})`}
+            </button>
+          )}
+        </div>
       )}
 
       {/* 10-Post 1080x1080 Artist Promo Pack View */}
@@ -664,9 +802,21 @@ export function ReleaseCampaignKitPanel({
           ))}
         </div>
       ) : (
-        /* Full Campaign Kit Cards */
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          {deliverables.map((d) => {
+        /* Full Campaign Kit Cards — Active Items (Posted items auto-move to Posted History) */
+        <div className="space-y-4">
+          {activeDeliverables.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-[var(--bento-border)] bg-[var(--bento-bg)] p-6 text-center space-y-2">
+              <CheckCircle2 className="w-7 h-7 text-emerald-400 mx-auto" />
+              <p className="text-sm font-bold text-[var(--bento-text)]">
+                All campaign deliverables in this category are marked posted
+              </p>
+              <p className="text-xs text-[var(--bento-muted)]">
+                Completed items automatically move out of active view into Posted History.
+              </p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 gap-2.5 sm:gap-4">
+              {activeDeliverables.map((d) => {
             const activeVarId = selectedVariantByKey[d.key] || d.platformVariants[0]?.id;
             const activeVariant =
               d.platformVariants.find((v) => v.id === activeVarId) || d.platformVariants[0];
@@ -674,15 +824,15 @@ export function ReleaseCampaignKitPanel({
             return (
               <div
                 key={d.key}
-                className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-4 flex flex-col justify-between gap-3.5"
+                className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-2.5 sm:p-4 flex flex-col justify-between gap-2.5 sm:gap-3.5 min-w-0"
               >
-                <div className="space-y-3">
+                <div className="space-y-2.5 sm:space-y-3 min-w-0">
                   {/* Top Row: Thumbnail + Title + Progress */}
-                  <div className="flex items-start gap-3">
+                  <div className="flex flex-col sm:flex-row items-start gap-2 sm:gap-3">
                     <button
                       type="button"
                       onClick={() => setPreviewItem(d)}
-                      className="w-20 h-20 rounded-xl border border-[var(--bento-border)] bg-[#141418] overflow-hidden shrink-0 cursor-pointer"
+                      className="w-full aspect-square sm:w-20 sm:h-20 rounded-xl border border-[var(--bento-border)] bg-[#141418] overflow-hidden shrink-0 cursor-pointer"
                       title="Inspect full graphic & specs"
                     >
                       <img
@@ -692,9 +842,9 @@ export function ReleaseCampaignKitPanel({
                       />
                     </button>
 
-                    <div className="min-w-0 flex-1 space-y-1">
+                    <div className="min-w-0 w-full flex-1 space-y-1">
                       <div className="flex flex-wrap items-center justify-between gap-1.5">
-                        <span className="text-[10px] font-mono font-bold uppercase text-[var(--accent-pill-text)] tabular-nums">
+                        <span className="text-[9px] sm:text-[10px] font-mono font-bold uppercase text-[var(--accent-pill-text)] tabular-nums truncate">
                           {d.offsetLabel} · {d.scheduledDate}
                         </span>
                         <span
@@ -766,10 +916,10 @@ export function ReleaseCampaignKitPanel({
                   )}
 
                   {/* Copy Block with 1-click Copy Buttons */}
-                  <div className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] p-3 space-y-2 text-xs">
-                    <p className="font-bold text-[var(--bento-text)]">{d.headline}</p>
-                    <p className="text-[var(--bento-muted)] leading-relaxed">{d.caption}</p>
-                    <p className="font-mono text-[10px] text-[var(--bento-subtle)]">
+                  <div className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] p-2 sm:p-3 space-y-1.5 sm:space-y-2 text-[11px] sm:text-xs min-w-0">
+                    <p className="font-bold text-[var(--bento-text)] break-words">{d.headline}</p>
+                    <p className="text-[var(--bento-muted)] leading-relaxed line-clamp-3 sm:line-clamp-none break-words">{d.caption}</p>
+                    <p className="font-mono text-[9px] sm:text-[10px] text-[var(--bento-subtle)] break-words">
                       {d.hashtags.join(" ")}
                     </p>
                     <div className="flex flex-wrap items-center gap-2 pt-1">
@@ -880,6 +1030,50 @@ export function ReleaseCampaignKitPanel({
               </div>
             );
           })}
+        </div>
+          )}
+
+          {showPostedHistory && postedDeliverables.length > 0 && (
+            <div className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-4 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs font-bold text-[var(--bento-text)]">
+                  Completed &amp; Posted History ({postedDeliverables.length})
+                </p>
+                <span className="font-mono text-[10px] uppercase text-emerald-400 font-bold">
+                  Auto-Archived From Active View
+                </span>
+              </div>
+              <div className="divide-y divide-[var(--bento-border)]">
+                {postedDeliverables.map((d) => (
+                  <div key={d.key} className="py-2 flex items-center justify-between gap-3 text-xs">
+                    <div className="min-w-0">
+                      <p className="font-bold text-[var(--bento-text)] truncate">{d.title}</p>
+                      <p className="text-[11px] font-mono text-[var(--bento-subtle)]">
+                        {d.stageLabel} · {d.scheduledDate}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setPreviewItem(d)}
+                        className="rounded-lg border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-2.5 py-1 text-[11px] font-bold text-[var(--bento-text)] cursor-pointer"
+                      >
+                        Open
+                      </button>
+                      <button
+                        type="button"
+                        disabled={updatingKey === d.key}
+                        onClick={() => void handleStatusChange(d.key, "not_started")}
+                        className="rounded-lg border border-[var(--bento-border)] px-2.5 py-1 text-[11px] font-semibold text-[var(--bento-muted)] cursor-pointer"
+                      >
+                        Reopen
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       )}
 

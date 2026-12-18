@@ -16,6 +16,7 @@ import type {
   Release,
 } from "../../types";
 import { ArtistCareerMapPanel } from "./ArtistCareerMapPanel";
+import { BrandLogoPreloader } from "../skeletons/ModuleSkeletons";
 
 interface ArtistCareerJourneyViewProps {
   journey: ArtistCareerJourney | null;
@@ -44,16 +45,7 @@ export const ArtistCareerJourneyView: React.FC<ArtistCareerJourneyViewProps> = (
   const [showReadinessAudit, setShowReadinessAudit] = useState(!workspaceId);
 
   if (loading && !journey && !intelligence) {
-    return (
-      <div className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-6 space-y-4">
-        <div className="h-5 w-48 rounded skeleton-pulse" />
-        <div className="h-20 rounded-xl skeleton-pulse" />
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-          <div className="h-32 rounded-xl skeleton-pulse" />
-          <div className="h-32 rounded-xl skeleton-pulse" />
-        </div>
-      </div>
-    );
+    return <BrandLogoPreloader compact label="Loading Career Journey" delayMs={80} />;
   }
 
   if (!journey && !intelligence) {
@@ -151,7 +143,7 @@ export const ArtistCareerJourneyView: React.FC<ArtistCareerJourneyViewProps> = (
                 </p>
               </div>
 
-              <div className="flex items-center gap-4 shrink-0 tabular-nums">
+              <div className="flex flex-wrap items-center gap-4 shrink-0 tabular-nums">
                 <div className="text-right">
                   <p className="text-[10px] font-mono uppercase text-[var(--bento-subtle)]">Pillars Ready</p>
                   <p className="text-2xl font-bold text-[var(--bento-text)]">

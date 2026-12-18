@@ -1202,6 +1202,42 @@ export const api = {
       return data;
     },
 
+    listAvailableCovers: (
+      workspaceId: string,
+      releaseId?: string
+    ): Promise<{
+      covers: Array<{
+        id: string;
+        name: string;
+        url: string;
+        dimensions: string;
+        mimeType: string;
+        size: number;
+        createdAt: string;
+        source: "artwork_studio" | "studio_delivery" | "cover_vault";
+        artworkPurpose: string;
+        attachedReleaseId?: string;
+      }>;
+    }> => {
+      const qs = releaseId ? `?releaseId=${encodeURIComponent(releaseId)}` : "";
+      return apiRequest(
+        `/workspaces/${encodeURIComponent(workspaceId)}/releases/available-covers${qs}`
+      );
+    },
+
+    attachCoverFromAsset: (
+      workspaceId: string,
+      releaseId: string,
+      assetId: string
+    ): Promise<{ release: Release; asset: Asset }> =>
+      apiRequest(
+        `/workspaces/${encodeURIComponent(workspaceId)}/releases/${encodeURIComponent(releaseId)}/cover/from-asset`,
+        {
+          method: "POST",
+          body: JSON.stringify({ assetId }),
+        }
+      ),
+
     uploadTrack: (
       workspaceId: string,
       releaseId: string,

@@ -419,6 +419,11 @@ export function resolveCoverMilestoneState(
   const isPromoAsset = (a: AssetRecord) => {
     const rKey = String(a.metadata?.releaseAssetKey || "").toLowerCase();
     if (rKey && rKey !== "cover-artwork" && rKey !== "cover_artwork") return true;
+    const purpose = String(a.metadata?.artworkPurpose || "").toLowerCase();
+    if (purpose === "artist_visual" || purpose === "promotional_artwork") return true;
+    if (a.metadata?.source === "release_campaign_package") return true;
+    const kindStr = String(a.assetKind || "").toLowerCase();
+    if (kindStr === "campaign_deliverable" || kindStr === "campaign_promo_post") return true;
     const tags = Array.isArray(a.tags) ? a.tags.map((t) => String(t).toLowerCase()) : [];
     return tags.some((t) => promoOnlyTags.has(t));
   };
@@ -611,6 +616,79 @@ export function resolveCoverMilestoneState(
     deliveredAssets: relAssets,
     coverUrl: release.coverUrl,
   };
+}
+
+const NON_COVER_ASSET_TAGS = new Set([
+  "social_promo",
+  "promo_pack",
+  "release-announcement",
+  "announcement",
+  "teaser",
+  "countdown",
+  "banner",
+  "poster",
+  "motion-canvas",
+  "release-motion-package",
+  "campaign-deliverable",
+  "promo-pack",
+]);
+
+/**
+ * Determines whether a workspace asset is genuinely dropped music cover art
+ * (excluding promo graphics, artist portraits/visuals, campaign deliverables,
+ * audio, video, documents, and archived/superseded assets).
+ */
+export function isEligibleDroppedMusicCoverAsset(asset: AssetRecord | undefined | null): boolean {
+  if (!asset) return false;
+  if ((asset as any).archived === true || (asset as any).supersededByAssetId) return false;
+  const assetStatus = String((asset as any).status || "").toLowerCase();
+  if (assetStatus === "archived" || assetStatus === "superseded" || assetStatus === "needs_revision" || assetStatus === "in_review") {
+    return false;
+  }
+
+  const category = String(asset.category || "").toLowerCase();
+  if (["audio", "video", "document"].includes(category)) return false;
+
+  const mime = String(asset.mimeType || "").toLowerCase();
+  if (mime.startsWith("audio/") || mime.startsWith("video/") || mime === "application/pdf") {
+    return false;
+  }
+
+  const url = String(asset.url || "").trim();
+  if (!url) return false;
+  if (/^javascript:|^vbscript:/i.test(url)) return false;
+
+  const kind = String(asset.assetKind || "").toLowerCase();
+  if (kind === "campaign_deliverable" || kind === "campaign_promo_post" || kind === "audio" || kind === "document") {
+    return false;
+  }
+
+  const source = String(asset.metadata?.source || "").toLowerCase();
+  if (source === "release_campaign_package") return false;
+
+  const purpose = String(asset.metadata?.artworkPurpose || "").toLowerCase();
+  if (purpose && purpose !== "cover_artwork") return false;
+
+  const releaseAssetKey = String(asset.metadata?.releaseAssetKey || "").toLowerCase();
+  if (releaseAssetKey && releaseAssetKey !== "cover_artwork" && releaseAssetKey !== "cover-artwork") {
+    return false;
+  }
+
+  const tags = Array.isArray(asset.tags) ? asset.tags.map((t) => String(t).toLowerCase()) : [];
+  if (tags.some((t) => NON_COVER_ASSET_TAGS.has(t))) {
+    return false;
+  }
+
+  return (
+    category === "cover" ||
+    kind === "cover" ||
+    source === "artist_artwork_studio" ||
+    releaseAssetKey === "cover_artwork" ||
+    releaseAssetKey === "cover-artwork" ||
+    tags.includes("cover-artwork") ||
+    tags.includes("cover_artwork") ||
+    tags.includes("cover-art")
+  );
 }
 
 export function canRequestReleaseAsset(

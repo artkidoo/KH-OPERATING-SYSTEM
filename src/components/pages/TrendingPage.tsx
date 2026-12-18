@@ -150,7 +150,7 @@ export const TrendingPage: React.FC<PageProps> = ({ onNavigateTab, onNavigatePat
     <div className="space-y-8 sm:space-y-10 py-3 sm:py-6 animate-fade-in text-left">
       <PageVectorHero
         kind="trending"
-        eyebrow="KeedoHub Discovery Network"
+        eyebrow="KeedoHub Blog & Discovery"
         title="Discover Artists, Releases & Curated Sounds."
         description="Explore independent artists, published releases, verified playlist curators, and live industry radar—free from algorithmic pay-to-play."
         actions={

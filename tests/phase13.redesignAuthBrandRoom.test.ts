@@ -143,16 +143,16 @@ describe("Phase 13 — Admin HQ Auth, Temporary Dev Demo Sandbox & Expanded Bran
     assert.equal(brandDemo.status, 400);
   });
 
-  it("issues sandboxed Admin Demo via /api/auth/demo/admin and enforces sandbox mutation isolation", async () => {
+  it("issues temporary Dev Super Admin via /api/auth/demo/admin in non-production with full Admin HQ authority", async () => {
     const res = await apiFetch("/api/auth/demo/admin", { method: "POST" });
     assert.equal(res.status, 201);
-    assert.equal(res.json?.user?.systemRole, "admin");
+    assert.equal(res.json?.user?.systemRole, "super_admin");
     assert.equal(res.json?.user?.isDemo, true);
     assert.ok(String(res.json?.user?.email || "").endsWith("@keedohub.demo"));
     const demoAdminToken = res.json?.token as string;
     assert.ok(demoAdminToken);
 
-    // Allowed reads: Overview + Brand Room + Users
+    // Allowed reads: Overview + Brand Room
     const overview = await apiFetch("/api/admin/overview", { token: demoAdminToken });
     assert.equal(overview.status, 200);
     assert.ok(overview.json?.stats);
@@ -165,7 +165,7 @@ describe("Phase 13 — Admin HQ Auth, Temporary Dev Demo Sandbox & Expanded Bran
     assert.equal(brAssets.status, 200);
     assert.equal(brAssets.json?.assets?.length, 36);
 
-    // Allowed studio sandbox write: Create Brand Room Collection & Asset
+    // Allowed write: Create Brand Room Collection
     const createdCol = await apiFetch("/api/admin/brand-room/collections", {
       method: "POST",
       token: demoAdminToken,
@@ -177,32 +177,29 @@ describe("Phase 13 — Admin HQ Auth, Temporary Dev Demo Sandbox & Expanded Bran
     });
     assert.equal(createdCol.status, 201);
 
-    // Blocked dangerous mutations: global settings (RBAC super_admin), feature flags (demo sandbox), mutating real non-demo users (demo sandbox)
+    // Full non-prod Super Admin HQ mutations succeed (settings & feature flags)
     const settingsRes = await apiFetch("/api/admin/settings", {
       method: "POST",
       token: demoAdminToken,
-      body: { maintenanceMode: true },
+      body: { maintenanceMode: false },
     });
-    assert.equal(settingsRes.status, 403);
+    assert.equal(settingsRes.status, 200);
 
-    const flagsRes = await apiFetch("/api/admin/feature-flags/testFlag", {
-      method: "POST",
-      token: demoAdminToken,
-      body: { enabled: true },
-    });
-    assert.equal(flagsRes.status, 403);
-    assert.equal(flagsRes.json?.demoSandboxRestricted, true);
+    const flagsListRes = await apiFetch("/api/admin/feature-flags", { token: demoAdminToken });
+    assert.equal(flagsListRes.status, 200);
+    assert.ok(Array.isArray(flagsListRes.json?.flags));
+    const firstFlag = flagsListRes.json?.flags?.[0];
+    if (firstFlag) {
+      const flagsRes = await apiFetch(`/api/admin/feature-flags/${firstFlag.key || firstFlag.id}`, {
+        method: "POST",
+        token: demoAdminToken,
+        body: { enabled: Boolean(firstFlag.enabled) },
+      });
+      assert.equal(flagsRes.status, 200);
+    }
 
-    const artistUser = db.getUserByEmail("artist@keedohub.local");
-    assert.ok(artistUser);
-    const suspendRealUser = await apiFetch(`/api/admin/users/${artistUser!.id}/status`, {
-      method: "POST",
-      token: demoAdminToken,
-      body: { status: "suspended", reason: "test" },
-    });
-    assert.equal(suspendRealUser.status, 403);
-    assert.equal(suspendRealUser.json?.demoSandboxRestricted, true);
-    assert.equal(db.getUserByEmail("artist@keedohub.local")?.status, "active");
+    const auditLogsRes = await apiFetch("/api/admin/audit-logs", { token: demoAdminToken });
+    assert.equal(auditLogsRes.status, 200);
   });
 
   it("blocks /api/auth/demo/admin, /api/auth/demo, and seedDevelopmentData when NODE_ENV=production", async () => {

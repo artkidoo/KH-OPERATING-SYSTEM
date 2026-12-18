@@ -363,35 +363,27 @@ describe("KEEDOHUB — ADMIN HQ TRANSFORMATION REGRESSION SUITE", () => {
     assert.equal(supportStats.status, 200);
     assert.ok(supportStats.json.stats);
 
-    // 6. Demo Admin Sandbox test:
+    // 6. Demo Super Admin test (non-production full HQ vs production block):
     process.env.ALLOW_DEMO_MODE = "true";
     try {
       const demoRes = await apiFetch("/api/auth/demo/admin", { method: "POST" });
       assert.ok([200, 201].includes(demoRes.status));
       assert.equal(demoRes.json.isDemo, true);
-      assert.ok(demoRes.json.sandboxNote?.includes("isolated"));
+      assert.equal(demoRes.json.user?.systemRole, "super_admin");
+      assert.ok(demoRes.json.sandboxNote?.includes("Super Admin"));
       const demoToken = demoRes.json.token as string;
 
-      // Demo admin CAN read admin overview stats
+      // Demo super admin CAN read admin overview stats
       const demoStats = await apiFetch("/api/admin/overview", { token: demoToken });
       assert.equal(demoStats.status, 200);
 
-      // Demo admin CANNOT mutate non-demo accounts (e.g. suspend real artist)
-      const demoMutateReal = await apiFetch(`/api/admin/users/${realArtist.userId}/status`, {
-        method: "POST",
-        token: demoToken,
-        body: { status: "suspended", reason: "Demo attempt on real user" },
-      });
-      assert.equal(demoMutateReal.status, 403);
-      assert.equal(demoMutateReal.json.code, "DEMO_ADMIN_RESTRICTED");
-
-      // Demo admin CANNOT modify global settings (restricted to super_admin)
+      // Demo super admin CAN manage HQ settings in non-production
       const demoSettingsEdit = await apiFetch("/api/admin/settings", {
         method: "POST",
         token: demoToken,
-        body: { maintenanceMode: true },
+        body: { maintenanceMode: false },
       });
-      assert.equal(demoSettingsEdit.status, 403);
+      assert.equal(demoSettingsEdit.status, 200);
     } finally {
       process.env.ALLOW_DEMO_MODE = "false";
     }

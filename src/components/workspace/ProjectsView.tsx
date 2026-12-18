@@ -22,6 +22,7 @@ import {
   ExternalLink,
   ChevronRight,
   Upload,
+  Disc3,
 } from "lucide-react";
 import { ProjectGridSkeleton, AssetGridSkeleton } from "../skeletons/ModuleSkeletons";
 
@@ -29,10 +30,12 @@ export function ProjectsView({
   openId,
   onOpen,
   onNotify,
+  onNavigateSection,
 }: {
   openId: string | null;
   onOpen: (id: string | null) => void;
   onNotify: (m: string, t?: "success" | "info" | "error") => void;
+  onNavigateSection?: (sec: string) => void;
 }) {
   const {
     projects,
@@ -42,6 +45,8 @@ export function ProjectsView({
     createProject,
     createAsset,
     updateProject,
+    setActiveReleaseId,
+    setWorkspaceNavIntent,
     refreshWorkspace,
     isLoading = false,
   } = useWorkspace();
@@ -227,15 +232,28 @@ export function ProjectsView({
                 <p className="text-[10px] font-bold text-[var(--bento-subtle)] uppercase">Requests</p>
                 <p className="text-lg font-bold text-[var(--bento-text)]">{projectRequests.length}</p>
               </div>
-              <div className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] px-4 py-2.5 text-center min-w-[90px]">
+              <div className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] px-4 py-2.5 text-center min-w-[100px]">
                 <p className="text-[10px] font-bold text-[var(--bento-subtle)] uppercase">
                   Release
                 </p>
-                <p className="text-xs font-bold text-emerald-600 dark:text-emerald-400 mt-1">
-                  {projectRelease
-                    ? "Connected"
-                    : "Not Linked"}
-                </p>
+                {projectRelease ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveReleaseId(projectRelease.id);
+                      setWorkspaceNavIntent({ releaseId: projectRelease.id });
+                      onNavigateSection?.("releases");
+                    }}
+                    className="mt-1 inline-flex items-center gap-1 text-xs font-bold text-[var(--accent-pill-text)] hover:underline cursor-pointer"
+                  >
+                    <Disc3 className="w-3 h-3" />
+                    <span className="truncate max-w-[110px]">{projectRelease.title}</span>
+                  </button>
+                ) : (
+                  <p className="text-xs font-semibold text-[var(--bento-muted)] mt-1">
+                    Standalone
+                  </p>
+                )}
               </div>
             </div>
           </div>
@@ -473,6 +491,7 @@ export function ProjectsView({
           {projects.map((proj) => {
             const pAssets = assets.filter((a) => a.projectId === proj.id);
             const pReqs = creativeRequests.filter((r) => r.projectId === proj.id);
+            const pRelease = releases.find((r) => r.projectId === proj.id);
             const heroAsset = pAssets[0];
 
             return (
@@ -507,8 +526,14 @@ export function ProjectsView({
                       {proj.title}
                     </h3>
                     <p className="text-[11px] sm:text-xs text-[var(--bento-muted)] line-clamp-1 sm:line-clamp-2 mt-1">
-                      {proj.description || "Active collaboration workspace with creative sections."}
+                      {proj.description || "Active release & creative production workspace."}
                     </p>
+                    {pRelease && (
+                      <p className="mt-1.5 inline-flex items-center gap-1 text-[10px] font-mono font-semibold text-[var(--accent-pill-text)] truncate max-w-full">
+                        <Disc3 className="w-3 h-3 shrink-0" />
+                        <span className="truncate">Release: {pRelease.title}</span>
+                      </p>
+                    )}
                   </div>
                 </div>
 
@@ -553,8 +578,7 @@ export function ProjectsView({
           <div className="relative w-full max-w-md rounded-3xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-6 shadow-2xl space-y-4">
             <h3 className="text-lg font-bold text-[var(--bento-text)]">Create New Project</h3>
             <p className="text-xs text-[var(--bento-muted)]">
-              Initialize a project container. Sections will automatically adapt for{" "}
-              <strong className="text-[var(--bento-text)] uppercase">{identity}</strong> identity.
+              Organize release artwork, master files, campaign briefs, and studio deliverables inside one focused project workspace.
             </p>
 
             <div className="space-y-3">

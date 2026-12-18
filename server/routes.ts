@@ -115,7 +115,7 @@ import {
 } from "./domain/brandRoomStudio";
 import { notificationService } from "./notifications/notificationService";
 import { makeInlineArtworkPngDataUri, resetDemoData } from "./seed/devSeed";
-import { isAdminDemoEnabled, isDemoEmail, isProductionEnv } from "./config/devDemoConfig";
+import { isAdminDemoEnabled, isProductionEnv } from "./config/devDemoConfig";
 import { getDefaultCanonicalPlan, sanitizePlanConfigUpdates } from "./domain/membershipBilling";
 import {
   AudioSigningConfigurationError,
@@ -152,6 +152,7 @@ import {
 import {
   canRequestReleaseAsset,
   isCoverArtworkRequest,
+  isEligibleDroppedMusicCoverAsset,
   extractReleaseAssetKeyFromInput,
   buildArtistReleasePlan,
   buildEditableReleaseBlueprint,
@@ -596,62 +597,6 @@ export function requireOptionalWorkspaceIdentity(expected: IdentityType) {
   };
 }
 
-function isAllowedDemoAdminMutation(req: AuthenticatedRequest): { allowed: true } | { allowed: false; reason: string } {
-  const path = (req.path || "").toLowerCase();
-  if (path.startsWith("/admin/brand-room") || path.startsWith("/admin/cms")) {
-    return { allowed: true };
-  }
-  if (path.startsWith("/admin/users/")) {
-    const targetUserId = req.params?.userId || path.split("/")[3] || "";
-    const targetUser = targetUserId ? db.getUserById(targetUserId) : undefined;
-    if (targetUser && isDemoEmail(targetUser.email)) {
-      if (req.body?.role === "super_admin" || req.body?.systemRole === "super_admin") {
-        return {
-          allowed: false,
-          reason: "Demo Admin sessions cannot assign super_admin privileges.",
-        };
-      }
-      return { allowed: true };
-    }
-    return {
-      allowed: false,
-      reason:
-        "Demo Admin sandbox cannot modify permanent non-demo user accounts. Sign in as a provisioned administrator for live account mutations.",
-    };
-  }
-  if (path.startsWith("/admin/workspaces/")) {
-    const wsId = req.params?.workspaceId || path.split("/")[3] || "";
-    const ws = wsId ? db.getWorkspaceById(wsId) : undefined;
-    const owner = ws ? db.getUserById(ws.ownerId) : undefined;
-    if (owner && isDemoEmail(owner.email)) {
-      return { allowed: true };
-    }
-    return {
-      allowed: false,
-      reason:
-        "Demo Admin sandbox cannot mutate non-demo workspaces. Test with @keedohub.demo workspaces or sign in with a permanent administrator account.",
-    };
-  }
-  if (path.startsWith("/admin/document-studio/requests/")) {
-    const requestId = req.params?.requestId || path.split("/")[4] || "";
-    const docReq = requestId ? db.getDocumentRequestById(requestId) : undefined;
-    const owner = docReq ? db.getUserById(docReq.userId) : undefined;
-    if (owner && isDemoEmail(owner.email)) {
-      return { allowed: true };
-    }
-    return {
-      allowed: false,
-      reason:
-        "Demo Admin sandbox cannot approve or reject permanent workspace document requests. Test with @keedohub.demo requests or sign in with a permanent administrator account.",
-    };
-  }
-  return {
-    allowed: false,
-    reason:
-      "Demo Admin sandbox is isolated: you may inspect all HQ queues and freely edit Brand Room Studio, Public Blog CMS drafts, or @keedohub.demo test records. Sign in with a real administrator account for billing, global settings, or permanent tenant mutations.",
-  };
-}
-
 // Admin Authorization Middleware (Least-Privilege Roles: super_admin, admin, support)
 export function requireAdmin(allowedRoles: ('super_admin' | 'admin' | 'support')[] = ['super_admin', 'admin', 'support']) {
   return (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
@@ -687,18 +632,8 @@ export function requireAdmin(allowedRoles: ('super_admin' | 'admin' | 'support')
       });
     }
 
-    // Demo Admin Sandbox Isolation: restrict non-GET mutations to Brand Room, CMS, or @keedohub.demo records
-    if (isDemoEmail(req.user.email) && req.method !== "GET" && req.method !== "HEAD" && req.method !== "OPTIONS") {
-      const check = isAllowedDemoAdminMutation(req);
-      if ("reason" in check) {
-        return res.status(403).json({
-          error: check.reason,
-          demoSandboxRestricted: true,
-          code: "DEMO_ADMIN_RESTRICTED",
-        });
-      }
-    }
-
+    // Note: Production is strictly blocked from creating demo sessions; in non-production
+    // sandboxes, Demo Super Admin operates with full Admin HQ sandbox capabilities.
     next();
   };
 }
@@ -1320,7 +1255,7 @@ apiRouter.post("/auth/demo", authRateLimit, async (req: Request, res: Response) 
   }
 });
 
-// --- Temporary Development Admin Sandbox Demo (strictly disabled in NODE_ENV=production) ---
+// --- Temporary Development Super Admin Demo (strictly disabled in NODE_ENV=production) ---
 apiRouter.post("/auth/demo/admin", authRateLimit, (req: Request, res: Response) => {
   if (isProductionEnv() || !isAdminDemoEnabled()) {
     return res.status(403).json({
@@ -1331,8 +1266,8 @@ apiRouter.post("/auth/demo/admin", authRateLimit, (req: Request, res: Response) 
   try {
     const demoEmail = `demo.admin.${Date.now()}.${crypto.randomBytes(3).toString("hex")}@keedohub.demo`;
     const demoPassword = crypto.randomBytes(24).toString("hex");
-    const createdAdmin = db.createUser(demoEmail, demoPassword, "KeedoHub Demo Operator");
-    db.updateUserSystemRole(createdAdmin.id, "admin");
+    const createdAdmin = db.createUser(demoEmail, demoPassword, "KeedoHub Demo Super Admin");
+    db.updateUserSystemRole(createdAdmin.id, "super_admin");
     db.updateUserStatus(createdAdmin.id, "active");
     createdAdmin.emailVerified = true;
     createdAdmin.emailVerifiedAt = new Date().toISOString();
@@ -1345,12 +1280,12 @@ apiRouter.post("/auth/demo/admin", authRateLimit, (req: Request, res: Response) 
       adminUserId: persistedAdmin.id,
       adminEmail: persistedAdmin.email,
       adminName: persistedAdmin.fullName,
-      adminRole: "admin",
+      adminRole: "super_admin",
       action: "DEMO_ADMIN_SESSION_STARTED",
       targetType: "security",
       targetId: persistedAdmin.id,
       targetName: persistedAdmin.email,
-      details: { sandboxMode: true, role: "admin" },
+      details: { sandboxMode: true, role: "super_admin" },
       ipAddress: req.ip || "127.0.0.1",
       result: "success",
     });
@@ -1365,7 +1300,7 @@ apiRouter.post("/auth/demo/admin", authRateLimit, (req: Request, res: Response) 
         fullName: persistedAdmin.fullName,
         avatarUrl: persistedAdmin.avatarUrl,
         defaultWorkspaceId: persistedAdmin.defaultWorkspaceId,
-        systemRole: "admin",
+        systemRole: "super_admin",
         status: "active",
         emailVerified: true,
         emailVerifiedAt: persistedAdmin.emailVerifiedAt || null,
@@ -1376,7 +1311,7 @@ apiRouter.post("/auth/demo/admin", authRateLimit, (req: Request, res: Response) 
       isDemo: true,
       demoType: "admin",
       sandboxNote:
-        "Temporary Dev Admin Sandbox session. Full visibility across Admin HQ and Brand Room Studio; live non-demo user, billing, and global system mutations remain isolated.",
+        "Temporary Dev Super Admin session. Full non-production Admin HQ and Production Brain authority enabled; strictly disabled in production.",
     });
   } catch (err) {
     console.error("Demo Admin login error:", err);
@@ -2423,6 +2358,59 @@ apiRouter.post("/workspaces/:workspaceId/releases", requireAuth, requireWorkspac
   }
 });
 
+apiRouter.get(
+  "/workspaces/:workspaceId/releases/available-covers",
+  requireAuth,
+  requireWorkspaceAccess,
+  requireWorkspaceIdentity("artist"),
+  (req: AuthenticatedRequest, res: Response) => {
+    const { workspaceId } = req.params;
+    const targetReleaseId =
+      typeof req.query.releaseId === "string" && req.query.releaseId.trim()
+        ? req.query.releaseId.trim()
+        : undefined;
+
+    const activeReleases = db
+      .getReleases(workspaceId)
+      .filter((r) => !r.archived && r.status !== "cancelled");
+    const claimedCoverAssetToRelease = new Map<string, { id: string; title: string }>();
+    for (const rel of activeReleases) {
+      if (rel.coverAssetId) {
+        claimedCoverAssetToRelease.set(rel.coverAssetId, { id: rel.id, title: rel.title });
+      }
+    }
+
+    const assets = db.getAssets(workspaceId);
+    const covers = assets
+      .filter((asset) => {
+        if (!isEligibleDroppedMusicCoverAsset(asset)) return false;
+        if (!isSafeAssetUrl(asset.url)) return false;
+        const claimedBy = claimedCoverAssetToRelease.get(asset.id);
+        if (claimedBy && claimedBy.id !== targetReleaseId) return false;
+        return true;
+      })
+      .map((asset) => ({
+        id: asset.id,
+        name: asset.name,
+        url: asset.url,
+        dimensions: asset.dimensions || "3000x3000",
+        mimeType: asset.mimeType || "image/png",
+        size: asset.size || 0,
+        createdAt: asset.createdAt,
+        source:
+          asset.metadata?.source === "artist_artwork_studio"
+            ? "artwork_studio"
+            : asset.metadata?.deliveryFromRequestId
+            ? "studio_delivery"
+            : "cover_vault",
+        artworkPurpose: asset.metadata?.artworkPurpose || "cover_artwork",
+        attachedReleaseId: claimedCoverAssetToRelease.get(asset.id)?.id || undefined,
+      }));
+
+    res.json({ covers });
+  }
+);
+
 apiRouter.route("/workspaces/:workspaceId/releases/:releaseId")
   .get(requireAuth, requireWorkspaceAccess, requireWorkspaceIdentity("artist"), (req: AuthenticatedRequest, res: Response) => {
     const release = db.getReleases(req.params.workspaceId).find((r) => r.id === req.params.releaseId);
@@ -3345,6 +3333,106 @@ apiRouter.post(
         warnings: inspected.warnings,
       },
     });
+  }
+);
+
+apiRouter.post(
+  "/workspaces/:workspaceId/releases/:releaseId/cover/from-asset",
+  requireAuth,
+  requireWorkspaceAccess,
+  requireWorkspaceIdentity("artist"),
+  async (req: AuthenticatedRequest, res: Response) => {
+    const { workspaceId, releaseId } = req.params;
+    if (!canEditWorkspaceContent(req.user!, workspaceId)) {
+      return res.status(403).json({ error: "Forbidden: Insufficient permissions to update cover artwork" });
+    }
+    const assetCheck = validateBoundedString(req.body?.assetId, "assetId", {
+      required: true,
+      maxLength: 120,
+    });
+    if (!assetCheck.ok) {
+      return res.status(400).json({ error: assetCheck.error });
+    }
+
+    const existingAsset = db.getInternalAssetById(assetCheck.value, workspaceId);
+    if (!existingAsset || !isEligibleDroppedMusicCoverAsset(existingAsset)) {
+      return res.status(400).json({
+        error: "Selected asset is not an available dropped music cover artwork in this workspace.",
+        code: "INVALID_DROPPED_COVER_ASSET",
+      });
+    }
+
+    let storedOverrides:
+      | {
+          storedUrl?: string;
+          storedStorageKey?: string;
+          storedSha256?: string;
+          storedSizeBytes?: number;
+          coverMetadata?: Record<string, any>;
+        }
+      | undefined;
+
+    if (typeof existingAsset.url === "string" && existingAsset.url.startsWith("data:image/")) {
+      const m = existingAsset.url.match(/^data:([^;]+);base64,([A-Za-z0-9+/=\s]+)$/);
+      if (m) {
+        const buffer = Buffer.from(m[2].replace(/\s+/g, ""), "base64");
+        const inspected = inspectCoverImageBuffer(buffer, { declaredMime: m[1] });
+        if (inspected.ok && inspected.ext && inspected.mimeType && inspected.width && inspected.height) {
+          const stored = storeCoverImageBuffer({
+            workspaceId,
+            releaseId,
+            ext: inspected.ext,
+            buffer,
+          });
+          storedOverrides = {
+            storedUrl: stored.publicPath,
+            storedStorageKey: stored.storageKey,
+            storedSha256: stored.sha256,
+            storedSizeBytes: stored.sizeBytes,
+            coverMetadata: {
+              width: inspected.width,
+              height: inspected.height,
+              aspectRatio: inspected.aspectRatio,
+              format: inspected.format || "PNG",
+              mimeType: inspected.mimeType,
+              sizeBytes: stored.sizeBytes,
+              warnings: inspected.warnings,
+              meetsSquareMaster: inspected.meetsSquareMaster,
+            },
+          };
+        }
+      }
+    }
+
+    try {
+      const result = db.attachExistingCoverAssetToRelease(
+        workspaceId,
+        releaseId,
+        assetCheck.value,
+        storedOverrides
+      );
+      await db.flushPersistence();
+
+      db.logActivity(
+        workspaceId,
+        req.user!.id,
+        req.user!.email,
+        "ATTACH_DROPPED_RELEASE_COVER",
+        "release",
+        releaseId,
+        `Attached dropped studio cover artwork '${result.asset.name}' to release '${result.release.title}'`
+      );
+
+      return res.status(200).json({
+        release: result.release,
+        asset: result.asset,
+      });
+    } catch (err: any) {
+      return res.status(err?.statusCode || 400).json({
+        error: err?.message || "Failed to attach dropped cover artwork",
+        code: err?.code,
+      });
+    }
   }
 );
 

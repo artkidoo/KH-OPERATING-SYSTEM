@@ -347,12 +347,17 @@ describe("Artist Workspace Transformation & Product Connection Fix", () => {
     );
     assert.ok(resourcesSrc.includes("grid-cols-2"));
 
+    const vaultSrc = fs.readFileSync(
+      path.join(process.cwd(), "src/components/workspace/PromotionDeliverablesView.tsx"),
+      "utf8"
+    );
+    assert.ok(vaultSrc.includes("dedupePromotionDeliverables"));
+
     const releasesSrc = fs.readFileSync(
       path.join(process.cwd(), "src/components/workspace/ReleasesView.tsx"),
       "utf8"
     );
     assert.ok(releasesSrc.includes("resolveCanonicalReleaseCover"));
-    assert.ok(releasesSrc.includes("dedupePromotionDeliverables"));
     assert.ok(releasesSrc.includes("Revision Proof History"));
     assert.ok(!releasesSrc.includes("Rollout Timeline"));
     assert.ok(!releasesSrc.includes("Release Readiness Criteria"));

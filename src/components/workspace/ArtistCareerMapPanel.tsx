@@ -22,6 +22,7 @@ import type {
   WorkspaceGoalCategory,
   WorkspaceGoalStatus,
 } from "../../types";
+import { BrandLogoPreloader } from "../skeletons/ModuleSkeletons";
 
 interface ArtistCareerMapPanelProps {
   workspaceId: string;
@@ -274,12 +275,7 @@ export const ArtistCareerMapPanel: React.FC<ArtistCareerMapPanelProps> = ({
   };
 
   if (loading && !intelligence) {
-    return (
-      <div className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-6 space-y-3">
-        <div className="h-5 w-48 rounded skeleton-pulse" />
-        <div className="h-24 rounded-xl skeleton-pulse" />
-      </div>
-    );
+    return <BrandLogoPreloader compact label="Loading Career Map" delayMs={80} />;
   }
 
   if (!intelligence) return null;
@@ -808,21 +804,21 @@ export const ArtistCareerMapPanel: React.FC<ArtistCareerMapPanelProps> = ({
                           {milestones.map((m) => (
                             <div
                               key={m.id}
-                              className="px-3.5 py-2.5 flex items-center justify-between gap-3"
+                              className="px-3.5 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 sm:gap-3"
                             >
                               <button
                                 type="button"
                                 disabled={saving}
                                 onClick={() => void handleToggleMilestone(m)}
-                                className="flex items-center gap-2.5 text-left min-w-0 flex-1 min-h-[36px] cursor-pointer"
+                                className="flex items-start sm:items-center gap-2.5 text-left min-w-0 flex-1 min-h-[36px] cursor-pointer"
                               >
                                 {m.completed ? (
-                                  <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
+                                  <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5 sm:mt-0" />
                                 ) : (
-                                  <Circle className="w-4 h-4 text-[var(--bento-subtle)] shrink-0" />
+                                  <Circle className="w-4 h-4 text-[var(--bento-subtle)] shrink-0 mt-0.5 sm:mt-0" />
                                 )}
                                 <span
-                                  className={`text-xs font-medium truncate ${
+                                  className={`text-xs font-medium line-clamp-2 sm:truncate ${
                                     m.completed
                                       ? "line-through text-[var(--bento-subtle)]"
                                       : "text-[var(--bento-text)]"
@@ -831,7 +827,7 @@ export const ArtistCareerMapPanel: React.FC<ArtistCareerMapPanelProps> = ({
                                   {m.title}
                                 </span>
                               </button>
-                              <div className="flex items-center gap-2.5 shrink-0 text-[11px] tabular-nums">
+                              <div className="flex items-center justify-between sm:justify-end gap-2.5 shrink-0 pl-6 sm:pl-0 text-[11px] tabular-nums">
                                 <span
                                   className={
                                     m.completed
@@ -986,21 +982,21 @@ export const ArtistCareerMapPanel: React.FC<ArtistCareerMapPanelProps> = ({
               {careerMap.unassignedMilestones.map((m) => (
                 <div
                   key={m.id}
-                  className="px-3.5 py-2.5 flex items-center justify-between gap-3"
+                  className="px-3.5 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 sm:gap-3"
                 >
                   <button
                     type="button"
                     disabled={saving}
                     onClick={() => void handleToggleMilestone(m)}
-                    className="flex items-center gap-2.5 text-left min-w-0 flex-1 min-h-[36px] cursor-pointer"
+                    className="flex items-start sm:items-center gap-2.5 text-left min-w-0 flex-1 min-h-[36px] cursor-pointer"
                   >
                     {m.completed ? (
-                      <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
+                      <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5 sm:mt-0" />
                     ) : (
-                      <Circle className="w-4 h-4 text-[var(--bento-subtle)] shrink-0" />
+                      <Circle className="w-4 h-4 text-[var(--bento-subtle)] shrink-0 mt-0.5 sm:mt-0" />
                     )}
                     <span
-                      className={`text-xs font-medium truncate ${
+                      className={`text-xs font-medium line-clamp-2 sm:truncate ${
                         m.completed
                           ? "line-through text-[var(--bento-subtle)]"
                           : "text-[var(--bento-text)]"
@@ -1009,7 +1005,7 @@ export const ArtistCareerMapPanel: React.FC<ArtistCareerMapPanelProps> = ({
                       {m.title}
                     </span>
                   </button>
-                  <div className="flex items-center gap-2.5 shrink-0 text-[11px] tabular-nums">
+                  <div className="flex items-center justify-between sm:justify-end gap-2.5 shrink-0 pl-6 sm:pl-0 text-[11px] tabular-nums">
                     {m.releaseId && (
                       <button
                         type="button"

@@ -9,6 +9,7 @@ import {
   X,
 } from "lucide-react";
 import type { ArtistFeedCategory, ArtistFeedItem, ArtistFeedResponse } from "../../types";
+import { BrandLogoPreloader } from "../skeletons/ModuleSkeletons";
 
 interface ArtistPersonalizedFeedViewProps {
   feed: ArtistFeedResponse | null;
@@ -47,15 +48,7 @@ export const ArtistPersonalizedFeedView: React.FC<ArtistPersonalizedFeedViewProp
   const [savedOnly, setSavedOnly] = useState(false);
 
   if (loading && !feed) {
-    return (
-      <div className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-6 space-y-4">
-        <div className="h-5 w-52 rounded skeleton-pulse" />
-        <div className="grid grid-cols-2 md:grid-cols-2 gap-2.5 sm:gap-3">
-          <div className="h-36 rounded-xl skeleton-pulse" />
-          <div className="h-36 rounded-xl skeleton-pulse" />
-        </div>
-      </div>
-    );
+    return <BrandLogoPreloader compact label="Loading For You feed" delayMs={80} />;
   }
 
   const profile = feed?.matchingProfile;
@@ -194,39 +187,39 @@ export const ArtistPersonalizedFeedView: React.FC<ArtistPersonalizedFeedViewProp
           </div>
         </div>
       ) : (
-        <div className="grid grid-cols-2 md:grid-cols-2 gap-2.5 sm:gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 sm:gap-4">
           {items.map((item) => (
             <article
               key={item.id}
-              className={`rounded-2xl border p-3 sm:p-5 flex flex-col justify-between gap-3 sm:gap-4 transition-colors ${
+              className={`rounded-2xl border p-4 sm:p-5 flex flex-col justify-between gap-3.5 sm:gap-4 transition-colors ${
                 item.isDismissed
                   ? "border-[var(--bento-border)] bg-[var(--bento-elevated)] opacity-80"
                   : "border-[var(--bento-border)] bg-[var(--bento-card)] hover:border-[var(--accent-border)]"
               }`}
             >
-              <div className="space-y-2 sm:space-y-2.5">
-                <div className="flex items-start justify-between gap-1.5 sm:gap-3">
-                  <div className="min-w-0 space-y-0.5">
-                    <p className="font-mono text-[9px] sm:text-[10px] font-bold uppercase tracking-wider text-[var(--accent-pill-text)] truncate">
+              <div className="space-y-2.5">
+                <div className="flex items-start justify-between gap-2.5 sm:gap-3">
+                  <div className="min-w-0 space-y-1">
+                    <p className="font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--accent-pill-text)] truncate">
                       {item.categoryLabel}
                       {item.pinned ? " · Pinned" : ""}
                       {item.metaLabel ? ` · ${item.metaLabel}` : ""}
                     </p>
-                    <h3 className="text-xs sm:text-sm md:text-base font-bold text-[var(--bento-text)] leading-snug line-clamp-2">
+                    <h3 className="text-sm sm:text-base font-bold text-[var(--bento-text)] leading-snug line-clamp-2">
                       {item.title}
                     </h3>
-                    <p className="text-[11px] sm:text-xs font-medium text-[var(--bento-muted)] line-clamp-1">
+                    <p className="text-xs font-medium text-[var(--bento-muted)] line-clamp-1">
                       {item.subtitle}
                     </p>
                   </div>
 
-                  <div className="flex items-center gap-1 shrink-0">
+                  <div className="flex items-center gap-1.5 shrink-0">
                     <button
                       type="button"
                       onClick={() => onToggleSaveItem(item.id, !item.isSaved)}
                       aria-label={item.isSaved ? "Remove bookmark" : "Save item"}
                       title={item.isSaved ? "Saved" : "Save for later"}
-                      className={`p-1.5 sm:p-2.5 rounded-lg sm:rounded-xl border transition-colors cursor-pointer min-w-[32px] min-h-[32px] sm:min-w-[40px] sm:min-h-[40px] flex items-center justify-center ${
+                      className={`p-2 rounded-xl border transition-colors cursor-pointer min-w-[40px] min-h-[40px] flex items-center justify-center ${
                         item.isSaved
                           ? "border-[var(--accent-border)] bg-[var(--accent-light)] text-[var(--accent-pill-text)]"
                           : "border-[var(--bento-border)] bg-[var(--bento-elevated)] text-[var(--bento-muted)] hover:text-[var(--bento-text)]"
@@ -241,7 +234,7 @@ export const ArtistPersonalizedFeedView: React.FC<ArtistPersonalizedFeedViewProp
                         onClick={() => onDismissItem(item.id, "restore")}
                         aria-label="Restore item"
                         title="Restore to feed"
-                        className="p-1.5 sm:p-2.5 rounded-lg sm:rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] text-emerald-500 hover:border-emerald-500/50 cursor-pointer min-w-[32px] min-h-[32px] sm:min-w-[40px] sm:min-h-[40px] flex items-center justify-center"
+                        className="p-2 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] text-emerald-500 hover:border-emerald-500/50 cursor-pointer min-w-[40px] min-h-[40px] flex items-center justify-center"
                       >
                         <RotateCcw className="w-3.5 h-3.5" />
                       </button>
@@ -251,7 +244,7 @@ export const ArtistPersonalizedFeedView: React.FC<ArtistPersonalizedFeedViewProp
                         onClick={() => onDismissItem(item.id, "dismissed")}
                         aria-label="Dismiss item"
                         title="Dismiss"
-                        className="p-1.5 sm:p-2.5 rounded-lg sm:rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] text-[var(--bento-subtle)] hover:text-rose-500 cursor-pointer min-w-[32px] min-h-[32px] sm:min-w-[40px] sm:min-h-[40px] flex items-center justify-center"
+                        className="p-2 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] text-[var(--bento-subtle)] hover:text-rose-500 cursor-pointer min-w-[40px] min-h-[40px] flex items-center justify-center"
                       >
                         <X className="w-3.5 h-3.5" />
                       </button>
@@ -259,25 +252,25 @@ export const ArtistPersonalizedFeedView: React.FC<ArtistPersonalizedFeedViewProp
                   </div>
                 </div>
 
-                <p className="text-[11px] sm:text-xs text-[var(--bento-muted)] leading-relaxed line-clamp-2 sm:line-clamp-3">
+                <p className="text-xs text-[var(--bento-muted)] leading-relaxed line-clamp-3">
                   {item.summary}
                 </p>
 
-                <div className="pt-1 text-[10px] sm:text-[11px] text-[var(--bento-subtle)] space-y-1">
+                <div className="pt-1 text-[11px] text-[var(--bento-subtle)] space-y-1">
                   <p className="line-clamp-2">
                     <strong className="text-[var(--bento-text)] font-semibold">Why you see this:</strong>{" "}
                     {item.whyRecommended}
                   </p>
                   {item.matchSignals.length > 0 && (
-                    <p className="font-mono text-[9px] sm:text-[10px] text-[var(--bento-subtle)] truncate">
+                    <p className="font-mono text-[10px] text-[var(--bento-subtle)] truncate">
                       {item.matchSignals.join(" · ")}
                     </p>
                   )}
                 </div>
               </div>
 
-              <div className="pt-2.5 sm:pt-3 border-t border-[var(--bento-border)] flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                <span className="text-[10px] sm:text-[11px] text-[var(--bento-subtle)] tabular-nums truncate">
+              <div className="pt-3 border-t border-[var(--bento-border)] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                <span className="text-[11px] text-[var(--bento-subtle)] tabular-nums truncate">
                   {item.deadline ? `Closes ${item.deadline.slice(0, 10)}` : "Active match"}
                 </span>
 
@@ -286,7 +279,7 @@ export const ArtistPersonalizedFeedView: React.FC<ArtistPersonalizedFeedViewProp
                     href={item.externalUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center justify-center gap-1 rounded-lg sm:rounded-xl bg-theme-accent px-2.5 sm:px-3.5 py-1.5 sm:py-2 text-[11px] sm:text-xs font-bold min-h-[34px] sm:min-h-[44px] w-full sm:w-auto"
+                    className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-theme-accent px-3.5 py-2 text-xs font-bold min-h-[40px] sm:min-h-[44px] w-full sm:w-auto"
                   >
                     <span className="truncate">{item.ctaLabel}</span>
                     <ArrowUpRight className="w-3.5 h-3.5 shrink-0" />
@@ -295,7 +288,7 @@ export const ArtistPersonalizedFeedView: React.FC<ArtistPersonalizedFeedViewProp
                   <button
                     type="button"
                     onClick={() => onOpenItem(item)}
-                    className="inline-flex items-center justify-center gap-1 rounded-lg sm:rounded-xl bg-theme-accent px-2.5 sm:px-3.5 py-1.5 sm:py-2 text-[11px] sm:text-xs font-bold cursor-pointer min-h-[34px] sm:min-h-[44px] w-full sm:w-auto"
+                    className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-theme-accent px-3.5 py-2 text-xs font-bold cursor-pointer min-h-[40px] sm:min-h-[44px] w-full sm:w-auto"
                   >
                     <span className="truncate">{item.ctaLabel}</span>
                     <ArrowRight className="w-3.5 h-3.5 shrink-0" />

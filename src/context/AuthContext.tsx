@@ -58,51 +58,84 @@ interface AuthContextType {
   updateActiveWorkspace: (updated: Workspace) => void;
 }
 
+const AUTH_HINT_KEY = "kh_auth_hint_v1";
+
+function tokenSignature(tok: string | null): string {
+  if (!tok) return "";
+  return `${tok.slice(0, 12)}:${tok.length}`;
+}
+
+interface AuthSessionHint {
+  sig: string;
+  user: User;
+  workspaces: Workspace[];
+  activeWorkspace: Workspace | null;
+  isDemo: boolean;
+  ts: number;
+}
+
+function readAuthHint(tok: string | null): AuthSessionHint | null {
+  if (!tok || typeof window === "undefined") return null;
+  try {
+    const raw = window.sessionStorage.getItem(AUTH_HINT_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as AuthSessionHint;
+    if (!parsed || parsed.sig !== tokenSignature(tok)) return null;
+    if (Date.now() - Number(parsed.ts || 0) > 15 * 60 * 1000) return null;
+    if (!parsed.user?.id) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function writeAuthHint(
+  tok: string | null,
+  user: User | null,
+  workspaces: Workspace[],
+  activeWorkspace: Workspace | null,
+  isDemo: boolean
+): void {
+  if (typeof window === "undefined") return;
+  try {
+    if (!tok || !user) {
+      window.sessionStorage.removeItem(AUTH_HINT_KEY);
+      return;
+    }
+    const payload: AuthSessionHint = {
+      sig: tokenSignature(tok),
+      user,
+      workspaces,
+      activeWorkspace,
+      isDemo,
+      ts: Date.now(),
+    };
+    window.sessionStorage.setItem(AUTH_HINT_KEY, JSON.stringify(payload));
+  } catch {
+    // storage unavailable
+  }
+}
+
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [user, setUser] = useState<User | null>(null);
-  const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
-  const [activeWorkspace, setActiveWorkspace] = useState<Workspace | null>(null);
-  const [token, setToken] = useState<string | null>(getStoredToken());
-  const [isLoading, setIsLoading] = useState<boolean>(true);
+  const initialToken = getStoredToken();
+  const initialHint = readAuthHint(initialToken);
+
+  const [user, setUser] = useState<User | null>(initialHint?.user ?? null);
+  const [workspaces, setWorkspaces] = useState<Workspace[]>(initialHint?.workspaces ?? []);
+  const [activeWorkspace, setActiveWorkspace] = useState<Workspace | null>(
+    initialHint?.activeWorkspace ?? null
+  );
+  const [token, setToken] = useState<string | null>(initialToken);
+  const [isLoading, setIsLoading] = useState<boolean>(Boolean(initialToken && !initialHint));
   const [isOnboardingOpen, setIsOnboardingOpen] = useState<boolean>(false);
   const [onboardingOptions, setOnboardingOptions] = useState<OnboardingModalOptions>({});
-  const [isDemo, setIsDemo] = useState<boolean>(false);
-
-  const initAuth = async () => {
-    setIsLoading(true);
-    const storedToken = getStoredToken();
-    setToken(storedToken);
-
-    // If no token exists, do not auto-login or fabricate a session
-    if (!storedToken) {
-      setUser(null);
-      setWorkspaces([]);
-      setActiveWorkspace(null);
-      setIsLoading(false);
-      return;
-    }
-
-    try {
-      const res = await api.auth.me();
-      setUser(res.user);
-      const artistWorkspaces = artistWorkspacesOnly(res.workspaces);
-      setWorkspaces(artistWorkspaces);
-      setActiveWorkspace(activeArtistWorkspace(res.activeWorkspace, artistWorkspaces, res.user.defaultWorkspaceId));
-      setToken(getStoredToken());
-      setIsDemo(Boolean(res.isDemo || res.user?.email?.toLowerCase().endsWith("@keedohub.demo")));
-    } catch (err) {
-      // Invalid or expired token: clear token and reset session. A missing or
-      // invalid token always means unauthenticated — never a fallback account.
-      resetAuthState();
-    } finally {
-      setIsLoading(false);
-    }
-  };
+  const [isDemo, setIsDemo] = useState<boolean>(Boolean(initialHint?.isDemo));
 
   const resetAuthState = useCallback(() => {
     setStoredToken(null);
+    writeAuthHint(null, null, [], null, false);
     setUser(null);
     setWorkspaces([]);
     setActiveWorkspace(null);
@@ -112,15 +145,58 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setIsDemo(false);
   }, []);
 
+  const initAuth = useCallback(async () => {
+    const storedToken = getStoredToken();
+    setToken(storedToken);
+
+    // If no token exists, do not auto-login or fabricate a session
+    if (!storedToken) {
+      writeAuthHint(null, null, [], null, false);
+      setUser(null);
+      setWorkspaces([]);
+      setActiveWorkspace(null);
+      setIsLoading(false);
+      return;
+    }
+
+    const hasHint = Boolean(readAuthHint(storedToken));
+    if (!hasHint) {
+      setIsLoading(true);
+    }
+
+    try {
+      const res = await api.auth.me();
+      const artistWorkspaces = artistWorkspacesOnly(res.workspaces);
+      const activeWs = activeArtistWorkspace(
+        res.activeWorkspace,
+        artistWorkspaces,
+        res.user.defaultWorkspaceId
+      );
+      const demoFlag = Boolean(res.isDemo || res.user?.email?.toLowerCase().endsWith("@keedohub.demo"));
+      const freshToken = getStoredToken();
+      setUser(res.user);
+      setWorkspaces(artistWorkspaces);
+      setActiveWorkspace(activeWs);
+      setToken(freshToken);
+      setIsDemo(demoFlag);
+      writeAuthHint(freshToken, res.user, artistWorkspaces, activeWs, demoFlag);
+    } catch {
+      // Invalid or expired token: clear token and reset session immediately.
+      resetAuthState();
+    } finally {
+      setIsLoading(false);
+    }
+  }, [resetAuthState]);
+
   useEffect(() => {
-    initAuth();
+    void initAuth();
     // A 401 anywhere in the app (expired/invalid token) must immediately reset
     // the session to unauthenticated and surface the login screen — never a
     // substitute account.
     const handleExpired = () => resetAuthState();
     window.addEventListener(AUTH_EXPIRED_EVENT, handleExpired);
     return () => window.removeEventListener(AUTH_EXPIRED_EVENT, handleExpired);
-  }, [resetAuthState]);
+  }, [initAuth, resetAuthState]);
 
   const openOnboarding = (options: OnboardingModalOptions = {}) => {
     setOnboardingOptions(options);
@@ -174,12 +250,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setUser(res.user);
       const artistWorkspaces = artistWorkspacesOnly(res.workspaces);
       setWorkspaces(artistWorkspaces);
-      const activeWorkspace = activeArtistWorkspace(res.activeWorkspace, artistWorkspaces, res.user.defaultWorkspaceId);
-      setActiveWorkspace(activeWorkspace);
-      setToken(getStoredToken());
+      const activeWs = activeArtistWorkspace(res.activeWorkspace, artistWorkspaces, res.user.defaultWorkspaceId);
+      setActiveWorkspace(activeWs);
+      const tok = getStoredToken();
+      setToken(tok);
       const demoFlag = Boolean(res.isDemo);
       setIsDemo(demoFlag);
-      void syncPendingHandoffIfAny(activeWorkspace?.id, demoFlag);
+      writeAuthHint(tok, res.user, artistWorkspaces, activeWs, demoFlag);
+      void syncPendingHandoffIfAny(activeWs?.id, demoFlag);
       return res.user;
     } finally {
       setIsLoading(false);
@@ -191,12 +269,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setIsLoading(true);
     try {
       const res = await api.auth.demo("artist");
+      const artistWorkspaces = artistWorkspacesOnly([res.workspace]);
+      const activeWs = activeArtistWorkspace(res.workspace, artistWorkspaces);
+      const tok = getStoredToken();
       setUser(res.user);
-      setWorkspaces(artistWorkspacesOnly([res.workspace]));
-      setActiveWorkspace(activeArtistWorkspace(res.workspace, artistWorkspacesOnly([res.workspace])));
-      setToken(getStoredToken());
-      // Mark as demo in state for UI labeling
+      setWorkspaces(artistWorkspaces);
+      setActiveWorkspace(activeWs);
+      setToken(tok);
       setIsDemo(true);
+      writeAuthHint(tok, res.user, artistWorkspaces, activeWs, true);
       return res.user;
     } catch (err: any) {
       console.error("[Auth] Demo login failed:", err);
@@ -211,12 +292,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setIsLoading(true);
     try {
       const res = await api.auth.demoAdmin();
-      setUser(res.user);
       const artistWorkspaces = artistWorkspacesOnly(res.workspaces);
+      const activeWs = activeArtistWorkspace(res.activeWorkspace, artistWorkspaces, res.user?.defaultWorkspaceId);
+      const tok = getStoredToken();
+      setUser(res.user);
       setWorkspaces(artistWorkspaces);
-      setActiveWorkspace(activeArtistWorkspace(res.activeWorkspace, artistWorkspaces, res.user?.defaultWorkspaceId));
-      setToken(getStoredToken());
+      setActiveWorkspace(activeWs);
+      setToken(tok);
       setIsDemo(true);
+      writeAuthHint(tok, res.user, artistWorkspaces, activeWs, true);
       return res.user;
     } catch (err: any) {
       console.error("[Auth] Demo admin login failed:", err);
@@ -275,9 +359,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setUser(res.user);
       const artistWorkspaces = artistWorkspacesOnly(res.workspaces);
       setWorkspaces(artistWorkspaces);
-      setActiveWorkspace(activeArtistWorkspace(res.activeWorkspace, artistWorkspaces, res.user.defaultWorkspaceId));
-      setToken(getStoredToken());
+      const activeWs = activeArtistWorkspace(res.activeWorkspace, artistWorkspaces, res.user.defaultWorkspaceId);
+      setActiveWorkspace(activeWs);
+      const tok = getStoredToken();
+      setToken(tok);
       setIsDemo(false);
+      writeAuthHint(tok, res.user, artistWorkspaces, activeWs, false);
 
       if (res.activeWorkspace?.id) {
         void syncPendingHandoffIfAny(res.activeWorkspace.id, false);
@@ -321,9 +408,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setUser(res.user);
       const artistWorkspaces = artistWorkspacesOnly(res.workspaces);
       setWorkspaces(artistWorkspaces);
-      setActiveWorkspace(activeArtistWorkspace(res.activeWorkspace, artistWorkspaces, res.user.defaultWorkspaceId));
-      setToken(getStoredToken());
-      setIsDemo(Boolean(res.isDemo || res.user?.email?.toLowerCase().endsWith("@keedohub.demo")));
+      const activeWs = activeArtistWorkspace(res.activeWorkspace, artistWorkspaces, res.user.defaultWorkspaceId);
+      setActiveWorkspace(activeWs);
+      const tok = getStoredToken();
+      setToken(tok);
+      const demoFlag = Boolean(res.isDemo || res.user?.email?.toLowerCase().endsWith("@keedohub.demo"));
+      setIsDemo(demoFlag);
+      writeAuthHint(tok, res.user, artistWorkspaces, activeWs, demoFlag);
     } catch (err) {
       // Invalid/expired token: reset to unauthenticated immediately.
       console.error("[Auth] Failed to refresh user:", err);

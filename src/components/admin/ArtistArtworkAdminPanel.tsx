@@ -416,7 +416,7 @@ export const ArtistArtworkAdminPanel: React.FC<{
         type: "success",
         text: saved.release
           ? `Approved, saved (${saved.exportedDimensions}), and applied to release "${saved.release.title}".`
-          : `Approved and saved (${saved.exportedDimensions}) to artist media library.`,
+          : `Approved and dropped (${saved.exportedDimensions}) into artist's Cover Vault for release selection.`,
       });
       await loadWorkspaceStudio(selectedWorkspaceId);
     } catch (err: any) {
@@ -1039,6 +1039,16 @@ export const ArtistArtworkAdminPanel: React.FC<{
                                   >
                                     <Check className="w-3 h-3" />
                                     <span>Approve &amp; Apply Cover</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={studioBusy}
+                                    onClick={() => void handleApproveAndApplyCover(rev.id, false)}
+                                    className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/40 bg-emerald-500/10 hover:bg-emerald-500/20 px-2.5 py-1 text-[11px] font-semibold text-emerald-300 cursor-pointer"
+                                    title="Save standalone music cover art so the artist can pick it when creating a release"
+                                  >
+                                    <Sparkles className="w-3 h-3" />
+                                    <span>Drop to Cover Vault</span>
                                   </button>
                                   <button
                                     type="button"

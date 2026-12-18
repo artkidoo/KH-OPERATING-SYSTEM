@@ -170,7 +170,8 @@ export function WorkspaceShell({
     if (s === "review") return "review";
     if (s === "projects") return "projects";
     if (s === "library") return "library";
-    return "requests";
+    if (s === "requests") return "requests";
+    return "overview";
   };
 
   interface BreadcrumbItem {
