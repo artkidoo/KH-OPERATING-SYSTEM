@@ -118,6 +118,8 @@ export const CmsAdminTab: React.FC<CmsAdminTabProps> = ({
   const [featured, setFeatured] = useState(false);
   const [seoTitle, setSeoTitle] = useState("");
   const [seoDescription, setSeoDescription] = useState("");
+  const [editingSourceReleaseId, setEditingSourceReleaseId] = useState("");
+  const [editingSources, setEditingSources] = useState<Array<{ label: string; url: string }>>([]);
   const [uploadingCover, setUploadingCover] = useState(false);
 
   // Public Site Banner State (persisted via platform settings)
@@ -322,6 +324,8 @@ export const CmsAdminTab: React.FC<CmsAdminTabProps> = ({
     setFeatured(false);
     setSeoTitle("");
     setSeoDescription("");
+    setEditingSourceReleaseId("");
+    setEditingSources([]);
   };
 
   const loadPostForEdit = (post: CmsBlogPost) => {
@@ -351,6 +355,8 @@ export const CmsAdminTab: React.FC<CmsAdminTabProps> = ({
     setFeatured(Boolean(post.featured));
     setSeoTitle(post.seoTitle || "");
     setSeoDescription(post.seoDescription || "");
+    setEditingSourceReleaseId(post.sourceReleaseId || "");
+    setEditingSources(Array.isArray(post.sources) ? post.sources : []);
   };
 
   const handleCoverFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -1272,6 +1278,32 @@ export const CmsAdminTab: React.FC<CmsAdminTabProps> = ({
                   <span className="text-[11px] text-amber-500 font-mono">Support Tier: Read Only</span>
                 )}
               </div>
+
+              {editingSourceReleaseId && (
+                <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2.5 text-xs space-y-1">
+                  <div className="font-semibold text-emerald-500">
+                    Synced from Release Dispatch ({editingSourceReleaseId})
+                  </div>
+                  <p className="text-[11px] text-theme-muted">
+                    Genre, location, collaborator credits, and verified DSP links automatically sync when the release is updated or verified.
+                  </p>
+                  {editingSources.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5 pt-1">
+                      {editingSources.map((src, idx) => (
+                        <a
+                          key={`${src.label}-${idx}`}
+                          href={src.url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="px-2 py-0.5 rounded border border-theme-main bg-theme-elevated text-[10px] font-mono text-theme-main hover:text-theme-accent"
+                        >
+                          {src.label}
+                        </a>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
 
               <div className="space-y-3">
                 <div>

@@ -258,7 +258,8 @@ export const Header: React.FC<HeaderProps> = ({
 
             </div>
 
-            {/* Center: Desktop Primary Navigation */}
+            {/* Center: Desktop Primary Navigation (Public Marketing Only) */}
+            {!isWorkspaceTab(activeTab) && (
             <nav
               aria-label="Public navigation"
               className="hidden lg:flex items-center gap-1"
@@ -362,6 +363,7 @@ export const Header: React.FC<HeaderProps> = ({
                 Contact
               </button>
             </nav>
+            )}
 
             {/* Right: Restrained Utilities + Auth / Workspace Actions */}
             <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
@@ -524,18 +526,33 @@ export const Header: React.FC<HeaderProps> = ({
                             <span>Connected Music</span>
                           </button>
 
-                          <button
-                            id="user-menu-workspace-btn"
-                            type="button"
-                            onClick={() => {
-                              setActiveTab("command-center");
-                              setIsUserMenuOpen(false);
-                            }}
-                            className="sm:hidden w-full flex items-center gap-2 px-2.5 py-1.5 rounded-xl text-xs text-[var(--bento-text)] hover:bg-[var(--bento-elevated)] transition-colors cursor-pointer"
-                          >
-                            <HardDrive className="w-3.5 h-3.5 text-[var(--accent-pill-text)]" />
-                            <span>My Workspace</span>
-                          </button>
+                          {!isWorkspaceTab(activeTab) ? (
+                            <button
+                              id="user-menu-workspace-btn"
+                              type="button"
+                              onClick={() => {
+                                setActiveTab("command-center");
+                                setIsUserMenuOpen(false);
+                              }}
+                              className="sm:hidden w-full flex items-center gap-2 px-2.5 py-1.5 rounded-xl text-xs text-[var(--bento-text)] hover:bg-[var(--bento-elevated)] transition-colors cursor-pointer"
+                            >
+                              <HardDrive className="w-3.5 h-3.5 text-[var(--accent-pill-text)]" />
+                              <span>My Workspace</span>
+                            </button>
+                          ) : (
+                            <button
+                              id="user-menu-public-site-btn"
+                              type="button"
+                              onClick={() => {
+                                setActiveTab("overview");
+                                setIsUserMenuOpen(false);
+                              }}
+                              className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-xl text-xs text-[var(--bento-text)] hover:bg-[var(--bento-elevated)] transition-colors cursor-pointer"
+                            >
+                              <BookOpen className="w-3.5 h-3.5 text-[var(--bento-muted)]" />
+                              <span>Back to Website</span>
+                            </button>
+                          )}
 
                           <button
                             type="button"
@@ -553,17 +570,27 @@ export const Header: React.FC<HeaderProps> = ({
                     )}
                   </div>
 
-                  <button
-                    id="header-get-started-btn"
-                    type="button"
-                    onClick={() => setActiveTab("command-center")}
-                    className={`hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold font-['Space_Grotesk'] transition-all cursor-pointer border shrink-0 bg-theme-accent text-[var(--accent-text)] border-[var(--accent-border)] ${
-                      isWorkspaceTab(activeTab) ? "ring-1 ring-[var(--accent-border)] shadow-xs" : ""
-                    }`}
-                  >
-                    <HardDrive className="w-3.5 h-3.5" />
-                    <span>{isWorkspaceTab(activeTab) ? "Workspace" : "My workspace"}</span>
-                  </button>
+                  {!isWorkspaceTab(activeTab) ? (
+                    <button
+                      id="header-get-started-btn"
+                      type="button"
+                      onClick={() => setActiveTab("command-center")}
+                      className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold font-['Space_Grotesk'] transition-all cursor-pointer border shrink-0 bg-theme-accent text-[var(--accent-text)] border-[var(--accent-border)]"
+                    >
+                      <HardDrive className="w-3.5 h-3.5" />
+                      <span>My workspace</span>
+                    </button>
+                  ) : (
+                    <button
+                      id="header-exit-workspace-btn"
+                      type="button"
+                      onClick={() => setActiveTab("overview")}
+                      className="hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-semibold text-[var(--bento-muted)] hover:text-[var(--bento-text)] hover:bg-[var(--bento-elevated)] border border-[var(--bento-border)] transition-colors cursor-pointer shrink-0 whitespace-nowrap"
+                      title="Return to public website"
+                    >
+                      <span>Back to Site</span>
+                    </button>
+                  )}
                 </>
               ) : (
                 <div className="flex items-center gap-1.5 sm:gap-2 ml-0.5">
@@ -590,7 +617,8 @@ export const Header: React.FC<HeaderProps> = ({
           </div>
         </div>
 
-        {/* Mobile / Tablet Scrollable Header Menu Bar (< lg) */}
+        {/* Mobile / Tablet Scrollable Header Menu Bar (< lg, Public Marketing Only) */}
+        {!isWorkspaceTab(activeTab) && (
         <div className="lg:hidden border-t border-[var(--bento-border)] bg-[var(--bento-bg)] px-3.5 py-2 overflow-x-auto scrollbar-none flex items-center gap-1.5 whitespace-nowrap">
           <button
             type="button"
@@ -680,6 +708,7 @@ export const Header: React.FC<HeaderProps> = ({
             Contact
           </button>
         </div>
+        )}
       </header>
     </>
   );

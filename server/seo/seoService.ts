@@ -376,8 +376,15 @@ export function runSeoAudit(requestOrigin?: string): SeoAuditReport {
   const excludedPortfolio = allPortfolio.length - publicPortfolio.length;
   const routeEntries = getResolvedRouteSeoEntries(cfg);
   const indexableRoutes = routeEntries.filter((r) => r.indexable);
+  const publicArtistDiscovery = db.getPublicDiscoverySitemapEntries();
+  const publicArtistsCount = publicArtistDiscovery.artists.length;
+  const publicReleasesCount = publicArtistDiscovery.releases.length;
   const sitemapUrlCount =
-    indexableRoutes.length + publishedPosts.length + publicPortfolio.length;
+    indexableRoutes.length +
+    publishedPosts.length +
+    publicPortfolio.length +
+    publicArtistsCount +
+    publicReleasesCount;
 
   const hasValidSiteUrl = /^https?:\/\/[^/]+/i.test(cfg.siteUrl || "");
   const hasDesc = (cfg.defaultDescription || "").trim().length >= 80;
@@ -393,6 +400,22 @@ export function runSeoAudit(requestOrigin?: string): SeoAuditReport {
   const portfolioMissingMetadataCount = publicPortfolio.filter(
     (p) => !p.title?.trim() || !p.summary?.trim() || !p.slug?.trim() || !p.deliverables?.length
   ).length;
+
+  const artistDiscoveryMissingRoutes: string[] = [];
+  for (const entry of publicArtistDiscovery.artists) {
+    const artist = db.getPublicArtistBySlug(entry.slug)?.artist;
+    if (!artist) continue;
+    if (!artist.genre?.trim() || !artist.location?.trim()) {
+      artistDiscoveryMissingRoutes.push(`/artist/${entry.slug}`);
+    }
+  }
+  for (const entry of publicArtistDiscovery.releases) {
+    const rel = db.getPublicReleaseBySlug(entry.slug)?.release;
+    if (!rel) continue;
+    if (!rel.genre?.trim() || !rel.coverUrl?.trim()) {
+      artistDiscoveryMissingRoutes.push(`/r/${entry.slug}`);
+    }
+  }
 
   // Verify declared navigation paths cleanly against public SEO paths + dynamic collections
   const knownPublicSet = new Set(PUBLIC_SEO_PATHS.map((r) => r.path));
@@ -474,7 +497,16 @@ export function runSeoAudit(requestOrigin?: string): SeoAuditReport {
       id: "robots_sitemap",
       label: "Dynamic /robots.txt & /sitemap.xml",
       status: brokenLinks.length === 0 ? "pass" : "warning",
-      detail: `${sitemapUrlCount} verified public URLs indexed; ${DISALLOWED_CRAWL_PREFIXES.length} private/admin prefixes blocked; ${excludedPosts + excludedPortfolio} draft or confidential records excluded.`,
+      detail: `${sitemapUrlCount} verified public URLs indexed (${publicArtistsCount} artists, ${publicReleasesCount} releases); ${DISALLOWED_CRAWL_PREFIXES.length} private/admin prefixes blocked; ${excludedPosts + excludedPortfolio} draft or confidential records excluded.`,
+    },
+    {
+      id: "artist_release_discovery",
+      label: "Public Artist & Release SEO Discovery",
+      status: artistDiscoveryMissingRoutes.length === 0 ? "pass" : "warning",
+      detail:
+        publicArtistsCount + publicReleasesCount === 0
+          ? "No public artist or release pages opted in yet; Schema.org MusicGroup/MusicRecording/MusicAlbum ready when enabled."
+          : `${publicArtistsCount} public artist page(s) and ${publicReleasesCount} public release page(s) indexed with MusicGroup/MusicRecording/MusicAlbum structured data.`,
     },
     {
       id: "portfolio_confidentiality",
@@ -553,6 +585,15 @@ export function runSeoAudit(requestOrigin?: string): SeoAuditReport {
       remediation: "Fill missing titles, excerpts/summaries, slugs, and deliverables in Portfolio & Blog CMS.",
     });
   }
+  if (artistDiscoveryMissingRoutes.length > 0) {
+    actionableIssues.push({
+      id: "issue_artist_release_discovery",
+      severity: "info",
+      title: `${artistDiscoveryMissingRoutes.length} public artist or release page(s) can improve SEO genre, location, or cover coverage`,
+      affectedRoutes: artistDiscoveryMissingRoutes.slice(0, 8),
+      remediation: "Ensure primary genre and location are filled in Artist DNA and release artwork is attached for rich MusicGroup / MusicRecording snippets.",
+    });
+  }
   if (hasGa4 && !ga4Check.valid) {
     actionableIssues.push({
       id: "issue_ga4_invalid",
@@ -615,6 +656,8 @@ export function runSeoAudit(requestOrigin?: string): SeoAuditReport {
     publicRoutesCount: PUBLIC_SEO_PATHS.length,
     publishedBlogPostsCount: publishedPosts.length,
     publishedPortfolioCount: publicPortfolio.length,
+    publishedArtistsCount: publicArtistsCount,
+    publishedReleasesCount: publicReleasesCount,
     excludedDraftOrConfidentialCount: excludedPosts + excludedPortfolio,
     sitemapUrlCount,
     robotsConfigured: true,
@@ -628,6 +671,9 @@ export function runSeoAudit(requestOrigin?: string): SeoAuditReport {
       "FAQPage",
       "Article",
       "CreativeWork",
+      "MusicGroup",
+      "MusicRecording",
+      "MusicAlbum",
     ],
     checks,
     actionableIssues,
@@ -641,6 +687,9 @@ export function runSeoAudit(requestOrigin?: string): SeoAuditReport {
       publishedPortfolioItems: publicPortfolio.length,
       portfolioMissingMetadataCount,
       unapprovedOrConfidentialCount: excludedPortfolio,
+      publishedArtistsCount: publicArtistsCount,
+      publishedReleasesCount: publicReleasesCount,
+      artistReleaseMissingMetadataCount: artistDiscoveryMissingRoutes.length,
     },
     brokenLinks,
     verifiedNavigationPaths,

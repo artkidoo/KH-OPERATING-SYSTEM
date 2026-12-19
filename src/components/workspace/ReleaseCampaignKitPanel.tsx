@@ -77,7 +77,7 @@ export function ReleaseCampaignKitPanel({
   const callbacksRef = useRef({ onNotify, onUpdated });
   callbacksRef.current = { onNotify, onUpdated };
   const [viewMode, setViewMode] = useState<"kit" | "calendar" | "promo_pack">("kit");
-  const [stageFilter, setStageFilter] = useState<"all" | "pre_release" | "launch" | "post_release">("all");
+  const [stageFilter, setStageFilter] = useState<"all" | "pre_release" | "launch" | "post_release" | "streaming_motion">("all");
   const [showPostedHistory, setShowPostedHistory] = useState(false);
   const [selectedVariantByKey, setSelectedVariantByKey] = useState<Record<string, string>>({});
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -283,6 +283,16 @@ export function ReleaseCampaignKitPanel({
           if (stageFilter === "pre_release" && !st.includes("pre")) return false;
           if (stageFilter === "launch" && !st.includes("launch") && !st.includes("release_day")) return false;
           if (stageFilter === "post_release" && !st.includes("post")) return false;
+          if (stageFilter === "streaming_motion") {
+            const k = (d.key || "").toLowerCase();
+            const isStreamingMotion =
+              k.includes("spotify_canvas") ||
+              k.includes("apple_music_motion") ||
+              k.includes("visualizer") ||
+              k.includes("streaming") ||
+              d.videoStatus === "rendered_mp4";
+            if (!isStreamingMotion) return false;
+          }
         }
         return true;
       }),
@@ -358,8 +368,16 @@ export function ReleaseCampaignKitPanel({
     );
   }
 
-  // State B: Assembled & awaiting Founder approval
-  if (!pkg.delivered || pkg.status !== "delivered") {
+  // State B: Assembled & 0 items approved yet (locked until at least 1 deliverable or promo poster is approved)
+  const unlockedRolloutCount = pkg.deliverables?.length || 0;
+  const unlockedPromoCount = pkg.promoPack?.posts?.length || 0;
+  const hasUnlockedContent =
+    Boolean(pkg.delivered) ||
+    pkg.status === "delivered" ||
+    unlockedRolloutCount > 0 ||
+    unlockedPromoCount > 0;
+
+  if (!hasUnlockedContent) {
     return (
       <div className="bento-card p-5 space-y-4">
         <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-center">
@@ -367,7 +385,7 @@ export function ReleaseCampaignKitPanel({
             <BundlePackThumbnail
               title={`${release.title} Rollout`}
               subtitle={`${pkg.earliestScheduledDate} → ${pkg.latestScheduledDate}`}
-              badgeText="IN REVIEW"
+              badgeText="LOCKED · REVIEW"
               countLabel={`${pkg.qcSummary.totalDeliverables} + 10`}
               tone="amber"
             />
@@ -375,12 +393,17 @@ export function ReleaseCampaignKitPanel({
           <div className="md:col-span-8 space-y-2">
             <div className="inline-flex items-center gap-2 font-mono text-[10px] font-bold uppercase text-amber-400">
               <Clock className="w-3.5 h-3.5" />
-              <span>Campaign Package In Founder Review</span>
+              <span>Locked — Pending Admin Approval</span>
             </div>
             <h3 className="text-base font-bold text-[var(--bento-text)]">
               {pkg.qcSummary.totalDeliverables}-Item Rollout Kit + 10-Post Promo Pack
             </h3>
-            <p className="text-xs text-[var(--bento-muted)]">{pkg.statusMessage}</p>
+            <p className="text-xs text-[var(--bento-muted)]">
+              {pkg.statusMessage || "Assembled and attached to this release. Each asset and 1080×1080 promo poster unlocks immediately as Admin approves it."}
+            </p>
+            <p className="text-[11px] text-amber-300/90 font-medium">
+              Lock reason: Pending Admin approval — individual items unlock here immediately as they are approved.
+            </p>
             <div className="flex flex-wrap items-center gap-3 text-[11px] font-mono text-[var(--bento-subtle)] pt-1">
               <span>{pkg.qcSummary.approvedCount} / {pkg.qcSummary.totalDeliverables} Approved</span>
               <span>·</span>
@@ -409,8 +432,10 @@ export function ReleaseCampaignKitPanel({
     );
   }
 
-  // State C: Delivered Campaign Kit & Interactive 30-Day Calendar
+  // State C: Unlocked / Delivered Campaign Kit & Interactive 30-Day Calendar
   const totalCount = pkg.deliverables.length;
+  const fullPackageTotal = pkg.qcSummary?.totalDeliverables || totalCount;
+  const lockedList = pkg.lockedDeliverables || [];
   const pct = totalCount > 0 ? Math.round((postedCount / totalCount) * 100) : 0;
 
   return (
@@ -420,13 +445,17 @@ export function ReleaseCampaignKitPanel({
         <div className="space-y-1">
           <div className="inline-flex items-center gap-2 font-mono text-[10px] font-bold uppercase tracking-[0.16em] text-emerald-400">
             <ShieldCheck className="w-3.5 h-3.5" />
-            <span>Founder-Approved 30-Day Campaign Kit · Delivered</span>
+            <span>
+              {pkg.delivered
+                ? "Approved / Final · Delivered 30-Day Campaign Kit"
+                : `Partially Unlocked · ${totalCount}/${fullPackageTotal} Rollout Assets Ready`}
+            </span>
           </div>
           <h3 className="text-lg font-bold text-[var(--bento-text)]">
             {release.title} — Rollout Kit &amp; 30-Day Posting Calendar
           </h3>
           <p className="text-xs text-[var(--bento-muted)]">
-            {pkg.earliestScheduledDate} → {pkg.latestScheduledDate} ({pkg.campaignSpanDays}-day schedule) · {postedCount} of {totalCount} items posted ({pct}%)
+            {pkg.earliestScheduledDate} → {pkg.latestScheduledDate} ({pkg.campaignSpanDays}-day schedule) · {postedCount} of {totalCount} unlocked items posted ({pct}%)
           </p>
         </div>
 
@@ -466,7 +495,7 @@ export function ReleaseCampaignKitPanel({
               }`}
             >
               <Grid className="w-3.5 h-3.5 inline mr-1" />
-              10-Post Promo Pack ({pkg.promoPack.posts.length})
+              10-Post Promo Pack ({pkg.promoPack.posts.length}/{pkg.promoPack.qcSummary?.totalPosts || 10})
             </button>
           )}
         </div>
@@ -549,6 +578,7 @@ export function ReleaseCampaignKitPanel({
                 { id: "all", label: "All Active" },
                 { id: "pre_release", label: "Pre-Release" },
                 { id: "launch", label: "Release Day" },
+                { id: "streaming_motion", label: "Streaming & Motion" },
                 { id: "post_release", label: "Post-Release" },
               ] as const
             ).map((cat) => (
@@ -556,7 +586,7 @@ export function ReleaseCampaignKitPanel({
                 key={cat.id}
                 type="button"
                 onClick={() => setStageFilter(cat.id)}
-                className={`rounded-lg px-2.5 py-1 text-[11px] font-bold cursor-pointer ${
+                className={`rounded-lg px-2.5 py-1 text-[11px] font-bold cursor-pointer whitespace-nowrap ${
                   stageFilter === cat.id
                     ? "bg-theme-accent text-white"
                     : "border border-[var(--bento-border)] bg-[var(--bento-bg)] text-[var(--bento-muted)] hover:text-[var(--bento-text)]"
@@ -588,10 +618,14 @@ export function ReleaseCampaignKitPanel({
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="space-y-1">
                 <h4 className="text-sm font-bold text-[var(--bento-text)]">
-                  Complete 10-Post Artist Promo Pack · 1080×1080 Square Exports
+                  {pkg.promoPack.posts.length >= (pkg.promoPack.qcSummary?.totalPosts || 10)
+                    ? "Complete 10-Post Artist Promo Pack · 1080×1080 Square Exports"
+                    : `Artist Promo Pack · ${pkg.promoPack.posts.length}/10 Approved Posters Unlocked`}
                 </h4>
                 <p className="text-xs text-[var(--bento-muted)]">
-                  Individually download any design at full 1080×1080 resolution, download the contact sheet, or grab the complete ZIP archive.
+                  {pkg.promoPack.posts.length >= (pkg.promoPack.qcSummary?.totalPosts || 10)
+                    ? "Individually download any design at full 1080×1080 resolution, download the contact sheet, or grab the complete ZIP archive."
+                    : `${pkg.lockedPromoCount || (10 - pkg.promoPack.posts.length)} poster(s) still awaiting Admin approval. Approved posters below are ready to preview and download now.`}
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -603,24 +637,28 @@ export function ReleaseCampaignKitPanel({
                   <Edit3 className="w-3.5 h-3.5" />
                   <span>{showPromoDetails ? "Close Details Form" : "Add Real Show / Tour Details"}</span>
                 </button>
-                <button
-                  type="button"
-                  disabled={Boolean(downloadingKey)}
-                  onClick={() => void handleDownloadPromo("contact_sheet")}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-3 py-2 text-xs font-bold text-[var(--bento-text)] cursor-pointer disabled:opacity-50"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  <span>Contact Sheet</span>
-                </button>
-                <button
-                  type="button"
-                  disabled={Boolean(downloadingKey)}
-                  onClick={() => void handleDownloadPromo("zip")}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-theme-accent px-4 py-2 text-xs font-bold text-white cursor-pointer disabled:opacity-50"
-                >
-                  <Package className="w-3.5 h-3.5" />
-                  <span>Download Complete Pack (.zip)</span>
-                </button>
+                {pkg.promoPack.posts.length >= (pkg.promoPack.qcSummary?.totalPosts || 10) && (
+                  <>
+                    <button
+                      type="button"
+                      disabled={Boolean(downloadingKey)}
+                      onClick={() => void handleDownloadPromo("contact_sheet")}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-3 py-2 text-xs font-bold text-[var(--bento-text)] cursor-pointer disabled:opacity-50"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>Contact Sheet</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={Boolean(downloadingKey)}
+                      onClick={() => void handleDownloadPromo("zip")}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-theme-accent px-4 py-2 text-xs font-bold text-white cursor-pointer disabled:opacity-50"
+                    >
+                      <Package className="w-3.5 h-3.5" />
+                      <span>Download Complete Pack (.zip)</span>
+                    </button>
+                  </>
+                )}
               </div>
             </div>
 
@@ -678,14 +716,17 @@ export function ReleaseCampaignKitPanel({
             )}
           </div>
 
-          {/* Contact Sheet Preview */}
-          <div className="rounded-2xl border border-[var(--bento-border)] bg-black overflow-hidden">
-            <img
-              src={pkg.promoPack.contactSheetUrl}
-              alt={`${release.title} 10-Post Contact Sheet`}
-              className="w-full h-auto object-contain"
-            />
-          </div>
+          {/* Contact Sheet Preview (shown when all 10 posters are unlocked) */}
+          {pkg.promoPack.contactSheetUrl &&
+            pkg.promoPack.posts.length >= (pkg.promoPack.qcSummary?.totalPosts || 10) && (
+              <div className="rounded-2xl border border-[var(--bento-border)] bg-black overflow-hidden">
+                <img
+                  src={pkg.promoPack.contactSheetUrl}
+                  alt={`${release.title} 10-Post Contact Sheet`}
+                  className="w-full h-auto object-contain"
+                />
+              </div>
+            )}
 
           {/* 10 Promo Post Cards */}
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
@@ -1031,6 +1072,39 @@ export function ReleaseCampaignKitPanel({
             );
           })}
         </div>
+          )}
+
+          {lockedList.length > 0 && (
+            <div className="rounded-2xl border border-amber-500/25 bg-[var(--bento-bg)] p-4 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs font-bold text-amber-300 flex items-center gap-1.5">
+                  <Clock className="w-3.5 h-3.5" />
+                  <span>Awaiting Admin Approval ({lockedList.length} remaining items)</span>
+                </p>
+                <span className="text-[10px] font-mono text-[var(--bento-muted)]">
+                  Unlocks individually as approved · Non-blocking across phases
+                </span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                {lockedList.map((lk) => (
+                  <div
+                    key={lk.key}
+                    className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)]/60 p-2.5 space-y-1"
+                  >
+                    <div className="flex items-center justify-between gap-2 text-[10px] font-mono">
+                      <span className="text-[var(--accent-pill-text)] font-bold">
+                        {lk.offsetLabel} · {lk.stageLabel}
+                      </span>
+                      <span className="text-amber-400">Locked</span>
+                    </div>
+                    <p className="text-xs font-semibold text-[var(--bento-text)] truncate">{lk.title}</p>
+                    <p className="text-[10px] text-[var(--bento-muted)] truncate">
+                      {lk.lockReason || "Locked — Pending Admin Approval"}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            </div>
           )}
 
           {showPostedHistory && postedDeliverables.length > 0 && (

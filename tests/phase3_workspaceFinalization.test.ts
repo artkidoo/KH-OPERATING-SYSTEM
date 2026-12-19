@@ -349,7 +349,11 @@ describe("PHASE 3 — WORKSPACE FINALIZATION, DOCUMENTS, MEMBERSHIP, RBAC & KH C
     assert.equal(docsSrc.includes("adminNotes"), false, "Must not render adminNotes in DocumentsHub");
     assert.equal(docsSrc.includes("Custom Request"), false, "Must remove obsolete Custom Request button");
     assert.equal(docsSrc.includes("Browse Document Gallery"), false, "Must remove obsolete tab button");
-    assert.ok(docsSrc.includes("Rights & Admin") && docsSrc.includes("Career") && docsSrc.includes("Press"));
+    assert.ok(
+      docsSrc.includes("Contracts & Splits") &&
+        docsSrc.includes("Clearances & Rights") &&
+        docsSrc.includes("Release & Press")
+    );
 
     const membershipSrc = fs.readFileSync(
       path.resolve("src/components/MembershipView.tsx"),

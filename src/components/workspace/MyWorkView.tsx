@@ -1140,7 +1140,12 @@ export function MyWorkView({
             />
           )}
 
-          {subTab === "library" && <LibraryView onNotify={onNotify} />}
+          {subTab === "library" && (
+            <LibraryView
+              onNotify={onNotify}
+              onOpenVault={() => onNavigateSection?.("promotion-deliverables")}
+            />
+          )}
         </Suspense>
       )}
     </div>

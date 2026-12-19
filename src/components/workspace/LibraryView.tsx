@@ -102,8 +102,10 @@ function inferDownloadFilename(asset: any): string {
 
 export function LibraryView({
   onNotify,
+  onOpenVault,
 }: {
   onNotify: (m: string, t?: "success" | "info" | "error") => void;
+  onOpenVault?: () => void;
 }) {
   const { assets, projects, releases, creativeRequests, saveAsset, isLoading = false } = useWorkspace();
   const { identity } = useMembership();
@@ -295,14 +297,11 @@ export function LibraryView({
   };
 
   const tabs: { key: ViewTab; label: string }[] = [
-    { key: "all", label: "All Assets" },
+    { key: "all", label: "All Files" },
     { key: "by_release", label: "By Release" },
-    { key: "by_project", label: "By Project" },
-    { key: "by_category", label: "By Category" },
-    { key: "by_request", label: "By Request" },
-    { key: "approved", label: "Approved" },
+    { key: "final_deliverables", label: "Final / Approved" },
     { key: "in_review", label: "In Review" },
-    { key: "final_deliverables", label: "Final Deliverables" },
+    { key: "by_category", label: "By Category" },
   ];
 
   const groupedSections = (() => {
@@ -336,25 +335,35 @@ export function LibraryView({
       <div className="bento-card-highlight p-4 sm:p-6 shadow-sm">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
-            <span className="text-[10px] font-bold tracking-[0.2em] text-[var(--accent-pill-text)] uppercase">
-              DELIVERED CREATIVE ASSETS
+            <span className="text-[10px] font-mono font-bold tracking-[0.18em] text-[var(--accent-pill-text)] uppercase">
+              Source Uploads &amp; Master Files
             </span>
-            <h1 className="mt-1 text-xl sm:text-2xl md:text-3xl font-bold text-[var(--bento-text)] tracking-tight">
-              My Assets
+            <h1 className="mt-1 text-xl sm:text-2xl font-bold text-[var(--bento-text)] tracking-tight">
+              File Library
             </h1>
             <p className="mt-1 text-xs text-[var(--bento-muted)]">
-              All finished creative deliverables produced by KeedoHub Studio for your releases, campaigns, and artist career—organized by release, project, request, format, and delivery date.
+              Working source uploads (audio masters, cover files) alongside delivered studio files. Visit Asset Vault for approved campaign packs.
             </p>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {onOpenVault && (
+              <button
+                type="button"
+                onClick={onOpenVault}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-3 py-2 text-xs font-semibold text-[var(--bento-text)] hover:border-[var(--accent-border)] cursor-pointer whitespace-nowrap"
+              >
+                <Layers className="w-3.5 h-3.5 text-[var(--accent-pill-text)]" />
+                <span>Asset Vault (Finals)</span>
+              </button>
+            )}
             <button
               onClick={() => fileRef.current?.click()}
               disabled={busy}
               className="bg-theme-accent inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold disabled:opacity-50 transition-colors cursor-pointer shadow-sm whitespace-nowrap"
             >
               <Upload className="w-3.5 h-3.5" />
-              {busy ? "Uploading..." : "Upload Asset"}
+              {busy ? "Uploading..." : "Upload File"}
             </button>
             <input
               ref={fileRef}

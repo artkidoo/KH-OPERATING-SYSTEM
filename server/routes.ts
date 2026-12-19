@@ -2167,7 +2167,7 @@ apiRouter.post("/workspaces/:workspaceId/releases", requireAuth, requireWorkspac
     return res.status(403).json({ error: "Forbidden: Insufficient permissions to create releases" });
   }
   const { 
-    title, artistName, genre, subgenres, releaseType, releaseDate, status, 
+    title, artistName, genre, primaryGenre, secondaryGenres, subgenres, releaseType, releaseDate, status, 
     coverUrl, coverAssetId, audioUrl, audioAssetId, phases, checklist, 
     dspPitch, presaveSlug, presaveData, lyrics, splits, epkData, 
     masterAudioDetails, upc, isrc, narrative, marketingBudget, currency, projectId,
@@ -2186,10 +2186,28 @@ apiRouter.post("/workspaces/:workspaceId/releases", requireAuth, requireWorkspac
     workspaceRecord?.name ||
     "";
   const resolvedGenre =
+    (typeof primaryGenre === "string" ? primaryGenre.trim() : "") ||
     (typeof genre === "string" ? genre.trim() : "") ||
+    artistDna?.primaryGenre ||
     artistDna?.genre ||
     workspaceRecord?.genreOrNiche ||
     "Afro-Fusion";
+  const rawSecondaryGenres = Array.isArray(secondaryGenres)
+    ? secondaryGenres
+    : Array.isArray(subgenres)
+    ? subgenres
+    : Array.isArray(artistDna?.secondaryGenres)
+    ? artistDna.secondaryGenres
+    : Array.isArray(artistDna?.subgenres)
+    ? artistDna.subgenres
+    : [];
+  const resolvedSecondaryGenres = Array.from(
+    new Set(
+      rawSecondaryGenres
+        .map((g: unknown) => String(g || "").trim())
+        .filter((g: string) => g && g.toLowerCase() !== resolvedGenre.toLowerCase())
+    )
+  );
 
   if (!title || !resolvedArtistName) {
     return res.status(400).json({ error: "Track title and artist name are required" });
@@ -2261,7 +2279,9 @@ apiRouter.post("/workspaces/:workspaceId/releases", requireAuth, requireWorkspac
       title,
       artistName: resolvedArtistName,
       genre: resolvedGenre,
-      subgenres: Array.isArray(subgenres) ? subgenres : [],
+      primaryGenre: resolvedGenre,
+      secondaryGenres: resolvedSecondaryGenres,
+      subgenres: resolvedSecondaryGenres,
       releaseType: releaseType || "Single",
       releaseDate: releaseDate || new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().split("T")[0],
       status: status || "planning",
@@ -2458,6 +2478,86 @@ function handleUpdateRelease(req: AuthenticatedRequest, res: Response) {
   if (!streamCheck.ok) return res.status(400).json({ error: streamCheck.error });
   const preSaveCheck = validateAssetUrlField(req.body?.preSaveLink, "preSaveLink");
   if (!preSaveCheck.ok) return res.status(400).json({ error: preSaveCheck.error });
+  const preSaveUrlCheck = validateAssetUrlField(req.body?.preSaveUrl, "preSaveUrl");
+  if (!preSaveUrlCheck.ok) return res.status(400).json({ error: preSaveUrlCheck.error });
+  const smartLinkUrlCheck = validateAssetUrlField(req.body?.smartLinkUrl, "smartLinkUrl");
+  if (!smartLinkUrlCheck.ok) return res.status(400).json({ error: smartLinkUrlCheck.error });
+  if (req.body?.distributionStatus !== undefined) {
+    const validDistStatuses = new Set(["not_started", "pending_delivery", "submitted", "live"]);
+    if (!validDistStatuses.has(req.body.distributionStatus)) {
+      return res.status(400).json({
+        error: "Invalid distributionStatus. Expected 'not_started', 'pending_delivery', 'submitted', or 'live'.",
+      });
+    }
+  }
+  if (req.body?.dspLinks !== undefined) {
+    if (!req.body.dspLinks || typeof req.body.dspLinks !== "object" || Array.isArray(req.body.dspLinks)) {
+      return res.status(400).json({ error: "dspLinks must be an object" });
+    }
+    const sanitizedDspLinks: Record<string, string> = {};
+    for (const dspKey of ["spotify", "appleMusic", "youtube", "audiomack", "boomplay", "deezer", "tidal", "distributorUrl"]) {
+      const rawVal = (req.body.dspLinks as any)[dspKey];
+      if (rawVal === undefined) continue;
+      const trimmed = typeof rawVal === "string" ? rawVal.trim() : "";
+      if (trimmed) {
+        const chk = validateAssetUrlField(trimmed, `dspLinks.${dspKey}`);
+        if (!chk.ok) return res.status(400).json({ error: chk.error });
+        sanitizedDspLinks[dspKey] = trimmed;
+      } else {
+        sanitizedDspLinks[dspKey] = "";
+      }
+    }
+    req.body.dspLinks = sanitizedDspLinks;
+  }
+  if (req.body?.playlistPitches !== undefined) {
+    if (!Array.isArray(req.body.playlistPitches)) {
+      return res.status(400).json({ error: "playlistPitches must be an array" });
+    }
+    const validPitchStatuses = new Set(["planned", "pitched", "added", "declined"]);
+    req.body.playlistPitches = req.body.playlistPitches
+      .filter((p: any) => p && typeof p === "object" && String(p.targetPlaylist || "").trim())
+      .slice(0, 40)
+      .map((p: any) => ({
+        id: sanitizePlainText(String(p.id || `pitch_${Date.now()}`)).slice(0, 64),
+        targetPlaylist: sanitizePlainText(String(p.targetPlaylist || "")).slice(0, 140),
+        ...(p.curatorOrChannel ? { curatorOrChannel: sanitizePlainText(String(p.curatorOrChannel)).slice(0, 120) } : {}),
+        pitchAngle: sanitizePlainText(String(p.pitchAngle || "")).slice(0, 320),
+        status: validPitchStatuses.has(p.status) ? p.status : "planned",
+        ...(p.notes ? { notes: sanitizePlainText(String(p.notes)).slice(0, 500) } : {}),
+        updatedAt: new Date().toISOString(),
+      }));
+  }
+  if (req.body?.collaboratorCredits !== undefined) {
+    if (!Array.isArray(req.body.collaboratorCredits)) {
+      return res.status(400).json({ error: "collaboratorCredits must be an array" });
+    }
+    const validShareStatuses = new Set(["pending", "ready", "shared"]);
+    req.body.collaboratorCredits = req.body.collaboratorCredits
+      .filter((c: any) => c && typeof c === "object" && String(c.name || "").trim())
+      .slice(0, 30)
+      .map((c: any) => ({
+        id: sanitizePlainText(String(c.id || `collab_${Date.now()}`)).slice(0, 64),
+        name: sanitizePlainText(String(c.name || "")).slice(0, 120),
+        role: sanitizePlainText(String(c.role || "Collaborator")).slice(0, 80),
+        ...(c.handle ? { handle: sanitizePlainText(String(c.handle)).slice(0, 80) } : {}),
+        shareStatus: validShareStatuses.has(c.shareStatus) ? c.shareStatus : "pending",
+        ...(c.platform ? { platform: sanitizePlainText(String(c.platform)).slice(0, 60) } : {}),
+      }));
+  }
+  if (req.body?.audioHookAngle !== undefined) {
+    const rawHook = req.body.audioHookAngle;
+    if (!rawHook || typeof rawHook !== "object" || Array.isArray(rawHook)) {
+      return res.status(400).json({ error: "audioHookAngle must be an object" });
+    }
+    const durationNum = Number(rawHook.hookDurationSec);
+    req.body.audioHookAngle = {
+      ...(rawHook.hookTimestamp !== undefined ? { hookTimestamp: sanitizePlainText(String(rawHook.hookTimestamp || "")).slice(0, 32) } : {}),
+      ...(Number.isFinite(durationNum) && durationNum > 0 && durationNum <= 180 ? { hookDurationSec: Math.round(durationNum) } : {}),
+      ...(rawHook.hookLine !== undefined ? { hookLine: sanitizePlainText(String(rawHook.hookLine || "")).slice(0, 280) } : {}),
+      ...(rawHook.campaignAngle !== undefined ? { campaignAngle: sanitizePlainText(String(rawHook.campaignAngle || "")).slice(0, 360) } : {}),
+      ...(rawHook.beatNotes !== undefined ? { beatNotes: sanitizePlainText(String(rawHook.beatNotes || "")).slice(0, 360) } : {}),
+    };
+  }
   if (Array.isArray(req.body?.referenceImages)) {
     for (const refImg of req.body.referenceImages) {
       if (refImg && !isSafeAssetUrl(refImg)) {
@@ -3622,6 +3722,98 @@ apiRouter.put(
   }
 );
 
+apiRouter.put(
+  "/admin/releases/:releaseId/distribution",
+  requireAuth,
+  requireAdmin(["super_admin", "admin"]),
+  async (req: AuthenticatedRequest, res: Response) => {
+    const { releaseId } = req.params;
+    const allWorkspaces = db.getAllWorkspaces();
+    let targetRelease: any = null;
+    let workspaceId = "";
+    for (const ws of allWorkspaces) {
+      const found = db.getReleases(ws.id, { includeArchived: true }).find((r) => r.id === releaseId);
+      if (found) {
+        targetRelease = found;
+        workspaceId = ws.id;
+        break;
+      }
+    }
+    if (!targetRelease || !workspaceId) {
+      return res.status(404).json({ error: "Release not found" });
+    }
+
+    const body = req.body || {};
+    const validDistStatuses = new Set(["not_started", "pending_delivery", "submitted", "live"]);
+    if (body.distributionStatus !== undefined && !validDistStatuses.has(body.distributionStatus)) {
+      return res.status(400).json({ error: "Invalid distributionStatus" });
+    }
+    const preSaveCheck = validateAssetUrlField(body.preSaveUrl, "preSaveUrl");
+    if (!preSaveCheck.ok) return res.status(400).json({ error: preSaveCheck.error });
+    const smartLinkCheck = validateAssetUrlField(body.smartLinkUrl, "smartLinkUrl");
+    if (!smartLinkCheck.ok) return res.status(400).json({ error: smartLinkCheck.error });
+
+    const sanitizedDspLinks: Record<string, string> = {};
+    if (body.dspLinks !== undefined) {
+      if (!body.dspLinks || typeof body.dspLinks !== "object" || Array.isArray(body.dspLinks)) {
+        return res.status(400).json({ error: "dspLinks must be an object" });
+      }
+      for (const dspKey of ["spotify", "appleMusic", "youtube", "audiomack", "boomplay", "deezer", "tidal", "distributorUrl"]) {
+        const rawVal = body.dspLinks[dspKey];
+        if (rawVal === undefined) continue;
+        const trimmed = typeof rawVal === "string" ? rawVal.trim() : "";
+        if (trimmed) {
+          const chk = validateAssetUrlField(trimmed, `dspLinks.${dspKey}`);
+          if (!chk.ok) return res.status(400).json({ error: chk.error });
+          sanitizedDspLinks[dspKey] = trimmed;
+        } else {
+          sanitizedDspLinks[dspKey] = "";
+        }
+      }
+    }
+
+    const updated = db.updateRelease(releaseId, workspaceId, {
+      ...(body.distributionStatus !== undefined ? { distributionStatus: body.distributionStatus } : {}),
+      ...(body.preSaveUrl !== undefined ? { preSaveUrl: preSaveCheck.value || "" } : {}),
+      ...(body.smartLinkUrl !== undefined ? { smartLinkUrl: smartLinkCheck.value || "" } : {}),
+      ...(body.dspLinks !== undefined ? { dspLinks: sanitizedDspLinks } : {}),
+      distributionVerifiedAt: new Date().toISOString(),
+      distributionVerifiedBy: req.user!.fullName || req.user!.email || "KeedoHub Admin",
+    });
+
+    try {
+      syncPublishedReleaseCultureAnnouncement(db, updated);
+    } catch {
+      // Non-blocking culture announcement sync
+    }
+
+    db.createAdminAuditLog({
+      adminUserId: req.user!.id,
+      adminEmail: req.user!.email,
+      adminName: req.user!.fullName,
+      adminRole: req.user!.systemRole || "admin",
+      action: "RELEASE_DISTRIBUTION_VERIFIED",
+      targetType: "release",
+      targetId: releaseId,
+      targetName: updated.title,
+      details: {
+        workspaceId,
+        distributionStatus: updated.distributionStatus,
+        dspKeys: Object.keys(updated.dspLinks || {}).filter((k) => Boolean((updated.dspLinks as any)?.[k])),
+      },
+      ipAddress: req.ip || "127.0.0.1",
+      result: "success",
+    });
+
+    try {
+      await db.flushPersistence();
+    } catch {
+      return res.status(503).json({ error: "Persistence write failed", code: "PERSISTENCE_WRITE_FAILED" });
+    }
+    return res.json({ success: true, release: updated });
+  }
+);
+
 apiRouter.post(
   "/workspaces/:workspaceId/audio/:assetId/access-token",
   requireAuth,
@@ -3842,11 +4034,11 @@ apiRouter.get(
       return res.status(404).json({ error: "Delivered campaign kit not found" });
     }
     const pkg = release.campaignPackage as any;
-    if (pkg.status !== "delivered") {
-      return res.status(409).json({ error: "Campaign kit deliverables become downloadable after Founder approval and delivery." });
-    }
     const deliverable = (pkg.deliverables || []).find((d: any) => d.key === deliverableKey);
     if (!deliverable) return res.status(404).json({ error: "Deliverable not found" });
+    if (pkg.status !== "delivered" && deliverable.approvalStatus !== "approved") {
+      return res.status(409).json({ error: "Campaign kit deliverables become downloadable after Founder approval and delivery." });
+    }
 
     const safeFilePrefix = `${release.id}_${deliverable.key}`.replace(/[^a-zA-Z0-9_-]/g, "_");
     if (format === "png") {
@@ -3884,7 +4076,7 @@ apiRouter.get(
   }
 );
 
-// --- Artist 10-Post Promo Pack Routes (Strict Post-Delivery Privacy Gate) ---
+// --- Artist 10-Post Promo Pack Routes (Strict Pre-Approval Gate, Non-Blocking Individual Unlock) ---
 apiRouter.put(
   "/workspaces/:workspaceId/releases/:releaseId/promo-pack/details",
   requireAuth,
@@ -3900,7 +4092,8 @@ apiRouter.put(
       return res.status(404).json({ error: "Campaign kit not found for this release" });
     }
     const pkg = release.campaignPackage as any;
-    if (pkg.status !== "delivered") {
+    const hasApprovedPromo = Array.isArray(pkg.promoPack?.posts) && pkg.promoPack.posts.some((p: any) => p.approvalStatus === "approved");
+    if (pkg.status !== "delivered" && !hasApprovedPromo) {
       return res.status(409).json({
         error: "Promo Pack customization is unlocked after Founder approval and delivery.",
       });
@@ -3939,7 +4132,8 @@ apiRouter.get(
       return res.status(404).json({ error: "Campaign kit not found" });
     }
     const pkg = release.campaignPackage as any;
-    if (pkg.status !== "delivered") {
+    const hasApprovedPromo = Array.isArray(pkg.promoPack?.posts) && pkg.promoPack.posts.some((p: any) => p.approvalStatus === "approved");
+    if (pkg.status !== "delivered" && !hasApprovedPromo) {
       return res.status(409).json({ error: "Promo Pack contact sheet becomes downloadable after Founder approval and delivery." });
     }
     const buf = readPromoPackContactSheetBuffer(pkg);
@@ -3964,7 +4158,8 @@ apiRouter.get(
       return res.status(404).json({ error: "Campaign kit not found" });
     }
     const pkg = release.campaignPackage as any;
-    if (pkg.status !== "delivered") {
+    const hasUnapprovedPromo = Array.isArray(pkg.promoPack?.posts) && pkg.promoPack.posts.some((p: any) => p.approvalStatus !== "approved");
+    if (pkg.status !== "delivered" && hasUnapprovedPromo) {
       return res.status(409).json({ error: "Complete 10-post Promo Pack ZIP becomes downloadable after Founder approval and delivery." });
     }
     const zipBuf = buildPromoPackZipArchive(pkg);
@@ -3990,11 +4185,11 @@ apiRouter.get(
       return res.status(404).json({ error: "Campaign kit not found" });
     }
     const pkg = release.campaignPackage as any;
-    if (pkg.status !== "delivered") {
-      return res.status(409).json({ error: "Promo Pack posters become downloadable after Founder approval and delivery." });
-    }
     const post = (pkg.promoPack?.posts || []).find((p: any) => p.key === postKey || p.id === postKey);
     if (!post) return res.status(404).json({ error: "Promo Pack post not found" });
+    if (pkg.status !== "delivered" && post.approvalStatus !== "approved") {
+      return res.status(409).json({ error: "Promo Pack posters become downloadable after Founder approval and delivery." });
+    }
     const buf = readPromoPackPostPngBuffer(workspaceId, post);
     if (!buf) return res.status(404).json({ error: "Promo Pack poster PNG missing on disk" });
     const safePrefix = `${release.id}_${String(post.index).padStart(2, "0")}_${post.key}`.replace(/[^a-zA-Z0-9_-]/g, "_");
@@ -4353,8 +4548,32 @@ const handleUpdateArtistDna = (req: AuthenticatedRequest, res: Response) => {
   if (!validation.ok) return res.status(400).json({ error: validation.error });
 
   try {
+    const previousDna = db.getArtistDNA(req.params.workspaceId);
+    const prevPrimaryGenre = String(previousDna?.primaryGenre || previousDna?.genre || "").trim().toLowerCase();
     const updated = db.updateArtistDNA(req.params.workspaceId, body);
-    res.json({ artistDNA: updated });
+    const nextPrimaryGenre = String(updated?.primaryGenre || updated?.genre || "").trim();
+    const nextSecondaryGenres = Array.isArray(updated?.secondaryGenres) ? updated.secondaryGenres : [];
+    let syncedReleasesCount = 0;
+
+    if (body.syncGenreToActiveReleases === true && nextPrimaryGenre) {
+      const releases = db.getReleases(req.params.workspaceId);
+      for (const rel of releases) {
+        if (rel.archived || rel.status === "cancelled" || rel.status === "released") continue;
+        const relGenre = String(rel.primaryGenre || rel.genre || "").trim().toLowerCase();
+        const shouldSync = body.forceSyncGenres === true || !relGenre || (prevPrimaryGenre && relGenre === prevPrimaryGenre);
+        if (shouldSync) {
+          db.updateRelease(rel.id, req.params.workspaceId, {
+            genre: nextPrimaryGenre,
+            primaryGenre: nextPrimaryGenre,
+            secondaryGenres: nextSecondaryGenres,
+            subgenres: nextSecondaryGenres,
+          });
+          syncedReleasesCount++;
+        }
+      }
+    }
+
+    res.json({ artistDNA: updated, syncedReleasesCount });
   } catch (err: any) {
     res.status(400).json({ error: err.message || "Failed to update Artist DNA" });
   }
@@ -6051,12 +6270,14 @@ apiRouter.get(
       });
     }
 
-    // Delivered 30-day Release Campaign Kit deliverables (strictly after founder approval & delivery)
+    // Campaign Kit deliverables (unlocked per approved deliverable or on full package delivery)
     for (const rel of releases) {
       if (filterReleaseId && rel.id !== filterReleaseId) continue;
       const pkg = rel.campaignPackage as any;
-      if (!pkg || pkg.status !== "delivered" || !Array.isArray(pkg.deliverables)) continue;
+      if (!pkg || !Array.isArray(pkg.deliverables)) continue;
+      const isDelivered = pkg.status === "delivered";
       for (const deliv of pkg.deliverables) {
+        if (!isDelivered && deliv.approvalStatus !== "approved") continue;
         items.push({
           id: `campkit:${rel.id}:${deliv.key}`,
           sourceType: "campaign_kit_deliverable",
@@ -6065,7 +6286,12 @@ apiRouter.get(
           format: deliv.primaryDimensions?.label || "",
           specs: deliv.provenanceLabel,
           statusKey: deliv.artistStatus === "posted" ? "completed" : "ready_to_download",
-          statusLabel: deliv.artistStatus === "posted" ? "Posted" : "Ready in Campaign Kit",
+          statusLabel:
+            deliv.artistStatus === "posted"
+              ? "Posted"
+              : isDelivered
+              ? "Ready in Campaign Kit"
+              : "Approved / Ready to Download",
           releaseId: rel.id,
           releaseTitle: rel.title,
           platform: deliv.platformVariants?.[0]?.platform || "Instagram",
@@ -6076,13 +6302,13 @@ apiRouter.get(
           hashtags: deliv.hashtags,
           smartLinkUrl: deliv.smartLinkUrl,
           previewUrl: deliv.visualPreviewUrl,
-          downloadUrl: deliv.visualPreviewUrl,
+          downloadUrl: `/api/workspaces/${encodeURIComponent(workspaceId)}/releases/${encodeURIComponent(rel.id)}/campaign-kit/${encodeURIComponent(deliv.key)}/export?format=png`,
           storyboard: deliv.storyboard,
           deliverableKey: deliv.key,
           artistStatus: deliv.artistStatus,
           deliveryNature: deliv.deliveryNature,
           canReview: false,
-          updatedAt: deliv.artistUpdatedAt || pkg.deliveredAt || pkg.updatedAt,
+          updatedAt: deliv.artistUpdatedAt || deliv.reviewedAt || pkg.deliveredAt || pkg.updatedAt,
         });
       }
     }
@@ -6091,10 +6317,18 @@ apiRouter.get(
 
     const promoPacks = releases
       .filter((rel) => !filterReleaseId || rel.id === filterReleaseId)
-      .filter((rel) => rel.campaignPackage?.status === "delivered" && rel.campaignPackage?.promoPack)
+      .filter((rel) => {
+        const pkg = rel.campaignPackage as any;
+        if (!pkg?.promoPack) return false;
+        return (
+          pkg.status === "delivered" ||
+          (Array.isArray(pkg.promoPack.posts) &&
+            pkg.promoPack.posts.some((p: any) => p.approvalStatus === "approved"))
+        );
+      })
       .map((rel) => {
         const sanitized = sanitizeCampaignPackageForArtist(rel.campaignPackage as any);
-        return sanitized?.promoPack
+        return sanitized?.promoPack && (sanitized.promoPack.posts?.length || 0) > 0
           ? {
               releaseId: rel.id,
               releaseTitle: rel.title,
@@ -8625,6 +8859,10 @@ apiRouter.get(
           releaseType: r.releaseType,
           releaseDate: r.releaseDate,
           releaseStatus: r.status,
+          distributionStatus: r.distributionStatus || "not_started",
+          preSaveUrl: r.preSaveUrl || r.preSaveLink || r.smartLinks?.presave,
+          smartLinkUrl: r.smartLinkUrl || r.streamingLink || r.smartLinks?.custom,
+          dspLinks: r.dspLinks || {},
           hasCover: Boolean(r.coverUrl),
           coverUrl: r.coverUrl,
           hasPackage: Boolean(r.campaignPackage),

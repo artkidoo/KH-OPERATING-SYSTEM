@@ -250,7 +250,7 @@ export interface AdminAuditLogRecord {
   adminName: string;
   adminRole: SystemAdminRole;
   action: string;
-  targetType: 'user' | 'workspace' | 'feature_flag' | 'system' | 'support' | 'security' | 'brand_room' | 'brand_creative_catalog' | 'cms' | 'homepage' | 'creative_request' | 'production_job' | 'asset' | 'billing' | 'document_template' | 'document_request' | 'generated_document' | 'culture_radar' | 'culture_submission' | 'culture_drop' | 'culture_challenge' | 'native_promotion' | 'newsletter' | 'artist_artwork_studio' | 'artist_artwork_direction' | 'artist_artwork_revision' | 'growth_engine' | 'curator_profile' | 'discovery_playlist' | 'playlist_submission' | 'artist_opportunity' | 'moderation_report' | 'release_campaign';
+  targetType: 'user' | 'workspace' | 'feature_flag' | 'system' | 'support' | 'security' | 'brand_room' | 'brand_creative_catalog' | 'cms' | 'homepage' | 'creative_request' | 'production_job' | 'asset' | 'billing' | 'document_template' | 'document_request' | 'generated_document' | 'culture_radar' | 'culture_submission' | 'culture_drop' | 'culture_challenge' | 'native_promotion' | 'newsletter' | 'artist_artwork_studio' | 'artist_artwork_direction' | 'artist_artwork_revision' | 'growth_engine' | 'curator_profile' | 'discovery_playlist' | 'playlist_submission' | 'artist_opportunity' | 'moderation_report' | 'release' | 'release_campaign';
   targetId: string;
   targetName?: string;
   details: string | Record<string, any>;
@@ -579,6 +579,8 @@ export interface ReleaseRecord {
   title: string;
   artistName: string;
   genre: string;
+  primaryGenre?: string;
+  secondaryGenres?: string[];
   subgenres?: string[];
   releaseType: string;
   releaseDate: string;
@@ -633,6 +635,45 @@ export interface ReleaseRecord {
   targetPlatforms?: string[];
   streamingLink?: string;
   preSaveLink?: string;
+  distributionStatus?: 'not_started' | 'pending_delivery' | 'submitted' | 'live';
+  preSaveUrl?: string;
+  smartLinkUrl?: string;
+  dspLinks?: {
+    spotify?: string;
+    appleMusic?: string;
+    youtube?: string;
+    audiomack?: string;
+    boomplay?: string;
+    deezer?: string;
+    tidal?: string;
+    distributorUrl?: string;
+  };
+  distributionVerifiedAt?: string;
+  distributionVerifiedBy?: string;
+  playlistPitches?: Array<{
+    id: string;
+    targetPlaylist: string;
+    curatorOrChannel?: string;
+    pitchAngle: string;
+    status: 'planned' | 'pitched' | 'added' | 'declined';
+    notes?: string;
+    updatedAt?: string;
+  }>;
+  collaboratorCredits?: Array<{
+    id: string;
+    name: string;
+    role: string;
+    handle?: string;
+    shareStatus: 'pending' | 'ready' | 'shared';
+    platform?: string;
+  }>;
+  audioHookAngle?: {
+    hookTimestamp?: string;
+    hookDurationSec?: number;
+    hookLine?: string;
+    campaignAngle?: string;
+    beatNotes?: string;
+  };
   smartLinks?: Record<string, string>;
   destinationMetadata?: Record<string, {
     url: string;
@@ -2191,6 +2232,8 @@ export interface ArtistDNARecord {
   artistIdentity: string;
   story: string;
   genre: string;
+  primaryGenre?: string;
+  secondaryGenres?: string[];
   soundDescription: string;
   audienceDemographics: string;
   voiceAndLanguage: string;
@@ -4960,11 +5003,53 @@ export class Database {
       }
     }
 
+    const normalizedPrimaryGenre = String(
+      releaseData.primaryGenre || releaseData.genre || ""
+    ).trim();
+    const normalizedSecondaryGenres = Array.from(
+      new Set(
+        (Array.isArray(releaseData.secondaryGenres)
+          ? releaseData.secondaryGenres
+          : Array.isArray(releaseData.subgenres)
+          ? releaseData.subgenres
+          : []
+        )
+          .map((g) => String(g || "").trim())
+          .filter((g) => g && g.toLowerCase() !== normalizedPrimaryGenre.toLowerCase())
+      )
+    );
+
     const releaseId = "rel_" + crypto.randomUUID().substring(0, 8);
+    const mergedSmartLinks: Record<string, string> = { ...(releaseData.smartLinks || {}) };
+    const mergedDspLinks: NonNullable<ReleaseRecord["dspLinks"]> = {
+      ...(releaseData.dspLinks || {}),
+    };
+    const resolvedPreSaveUrl = String(
+      releaseData.preSaveUrl || releaseData.preSaveLink || mergedSmartLinks.presave || ""
+    ).trim() || undefined;
+    const resolvedSmartLinkUrl = String(
+      releaseData.smartLinkUrl || releaseData.streamingLink || mergedSmartLinks.custom || ""
+    ).trim() || undefined;
+    if (mergedDspLinks.spotify && !mergedSmartLinks.spotify) mergedSmartLinks.spotify = mergedDspLinks.spotify;
+    else if (mergedSmartLinks.spotify && !mergedDspLinks.spotify) mergedDspLinks.spotify = mergedSmartLinks.spotify;
+    if (mergedDspLinks.appleMusic && !mergedSmartLinks.appleMusic) mergedSmartLinks.appleMusic = mergedDspLinks.appleMusic;
+    else if (mergedSmartLinks.appleMusic && !mergedDspLinks.appleMusic) mergedDspLinks.appleMusic = mergedSmartLinks.appleMusic;
+    if (mergedDspLinks.youtube && !mergedSmartLinks.youtube) mergedSmartLinks.youtube = mergedDspLinks.youtube;
+    else if ((mergedSmartLinks.youtube || mergedSmartLinks.youtubeMusic) && !mergedDspLinks.youtube) mergedDspLinks.youtube = mergedSmartLinks.youtube || mergedSmartLinks.youtubeMusic;
+    if (mergedDspLinks.audiomack && !mergedSmartLinks.audiomack) mergedSmartLinks.audiomack = mergedDspLinks.audiomack;
+    else if (mergedSmartLinks.audiomack && !mergedDspLinks.audiomack) mergedDspLinks.audiomack = mergedSmartLinks.audiomack;
+    if (mergedDspLinks.boomplay && !mergedSmartLinks.boomplay) mergedSmartLinks.boomplay = mergedDspLinks.boomplay;
+    else if (mergedSmartLinks.boomplay && !mergedDspLinks.boomplay) mergedDspLinks.boomplay = mergedSmartLinks.boomplay;
+    if (resolvedPreSaveUrl) mergedSmartLinks.presave = resolvedPreSaveUrl;
+    if (resolvedSmartLinkUrl && !mergedSmartLinks.custom) mergedSmartLinks.custom = resolvedSmartLinkUrl;
+
     const release: ReleaseRecord = {
       id: releaseId,
       workspaceId,
       ...releaseData,
+      genre: normalizedPrimaryGenre || releaseData.genre || "Afro-Fusion",
+      primaryGenre: normalizedPrimaryGenre || releaseData.genre || "Afro-Fusion",
+      secondaryGenres: normalizedSecondaryGenres,
       releaseType: normalizedType,
       releaseDate: safeReleaseDate,
       coverUrl: verifiedCoverUrl,
@@ -4972,9 +5057,24 @@ export class Database {
       audioAssetId: verifiedAudioAssetId,
       tracks: Array.isArray(releaseData.tracks) ? releaseData.tracks : [],
       featuredArtists: Array.isArray(releaseData.featuredArtists) ? releaseData.featuredArtists : [],
-      subgenres: Array.isArray(releaseData.subgenres) ? releaseData.subgenres : [],
+      subgenres: normalizedSecondaryGenres,
       targetPlatforms: Array.isArray(releaseData.targetPlatforms) ? releaseData.targetPlatforms : [],
       referenceImages: Array.isArray(releaseData.referenceImages) ? releaseData.referenceImages : [],
+      distributionStatus:
+        releaseData.distributionStatus ||
+        (resolvedSmartLinkUrl || Object.values(mergedDspLinks).some(Boolean)
+          ? "live"
+          : resolvedPreSaveUrl
+          ? "submitted"
+          : "not_started"),
+      preSaveUrl: resolvedPreSaveUrl,
+      preSaveLink: resolvedPreSaveUrl || releaseData.preSaveLink,
+      smartLinkUrl: resolvedSmartLinkUrl,
+      streamingLink: resolvedSmartLinkUrl || releaseData.streamingLink || mergedDspLinks.spotify,
+      dspLinks: mergedDspLinks,
+      smartLinks: mergedSmartLinks,
+      playlistPitches: Array.isArray(releaseData.playlistPitches) ? releaseData.playlistPitches : [],
+      collaboratorCredits: Array.isArray(releaseData.collaboratorCredits) ? releaseData.collaboratorCredits : [],
       publicEnabled: Boolean(releaseData.publicEnabled),
       publicSlug:
         (typeof releaseData.publicSlug === "string" && releaseData.publicSlug.trim())
@@ -5030,8 +5130,124 @@ export class Database {
       safeUpdates.releaseType = normalizeReleaseType(safeUpdates.releaseType);
     }
 
+    if (safeUpdates.primaryGenre !== undefined || safeUpdates.genre !== undefined) {
+      const nextPrimary = String(safeUpdates.primaryGenre ?? safeUpdates.genre ?? "").trim();
+      if (nextPrimary) {
+        safeUpdates.primaryGenre = nextPrimary;
+        safeUpdates.genre = nextPrimary;
+      }
+    }
+
+    if (safeUpdates.secondaryGenres !== undefined || safeUpdates.subgenres !== undefined) {
+      const currentPrimary = String(safeUpdates.primaryGenre ?? safeUpdates.genre ?? release.primaryGenre ?? release.genre ?? "").trim().toLowerCase();
+      const rawSec = Array.isArray(safeUpdates.secondaryGenres)
+        ? safeUpdates.secondaryGenres
+        : Array.isArray(safeUpdates.subgenres)
+        ? safeUpdates.subgenres
+        : [];
+      const cleanSec = Array.from(
+        new Set(
+          rawSec
+            .map((g: unknown) => String(g || "").trim())
+            .filter((g: string) => g && g.toLowerCase() !== currentPrimary)
+        )
+      );
+      safeUpdates.secondaryGenres = cleanSec;
+      safeUpdates.subgenres = cleanSec;
+    }
+
     if (safeUpdates.publicSlug !== undefined && typeof safeUpdates.publicSlug === "string") {
       safeUpdates.publicSlug = this.buildUniqueReleasePublicSlug(safeUpdates.publicSlug, workspaceId, releaseId);
+    }
+
+    // Bidirectional synchronization across distribution links, legacy streamingLink/preSaveLink, and smartLinks
+    if (
+      safeUpdates.preSaveUrl !== undefined ||
+      safeUpdates.preSaveLink !== undefined ||
+      safeUpdates.smartLinkUrl !== undefined ||
+      safeUpdates.streamingLink !== undefined ||
+      safeUpdates.dspLinks !== undefined ||
+      safeUpdates.smartLinks !== undefined
+    ) {
+      const nextSmartLinks: Record<string, string> = {
+        ...(release.smartLinks || {}),
+        ...(safeUpdates.smartLinks && typeof safeUpdates.smartLinks === "object" ? safeUpdates.smartLinks : {}),
+      };
+      const nextDspLinks: NonNullable<ReleaseRecord["dspLinks"]> = {
+        ...(release.dspLinks || {}),
+        ...(safeUpdates.dspLinks && typeof safeUpdates.dspLinks === "object" ? safeUpdates.dspLinks : {}),
+      };
+
+      const dspPairMap: Array<[keyof NonNullable<ReleaseRecord["dspLinks"]>, string]> = [
+        ["spotify", "spotify"],
+        ["appleMusic", "appleMusic"],
+        ["youtube", "youtube"],
+        ["audiomack", "audiomack"],
+        ["boomplay", "boomplay"],
+      ];
+      for (const [dspKey, smartKey] of dspPairMap) {
+        const fromDsp = safeUpdates.dspLinks && typeof safeUpdates.dspLinks[dspKey] === "string" ? safeUpdates.dspLinks[dspKey].trim() : undefined;
+        const fromSmart = safeUpdates.smartLinks && typeof safeUpdates.smartLinks[smartKey] === "string" ? safeUpdates.smartLinks[smartKey].trim() : undefined;
+        if (fromDsp !== undefined) {
+          if (fromDsp) {
+            nextDspLinks[dspKey] = fromDsp;
+            nextSmartLinks[smartKey] = fromDsp;
+          } else {
+            delete nextDspLinks[dspKey];
+            delete nextSmartLinks[smartKey];
+          }
+        } else if (fromSmart !== undefined) {
+          if (fromSmart) {
+            nextSmartLinks[smartKey] = fromSmart;
+            nextDspLinks[dspKey] = fromSmart;
+          } else {
+            delete nextSmartLinks[smartKey];
+            delete nextDspLinks[dspKey];
+          }
+        }
+      }
+      for (const extraKey of ["deezer", "tidal", "distributorUrl"] as const) {
+        if (safeUpdates.dspLinks && typeof safeUpdates.dspLinks[extraKey] === "string") {
+          const v = safeUpdates.dspLinks[extraKey].trim();
+          if (v) nextDspLinks[extraKey] = v;
+          else delete nextDspLinks[extraKey];
+        }
+      }
+
+      const incomingPreSave =
+        safeUpdates.preSaveUrl !== undefined
+          ? String(safeUpdates.preSaveUrl || "").trim()
+          : safeUpdates.preSaveLink !== undefined
+          ? String(safeUpdates.preSaveLink || "").trim()
+          : safeUpdates.smartLinks?.presave !== undefined
+          ? String(safeUpdates.smartLinks.presave || "").trim()
+          : undefined;
+      if (incomingPreSave !== undefined) {
+        safeUpdates.preSaveUrl = incomingPreSave || undefined;
+        safeUpdates.preSaveLink = incomingPreSave || undefined;
+        if (incomingPreSave) nextSmartLinks.presave = incomingPreSave;
+        else delete nextSmartLinks.presave;
+      }
+
+      const incomingSmart =
+        safeUpdates.smartLinkUrl !== undefined
+          ? String(safeUpdates.smartLinkUrl || "").trim()
+          : safeUpdates.streamingLink !== undefined
+          ? String(safeUpdates.streamingLink || "").trim()
+          : safeUpdates.smartLinks?.custom !== undefined
+          ? String(safeUpdates.smartLinks.custom || "").trim()
+          : undefined;
+      if (incomingSmart !== undefined) {
+        safeUpdates.smartLinkUrl = incomingSmart || undefined;
+        safeUpdates.streamingLink = incomingSmart || nextDspLinks.spotify || undefined;
+        if (incomingSmart) nextSmartLinks.custom = incomingSmart;
+        else delete nextSmartLinks.custom;
+      } else if (!release.streamingLink && nextDspLinks.spotify) {
+        safeUpdates.streamingLink = nextDspLinks.spotify;
+      }
+
+      safeUpdates.dspLinks = nextDspLinks;
+      safeUpdates.smartLinks = nextSmartLinks;
     }
 
     if (safeUpdates.audioAssetId) {
@@ -5485,12 +5701,19 @@ export class Database {
       featuredArtists: string[];
       releaseType: string;
       genre: string;
+      primaryGenre: string;
+      secondaryGenres: string[];
       releaseDate: string;
       coverUrl?: string;
       songStory?: string;
       tracks: Array<{ trackNumber: number; title: string; durationSeconds?: number }>;
       streamingLink?: string;
       preSaveLink?: string;
+      distributionStatus?: ReleaseRecord["distributionStatus"];
+      preSaveUrl?: string;
+      smartLinkUrl?: string;
+      dspLinks: NonNullable<ReleaseRecord["dspLinks"]>;
+      collaboratorCredits: Array<{ id: string; name: string; role: string; handle?: string; platform?: string }>;
       smartLinks: Record<string, string>;
       artistPublicSlug?: string;
       artistBio?: string;
@@ -5524,6 +5747,24 @@ export class Database {
           }))
       : [];
 
+    const primaryGenre = rel.primaryGenre || rel.genre || dna?.genre || "";
+    const secondaryGenres = Array.isArray(rel.secondaryGenres)
+      ? rel.secondaryGenres
+      : Array.isArray(rel.subgenres)
+      ? rel.subgenres
+      : [];
+    const mergedSmartLinks: Record<string, string> = { ...(rel.smartLinks || {}) };
+    const mergedDspLinks: NonNullable<ReleaseRecord["dspLinks"]> = {
+      ...(rel.dspLinks || {}),
+      ...(mergedSmartLinks.spotify && !rel.dspLinks?.spotify ? { spotify: mergedSmartLinks.spotify } : {}),
+      ...(mergedSmartLinks.appleMusic && !rel.dspLinks?.appleMusic ? { appleMusic: mergedSmartLinks.appleMusic } : {}),
+      ...((mergedSmartLinks.youtube || mergedSmartLinks.youtubeMusic) && !rel.dspLinks?.youtube
+        ? { youtube: mergedSmartLinks.youtube || mergedSmartLinks.youtubeMusic }
+        : {}),
+      ...(mergedSmartLinks.audiomack && !rel.dspLinks?.audiomack ? { audiomack: mergedSmartLinks.audiomack } : {}),
+      ...(mergedSmartLinks.boomplay && !rel.dspLinks?.boomplay ? { boomplay: mergedSmartLinks.boomplay } : {}),
+    };
+
     return {
       release: {
         id: rel.id,
@@ -5532,14 +5773,29 @@ export class Database {
         artistName: rel.artistName,
         featuredArtists: rel.featuredArtists || [],
         releaseType: rel.releaseType,
-        genre: rel.genre,
+        genre: primaryGenre,
+        primaryGenre,
+        secondaryGenres,
         releaseDate: rel.releaseDate,
         coverUrl: rel.coverUrl || undefined,
         songStory: rel.songStory || undefined,
         tracks,
-        streamingLink: rel.streamingLink || undefined,
-        preSaveLink: rel.preSaveLink || undefined,
-        smartLinks: rel.smartLinks || {},
+        streamingLink: rel.smartLinkUrl || rel.streamingLink || mergedDspLinks.spotify || undefined,
+        preSaveLink: rel.preSaveUrl || rel.preSaveLink || mergedSmartLinks.presave || undefined,
+        distributionStatus: rel.distributionStatus || "not_started",
+        preSaveUrl: rel.preSaveUrl || rel.preSaveLink || mergedSmartLinks.presave || undefined,
+        smartLinkUrl: rel.smartLinkUrl || rel.streamingLink || mergedSmartLinks.custom || undefined,
+        dspLinks: mergedDspLinks,
+        collaboratorCredits: Array.isArray(rel.collaboratorCredits)
+          ? rel.collaboratorCredits.map((c) => ({
+              id: c.id,
+              name: c.name,
+              role: c.role,
+              ...(c.handle ? { handle: c.handle } : {}),
+              ...(c.platform ? { platform: c.platform } : {}),
+            }))
+          : [],
+        smartLinks: mergedSmartLinks,
         artistPublicSlug: artistSlug,
         artistBio: dna?.bio || undefined,
         location: dna?.location || undefined,
@@ -5554,6 +5810,8 @@ export class Database {
       name: string;
       stageName: string;
       genre: string;
+      primaryGenre: string;
+      secondaryGenres: string[];
       subgenre?: string;
       location?: string;
       bio?: string;
@@ -5575,9 +5833,15 @@ export class Database {
         releaseType: string;
         releaseDate: string;
         genre: string;
+        primaryGenre?: string;
+        secondaryGenres?: string[];
         coverUrl?: string;
         streamingLink?: string;
         preSaveLink?: string;
+        distributionStatus?: ReleaseRecord["distributionStatus"];
+        preSaveUrl?: string;
+        smartLinkUrl?: string;
+        dspLinks?: ReleaseRecord["dspLinks"];
       }>;
     };
   } | null {
@@ -5606,20 +5870,34 @@ export class Database {
             title: r.title,
             releaseType: r.releaseType,
             releaseDate: r.releaseDate,
-            genre: r.genre,
+            genre: r.primaryGenre || r.genre,
+            primaryGenre: r.primaryGenre || r.genre,
+            secondaryGenres: r.secondaryGenres || r.subgenres || [],
             coverUrl: r.coverUrl || undefined,
-            streamingLink: r.streamingLink || undefined,
-            preSaveLink: r.preSaveLink || undefined,
+            streamingLink: r.smartLinkUrl || r.streamingLink || r.dspLinks?.spotify || undefined,
+            preSaveLink: r.preSaveUrl || r.preSaveLink || r.smartLinks?.presave || undefined,
+            distributionStatus: r.distributionStatus || "not_started",
+            preSaveUrl: r.preSaveUrl || r.preSaveLink || r.smartLinks?.presave || undefined,
+            smartLinkUrl: r.smartLinkUrl || r.streamingLink || r.smartLinks?.custom || undefined,
+            dspLinks: r.dspLinks || {},
           }));
         const followerCount = this.getArtistFollowCount(row.workspaceId);
+        const primaryGenre = norm.primaryGenre || norm.genre || "";
+        const secondaryGenres = Array.isArray(norm.secondaryGenres)
+          ? norm.secondaryGenres
+          : norm.subgenre
+          ? String(norm.subgenre).split(/[,/•]/).map((s) => s.trim()).filter(Boolean)
+          : [];
         return {
           artist: {
             workspaceId: row.workspaceId,
             slug: String(norm.publicSlug),
             name: norm.artistName || ws.name,
             stageName: norm.stageName || norm.artistName || ws.name,
-            genre: norm.genre || "",
-            subgenre: norm.subgenre || undefined,
+            genre: primaryGenre,
+            primaryGenre,
+            secondaryGenres,
+            subgenre: norm.subgenre || secondaryGenres.join(", ") || undefined,
             location: norm.location || undefined,
             bio: norm.bio || undefined,
             visualMood: norm.creativeDirection?.visualMood || norm.visualPersonality || undefined,
@@ -6114,6 +6392,10 @@ export class Database {
     const safeUpdates = stripImmutableFields(updates);
     applyArtistDnaProfilePatch(dna, safeUpdates);
     dna.updatedAt = new Date().toISOString();
+    if (dna.genre && ws && ws.genreOrNiche !== dna.genre) {
+      ws.genreOrNiche = dna.genre;
+      ws.updatedAt = dna.updatedAt;
+    }
     this.save();
     return normalizeArtistDnaRecord(dna, ws);
   }
@@ -16348,14 +16630,40 @@ function applyArtistDnaProfilePatch(dna: ArtistDNARecord, patch: Record<string, 
     if (!patch.story) dna.story = patch.bio;
   }
   if (patch.story !== undefined) dna.story = patch.story;
-  if (patch.genre !== undefined) dna.genre = patch.genre;
+  if (patch.primaryGenre !== undefined) {
+    const cleanPrimary = String(patch.primaryGenre || "").trim();
+    dna.genre = cleanPrimary;
+    dna.primaryGenre = cleanPrimary;
+    prefs.primaryGenre = cleanPrimary;
+  }
+  if (patch.genre !== undefined) {
+    const cleanGenre = String(patch.genre || "").trim();
+    dna.genre = cleanGenre;
+    if (patch.primaryGenre === undefined) {
+      dna.primaryGenre = cleanGenre;
+      prefs.primaryGenre = cleanGenre;
+    }
+  }
   if (patch.subgenre !== undefined) {
     prefs.subgenre = patch.subgenre;
     if (!patch.soundDescription) dna.soundDescription = patch.subgenre;
   }
-  if (Array.isArray(patch.subgenres)) {
-    prefs.subgenres = patch.subgenres;
-    if (!prefs.subgenre && patch.subgenres.length > 0) prefs.subgenre = patch.subgenres.join(", ");
+  if (Array.isArray(patch.secondaryGenres) || Array.isArray(patch.subgenres)) {
+    const activePrimary = String(dna.primaryGenre || dna.genre || "").trim().toLowerCase();
+    const rawList = Array.isArray(patch.secondaryGenres) ? patch.secondaryGenres : patch.subgenres;
+    const cleaned: string[] = Array.from(
+      new Set<string>(
+        (rawList as unknown[])
+          .map((g: unknown) => String(g || "").trim())
+          .filter((g: string) => Boolean(g) && g.toLowerCase() !== activePrimary)
+      )
+    ).slice(0, 8);
+    dna.secondaryGenres = cleaned;
+    prefs.secondaryGenres = cleaned;
+    prefs.subgenres = cleaned;
+    if (patch.subgenre === undefined && !prefs.subgenre && cleaned.length > 0) {
+      prefs.subgenre = cleaned.join(", ");
+    }
   }
   if (patch.soundDescription !== undefined) dna.soundDescription = patch.soundDescription;
   if (patch.audienceDemographics !== undefined) dna.audienceDemographics = patch.audienceDemographics;
@@ -16516,13 +16824,24 @@ function normalizeArtistDnaRecord(dna: ArtistDNARecord, ws?: WorkspaceRecord): A
       "",
   };
 
+  const primaryGenre = String(prefs.primaryGenre || dna.primaryGenre || dna.genre || ws?.genreOrNiche || "").trim();
+  const secondaryGenres =
+    Array.isArray(prefs.secondaryGenres) && prefs.secondaryGenres.length > 0
+      ? prefs.secondaryGenres
+      : Array.isArray(dna.secondaryGenres) && dna.secondaryGenres.length > 0
+      ? dna.secondaryGenres
+      : subgenres;
+
   return {
     ...dna,
+    genre: primaryGenre || dna.genre || "",
+    primaryGenre: primaryGenre || dna.genre || "",
+    secondaryGenres,
     artistName,
     stageName,
     bio: prefs.bio || dna.story || "",
     subgenre: prefs.subgenre || dna.soundDescription || "",
-    subgenres,
+    subgenres: secondaryGenres,
     targetPlatforms,
     location: prefs.location || "",
     website: prefs.website || "",

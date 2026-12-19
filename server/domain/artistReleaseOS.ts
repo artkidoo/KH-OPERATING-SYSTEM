@@ -262,6 +262,8 @@ export function extractReleaseAssetKeyFromInput(input: {
   }
 
   const combined = `${input.serviceId || ""} ${input.serviceName || ""} ${input.requestType || ""}`.toLowerCase();
+  if (combined.includes("apple motion") || combined.includes("apple music motion")) return "apple-motion-artwork";
+  if (combined.includes("visualizer") || combined.includes("waveform")) return "visualizer-short-loop";
   if (combined.includes("animated cover") || combined.includes("animated-cover")) return "animated-cover";
   if (combined.includes("spotify canvas") || combined.includes("spotify-canvas") || combined.includes("canvas")) return "spotify-canvas";
   if (combined.includes("lyric visual") || combined.includes("lyric-visual") || combined.includes("lyric video")) return "lyric-visual";
@@ -275,7 +277,7 @@ export function extractReleaseAssetKeyFromInput(input: {
   if (combined.includes("youtube")) return "youtube-assets";
   if (combined.includes("banner") || combined.includes("streaming")) return "streaming-banners";
   if (combined.includes("performance") || combined.includes("live clip")) return "performance-snippets";
-  if (combined.includes("storytelling") || combined.includes("behind the") || combined.includes("bts")) return "storytelling-content";
+  if (combined.includes("storytelling") || combined.includes("track breakdown") || combined.includes("behind the") || combined.includes("bts")) return "storytelling-content";
   if (combined.includes("press") || combined.includes("one-sheet")) return "press-onesheet";
   if (combined.includes("epk")) return "epk";
 
@@ -822,19 +824,50 @@ const RELEASE_BLUEPRINT: BlueprintItemDef[] = [
   },
   {
     key: "spotify-canvas",
-    title: "Spotify Canvas & Animated Cover",
+    title: "Spotify Canvas (9:16 Loop)",
     stage: "pre_release",
-    rolloutStage: "pre_release",
+    rolloutStage: "release_day",
     dayOffset: -14,
     serviceId: "motion_animation",
-    serviceName: "Spotify Canvas & Motion Cover",
+    serviceName: "Spotify Canvas 9:16 Motion Loop",
     assignedStudio: "motion",
-    format: "9:16 8s Loop + 1:1 Apple Motion",
+    format: "9:16 8s Seamless Vertical Loop (Spotify)",
     proRecommended: true,
-    description: "Looping 9:16 visual backdrop extending your cover art directly inside Spotify and Apple Music playback.",
+    description: "Dedicated 8-second 9:16 looping visual backdrop extending your cover artwork inside Spotify playback.",
     whyItMatters: "Increases repeat listening and share-to-story visual recognition when listeners stream your track.",
-    rationale: "Loops seamlessly on DSP playback pages using elements extended from your approved cover.",
+    rationale: "Loops seamlessly on Spotify Now Playing screens without text clutter.",
     briefHint: "Specify focal loop element and atmosphere from your approved cover artwork.",
+  },
+  {
+    key: "apple-motion-artwork",
+    title: "Apple Music Motion Artwork",
+    stage: "pre_release",
+    rolloutStage: "release_day",
+    dayOffset: -12,
+    serviceId: "motion_animation",
+    serviceName: "Apple Music Animated Cover Loop",
+    assignedStudio: "motion",
+    format: "1:1 Square + 3:4 Tall Storefront Motion",
+    proRecommended: true,
+    description: "Living album cover loop engineered cleanly for Apple Music 1:1 and 3:4 storefront specs.",
+    whyItMatters: "Turns your Apple Music release page into an immersive living cover on launch day.",
+    rationale: "Compliant Apple Music animated artwork without badges or promotional URL overlays.",
+    briefHint: "Describe subtle depth parallax or lighting pulse matching your cover texture.",
+  },
+  {
+    key: "visualizer-short-loop",
+    title: "Streaming Visualizer & Short Loop",
+    stage: "release_day",
+    rolloutStage: "release_day",
+    dayOffset: 1,
+    serviceId: "motion_animation",
+    serviceName: "Visualizer & Waveform Short Loop",
+    assignedStudio: "motion",
+    format: "9:16 & 1:1 Audio Hook Visualizer Loop",
+    description: "Looping visualizer framing your chorus audio hook for YouTube Shorts, Reels previews, and bio embeds.",
+    whyItMatters: "Gives listeners an instant visual audio hook loop on launch week without heavy video production.",
+    rationale: "Pairs cover artwork and rhythmic audio cue cleanly for short-form streaming discovery.",
+    briefHint: "Provide your 15-second chorus hook timestamp and headline line.",
   },
   {
     key: "streaming-banners",
@@ -1151,6 +1184,15 @@ export function buildArtistReleasePlan(params: {
       );
     });
 
+    const pkgApprovedStageMatch = Array.isArray((release.campaignPackage as any)?.deliverables)
+      ? (release.campaignPackage as any).deliverables.find(
+          (cd: any) =>
+            cd?.approvalStatus === "approved" &&
+            (cd?.key === def.key.replace(/-/g, "_") ||
+              cd?.stage === def.rolloutStage)
+        )
+      : undefined;
+
     let status: ReleaseDeliverableStatus = "suggested_opportunity";
     if (matchingJob) {
       status = mapJobStatusToDeliverableStatus(matchingJob);
@@ -1160,6 +1202,10 @@ export function buildArtistReleasePlan(params: {
       status = itemAssets.length > 0 ? "delivered" : "approved";
     } else if (itemAssets.length > 0) {
       status = "delivered";
+    } else if (pkgApprovedStageMatch) {
+      status = (release.campaignPackage as any)?.status === "delivered" ? "delivered" : "approved";
+    } else if (release.campaignPackage && def.rolloutStage !== "foundation") {
+      status = "in_production";
     }
 
     const clientReviewCount = matchingJob
@@ -1180,7 +1226,7 @@ export function buildArtistReleasePlan(params: {
     const lockReason = isCancelled
       ? "Release is cancelled."
       : !unlocked
-      ? "Requires approved Cover Artwork (Foundation) before commissioning."
+      ? "Requires approved Cover Artwork (Foundation) before unlocking rollout assets."
       : undefined;
 
     const targetDate = addDaysToIsoDate(release.releaseDate, def.dayOffset);

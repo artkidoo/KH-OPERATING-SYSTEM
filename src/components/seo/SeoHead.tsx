@@ -459,10 +459,38 @@ export const SeoHead: React.FC<SeoHeadProps> = ({ activeTab }) => {
         mainEntityOfPage: canonicalUrl,
       });
     } else if (isPublicArtistRoute) {
+      const artistGenres = Array.from(
+        new Set(
+          [
+            publicArtistMeta.primaryGenre || publicArtistMeta.genre,
+            ...(Array.isArray(publicArtistMeta.secondaryGenres) ? publicArtistMeta.secondaryGenres : []),
+          ]
+            .map((g) => (typeof g === "string" ? g.trim() : ""))
+            .filter(Boolean)
+        )
+      );
+      const artistSameAs = Array.from(
+        new Set(
+          [
+            publicArtistMeta.website,
+            ...Object.values(publicArtistMeta.streamingLinks || {}),
+            ...Object.values(publicArtistMeta.socialLinks || {}),
+          ].filter((u): u is string => typeof u === "string" && /^https?:\/\//i.test(u.trim()))
+        )
+      );
       graph.push({
         "@type": "MusicGroup",
         name: publicArtistMeta.stageName || publicArtistMeta.name,
-        genre: publicArtistMeta.genre || undefined,
+        genre: artistGenres.length > 1 ? artistGenres : artistGenres[0] || undefined,
+        ...(publicArtistMeta.location
+          ? {
+              homeLocation: {
+                "@type": "Place",
+                name: publicArtistMeta.location,
+              },
+            }
+          : {}),
+        ...(artistSameAs.length > 0 ? { sameAs: artistSameAs } : {}),
         description,
         url: canonicalUrl,
       });
@@ -471,17 +499,65 @@ export const SeoHead: React.FC<SeoHeadProps> = ({ activeTab }) => {
         String(publicReleaseMeta.releaseType || "").toLowerCase() === "single"
           ? "MusicRecording"
           : "MusicAlbum";
+      const releaseGenres = Array.from(
+        new Set(
+          [
+            publicReleaseMeta.primaryGenre || publicReleaseMeta.genre,
+            ...(Array.isArray(publicReleaseMeta.secondaryGenres) ? publicReleaseMeta.secondaryGenres : []),
+          ]
+            .map((g) => (typeof g === "string" ? g.trim() : ""))
+            .filter(Boolean)
+        )
+      );
+      const releaseListenUrls = Array.from(
+        new Set(
+          [
+            publicReleaseMeta.smartLinkUrl,
+            publicReleaseMeta.streamingLink,
+            publicReleaseMeta.preSaveUrl,
+            ...Object.values(publicReleaseMeta.dspLinks || {}),
+            ...Object.values(publicReleaseMeta.smartLinks || {}),
+          ].filter((u): u is string => typeof u === "string" && /^https?:\/\//i.test(u.trim()))
+        )
+      );
+      const contributors = Array.isArray(publicReleaseMeta.collaboratorCredits)
+        ? publicReleaseMeta.collaboratorCredits
+            .filter((c: any) => c && typeof c.name === "string" && c.name.trim())
+            .map((c: any) => ({
+              "@type": "Person",
+              name: c.name.trim(),
+              ...(c.role ? { description: String(c.role).trim() } : {}),
+            }))
+        : [];
       graph.push({
         "@type": releaseSchemaType,
         name: publicReleaseMeta.title,
         byArtist: {
           "@type": "MusicGroup",
           name: publicReleaseMeta.artistName,
+          ...(publicReleaseMeta.location
+            ? {
+                homeLocation: {
+                  "@type": "Place",
+                  name: publicReleaseMeta.location,
+                },
+              }
+            : {}),
         },
         datePublished: publicReleaseMeta.releaseDate || undefined,
-        genre: publicReleaseMeta.genre || undefined,
+        genre: releaseGenres.length > 1 ? releaseGenres : releaseGenres[0] || undefined,
         image: ogImage,
         url: canonicalUrl,
+        ...(releaseListenUrls.length > 0
+          ? {
+              sameAs: releaseListenUrls,
+              potentialAction: {
+                "@type": "ListenAction",
+                target: releaseListenUrls[0],
+              },
+            }
+          : {}),
+        ...(contributors.length > 0 ? { contributor: contributors } : {}),
         ...(Array.isArray(publicReleaseMeta.tracks) && publicReleaseMeta.tracks.length > 0
           ? {
               numTracks: publicReleaseMeta.tracks.length,

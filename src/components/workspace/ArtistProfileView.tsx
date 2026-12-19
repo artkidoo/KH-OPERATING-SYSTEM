@@ -16,6 +16,7 @@ import {
   Check,
 } from "lucide-react";
 import { ArtistDNA } from "../../types";
+import { GenreSelector } from "./GenreSelector";
 
 const CAREER_STAGE_OPTIONS = [
   "Building Foundations",
@@ -57,6 +58,8 @@ export function ArtistProfileView({
   const [stageName, setStageName] = useState("");
   const [artistName, setArtistName] = useState("");
   const [genre, setGenre] = useState("");
+  const [secondaryGenres, setSecondaryGenres] = useState<string[]>([]);
+  const [syncGenresToReleases, setSyncGenresToReleases] = useState(true);
   const [subgenre, setSubgenre] = useState("");
   const [location, setLocation] = useState("");
   const [careerStage, setCareerStage] = useState("");
@@ -111,7 +114,14 @@ export function ArtistProfileView({
           setArtistName(dna.artistName || dna.artistIdentity || activeWorkspace?.name || "");
           setStageName(dna.stageName || "");
           setBio(dna.bio || dna.story || "");
-          setGenre(dna.genre || activeWorkspace?.genreOrNiche || "");
+          setGenre(dna.primaryGenre || dna.genre || activeWorkspace?.genreOrNiche || "");
+          setSecondaryGenres(
+            Array.isArray(dna.secondaryGenres)
+              ? dna.secondaryGenres
+              : Array.isArray(dna.subgenres)
+              ? dna.subgenres
+              : []
+          );
           setSubgenre(dna.subgenre || dna.soundDescription || "");
           setLocation(dna.location || "");
           setCareerStage(dna.careerStage || dna.preferences?.careerStage || dna.preferences?.stage || "");
@@ -202,7 +212,10 @@ export function ArtistProfileView({
       bio: bio.trim(),
       story: bio.trim() || existing.story || "",
       genre: genre.trim(),
-      subgenre: subgenre.trim(),
+      primaryGenre: genre.trim(),
+      secondaryGenres,
+      subgenres: secondaryGenres,
+      subgenre: subgenre.trim() || secondaryGenres.join(", "),
       soundDescription: subgenre.trim() || existing.soundDescription || "",
       location: location.trim(),
       careerStage: careerStage.trim() || undefined,
@@ -243,6 +256,7 @@ export function ArtistProfileView({
     stageName,
     bio,
     genre,
+    secondaryGenres,
     subgenre,
     location,
     careerStage,
@@ -279,7 +293,11 @@ export function ArtistProfileView({
         setIsSaving(true);
       }
       try {
-        const saved = await saveArtistDNA(buildPayload());
+        const payload = buildPayload();
+        const saved = await saveArtistDNA({
+          ...payload,
+          ...(syncGenresToReleases ? { syncGenreToActiveReleases: true } : {}),
+        } as ArtistDNA);
         loadedDnaRef.current = saved;
         if (saved?.publicSlug && !publicSlug) {
           setPublicSlug(saved.publicSlug);
@@ -316,6 +334,7 @@ export function ArtistProfileView({
     stageName,
     bio,
     genre,
+    secondaryGenres,
     subgenre,
     location,
     careerStage,
@@ -492,7 +511,7 @@ export function ArtistProfileView({
         </div>
 
         {/* 3 Essential Core Fields */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="space-y-4">
           <div>
             <label className="block text-xs font-semibold text-[var(--bento-text)] mb-1.5">
               Stage / Artist Name
@@ -510,17 +529,25 @@ export function ArtistProfileView({
               className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3.5 py-2.5 text-sm text-[var(--bento-text)] focus:outline-none focus:border-[var(--accent-color)]"
             />
           </div>
-          <div>
-            <label className="block text-xs font-semibold text-[var(--bento-text)] mb-1.5">
-              Primary Genre
-            </label>
-            <input
-              type="text"
-              value={genre}
-              onChange={(e) => setGenre(e.target.value)}
-              placeholder="e.g. Afrobeats, Alt-R&B"
-              className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3.5 py-2.5 text-sm text-[var(--bento-text)] focus:outline-none focus:border-[var(--accent-color)]"
+
+          <div className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-4 space-y-3">
+            <GenreSelector
+              primaryGenre={genre}
+              onPrimaryGenreChange={setGenre}
+              secondaryGenres={secondaryGenres}
+              onSecondaryGenresChange={setSecondaryGenres}
+              primaryLabel="Primary Genre"
+              secondaryLabel="Secondary Genres"
             />
+            <label className="inline-flex items-center gap-2 text-[11px] text-[var(--bento-muted)] cursor-pointer pt-1">
+              <input
+                type="checkbox"
+                checked={syncGenresToReleases}
+                onChange={(e) => setSyncGenresToReleases(e.target.checked)}
+                className="rounded border-[var(--bento-border)]"
+              />
+              <span>Sync genre defaults to active releases and opportunity matching</span>
+            </label>
           </div>
         </div>
 

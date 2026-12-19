@@ -28,9 +28,15 @@ interface PublicArtistReleaseSummary {
   releaseType: string;
   releaseDate: string;
   genre: string;
+  primaryGenre?: string;
+  secondaryGenres?: string[];
   coverUrl?: string;
   streamingLink?: string;
   preSaveLink?: string;
+  distributionStatus?: "not_started" | "pending_delivery" | "submitted" | "live";
+  preSaveUrl?: string;
+  smartLinkUrl?: string;
+  dspLinks?: Record<string, string | undefined>;
 }
 
 interface PublicArtistPayload {
@@ -39,6 +45,8 @@ interface PublicArtistPayload {
   name: string;
   stageName: string;
   genre: string;
+  primaryGenre?: string;
+  secondaryGenres?: string[];
   subgenre?: string;
   location?: string;
   bio?: string;
@@ -389,12 +397,16 @@ export const PublicArtistPage: React.FC<{
           <div className="space-y-3 max-w-2xl">
             <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold uppercase tracking-[0.2em] text-red-400">
               <span>Artist Showcase</span>
-              {artist.genre && (
+              {(artist.primaryGenre || artist.genre) && (
                 <>
                   <span className="text-zinc-600">/</span>
                   <span className="text-[var(--bento-muted)]">
-                    {artist.genre}
-                    {artist.subgenre ? ` · ${artist.subgenre}` : ""}
+                    {artist.primaryGenre || artist.genre}
+                    {Array.isArray(artist.secondaryGenres) && artist.secondaryGenres.length > 0
+                      ? ` · ${artist.secondaryGenres.join(" · ")}`
+                      : artist.subgenre
+                        ? ` · ${artist.subgenre}`
+                        : ""}
                   </span>
                 </>
               )}
@@ -733,7 +745,27 @@ export const PublicArtistPage: React.FC<{
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
             {artist.releases.map((rel) => {
               const releasePath = `/r/${encodeURIComponent(rel.slug)}`;
-              const streamHref = sanitizeSafeExternalUrl(rel.streamingLink || rel.preSaveLink);
+              const streamHref = sanitizeSafeExternalUrl(
+                rel.smartLinkUrl || rel.streamingLink || rel.dspLinks?.spotify || rel.preSaveUrl || rel.preSaveLink
+              );
+              const relGenres = Array.from(
+                new Set(
+                  [
+                    rel.primaryGenre || rel.genre,
+                    ...(Array.isArray(rel.secondaryGenres) ? rel.secondaryGenres : []),
+                  ]
+                    .map((g) => (typeof g === "string" ? g.trim() : ""))
+                    .filter(Boolean)
+                )
+              );
+              const distLabel =
+                rel.distributionStatus === "live"
+                  ? "Live"
+                  : rel.distributionStatus === "submitted"
+                    ? "Submitted"
+                    : rel.preSaveUrl || rel.preSaveLink
+                      ? "Pre-Save"
+                      : null;
               return (
                 <article
                   key={rel.id}
@@ -765,14 +797,21 @@ export const PublicArtistPage: React.FC<{
                   </button>
                   <div className="p-4 flex-1 flex flex-col justify-between space-y-3">
                     <div>
-                      <p className="text-[10px] font-bold uppercase tracking-wider text-red-400">
-                        {rel.releaseType} {rel.releaseDate ? `· ${rel.releaseDate}` : ""}
-                      </p>
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="text-[10px] font-bold uppercase tracking-wider text-red-400">
+                          {rel.releaseType} {rel.releaseDate ? `· ${rel.releaseDate}` : ""}
+                        </p>
+                        {distLabel && (
+                          <span className="text-[10px] font-mono uppercase text-emerald-400">
+                            {distLabel}
+                          </span>
+                        )}
+                      </div>
                       <h3 className="text-base font-bold text-[var(--bento-text)] mt-0.5 line-clamp-1">
                         {rel.title}
                       </h3>
-                      {rel.genre && (
-                        <p className="text-xs text-[var(--bento-muted)]">{rel.genre}</p>
+                      {relGenres.length > 0 && (
+                        <p className="text-xs text-[var(--bento-muted)]">{relGenres.join(" · ")}</p>
                       )}
                     </div>
                     <div className="flex items-center justify-between gap-2 pt-1">
@@ -791,7 +830,8 @@ export const PublicArtistPage: React.FC<{
                           onClick={() => handleTrackOutbound(`release_listen:${rel.title}`)}
                           className="text-[11px] font-semibold text-red-400 hover:underline inline-flex items-center gap-1"
                         >
-                          Listen <Copy className="w-3 h-3 hidden" />
+                          {rel.distributionStatus !== "live" && (rel.preSaveUrl || rel.preSaveLink) ? "Pre-Save" : "Listen"}{" "}
+                          <Copy className="w-3 h-3 hidden" />
                           <ArrowUpRight className="w-3 h-3" />
                         </a>
                       )}

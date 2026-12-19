@@ -78,9 +78,24 @@ export function registerCareerNetworkRoutes(
       const hasAssets = assets.length > 0;
       const readinessBonus = (hasBio ? 10 : 0) + (hasRelease ? 10 : 0) + (hasAssets ? 5 : 0);
 
-      const artistGenres = [dna?.genre, dna?.subgenre]
+      const primaryArtistGenres = [dna?.primaryGenre, dna?.genre]
         .filter(Boolean)
-        .map((s) => String(s).toLowerCase());
+        .map((s) => String(s).trim().toLowerCase());
+      const secondaryArtistGenres = [
+        dna?.subgenre,
+        ...(Array.isArray(dna?.secondaryGenres) ? dna.secondaryGenres : []),
+        ...(Array.isArray(dna?.subgenres) ? dna.subgenres : []),
+        ...releases
+          .filter((r) => !r.archived && r.status !== "cancelled")
+          .flatMap((r) => [
+            r.primaryGenre,
+            r.genre,
+            ...(Array.isArray(r.secondaryGenres) ? r.secondaryGenres : []),
+            ...(Array.isArray(r.subgenres) ? r.subgenres : []),
+          ]),
+      ]
+        .filter(Boolean)
+        .map((s) => String(s).trim().toLowerCase());
       const artistLocation = String(dna?.location || "").toLowerCase();
 
       const opps = db
@@ -101,13 +116,24 @@ export function registerCareerNetworkRoutes(
           const reasons: string[] = [];
           let score = 45 + readinessBonus;
 
-          const genreMatch = opp.genres.some((g) => {
+          const primaryMatch = opp.genres.some((g) => {
             const gl = g.toLowerCase();
-            return gl === "all" || artistGenres.some((ag) => ag.includes(gl) || gl.includes(ag));
+            return gl === "all" || primaryArtistGenres.some((ag) => ag.includes(gl) || gl.includes(ag));
           });
-          if (genreMatch) {
-            score += 20;
-            reasons.push("Genre alignment with Artist DNA");
+          const secondaryMatch =
+            !primaryMatch &&
+            opp.genres.some((g) => {
+              const gl = g.toLowerCase();
+              return secondaryArtistGenres.some((ag) => ag.includes(gl) || gl.includes(ag));
+            });
+
+          if (primaryMatch) {
+            score += 22;
+            const displayGenre = dna?.primaryGenre || dna?.genre || "Artist DNA";
+            reasons.push(`Primary genre match (${displayGenre})`);
+          } else if (secondaryMatch) {
+            score += 14;
+            reasons.push("Secondary / release genre match");
           }
 
           if (

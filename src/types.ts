@@ -582,9 +582,49 @@ export interface ReleaseSmartLinks {
   youtubeMusic?: string;
   audiomack?: string;
   boomplay?: string;
+  deezer?: string;
+  tidal?: string;
   youtube?: string;
   presave?: string;
   custom?: string;
+}
+
+export interface ReleaseDspLinks {
+  spotify?: string;
+  appleMusic?: string;
+  youtube?: string;
+  audiomack?: string;
+  boomplay?: string;
+  deezer?: string;
+  tidal?: string;
+  distributorUrl?: string;
+}
+
+export interface PlaylistPitchItem {
+  id: string;
+  targetPlaylist: string;
+  curatorOrChannel?: string;
+  pitchAngle: string;
+  status: 'planned' | 'pitched' | 'added' | 'declined';
+  notes?: string;
+  updatedAt?: string;
+}
+
+export interface CollaboratorCreditItem {
+  id: string;
+  name: string;
+  role: string;
+  handle?: string;
+  shareStatus: 'pending' | 'ready' | 'shared';
+  platform?: string;
+}
+
+export interface ReleaseAudioHookAngle {
+  hookTimestamp?: string;
+  hookDurationSec?: number;
+  hookLine?: string;
+  campaignAngle?: string;
+  beatNotes?: string;
 }
 
 export type ReleaseDestinationPlatform = 'spotify' | 'appleMusic' | 'youtubeMusic';
@@ -630,6 +670,8 @@ export interface Release {
   title: string;
   artistName: string;
   genre: string;
+  primaryGenre?: string;
+  secondaryGenres?: string[];
   subgenres?: string[];
   releaseType: string;
   releaseDate: string;
@@ -727,6 +769,15 @@ export interface Release {
   targetPlatforms?: string[];
   streamingLink?: string;
   preSaveLink?: string;
+  distributionStatus?: 'not_started' | 'pending_delivery' | 'submitted' | 'live';
+  preSaveUrl?: string;
+  smartLinkUrl?: string;
+  dspLinks?: ReleaseDspLinks;
+  distributionVerifiedAt?: string;
+  distributionVerifiedBy?: string;
+  playlistPitches?: PlaylistPitchItem[];
+  collaboratorCredits?: CollaboratorCreditItem[];
+  audioHookAngle?: ReleaseAudioHookAngle;
   referenceImages?: string[];
   creativeNotes?: string;
   assetKitStatus?: Record<string, "Requested" | "Briefing" | "In Production" | "Review" | "Approved" | "Delivered" | string>;
@@ -821,6 +872,8 @@ export interface CampaignDeliverableItem {
   artistStatus: 'not_started' | 'in_progress' | 'posted';
   artistNote?: string;
   artistUpdatedAt?: string;
+  unlocked?: boolean;
+  lockReason?: string;
 }
 
 export type PromoPackPostKey =
@@ -962,6 +1015,22 @@ export interface ReleaseCampaignPackage {
   }>;
   deliverables: CampaignDeliverableItem[];
   promoPack?: ReleasePromoPack | null;
+  unlockedDeliverableCount?: number;
+  unlockedPromoCount?: number;
+  lockedDeliverables?: Array<{
+    key: string;
+    title: string;
+    stage: CampaignStageKey;
+    stageLabel: string;
+    dayOffset: number;
+    offsetLabel: string;
+    scheduledDate: string;
+    category: string;
+    deliverableKind: CampaignDeliverableItem['deliverableKind'];
+    approvalStatus: string;
+    lockReason: string;
+  }>;
+  lockedPromoCount?: number;
   qcSummary: {
     totalDeliverables: number;
     qcPassedCount?: number;
@@ -993,6 +1062,10 @@ export interface AdminProductionCampaignEntry {
   releaseType: string;
   releaseDate: string;
   releaseStatus: string;
+  distributionStatus?: Release['distributionStatus'];
+  preSaveUrl?: string;
+  smartLinkUrl?: string;
+  dspLinks?: Release['dspLinks'];
   hasCover: boolean;
   coverUrl?: string;
   hasPackage: boolean;
@@ -1190,7 +1263,10 @@ export interface ArtistDNA {
   stageName?: string;
   bio?: string;
   genre?: string;
+  primaryGenre?: string;
+  secondaryGenres?: string[];
   subgenre?: string;
+  subgenres?: string[];
   location?: string;
   socialLinks?: {
     instagram?: string;
@@ -5139,6 +5215,8 @@ export interface SeoAuditReport {
   publicRoutesCount: number;
   publishedBlogPostsCount: number;
   publishedPortfolioCount: number;
+  publishedArtistsCount?: number;
+  publishedReleasesCount?: number;
   excludedDraftOrConfidentialCount: number;
   sitemapUrlCount: number;
   robotsConfigured: boolean;
@@ -5156,6 +5234,9 @@ export interface SeoAuditReport {
     publishedPortfolioItems: number;
     portfolioMissingMetadataCount: number;
     unapprovedOrConfidentialCount: number;
+    publishedArtistsCount?: number;
+    publishedReleasesCount?: number;
+    artistReleaseMissingMetadataCount?: number;
   };
   brokenLinks: Array<{ source: string; target: string; issue: string }>;
   verifiedNavigationPaths: string[];

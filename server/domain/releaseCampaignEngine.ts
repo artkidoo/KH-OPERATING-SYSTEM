@@ -1065,8 +1065,15 @@ function extractRealLyricExcerpt(release: ReleaseRecord): string {
 }
 
 function resolveSmartLink(release: ReleaseRecord, stage?: CampaignStage): string {
-  const preSave = release.preSaveLink?.trim();
-  const streaming = release.streamingLink?.trim();
+  const preSave = (release.preSaveUrl || release.preSaveLink || release.smartLinks?.presave || "").trim();
+  const streaming = (
+    release.smartLinkUrl ||
+    release.streamingLink ||
+    release.dspLinks?.spotify ||
+    release.smartLinks?.custom ||
+    release.smartLinks?.spotify ||
+    ""
+  ).trim();
   if (stage === "foundation" || stage === "pre_release") {
     if (preSave) return preSave;
     if (streaming) return streaming;
@@ -2794,12 +2801,109 @@ export function deliverCampaignPackageToArtist(params: {
   };
 }
 
+function projectDeliverableForArtist(d: CampaignDeliverableRecord) {
+  return {
+    key: d.key,
+    templateId: d.templateId,
+    templateVersion: d.templateVersion,
+    title: d.title,
+    stage: d.stage,
+    stageLabel: d.stageLabel,
+    dayOffset: d.dayOffset,
+    offsetLabel: d.offsetLabel,
+    scheduledDate: d.scheduledDate,
+    category: d.category,
+    deliverableKind: d.deliverableKind,
+    purpose: d.purpose,
+    executionMode: d.executionMode,
+    deliveryNature: d.deliveryNature,
+    provenanceLabel: d.provenanceLabel,
+    compositionFamilyId: d.compositionFamilyId,
+    primaryDimensions: d.primaryDimensions,
+    platformVariants: d.platformVariants,
+    headline: d.headline,
+    subline: d.subline,
+    caption: d.caption,
+    hashtags: d.hashtags,
+    cta: d.cta,
+    smartLinkUrl: d.smartLinkUrl,
+    visualPreviewUrl: d.visualPreviewUrl,
+    visualPreviewWidth: d.visualPreviewWidth,
+    visualPreviewHeight: d.visualPreviewHeight,
+    storyboard: d.storyboard,
+    exportFormats: d.exportFormats,
+    approvalStatus: d.approvalStatus,
+    versionNumber: d.versionNumber,
+    reviewedAt: d.reviewedAt,
+    reviewedByName: d.reviewedByName,
+    deliveredAssetId: d.deliveredAssetId,
+    deliveredContentItemId: d.deliveredContentItemId,
+    artistStatus: d.artistStatus,
+    artistNote: d.artistNote,
+    artistUpdatedAt: d.artistUpdatedAt,
+    unlocked: true,
+  };
+}
+
+function projectPromoPostForArtist(p: PromoPackPostRecord) {
+  return {
+    index: p.index,
+    id: p.id,
+    key: p.key,
+    title: p.title,
+    creativePurpose: p.creativePurpose,
+    compositionFamilyId: p.compositionFamilyId,
+    compositionDirection: p.compositionDirection,
+    artDirectionNotes: p.artDirectionNotes,
+    width: p.width,
+    height: p.height,
+    aspectRatio: p.aspectRatio,
+    visualPreviewUrl: p.visualPreviewUrl,
+    visualPreviewSha256: p.visualPreviewSha256,
+    visualPreviewSizeBytes: p.visualPreviewSizeBytes,
+    usedCoverArt: p.usedCoverArt,
+    usedArtistPhoto: p.usedArtistPhoto,
+    hasPlaceholders: p.hasPlaceholders,
+    missingPlaceholders: p.missingPlaceholders,
+    approvalStatus: p.approvalStatus,
+    versionNumber: p.versionNumber,
+    deliveredAssetId: p.deliveredAssetId,
+    updatedAt: p.updatedAt,
+  };
+}
+
 export function sanitizeCampaignPackageForArtist(
   pkg: ReleaseCampaignPackageRecord | undefined | null
 ) {
   if (!pkg) return null;
 
   const isDelivered = pkg.status === "delivered";
+  const approvedDeliverables = pkg.deliverables.filter((d) => d.approvalStatus === "approved");
+  const unapprovedDeliverables = pkg.deliverables.filter((d) => d.approvalStatus !== "approved");
+  const approvedPromoPosts = (pkg.promoPack?.posts || []).filter((p) => p.approvalStatus === "approved");
+  const unapprovedPromoPosts = (pkg.promoPack?.posts || []).filter((p) => p.approvalStatus !== "approved");
+
+  const hasPartialUnlock = !isDelivered && (approvedDeliverables.length > 0 || approvedPromoPosts.length > 0);
+
+  const lockedDeliverables = isDelivered
+    ? []
+    : unapprovedDeliverables.map((d) => ({
+        key: d.key,
+        title: d.title,
+        stage: d.stage,
+        stageLabel: d.stageLabel,
+        dayOffset: d.dayOffset,
+        offsetLabel: d.offsetLabel,
+        scheduledDate: d.scheduledDate,
+        category: d.category,
+        deliverableKind: d.deliverableKind,
+        approvalStatus: d.approvalStatus,
+        lockReason:
+          d.approvalStatus === "adjustment_requested"
+            ? "Locked — KeedoHub Studio is refining this item"
+            : "Locked — Pending Admin Approval",
+      }));
+
   const baseSummary = {
     id: pkg.id,
     releaseId: pkg.releaseId,
@@ -2818,6 +2922,10 @@ export function sanitizeCampaignPackageForArtist(
     honestReadinessNotes: pkg.honestReadinessNotes,
     contextBrief: pkg.contextBrief,
     stageBreakdown: pkg.stageBreakdown,
+    unlockedDeliverableCount: isDelivered ? pkg.deliverables.length : approvedDeliverables.length,
+    unlockedPromoCount: isDelivered ? (pkg.promoPack?.posts.length || 0) : approvedPromoPosts.length,
+    lockedDeliverables,
+    lockedPromoCount: isDelivered ? 0 : unapprovedPromoPosts.length,
     qcSummary: {
       totalDeliverables: pkg.deliverables.length,
       approvedCount: pkg.qcSummary.approvedCount,
@@ -2829,8 +2937,8 @@ export function sanitizeCampaignPackageForArtist(
     updatedAt: pkg.updatedAt,
   };
 
-  if (!isDelivered) {
-    // Strictly hide unapproved drafts, internal notes, prompts, and staging previews prior to founder delivery.
+  if (!isDelivered && !hasPartialUnlock) {
+    // Strictly hide unapproved drafts, internal notes, prompts, and staging previews when 0 items are approved.
     return {
       ...baseSummary,
       deliverables: [],
@@ -2853,84 +2961,34 @@ export function sanitizeCampaignPackageForArtist(
     };
   }
 
+  const visibleDeliverables = isDelivered ? pkg.deliverables : approvedDeliverables;
+  const visiblePromoPosts = isDelivered ? (pkg.promoPack?.posts || []) : approvedPromoPosts;
+
   return {
     ...baseSummary,
-    statusMessage: `All ${pkg.deliverables.length} campaign assets, 10-post 1080×1080 Promo Pack, captions, and schedule posts are delivered and ready to execute.`,
-    deliverables: pkg.deliverables.map((d) => ({
-      key: d.key,
-      templateId: d.templateId,
-      templateVersion: d.templateVersion,
-      title: d.title,
-      stage: d.stage,
-      stageLabel: d.stageLabel,
-      dayOffset: d.dayOffset,
-      offsetLabel: d.offsetLabel,
-      scheduledDate: d.scheduledDate,
-      category: d.category,
-      deliverableKind: d.deliverableKind,
-      purpose: d.purpose,
-      executionMode: d.executionMode,
-      deliveryNature: d.deliveryNature,
-      provenanceLabel: d.provenanceLabel,
-      compositionFamilyId: d.compositionFamilyId,
-      primaryDimensions: d.primaryDimensions,
-      platformVariants: d.platformVariants,
-      headline: d.headline,
-      subline: d.subline,
-      caption: d.caption,
-      hashtags: d.hashtags,
-      cta: d.cta,
-      smartLinkUrl: d.smartLinkUrl,
-      visualPreviewUrl: d.visualPreviewUrl,
-      visualPreviewWidth: d.visualPreviewWidth,
-      visualPreviewHeight: d.visualPreviewHeight,
-      storyboard: d.storyboard,
-      exportFormats: d.exportFormats,
-      versionNumber: d.versionNumber,
-      deliveredAssetId: d.deliveredAssetId,
-      deliveredContentItemId: d.deliveredContentItemId,
-      artistStatus: d.artistStatus,
-      artistNote: d.artistNote,
-      artistUpdatedAt: d.artistUpdatedAt,
-    })),
+    statusMessage: isDelivered
+      ? `All ${pkg.deliverables.length} campaign assets, 10-post 1080×1080 Promo Pack, captions, and schedule posts are delivered and ready to execute.`
+      : `${visibleDeliverables.length} of ${pkg.deliverables.length} campaign assets and ${visiblePromoPosts.length} of ${pkg.promoPack?.posts.length || 0} Promo Pack posters are approved and unlocked. Remaining items unlock automatically as admin approves them.`,
+    deliverables: visibleDeliverables.map(projectDeliverableForArtist),
     promoPack: pkg.promoPack
       ? {
           enabled: true,
-          delivered: true,
+          delivered: isDelivered || visiblePromoPosts.length > 0,
           libraryVersion: pkg.promoPack.libraryVersion,
           status: pkg.promoPack.status,
-          contactSheetUrl: pkg.promoPack.contactSheetUrl,
-          contactSheetSha256: pkg.promoPack.contactSheetSha256,
-          contactSheetSizeBytes: pkg.promoPack.contactSheetSizeBytes,
+          contactSheetUrl:
+            isDelivered || visiblePromoPosts.length > 0 ? pkg.promoPack.contactSheetUrl : undefined,
+          contactSheetSha256:
+            isDelivered || visiblePromoPosts.length > 0 ? pkg.promoPack.contactSheetSha256 : undefined,
+          contactSheetSizeBytes:
+            isDelivered || visiblePromoPosts.length > 0 ? pkg.promoPack.contactSheetSizeBytes : undefined,
           promoDetails: pkg.promoPack.promoDetails,
           missingFields: pkg.promoPack.missingFields,
           honestNotices: pkg.promoPack.honestNotices,
           usedCoverArt: pkg.promoPack.usedCoverArt,
           usedArtistPhoto: pkg.promoPack.usedArtistPhoto,
           qcSummary: pkg.promoPack.qcSummary,
-          posts: pkg.promoPack.posts.map((p) => ({
-            index: p.index,
-            id: p.id,
-            key: p.key,
-            title: p.title,
-            creativePurpose: p.creativePurpose,
-            compositionFamilyId: p.compositionFamilyId,
-            compositionDirection: p.compositionDirection,
-            artDirectionNotes: p.artDirectionNotes,
-            width: p.width,
-            height: p.height,
-            aspectRatio: p.aspectRatio,
-            visualPreviewUrl: p.visualPreviewUrl,
-            visualPreviewSha256: p.visualPreviewSha256,
-            visualPreviewSizeBytes: p.visualPreviewSizeBytes,
-            usedCoverArt: p.usedCoverArt,
-            usedArtistPhoto: p.usedArtistPhoto,
-            hasPlaceholders: p.hasPlaceholders,
-            missingPlaceholders: p.missingPlaceholders,
-            versionNumber: p.versionNumber,
-            deliveredAssetId: p.deliveredAssetId,
-            updatedAt: p.updatedAt,
-          })),
+          posts: visiblePromoPosts.map(projectPromoPostForArtist),
           updatedAt: pkg.promoPack.updatedAt,
         }
       : undefined,
@@ -2953,16 +3011,16 @@ export function updateArtistDeliverableProgress(params: {
     throw err;
   }
   const pkg = release.campaignPackage as ReleaseCampaignPackageRecord;
-  if (pkg.status !== "delivered") {
-    const err: any = new Error("Campaign package is awaiting founder approval before execution tracking.");
-    err.statusCode = 409;
-    throw err;
-  }
-
   const idx = pkg.deliverables.findIndex((d) => d.key === params.deliverableKey);
   if (idx === -1) {
     const err: any = new Error("Campaign deliverable not found");
     err.statusCode = 404;
+    throw err;
+  }
+  const targetRecord = pkg.deliverables[idx];
+  if (pkg.status !== "delivered" && targetRecord.approvalStatus !== "approved") {
+    const err: any = new Error("Campaign deliverable is awaiting founder approval before execution tracking.");
+    err.statusCode = 409;
     throw err;
   }
 

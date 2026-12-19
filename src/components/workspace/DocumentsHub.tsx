@@ -23,8 +23,6 @@ import { useMembership } from "../../hooks/useMembership";
 import {
   BusinessDocumentField,
   BusinessDocumentTemplate,
-  DocumentScope,
-  businessDocumentCategoryLabels,
 } from "../../data/businessDocuments";
 import {
   DocumentIdentityContextDto,
@@ -40,45 +38,84 @@ import {
 } from "../../utils/documentExport";
 import { DocumentsGallerySkeleton } from "../skeletons/ModuleSkeletons";
 
-type ArtistDocCategory = "all" | "press" | "release" | "rights" | "career";
+type ArtistDocCategory =
+  | "all"
+  | "contracts_splits"
+  | "clearances_rights"
+  | "release_press";
 
 const ARTIST_DOC_CATEGORIES: Array<{
   id: ArtistDocCategory;
   label: string;
 }> = [
-  { id: "all", label: "All Documents" },
-  { id: "press", label: "Press" },
-  { id: "release", label: "Release" },
-  { id: "rights", label: "Rights & Admin" },
-  { id: "career", label: "Career" },
+  { id: "all", label: "All" },
+  { id: "contracts_splits", label: "Contracts & Splits" },
+  { id: "clearances_rights", label: "Clearances & Rights" },
+  { id: "release_press", label: "Release & Press" },
 ];
 
-function mapTemplateCategoryToArtistGroup(
-  rawCategory?: string
+function mapTemplateToDocGroup(
+  tplOrMeta?:
+    | Pick<BusinessDocumentTemplate, "id" | "name" | "category" | "documentType">
+    | { id?: string; name?: string; category?: string; documentType?: string }
 ): Exclude<ArtistDocCategory, "all"> {
-  switch (rawCategory) {
-    case "artist_press":
-    case "media":
-    case "communication":
-      return "press";
-    case "release":
-    case "brand":
-    case "identity":
-      return "release";
-    case "legal":
-    case "finance":
-      return "rights";
-    default:
-      return "career";
+  const id = String(tplOrMeta?.id || "").toLowerCase();
+  const name = String(tplOrMeta?.name || "").toLowerCase();
+  const docType = String(tplOrMeta?.documentType || "").toLowerCase();
+  const cat = String(tplOrMeta?.category || "").toLowerCase();
+
+  if (
+    id.includes("collaboration") ||
+    id.includes("tour-rider") ||
+    name.includes("clearance") ||
+    name.includes("rights") ||
+    name.includes("rider") ||
+    name.includes("license") ||
+    docType === "nda" ||
+    docType === "delivery-note" ||
+    cat === "finance"
+  ) {
+    return "clearances_rights";
   }
+
+  if (
+    id.includes("split") ||
+    id.includes("management") ||
+    id.includes("performance") ||
+    id.includes("booking") ||
+    docType === "split-sheet" ||
+    docType === "contract" ||
+    docType === "service-agreement" ||
+    docType === "booking-agreement" ||
+    docType === "proposal" ||
+    cat === "legal" ||
+    cat === "sales" ||
+    name.includes("split") ||
+    name.includes("agreement") ||
+    name.includes("contract")
+  ) {
+    return "contracts_splits";
+  }
+
+  return "release_press";
 }
 
-function getArtistCategoryBadge(rawCategory?: string): string {
-  const group = mapTemplateCategoryToArtistGroup(rawCategory);
-  if (group === "press") return "Press";
-  if (group === "release") return "Release";
-  if (group === "rights") return "Rights & Admin";
-  return "Career";
+function getArtistCategoryLabel(
+  group: Exclude<ArtistDocCategory, "all">
+): string {
+  if (group === "contracts_splits") return "Contracts & Splits";
+  if (group === "clearances_rights") return "Clearances & Rights";
+  return "Release & Press";
+}
+
+function getCleanRequestStatus(status: string): { label: string; cls: string } {
+  if (status === "needs_information") {
+    return { label: "Needs Details", cls: "text-amber-500" };
+  }
+  if (status === "rejected" || status === "cancelled") {
+    return { label: "Closed", cls: "text-[var(--bento-muted)]" };
+  }
+  return { label: "Pending Review", cls: "text-amber-400" };
 }
 
 export function DocumentsHub({
@@ -104,7 +141,6 @@ export function DocumentsHub({
   const [loading, setLoading] = useState(true);
 
   const [categoryFilter, setCategoryFilter] = useState<ArtistDocCategory>("all");
-  const [scopeFilter, setScopeFilter] = useState<"all" | DocumentScope>("all");
 
   // Collapsible disclosure state
   const [openActiveRequests, setOpenActiveRequests] = useState(true);
@@ -158,36 +194,24 @@ export function DocumentsHub({
     loadWorkspaceCatalog();
   }, [loadWorkspaceCatalog]);
 
-  const templateCategoryById = useMemo(() => {
-    const map = new Map<string, string>();
+  const templateById = useMemo(() => {
+    const map = new Map<string, BusinessDocumentTemplate>();
     for (const tpl of templates) {
-      map.set(tpl.id, tpl.category);
-    }
-    return map;
-  }, [templates]);
-
-  const templateScopeById = useMemo(() => {
-    const map = new Map<string, DocumentScope>();
-    for (const tpl of templates) {
-      map.set(tpl.id, tpl.scope === "release_specific" ? "release_specific" : "evergreen");
+      map.set(tpl.id, tpl);
     }
     return map;
   }, [templates]);
 
   const matchesCategory = useCallback(
-    (rawCategory?: string) => {
+    (
+      meta?:
+        | Pick<BusinessDocumentTemplate, "id" | "name" | "category" | "documentType">
+        | { id?: string; name?: string; category?: string; documentType?: string }
+    ) => {
       if (categoryFilter === "all") return true;
-      return mapTemplateCategoryToArtistGroup(rawCategory) === categoryFilter;
+      return mapTemplateToDocGroup(meta) === categoryFilter;
     },
     [categoryFilter]
-  );
-
-  const matchesScope = useCallback(
-    (scope?: DocumentScope) => {
-      if (scopeFilter === "all") return true;
-      return (scope || "evergreen") === scopeFilter;
-    },
-    [scopeFilter]
   );
 
   const activeReleasesList = useMemo(
@@ -195,47 +219,29 @@ export function DocumentsHub({
     [releases]
   );
 
-  const evergreenCount = useMemo(
-    () => templates.filter((t) => t.scope !== "release_specific").length,
-    [templates]
-  );
-  const releaseSpecificCount = useMemo(
-    () => templates.filter((t) => t.scope === "release_specific").length,
-    [templates]
-  );
-
   const filteredTemplates = useMemo(
-    () =>
-      templates.filter(
-        (tpl) =>
-          matchesCategory(tpl.category) &&
-          matchesScope(tpl.scope === "release_specific" ? "release_specific" : "evergreen")
-      ),
-    [templates, matchesCategory, matchesScope]
+    () => templates.filter((tpl) => matchesCategory(tpl)),
+    [templates, matchesCategory]
   );
 
   const filteredGeneratedDocs = useMemo(
     () =>
       generatedDocs.filter((doc) => {
-        const cat =
-          doc.templateSnapshot?.category ||
-          templateCategoryById.get(doc.templateId);
-        const sc =
-          doc.scope ||
-          doc.templateSnapshot?.scope ||
-          templateScopeById.get(doc.templateId) ||
-          "evergreen";
-        return matchesCategory(cat) && matchesScope(sc);
+        const meta = doc.templateSnapshot || templateById.get(doc.templateId) || {
+          id: doc.templateId,
+          name: doc.title,
+        };
+        return matchesCategory(meta);
       }),
-    [generatedDocs, templateCategoryById, templateScopeById, matchesCategory, matchesScope]
+    [generatedDocs, templateById, matchesCategory]
   );
 
   const filteredLegacyDocs = useMemo(
     () =>
-      (categoryFilter === "all" || categoryFilter === "career") && scopeFilter !== "release_specific"
+      categoryFilter === "all" || categoryFilter === "contracts_splits"
         ? legacyDocs
         : [],
-    [legacyDocs, categoryFilter, scopeFilter]
+    [legacyDocs, categoryFilter]
   );
 
   const activeRequests = useMemo(
@@ -248,10 +254,13 @@ export function DocumentsHub({
           "in_production",
         ].includes(r.status);
         if (!isActive) return false;
-        const sc = r.scope || templateScopeById.get(r.templateId) || "evergreen";
-        return matchesCategory(templateCategoryById.get(r.templateId)) && matchesScope(sc);
+        const tpl = templateById.get(r.templateId) || {
+          id: r.templateId,
+          name: r.templateName,
+        };
+        return matchesCategory(tpl);
       }),
-    [requests, templateCategoryById, templateScopeById, matchesCategory, matchesScope]
+    [requests, templateById, matchesCategory]
   );
 
   const pastRequests = useMemo(
@@ -259,10 +268,13 @@ export function DocumentsHub({
       requests.filter((r) => {
         const isPast = ["rejected", "cancelled"].includes(r.status);
         if (!isPast) return false;
-        const sc = r.scope || templateScopeById.get(r.templateId) || "evergreen";
-        return matchesCategory(templateCategoryById.get(r.templateId)) && matchesScope(sc);
+        const tpl = templateById.get(r.templateId) || {
+          id: r.templateId,
+          name: r.templateName,
+        };
+        return matchesCategory(tpl);
       }),
-    [requests, templateCategoryById, templateScopeById, matchesCategory, matchesScope]
+    [requests, templateById, matchesCategory]
   );
 
   const applyReleaseFields = (
@@ -459,115 +471,60 @@ export function DocumentsHub({
     <div className="mx-auto max-w-7xl px-3 sm:px-4 py-4 sm:py-6 space-y-5 animate-fadeIn">
       {/* Unified Page Header */}
       <header className="bento-card p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div className="min-w-0 space-y-1.5">
-          <div className="font-mono text-[11px] uppercase tracking-[0.16em] text-[var(--accent-pill-text)] font-semibold">
-            Artist Documents
+        <div className="min-w-0 space-y-1">
+          <div className="font-mono text-[10px] uppercase tracking-[0.16em] text-[var(--accent-pill-text)] font-semibold">
+            Documents
           </div>
           <h1 className="text-2xl sm:text-3xl font-bold text-[var(--bento-text)] tracking-tight">
-            Press, Release &amp; Rights Library
+            Contracts, Rights &amp; Press Kits
           </h1>
           <p className="text-xs text-[var(--bento-muted)] max-w-2xl leading-relaxed">
-            One library for your press kits, release sheets, rights agreements, and career documents—synced with your Artist DNA and tracked from request through approved export.
+            Clean artist agreements, split sheets, clearances, and release press kits synced with your Artist DNA.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          {identityContext?.missingProfileFields &&
-            identityContext.missingProfileFields.length > 0 &&
-            onNavigateSection && (
-              <button
-                type="button"
-                onClick={() => onNavigateSection("profile")}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3.5 py-2 text-xs font-semibold text-amber-600 dark:text-amber-300 hover:bg-amber-500/20 cursor-pointer whitespace-nowrap"
-              >
-                <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-                <span>
-                  Complete {identityContext.missingProfileFields.length} Artist DNA{" "}
-                  {identityContext.missingProfileFields.length === 1
-                    ? "Field"
-                    : "Fields"}
-                </span>
-              </button>
-            )}
-          <div className="flex items-center gap-3 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-3.5 py-2 text-xs tabular-nums">
-            <div>
-              <span className="text-[var(--bento-muted)]">Approved </span>
-              <span className="font-bold text-[var(--bento-text)]">
-                {generatedDocs.length + legacyDocs.length}
+        {identityContext?.missingProfileFields &&
+          identityContext.missingProfileFields.length > 0 &&
+          onNavigateSection && (
+            <button
+              type="button"
+              onClick={() => onNavigateSection("profile")}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3.5 py-2 text-xs font-semibold text-amber-600 dark:text-amber-300 hover:bg-amber-500/20 cursor-pointer whitespace-nowrap shrink-0 self-start lg:self-auto"
+            >
+              <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+              <span>
+                Complete {identityContext.missingProfileFields.length} Artist DNA{" "}
+                {identityContext.missingProfileFields.length === 1
+                  ? "Field"
+                  : "Fields"}
               </span>
-            </div>
-            <span className="text-[var(--bento-border)]">·</span>
-            <div>
-              <span className="text-[var(--bento-muted)]">Active </span>
-              <span className="font-bold text-[var(--bento-text)]">
-                {
-                  requests.filter((r) =>
-                    [
-                      "requested",
-                      "under_review",
-                      "needs_information",
-                      "in_production",
-                    ].includes(r.status)
-                  ).length
-                }
-              </span>
-            </div>
-          </div>
-        </div>
+            </button>
+          )}
       </header>
 
-      {/* Scope & Category Filter Row */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div
-          role="group"
-          aria-label="Filter artist documents by scope"
-          className="inline-flex flex-wrap items-center gap-1 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-1"
-        >
-          {(
-            [
-              { id: "all" as const, label: `All (${templates.length})` },
-              { id: "evergreen" as const, label: `Evergreen (${evergreenCount})` },
-              { id: "release_specific" as const, label: `Release-Specific (${releaseSpecificCount})` },
-            ]
-          ).map((sc) => (
+      {/* Clean Unified Category Filter Bar */}
+      <div
+        role="group"
+        aria-label="Filter documents by category"
+        className="flex flex-wrap items-center gap-1.5"
+      >
+        {ARTIST_DOC_CATEGORIES.map((cat) => {
+          const active = categoryFilter === cat.id;
+          return (
             <button
-              key={sc.id}
+              key={cat.id}
               type="button"
-              onClick={() => setScopeFilter(sc.id)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
-                scopeFilter === sc.id
+              onClick={() => setCategoryFilter(cat.id)}
+              className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                active
                   ? "bg-theme-accent text-white"
-                  : "text-[var(--bento-muted)] hover:text-[var(--bento-text)]"
+                  : "bg-[var(--bento-card)] border border-[var(--bento-border)] text-[var(--bento-muted)] hover:text-[var(--bento-text)]"
               }`}
             >
-              {sc.label}
+              {cat.label}
             </button>
-          ))}
-        </div>
-
-        <div
-          role="group"
-          aria-label="Filter artist documents by category"
-          className="flex flex-wrap items-center gap-1.5"
-        >
-          {ARTIST_DOC_CATEGORIES.map((cat) => {
-            const active = categoryFilter === cat.id;
-            return (
-              <button
-                key={cat.id}
-                type="button"
-                onClick={() => setCategoryFilter(cat.id)}
-                className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-                  active
-                    ? "bg-theme-accent text-white"
-                    : "bg-[var(--bento-card)] border border-[var(--bento-border)] text-[var(--bento-muted)] hover:text-[var(--bento-text)]"
-                }`}
-              >
-                {cat.label}
-              </button>
-            );
-          })}
-        </div>
+          );
+        })}
       </div>
 
       {loading ? (
@@ -587,12 +544,12 @@ export function DocumentsHub({
                   <Clock className="w-4 h-4 text-amber-500 shrink-0" />
                   <div>
                     <h2 className="text-sm font-bold text-[var(--bento-text)] tabular-nums">
-                      In Progress &amp; Requests ({activeRequests.length})
+                      Pending Review ({activeRequests.length})
                     </h2>
                     <p className="text-[11px] text-[var(--bento-muted)]">
                       {totalNeedsInfo > 0
-                        ? `${totalNeedsInfo} request needs your details before approval`
-                        : "Track verification and production status for submitted documents"}
+                        ? `${totalNeedsInfo} document needs additional details`
+                        : "Requested documents awaiting review and sign-off"}
                     </p>
                   </div>
                 </div>
@@ -605,22 +562,27 @@ export function DocumentsHub({
 
               {openActiveRequests && (
                 <div className="border-t border-[var(--bento-border)] divide-y divide-[var(--bento-border)]">
-                  {activeRequests.map((req) => (
+                  {activeRequests.map((req) => {
+                    const st = getCleanRequestStatus(req.status);
+                    const groupLabel = getArtistCategoryLabel(
+                      mapTemplateToDocGroup(
+                        templateById.get(req.templateId) || {
+                          id: req.templateId,
+                          name: req.templateName,
+                        }
+                      )
+                    );
+                    const updatedLabel = req.updatedAt
+                      ? new Date(req.updatedAt).toLocaleDateString()
+                      : req.createdAt
+                      ? new Date(req.createdAt).toLocaleDateString()
+                      : "";
+                    return (
                     <div key={req.id} className="p-4 sm:p-5 space-y-3">
                       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                         <div className="space-y-1 min-w-0">
                           <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] text-[var(--bento-muted)]">
-                            <span>
-                              {getArtistCategoryBadge(
-                                templateCategoryById.get(req.templateId)
-                              )}
-                            </span>
-                            <span>·</span>
-                            <span>
-                              {(req.scope || templateScopeById.get(req.templateId)) === "release_specific"
-                                ? "Release-Specific"
-                                : "Evergreen"}
-                            </span>
+                            <span>{groupLabel}</span>
                             {req.releaseTitle && (
                               <>
                                 <span>·</span>
@@ -629,17 +591,15 @@ export function DocumentsHub({
                                 </span>
                               </>
                             )}
+                            {updatedLabel && (
+                              <>
+                                <span>·</span>
+                                <span>Updated {updatedLabel}</span>
+                              </>
+                            )}
                             <span>·</span>
-                            <span>v{req.templateVersion || 1}</span>
-                            <span>·</span>
-                            <span
-                              className={`font-bold uppercase ${
-                                req.status === "needs_information"
-                                  ? "text-amber-600 dark:text-amber-400"
-                                  : "text-[var(--accent-pill-text)]"
-                              }`}
-                            >
-                              {req.status.replace(/_/g, " ")}
+                            <span className={`font-bold uppercase ${st.cls}`}>
+                              {st.label}
                             </span>
                           </div>
                           <h3 className="text-sm sm:text-base font-bold text-[var(--bento-text)]">
@@ -719,7 +679,8 @@ export function DocumentsHub({
                         </div>
                       )}
                     </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </section>
@@ -756,7 +717,21 @@ export function DocumentsHub({
                 <div className="border-t border-[var(--bento-border)] p-4 sm:p-5 space-y-4">
                   {filteredGeneratedDocs.length > 0 && (
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">
-                      {filteredGeneratedDocs.map((doc) => (
+                      {filteredGeneratedDocs.map((doc) => {
+                        const groupLabel = getArtistCategoryLabel(
+                          mapTemplateToDocGroup(
+                            doc.templateSnapshot || templateById.get(doc.templateId) || {
+                              id: doc.templateId,
+                              name: doc.title,
+                            }
+                          )
+                        );
+                        const dateStr = doc.approvedAt
+                          ? new Date(doc.approvedAt).toLocaleDateString()
+                          : doc.updatedAt
+                          ? new Date(doc.updatedAt).toLocaleDateString()
+                          : "";
+                        return (
                         <article
                           key={doc.id}
                           className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] overflow-hidden flex flex-col justify-between"
@@ -784,24 +759,17 @@ export function DocumentsHub({
                           <div className="p-3.5 sm:p-4 space-y-2.5">
                             <div>
                               <div className="flex items-center justify-between font-mono text-[10px] sm:text-[11px] text-[var(--bento-muted)]">
-                                <span>
-                                  {getArtistCategoryBadge(
-                                    doc.templateSnapshot?.category ||
-                                      templateCategoryById.get(doc.templateId)
-                                  )}{" "}
-                                  · v{doc.templateVersion} · {doc.pageFormat}
-                                </span>
-                                <span className="text-emerald-600 dark:text-emerald-400 font-semibold">
-                                  Approved
+                                <span className="truncate">{groupLabel}</span>
+                                <span className="text-emerald-600 dark:text-emerald-400 font-semibold whitespace-nowrap">
+                                  Final / Signed
                                 </span>
                               </div>
                               <h3 className="text-sm font-bold text-[var(--bento-text)] mt-1 line-clamp-1">
                                 {doc.title}
                               </h3>
-                              <div className="text-[11px] text-[var(--bento-muted)] mt-0.5 tabular-nums">
+                              <div className="text-[11px] text-[var(--bento-muted)] mt-0.5 tabular-nums truncate">
                                 {doc.releaseTitle ? `${doc.releaseTitle} · ` : ""}
-                                Approved {doc.approvedAt?.slice(0, 10)} · Downloads:{" "}
-                                {doc.downloadCount || 0}
+                                {dateStr ? `Updated ${dateStr}` : "Ready to export"}
                               </div>
                             </div>
 
@@ -812,7 +780,7 @@ export function DocumentsHub({
                                 className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-theme-accent px-3 py-2 text-xs font-bold text-white hover:brightness-110 cursor-pointer whitespace-nowrap"
                               >
                                 <Eye className="w-3.5 h-3.5 shrink-0" />
-                                <span>View &amp; Export</span>
+                                <span>View &amp; Download</span>
                               </button>
                               <button
                                 type="button"
@@ -826,7 +794,8 @@ export function DocumentsHub({
                             </div>
                           </div>
                         </article>
-                      ))}
+                        );
+                      })}
                     </div>
                   )}
 
@@ -908,6 +877,19 @@ export function DocumentsHub({
                       );
                       const proLocked =
                         tpl.accessTier === "pro" && tier !== "pro";
+                      const groupLabel = getArtistCategoryLabel(mapTemplateToDocGroup(tpl));
+                      const linkedReleaseLabel =
+                        tpl.scope === "release_specific"
+                          ? activeRelease?.title || activeReleasesList[0]?.title || "Release-linked"
+                          : "Artist Profile";
+                      const updatedLabel = tpl.updatedAt
+                        ? new Date(tpl.updatedAt).toLocaleDateString()
+                        : null;
+                      const statusMeta = readyDoc
+                        ? { text: "Final / Signed", cls: "text-emerald-600 dark:text-emerald-400" }
+                        : req
+                        ? { text: getCleanRequestStatus(req.status).label, cls: getCleanRequestStatus(req.status).cls }
+                        : { text: "Draft", cls: "text-[var(--bento-muted)]" };
 
                       return (
                         <article
@@ -933,33 +915,11 @@ export function DocumentsHub({
 
                           <div className="p-3.5 sm:p-4 flex-1 flex flex-col justify-between space-y-3">
                             <div className="space-y-1.5">
-                              <div className="flex items-center justify-between gap-1.5 font-mono text-[10px] sm:text-[11px] text-[var(--bento-muted)]">
-                                <span className="truncate">
-                                  {getArtistCategoryBadge(tpl.category)} ·{" "}
-                                  {businessDocumentCategoryLabels[tpl.category] ||
-                                    tpl.category}{" "}
-                                  · {tpl.pageFormat || "A4"}
-                                  {tpl.accessTier === "pro" ? " · Pro" : ""}
+                              <div className="flex items-center justify-between gap-2 font-mono text-[10px] sm:text-[11px] text-[var(--bento-muted)]">
+                                <span className="truncate">{groupLabel}</span>
+                                <span className={`font-semibold whitespace-nowrap ${statusMeta.cls}`}>
+                                  {statusMeta.text}
                                 </span>
-                                {readyDoc ? (
-                                  <span className="text-emerald-600 dark:text-emerald-400 font-semibold whitespace-nowrap">
-                                    Approved
-                                  </span>
-                                ) : req ? (
-                                  <span className="text-amber-600 dark:text-amber-400 font-semibold whitespace-nowrap capitalize">
-                                    {req.status.replace(/_/g, " ")}
-                                  </span>
-                                ) : (
-                                  <span
-                                    className={`rounded px-1.5 py-0.5 text-[9px] font-bold uppercase border whitespace-nowrap ${
-                                      tpl.scope === "release_specific"
-                                        ? "border-sky-500/30 bg-sky-500/10 text-sky-400"
-                                        : "border-[var(--bento-border)] bg-[var(--bento-elevated)] text-[var(--bento-subtle)]"
-                                    }`}
-                                  >
-                                    {tpl.scope === "release_specific" ? "Release" : "Evergreen"}
-                                  </span>
-                                )}
                               </div>
 
                               <h3 className="text-sm font-bold text-[var(--bento-text)] leading-snug line-clamp-1">
@@ -968,20 +928,29 @@ export function DocumentsHub({
                               <p className="text-xs text-[var(--bento-muted)] line-clamp-2 leading-relaxed">
                                 {tpl.description}
                               </p>
+                              <div className="flex flex-wrap items-center gap-2 text-[11px] text-[var(--bento-subtle)] pt-0.5">
+                                <span className="truncate">{linkedReleaseLabel}</span>
+                                {updatedLabel && (
+                                  <>
+                                    <span>·</span>
+                                    <span className="tabular-nums">Updated {updatedLabel}</span>
+                                  </>
+                                )}
+                              </div>
                             </div>
 
-                            <div className="pt-2.5 border-t border-[var(--bento-border)]">
+                            <div className="pt-2.5 border-t border-[var(--bento-border)] flex items-center gap-2">
                               <button
                                 type="button"
                                 onClick={() =>
                                   readyDoc ? setActiveGeneratedDoc(readyDoc) : openInspectModal(tpl)
                                 }
-                                className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl bg-theme-accent px-3 py-2 text-xs font-bold text-white hover:brightness-110 cursor-pointer whitespace-nowrap"
+                                className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-theme-accent px-3 py-2 text-xs font-bold text-white hover:brightness-110 cursor-pointer whitespace-nowrap"
                               >
                                 {readyDoc ? (
                                   <>
-                                    <Download className="w-3.5 h-3.5 shrink-0" />
-                                    <span>View &amp; Export</span>
+                                    <Eye className="w-3.5 h-3.5 shrink-0" />
+                                    <span>View &amp; Download</span>
                                   </>
                                 ) : proLocked ? (
                                   <>
@@ -991,10 +960,22 @@ export function DocumentsHub({
                                 ) : (
                                   <>
                                     <Eye className="w-3.5 h-3.5 shrink-0" />
-                                    <span>Inspect &amp; Request</span>
+                                    <span>Preview &amp; Prepare</span>
                                   </>
                                 )}
                               </button>
+                              {readyDoc && (
+                                <button
+                                  type="button"
+                                  disabled={isExporting}
+                                  onClick={() => void handleAuthorizedPdf(readyDoc)}
+                                  aria-label={`Download PDF for ${tpl.name}`}
+                                  className="inline-flex items-center gap-1 rounded-xl border border-[var(--bento-border)] px-3 py-2 text-xs font-semibold text-[var(--bento-text)] hover:bg-[var(--bento-elevated)] cursor-pointer whitespace-nowrap"
+                                >
+                                  <Download className="w-3.5 h-3.5" />
+                                  <span>PDF</span>
+                                </button>
+                              )}
                             </div>
                           </div>
                         </article>

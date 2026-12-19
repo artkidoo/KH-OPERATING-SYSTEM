@@ -19,6 +19,7 @@ import {
   Eye,
   RotateCcw,
 } from "lucide-react";
+import { GenreSelector } from "./GenreSelector";
 
 const STEPS = [
   { id: "artist", title: "Artist Profile", icon: Music, desc: "Identity & background" },
@@ -248,16 +249,13 @@ export function ReleaseBuilder({
                 />
               </div>
 
-              <div>
-                <label className="block text-xs font-semibold text-zinc-300 mb-1.5">
-                  Primary Genre / Sound
-                </label>
-                <input
-                  type="text"
-                  value={draft.genre}
-                  onChange={(e) => setDraft({ ...draft, genre: e.target.value })}
-                  placeholder="e.g. Afro-Fusion / Soul"
-                  className="w-full rounded-xl bg-zinc-900/90 border border-zinc-700/80 px-4 py-2.5 text-sm text-white focus:border-red-500 focus:outline-none transition-colors"
+              <div className="md:col-span-2">
+                <GenreSelector
+                  primaryGenre={draft.genre}
+                  onPrimaryGenreChange={(value) => setDraft({ ...draft, genre: value })}
+                  showSecondary={false}
+                  primaryLabel="Primary Genre"
+                  compact
                 />
               </div>
             </div>

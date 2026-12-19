@@ -1935,7 +1935,16 @@ export function buildDeterministicEditorialSvg(post: Pick<
 
 export interface ReleaseAnnouncementStoreAdapter {
   getWorkspaceById(id: string): { id: string; name?: string; identityType?: string } | undefined;
-  getArtistDNA(workspaceId: string): { artistName?: string; genre?: string; bio?: string; originCity?: string } | null | undefined;
+  getArtistDNA(workspaceId: string): {
+    artistName?: string;
+    stageName?: string;
+    genre?: string;
+    primaryGenre?: string;
+    secondaryGenres?: string[];
+    bio?: string;
+    location?: string;
+    originCity?: string;
+  } | null | undefined;
   getCmsBlogPosts(onlyPublished?: boolean): CmsBlogPost[];
   createCmsBlogPost(input: Omit<CmsBlogPost, "id" | "createdAt" | "updatedAt">): CmsBlogPost;
   updateCmsBlogPost(id: string, updates: Partial<Omit<CmsBlogPost, "id" | "createdAt">>): CmsBlogPost | undefined;
@@ -1950,6 +1959,8 @@ export function syncPublishedReleaseCultureAnnouncement(
     artistName?: string;
     releaseType?: string;
     genre?: string;
+    primaryGenre?: string;
+    secondaryGenres?: string[];
     releaseDate?: string;
     status?: string;
     archived?: boolean;
@@ -1960,6 +1971,11 @@ export function syncPublishedReleaseCultureAnnouncement(
     coverUrl?: string;
     coverStatus?: string;
     streamingLink?: string;
+    distributionStatus?: string;
+    preSaveUrl?: string;
+    smartLinkUrl?: string;
+    dspLinks?: Record<string, string | undefined>;
+    collaboratorCredits?: Array<{ name?: string; role?: string }>;
     smartLinks?: Record<string, string | undefined>;
     publicEnabled?: boolean;
     publicSlug?: string;
@@ -2000,7 +2016,7 @@ export function syncPublishedReleaseCultureAnnouncement(
   const artistDna = store.getArtistDNA(release.workspaceId);
   const cleanTitle = sanitizePlainText(release.title || "", 120);
   const cleanArtist = sanitizePlainText(
-    release.artistName || artistDna?.artistName || workspace.name || "",
+    release.artistName || artistDna?.stageName || artistDna?.artistName || workspace.name || "",
     90
   );
   if (cleanTitle.length < 2 || cleanArtist.length < 2) {
@@ -2008,12 +2024,37 @@ export function syncPublishedReleaseCultureAnnouncement(
   }
 
   const releaseLabel = sanitizePlainText(release.releaseType || "Single", 30);
-  const cleanGenre = sanitizePlainText(release.genre || artistDna?.genre || "", 60);
+  const cleanGenre = sanitizePlainText(
+    release.primaryGenre || release.genre || artistDna?.primaryGenre || artistDna?.genre || "",
+    60
+  );
+  const secondaryGenres = Array.from(
+    new Set(
+      [
+        ...(Array.isArray(release.secondaryGenres) ? release.secondaryGenres : []),
+        ...(Array.isArray(artistDna?.secondaryGenres) ? artistDna.secondaryGenres : []),
+      ]
+        .map((g) => sanitizePlainText(g, 40))
+        .filter((g) => g && g.toLowerCase() !== cleanGenre.toLowerCase())
+    )
+  ).slice(0, 4);
+  const artistLocation = sanitizePlainText(artistDna?.location || artistDna?.originCity || "", 80);
   const dateLabel = sanitizePlainText(release.releaseDate || "", 40);
   const cleanStory = sanitizeMultilineText(release.songStory || "", 2400);
   const artistBio = sanitizeMultilineText(artistDna?.bio || "", 800);
   const featuredArtists = Array.isArray(release.featuredArtists)
     ? release.featuredArtists.map((a) => sanitizePlainText(a, 60)).filter(Boolean)
+    : [];
+  const collaboratorSummary = Array.isArray(release.collaboratorCredits)
+    ? release.collaboratorCredits
+        .map((c) => {
+          const name = sanitizePlainText(c?.name || "", 60);
+          const role = sanitizePlainText(c?.role || "", 40);
+          if (!name) return "";
+          return role ? `${name} (${role})` : name;
+        })
+        .filter(Boolean)
+        .slice(0, 8)
     : [];
   const trackTitles = Array.isArray(release.tracks)
     ? release.tracks.map((t) => sanitizePlainText(t?.title || "", 80)).filter(Boolean)
@@ -2026,12 +2067,16 @@ export function syncPublishedReleaseCultureAnnouncement(
 
   const verifiedLinks: Array<{ label: string; url: string }> = [];
   const linkCandidates: Array<[string, string | undefined]> = [
+    ["Smart Link", release.smartLinkUrl],
     ["Official Stream", release.streamingLink],
-    ["Spotify", release.smartLinks?.spotify],
-    ["Apple Music", release.smartLinks?.appleMusic],
-    ["YouTube Music", release.smartLinks?.youtubeMusic],
-    ["Audiomack", release.smartLinks?.audiomack],
-    ["Boomplay", release.smartLinks?.boomplay],
+    ["Pre-Save", release.preSaveUrl],
+    ["Spotify", release.dspLinks?.spotify || release.smartLinks?.spotify],
+    ["Apple Music", release.dspLinks?.appleMusic || release.smartLinks?.appleMusic],
+    ["YouTube Music", release.dspLinks?.youtube || release.smartLinks?.youtubeMusic || release.smartLinks?.youtube],
+    ["Audiomack", release.dspLinks?.audiomack || release.smartLinks?.audiomack],
+    ["Boomplay", release.dspLinks?.boomplay || release.smartLinks?.boomplay],
+    ["Deezer", release.dspLinks?.deezer],
+    ["Tidal", release.dspLinks?.tidal],
   ];
   const seenUrls = new Set<string>();
   for (const [label, rawUrl] of linkCandidates) {
@@ -2051,11 +2096,12 @@ export function syncPublishedReleaseCultureAnnouncement(
   const subtitleParts = [
     releaseLabel,
     cleanGenre,
+    artistLocation,
     dateLabel ? `Released ${dateLabel}` : "",
   ].filter(Boolean);
   const subtitle = subtitleParts.join(" · ") || "Official Release Announcement";
 
-  const excerptLead = `${cleanArtist} has released "${cleanTitle}" (${releaseLabel}${
+  const excerptLead = `${cleanArtist}${artistLocation ? ` (${artistLocation})` : ""} has released "${cleanTitle}" (${releaseLabel}${
     cleanGenre ? ` · ${cleanGenre}` : ""
   })${dateLabel ? ` on ${dateLabel}` : ""}.`;
   const excerpt = cleanStory
@@ -2065,11 +2111,11 @@ export function syncPublishedReleaseCultureAnnouncement(
     : excerptLead;
 
   const paragraphs: string[] = [
-    `${cleanArtist} officially released "${cleanTitle}" as a ${releaseLabel}${
+    `${cleanArtist}${artistLocation ? `, based in ${artistLocation},` : ""} officially released "${cleanTitle}" as a ${releaseLabel}${
       cleanGenre ? ` in ${cleanGenre}` : ""
-    }${dateLabel ? ` (${dateLabel})` : ""}${
-      featuredArtists.length > 0 ? `, featuring ${featuredArtists.join(", ")}` : ""
-    }.`,
+    }${secondaryGenres.length > 0 ? ` (${secondaryGenres.join(", ")})` : ""}${
+      dateLabel ? ` (${dateLabel})` : ""
+    }${featuredArtists.length > 0 ? `, featuring ${featuredArtists.join(", ")}` : ""}.`,
   ];
   if (cleanStory) {
     paragraphs.push(cleanStory);
@@ -2078,6 +2124,9 @@ export function syncPublishedReleaseCultureAnnouncement(
   }
   if (trackTitles.length > 0) {
     paragraphs.push(`Tracklist: ${trackTitles.join(" · ")}.`);
+  }
+  if (collaboratorSummary.length > 0) {
+    paragraphs.push(`Credits & collaborators: ${collaboratorSummary.join(", ")}.`);
   }
   if (verifiedLinks.length > 0) {
     paragraphs.push(
@@ -2089,14 +2138,24 @@ export function syncPublishedReleaseCultureAnnouncement(
   }
 
   const takeaways: string[] = [
-    `Artist: ${cleanArtist}`,
-    `Release format: ${releaseLabel}${cleanGenre ? ` · ${cleanGenre}` : ""}`,
+    `Artist: ${cleanArtist}${artistLocation ? ` · ${artistLocation}` : ""}`,
+    `Release format: ${releaseLabel}${cleanGenre ? ` · ${cleanGenre}` : ""}${
+      secondaryGenres.length > 0 ? ` (${secondaryGenres.join(", ")})` : ""
+    }`,
   ];
   if (dateLabel) {
     takeaways.push(`Release date: ${dateLabel}`);
   }
+  if (release.distributionStatus === "live") {
+    takeaways.push("Distribution status: Live on streaming platforms");
+  } else if (release.preSaveUrl) {
+    takeaways.push("Pre-save active ahead of streaming delivery");
+  }
   if (featuredArtists.length > 0) {
     takeaways.push(`Featured artists: ${featuredArtists.join(", ")}`);
+  }
+  if (collaboratorSummary.length > 0) {
+    takeaways.push(`Key credits: ${collaboratorSummary.join(", ")}`);
   }
   if (publicReleasePath) {
     takeaways.push(`Release Hub: ${publicReleasePath}`);
@@ -2104,7 +2163,7 @@ export function syncPublishedReleaseCultureAnnouncement(
 
   const tags = Array.from(
     new Set(
-      ["Release Dispatch", "Next Up", cleanGenre, releaseLabel].filter(Boolean)
+      ["Release Dispatch", "Next Up", cleanGenre, ...secondaryGenres, releaseLabel, artistLocation].filter(Boolean)
     )
   ).slice(0, 6);
 

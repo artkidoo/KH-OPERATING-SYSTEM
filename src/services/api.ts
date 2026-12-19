@@ -2595,6 +2595,23 @@ export const api = {
         const url = `/api/admin/production/campaigns/${encodeURIComponent(releaseId)}/promo-pack/${encodeURIComponent(postKey)}/export`;
         await downloadAuthorizedFile(url, `${releaseId}_${postKey}_1080x1080_studio.png`);
       },
+      updateDistribution: async (
+        releaseId: string,
+        payload: {
+          distributionStatus?: Release['distributionStatus'];
+          preSaveUrl?: string;
+          smartLinkUrl?: string;
+          dspLinks?: Release['dspLinks'];
+        }
+      ) => {
+        return request<{ success: boolean; release: Release }>(
+          `/api/admin/releases/${encodeURIComponent(releaseId)}/distribution`,
+          {
+            method: "PUT",
+            body: JSON.stringify(payload),
+          }
+        );
+      },
     },
     list: async (filters?: { status?: string; studio?: string; priority?: string; identity?: string; membership?: string; project?: string }) => {
       const params = new URLSearchParams();

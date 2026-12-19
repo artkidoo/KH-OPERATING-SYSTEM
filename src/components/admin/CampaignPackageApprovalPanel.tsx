@@ -102,6 +102,21 @@ export function CampaignPackageApprovalPanel({
   const [showDetailsEditor, setShowDetailsEditor] = useState(false);
   const [savingDetails, setSavingDetails] = useState(false);
   const [promoDetailsForm, setPromoDetailsForm] = useState<PromoPackDetails>({});
+  const [showDistEditor, setShowDistEditor] = useState(false);
+  const [savingDist, setSavingDist] = useState(false);
+  const [distForm, setDistForm] = useState<{
+    distributionStatus: "not_started" | "pending_delivery" | "submitted" | "live";
+    preSaveUrl: string;
+    smartLinkUrl: string;
+    spotify: string;
+    appleMusic: string;
+  }>({
+    distributionStatus: "not_started",
+    preSaveUrl: "",
+    smartLinkUrl: "",
+    spotify: "",
+    appleMusic: "",
+  });
 
   // Inline note / regeneration modals
   const [activeNoteTarget, setActiveNoteTarget] = useState<{
@@ -152,6 +167,24 @@ export function CampaignPackageApprovalPanel({
   useEffect(() => {
     setPromoDetailsForm(pkg?.promoPack?.promoDetails || {});
   }, [selectedEntry?.releaseId, pkg?.promoPack?.updatedAt]);
+
+  useEffect(() => {
+    if (!selectedEntry) return;
+    setDistForm({
+      distributionStatus: selectedEntry.distributionStatus || "not_started",
+      preSaveUrl: selectedEntry.preSaveUrl || "",
+      smartLinkUrl: selectedEntry.smartLinkUrl || "",
+      spotify: selectedEntry.dspLinks?.spotify || "",
+      appleMusic: selectedEntry.dspLinks?.appleMusic || "",
+    });
+  }, [
+    selectedEntry?.releaseId,
+    selectedEntry?.distributionStatus,
+    selectedEntry?.preSaveUrl,
+    selectedEntry?.smartLinkUrl,
+    selectedEntry?.dspLinks?.spotify,
+    selectedEntry?.dspLinks?.appleMusic,
+  ]);
 
   const handleDownloadExport = async (
     item: CampaignDeliverableItem,
@@ -306,6 +339,30 @@ export function CampaignPackageApprovalPanel({
       onNotify(err?.message || "Failed to save promo details", "error");
     } finally {
       setSavingDetails(false);
+    }
+  };
+
+  const handleSaveDistribution = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedEntry) return;
+    setSavingDist(true);
+    try {
+      await api.production.campaigns.updateDistribution(selectedEntry.releaseId, {
+        distributionStatus: distForm.distributionStatus,
+        preSaveUrl: distForm.preSaveUrl.trim() || undefined,
+        smartLinkUrl: distForm.smartLinkUrl.trim() || undefined,
+        dspLinks: {
+          spotify: distForm.spotify.trim() || undefined,
+          appleMusic: distForm.appleMusic.trim() || undefined,
+        },
+      });
+      onNotify("Verified DSP distribution status and release links.", "success");
+      setShowDistEditor(false);
+      await loadCampaigns();
+    } catch (err: any) {
+      onNotify(err?.message || "Failed to verify distribution links", "error");
+    } finally {
+      setSavingDist(false);
     }
   };
 
@@ -622,6 +679,104 @@ export function CampaignPackageApprovalPanel({
                 )}
               </div>
 
+              {/* DSP & Distribution Verification Strip */}
+              <div className="rounded-xl border border-zinc-800 bg-zinc-900/50 p-3 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-mono text-[10px] uppercase tracking-wider text-zinc-400">
+                      DSP Distribution:
+                    </span>
+                    <span className="rounded border border-zinc-700 bg-zinc-950 px-2 py-0.5 text-[10px] font-bold uppercase text-emerald-300">
+                      {(selectedEntry.distributionStatus || "not_started").replace(/_/g, " ")}
+                    </span>
+                    {selectedEntry.smartLinkUrl && (
+                      <a
+                        href={selectedEntry.smartLinkUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-[11px] text-cyan-300 hover:underline truncate max-w-[200px]"
+                      >
+                        Smart Link
+                      </a>
+                    )}
+                    {selectedEntry.preSaveUrl && (
+                      <a
+                        href={selectedEntry.preSaveUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-[11px] text-amber-300 hover:underline truncate max-w-[200px]"
+                      >
+                        Pre-Save
+                      </a>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowDistEditor((v) => !v)}
+                    className="rounded-lg border border-zinc-700 bg-zinc-900 px-2.5 py-1 text-[11px] font-bold text-zinc-200 hover:text-white cursor-pointer"
+                  >
+                    {showDistEditor ? "Close DSP Check" : "Verify DSP Links"}
+                  </button>
+                </div>
+
+                {showDistEditor && (
+                  <form onSubmit={handleSaveDistribution} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2 pt-2 border-t border-zinc-800">
+                    <select
+                      value={distForm.distributionStatus}
+                      onChange={(e) =>
+                        setDistForm((prev) => ({
+                          ...prev,
+                          distributionStatus: e.target.value as any,
+                        }))
+                      }
+                      className="rounded-lg border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 text-xs text-white"
+                    >
+                      <option value="not_started">Not Started</option>
+                      <option value="pending_delivery">Pending Delivery</option>
+                      <option value="submitted">Submitted</option>
+                      <option value="live">Live on DSPs</option>
+                    </select>
+                    <input
+                      type="url"
+                      value={distForm.preSaveUrl}
+                      onChange={(e) => setDistForm((p) => ({ ...p, preSaveUrl: e.target.value }))}
+                      placeholder="Pre-Save URL"
+                      className="rounded-lg border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 text-xs text-white"
+                    />
+                    <input
+                      type="url"
+                      value={distForm.smartLinkUrl}
+                      onChange={(e) => setDistForm((p) => ({ ...p, smartLinkUrl: e.target.value }))}
+                      placeholder="Smart Link URL"
+                      className="rounded-lg border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 text-xs text-white"
+                    />
+                    <input
+                      type="url"
+                      value={distForm.spotify}
+                      onChange={(e) => setDistForm((p) => ({ ...p, spotify: e.target.value }))}
+                      placeholder="Spotify URL"
+                      className="rounded-lg border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 text-xs text-white"
+                    />
+                    <div className="flex gap-1.5">
+                      <input
+                        type="url"
+                        value={distForm.appleMusic}
+                        onChange={(e) => setDistForm((p) => ({ ...p, appleMusic: e.target.value }))}
+                        placeholder="Apple Music URL"
+                        className="flex-1 min-w-0 rounded-lg border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 text-xs text-white"
+                      />
+                      <button
+                        type="submit"
+                        disabled={savingDist}
+                        className="rounded-lg bg-emerald-600 hover:bg-emerald-500 px-3 py-1.5 text-xs font-bold text-white cursor-pointer disabled:opacity-50 shrink-0"
+                      >
+                        {savingDist ? "..." : "Verify"}
+                      </button>
+                    </div>
+                  </form>
+                )}
+              </div>
+
               {/* Readiness & Gate Notice */}
               {(pkg.qcSummary.approvedCount !== pkg.qcSummary.totalDeliverables ||
                 (Boolean(pkg.promoPack?.enabled) &&
@@ -630,10 +785,10 @@ export function CampaignPackageApprovalPanel({
                   <div className="flex items-center gap-2">
                     <AlertTriangle className="w-4 h-4 shrink-0 text-amber-400" />
                     <span>
-                      Artist delivery gated: Rollout {pkg.qcSummary.approvedCount}/{pkg.qcSummary.totalDeliverables}
+                      Individual approvals unlock each item immediately for the artist. Full calendar &amp; ZIP bundle delivery requires all approvals: Rollout {pkg.qcSummary.approvedCount}/{pkg.qcSummary.totalDeliverables}
                       {pkg.promoPack ? ` · Promo Pack ${pkg.promoPack.qcSummary.approvedCount}/10` : ""}
                       {(pkg.qcSummary.adjustmentRequestedCount > 0 || (pkg.promoPack?.qcSummary.adjustmentRequestedCount || 0) > 0)
-                        ? " — resolve requested adjustments before delivery."
+                        ? " — resolve requested adjustments before full delivery."
                         : "."}
                     </span>
                   </div>

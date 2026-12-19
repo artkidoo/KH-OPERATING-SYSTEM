@@ -32,12 +32,19 @@ interface PublicReleasePayload {
   featuredArtists: string[];
   releaseType: string;
   genre: string;
+  primaryGenre?: string;
+  secondaryGenres?: string[];
   releaseDate: string;
   coverUrl?: string;
   songStory?: string;
   tracks: PublicReleaseTrack[];
   streamingLink?: string;
   preSaveLink?: string;
+  distributionStatus?: "not_started" | "pending_delivery" | "submitted" | "live";
+  preSaveUrl?: string;
+  smartLinkUrl?: string;
+  dspLinks?: Record<string, string | undefined>;
+  collaboratorCredits?: Array<{ id: string; name: string; role: string; handle?: string; platform?: string }>;
   smartLinks: Record<string, string>;
   artistPublicSlug?: string;
   artistBio?: string;
@@ -296,11 +303,51 @@ export const PublicReleasePage: React.FC<{
     );
   }
 
-  const primaryListenUrl = sanitizeSafeExternalUrl(release.streamingLink);
-  const preSaveUrl = sanitizeSafeExternalUrl(release.preSaveLink);
-  const smartLinkEntries = Object.entries(release.smartLinks || {})
+  const primaryListenUrl = sanitizeSafeExternalUrl(
+    release.smartLinkUrl || release.streamingLink || release.dspLinks?.spotify
+  );
+  const preSaveUrl = sanitizeSafeExternalUrl(release.preSaveUrl || release.preSaveLink);
+  const rawDspEntries: Array<[string, string | undefined]> = [
+    ["spotify", release.dspLinks?.spotify || release.smartLinks?.spotify],
+    ["appleMusic", release.dspLinks?.appleMusic || release.smartLinks?.appleMusic],
+    ["youtube", release.dspLinks?.youtube || release.smartLinks?.youtubeMusic || release.smartLinks?.youtube],
+    ["audiomack", release.dspLinks?.audiomack || release.smartLinks?.audiomack],
+    ["boomplay", release.dspLinks?.boomplay || release.smartLinks?.boomplay],
+    ["deezer", release.dspLinks?.deezer || release.smartLinks?.deezer],
+    ["tidal", release.dspLinks?.tidal || release.smartLinks?.tidal],
+    ["distributor", release.dspLinks?.distributorUrl],
+    ...Object.entries(release.smartLinks || {}).filter(
+      ([k]) => !["spotify", "appleMusic", "youtube", "youtubeMusic", "audiomack", "boomplay", "deezer", "tidal", "presave", "custom"].includes(k)
+    ),
+  ];
+  const seenHrefSet = new Set<string>();
+  const smartLinkEntries = rawDspEntries
     .map(([label, raw]) => [label, sanitizeSafeExternalUrl(raw)] as const)
-    .filter((item): item is readonly [string, string] => Boolean(item[1]));
+    .filter((item): item is readonly [string, string] => {
+      if (!item[1] || seenHrefSet.has(item[1])) return false;
+      seenHrefSet.add(item[1]);
+      return true;
+    });
+  const displayGenres = Array.from(
+    new Set(
+      [
+        release.primaryGenre || release.genre,
+        ...(Array.isArray(release.secondaryGenres) ? release.secondaryGenres : []),
+      ]
+        .map((g) => (typeof g === "string" ? g.trim() : ""))
+        .filter(Boolean)
+    )
+  );
+  const distributionBadgeLabel =
+    release.distributionStatus === "live"
+      ? "Live on DSPs"
+      : release.distributionStatus === "submitted"
+        ? "Submitted to DSPs"
+        : release.distributionStatus === "pending_delivery"
+          ? "Pending Delivery"
+          : preSaveUrl
+            ? "Pre-Save Active"
+            : null;
 
   return (
     <div className="max-w-5xl mx-auto py-8 sm:py-12 space-y-8">
@@ -411,11 +458,16 @@ export const PublicReleasePage: React.FC<{
           <div className="space-y-3 border-b border-[var(--bento-border)] pb-6">
             <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold uppercase tracking-[0.2em] text-red-400">
               <span>{release.releaseType}</span>
-              {release.genre && (
+              {displayGenres.length > 0 && (
                 <>
                   <span className="text-zinc-600">·</span>
-                  <span className="text-[var(--bento-muted)]">{release.genre}</span>
+                  <span className="text-[var(--bento-muted)]">{displayGenres.join(" · ")}</span>
                 </>
+              )}
+              {distributionBadgeLabel && (
+                <span className="ml-1 rounded-md border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-2 py-0.5 text-[10px] font-mono tracking-wider text-emerald-400">
+                  {distributionBadgeLabel}
+                </span>
               )}
             </div>
 
@@ -492,11 +544,13 @@ export const PublicReleasePage: React.FC<{
                   const displayLabel =
                     dsp === "appleMusic"
                       ? "Apple Music"
-                      : dsp === "youtubeMusic"
-                      ? "YouTube Music"
-                      : dsp === "spotify"
-                      ? "Spotify"
-                      : dsp;
+                      : dsp === "youtube" || dsp === "youtubeMusic"
+                        ? "YouTube Music"
+                        : dsp === "spotify"
+                          ? "Spotify"
+                          : dsp === "distributor"
+                            ? "Official Store"
+                            : dsp;
                   return (
                     <a
                       key={dsp}
@@ -618,6 +672,28 @@ export const PublicReleasePage: React.FC<{
               <p className="text-sm text-[var(--bento-muted)] leading-relaxed whitespace-pre-line">
                 {release.songStory}
               </p>
+            </div>
+          )}
+
+          {/* Release Collaborators & Credits */}
+          {release.collaboratorCredits && release.collaboratorCredits.length > 0 && (
+            <div className="space-y-2.5 pt-2 border-t border-[var(--bento-border)]">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--bento-muted)]">
+                Credits &amp; Collaborators
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {release.collaboratorCredits.map((credit) => (
+                  <span
+                    key={credit.id}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-3 py-1.5 text-xs text-[var(--bento-text)]"
+                  >
+                    <span className="font-semibold">{credit.name}</span>
+                    {credit.role && (
+                      <span className="text-[11px] text-[var(--bento-muted)]">· {credit.role}</span>
+                    )}
+                  </span>
+                ))}
+              </div>
             </div>
           )}
         </div>

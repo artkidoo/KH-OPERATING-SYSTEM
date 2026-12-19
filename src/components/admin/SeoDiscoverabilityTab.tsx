@@ -268,6 +268,9 @@ export const SeoDiscoverabilityTab: React.FC<SeoDiscoverabilityTabProps> = ({
           <div className="text-xl font-bold font-mono tabular-nums text-emerald-500">
             {audit?.sitemapUrlCount ?? 0}
           </div>
+          <div className="text-[10px] font-mono text-theme-muted tabular-nums">
+            {audit?.publishedArtistsCount ?? 0} artists · {audit?.publishedReleasesCount ?? 0} releases
+          </div>
         </div>
         <div className="rounded-2xl border border-theme-main bg-theme-card p-4 space-y-1">
           <div className="text-[10px] font-mono uppercase text-theme-muted">Excluded Private</div>

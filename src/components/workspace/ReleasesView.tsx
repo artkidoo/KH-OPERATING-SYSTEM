@@ -24,12 +24,25 @@ import {
   Clock,
   Check,
   Image as ImageIcon,
+  MoreHorizontal,
+  Download,
+  ExternalLink,
+  Package,
+  Copy,
+  Link2,
+  Share2,
+  Trash2,
+  Mic2,
 } from "lucide-react";
 import {
   ArtistReleasePlan,
   CanonicalRolloutStage,
+  CollaboratorCreditItem,
+  PlaylistPitchItem,
   Release,
+  ReleaseAudioHookAngle,
   ReleaseDeliverableStatus,
+  ReleaseDspLinks,
   ReleaseTrack,
 } from "../../types";
 import {
@@ -40,17 +53,30 @@ import {
 import { ReleaseCampaignKitPanel } from "./ReleaseCampaignKitPanel";
 import { BundlePackThumbnail } from "./BundlePackThumbnail";
 import { resolveCanonicalReleaseCover } from "../../utils/canonicalCover";
+import { GenreSelector } from "./GenreSelector";
 
 type ReleaseStatusFilter = "all" | "draft" | "upcoming" | "active" | "released" | "archived";
 
 const STAGE_META: { id: CanonicalRolloutStage; label: string; subtitle: string }[] = [
-  { id: "foundation", label: "Foundation", subtitle: "Artwork, messaging, creative setup" },
-  { id: "pre_release", label: "Pre-release", subtitle: "Announcements, teasers, pre-saves" },
-  { id: "release_day", label: "Release Day", subtitle: "Launch visuals, vertical clips, link assets" },
-  { id: "post_release", label: "Post-release", subtitle: "Lyric moments, performance snippets, stories" },
+  { id: "foundation", label: "1. Foundation", subtitle: "Artwork, messaging, creative setup" },
+  { id: "pre_release", label: "2. Pre-release", subtitle: "Announcements, teasers, pre-saves" },
+  { id: "release_day", label: "3. Release Day", subtitle: "Launch visuals, vertical clips, link assets" },
+  { id: "post_release", label: "4. Post-release", subtitle: "Lyric moments, performance snippets, stories" },
 ];
 
-function getLifecycleInfo(release: Release): {
+export function hasReleaseCoreAudio(release: Release): boolean {
+  return Boolean(
+    (Array.isArray(release.tracks) && release.tracks.length > 0) ||
+      release.masterAudioAssetId ||
+      release.audioAssetId
+  );
+}
+
+export function hasReleaseCover(release: Release): boolean {
+  return Boolean(release.coverUrl || release.coverAssetId);
+}
+
+export function getLifecycleInfo(release: Release): {
   filterKey: Exclude<ReleaseStatusFilter, "all">;
   label: string;
   cls: string;
@@ -76,47 +102,86 @@ function getLifecycleInfo(release: Release): {
       cls: "bg-emerald-500/15 text-emerald-400 border-emerald-500/30",
     };
   }
-  if (release.status === "in_production" || release.status === "ready") {
-    return {
-      filterKey: "active",
-      label: release.status === "ready" ? "Ready" : "Active",
-      cls: "bg-sky-500/15 text-sky-400 border-sky-500/30",
-    };
-  }
-  if (
-    !release.coverUrl &&
-    !release.coverAssetId &&
-    (release.coverStatus === "requested" ||
-      release.coverStatus === "in_production" ||
-      release.coverStatus === "awaiting_review" ||
-      release.coverStatus === "revision_requested")
-  ) {
+  if (release.status === "postponed") {
     return {
       filterKey: "draft",
-      label: release.coverStatus === "awaiting_review" ? "Review Cover" : "Awaiting Cover",
-      cls: "bg-amber-500/15 text-amber-300 border-amber-500/35",
-    };
-  }
-  if (release.status === "postponed" || release.status === "draft") {
-    return {
-      filterKey: "draft",
-      label: release.status === "postponed" ? "Postponed" : "Draft",
+      label: "Postponed",
       cls: "bg-amber-500/15 text-amber-400 border-amber-500/30",
     };
   }
-  const hasCoreMedia = Boolean(
-    release.coverUrl ||
-      release.coverAssetId ||
-      (release.tracks && release.tracks.length > 0) ||
-      release.masterAudioAssetId
-  );
-  if (release.releaseDate && hasCoreMedia) {
+
+  const hasCover = hasReleaseCover(release);
+  const hasAudio = hasReleaseCoreAudio(release);
+  const hasDate = Boolean(release.releaseDate);
+  const isCoverAwaitingReview = !hasCover && release.coverStatus === "awaiting_review";
+  const isCoverInStudio =
+    !hasCover &&
+    (release.coverStatus === "requested" ||
+      release.coverStatus === "in_production" ||
+      release.coverStatus === "revision_requested");
+
+  if (isCoverAwaitingReview) {
+    return {
+      filterKey: "draft",
+      label: "In Review",
+      cls: "bg-amber-500/15 text-amber-300 border-amber-500/35",
+    };
+  }
+  if (!hasCover) {
+    return {
+      filterKey: "draft",
+      label: isCoverInStudio ? "Awaiting Cover" : "Needs Cover",
+      cls: "bg-amber-500/15 text-amber-300 border-amber-500/35",
+    };
+  }
+  if (!hasAudio) {
+    return {
+      filterKey: "draft",
+      label: "Needs Audio",
+      cls: "bg-amber-500/15 text-amber-300 border-amber-500/35",
+    };
+  }
+
+  const pkg = release.campaignPackage;
+  if (pkg && !pkg.delivered && pkg.status === "pending_founder_review") {
+    return {
+      filterKey: "active",
+      label: "In Review",
+      cls: "bg-amber-500/15 text-amber-300 border-amber-500/35",
+    };
+  }
+
+  if (release.status === "ready" || release.status === "ready-to-distribute") {
+    if (hasCover && hasAudio && hasDate) {
+      return {
+        filterKey: "active",
+        label: "Ready",
+        cls: "bg-emerald-500/15 text-emerald-400 border-emerald-500/30",
+      };
+    }
+    return {
+      filterKey: "draft",
+      label: "Draft",
+      cls: "bg-[var(--bento-elevated)] text-[var(--bento-muted)] border-[var(--bento-border)]",
+    };
+  }
+
+  if (release.status === "in_production" || release.status === "in-production" || release.status === "rollout_active") {
+    return {
+      filterKey: "active",
+      label: "In Progress",
+      cls: "bg-sky-500/15 text-sky-400 border-sky-500/30",
+    };
+  }
+
+  if (hasDate && hasCover && hasAudio) {
     return {
       filterKey: "upcoming",
-      label: "Upcoming",
+      label: "Scheduled",
       cls: "bg-[var(--accent-light)] text-[var(--accent-pill-text)] border-[var(--accent-border)]",
     };
   }
+
   return {
     filterKey: "draft",
     label: "Draft",
@@ -124,22 +189,27 @@ function getLifecycleInfo(release: Release): {
   };
 }
 
-function getReleaseReadinessProgress(release: Release): {
+export function getReleaseReadinessProgress(release: Release): {
   completed: number;
   total: number;
   pct: number;
   criteria: Array<{ label: string; complete: boolean }>;
 } {
+  const hasStreamingOrDsp = Boolean(
+    release.smartLinkUrl ||
+      release.preSaveUrl ||
+      release.streamingLink ||
+      release.preSaveLink ||
+      Object.values(release.dspLinks || {}).some((v) => Boolean(v)) ||
+      Object.values(release.smartLinks || {}).some((v) => Boolean(v))
+  );
   const criteria = [
     { label: "Release date", complete: Boolean(release.releaseDate) },
-    { label: "Cover artwork", complete: Boolean(release.coverUrl || release.coverAssetId) },
-    {
-      label: "Master audio",
-      complete: Boolean((release.tracks && release.tracks.length > 0) || release.masterAudioAssetId || release.audioAssetId),
-    },
+    { label: "Cover artwork", complete: hasReleaseCover(release) },
+    { label: "Master audio", complete: hasReleaseCoreAudio(release) },
     {
       label: "Streaming links",
-      complete: Object.values(release.smartLinks || {}).some((v) => Boolean(v)),
+      complete: hasStreamingOrDsp,
     },
     { label: "Public release page", complete: Boolean(release.publicEnabled) },
   ];
@@ -242,14 +312,21 @@ export function ReleasesView({
     activeWorkspace?.name ||
     "";
   const dnaGenre =
+    artistDNA?.primaryGenre?.trim() ||
     artistDNA?.genre?.trim() ||
     activeWorkspace?.genreOrNiche ||
     "";
+  const dnaSecondaryGenres: string[] = Array.isArray(artistDNA?.secondaryGenres)
+    ? artistDNA.secondaryGenres
+    : Array.isArray(artistDNA?.subgenres)
+    ? artistDNA.subgenres
+    : [];
 
   // Include archived releases for full release catalog browsing
   const [allWorkspaceReleases, setAllWorkspaceReleases] = useState<Release[]>([]);
   const [loadingList, setLoadingList] = useState(false);
   const [statusFilter, setStatusFilter] = useState<ReleaseStatusFilter>("all");
+  const [genreFilter, setGenreFilter] = useState<string>("all");
   const [searchQuery, setSearchQuery] = useState("");
 
   // Canonical list vs detail mode
@@ -260,6 +337,8 @@ export function ReleasesView({
     workspaceNavIntent?.releaseId || activeReleaseId || null
   );
   const [showCompletedStageItems, setShowCompletedStageItems] = useState(false);
+  const [showManageMenu, setShowManageMenu] = useState(false);
+  const manageMenuRef = useRef<HTMLDivElement | null>(null);
 
   // Consolidated Launch & Plan State
   const [releasePlan, setReleasePlan] = useState<ArtistReleasePlan | null>(null);
@@ -280,6 +359,7 @@ export function ReleasesView({
   const [isUpdatingLifecycle, setIsUpdatingLifecycle] = useState(false);
   const [editTitle, setEditTitle] = useState("");
   const [editGenre, setEditGenre] = useState("");
+  const [editSecondaryGenres, setEditSecondaryGenres] = useState<string[]>([]);
   const [editReleaseType, setEditReleaseType] = useState("Single");
   const [editSongStory, setEditSongStory] = useState("");
   const [editCreativeNotes, setEditCreativeNotes] = useState("");
@@ -308,6 +388,7 @@ export function ReleasesView({
   const [newReleaseType, setNewReleaseType] = useState("Single");
   const [newReleaseDate, setNewReleaseDate] = useState("");
   const [newGenre, setNewGenre] = useState(dnaGenre);
+  const [newSecondaryGenres, setNewSecondaryGenres] = useState<string[]>(dnaSecondaryGenres);
   const [newFeaturedArtists, setNewFeaturedArtists] = useState("");
   const [newLyrics, setNewLyrics] = useState("");
   const [newSongStory, setNewSongStory] = useState("");
@@ -339,6 +420,26 @@ export function ReleasesView({
   const [newReleaseValidationError, setNewReleaseValidationError] = useState<string | null>(null);
   const [newAutoSeedStarterWorkflow, setNewAutoSeedStarterWorkflow] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  // Streaming & Release Links State
+  const [distStatus, setDistStatus] = useState<"not_started" | "pending_delivery" | "submitted" | "live">("not_started");
+  const [distPreSaveUrl, setDistPreSaveUrl] = useState("");
+  const [distSmartLinkUrl, setDistSmartLinkUrl] = useState("");
+  const [distDspLinks, setDistDspLinks] = useState<ReleaseDspLinks>({});
+  const [savingDistLinks, setSavingDistLinks] = useState(false);
+
+  // Release Promotion & Pitching State
+  const [promoWorkflowTab, setPromoWorkflowTab] = useState<"share" | "pitch" | "credits" | "hook">("share");
+  const [shareCopiedKey, setShareCopiedKey] = useState<string | null>(null);
+  const [newPitchName, setNewPitchName] = useState("");
+  const [newPitchCurator, setNewPitchCurator] = useState("");
+  const [newPitchPlatform, setNewPitchPlatform] = useState("Spotify");
+  const [newPitchNotes, setNewPitchNotes] = useState("");
+  const [newCollabName, setNewCollabName] = useState("");
+  const [newCollabRole, setNewCollabRole] = useState("Featured Artist");
+  const [newCollabHandle, setNewCollabHandle] = useState("");
+  const [hookForm, setHookForm] = useState<ReleaseAudioHookAngle>({});
+  const [savingPromoWorkflow, setSavingPromoWorkflow] = useState(false);
 
   const loadAvailableDroppedCovers = useCallback(
     async (releaseId?: string) => {
@@ -387,6 +488,7 @@ export function ReleasesView({
     if (!isNewReleaseModalOpen) {
       setNewArtist(dnaArtistName);
       setNewGenre(dnaGenre);
+      setNewSecondaryGenres(dnaSecondaryGenres);
       setNewReleaseValidationError(null);
       return;
     }
@@ -396,7 +498,18 @@ export function ReleasesView({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [isNewReleaseModalOpen, dnaArtistName, dnaGenre, loadAvailableDroppedCovers]);
+  }, [isNewReleaseModalOpen, dnaArtistName, dnaGenre, dnaSecondaryGenres, loadAvailableDroppedCovers]);
+
+  useEffect(() => {
+    if (!showManageMenu) return;
+    const handleOutside = (event: MouseEvent) => {
+      if (manageMenuRef.current && !manageMenuRef.current.contains(event.target as Node)) {
+        setShowManageMenu(false);
+      }
+    };
+    document.addEventListener("mousedown", handleOutside);
+    return () => document.removeEventListener("mousedown", handleOutside);
+  }, [showManageMenu]);
 
   // Merge context updates with full workspace release list (including archived)
   const mergedReleases = useMemo(() => {
@@ -408,23 +521,41 @@ export function ReleasesView({
     );
   }, [allWorkspaceReleases, contextReleases]);
 
+  const availableGenres = useMemo(() => {
+    const set = new Set<string>();
+    for (const r of mergedReleases) {
+      const g = (r.primaryGenre || r.genre || "").trim();
+      if (g) set.add(g);
+    }
+    return Array.from(set);
+  }, [mergedReleases]);
+
   const filteredReleases = useMemo(() => {
     return mergedReleases.filter((r) => {
       const lifecycle = getLifecycleInfo(r);
       if (statusFilter !== "all" && lifecycle.filterKey !== statusFilter) return false;
+      if (genreFilter !== "all") {
+        const primary = (r.primaryGenre || r.genre || "").toLowerCase();
+        const secs = [...(r.secondaryGenres || []), ...(r.subgenres || [])].map((s) =>
+          s.toLowerCase()
+        );
+        if (primary !== genreFilter.toLowerCase() && !secs.includes(genreFilter.toLowerCase())) {
+          return false;
+        }
+      }
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase();
         if (
           !r.title.toLowerCase().includes(q) &&
           !(r.artistName || "").toLowerCase().includes(q) &&
-          !(r.genre || "").toLowerCase().includes(q)
+          !(r.primaryGenre || r.genre || "").toLowerCase().includes(q)
         ) {
           return false;
         }
       }
       return true;
     });
-  }, [mergedReleases, statusFilter, searchQuery]);
+  }, [mergedReleases, statusFilter, genreFilter, searchQuery]);
 
   const selectedRelease = useMemo(
     () => mergedReleases.find((r) => r.id === selectedReleaseId) || null,
@@ -484,6 +615,207 @@ export function ReleasesView({
     setAudioStreamUrl(null);
     setAudioUploadProgress(0);
   }, [loadReleaseWorkspaceData]);
+
+  useEffect(() => {
+    if (!selectedRelease) return;
+    setDistStatus(selectedRelease.distributionStatus || "not_started");
+    setDistPreSaveUrl(selectedRelease.preSaveUrl || selectedRelease.preSaveLink || selectedRelease.smartLinks?.presave || "");
+    setDistSmartLinkUrl(selectedRelease.smartLinkUrl || selectedRelease.streamingLink || selectedRelease.smartLinks?.custom || "");
+    setDistDspLinks({
+      spotify: selectedRelease.dspLinks?.spotify || selectedRelease.smartLinks?.spotify || "",
+      appleMusic: selectedRelease.dspLinks?.appleMusic || selectedRelease.smartLinks?.appleMusic || "",
+      youtube: selectedRelease.dspLinks?.youtube || selectedRelease.smartLinks?.youtubeMusic || selectedRelease.smartLinks?.youtube || "",
+      audiomack: selectedRelease.dspLinks?.audiomack || selectedRelease.smartLinks?.audiomack || "",
+      boomplay: selectedRelease.dspLinks?.boomplay || selectedRelease.smartLinks?.boomplay || "",
+      deezer: selectedRelease.dspLinks?.deezer || selectedRelease.smartLinks?.deezer || "",
+      tidal: selectedRelease.dspLinks?.tidal || selectedRelease.smartLinks?.tidal || "",
+      distributorUrl: selectedRelease.dspLinks?.distributorUrl || "",
+    });
+    setHookForm(selectedRelease.audioHookAngle || {});
+  }, [selectedRelease?.id, selectedRelease?.updatedAt]);
+
+  const handleSaveDistributionLinks = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedRelease?.id) return;
+    setSavingDistLinks(true);
+    try {
+      const cleanDsp: ReleaseDspLinks = {};
+      for (const [k, v] of Object.entries(distDspLinks)) {
+        const trimmed = typeof v === "string" ? v.trim() : "";
+        if (trimmed) (cleanDsp as Record<string, string>)[k] = trimmed;
+      }
+      await updateRelease(selectedRelease.id, {
+        distributionStatus: distStatus,
+        preSaveUrl: distPreSaveUrl.trim() || undefined,
+        smartLinkUrl: distSmartLinkUrl.trim() || undefined,
+        dspLinks: cleanDsp,
+      });
+      await loadAllReleases();
+      onNotify("Streaming & release links saved.", "success");
+    } catch (err: any) {
+      onNotify(err?.message || "Failed to save release links", "error");
+    } finally {
+      setSavingDistLinks(false);
+    }
+  };
+
+  const handleCopyPromoText = async (text: string, key: string, label: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setShareCopiedKey(key);
+      setTimeout(() => setShareCopiedKey((prev) => (prev === key ? null : prev)), 1800);
+      onNotify(`${label} copied.`, "success");
+    } catch {
+      onNotify("Clipboard copy unavailable.", "error");
+    }
+  };
+
+  const handleAddPlaylistPitch = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedRelease?.id || !newPitchName.trim()) return;
+    setSavingPromoWorkflow(true);
+    try {
+      const curatorOrChannel = [newPitchPlatform.trim(), newPitchCurator.trim()].filter(Boolean).join(" · ") || undefined;
+      const nextItem: PlaylistPitchItem = {
+        id: `pitch_${Date.now().toString(36)}`,
+        targetPlaylist: newPitchName.trim(),
+        curatorOrChannel,
+        pitchAngle: newPitchNotes.trim() || "Editorial & mood fit",
+        status: "planned",
+        notes: newPitchNotes.trim() || undefined,
+        updatedAt: new Date().toISOString(),
+      };
+      const updated = [...(selectedRelease.playlistPitches || []), nextItem];
+      await updateRelease(selectedRelease.id, { playlistPitches: updated });
+      setNewPitchName("");
+      setNewPitchCurator("");
+      setNewPitchNotes("");
+      await loadAllReleases();
+      onNotify("Playlist pitch target added.", "success");
+    } catch (err: any) {
+      onNotify(err?.message || "Failed to add playlist pitch", "error");
+    } finally {
+      setSavingPromoWorkflow(false);
+    }
+  };
+
+  const handleUpdatePitchStatus = async (pitchId: string, status: PlaylistPitchItem["status"]) => {
+    if (!selectedRelease?.id) return;
+    setSavingPromoWorkflow(true);
+    try {
+      const updated = (selectedRelease.playlistPitches || []).map((p) =>
+        p.id === pitchId
+          ? {
+              ...p,
+              status,
+              updatedAt: new Date().toISOString(),
+            }
+          : p
+      );
+      await updateRelease(selectedRelease.id, { playlistPitches: updated });
+      await loadAllReleases();
+    } catch (err: any) {
+      onNotify(err?.message || "Failed to update pitch status", "error");
+    } finally {
+      setSavingPromoWorkflow(false);
+    }
+  };
+
+  const handleRemovePitch = async (pitchId: string) => {
+    if (!selectedRelease?.id) return;
+    setSavingPromoWorkflow(true);
+    try {
+      const updated = (selectedRelease.playlistPitches || []).filter((p) => p.id !== pitchId);
+      await updateRelease(selectedRelease.id, { playlistPitches: updated });
+      await loadAllReleases();
+    } catch (err: any) {
+      onNotify(err?.message || "Failed to remove pitch entry", "error");
+    } finally {
+      setSavingPromoWorkflow(false);
+    }
+  };
+
+  const handleAddCollaboratorCredit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedRelease?.id || !newCollabName.trim()) return;
+    setSavingPromoWorkflow(true);
+    try {
+      const nextCredit: CollaboratorCreditItem = {
+        id: `cred_${Date.now().toString(36)}`,
+        name: newCollabName.trim(),
+        role: newCollabRole.trim() || "Collaborator",
+        handle: newCollabHandle.trim() || undefined,
+        shareStatus: "pending",
+      };
+      const updated = [...(selectedRelease.collaboratorCredits || []), nextCredit];
+      await updateRelease(selectedRelease.id, { collaboratorCredits: updated });
+      setNewCollabName("");
+      setNewCollabHandle("");
+      await loadAllReleases();
+      onNotify("Collaborator credit added.", "success");
+    } catch (err: any) {
+      onNotify(err?.message || "Failed to add collaborator credit", "error");
+    } finally {
+      setSavingPromoWorkflow(false);
+    }
+  };
+
+  const handleCycleCreditStatus = async (creditId: string) => {
+    if (!selectedRelease?.id) return;
+    setSavingPromoWorkflow(true);
+    try {
+      const order: Array<"pending" | "ready" | "shared"> = ["pending", "ready", "shared"];
+      const updated = (selectedRelease.collaboratorCredits || []).map((c) => {
+        if (c.id !== creditId) return c;
+        const curr = c.shareStatus || "pending";
+        const next = order[(order.indexOf(curr) + 1) % order.length];
+        return { ...c, shareStatus: next };
+      });
+      await updateRelease(selectedRelease.id, { collaboratorCredits: updated });
+      await loadAllReleases();
+    } catch (err: any) {
+      onNotify(err?.message || "Failed to update collaborator share state", "error");
+    } finally {
+      setSavingPromoWorkflow(false);
+    }
+  };
+
+  const handleRemoveCredit = async (creditId: string) => {
+    if (!selectedRelease?.id) return;
+    setSavingPromoWorkflow(true);
+    try {
+      const updated = (selectedRelease.collaboratorCredits || []).filter((c) => c.id !== creditId);
+      await updateRelease(selectedRelease.id, { collaboratorCredits: updated });
+      await loadAllReleases();
+    } catch (err: any) {
+      onNotify(err?.message || "Failed to remove credit", "error");
+    } finally {
+      setSavingPromoWorkflow(false);
+    }
+  };
+
+  const handleSaveAudioHookAngle = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedRelease?.id) return;
+    setSavingPromoWorkflow(true);
+    try {
+      await updateRelease(selectedRelease.id, {
+        audioHookAngle: {
+          hookTimestamp: hookForm.hookTimestamp?.trim() || undefined,
+          hookDurationSec: hookForm.hookDurationSec ? Number(hookForm.hookDurationSec) : undefined,
+          hookLine: hookForm.hookLine?.trim() || undefined,
+          campaignAngle: hookForm.campaignAngle?.trim() || undefined,
+          beatNotes: hookForm.beatNotes?.trim() || undefined,
+        },
+      });
+      await loadAllReleases();
+      onNotify("Short-form audio hook & rollout angle saved.", "success");
+    } catch (err: any) {
+      onNotify(err?.message || "Failed to save audio hook angle", "error");
+    } finally {
+      setSavingPromoWorkflow(false);
+    }
+  };
 
   const releaseTracks: ReleaseTrack[] = useMemo(() => {
     if (!selectedRelease) return [];
@@ -806,12 +1138,16 @@ export function ReleasesView({
     try {
       const targetDate =
         newReleaseDate || new Date(Date.now() + 30 * 86400000).toISOString().split("T")[0];
+      const resolvedPrimaryGenre = newGenre.trim() || dnaGenre || "Afro-Fusion";
       const created = await createRelease({
         title: newTitle.trim(),
         artistName: newArtist.trim() || dnaArtistName || "Artist",
         releaseType: newReleaseType,
         releaseDate: targetDate,
-        genre: newGenre.trim() || dnaGenre || "Alternative",
+        genre: resolvedPrimaryGenre,
+        primaryGenre: resolvedPrimaryGenre,
+        secondaryGenres: newSecondaryGenres,
+        subgenres: newSecondaryGenres,
         status: "planning",
         coverStatus: "not_requested",
         featuredArtists: newFeaturedArtists
@@ -901,6 +1237,7 @@ export function ReleasesView({
       setNewTitle("");
       setNewArtist(dnaArtistName);
       setNewGenre(dnaGenre);
+      setNewSecondaryGenres(dnaSecondaryGenres);
       setNewFeaturedArtists("");
       setNewLyrics("");
       setNewSongStory("");
@@ -1046,9 +1383,13 @@ export function ReleasesView({
     if (!selectedRelease || !editTitle.trim()) return;
     setIsUpdatingLifecycle(true);
     try {
+      const nextGenre = editGenre.trim() || selectedRelease.primaryGenre || selectedRelease.genre;
       await updateRelease(selectedRelease.id, {
         title: editTitle.trim(),
-        genre: editGenre.trim() || selectedRelease.genre,
+        genre: nextGenre,
+        primaryGenre: nextGenre,
+        secondaryGenres: editSecondaryGenres,
+        subgenres: editSecondaryGenres,
         releaseType: editReleaseType,
         songStory: editSongStory.trim(),
         creativeNotes: editCreativeNotes.trim(),
@@ -1064,22 +1405,49 @@ export function ReleasesView({
     }
   };
 
-  const formatDeliverableStatus = (st: ReleaseDeliverableStatus) => {
+  const formatDeliverableStatus = (
+    st: ReleaseDeliverableStatus | string | undefined,
+    opts?: { unlocked?: boolean; includedByTier?: boolean }
+  ) => {
+    if (!opts?.unlocked && (st === "not_requested" || !st)) {
+      return {
+        label: "Needs Input",
+        cls: "bg-amber-500/15 text-amber-300 border-amber-500/30",
+      };
+    }
     switch (st) {
       case "delivered":
-        return { label: "Delivered", cls: "bg-emerald-500/15 text-emerald-400 border-emerald-500/30" };
       case "approved":
-        return { label: "Approved", cls: "bg-blue-500/15 text-blue-400 border-blue-500/30" };
+        return {
+          label: "Approved / Final",
+          cls: "bg-emerald-500/15 text-emerald-400 border-emerald-500/30",
+        };
       case "awaiting_review":
-        return { label: "Awaiting Review", cls: "bg-amber-500/15 text-amber-400 border-amber-500/30" };
+        return {
+          label: "Locked — Pending Admin Approval",
+          cls: "bg-amber-500/15 text-amber-300 border-amber-500/30",
+        };
       case "revision_requested":
-        return { label: "Revision Requested", cls: "bg-rose-500/15 text-rose-400 border-rose-500/30" };
+        return {
+          label: "Needs Input",
+          cls: "bg-rose-500/15 text-rose-400 border-rose-500/30",
+        };
       case "in_production":
-        return { label: "In Production", cls: "bg-sky-500/15 text-sky-400 border-sky-500/30" };
       case "requested":
-        return { label: "Requested", cls: "bg-cyan-500/15 text-cyan-400 border-cyan-500/30" };
+        return {
+          label: "In Progress",
+          cls: "bg-sky-500/15 text-sky-400 border-sky-500/30",
+        };
       default:
-        return { label: "Available", cls: "bg-[var(--bento-elevated)] text-[var(--bento-muted)] border-[var(--bento-border)]" };
+        return opts?.includedByTier
+          ? {
+              label: "In Progress",
+              cls: "bg-sky-500/12 text-sky-300 border-sky-500/25",
+            }
+          : {
+              label: "Available",
+              cls: "bg-[var(--bento-elevated)] text-[var(--bento-muted)] border-[var(--bento-border)]",
+            };
     }
   };
 
@@ -1171,28 +1539,46 @@ export function ReleasesView({
               </button>
             </div>
 
-            <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-[var(--bento-border)]">
-              {(
-                [
-                  { id: "all", label: `All (${mergedReleases.length})` },
-                  { id: "draft", label: "Draft" },
-                  { id: "active", label: "Active" },
-                  { id: "released", label: "Released" },
-                ] as const
-              ).map((f) => (
-                <button
-                  key={f.id}
-                  type="button"
-                  onClick={() => setStatusFilter(f.id)}
-                  className={`rounded-lg px-3 py-1.5 text-[11px] font-bold cursor-pointer transition-colors ${
-                    statusFilter === f.id
-                      ? "bg-theme-accent text-white"
-                      : "border border-[var(--bento-border)] bg-[var(--bento-elevated)] text-[var(--bento-muted)] hover:text-[var(--bento-text)]"
-                  }`}
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--bento-border)]">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(
+                  [
+                    { id: "all", label: `All (${mergedReleases.length})` },
+                    { id: "draft", label: "Draft / Needs Input" },
+                    { id: "active", label: "Active" },
+                    { id: "released", label: "Released" },
+                  ] as const
+                ).map((f) => (
+                  <button
+                    key={f.id}
+                    type="button"
+                    onClick={() => setStatusFilter(f.id)}
+                    className={`rounded-lg px-3 py-1.5 text-[11px] font-bold cursor-pointer transition-colors whitespace-nowrap ${
+                      statusFilter === f.id
+                        ? "bg-theme-accent text-white"
+                        : "border border-[var(--bento-border)] bg-[var(--bento-elevated)] text-[var(--bento-muted)] hover:text-[var(--bento-text)]"
+                    }`}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+              </div>
+
+              {availableGenres.length > 1 && (
+                <select
+                  aria-label="Filter releases by genre"
+                  value={genreFilter}
+                  onChange={(e) => setGenreFilter(e.target.value)}
+                  className="rounded-lg border border-[var(--bento-border)] bg-[var(--bento-input)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--bento-text)] cursor-pointer"
                 >
-                  {f.label}
-                </button>
-              ))}
+                  <option value="all">All Genres</option>
+                  {availableGenres.map((g) => (
+                    <option key={g} value={g}>
+                      {g}
+                    </option>
+                  ))}
+                </select>
+              )}
             </div>
           </div>
 
@@ -1323,88 +1709,155 @@ export function ReleasesView({
         /* MODE 2: CANONICAL SINGLE RELEASE DETAIL WORKSPACE                     */
         /* ===================================================================== */
         <div className="space-y-5">
-          {/* Top Navigation Bar */}
+          {/* Top Navigation & Primary / Grouped Secondary Controls */}
           <div className="flex flex-wrap items-center justify-between gap-3">
             <button
               type="button"
               onClick={() => setViewMode("list")}
-              className="inline-flex items-center gap-2 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-card)] hover:bg-[var(--bento-elevated)] px-3.5 py-2 text-xs font-bold text-[var(--bento-text)] cursor-pointer"
+              className="inline-flex items-center gap-2 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-card)] hover:bg-[var(--bento-elevated)] px-3.5 py-2 text-xs font-bold text-[var(--bento-text)] cursor-pointer whitespace-nowrap"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
               <span>All Releases</span>
             </button>
 
             <div className="flex flex-wrap items-center gap-2">
-              {selectedRelease.status !== "cancelled" && !selectedRelease.archived && (
-                <>
+              {!selectedRelease.archived &&
+                selectedRelease.status !== "cancelled" &&
+                releaseTracks.length === 0 && (
                   <button
                     type="button"
-                    onClick={() => {
-                      setEditTitle(selectedRelease.title || "");
-                      setEditGenre(selectedRelease.genre || "");
-                      setEditReleaseType(selectedRelease.releaseType || "Single");
-                      setEditSongStory(selectedRelease.songStory || "");
-                      setEditCreativeNotes(selectedRelease.creativeNotes || "");
-                      setShowEditForm((v) => !v);
-                      setShowRescheduleForm(false);
-                      setShowPostponeForm(false);
-                    }}
-                    className="inline-flex items-center gap-1 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-card)] px-3 py-2 text-xs font-semibold text-[var(--bento-text)] cursor-pointer"
+                    disabled={audioUploading}
+                    onClick={() => audioFileInputRef.current?.click()}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-theme-accent px-3.5 py-2 text-xs font-bold text-white cursor-pointer disabled:opacity-50 whitespace-nowrap"
                   >
-                    <Edit3 className="w-3.5 h-3.5" />
-                    <span>Edit</span>
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>
+                      {audioUploading ? `Uploading (${audioUploadProgress}%)` : "Upload Audio"}
+                    </span>
                   </button>
+                )}
+
+              {!selectedRelease.archived &&
+                selectedRelease.status !== "cancelled" &&
+                !activeCoverUrl && (
                   <button
                     type="button"
-                    onClick={() => {
-                      setRescheduleDate(selectedRelease.releaseDate || "");
-                      setShowRescheduleForm((v) => !v);
-                      setShowEditForm(false);
-                      setShowPostponeForm(false);
-                    }}
-                    className="inline-flex items-center gap-1 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-card)] px-3 py-2 text-xs font-semibold text-[var(--bento-text)] cursor-pointer"
+                    disabled={coverUploading}
+                    onClick={() => coverInputRef.current?.click()}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--accent-border)] bg-[var(--accent-light)] px-3.5 py-2 text-xs font-bold text-[var(--accent-pill-text)] cursor-pointer disabled:opacity-50 whitespace-nowrap"
                   >
-                    <RefreshCw className="w-3.5 h-3.5" />
-                    <span>Reschedule</span>
+                    <ImageIcon className="w-3.5 h-3.5" />
+                    <span>{coverUploading ? "Uploading..." : "Upload Cover"}</span>
                   </button>
-                  {selectedRelease.status === "postponed" ? (
-                    <button
-                      type="button"
-                      onClick={handleResumeRelease}
-                      disabled={isUpdatingLifecycle}
-                      className="inline-flex items-center gap-1 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs font-semibold text-emerald-400 cursor-pointer"
-                    >
-                      <CheckCircle2 className="w-3.5 h-3.5" />
-                      <span>Resume</span>
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setShowPostponeForm((v) => !v);
-                        setShowEditForm(false);
-                        setShowRescheduleForm(false);
-                      }}
-                      className="inline-flex items-center gap-1 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs font-semibold text-amber-400 cursor-pointer"
-                    >
-                      <PauseCircle className="w-3.5 h-3.5" />
-                      <span>Postpone</span>
-                    </button>
+                )}
+
+              {(selectedRelease.status !== "cancelled" || !selectedRelease.archived) && (
+                <div className="relative" ref={manageMenuRef}>
+                  <button
+                    type="button"
+                    onClick={() => setShowManageMenu((v) => !v)}
+                    aria-expanded={showManageMenu}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-card)] hover:bg-[var(--bento-elevated)] px-3.5 py-2 text-xs font-semibold text-[var(--bento-text)] cursor-pointer whitespace-nowrap"
+                  >
+                    <MoreHorizontal className="w-3.5 h-3.5" />
+                    <span>Manage</span>
+                  </button>
+
+                  {showManageMenu && (
+                    <div className="absolute right-0 mt-1.5 w-48 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-card)] shadow-xl p-1.5 z-30 space-y-0.5">
+                      {selectedRelease.status !== "cancelled" && !selectedRelease.archived && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setShowManageMenu(false);
+                              setEditTitle(selectedRelease.title || "");
+                              setEditGenre(
+                                selectedRelease.primaryGenre || selectedRelease.genre || ""
+                              );
+                              setEditSecondaryGenres(
+                                Array.isArray(selectedRelease.secondaryGenres)
+                                  ? selectedRelease.secondaryGenres
+                                  : Array.isArray(selectedRelease.subgenres)
+                                  ? selectedRelease.subgenres
+                                  : []
+                              );
+                              setEditReleaseType(selectedRelease.releaseType || "Single");
+                              setEditSongStory(selectedRelease.songStory || "");
+                              setEditCreativeNotes(selectedRelease.creativeNotes || "");
+                              setShowEditForm((v) => !v);
+                              setShowRescheduleForm(false);
+                              setShowPostponeForm(false);
+                            }}
+                            className="w-full flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs font-medium text-[var(--bento-text)] hover:bg-[var(--bento-elevated)] cursor-pointer text-left"
+                          >
+                            <Edit3 className="w-3.5 h-3.5 text-[var(--bento-muted)]" />
+                            <span>Edit Details</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setShowManageMenu(false);
+                              setRescheduleDate(selectedRelease.releaseDate || "");
+                              setShowRescheduleForm((v) => !v);
+                              setShowEditForm(false);
+                              setShowPostponeForm(false);
+                            }}
+                            className="w-full flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs font-medium text-[var(--bento-text)] hover:bg-[var(--bento-elevated)] cursor-pointer text-left"
+                          >
+                            <RefreshCw className="w-3.5 h-3.5 text-[var(--bento-muted)]" />
+                            <span>Reschedule Date</span>
+                          </button>
+
+                          {selectedRelease.status === "postponed" ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setShowManageMenu(false);
+                                void handleResumeRelease();
+                              }}
+                              disabled={isUpdatingLifecycle}
+                              className="w-full flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs font-medium text-emerald-400 hover:bg-[var(--bento-elevated)] cursor-pointer text-left"
+                            >
+                              <CheckCircle2 className="w-3.5 h-3.5" />
+                              <span>Resume Release</span>
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setShowManageMenu(false);
+                                setShowPostponeForm((v) => !v);
+                                setShowEditForm(false);
+                                setShowRescheduleForm(false);
+                              }}
+                              className="w-full flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs font-medium text-amber-400 hover:bg-[var(--bento-elevated)] cursor-pointer text-left"
+                            >
+                              <PauseCircle className="w-3.5 h-3.5" />
+                              <span>Postpone</span>
+                            </button>
+                          )}
+                        </>
+                      )}
+
+                      {!selectedRelease.archived && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowManageMenu(false);
+                            setLifecycleErrorNote(null);
+                            setLifecycleModalMode("remove");
+                          }}
+                          className="w-full flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs font-medium text-rose-400 hover:bg-rose-500/10 cursor-pointer text-left"
+                        >
+                          <Archive className="w-3.5 h-3.5" />
+                          <span>Archive / Delete</span>
+                        </button>
+                      )}
+                    </div>
                   )}
-                </>
-              )}
-              {!selectedRelease.archived && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setLifecycleErrorNote(null);
-                    setLifecycleModalMode("remove");
-                  }}
-                  className="inline-flex items-center gap-1 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs font-semibold text-rose-400 cursor-pointer"
-                >
-                  <Archive className="w-3.5 h-3.5" />
-                  <span>Archive / Delete</span>
-                </button>
+                </div>
               )}
             </div>
           </div>
@@ -1569,9 +2022,20 @@ export function ReleasesView({
                     Distribution
                   </p>
                   <p className="mt-0.5 font-mono text-xs font-semibold text-[var(--bento-text)] truncate">
-                    {Object.values(selectedRelease.smartLinks || {}).some(Boolean)
-                      ? "Links Connected"
-                      : "Pre-Save Pending"}
+                    {selectedRelease.distributionStatus === "live"
+                      ? "Live on DSPs"
+                      : selectedRelease.distributionStatus === "submitted"
+                        ? "Submitted to DSPs"
+                        : selectedRelease.distributionStatus === "pending_delivery"
+                          ? "Pending URI"
+                          : selectedRelease.preSaveUrl || selectedRelease.preSaveLink
+                            ? "Pre-Save Active"
+                            : selectedRelease.smartLinkUrl ||
+                                selectedRelease.streamingLink ||
+                                Object.values(selectedRelease.dspLinks || {}).some(Boolean) ||
+                                Object.values(selectedRelease.smartLinks || {}).some(Boolean)
+                              ? "Links Connected"
+                              : "Not Connected"}
                   </p>
                 </div>
               </div>
@@ -1707,7 +2171,7 @@ export function ReleasesView({
                 onSubmit={handleEditSubmit}
                 className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-4 space-y-3"
               >
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <input
                     type="text"
                     required
@@ -1728,14 +2192,16 @@ export function ReleasesView({
                     <option value="Remix">Remix</option>
                     <option value="Deluxe">Deluxe</option>
                   </select>
-                  <input
-                    type="text"
-                    value={editGenre}
-                    onChange={(e) => setEditGenre(e.target.value)}
-                    placeholder="Genre"
-                    className="rounded-lg bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)]"
-                  />
                 </div>
+                <GenreSelector
+                  primaryGenre={editGenre}
+                  onPrimaryGenreChange={setEditGenre}
+                  secondaryGenres={editSecondaryGenres}
+                  onSecondaryGenresChange={setEditSecondaryGenres}
+                  primaryLabel="Primary Genre"
+                  secondaryLabel="Secondary Genres"
+                  compact
+                />
                 <textarea
                   rows={2}
                   value={editSongStory}
@@ -2015,7 +2481,674 @@ export function ReleasesView({
               </div>
             )}
 
-            {/* Categorized Release Rollout Deliverables (Approved items move automatically to history) */}
+            {/* Final Deliverables (Dedicated Approved / Final Section) */}
+            {(() => {
+              const completedAddOns = deliverablesByStage
+                .flatMap((g) => g.items.map((it) => ({ ...it, stageLabel: g.label })))
+                .filter((it) => it.status === "approved" || it.status === "delivered");
+              const unlockedCampaignDeliverables = selectedRelease.campaignPackage?.deliverables || [];
+              const unlockedPromoPosts = selectedRelease.campaignPackage?.promoPack?.posts || [];
+              const campaignDelivered = Boolean(selectedRelease.campaignPackage?.delivered);
+              const promoPackReady = Boolean(
+                selectedRelease.campaignPackage?.promoPack?.enabled &&
+                  (campaignDelivered || unlockedPromoPosts.length > 0)
+              );
+              const hasAnyFinal =
+                Boolean(activeCoverUrl) ||
+                releaseTracks.length > 0 ||
+                campaignDelivered ||
+                unlockedCampaignDeliverables.length > 0 ||
+                unlockedPromoPosts.length > 0 ||
+                completedAddOns.length > 0;
+              if (!hasAnyFinal) return null;
+
+              return (
+                <section className="bento-card p-5 space-y-3.5" aria-label="Final Deliverables">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h3 className="text-sm font-bold text-[var(--bento-text)] flex items-center gap-2">
+                        <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+                        <span>Final Deliverables</span>
+                      </h3>
+                      <p className="text-xs text-[var(--bento-muted)]">
+                        Approved, final assets ready to download and publish for {selectedRelease.title}.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => onNavigateSection?.("promotion-deliverables")}
+                      className="inline-flex items-center gap-1 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-3 py-1.5 text-[11px] font-bold text-[var(--bento-text)] hover:border-[var(--accent-border)] cursor-pointer whitespace-nowrap"
+                    >
+                      <span>View All in Asset Vault</span>
+                      <ExternalLink className="w-3 h-3" />
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                    {activeCoverUrl && (
+                      <div className="rounded-xl border border-emerald-500/25 bg-[var(--bento-bg)] p-3 flex items-center justify-between gap-3">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <img
+                            src={activeCoverUrl}
+                            alt={`${selectedRelease.title} Cover`}
+                            className="w-10 h-10 rounded-lg object-cover border border-[var(--bento-border)] shrink-0"
+                          />
+                          <div className="min-w-0">
+                            <p className="text-xs font-bold text-[var(--bento-text)] truncate">
+                              Cover Artwork Master
+                            </p>
+                            <p className="text-[10px] font-mono text-emerald-400">
+                              Approved / Final
+                            </p>
+                          </div>
+                        </div>
+                        <a
+                          href={activeCoverUrl}
+                          download
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 rounded-lg bg-[var(--bento-elevated)] border border-[var(--bento-border)] px-2.5 py-1.5 text-[11px] font-bold text-[var(--bento-text)] hover:border-[var(--accent-border)] shrink-0 whitespace-nowrap"
+                        >
+                          <Download className="w-3 h-3" />
+                          <span>Save</span>
+                        </a>
+                      </div>
+                    )}
+
+                    {promoPackReady && activeWorkspace?.id && (
+                      <div className="rounded-xl border border-emerald-500/25 bg-[var(--bento-bg)] p-3 flex items-center justify-between gap-3">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <div className="w-10 h-10 rounded-lg bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center text-emerald-400 shrink-0">
+                            <Package className="w-4 h-4" />
+                          </div>
+                          <div className="min-w-0">
+                            <p className="text-xs font-bold text-[var(--bento-text)] truncate">
+                              10-Post 1080×1080 Promo Pack
+                            </p>
+                            <p className="text-[10px] font-mono text-emerald-400">
+                              {unlockedPromoPosts.length >= 10
+                                ? "Approved / Final · ZIP"
+                                : `${unlockedPromoPosts.length}/10 Posters Unlocked`}
+                            </p>
+                          </div>
+                        </div>
+                        {unlockedPromoPosts.length >= 10 ? (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void api.releases.downloadPromoPackZip(
+                                activeWorkspace.id,
+                                selectedRelease.id
+                              )
+                            }
+                            className="inline-flex items-center gap-1 rounded-lg bg-theme-accent px-2.5 py-1.5 text-[11px] font-bold text-white cursor-pointer shrink-0 whitespace-nowrap"
+                          >
+                            <Download className="w-3 h-3" />
+                            <span>ZIP</span>
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => onNavigateSection?.("promotion-deliverables")}
+                            className="inline-flex items-center gap-1 rounded-lg bg-[var(--bento-elevated)] border border-[var(--bento-border)] px-2.5 py-1.5 text-[11px] font-bold text-[var(--bento-text)] cursor-pointer shrink-0 whitespace-nowrap"
+                          >
+                            <span>Open</span>
+                            <ArrowRight className="w-3 h-3" />
+                          </button>
+                        )}
+                      </div>
+                    )}
+
+                    {unlockedCampaignDeliverables.slice(0, 6).map((item) => (
+                      <div
+                        key={`final-kit-${item.key}`}
+                        className="rounded-xl border border-emerald-500/25 bg-[var(--bento-bg)] p-3 flex items-center justify-between gap-3"
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          {item.visualPreviewUrl && (
+                            <img
+                              src={item.visualPreviewUrl}
+                              alt={item.title}
+                              className="w-10 h-10 rounded-lg object-cover border border-[var(--bento-border)] shrink-0"
+                            />
+                          )}
+                          <div className="min-w-0">
+                            <p className="text-xs font-bold text-[var(--bento-text)] truncate">
+                              {item.title}
+                            </p>
+                            <p className="text-[10px] font-mono text-emerald-400 truncate">
+                              Approved / Final · {item.stageLabel}
+                            </p>
+                          </div>
+                        </div>
+                        {activeWorkspace?.id && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void api.releases.downloadCampaignExport(
+                                activeWorkspace.id,
+                                selectedRelease.id,
+                                item.key,
+                                "png"
+                              )
+                            }
+                            className="inline-flex items-center gap-1 rounded-lg bg-[var(--bento-elevated)] border border-[var(--bento-border)] px-2.5 py-1.5 text-[11px] font-bold text-[var(--bento-text)] cursor-pointer shrink-0 whitespace-nowrap"
+                          >
+                            <Download className="w-3 h-3" />
+                            <span>PNG</span>
+                          </button>
+                        )}
+                      </div>
+                    ))}
+
+                    {completedAddOns.map((item) => (
+                      <div
+                        key={`final-${item.key}`}
+                        className="rounded-xl border border-emerald-500/25 bg-[var(--bento-bg)] p-3 flex items-center justify-between gap-3"
+                      >
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold text-[var(--bento-text)] truncate">
+                            {item.title}
+                          </p>
+                          <p className="text-[10px] font-mono text-emerald-400 truncate">
+                            Approved / Final · {item.format || item.stageLabel}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => onNavigateSection?.("promotion-deliverables")}
+                          className="inline-flex items-center gap-1 rounded-lg bg-[var(--bento-elevated)] border border-[var(--bento-border)] px-2.5 py-1.5 text-[11px] font-bold text-[var(--bento-text)] cursor-pointer shrink-0 whitespace-nowrap"
+                        >
+                          <span>Download</span>
+                          <ArrowRight className="w-3 h-3" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              );
+            })()}
+
+            {/* Streaming & Release Links */}
+            <section className="bento-card p-5 space-y-4" aria-label="Streaming and Release Links">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[var(--bento-border)] pb-3">
+                <div>
+                  <h3 className="text-sm font-bold text-[var(--bento-text)] flex items-center gap-2">
+                    <Link2 className="w-4 h-4 text-[var(--accent-pill-text)]" />
+                    <span>Streaming &amp; Release Links</span>
+                  </h3>
+                  <p className="text-xs text-[var(--bento-muted)]">
+                    Connect Pre-Save, Smart Link, and DSP URLs so public release hubs, SEO schema, and rollout copy stay accurate.
+                  </p>
+                </div>
+                {selectedRelease.distributionVerifiedAt && (
+                  <span className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-[10px] font-mono text-emerald-400 shrink-0 whitespace-nowrap">
+                    <ShieldCheck className="w-3 h-3" />
+                    Verified {selectedRelease.distributionVerifiedAt.slice(0, 10)}
+                  </span>
+                )}
+              </div>
+
+              <form onSubmit={handleSaveDistributionLinks} className="space-y-3">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-[10px] font-mono uppercase text-[var(--bento-subtle)] mb-1">
+                      Distribution Status
+                    </label>
+                    <select
+                      value={distStatus}
+                      onChange={(e) => setDistStatus(e.target.value as any)}
+                      className="w-full rounded-xl border border-[var(--bento-border)] bg-[var(--bento-input)] px-3 py-2 text-xs text-[var(--bento-text)]"
+                    >
+                      <option value="not_started">Not Started</option>
+                      <option value="pending_delivery">Pending Delivery / URI</option>
+                      <option value="submitted">Submitted to Distributor</option>
+                      <option value="live">Live on DSPs</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-mono uppercase text-[var(--bento-subtle)] mb-1">
+                      Pre-Save URL
+                    </label>
+                    <input
+                      type="url"
+                      value={distPreSaveUrl}
+                      onChange={(e) => setDistPreSaveUrl(e.target.value)}
+                      placeholder="https://..."
+                      className="w-full rounded-xl border border-[var(--bento-border)] bg-[var(--bento-input)] px-3 py-2 text-xs text-[var(--bento-text)]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-mono uppercase text-[var(--bento-subtle)] mb-1">
+                      Smart Link / Fan Hub URL
+                    </label>
+                    <input
+                      type="url"
+                      value={distSmartLinkUrl}
+                      onChange={(e) => setDistSmartLinkUrl(e.target.value)}
+                      placeholder="https://..."
+                      className="w-full rounded-xl border border-[var(--bento-border)] bg-[var(--bento-input)] px-3 py-2 text-xs text-[var(--bento-text)]"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                  {(
+                    [
+                      { key: "spotify", label: "Spotify" },
+                      { key: "appleMusic", label: "Apple Music" },
+                      { key: "youtube", label: "YouTube Music" },
+                      { key: "audiomack", label: "Audiomack" },
+                      { key: "boomplay", label: "Boomplay" },
+                      { key: "deezer", label: "Deezer" },
+                      { key: "tidal", label: "Tidal" },
+                      { key: "distributorUrl", label: "Distributor / Direct" },
+                    ] as const
+                  ).map((field) => (
+                    <div key={field.key}>
+                      <label className="block text-[10px] font-mono uppercase text-[var(--bento-subtle)] mb-1">
+                        {field.label}
+                      </label>
+                      <input
+                        type="url"
+                        value={(distDspLinks[field.key] as string) || ""}
+                        onChange={(e) =>
+                          setDistDspLinks((prev) => ({ ...prev, [field.key]: e.target.value }))
+                        }
+                        placeholder={`https://${field.key === "distributorUrl" ? "..." : `${field.key.toLowerCase()}.com/...`}`}
+                        className="w-full rounded-xl border border-[var(--bento-border)] bg-[var(--bento-input)] px-3 py-1.5 text-xs text-[var(--bento-text)]"
+                      />
+                    </div>
+                  ))}
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--bento-border)]">
+                  <span className="text-[11px] text-[var(--bento-muted)]">
+                    Links sync automatically to your public release page (/r/{selectedRelease.publicSlug || "slug"}) and KH / CULTURE dispatch.
+                  </span>
+                  <button
+                    type="submit"
+                    disabled={savingDistLinks}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-theme-accent px-4 py-2 text-xs font-bold text-white cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                  >
+                    <Check className="w-3.5 h-3.5" />
+                    <span>{savingDistLinks ? "Saving Links..." : "Save Release Links"}</span>
+                  </button>
+                </div>
+              </form>
+            </section>
+
+            {/* Release Promotion & Pitching */}
+            <section className="bento-card p-5 space-y-4" aria-label="Release Promotion and Pitching">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[var(--bento-border)] pb-3">
+                <div>
+                  <h3 className="text-sm font-bold text-[var(--bento-text)] flex items-center gap-2">
+                    <Share2 className="w-4 h-4 text-[var(--accent-pill-text)]" />
+                    <span>Release Promotion &amp; Pitching</span>
+                  </h3>
+                  <p className="text-xs text-[var(--bento-muted)]">
+                    Direct launch workflows beyond artwork—share copy, playlist pitches, collaborator credits, and your short-form audio hook.
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {(
+                    [
+                      { id: "share", label: "Share Helper" },
+                      { id: "pitch", label: `Playlist Pitching (${selectedRelease.playlistPitches?.length || 0})` },
+                      { id: "credits", label: `Credits (${selectedRelease.collaboratorCredits?.length || 0})` },
+                      { id: "hook", label: "Audio Hook" },
+                    ] as const
+                  ).map((tab) => (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setPromoWorkflowTab(tab.id)}
+                      className={`rounded-lg px-2.5 py-1.5 text-[11px] font-bold cursor-pointer whitespace-nowrap ${
+                        promoWorkflowTab === tab.id
+                          ? "bg-theme-accent text-white"
+                          : "border border-[var(--bento-border)] bg-[var(--bento-elevated)] text-[var(--bento-muted)] hover:text-[var(--bento-text)]"
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {promoWorkflowTab === "share" && (() => {
+                const publicPageUrl =
+                  selectedRelease.publicEnabled && selectedRelease.publicSlug && typeof window !== "undefined"
+                    ? `${window.location.origin}/r/${encodeURIComponent(selectedRelease.publicSlug)}`
+                    : "";
+                const shareTargetUrl =
+                  distSmartLinkUrl ||
+                  distDspLinks.spotify ||
+                  distPreSaveUrl ||
+                  publicPageUrl ||
+                  "";
+                const creditsText =
+                  selectedRelease.collaboratorCredits && selectedRelease.collaboratorCredits.length > 0
+                    ? `Credits: ${selectedRelease.collaboratorCredits
+                        .map((c) => (c.handle ? `${c.name} (${c.handle})` : c.name))
+                        .join(" · ")}`
+                    : "";
+                const captionText = [
+                  `"${selectedRelease.title}" (${selectedRelease.releaseType || "Single"}) by ${selectedRelease.artistName}${
+                    distStatus === "live"
+                      ? " is OUT NOW everywhere."
+                      : distPreSaveUrl
+                        ? " is open for Pre-Save now."
+                        : selectedRelease.releaseDate
+                          ? ` drops ${selectedRelease.releaseDate}.`
+                          : "."
+                  }`,
+                  hookForm.hookLine ? `“${hookForm.hookLine}”` : "",
+                  creditsText,
+                  shareTargetUrl ? `Listen / Pre-Save: ${shareTargetUrl}` : "",
+                ]
+                  .filter(Boolean)
+                  .join("\n\n");
+
+                return (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-4 space-y-2.5">
+                      <p className="text-[11px] font-mono uppercase text-[var(--bento-subtle)] font-bold">
+                        Primary Share Link
+                      </p>
+                      <p className="text-xs text-[var(--bento-text)] font-mono break-all">
+                        {shareTargetUrl || "Add a Smart Link, Pre-Save URL, or enable your Public Release Page above."}
+                      </p>
+                      {shareTargetUrl && (
+                        <button
+                          type="button"
+                          onClick={() => void handleCopyPromoText(shareTargetUrl, "share_url", "Release link")}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-3 py-1.5 text-xs font-bold text-[var(--bento-text)] cursor-pointer"
+                        >
+                          {shareCopiedKey === "share_url" ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                          <span>Copy Link</span>
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-4 space-y-2.5">
+                      <p className="text-[11px] font-mono uppercase text-[var(--bento-subtle)] font-bold">
+                        Ready-to-Post Announcement Caption
+                      </p>
+                      <p className="text-xs text-[var(--bento-muted)] whitespace-pre-line leading-relaxed">
+                        {captionText}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => void handleCopyPromoText(captionText, "share_cap", "Announcement caption")}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-theme-accent px-3 py-1.5 text-xs font-bold text-white cursor-pointer"
+                      >
+                        {shareCopiedKey === "share_cap" ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                        <span>Copy Launch Caption</span>
+                      </button>
+                    </div>
+                  </div>
+                );
+              })()}
+
+              {promoWorkflowTab === "pitch" && (
+                <div className="space-y-3">
+                  <form onSubmit={handleAddPlaylistPitch} className="grid grid-cols-1 sm:grid-cols-4 gap-2">
+                    <input
+                      type="text"
+                      required
+                      value={newPitchName}
+                      onChange={(e) => setNewPitchName(e.target.value)}
+                      placeholder="Playlist or editorial desk *"
+                      className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-input)] px-3 py-2 text-xs text-[var(--bento-text)]"
+                    />
+                    <input
+                      type="text"
+                      value={newPitchCurator}
+                      onChange={(e) => setNewPitchCurator(e.target.value)}
+                      placeholder="Curator / editor name"
+                      className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-input)] px-3 py-2 text-xs text-[var(--bento-text)]"
+                    />
+                    <input
+                      type="text"
+                      value={newPitchPlatform}
+                      onChange={(e) => setNewPitchPlatform(e.target.value)}
+                      placeholder="Platform (Spotify, Apple...)"
+                      className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-input)] px-3 py-2 text-xs text-[var(--bento-text)]"
+                    />
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        value={newPitchNotes}
+                        onChange={(e) => setNewPitchNotes(e.target.value)}
+                        placeholder="Pitch angle / mood"
+                        className="flex-1 min-w-0 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-input)] px-3 py-2 text-xs text-[var(--bento-text)]"
+                      />
+                      <button
+                        type="submit"
+                        disabled={savingPromoWorkflow}
+                        className="rounded-xl bg-theme-accent px-3 py-2 text-xs font-bold text-white cursor-pointer disabled:opacity-50 shrink-0"
+                      >
+                        Add
+                      </button>
+                    </div>
+                  </form>
+
+                  {(selectedRelease.playlistPitches || []).length === 0 ? (
+                    <p className="text-xs text-[var(--bento-muted)]">
+                      No playlist or curator pitches logged yet. Track Spotify for Artists, Apple Music, or independent curator outreach here.
+                    </p>
+                  ) : (
+                    <div className="divide-y divide-[var(--bento-border)] rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)]">
+                      {(selectedRelease.playlistPitches || []).map((pitch) => (
+                        <div key={pitch.id} className="p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+                          <div className="min-w-0">
+                            <p className="font-bold text-[var(--bento-text)]">
+                              {pitch.targetPlaylist}
+                              {pitch.curatorOrChannel ? ` · ${pitch.curatorOrChannel}` : ""}
+                            </p>
+                            <p className="text-[11px] text-[var(--bento-muted)]">
+                              {pitch.pitchAngle || "Editorial pitch"}
+                              {pitch.updatedAt ? ` · Updated ${pitch.updatedAt.slice(0, 10)}` : ""}
+                              {pitch.notes && pitch.notes !== pitch.pitchAngle ? ` — ${pitch.notes}` : ""}
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-2 shrink-0">
+                            <select
+                              value={pitch.status}
+                              disabled={savingPromoWorkflow}
+                              onChange={(e) => void handleUpdatePitchStatus(pitch.id, e.target.value as any)}
+                              className="rounded-lg border border-[var(--bento-border)] bg-[var(--bento-input)] px-2 py-1 text-[11px] font-semibold text-[var(--bento-text)]"
+                            >
+                              <option value="planned">Planned</option>
+                              <option value="pitched">Pitched</option>
+                              <option value="added">Added</option>
+                              <option value="declined">Declined</option>
+                            </select>
+                            <button
+                              type="button"
+                              disabled={savingPromoWorkflow}
+                              onClick={() => void handleRemovePitch(pitch.id)}
+                              className="p-1.5 rounded-lg border border-[var(--bento-border)] text-[var(--bento-muted)] hover:text-rose-400 cursor-pointer"
+                              aria-label="Remove pitch"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {promoWorkflowTab === "credits" && (
+                <div className="space-y-3">
+                  <form onSubmit={handleAddCollaboratorCredit} className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <input
+                      type="text"
+                      required
+                      value={newCollabName}
+                      onChange={(e) => setNewCollabName(e.target.value)}
+                      placeholder="Collaborator name *"
+                      className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-input)] px-3 py-2 text-xs text-[var(--bento-text)]"
+                    />
+                    <input
+                      type="text"
+                      required
+                      value={newCollabRole}
+                      onChange={(e) => setNewCollabRole(e.target.value)}
+                      placeholder="Role (Producer, Mix, Feature...)"
+                      className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-input)] px-3 py-2 text-xs text-[var(--bento-text)]"
+                    />
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        value={newCollabHandle}
+                        onChange={(e) => setNewCollabHandle(e.target.value)}
+                        placeholder="@social_handle (optional)"
+                        className="flex-1 min-w-0 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-input)] px-3 py-2 text-xs text-[var(--bento-text)]"
+                      />
+                      <button
+                        type="submit"
+                        disabled={savingPromoWorkflow}
+                        className="rounded-xl bg-theme-accent px-3 py-2 text-xs font-bold text-white cursor-pointer disabled:opacity-50 shrink-0"
+                      >
+                        Add
+                      </button>
+                    </div>
+                  </form>
+
+                  {(selectedRelease.collaboratorCredits || []).length === 0 ? (
+                    <p className="text-xs text-[var(--bento-muted)]">
+                      Add producers, engineers, featured artists, or visual directors so credits appear on your public release page and rollout announcements.
+                    </p>
+                  ) : (
+                    <div className="divide-y divide-[var(--bento-border)] rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)]">
+                      {(selectedRelease.collaboratorCredits || []).map((cred) => (
+                        <div key={cred.id} className="p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+                          <div className="min-w-0">
+                            <p className="font-bold text-[var(--bento-text)]">
+                              {cred.name} <span className="font-normal text-[var(--bento-muted)]">· {cred.role}</span>
+                            </p>
+                            {cred.handle && (
+                              <p className="text-[11px] font-mono text-[var(--bento-subtle)]">{cred.handle}</p>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-2 shrink-0">
+                            <button
+                              type="button"
+                              disabled={savingPromoWorkflow}
+                              onClick={() => void handleCycleCreditStatus(cred.id)}
+                              className="rounded-lg border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-2.5 py-1 text-[10px] font-mono uppercase text-[var(--bento-text)] cursor-pointer"
+                            >
+                              Kit: {cred.shareStatus || "pending"}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={savingPromoWorkflow}
+                              onClick={() => void handleRemoveCredit(cred.id)}
+                              className="p-1.5 rounded-lg border border-[var(--bento-border)] text-[var(--bento-muted)] hover:text-rose-400 cursor-pointer"
+                              aria-label="Remove collaborator credit"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {promoWorkflowTab === "hook" && (
+                <form onSubmit={handleSaveAudioHookAngle} className="space-y-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div>
+                      <label className="block text-[10px] font-mono uppercase text-[var(--bento-subtle)] mb-1">
+                        Hook Timestamp
+                      </label>
+                      <input
+                        type="text"
+                        value={hookForm.hookTimestamp || ""}
+                        onChange={(e) => setHookForm((p) => ({ ...p, hookTimestamp: e.target.value }))}
+                        placeholder="e.g. 0:42"
+                        className="w-full rounded-xl border border-[var(--bento-border)] bg-[var(--bento-input)] px-3 py-2 text-xs text-[var(--bento-text)]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-mono uppercase text-[var(--bento-subtle)] mb-1">
+                        Clip Duration (sec)
+                      </label>
+                      <input
+                        type="number"
+                        min={3}
+                        max={90}
+                        value={hookForm.hookDurationSec ?? ""}
+                        onChange={(e) =>
+                          setHookForm((p) => ({
+                            ...p,
+                            hookDurationSec: e.target.value ? Number(e.target.value) : undefined,
+                          }))
+                        }
+                        placeholder="15"
+                        className="w-full rounded-xl border border-[var(--bento-border)] bg-[var(--bento-input)] px-3 py-2 text-xs text-[var(--bento-text)]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-mono uppercase text-[var(--bento-subtle)] mb-1">
+                        Key Lyric / Vocal Cue
+                      </label>
+                      <input
+                        type="text"
+                        value={hookForm.hookLine || ""}
+                        onChange={(e) => setHookForm((p) => ({ ...p, hookLine: e.target.value }))}
+                        placeholder="Opening hook line for Reels / TikTok"
+                        className="w-full rounded-xl border border-[var(--bento-border)] bg-[var(--bento-input)] px-3 py-2 text-xs text-[var(--bento-text)]"
+                      />
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-[10px] font-mono uppercase text-[var(--bento-subtle)] mb-1">
+                        Short-Form Video Angle
+                      </label>
+                      <input
+                        type="text"
+                        value={hookForm.campaignAngle || ""}
+                        onChange={(e) => setHookForm((p) => ({ ...p, campaignAngle: e.target.value }))}
+                        placeholder="e.g. Late-night studio drive / POV lyric reveal"
+                        className="w-full rounded-xl border border-[var(--bento-border)] bg-[var(--bento-input)] px-3 py-2 text-xs text-[var(--bento-text)]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-mono uppercase text-[var(--bento-subtle)] mb-1">
+                        Tempo / Beat Cue Notes
+                      </label>
+                      <input
+                        type="text"
+                        value={hookForm.beatNotes || ""}
+                        onChange={(e) => setHookForm((p) => ({ ...p, beatNotes: e.target.value }))}
+                        placeholder="e.g. Drop enters cleanly on bar 4"
+                        className="w-full rounded-xl border border-[var(--bento-border)] bg-[var(--bento-input)] px-3 py-2 text-xs text-[var(--bento-text)]"
+                      />
+                    </div>
+                  </div>
+                  <div className="flex justify-end">
+                    <button
+                      type="submit"
+                      disabled={savingPromoWorkflow}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-theme-accent px-4 py-2 text-xs font-bold text-white cursor-pointer disabled:opacity-50"
+                    >
+                      <Mic2 className="w-3.5 h-3.5" />
+                      <span>{savingPromoWorkflow ? "Saving..." : "Save Audio Hook Angle"}</span>
+                    </button>
+                  </div>
+                </form>
+              )}
+            </section>
+
+            {/* Categorized Release Rollout Deliverables (Pre-staged by phase, preserving pack thumbnails) */}
             {(() => {
               const allStageItems = deliverablesByStage.flatMap((stageGroup) =>
                 stageGroup.items.map((item) => ({
@@ -2023,9 +3156,14 @@ export function ReleasesView({
                   stageLabel: stageGroup.label,
                 }))
               );
-              const activeStageItems = allStageItems.filter(
-                (it) => it.status !== "approved" && it.status !== "delivered"
-              );
+              const activeStages = deliverablesByStage
+                .map((stageGroup) => ({
+                  ...stageGroup,
+                  items: stageGroup.items.filter(
+                    (it) => it.status !== "approved" && it.status !== "delivered"
+                  ),
+                }))
+                .filter((g) => g.items.length > 0);
               const completedStageItems = allStageItems.filter(
                 (it) => it.status === "approved" || it.status === "delivered"
               );
@@ -2033,15 +3171,15 @@ export function ReleasesView({
               if (allStageItems.length === 0 && !showPlanSkeleton) return null;
 
               return (
-                <div className="bento-card p-5 space-y-4">
+                <div className="bento-card p-5 space-y-5">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <div>
                       <h3 className="text-base font-bold text-[var(--bento-text)] flex items-center gap-2">
                         <Layers className="w-4 h-4 text-[var(--accent-pill-text)]" />
-                        <span>Custom Release Studio Add-Ons</span>
+                        <span>Release Rollout Deliverables &amp; Studio Add-Ons</span>
                       </h3>
                       <p className="text-xs text-[var(--bento-muted)]">
-                        Additional release deliverables organized by phase. Approved or delivered files move automatically into history.
+                        Plan-included deliverables are pre-staged by rollout phase. Missing inputs or pending approvals are shown clearly below.
                       </p>
                     </div>
 
@@ -2053,7 +3191,7 @@ export function ReleasesView({
                       >
                         {showCompletedStageItems
                           ? "Hide Completed"
-                          : `Completed History (${completedStageItems.length})`}
+                          : `Completed (${completedStageItems.length})`}
                       </button>
                     )}
                   </div>
@@ -2062,93 +3200,117 @@ export function ReleasesView({
                     <DeliverablesGridSkeleton count={4} />
                   ) : (
                     <>
-                      {activeStageItems.length > 0 && (
-                        <div className="grid grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-3.5">
-                          {activeStageItems.map((item) => {
-                            const badge = formatDeliverableStatus(item.status);
-                            const isLocked = !item.unlocked;
-                            const isBusy = requestingKey === item.key;
-                            return (
-                              <div
-                                key={item.key}
-                                className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-2.5 sm:p-3.5 flex flex-col justify-between gap-2 sm:gap-3 min-w-0"
-                              >
-                                <div className="space-y-2 sm:space-y-2.5 min-w-0">
-                                  <BundlePackThumbnail
-                                    title={item.title}
-                                    subtitle={item.format || item.offsetLabel}
-                                    badgeText={item.stageLabel}
-                                    countLabel={badge.label}
-                                    compact
-                                  />
-                                  <div className="space-y-1">
-                                    <div className="flex items-center justify-between gap-1.5">
-                                      <span className="text-[9px] sm:text-[10px] font-mono text-[var(--bento-subtle)] truncate">
-                                        {item.offsetLabel}
-                                      </span>
-                                      <span
-                                        className={`rounded-md px-1.5 sm:px-2 py-0.5 text-[9px] font-mono font-bold border shrink-0 whitespace-nowrap ${badge.cls}`}
-                                      >
-                                        {badge.label}
-                                      </span>
+                      {activeStages.map((stageGroup) => (
+                        <div key={stageGroup.id} className="space-y-2.5">
+                          <div className="flex items-baseline justify-between gap-2 border-b border-[var(--bento-border)] pb-1.5">
+                            <h4 className="text-xs font-bold uppercase tracking-wider text-[var(--bento-text)]">
+                              {stageGroup.label}
+                            </h4>
+                            <span className="text-[11px] text-[var(--bento-subtle)]">
+                              {stageGroup.subtitle}
+                            </span>
+                          </div>
+
+                          <div className="grid grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-3.5">
+                            {stageGroup.items.map((item) => {
+                              const badge = formatDeliverableStatus(item.status, {
+                                unlocked: item.unlocked,
+                                includedByTier: item.includedByTier,
+                              });
+                              const isLocked = !item.unlocked;
+                              const isBusy = requestingKey === item.key;
+                              const inStudioPipeline =
+                                item.status === "in_production" ||
+                                item.status === "requested" ||
+                                item.status === "awaiting_review" ||
+                                item.status === "revision_requested";
+
+                              return (
+                                <div
+                                  key={item.key}
+                                  className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-2.5 sm:p-3.5 flex flex-col justify-between gap-2 sm:gap-3 min-w-0"
+                                >
+                                  <div className="space-y-2 sm:space-y-2.5 min-w-0">
+                                    <BundlePackThumbnail
+                                      title={item.title}
+                                      subtitle={item.format || item.offsetLabel}
+                                      badgeText={stageGroup.label}
+                                      countLabel={badge.label}
+                                      compact
+                                    />
+                                    <div className="space-y-1">
+                                      <div className="flex items-center justify-between gap-1.5">
+                                        <span className="text-[9px] sm:text-[10px] font-mono text-[var(--bento-subtle)] truncate">
+                                          {item.offsetLabel}
+                                        </span>
+                                        <span
+                                          className={`rounded-md px-1.5 sm:px-2 py-0.5 text-[9px] font-mono font-bold border shrink-0 whitespace-nowrap ${badge.cls}`}
+                                        >
+                                          {badge.label}
+                                        </span>
+                                      </div>
+                                      <p className="text-[10px] sm:text-[11px] text-[var(--bento-muted)] line-clamp-2">
+                                        {isLocked && item.lockReason
+                                          ? item.lockReason
+                                          : item.status === "awaiting_review"
+                                          ? "Pending admin/artist final proof approval before release."
+                                          : item.whyItMatters || item.rationale}
+                                      </p>
                                     </div>
-                                    <p className="text-[10px] sm:text-[11px] text-[var(--bento-muted)] line-clamp-2">
-                                      {isLocked && item.lockReason
-                                        ? item.lockReason
-                                        : item.whyItMatters || item.rationale}
-                                    </p>
+                                  </div>
+
+                                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 sm:gap-2 pt-2 border-t border-[var(--bento-border)]">
+                                    <span className="text-[10px] text-[var(--bento-subtle)] truncate">
+                                      {item.includedByTier ? "Included in Plan" : item.entitlementNote}
+                                    </span>
+
+                                    {inStudioPipeline ? (
+                                      <button
+                                        type="button"
+                                        onClick={() => onNavigateSection?.("promotion-deliverables")}
+                                        className="w-full sm:w-auto inline-flex items-center justify-center gap-1 rounded-lg bg-[var(--bento-elevated)] px-2.5 py-1.5 sm:py-1 text-[10px] font-bold text-[var(--accent-pill-text)] cursor-pointer shrink-0 whitespace-nowrap"
+                                      >
+                                        <span>
+                                          {item.status === "awaiting_review"
+                                            ? "Review Proof"
+                                            : "Open in Vault"}
+                                        </span>
+                                        <ArrowRight className="w-3 h-3" />
+                                      </button>
+                                    ) : isLocked ? (
+                                      <button
+                                        type="button"
+                                        onClick={() => coverInputRef.current?.click()}
+                                        className="w-full sm:w-auto inline-flex items-center justify-center rounded-lg border border-amber-500/35 bg-amber-500/10 px-2.5 py-1.5 sm:py-1 text-[10px] font-bold text-amber-300 cursor-pointer shrink-0 whitespace-nowrap"
+                                      >
+                                        Upload Cover
+                                      </button>
+                                    ) : (
+                                      <button
+                                        type="button"
+                                        onClick={() => void handleRequestDeliverable(item)}
+                                        disabled={isBusy}
+                                        className="w-full sm:w-auto inline-flex items-center justify-center rounded-lg px-2.5 py-1.5 sm:py-1 text-[10px] font-bold border bg-[var(--bento-card)] hover:bg-[var(--accent-light)] border-[var(--bento-border)] hover:border-[var(--accent-border)] text-[var(--bento-text)] cursor-pointer shrink-0 whitespace-nowrap"
+                                      >
+                                        {isBusy
+                                          ? "Preparing..."
+                                          : item.includedByTier
+                                          ? "Open Brief"
+                                          : "Commission Asset"}
+                                      </button>
+                                    )}
                                   </div>
                                 </div>
-
-                                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 sm:gap-2 pt-2 border-t border-[var(--bento-border)]">
-                                  <span className="text-[10px] text-[var(--bento-subtle)] truncate">
-                                    {item.includedByTier ? "Included in Plan" : item.entitlementNote}
-                                  </span>
-                                  {item.status === "in_production" ||
-                                  item.status === "requested" ||
-                                  item.status === "awaiting_review" ||
-                                  item.status === "revision_requested" ? (
-                                    <button
-                                      type="button"
-                                      onClick={() => onNavigateSection?.("promotion-deliverables")}
-                                      className="w-full sm:w-auto inline-flex items-center justify-center gap-1 rounded-lg bg-[var(--bento-elevated)] px-2.5 py-1.5 sm:py-1 text-[10px] font-bold text-[var(--accent-pill-text)] cursor-pointer shrink-0 whitespace-nowrap"
-                                    >
-                                      <span>
-                                        {item.status === "awaiting_review"
-                                          ? "Review Proof"
-                                          : "Track in Vault"}
-                                      </span>
-                                      <ArrowRight className="w-3 h-3" />
-                                    </button>
-                                  ) : (
-                                    <button
-                                      type="button"
-                                      onClick={() => void handleRequestDeliverable(item)}
-                                      disabled={isLocked || isBusy}
-                                      className={`w-full sm:w-auto inline-flex items-center justify-center rounded-lg px-2.5 py-1.5 sm:py-1 text-[10px] font-bold border shrink-0 whitespace-nowrap ${
-                                        isLocked
-                                          ? "bg-[var(--bento-card)] border-[var(--bento-border)] text-[var(--bento-subtle)] cursor-not-allowed"
-                                          : "bg-[var(--bento-card)] hover:bg-[var(--accent-light)] border-[var(--bento-border)] hover:border-[var(--accent-border)] text-[var(--bento-text)] cursor-pointer"
-                                      }`}
-                                    >
-                                      {isBusy
-                                        ? "Starting..."
-                                        : isLocked
-                                        ? "Cover Needed"
-                                        : "Add to Release"}
-                                    </button>
-                                  )}
-                                </div>
-                              </div>
-                            );
-                          })}
+                              );
+                            })}
+                          </div>
                         </div>
-                      )}
+                      ))}
 
                       {showCompletedStageItems && completedStageItems.length > 0 && (
                         <div className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-4 space-y-2.5">
                           <p className="text-xs font-bold text-[var(--bento-text)]">
-                            Delivered &amp; Approved History ({completedStageItems.length})
+                            Approved / Final Deliverables ({completedStageItems.length})
                           </p>
                           <div className="divide-y divide-[var(--bento-border)]">
                             {completedStageItems.map((item) => (
@@ -2277,37 +3439,6 @@ export function ReleasesView({
               </div>
               <div>
                 <label className="block text-[11px] font-bold text-[var(--bento-text)] mb-1">
-                  Genre
-                </label>
-                <select
-                  value={newGenre}
-                  onChange={(e) => setNewGenre(e.target.value)}
-                  className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)] cursor-pointer"
-                >
-                  <option value="">{dnaGenre || "Select genre..."}</option>
-                  {[
-                    "Afro-Fusion",
-                    "Afrobeats",
-                    "Alt-R&B",
-                    "Afro-Soul",
-                    "Hip-Hop / Rap",
-                    "Pop",
-                    "Indie Rock / Alternative",
-                    "Electronic / Dance",
-                    "Amapiano",
-                    "Dancehall / Reggae",
-                    "Gospel / Worship",
-                    "Jazz / Soul",
-                    "Classical / Cinematic",
-                  ].map((g) => (
-                    <option key={g} value={g}>
-                      {g}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="block text-[11px] font-bold text-[var(--bento-text)] mb-1">
                   Featured Artists (Comma-separated)
                 </label>
                 <input
@@ -2318,6 +3449,18 @@ export function ReleasesView({
                   className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)]"
                 />
               </div>
+            </div>
+
+            <div className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-3.5">
+              <GenreSelector
+                primaryGenre={newGenre}
+                onPrimaryGenreChange={setNewGenre}
+                secondaryGenres={newSecondaryGenres}
+                onSecondaryGenresChange={setNewSecondaryGenres}
+                primaryLabel="Primary Genre"
+                secondaryLabel="Secondary Genres"
+                compact
+              />
             </div>
 
             <div>

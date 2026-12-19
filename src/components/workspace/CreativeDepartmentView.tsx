@@ -54,11 +54,8 @@ export function CreativeDepartmentView({
   onNavigateSection: (sec: string) => void;
   onNavigateTab: (t: ActiveTab, sec?: any) => void;
 }) {
-  const { activeWorkspace } = useAuth();
-  const { activeReleaseId, releases, setWorkspaceNavIntent } = useWorkspace();
+  const { activeReleaseId, setWorkspaceNavIntent } = useWorkspace();
   const [artistTab, setArtistTab] = useState<ArtistSubTab>(() => mapSectionToSubTab(initialSection));
-  const [vaultHasAction, setVaultHasAction] = useState(false);
-  const [hasPublishedOpps, setHasPublishedOpps] = useState(false);
 
   useEffect(() => {
     setArtistTab(mapSectionToSubTab(initialSection));
@@ -70,53 +67,20 @@ export function CreativeDepartmentView({
     }
   }, [activeReleaseId, initialSection, setWorkspaceNavIntent]);
 
-  useEffect(() => {
-    if (!activeWorkspace?.id) return;
-    let cancelled = false;
-    Promise.all([
-      api.promotionDeliverables.list(activeWorkspace.id).catch(() => null),
-      api.opportunities.list(activeWorkspace.id, { type: "all" }).catch(() => null),
-    ]).then(([vaultRes, oppRes]) => {
-      if (cancelled) return;
-      const vItems = vaultRes?.items || [];
-      setVaultHasAction(
-        vItems.some(
-          (it: any) =>
-            it.statusKey === "awaiting_review" ||
-            it.statusKey === "revision_requested" ||
-            it.statusKey === "ready_to_download"
-        )
-      );
-      const opps = oppRes?.opportunities || [];
-      setHasPublishedOpps(
-        opps.some((o: any) => o.status === "published" && o.applicationState?.status !== "archived")
-      );
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [activeWorkspace?.id]);
-
-  const releaseNeedsSetup = releases.some(
-    (r) => !r.archived && r.status !== "cancelled" && (!r.coverUrl || !(r.tracks?.length || r.masterAudioAssetId))
-  );
-
-  const subTabs: { id: ArtistSubTab; label: string; shortLabel?: string; icon: React.ReactNode; pulse?: boolean }[] = [
-    { id: "releases", label: "Releases", icon: <Disc3 className="w-3.5 h-3.5 shrink-0" />, pulse: releaseNeedsSetup },
+  const subTabs: { id: ArtistSubTab; label: string; shortLabel?: string; icon: React.ReactNode }[] = [
+    { id: "releases", label: "Releases", icon: <Disc3 className="w-3.5 h-3.5 shrink-0" /> },
     {
       id: "promotion-deliverables",
-      label: "Studio Asset Vault",
-      shortLabel: "Asset Vault",
+      label: "Asset Vault",
       icon: <Sparkles className="w-3.5 h-3.5 shrink-0" />,
-      pulse: vaultHasAction,
     },
-    { id: "opportunities", label: "Opportunities", icon: <Award className="w-3.5 h-3.5 shrink-0" />, pulse: hasPublishedOpps },
+    { id: "opportunities", label: "Opportunities", icon: <Award className="w-3.5 h-3.5 shrink-0" /> },
   ];
 
   return (
     <div className="space-y-5">
       {/* Focused 3-Destination Artist Creative Department Navigation */}
-      <div className="workspace-os-glass rounded-lg p-2.5 sm:p-3 flex flex-wrap items-center justify-between gap-2.5">
+      <div className="workspace-os-glass rounded-lg p-2 flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Creative Department Destinations">
           {subTabs.map((t) => (
             <button
@@ -132,27 +96,10 @@ export function CreativeDepartmentView({
               }`}
             >
               {t.icon}
-              {t.shortLabel ? (
-                <>
-                  <span className="sm:hidden">{t.shortLabel}</span>
-                  <span className="hidden sm:inline">{t.label}</span>
-                </>
-              ) : (
-                <span>{t.label}</span>
-              )}
-              {t.pulse && artistTab !== t.id && (
-                <span className="relative flex h-2 w-2 ml-0.5 shrink-0" aria-hidden="true">
-                  <span className="animate-ping motion-reduce:animate-none absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-75" />
-                  <span className="relative inline-flex rounded-full h-2 w-2 bg-amber-400" />
-                </span>
-              )}
+              <span>{t.label}</span>
             </button>
           ))}
         </div>
-
-        <span className="hidden sm:inline text-[11px] font-mono uppercase tracking-[0.14em] text-[var(--bento-subtle)] px-2">
-          Creative Dept
-        </span>
       </div>
 
       <Suspense fallback={CreativeSubViewFallback}>
