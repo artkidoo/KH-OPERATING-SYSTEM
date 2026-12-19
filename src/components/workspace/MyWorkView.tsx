@@ -4,6 +4,7 @@ import { useAuth } from "../../context/AuthContext";
 import { api } from "../../services/api";
 import { ArtistOpportunityItem, ArtistReleasePlan, Release } from "../../types";
 import { resolveCanonicalReleaseCover } from "../../utils/canonicalCover";
+import { resolveCanonicalReleaseLinks } from "../../utils/releaseOperations";
 import { lazyWithRetry } from "../../utils/lazyWithRetry";
 import {
   RequestListSkeleton,
@@ -38,7 +39,18 @@ const ClientReviewRoom = lazyWithRetry(() =>
   import("./ClientReviewRoom").then((m) => ({ default: m.ClientReviewRoom }))
 );
 
-export type MyWorkSubTab = "overview" | "requests" | "review" | "projects" | "library";
+export type MyWorkSubTab = "work-desk" | "overview" | "requests" | "review" | "projects" | "library";
+type PrimaryWorkTab = "work-desk" | "library";
+type WorkDeskFilter = "active" | "needs_attention" | "completed";
+
+function mapInitialPrimaryTab(tab: MyWorkSubTab): PrimaryWorkTab {
+  return tab === "library" ? "library" : "work-desk";
+}
+
+function mapInitialWorkFilter(tab: MyWorkSubTab): WorkDeskFilter {
+  if (tab === "review") return "needs_attention";
+  return "active";
+}
 
 interface VaultItemSummary {
   id: string;
@@ -54,7 +66,6 @@ interface VaultItemSummary {
 function getReleaseReadinessCounts(release: Release, assetList: any[]): {
   completed: number;
   total: number;
-  pct: number;
   hasCover: boolean;
   hasAudio: boolean;
 } {
@@ -64,7 +75,7 @@ function getReleaseReadinessCounts(release: Release, assetList: any[]): {
       assetList.some(
         (a) =>
           (a.releaseId === release.id || (release.projectId && a.projectId === release.projectId)) &&
-          (a.category === "cover" || a.category === "image")
+          (a.category === "cover" || a.category === "artwork" || a.category === "image")
       )
   );
   const hasAudio = Boolean(
@@ -78,18 +89,18 @@ function getReleaseReadinessCounts(release: Release, assetList: any[]): {
           a.category === "audio"
       )
   );
+  const canonicalLinks = resolveCanonicalReleaseLinks(release);
   const checks = [
     Boolean(release.releaseDate),
     hasCover,
     hasAudio,
-    Object.values(release.smartLinks || {}).some(Boolean),
+    canonicalLinks.hasAnyLink,
     Boolean(release.publicEnabled),
   ];
   const completed = checks.filter(Boolean).length;
   return {
     completed,
     total: checks.length,
-    pct: Math.round((completed / checks.length) * 100),
     hasCover,
     hasAudio,
   };
@@ -130,6 +141,9 @@ export function MyWorkView({
   const { activeWorkspace } = useAuth();
 
   const [subTab, setSubTab] = useState<MyWorkSubTab>(initialSubTab);
+  const [workFilter, setWorkFilter] = useState<WorkDeskFilter>(() =>
+    mapInitialWorkFilter(initialSubTab)
+  );
   const [reviewProjectId, setReviewProjectId] = useState<string>(
     openProject || "__ALL__"
   );
@@ -139,14 +153,22 @@ export function MyWorkView({
   const [releasePlansById, setReleasePlansById] = useState<Record<string, ArtistReleasePlan>>({});
   const [showCompletedRequests, setShowCompletedRequests] = useState(false);
 
+  const primaryTab: PrimaryWorkTab = mapInitialPrimaryTab(subTab);
+
   useEffect(() => {
     setSubTab(initialSubTab);
+    if (initialSubTab === "review") {
+      setWorkFilter("needs_attention");
+    } else if (initialSubTab === "overview" || initialSubTab === "requests" || initialSubTab === "projects") {
+      setWorkFilter("active");
+    }
   }, [initialSubTab]);
 
   useEffect(() => {
     if (openProject) {
       setReviewProjectId(openProject);
       setSubTab("projects");
+      setWorkFilter("active");
     }
   }, [openProject]);
 
@@ -427,39 +449,18 @@ export function MyWorkView({
   );
 
   const tabs: {
-    id: MyWorkSubTab;
+    id: PrimaryWorkTab;
     label: string;
-    mobileLabel?: string;
     count?: number;
     highlight?: boolean;
     icon: React.ReactNode;
   }[] = [
     {
-      id: "overview",
+      id: "work-desk",
       label: "Work Desk",
-      count: priorityActions.length,
-      highlight: priorityActions.length > 0,
-      icon: <LayoutGrid className="w-3.5 h-3.5" />,
-    },
-    {
-      id: "review",
-      label: "Review & Approvals",
-      mobileLabel: "Approvals",
-      count: awaitingReviewCount,
+      count: activeRequests.length + awaitingReviewCount + projects.length,
       highlight: awaitingReviewCount > 0,
-      icon: <ShieldCheck className="w-3.5 h-3.5" />,
-    },
-    {
-      id: "requests",
-      label: "Requests",
-      count: activeRequests.length,
-      icon: <Send className="w-3.5 h-3.5" />,
-    },
-    {
-      id: "projects",
-      label: "Projects",
-      count: projects.length,
-      icon: <FolderKanban className="w-3.5 h-3.5" />,
+      icon: <LayoutGrid className="w-3.5 h-3.5" />,
     },
     {
       id: "library",
@@ -476,18 +477,24 @@ export function MyWorkView({
 
   return (
     <div className="space-y-5">
-      {/* Unified My Work Sub-Tab Bar */}
+      {/* Simplified 2-Tab My Work Bar (Work Desk + Library) */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--bento-border)] pb-3">
-        <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-1.5 w-full sm:w-auto">
+        <div className="flex items-center gap-1.5">
           {tabs.map((tab) => {
-            const active = subTab === tab.id;
+            const active = primaryTab === tab.id;
             const showCount = typeof tab.count === "number" && tab.count > 0;
             return (
               <button
                 key={tab.id}
                 type="button"
-                onClick={() => setSubTab(tab.id)}
-                className={`flex items-center justify-between sm:justify-start gap-1.5 rounded-lg px-3 py-2 min-h-[40px] text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                onClick={() => {
+                  if (tab.id === "library") {
+                    setSubTab("library");
+                  } else {
+                    setSubTab("overview");
+                  }
+                }}
+                className={`flex items-center gap-1.5 rounded-lg px-3.5 py-2 min-h-[40px] text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
                   active
                     ? "bg-theme-accent text-white"
                     : "bg-[var(--bento-card)] text-[var(--bento-muted)] hover:text-[var(--bento-text)] hover:border-[var(--accent-border)] border border-[var(--bento-border)]"
@@ -495,14 +502,7 @@ export function MyWorkView({
               >
                 <span className="flex items-center gap-1.5 min-w-0 truncate">
                   {tab.icon}
-                  {tab.mobileLabel ? (
-                    <>
-                      <span className="sm:hidden">{tab.mobileLabel}</span>
-                      <span className="hidden sm:inline">{tab.label}</span>
-                    </>
-                  ) : (
-                    <span>{tab.label}</span>
-                  )}
+                  <span>{tab.label}</span>
                 </span>
                 {showCount && (
                   <span
@@ -535,10 +535,64 @@ export function MyWorkView({
         </div>
       </div>
 
+      {/* Compact Status Filter Strip inside Work Desk */}
+      {primaryTab === "work-desk" && (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {(
+              [
+                { id: "active", label: "Active", count: inProgressCount + projects.length },
+                { id: "needs_attention", label: "Needs Your Attention", count: awaitingReviewCount },
+                { id: "completed", label: "Completed", count: completedAndDeliveredCount },
+              ] as const
+            ).map((flt) => (
+              <button
+                key={flt.id}
+                type="button"
+                onClick={() => {
+                  setWorkFilter(flt.id);
+                  if (flt.id === "needs_attention") setSubTab("review");
+                  else if (flt.id === "completed") setShowCompletedRequests(true);
+                  else setShowCompletedRequests(false);
+                  if (flt.id !== "needs_attention" && subTab === "review") setSubTab("overview");
+                }}
+                className={`rounded-lg px-2.5 py-1.5 text-[11px] font-bold cursor-pointer whitespace-nowrap ${
+                  workFilter === flt.id
+                    ? "bg-[var(--bento-elevated)] border border-[var(--accent-border)] text-[var(--bento-text)]"
+                    : "border border-[var(--bento-border)] bg-[var(--bento-card)] text-[var(--bento-muted)] hover:text-[var(--bento-text)]"
+                }`}
+              >
+                {flt.label}
+                {flt.count > 0 ? ` (${flt.count})` : ""}
+              </button>
+            ))}
+          </div>
+          <div className="flex items-center gap-1.5">
+            {subTab !== "overview" && (
+              <button
+                type="button"
+                onClick={() => setSubTab("overview")}
+                className="rounded-lg border border-[var(--bento-border)] bg-[var(--bento-card)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--bento-muted)] hover:text-[var(--bento-text)] cursor-pointer"
+              >
+                Overview
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setSubTab("requests")}
+              className="inline-flex items-center gap-1 rounded-lg bg-theme-accent px-3 py-1.5 text-[11px] font-bold text-white cursor-pointer whitespace-nowrap"
+            >
+              <Plus className="w-3 h-3" />
+              <span>New Request</span>
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* ===================================================================== */}
       {/* TAB 1: CONNECTED ARTIST OS WORK DESK                                  */}
       {/* ===================================================================== */}
-      {subTab === "overview" && (
+      {(subTab === "overview" || subTab === "work-desk") && (
         <div className="workspace-page space-y-6">
           {/* Header Strip */}
           <div className="bento-card p-4 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -574,6 +628,7 @@ export function MyWorkView({
           </div>
 
           {/* 1. Priority Action Queue across Releases, Approvals & Asset Vault */}
+          {workFilter !== "completed" && (
           <section aria-label="Needs Your Action" className="space-y-3">
             <div className="flex items-center justify-between gap-2">
               <h2 className="font-['Space_Grotesk'] text-base font-bold text-[var(--bento-text)]">
@@ -651,8 +706,10 @@ export function MyWorkView({
               </div>
             )}
           </section>
+          )}
 
           {/* 2. Connected Release Pipelines */}
+          {workFilter !== "completed" && (
           <section aria-label="Active Release Pipelines" className="space-y-3">
             <div className="flex items-center justify-between gap-2">
               <h2 className="font-['Space_Grotesk'] text-base font-bold text-[var(--bento-text)]">
@@ -705,25 +762,12 @@ export function MyWorkView({
                             {rel.title}
                           </h3>
                           <p className="text-[11px] text-[var(--bento-muted)] truncate">
-                            {readiness.completed}/{readiness.total} launch checks
+                            {readiness.hasCover ? "Cover ready" : "Cover needed"} · {readiness.hasAudio ? "Master audio ready" : "Audio needed"}
                             {deliverables.length > 0
                               ? ` · ${readyDeliverables}/${deliverables.length} rollout packs ready`
                               : ""}
                           </p>
                         </div>
-                      </div>
-
-                      <div className="grid grid-cols-5 gap-1" aria-hidden="true">
-                        {Array.from({ length: readiness.total }).map((_, idx) => (
-                          <div
-                            key={idx}
-                            className={`h-1.5 rounded-full ${
-                              idx < readiness.completed
-                                ? "bg-[var(--accent-color)]"
-                                : "bg-[var(--bento-elevated)]"
-                            }`}
-                          />
-                        ))}
                       </div>
 
                       <div className="flex items-center justify-between gap-2 pt-0.5">
@@ -768,6 +812,7 @@ export function MyWorkView({
               </div>
             )}
           </section>
+          )}
 
           {/* 3. Studio Requests & Opportunities Split */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">

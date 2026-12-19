@@ -15,28 +15,19 @@ import {
   ExternalLink,
   Fingerprint,
   FolderKanban,
-  Layers,
   Lock,
   Plus,
-  Sparkles,
   X,
 } from "lucide-react";
 
 import type {
-  ArtistCareerJourney,
-  ArtistFeedCategory,
-  ArtistFeedItem,
-  ArtistFeedResponse,
   ArtistOpportunityItem,
   ArtistReleasePlan,
   Release,
 } from "../../types";
-import { ArtistCareerJourneyView } from "./ArtistCareerJourneyView";
-import { ArtistPersonalizedFeedView } from "./ArtistPersonalizedFeedView";
 import { BundlePackThumbnail, resolveBundleTone } from "./BundlePackThumbnail";
 import { BrandLogoPreloader } from "../skeletons/ModuleSkeletons";
-
-type DrawerMode = "journey" | "feed" | null;
+import { computeFactualReleaseReadiness } from "../../utils/releaseOperations";
 
 type CatalogProductItem = {
   id: string;
@@ -84,27 +75,27 @@ function formatShortDate(raw?: string): string {
   });
 }
 
-function formatReleaseStageLabel(release: Release): string {
+function formatReleaseStageLabel(
+  release: Release,
+  canonicalCoverUrl?: string,
+  normalizedDistStatus?: string,
+  hasMainReleaseLink?: boolean
+): string {
+  if (normalizedDistStatus === "live" && hasMainReleaseLink) return "Live";
   if (release.status === "released") return "Released";
+  if (release.status === "postponed") return "Postponed";
+  if (normalizedDistStatus === "submitted") return "Submitted";
+  if (normalizedDistStatus === "processing") return "Processing";
+  if (normalizedDistStatus === "delayed") return "Delayed";
+  if (normalizedDistStatus === "rejected") return "Distribution Issue";
   if (release.status === "ready") return "Release Ready";
   if (release.status === "in_production") return "In Production";
-  if (release.status === "postponed") return "Postponed";
-  if (release.coverUrl && ((release.tracks && release.tracks.length > 0) || release.masterAudioAssetId)) {
+  const hasCover = Boolean(canonicalCoverUrl || release.coverUrl || release.coverAssetId);
+  const hasAudio = Boolean((release.tracks && release.tracks.length > 0) || release.masterAudioAssetId || release.audioAssetId);
+  if (hasCover && hasAudio) {
     return "Upcoming";
   }
   return "Draft";
-}
-
-function computeReadinessSummary(release: Release, hasCover: boolean): { completed: number; total: number; pct: number } {
-  const checks = [
-    Boolean(release.releaseDate),
-    hasCover,
-    Boolean((release.tracks && release.tracks.length > 0) || release.masterAudioAssetId || release.audioAssetId),
-    Object.values(release.smartLinks || {}).some(Boolean),
-    Boolean(release.publicEnabled),
-  ];
-  const completed = checks.filter(Boolean).length;
-  return { completed, total: checks.length, pct: Math.round((completed / checks.length) * 100) };
 }
 
 export function ArtistHome({
@@ -130,7 +121,6 @@ export function ArtistHome({
   } = useWorkspace();
   const { activeWorkspace, user, openOnboarding, isDemo } = useAuth();
 
-  const [drawerMode, setDrawerMode] = useState<DrawerMode>(null);
   const [loadedArtistDNA, setLoadedArtistDNA] = useState<any>(null);
   const artistDNA = contextArtistDNA || loadedArtistDNA;
 
@@ -139,13 +129,8 @@ export function ArtistHome({
   const [catalogProducts, setCatalogProducts] = useState<CatalogProductItem[]>([]);
   const [vaultItems, setVaultItems] = useState<VaultDeliverableSummary[]>([]);
   const [opportunities, setOpportunities] = useState<ArtistOpportunityItem[]>([]);
-  const [careerJourney, setCareerJourney] = useState<ArtistCareerJourney | null>(null);
   const [onboardingIncomplete, setOnboardingIncomplete] = useState(false);
 
-  const [feedData, setFeedData] = useState<ArtistFeedResponse | null>(null);
-  const [feedCategory, setFeedCategory] = useState<ArtistFeedCategory | "all">("all");
-  const [includeDismissed, setIncludeDismissed] = useState(false);
-  const [drawerLoading, setDrawerLoading] = useState(false);
   const [initialLoading, setInitialLoading] = useState(true);
   const [featuredCoverError, setFeaturedCoverError] = useState(false);
   const [evergreenBriefProd, setEvergreenBriefProd] = useState<CatalogProductItem | null>(null);
@@ -169,13 +154,12 @@ export function ArtistHome({
     if (!activeWorkspace?.id) return;
     setInitialLoading(true);
     try {
-      const [dna, catRes, vaultRes, oppRes, lifecycleRes, journeyRes, planRes] = await Promise.all([
+      const [dna, catRes, vaultRes, oppRes, lifecycleRes, planRes] = await Promise.all([
         loadArtistDNA().catch(() => null),
         api.creativeCatalog.get(activeWorkspace.id).catch(() => null),
         api.promotionDeliverables.list(activeWorkspace.id).catch(() => null),
         api.opportunities.list(activeWorkspace.id, { type: "all" }).catch(() => null),
         api.lifecycle.getSummary(activeWorkspace.id).catch(() => null),
-        api.experience.getCareerJourney(activeWorkspace.id).catch(() => null),
         currentRelease?.id
           ? api.releases.getPlan(activeWorkspace.id, currentRelease.id).catch(() => null)
           : Promise.resolve(null),
@@ -194,7 +178,6 @@ export function ArtistHome({
       setOnboardingIncomplete(
         !isDemo && Boolean(lifecycleRes?.summary) && !lifecycleRes!.summary.onboarding.completed
       );
-      setCareerJourney(journeyRes?.journey || null);
       setActivePlan(planRes?.plan || null);
       api.experience.evaluateReturnNudges(activeWorkspace.id).catch(() => null);
     } finally {
@@ -205,32 +188,6 @@ export function ArtistHome({
   useEffect(() => {
     void loadHomeData();
   }, [loadHomeData, currentRelease?.updatedAt]);
-
-  const loadFeed = useCallback(
-    async (
-      workspaceId: string,
-      category: ArtistFeedCategory | "all" = feedCategory,
-      showDismissed: boolean = includeDismissed
-    ) => {
-      setDrawerLoading(true);
-      try {
-        const res = await api.experience.getFeed(workspaceId, {
-          category,
-          includeDismissed: showDismissed,
-        });
-        setFeedData(res.feed);
-      } finally {
-        setDrawerLoading(false);
-      }
-    },
-    [feedCategory, includeDismissed]
-  );
-
-  useEffect(() => {
-    if (drawerMode === "feed" && activeWorkspace?.id && !feedData) {
-      void loadFeed(activeWorkspace.id, feedCategory, includeDismissed);
-    }
-  }, [drawerMode, activeWorkspace?.id, feedData, feedCategory, includeDismissed, loadFeed]);
 
   const handleNavigateTarget = useCallback(
     (targetSection: string, targetSubTab?: string, targetReleaseId?: string) => {
@@ -275,31 +232,6 @@ export function ArtistHome({
     ]
   );
 
-  const handleOpenFeedItem = (item: ArtistFeedItem) => {
-    if (item.internalPath) {
-      if (item.internalPath.startsWith("/artist/") && onNavigateTab) {
-        window.history.pushState({}, "", item.internalPath);
-        onNavigateTab("public-artist");
-        setDrawerMode(null);
-        return;
-      }
-      if (item.internalPath.startsWith("/journal/") && onNavigateTab) {
-        window.history.pushState({}, "", item.internalPath);
-        onNavigateTab("journal");
-        setDrawerMode(null);
-        return;
-      }
-    }
-    if (item.targetSubTab || item.targetSection) {
-      setDrawerMode(null);
-      handleNavigateTarget(item.targetSection || "creative-department", item.targetSubTab);
-      return;
-    }
-    if (item.externalUrl) {
-      window.open(item.externalUrl, "_blank", "noopener,noreferrer");
-    }
-  };
-
   const displayName =
     artistDNA?.stageName?.trim() ||
     artistDNA?.artistName?.trim() ||
@@ -326,10 +258,13 @@ export function ArtistHome({
     setFeaturedCoverError(false);
   }, [featuredCoverResolution.canonicalUrl]);
 
-  const featuredReadiness = useMemo(() => {
-    if (!currentRelease) return { completed: 0, total: 5, pct: 0 };
-    return computeReadinessSummary(currentRelease, Boolean(featuredCoverResolution.canonicalUrl));
-  }, [currentRelease, featuredCoverResolution.canonicalUrl]);
+  const featuredFactualReadiness = useMemo(() => {
+    if (!currentRelease) return null;
+    return computeFactualReleaseReadiness(
+      { ...currentRelease, coverUrl: featuredCoverResolution.canonicalUrl || currentRelease.coverUrl },
+      assets
+    );
+  }, [currentRelease, featuredCoverResolution.canonicalUrl, assets]);
 
   const coverStatus = activePlan?.coverMilestone?.status;
   const featuredPrimaryAction = useMemo(() => {
@@ -371,16 +306,6 @@ export function ArtistHome({
   const activeProjectsList = useMemo(
     () => projects.filter((p) => p.status !== "completed").slice(0, 3),
     [projects]
-  );
-
-  const careerNeedsAttention = useMemo(() => {
-    if (!careerJourney) return activeReleases.length === 0;
-    return careerJourney.completedDimensions < careerJourney.totalDimensions;
-  }, [careerJourney, activeReleases.length]);
-
-  const feedHasHighlights = useMemo(
-    () => opportunities.length > 0 || (feedData?.items?.length || 0) > 0 || activeReleases.length > 0,
-    [opportunities.length, feedData?.items?.length, activeReleases.length]
   );
 
   const openEvergreenBrief = (prod: CatalogProductItem) => {
@@ -426,11 +351,16 @@ export function ArtistHome({
   };
 
   const resolveProductUiState = (prod: CatalogProductItem) => {
-    const matchedDelivery = deliveredVaultItems.find(
-      (d) =>
-        (d.category && d.category.toLowerCase().includes(prod.requestType.toLowerCase())) ||
-        (d.title && d.title.toLowerCase().includes(prod.title.split(" ")[0].toLowerCase()))
-    );
+    const prodTitleNorm = prod.title.trim().toLowerCase();
+    const prodReqNorm = prod.requestType.trim().toLowerCase();
+    const matchedDelivery = deliveredVaultItems.find((d) => {
+      const dTitle = String(d.title || "").trim().toLowerCase();
+      const dCat = String(d.category || "").trim().toLowerCase();
+      return (
+        (prodReqNorm && dCat === prodReqNorm) ||
+        (prodTitleNorm.length >= 8 && (dTitle === prodTitleNorm || dTitle.includes(prodTitleNorm)))
+      );
+    });
 
     if (matchedDelivery) {
       return {
@@ -508,32 +438,6 @@ export function ArtistHome({
               Finish Setup
             </button>
           )}
-          <button
-            type="button"
-            onClick={() => setDrawerMode("journey")}
-            className="inline-flex items-center gap-2 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] hover:border-[var(--accent-border)] px-3 py-2 text-xs font-semibold text-[var(--bento-text)] cursor-pointer whitespace-nowrap"
-          >
-            {careerNeedsAttention && (
-              <span className="relative flex h-2 w-2 shrink-0" aria-hidden="true">
-                <span className="animate-ping motion-reduce:animate-none absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-75" />
-                <span className="relative inline-flex rounded-full h-2 w-2 bg-amber-400" />
-              </span>
-            )}
-            <span>Career Map</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setDrawerMode("feed")}
-            className="inline-flex items-center gap-2 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] hover:border-[var(--accent-border)] px-3 py-2 text-xs font-semibold text-[var(--bento-text)] cursor-pointer whitespace-nowrap"
-          >
-            {feedHasHighlights && (
-              <span className="relative flex h-2 w-2 shrink-0" aria-hidden="true">
-                <span className="animate-ping motion-reduce:animate-none absolute inline-flex h-full w-full rounded-full bg-[var(--accent-color)] opacity-75" />
-                <span className="relative inline-flex rounded-full h-2 w-2 bg-[var(--accent-color)]" />
-              </span>
-            )}
-            <span>For You</span>
-          </button>
           <button
             type="button"
             onClick={() => handleNavigateTarget("profile")}
@@ -619,7 +523,12 @@ export function ArtistHome({
                   </span>
                   <span className="text-[var(--bento-subtle)]" aria-hidden="true">·</span>
                   <span className="text-[var(--bento-muted)]">
-                    {formatReleaseStageLabel(currentRelease)}
+                    {formatReleaseStageLabel(
+                      currentRelease,
+                      featuredCoverResolution.canonicalUrl,
+                      featuredFactualReadiness?.normalizedDistributionStatus,
+                      featuredFactualReadiness?.canonicalLinks.hasMainReleaseLink
+                    )}
                   </span>
                   <span className="hidden sm:inline text-[var(--bento-subtle)]" aria-hidden="true">·</span>
                   <span className="hidden sm:inline-flex items-center gap-1 text-[var(--bento-muted)] tabular-nums">
@@ -661,30 +570,40 @@ export function ArtistHome({
 
             {/* Bottom on Mobile (Full Width), Right Bottom on Desktop: Readiness & Actions */}
             <div className="col-span-2 sm:col-span-1 sm:col-start-2 space-y-3.5 pt-1 sm:pt-0">
-              {/* Architectural 5-Segment Readiness Meter */}
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between text-[11px] font-mono tabular-nums text-[var(--bento-muted)]">
-                  <span>Release Readiness</span>
-                  <span className="font-semibold text-[var(--bento-text)]">
-                    {featuredReadiness.completed}/{featuredReadiness.total} steps ({featuredReadiness.pct}%)
-                  </span>
-                </div>
-                <div className="grid grid-cols-5 gap-1.5" aria-hidden="true">
-                  {Array.from({ length: featuredReadiness.total }).map((_, idx) => {
-                    const filled = idx < featuredReadiness.completed;
-                    return (
-                      <div
-                        key={idx}
-                        className={`h-1.5 rounded-full transition-colors ${
-                          filled
-                            ? "bg-[var(--accent-color)]"
-                            : "bg-[var(--bento-elevated)]"
+              {/* Factual 3-Pillar Release Status (No misleading %) */}
+              {featuredFactualReadiness && (
+                <div className="grid grid-cols-3 gap-2">
+                  {[
+                    featuredFactualReadiness.preparation,
+                    featuredFactualReadiness.distribution,
+                    featuredFactualReadiness.campaign,
+                  ].map((pillar) => (
+                    <div
+                      key={pillar.label}
+                      className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)]/60 px-2.5 py-2 min-w-0"
+                    >
+                      <p className="font-mono text-[8px] sm:text-[9px] uppercase tracking-[0.12em] text-[var(--bento-subtle)] truncate">
+                        {pillar.label.replace("Release ", "")}
+                      </p>
+                      <p
+                        className={`mt-0.5 text-[11px] sm:text-xs font-bold truncate ${
+                          pillar.tone === "success"
+                            ? "text-emerald-400"
+                            : pillar.tone === "warning"
+                            ? "text-amber-400"
+                            : pillar.tone === "danger"
+                            ? "text-rose-400"
+                            : pillar.tone === "info"
+                            ? "text-sky-400"
+                            : "text-[var(--bento-text)]"
                         }`}
-                      />
-                    );
-                  })}
+                      >
+                        {pillar.status}
+                      </p>
+                    </div>
+                  ))}
                 </div>
-              </div>
+              )}
 
               {/* Balanced Primary & Secondary Actions */}
               <div className="flex flex-wrap items-center gap-2.5">
@@ -840,7 +759,7 @@ export function ArtistHome({
                 </div>
                 <button
                   type="button"
-                  onClick={() => handleNavigateTarget("requests")}
+                  onClick={() => handleNavigateTarget("my-work")}
                   className="text-xs font-semibold text-[var(--accent-pill-text)] hover:underline cursor-pointer whitespace-nowrap"
                 >
                   Open My Work
@@ -942,83 +861,6 @@ export function ArtistHome({
       {/* Fast Faded Logo Preloader for Cold Hydrate */}
       {initialLoading && !currentRelease && catalogProducts.length === 0 && (
         <BrandLogoPreloader compact label="Loading Artist Home" delayMs={80} />
-      )}
-
-      {/* Contextual Career Map / For You Slide-Over Drawer */}
-      {drawerMode && (
-        <div
-          className="fixed inset-0 z-50 bg-black/75 flex justify-end"
-          role="dialog"
-          aria-modal="true"
-          aria-label={drawerMode === "journey" ? "Career Map" : "For You Feed"}
-        >
-          <div className="w-full max-w-4xl h-full overflow-y-auto bg-[var(--bento-bg)] border-l border-[var(--bento-border)] p-5 sm:p-6 space-y-5">
-            <div className="flex items-center justify-between gap-3 border-b border-[var(--bento-border)] pb-3">
-              <div className="flex items-center gap-2">
-                <Sparkles className="w-4 h-4 text-[var(--accent-pill-text)]" />
-                <h2 className="text-base font-bold text-[var(--bento-text)]">
-                  {drawerMode === "journey" ? "Artist Career Map" : "For You"}
-                </h2>
-              </div>
-              <button
-                type="button"
-                onClick={() => setDrawerMode(null)}
-                aria-label="Close drawer"
-                className="p-2 rounded-xl border border-[var(--bento-border)] text-[var(--bento-muted)] hover:text-[var(--bento-text)] cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            {drawerMode === "journey" ? (
-              <ArtistCareerJourneyView
-                journey={careerJourney}
-                loading={drawerLoading}
-                onNavigateTarget={(sec, sub) => {
-                  setDrawerMode(null);
-                  handleNavigateTarget(sec, sub);
-                }}
-              />
-            ) : (
-              <ArtistPersonalizedFeedView
-                feed={feedData}
-                loading={drawerLoading}
-                selectedCategory={feedCategory}
-                includeDismissed={includeDismissed}
-                onSelectCategory={(cat) => {
-                  setFeedCategory(cat);
-                  if (activeWorkspace?.id) void loadFeed(activeWorkspace.id, cat, includeDismissed);
-                }}
-                onToggleIncludeDismissed={(next) => {
-                  setIncludeDismissed(next);
-                  if (activeWorkspace?.id) void loadFeed(activeWorkspace.id, feedCategory, next);
-                }}
-                onOpenItem={handleOpenFeedItem}
-                onNavigateProfile={() => {
-                  setDrawerMode(null);
-                  onNavigateSection("profile");
-                }}
-                onToggleSaveItem={async (id, saved) => {
-                  if (!activeWorkspace?.id) return;
-                  await api.experience.toggleSaveFeedItem(activeWorkspace.id, id, saved);
-                  setFeedData((prev) =>
-                    prev
-                      ? {
-                          ...prev,
-                          items: prev.items.map((it) => (it.id === id ? { ...it, isSaved: saved } : it)),
-                        }
-                      : prev
-                  );
-                }}
-                onDismissItem={async (id, action = "dismissed") => {
-                  if (!activeWorkspace?.id) return;
-                  await api.experience.dismissFeedItem(activeWorkspace.id, id, action);
-                  await loadFeed(activeWorkspace.id, feedCategory, includeDismissed);
-                }}
-              />
-            )}
-          </div>
-        </div>
       )}
 
       {/* Evergreen Content Engine Request Modal */}

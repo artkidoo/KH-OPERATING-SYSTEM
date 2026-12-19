@@ -382,7 +382,7 @@ export function PromotionDeliverablesView({
               Release Assets &amp; Approved Finals
             </h2>
             <p className="text-xs text-[var(--bento-muted)] max-w-2xl">
-              Find approved final deliverables, download release promo packs, or inspect studio proofs awaiting your feedback.
+              Your central download cabinet across all releases and studio commissions—grab final approved ZIPs, cover masters, and proofs awaiting review. For day-by-day posting and full 10-post previewing, open each release in Releases.
             </p>
           </div>
 
@@ -536,47 +536,44 @@ export function PromotionDeliverablesView({
         </form>
       )}
 
-      {/* Delivered 10-Post 1080x1080 Artist Promo Packs */}
+      {/* Delivered 10-Post 1080x1080 Artist Promo Pack Vault Cards (full interactive grid lives inside Releases) */}
       {!loading &&
         promoPacks.length > 0 &&
         (vaultFilter === "all" || vaultFilter === "final_approved") && (
-        <div className="space-y-4">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           {promoPacks.map((pack) => (
             <div
               key={pack.releaseId}
-              className="rounded-3xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-5 sm:p-6 space-y-4"
+              className="rounded-3xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-5 flex flex-col justify-between gap-4"
             >
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[var(--bento-border)] pb-3.5">
-                <div className="flex items-center gap-3.5 min-w-0">
-                  <div className="hidden sm:block w-36 shrink-0">
-                    <BundlePackThumbnail
-                      title={`${pack.releaseTitle} 10-Post Pack`}
-                      subtitle="1080×1080 PNG"
-                      badgeText="Social Pack"
-                      countLabel="10 posts"
-                      tone="emerald"
-                      compact
-                    />
-                  </div>
-                  <div className="space-y-1 min-w-0">
-                    <div className="inline-flex items-center gap-1.5 font-mono text-[10px] font-bold uppercase tracking-[0.16em] text-emerald-400">
-                      <Grid className="w-3.5 h-3.5" />
-                      <span>
-                        10-Post Artist Promo Pack · {pack.posts.length}/10 Ready (1080×1080)
-                      </span>
-                    </div>
-                    <h3 className="text-base sm:text-lg font-bold text-[var(--bento-text)] truncate">
-                      {pack.releaseTitle} — {pack.posts.length >= 10 ? "Complete 10-Design Promo Suite" : `${pack.posts.length} Approved Posters Unlocked`}
-                    </h3>
-                    <p className="text-xs text-[var(--bento-muted)]">
-                      {pack.posts.length >= 10
-                        ? "10 distinct 1080×1080 promo posters crafted from your Artist DNA, artwork, and verified show details."
-                        : "Approved 1080×1080 promo posters unlock here immediately; the remaining posters unlock as Admin approves them."}
-                    </p>
-                  </div>
+              <div className="flex items-start gap-3.5 min-w-0">
+                <div className="hidden sm:block w-32 shrink-0">
+                  <BundlePackThumbnail
+                    title={`${pack.releaseTitle} 10-Post Pack`}
+                    subtitle="1080×1080 PNG"
+                    badgeText="Social Pack"
+                    countLabel={`${pack.posts.length}/10 posts`}
+                    tone="emerald"
+                    compact
+                  />
                 </div>
+                <div className="space-y-1.5 min-w-0">
+                  <div className="inline-flex items-center gap-1.5 font-mono text-[10px] font-bold uppercase tracking-[0.16em] text-emerald-400">
+                    <Grid className="w-3.5 h-3.5" />
+                    <span>10-Post Promo Pack · {pack.posts.length}/10 Ready</span>
+                  </div>
+                  <h3 className="text-base font-bold text-[var(--bento-text)] truncate">
+                    {pack.releaseTitle}
+                  </h3>
+                  <p className="text-xs text-[var(--bento-muted)] leading-relaxed">
+                    Download the complete 1080×1080 ZIP or contact sheet here. Open the Release Room to preview all 10 posters, copy captions, and run your 30-day calendar without duplicate grids.
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-[var(--bento-border)]">
                 {pack.posts.length >= 10 && (
-                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <>
                     <button
                       type="button"
                       disabled={Boolean(downloadingPackKey)}
@@ -595,69 +592,18 @@ export function PromotionDeliverablesView({
                       <Package className="w-3.5 h-3.5" />
                       <span>Download Complete Pack (.zip)</span>
                     </button>
-                  </div>
+                  </>
                 )}
-              </div>
-
-              <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
-                {pack.posts.map((post) => (
-                  <div
-                    key={post.key}
-                    className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-2.5 flex flex-col justify-between gap-2"
+                {onNavigateSection && (
+                  <button
+                    type="button"
+                    onClick={() => onNavigateSection("releases", pack.releaseId)}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] px-3 py-2 text-xs font-bold text-[var(--bento-text)] hover:border-[var(--accent-border)] cursor-pointer ml-auto"
                   >
-                    <div className="space-y-1.5">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setPreviewPackPost({
-                            releaseId: pack.releaseId,
-                            releaseTitle: pack.releaseTitle,
-                            post,
-                          })
-                        }
-                        className="w-full aspect-square rounded-lg border border-[var(--bento-border)] bg-black overflow-hidden cursor-pointer hover:opacity-90"
-                        title="Preview 1080×1080 poster"
-                      >
-                        <img
-                          src={post.visualPreviewUrl}
-                          alt={post.title}
-                          className="w-full h-full object-contain"
-                        />
-                      </button>
-                      <p className="text-[10px] font-mono uppercase text-[var(--accent-pill-text)] font-bold">
-                        #{String(post.index).padStart(2, "0")} · 1080×1080
-                      </p>
-                      <p className="text-xs font-bold text-[var(--bento-text)] leading-tight line-clamp-2">
-                        {post.title}
-                      </p>
-                    </div>
-                    <div className="flex items-center justify-between gap-1 pt-1.5 border-t border-[var(--bento-border)]">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setPreviewPackPost({
-                            releaseId: pack.releaseId,
-                            releaseTitle: pack.releaseTitle,
-                            post,
-                          })
-                        }
-                        className="inline-flex items-center gap-1 rounded-md border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-2 py-1 text-[10px] font-bold text-[var(--bento-text)] cursor-pointer"
-                      >
-                        <Eye className="w-3 h-3" />
-                        <span>View</span>
-                      </button>
-                      <button
-                        type="button"
-                        disabled={Boolean(downloadingPackKey)}
-                        onClick={() => void handlePromoPackDownload(pack.releaseId, "post", post)}
-                        className="inline-flex items-center gap-1 rounded-md bg-theme-accent px-2 py-1 text-[10px] font-bold text-white cursor-pointer disabled:opacity-50"
-                      >
-                        <Download className="w-3 h-3" />
-                        <span>PNG</span>
-                      </button>
-                    </div>
-                  </div>
-                ))}
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    <span>Open in Release Room</span>
+                  </button>
+                )}
               </div>
             </div>
           ))}

@@ -769,7 +769,10 @@ export interface Release {
   targetPlatforms?: string[];
   streamingLink?: string;
   preSaveLink?: string;
-  distributionStatus?: 'not_started' | 'pending_delivery' | 'submitted' | 'live';
+  distributionStatus?: 'not_started' | 'not_submitted' | 'pending_delivery' | 'submitted' | 'processing' | 'live' | 'rejected' | 'delayed';
+  distributionPath?: 'independent' | 'keedohub_assisted';
+  distributionNotes?: string;
+  distributionRequestId?: string;
   preSaveUrl?: string;
   smartLinkUrl?: string;
   dspLinks?: ReleaseDspLinks;
@@ -817,6 +820,9 @@ export interface CampaignDeliverableItem {
   dayOffset: number;
   offsetLabel: string;
   scheduledDate: string;
+  suggestedTimeLocal?: string;
+  suggestedWindowLabel?: string;
+  timezone?: string;
   category: string;
   deliverableKind: 'graphic' | 'storyboard' | 'editorial_pack' | 'thumbnail' | 'carousel';
   purpose: string;
@@ -834,6 +840,7 @@ export interface CampaignDeliverableItem {
   headline: string;
   subline: string;
   caption: string;
+  platformCaptions?: Record<string, string>;
   hashtags: string[];
   cta: string;
   smartLinkUrl: string;
@@ -1003,6 +1010,17 @@ export interface ReleaseCampaignPackage {
     visualPalette: string[];
     compositionDirection: string;
     memorySignalsUsed: string[];
+    styleArchetypeId?: string;
+    styleArchetypeName?: string;
+    styleSeedTag?: string;
+    styleMotif?: string;
+    styleSignature?: {
+      themeMode?: 'dark' | 'light';
+      archetypeId?: string;
+      archetypeName?: string;
+      typographyMood?: string;
+      [key: string]: any;
+    };
   };
   stageBreakdown: Array<{
     stage: CampaignStageKey;
@@ -1063,6 +1081,9 @@ export interface AdminProductionCampaignEntry {
   releaseDate: string;
   releaseStatus: string;
   distributionStatus?: Release['distributionStatus'];
+  distributionPath?: Release['distributionPath'];
+  distributionNotes?: string;
+  distributionRequestId?: string;
   preSaveUrl?: string;
   smartLinkUrl?: string;
   dspLinks?: Release['dspLinks'];
@@ -1268,6 +1289,7 @@ export interface ArtistDNA {
   subgenre?: string;
   subgenres?: string[];
   location?: string;
+  timezone?: string;
   socialLinks?: {
     instagram?: string;
     tiktok?: string;

@@ -863,8 +863,14 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const createAsset = saveAsset;
 
   const updateAsset = async (assetId: string, updates: Partial<Asset>) => {
-    setAssets((prev) => prev.map((a) => (a.id === assetId ? { ...a, ...updates } : a)));
-    return { id: assetId, ...updates } as Asset;
+    if (!activeWorkspace) {
+      setAssets((prev) => prev.map((a) => (a.id === assetId ? { ...a, ...updates } : a)));
+      return { id: assetId, ...updates } as Asset;
+    }
+    const res = await api.assets.update(activeWorkspace.id, assetId, updates);
+    const saved = res.asset || ({ id: assetId, ...updates } as Asset);
+    setAssets((prev) => prev.map((a) => (a.id === assetId ? saved : a)));
+    return saved;
   };
 
   const deleteAsset = async (assetId: string) => {

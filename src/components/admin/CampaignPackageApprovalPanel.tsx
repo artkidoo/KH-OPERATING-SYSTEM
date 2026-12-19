@@ -21,6 +21,12 @@ import {
 } from "lucide-react";
 import { api } from "../../services/api";
 import {
+  DISTRIBUTION_STATUS_OPTIONS,
+  getDistributionStatusMeta,
+  normalizeDistributionStatus,
+  ReleaseDistributionStatus,
+} from "../../utils/releaseOperations";
+import {
   AdminProductionCampaignEntry,
   CampaignDeliverableItem,
   CampaignStageKey,
@@ -105,13 +111,15 @@ export function CampaignPackageApprovalPanel({
   const [showDistEditor, setShowDistEditor] = useState(false);
   const [savingDist, setSavingDist] = useState(false);
   const [distForm, setDistForm] = useState<{
-    distributionStatus: "not_started" | "pending_delivery" | "submitted" | "live";
+    distributionStatus: ReleaseDistributionStatus;
+    distributionNotes: string;
     preSaveUrl: string;
     smartLinkUrl: string;
     spotify: string;
     appleMusic: string;
   }>({
-    distributionStatus: "not_started",
+    distributionStatus: "not_submitted",
+    distributionNotes: "",
     preSaveUrl: "",
     smartLinkUrl: "",
     spotify: "",
@@ -171,7 +179,8 @@ export function CampaignPackageApprovalPanel({
   useEffect(() => {
     if (!selectedEntry) return;
     setDistForm({
-      distributionStatus: selectedEntry.distributionStatus || "not_started",
+      distributionStatus: normalizeDistributionStatus(selectedEntry.distributionStatus),
+      distributionNotes: selectedEntry.distributionNotes || "",
       preSaveUrl: selectedEntry.preSaveUrl || "",
       smartLinkUrl: selectedEntry.smartLinkUrl || "",
       spotify: selectedEntry.dspLinks?.spotify || "",
@@ -180,6 +189,7 @@ export function CampaignPackageApprovalPanel({
   }, [
     selectedEntry?.releaseId,
     selectedEntry?.distributionStatus,
+    selectedEntry?.distributionNotes,
     selectedEntry?.preSaveUrl,
     selectedEntry?.smartLinkUrl,
     selectedEntry?.dspLinks?.spotify,
@@ -211,13 +221,18 @@ export function CampaignPackageApprovalPanel({
     );
   }, [pkg, stageFilter]);
 
-  const handleAssemble = async (releaseId: string, forceRegenerate = false) => {
+  const handleAssemble = async (releaseId: string, forceRegenerate = false, remixSeed?: number) => {
     setAssemblingId(releaseId);
     try {
-      const res = await api.production.campaigns.assemble(releaseId, { forceRegenerate });
+      const res = await api.production.campaigns.assemble(releaseId, {
+        forceRegenerate,
+        ...(typeof remixSeed === "number" ? { remixSeed } : {}),
+      });
       onNotify(
         res.reused
           ? "Loaded existing 30-day campaign package."
+          : typeof remixSeed === "number"
+          ? `Remixed campaign visual vibe & re-assembled ${res.campaignPackage.deliverables.length} deliverables.`
           : `Assembled ${res.campaignPackage.deliverables.length}-deliverable 30-day campaign package for Founder review.`,
         "success"
       );
@@ -349,11 +364,12 @@ export function CampaignPackageApprovalPanel({
     try {
       await api.production.campaigns.updateDistribution(selectedEntry.releaseId, {
         distributionStatus: distForm.distributionStatus,
-        preSaveUrl: distForm.preSaveUrl.trim() || undefined,
-        smartLinkUrl: distForm.smartLinkUrl.trim() || undefined,
+        distributionNotes: distForm.distributionNotes.trim(),
+        preSaveUrl: distForm.preSaveUrl.trim(),
+        smartLinkUrl: distForm.smartLinkUrl.trim(),
         dspLinks: {
-          spotify: distForm.spotify.trim() || undefined,
-          appleMusic: distForm.appleMusic.trim() || undefined,
+          spotify: distForm.spotify.trim(),
+          appleMusic: distForm.appleMusic.trim(),
         },
       });
       onNotify("Verified DSP distribution status and release links.", "success");
@@ -586,9 +602,36 @@ export function CampaignPackageApprovalPanel({
                   <p className="text-[11px] font-mono text-zinc-500">
                     {pkg.aiProvenance?.summary}
                   </p>
+                  {pkg.contextBrief?.styleArchetypeName && (
+                    <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono text-zinc-400">
+                      <span>
+                        Style: {pkg.contextBrief.styleArchetypeName}
+                        {pkg.contextBrief.styleSignature?.themeMode ? ` (${pkg.contextBrief.styleSignature.themeMode})` : ""}
+                      </span>
+                      <span className="inline-flex items-center gap-1">
+                        {(pkg.contextBrief.visualPalette || []).slice(0, 4).map((hex, i) => (
+                          <span
+                            key={`${hex}_${i}`}
+                            title={hex}
+                            className="w-2.5 h-2.5 rounded-full border border-zinc-700"
+                            style={{ backgroundColor: hex }}
+                          />
+                        ))}
+                      </span>
+                    </div>
+                  )}
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    disabled={assemblingId === selectedEntry.releaseId}
+                    onClick={() => void handleAssemble(selectedEntry.releaseId, true, Date.now())}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-xs font-bold text-amber-200 hover:bg-amber-500/20 cursor-pointer disabled:opacity-50"
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    <span>Remix Vibe</span>
+                  </button>
                   <button
                     type="button"
                     disabled={assemblingId === selectedEntry.releaseId}
@@ -687,8 +730,23 @@ export function CampaignPackageApprovalPanel({
                       DSP Distribution:
                     </span>
                     <span className="rounded border border-zinc-700 bg-zinc-950 px-2 py-0.5 text-[10px] font-bold uppercase text-emerald-300">
-                      {(selectedEntry.distributionStatus || "not_started").replace(/_/g, " ")}
+                      {getDistributionStatusMeta(selectedEntry.distributionStatus).label}
                     </span>
+                    {selectedEntry.distributionPath === "keedohub_assisted" && (
+                      <span className="rounded border border-red-500/40 bg-red-950/40 px-2 py-0.5 text-[10px] font-bold uppercase text-red-200">
+                        KeedoHub Assisted
+                      </span>
+                    )}
+                    {selectedEntry.distributionPath === "independent" && (
+                      <span className="rounded border border-zinc-700 bg-zinc-950 px-2 py-0.5 text-[10px] font-bold uppercase text-zinc-300">
+                        Independent
+                      </span>
+                    )}
+                    {selectedEntry.distributionRequestId && (
+                      <span className="font-mono text-[10px] text-zinc-400">
+                        Req: {selectedEntry.distributionRequestId}
+                      </span>
+                    )}
                     {selectedEntry.smartLinkUrl && (
                       <a
                         href={selectedEntry.smartLinkUrl}
@@ -719,50 +777,67 @@ export function CampaignPackageApprovalPanel({
                   </button>
                 </div>
 
+                {!showDistEditor && selectedEntry.distributionNotes && (
+                  <p className="text-[11px] text-zinc-400 leading-relaxed">
+                    <span className="font-semibold text-zinc-300">Notes:</span> {selectedEntry.distributionNotes}
+                  </p>
+                )}
+
                 {showDistEditor && (
-                  <form onSubmit={handleSaveDistribution} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2 pt-2 border-t border-zinc-800">
-                    <select
-                      value={distForm.distributionStatus}
-                      onChange={(e) =>
-                        setDistForm((prev) => ({
-                          ...prev,
-                          distributionStatus: e.target.value as any,
-                        }))
-                      }
-                      className="rounded-lg border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 text-xs text-white"
-                    >
-                      <option value="not_started">Not Started</option>
-                      <option value="pending_delivery">Pending Delivery</option>
-                      <option value="submitted">Submitted</option>
-                      <option value="live">Live on DSPs</option>
-                    </select>
-                    <input
-                      type="url"
-                      value={distForm.preSaveUrl}
-                      onChange={(e) => setDistForm((p) => ({ ...p, preSaveUrl: e.target.value }))}
-                      placeholder="Pre-Save URL"
-                      className="rounded-lg border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 text-xs text-white"
-                    />
-                    <input
-                      type="url"
-                      value={distForm.smartLinkUrl}
-                      onChange={(e) => setDistForm((p) => ({ ...p, smartLinkUrl: e.target.value }))}
-                      placeholder="Smart Link URL"
-                      className="rounded-lg border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 text-xs text-white"
-                    />
-                    <input
-                      type="url"
-                      value={distForm.spotify}
-                      onChange={(e) => setDistForm((p) => ({ ...p, spotify: e.target.value }))}
-                      placeholder="Spotify URL"
-                      className="rounded-lg border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 text-xs text-white"
-                    />
-                    <div className="flex gap-1.5">
+                  <form onSubmit={handleSaveDistribution} className="space-y-2 pt-2 border-t border-zinc-800">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2">
+                      <select
+                        value={distForm.distributionStatus}
+                        onChange={(e) =>
+                          setDistForm((prev) => ({
+                            ...prev,
+                            distributionStatus: e.target.value as any,
+                          }))
+                        }
+                        className="rounded-lg border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 text-xs text-white"
+                      >
+                        {DISTRIBUTION_STATUS_OPTIONS.map((opt) => (
+                          <option key={opt.value} value={opt.value}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </select>
+                      <input
+                        type="url"
+                        value={distForm.preSaveUrl}
+                        onChange={(e) => setDistForm((p) => ({ ...p, preSaveUrl: e.target.value }))}
+                        placeholder="Pre-Save URL"
+                        className="rounded-lg border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 text-xs text-white"
+                      />
+                      <input
+                        type="url"
+                        value={distForm.smartLinkUrl}
+                        onChange={(e) => setDistForm((p) => ({ ...p, smartLinkUrl: e.target.value }))}
+                        placeholder="Smart Link URL"
+                        className="rounded-lg border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 text-xs text-white"
+                      />
+                      <input
+                        type="url"
+                        value={distForm.spotify}
+                        onChange={(e) => setDistForm((p) => ({ ...p, spotify: e.target.value }))}
+                        placeholder="Spotify URL"
+                        className="rounded-lg border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 text-xs text-white"
+                      />
                       <input
                         type="url"
                         value={distForm.appleMusic}
                         onChange={(e) => setDistForm((p) => ({ ...p, appleMusic: e.target.value }))}
                         placeholder="Apple Music URL"
+                        className="rounded-lg border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 text-xs text-white"
+                      />
+                    </div>
+                    <div className="flex flex-col sm:flex-row gap-2">
+                      <input
+                        type="text"
+                        value={distForm.distributionNotes}
+                        onChange={(e) => setDistForm((p) => ({ ...p, distributionNotes: e.target.value }))}
+                        placeholder="Distribution status note (visible to artist)"
+                        maxLength={600}
                         className="flex-1 min-w-0 rounded-lg border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 text-xs text-white"
                       />
                       <button
@@ -770,7 +845,7 @@ export function CampaignPackageApprovalPanel({
                         disabled={savingDist}
                         className="rounded-lg bg-emerald-600 hover:bg-emerald-500 px-3 py-1.5 text-xs font-bold text-white cursor-pointer disabled:opacity-50 shrink-0"
                       >
-                        {savingDist ? "..." : "Verify"}
+                        {savingDist ? "Saving..." : "Verify & Save"}
                       </button>
                     </div>
                   </form>

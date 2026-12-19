@@ -310,8 +310,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     },
     {
       id: "page-trending",
-      title: "KH Trending & Chart Radar",
-      description: "Real-time viral cultural radar, TikTok sounds and streaming momentum",
+      title: "KH Trending & Discovery",
+      description: "Independent artists, published releases, editorial playlists and curated industry radar",
       icon: <TrendingUp className="w-4 h-4 text-red-400" />,
       action: () => {
         window.history.pushState({}, "", "/trending");

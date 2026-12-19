@@ -724,7 +724,7 @@ export function storeCoverImageBuffer(params: {
 
 export function resolveStoredCoverPath(fileName: string): string | null {
   if (!fileName || typeof fileName !== "string") return null;
-  if (!/^[a-zA-Z0-9_-]+\.(png|jpg|webp)$/i.test(fileName)) return null;
+  if (!/^[a-zA-Z0-9_-]+\.(png|jpg|webp|mp4)$/i.test(fileName)) return null;
   const dir = ensureCoverStorageDir();
   const resolved = path.resolve(dir, fileName);
   if (!resolved.startsWith(dir + path.sep)) return null;

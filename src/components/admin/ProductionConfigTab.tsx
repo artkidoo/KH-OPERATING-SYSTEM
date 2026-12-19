@@ -279,6 +279,34 @@ export function ProductionConfigTab({
           )}
         </div>
 
+        <div className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)]/30 p-3.5 flex items-start justify-between gap-4">
+          <div className="space-y-0.5">
+            <p className="text-xs font-bold text-[var(--bento-text)]">
+              Self-Serve Artist Kits: Auto-Approve &amp; Deliver Immediately
+            </p>
+            <p className="text-[11px] text-[var(--bento-muted)]">
+              When enabled (default in live mode), artists creating a release receive their 30-day Rollout Kit and 10-Post Promo Pack unlocked immediately without waiting for manual admin sign-off.
+            </p>
+          </div>
+          <label className="inline-flex items-center gap-2 shrink-0 cursor-pointer pt-0.5">
+            <input
+              type="checkbox"
+              disabled={!canEdit}
+              checked={productionConfig?.autoApproveSelfServeCampaigns ?? true}
+              onChange={(e) =>
+                setProductionConfig({
+                  ...(productionConfig || {}),
+                  autoApproveSelfServeCampaigns: e.target.checked,
+                })
+              }
+              className="rounded border-[var(--bento-border)]"
+            />
+            <span className="text-xs font-semibold text-[var(--bento-text)]">
+              {(productionConfig?.autoApproveSelfServeCampaigns ?? true) ? "Enabled" : "Manual Review"}
+            </span>
+          </label>
+        </div>
+
         {canEdit && (
           <button onClick={saveProduction} disabled={saving === "production"} className="flex items-center gap-1.5 text-xs font-bold bg-theme-accent hover:opacity-95 disabled:opacity-50 text-white px-4 py-2 rounded-xl cursor-pointer">
             {saving === "production" ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />} Save production config

@@ -88,6 +88,8 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({ onNotify, onNaviga
   });
 
   const [importText, setImportText] = useState("");
+  const [pendingDeleteGoalId, setPendingDeleteGoalId] = useState<string | null>(null);
+  const [pendingDeleteMetricId, setPendingDeleteMetricId] = useState<string | null>(null);
 
   const fetchSummary = async () => {
     if (!workspaceId) {
@@ -300,11 +302,11 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({ onNotify, onNaviga
   };
 
   const handleDeleteMetric = async (id: string) => {
-    if (!window.confirm("Are you sure you want to delete this metric record?")) return;
     try {
       await apiRequest(`/api/workspaces/${workspaceId}/analytics/metrics/${id}`, {
         method: "DELETE",
       });
+      setPendingDeleteMetricId(null);
       if (onNotify) onNotify("Metric deleted", "info");
       fetchSummary();
     } catch (err) {
@@ -314,11 +316,11 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({ onNotify, onNaviga
   };
 
   const handleDeleteGoal = async (id: string) => {
-    if (!window.confirm("Are you sure you want to remove this goal?")) return;
     try {
       await apiRequest(`/api/workspaces/${workspaceId}/analytics/goals/${id}`, {
         method: "DELETE",
       });
+      setPendingDeleteGoalId(null);
       if (onNotify) onNotify("Goal removed", "info");
       fetchSummary();
     } catch (err) {
@@ -662,13 +664,33 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({ onNotify, onNaviga
                         </span>
                         <h4 className="text-sm font-bold text-white mt-1.5">{goal.title}</h4>
                       </div>
-                      <button
-                        onClick={() => handleDeleteGoal(goal.id)}
-                        className="text-zinc-600 hover:text-red-400 p-1 opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
-                        title="Delete Goal"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
+                      {pendingDeleteGoalId === goal.id ? (
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteGoal(goal.id)}
+                            className="px-2 py-0.5 text-[10px] font-bold rounded bg-red-600 text-white cursor-pointer"
+                          >
+                            Delete
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setPendingDeleteGoalId(null)}
+                            className="px-2 py-0.5 text-[10px] rounded border border-zinc-700 text-zinc-300 cursor-pointer"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setPendingDeleteGoalId(goal.id)}
+                          className="text-zinc-600 hover:text-red-400 p-1 opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
+                          title="Delete Goal"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
                     </div>
 
                     <div className="space-y-1.5">
@@ -1042,13 +1064,33 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({ onNotify, onNaviga
                         </span>
                       </td>
                       <td className="py-3 px-3 text-right">
-                        <button
-                          onClick={() => handleDeleteMetric(metric.contentId)}
-                          className="text-zinc-500 hover:text-red-400 p-1 cursor-pointer"
-                          title="Delete metric"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
+                        {pendingDeleteMetricId === metric.contentId ? (
+                          <div className="inline-flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteMetric(metric.contentId)}
+                              className="px-2 py-0.5 text-[10px] font-bold rounded bg-red-600 text-white cursor-pointer"
+                            >
+                              Delete
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setPendingDeleteMetricId(null)}
+                              className="px-2 py-0.5 text-[10px] rounded border border-zinc-700 text-zinc-300 cursor-pointer"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setPendingDeleteMetricId(metric.contentId)}
+                            className="text-zinc-500 hover:text-red-400 p-1 cursor-pointer"
+                            title="Delete metric"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
                       </td>
                     </tr>
                   ))}

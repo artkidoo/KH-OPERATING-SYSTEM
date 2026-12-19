@@ -518,6 +518,7 @@ export class PostgresStore implements DatabaseStore {
   private writeInFlight = false;
   private flushPromise: Promise<void> | null = null;
   private lastWriteError: Error | null = null;
+  private lastCommittedCollectionJson = new Map<string, string>();
 
   constructor(databaseUrl: string, poolOverride?: Pool) {
     if (!databaseUrl && !poolOverride) {
@@ -607,19 +608,26 @@ export class PostgresStore implements DatabaseStore {
   private async loadAll(): Promise<DatabaseSchema> {
     const data: DatabaseSchema = createEmptyDatabase();
     const client = await this.pool.connect();
+    const committed = new Map<string, string>();
     try {
       for (const key of ARRAY_COLLECTIONS) {
         const res = await client.query(
           `SELECT id, workspace_id, payload FROM "${this.table(key)}"`
         );
-        (data as any)[key] = res.rows.map((r) => r.payload);
+        const rows = res.rows.map((r) => r.payload);
+        (data as any)[key] = rows;
+        if (rows.length > 0) {
+          committed.set(key, JSON.stringify(rows));
+        }
       }
       const ps = await client.query(
         `SELECT id, workspace_id, payload FROM "${this.table("platform_settings")}" ORDER BY created_at DESC LIMIT 1`
       );
       if (ps.rows.length > 0) {
         data.platform_settings = ps.rows[0].payload;
+        committed.set("platform_settings", JSON.stringify(ps.rows[0].payload));
       }
+      this.lastCommittedCollectionJson = committed;
       return data;
     } finally {
       client.release();
@@ -679,9 +687,30 @@ export class PostgresStore implements DatabaseStore {
     const data = JSON.parse(snapshot) as DatabaseSchema;
     const client = await this.pool.connect();
     const UNNEST_BATCH_SIZE = 2000;
+    const nextCommitted = new Map<string, string>();
+    const dirtyArrayKeys: ArrayCollectionKey[] = [];
+    for (const key of ARRAY_COLLECTIONS) {
+      const rows: any[] = (data as any)[key] || [];
+      const collectionJson = JSON.stringify(rows);
+      nextCommitted.set(key, collectionJson);
+      if (this.lastCommittedCollectionJson.get(key) !== collectionJson) {
+        dirtyArrayKeys.push(key);
+      }
+    }
+    const settingsPayload = data.platform_settings || createEmptyDatabase().platform_settings;
+    const settingsJson = JSON.stringify(settingsPayload);
+    nextCommitted.set("platform_settings", settingsJson);
+    const settingsDirty = this.lastCommittedCollectionJson.get("platform_settings") !== settingsJson;
+
+    // If an explicit save was issued with no detected collection delta, persist non-empty collections to honor explicit transactional flush semantics.
+    const keysToWrite =
+      dirtyArrayKeys.length > 0 || settingsDirty
+        ? dirtyArrayKeys
+        : ARRAY_COLLECTIONS.filter((k) => Array.isArray((data as any)[k]) && (data as any)[k].length > 0);
+
     try {
       await client.query("BEGIN");
-      for (const key of ARRAY_COLLECTIONS) {
+      for (const key of keysToWrite) {
         const rows: any[] = (data as any)[key] || [];
         const tbl = this.table(key);
         await client.query(`DELETE FROM "${tbl}"`);
@@ -722,13 +751,17 @@ export class PostgresStore implements DatabaseStore {
           }
         }
       }
-      await client.query(`DELETE FROM "${this.table("platform_settings")}"`);
-      await client.query(
-        `INSERT INTO "${this.table("platform_settings")}" (id, workspace_id, payload) VALUES ('global', NULL, $1)`,
-        [JSON.stringify(data.platform_settings || createEmptyDatabase().platform_settings)]
-      );
+      if (settingsDirty) {
+        await client.query(`DELETE FROM "${this.table("platform_settings")}"`);
+        await client.query(
+          `INSERT INTO "${this.table("platform_settings")}" (id, workspace_id, payload) VALUES ('global', NULL, $1)`,
+          [settingsJson]
+        );
+      }
       await client.query("COMMIT");
+      this.lastCommittedCollectionJson = nextCommitted;
     } catch (err) {
+      this.lastCommittedCollectionJson.clear();
       await client.query("ROLLBACK").catch(() => undefined);
       throw err;
     } finally {

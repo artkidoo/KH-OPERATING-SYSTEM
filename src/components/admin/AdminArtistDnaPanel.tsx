@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { Edit3, Save, X, Globe, Music2, Palette, Sparkles, Lock, ExternalLink } from "lucide-react";
 import { api } from "../../services/api";
+import { COMMON_TIMEZONES } from "../../utils/releaseOperations";
 
 export interface AdminArtistDnaPanelProps {
   workspaceId: string;
@@ -48,6 +49,7 @@ export const AdminArtistDnaPanel: React.FC<AdminArtistDnaPanelProps> = ({
   const [genre, setGenre] = useState("");
   const [subgenre, setSubgenre] = useState("");
   const [location, setLocation] = useState("");
+  const [timezone, setTimezone] = useState("");
   const [careerStage, setCareerStage] = useState("");
   const [audienceDemographics, setAudienceDemographics] = useState("");
   const [goals, setGoals] = useState("");
@@ -89,6 +91,7 @@ export const AdminArtistDnaPanel: React.FC<AdminArtistDnaPanelProps> = ({
     setGenre(s.genre || "");
     setSubgenre(s.subgenre || s.soundDescription || "");
     setLocation(s.location || "");
+    setTimezone(s.timezone || "");
     setCareerStage(s.careerStage || s.preferences?.careerStage || "");
     setAudienceDemographics(s.audienceDemographics || "");
     setGoals(s.goals || "");
@@ -190,6 +193,7 @@ export const AdminArtistDnaPanel: React.FC<AdminArtistDnaPanelProps> = ({
         subgenre: subgenre.trim(),
         soundDescription: subgenre.trim(),
         location: location.trim(),
+        timezone: timezone.trim(),
         careerStage: careerStage.trim(),
         audienceDemographics: audienceDemographics.trim(),
         goals: goals.trim(),
@@ -385,6 +389,22 @@ export const AdminArtistDnaPanel: React.FC<AdminArtistDnaPanelProps> = ({
                   onChange={(e) => setLocation(e.target.value)}
                   className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] text-xs text-[var(--bento-text)]"
                 />
+              </div>
+              <div>
+                <label className="block text-[10px] font-semibold text-[var(--bento-muted)] mb-1">Timezone</label>
+                <select
+                  value={timezone}
+                  onChange={(e) => setTimezone(e.target.value)}
+                  className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] text-xs text-[var(--bento-text)]"
+                >
+                  <option value="">Auto / Browser default</option>
+                  {COMMON_TIMEZONES.map((tz) => (
+                    <option key={tz.value} value={tz.value}>{tz.label}</option>
+                  ))}
+                  {timezone && !COMMON_TIMEZONES.some((tz) => tz.value === timezone) && (
+                    <option value={timezone}>{timezone}</option>
+                  )}
+                </select>
               </div>
               <div>
                 <label className="block text-[10px] font-semibold text-[var(--bento-muted)] mb-1">Career Stage</label>
@@ -628,7 +648,9 @@ export const AdminArtistDnaPanel: React.FC<AdminArtistDnaPanelProps> = ({
                 {[summary.s.genre, summary.s.subgenre || summary.s.soundDescription].filter(Boolean).join(" · ") || "—"}
               </dd>
               <dt className="text-[var(--bento-subtle)]">Location</dt>
-              <dd className="text-[var(--bento-text)]">{summary.s.location || "—"}</dd>
+              <dd className="text-[var(--bento-text)]">
+                {[summary.s.location, summary.s.timezone].filter(Boolean).join(" · ") || "—"}
+              </dd>
               <dt className="text-[var(--bento-subtle)]">Career Stage</dt>
               <dd className="text-[var(--bento-text)]">{summary.s.careerStage || "—"}</dd>
               <dt className="text-[var(--bento-subtle)]">Audience</dt>

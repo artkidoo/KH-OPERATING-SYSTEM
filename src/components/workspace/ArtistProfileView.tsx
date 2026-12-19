@@ -14,14 +14,41 @@ import {
   Sparkles,
   Loader2,
   Check,
+  Palette,
 } from "lucide-react";
 import { ArtistDNA } from "../../types";
 import { GenreSelector } from "./GenreSelector";
+import { COMMON_TIMEZONES } from "../../utils/releaseOperations";
 
 const CAREER_STAGE_OPTIONS = [
   "Building Foundations",
   "Emerging & Active",
   "Scaling & Professional",
+];
+
+const VISUAL_VIBE_PRESETS = [
+  { id: "", label: "Auto (Matched to Genre & Song Story)", mode: "auto" as const },
+  { id: "Lagos Sunset Terracotta", label: "Lagos Sunset Terracotta (Dark · Warm Analog)", mode: "dark" as const },
+  { id: "Ivory Vinyl Editorial", label: "Ivory Vinyl Editorial (Light Paper · Editorial Serif)", mode: "light" as const },
+  { id: "Cream Paper Zine", label: "Cream Paper Zine (Light Paper · Brutalist Narrow)", mode: "light" as const },
+  { id: "Warm Linen Acoustic", label: "Warm Linen Acoustic (Light Paper · Warm Analog)", mode: "light" as const },
+  { id: "Silver Gallery Swiss", label: "Silver Gallery Swiss (Light Paper · Swiss Clean)", mode: "light" as const },
+  { id: "Midnight Cobalt Chrome", label: "Midnight Cobalt Chrome (Dark · Kinetic Club)", mode: "dark" as const },
+  { id: "Warm Amber Film Noir", label: "Warm Amber Film Noir (Dark · Editorial Serif)", mode: "dark" as const },
+  { id: "Emerald Studio Luxe", label: "Emerald Studio Luxe (Dark · Swiss Clean)", mode: "dark" as const },
+  { id: "Ultraviolet Club Pulse", label: "Ultraviolet Club Pulse (Dark · Kinetic Club)", mode: "dark" as const },
+  { id: "Obsidian Crimson Editorial", label: "Obsidian Crimson Editorial (Dark · Brutalist Narrow)", mode: "dark" as const },
+  { id: "Indigo Highlife Gold", label: "Indigo Highlife Gold (Dark · Editorial Serif)", mode: "dark" as const },
+  { id: "Teal Lagoon Coastal", label: "Teal Lagoon Coastal (Dark · Swiss Clean)", mode: "dark" as const },
+];
+
+const TYPOGRAPHY_MOOD_OPTIONS = [
+  { value: "", label: "Auto (Matched to Archetype)" },
+  { value: "editorial_serif", label: "Editorial Serif (Classic · Magazine)" },
+  { value: "brutalist_narrow", label: "Brutalist Narrow (Bold · High Impact)" },
+  { value: "swiss_clean", label: "Swiss Clean (Architectural · Modern)" },
+  { value: "kinetic_club", label: "Kinetic Club (Wide · Nightlife)" },
+  { value: "warm_analog", label: "Warm Analog (Vinyl · Soulful)" },
 ];
 
 export function ArtistProfileView({
@@ -62,6 +89,7 @@ export function ArtistProfileView({
   const [syncGenresToReleases, setSyncGenresToReleases] = useState(true);
   const [subgenre, setSubgenre] = useState("");
   const [location, setLocation] = useState("");
+  const [timezone, setTimezone] = useState("");
   const [careerStage, setCareerStage] = useState("");
   const [audienceDemographics, setAudienceDemographics] = useState("");
   const [goals, setGoals] = useState("");
@@ -97,6 +125,14 @@ export function ArtistProfileView({
   const [collaborationRoles, setCollaborationRoles] = useState("");
   const [collaborationNote, setCollaborationNote] = useState("");
 
+  // Visual Identity & Aesthetic Controls (synced into Campaign & Promo Engines)
+  const [visualVibe, setVisualVibe] = useState("");
+  const [themeMode, setThemeMode] = useState<"auto" | "dark" | "light">("auto");
+  const [typographyMood, setTypographyMood] = useState("");
+  const [brandPrimaryColor, setBrandPrimaryColor] = useState("");
+  const [brandSecondaryColor, setBrandSecondaryColor] = useState("");
+  const [brandAccentColor, setBrandAccentColor] = useState("");
+
   const loadedDnaRef = useRef<ArtistDNA | null>(null);
   const hydratedRef = useRef(false);
   const autosaveTimerRef = useRef<number | null>(null);
@@ -124,6 +160,7 @@ export function ArtistProfileView({
           );
           setSubgenre(dna.subgenre || dna.soundDescription || "");
           setLocation(dna.location || "");
+          setTimezone(dna.timezone || "");
           setCareerStage(dna.careerStage || dna.preferences?.careerStage || dna.preferences?.stage || "");
           setAudienceDemographics(dna.audienceDemographics || "");
           setGoals(dna.goals || dna.preferences?.primaryGoal || "");
@@ -168,6 +205,17 @@ export function ArtistProfileView({
             Array.isArray(dna.collaborationRoles) ? dna.collaborationRoles.join(", ") : ""
           );
           setCollaborationNote(dna.collaborationNote || "");
+
+          const prefs = (dna.preferences || {}) as Record<string, any>;
+          const cols = (prefs.preferredColours || dna.preferredColours || {}) as Record<string, any>;
+          setVisualVibe(typeof prefs.visualVibe === "string" ? prefs.visualVibe : "");
+          setThemeMode(
+            prefs.themeMode === "light" || prefs.themeMode === "dark" ? prefs.themeMode : "auto"
+          );
+          setTypographyMood(typeof prefs.typographyMood === "string" ? prefs.typographyMood : "");
+          setBrandPrimaryColor(typeof cols.primary === "string" ? cols.primary : "");
+          setBrandSecondaryColor(typeof cols.secondary === "string" ? cols.secondary : "");
+          setBrandAccentColor(typeof cols.accent === "string" ? cols.accent : "");
 
           if (
             pub ||
@@ -218,6 +266,7 @@ export function ArtistProfileView({
       subgenre: subgenre.trim() || secondaryGenres.join(", "),
       soundDescription: subgenre.trim() || existing.soundDescription || "",
       location: location.trim(),
+      timezone: timezone.trim() || undefined,
       careerStage: careerStage.trim() || undefined,
       audienceDemographics: audienceDemographics.trim(),
       goals: goals.trim(),
@@ -250,6 +299,30 @@ export function ArtistProfileView({
         .map((s) => s.trim())
         .filter(Boolean),
       collaborationNote: collaborationNote.trim() || undefined,
+      preferredColours:
+        brandPrimaryColor || brandSecondaryColor || brandAccentColor
+          ? {
+              ...(existing.preferredColours || {}),
+              ...(brandPrimaryColor ? { primary: brandPrimaryColor } : {}),
+              ...(brandSecondaryColor ? { secondary: brandSecondaryColor } : {}),
+              ...(brandAccentColor ? { accent: brandAccentColor } : {}),
+            }
+          : existing.preferredColours,
+      preferences: {
+        ...(existing.preferences || {}),
+        visualVibe: visualVibe.trim() || undefined,
+        themeMode: themeMode === "auto" ? undefined : themeMode,
+        typographyMood: typographyMood.trim() || undefined,
+        preferredColours:
+          brandPrimaryColor || brandSecondaryColor || brandAccentColor
+            ? {
+                ...(existing.preferences?.preferredColours || {}),
+                ...(brandPrimaryColor ? { primary: brandPrimaryColor } : {}),
+                ...(brandSecondaryColor ? { secondary: brandSecondaryColor } : {}),
+                ...(brandAccentColor ? { accent: brandAccentColor } : {}),
+              }
+            : undefined,
+      },
     };
   }, [
     artistName,
@@ -259,6 +332,7 @@ export function ArtistProfileView({
     secondaryGenres,
     subgenre,
     location,
+    timezone,
     careerStage,
     audienceDemographics,
     goals,
@@ -282,6 +356,12 @@ export function ArtistProfileView({
     openToCollaborations,
     collaborationRoles,
     collaborationNote,
+    visualVibe,
+    themeMode,
+    typographyMood,
+    brandPrimaryColor,
+    brandSecondaryColor,
+    brandAccentColor,
   ]);
 
   const persistDNA = useCallback(
@@ -337,6 +417,7 @@ export function ArtistProfileView({
     secondaryGenres,
     subgenre,
     location,
+    timezone,
     careerStage,
     audienceDemographics,
     goals,
@@ -360,6 +441,12 @@ export function ArtistProfileView({
     openToCollaborations,
     collaborationRoles,
     collaborationNote,
+    visualVibe,
+    themeMode,
+    typographyMood,
+    brandPrimaryColor,
+    brandSecondaryColor,
+    brandAccentColor,
     isLoading,
     persistDNA,
   ]);
@@ -738,6 +825,23 @@ export function ArtistProfileView({
                     className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3.5 py-2 text-xs text-[var(--bento-text)] focus:outline-none focus:border-[var(--accent-color)]"
                   />
                 </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[var(--bento-text)] mb-1.5">
+                    Timezone <span className="text-[var(--bento-subtle)] font-normal">(optional · used by Rollout Scheduler)</span>
+                  </label>
+                  <select
+                    value={timezone}
+                    onChange={(e) => setTimezone(e.target.value)}
+                    className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3.5 py-2 text-xs text-[var(--bento-text)] focus:outline-none focus:border-[var(--accent-color)] cursor-pointer"
+                  >
+                    <option value="">Use browser timezone</option>
+                    {COMMON_TIMEZONES.map((tz) => (
+                      <option key={tz.value} value={tz.value}>
+                        {tz.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -790,6 +894,122 @@ export function ArtistProfileView({
                     placeholder="e.g. Build pre-release momentum & playlists"
                     className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3.5 py-2 text-xs text-[var(--bento-text)] focus:outline-none focus:border-[var(--accent-color)]"
                   />
+                </div>
+              </div>
+
+              {/* Visual Identity, Vibe Preset & Palette */}
+              <div className="pt-3 border-t border-[var(--bento-border)] space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Palette className="w-3.5 h-3.5 text-[var(--accent-pill-text)]" />
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--bento-muted)]">
+                      Visual Identity, Vibe &amp; Palette <span className="normal-case font-normal">(powers Campaign Kits &amp; Promo Packs)</span>
+                    </h3>
+                  </div>
+                  {(visualVibe || themeMode !== "auto" || typographyMood || brandPrimaryColor || brandSecondaryColor || brandAccentColor) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setVisualVibe("");
+                        setThemeMode("auto");
+                        setTypographyMood("");
+                        setBrandPrimaryColor("");
+                        setBrandSecondaryColor("");
+                        setBrandAccentColor("");
+                      }}
+                      className="text-[11px] font-semibold text-[var(--bento-muted)] hover:text-[var(--bento-text)] cursor-pointer"
+                    >
+                      Reset to Auto
+                    </button>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-[var(--bento-text)] mb-1">
+                      Visual Vibe Archetype
+                    </label>
+                    <select
+                      value={visualVibe}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setVisualVibe(val);
+                        const match = VISUAL_VIBE_PRESETS.find((p) => p.id === val);
+                        if (match && match.mode !== "auto") {
+                          setThemeMode(match.mode);
+                        }
+                      }}
+                      className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)] focus:outline-none focus:border-[var(--accent-color)] cursor-pointer"
+                    >
+                      {VISUAL_VIBE_PRESETS.map((preset) => (
+                        <option key={preset.id || "auto"} value={preset.id}>
+                          {preset.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-[var(--bento-text)] mb-1">
+                      Theme Mode
+                    </label>
+                    <select
+                      value={themeMode}
+                      onChange={(e) => setThemeMode(e.target.value as "auto" | "dark" | "light")}
+                      className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)] focus:outline-none focus:border-[var(--accent-color)] cursor-pointer"
+                    >
+                      <option value="auto">Auto (Matched to Archetype)</option>
+                      <option value="dark">Dark Studio</option>
+                      <option value="light">Light Editorial Paper</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-[var(--bento-text)] mb-1">
+                      Typography Feel
+                    </label>
+                    <select
+                      value={typographyMood}
+                      onChange={(e) => setTypographyMood(e.target.value)}
+                      className="w-full rounded-xl bg-[var(--bento-input)] border border-[var(--bento-border)] px-3 py-2 text-xs text-[var(--bento-text)] focus:outline-none focus:border-[var(--accent-color)] cursor-pointer"
+                    >
+                      {TYPOGRAPHY_MOOD_OPTIONS.map((opt) => (
+                        <option key={opt.value || "auto"} value={opt.value}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-3 gap-3 max-w-md">
+                  <label className="flex items-center gap-2 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-input)] px-2.5 py-1.5 text-[11px] text-[var(--bento-text)] cursor-pointer">
+                    <input
+                      type="color"
+                      value={brandPrimaryColor || "#18181B"}
+                      onChange={(e) => setBrandPrimaryColor(e.target.value)}
+                      className="w-5 h-5 rounded border-0 bg-transparent p-0 cursor-pointer"
+                    />
+                    <span className="truncate">Primary</span>
+                  </label>
+                  <label className="flex items-center gap-2 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-input)] px-2.5 py-1.5 text-[11px] text-[var(--bento-text)] cursor-pointer">
+                    <input
+                      type="color"
+                      value={brandSecondaryColor || "#27272A"}
+                      onChange={(e) => setBrandSecondaryColor(e.target.value)}
+                      className="w-5 h-5 rounded border-0 bg-transparent p-0 cursor-pointer"
+                    />
+                    <span className="truncate">Secondary</span>
+                  </label>
+                  <label className="flex items-center gap-2 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-input)] px-2.5 py-1.5 text-[11px] text-[var(--bento-text)] cursor-pointer">
+                    <input
+                      type="color"
+                      value={brandAccentColor || "#FF1E1E"}
+                      onChange={(e) => setBrandAccentColor(e.target.value)}
+                      className="w-5 h-5 rounded border-0 bg-transparent p-0 cursor-pointer"
+                    />
+                    <span className="truncate">Accent</span>
+                  </label>
                 </div>
               </div>
 

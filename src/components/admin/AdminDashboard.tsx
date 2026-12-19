@@ -1468,9 +1468,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       Ready for Delivery
                     </div>
                     <div className="text-xl font-bold text-emerald-400 tabular-nums">
-                      {stats?.operationalQueues?.clientReviewJobs ?? stats?.totalDeliverables ?? 0}
+                      {stats?.operationalQueues?.clientReviewJobs ?? 0}
                     </div>
-                    <div className="text-[10px] text-theme-muted truncate">Approved assets ready</div>
+                    <div className="text-[10px] text-theme-muted truncate">In review / ready to deliver</div>
                   </button>
 
                   <button
@@ -1644,8 +1644,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     />
                   )}
 
-                {/* Collapsible Advanced: Operations Ledgers & Global Search */}
-                {canAccessProduction && (
+                {/* Collapsible Advanced: Operations Ledgers & Global Search (only inside Work Queue / Ops views) */}
+                {canAccessProduction &&
+                  (activeSubTab === "production-jobs" ||
+                    activeSubTab === "queue" ||
+                    activeSubTab === "operations") && (
                   <section className="rounded-2xl border border-[var(--bento-border)] bg-[var(--bento-card)] overflow-hidden">
                     <button
                       type="button"

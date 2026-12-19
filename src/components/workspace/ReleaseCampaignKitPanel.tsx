@@ -16,9 +16,11 @@ import {
   Share2,
   ShieldCheck,
   Sparkles,
+  RefreshCw,
   X,
 } from "lucide-react";
-import { api } from "../../services/api";
+import { api, getStoredToken } from "../../services/api";
+import { useWorkspace } from "../../context/WorkspaceContext";
 import {
   CampaignDeliverableItem,
   PromoPackDetails,
@@ -27,6 +29,14 @@ import {
   ReleaseCampaignPackage,
 } from "../../types";
 import { BundlePackThumbnail } from "./BundlePackThumbnail";
+import {
+  buildRolloutSchedule,
+  COMMON_TIMEZONES,
+  formatPlatformCaptionPack,
+  performNativeAssetShare,
+  resolveCanonicalReleaseLinks,
+  resolveSafeTimezone,
+} from "../../utils/releaseOperations";
 
 const ARTIST_PROMO_FIELDS: Array<{ key: keyof PromoPackDetails; label: string; placeholder: string }> = [
   { key: "gigTitle", label: "Next Gig Headline", placeholder: "Show or event headline" },
@@ -67,6 +77,7 @@ export function ReleaseCampaignKitPanel({
   onNotify: (m: string, t?: "success" | "info" | "error") => void;
   onUpdated?: () => Promise<void> | void;
 }) {
+  const { artistDNA } = useWorkspace();
   const [pkg, setPkg] = useState<ReleaseCampaignPackage | null>(
     release.campaignPackage || null
   );
@@ -80,6 +91,11 @@ export function ReleaseCampaignKitPanel({
   const [stageFilter, setStageFilter] = useState<"all" | "pre_release" | "launch" | "post_release" | "streaming_motion">("all");
   const [showPostedHistory, setShowPostedHistory] = useState(false);
   const [selectedVariantByKey, setSelectedVariantByKey] = useState<Record<string, string>>({});
+  const [captionPlatformByKey, setCaptionPlatformByKey] = useState<Record<string, string>>({});
+  const [scheduleTimezone, setScheduleTimezone] = useState<string>(() =>
+    resolveSafeTimezone(artistDNA?.timezone)
+  );
+  const [sharingKey, setSharingKey] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [updatingKey, setUpdatingKey] = useState<string | null>(null);
   const [downloadingKey, setDownloadingKey] = useState<string | null>(null);
@@ -92,6 +108,12 @@ export function ReleaseCampaignKitPanel({
   useEffect(() => {
     setPromoDetailsForm(pkg?.promoPack?.promoDetails || {});
   }, [pkg?.promoPack?.updatedAt]);
+
+  useEffect(() => {
+    if (artistDNA?.timezone) {
+      setScheduleTimezone(resolveSafeTimezone(artistDNA.timezone));
+    }
+  }, [artistDNA?.timezone]);
 
   const isCoverPending =
     !release.coverUrl &&
@@ -144,14 +166,16 @@ export function ReleaseCampaignKitPanel({
     void loadCampaignKit();
   }, [loadCampaignKit]);
 
-  const handleRequestKit = async () => {
+  const handleRequestKit = async (opts?: { forceRegenerate?: boolean; remixSeed?: number }) => {
     setRequesting(true);
     setSetupError(null);
     try {
-      const res = await api.releases.requestCampaignKit(workspaceId, release.id);
+      const res = await api.releases.requestCampaignKit(workspaceId, release.id, opts);
       setPkg(res.campaignPackage);
       onNotify(
-        res.campaignPackage?.delivered
+        opts?.remixSeed
+          ? "Remixed your campaign visuals with a fresh aesthetic variation."
+          : res.campaignPackage?.delivered
           ? "Your release campaign kit is ready in this release."
           : "Your campaign kit is queued for Founder review and delivery.",
         "success"
@@ -176,21 +200,104 @@ export function ReleaseCampaignKitPanel({
     }
   };
 
-  const handleShare = async (item: CampaignDeliverableItem) => {
-    const shareText = `${item.headline}\n${item.caption}\n${item.hashtags.join(" ")}\n${item.smartLinkUrl}`;
-    if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
-      try {
-        await navigator.share({
-          title: `${release.title} — ${item.title}`,
-          text: shareText,
-          url: item.smartLinkUrl,
-        });
-        return;
-      } catch {
-        /* fallback to clipboard */
-      }
+  const fetchAssetFile = async (
+    exportUrl: string,
+    filename: string,
+    fallbackMime: string
+  ): Promise<File | null> => {
+    try {
+      const token = getStoredToken();
+      const res = await fetch(exportUrl, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+      if (!res.ok) return null;
+      const blob = await res.blob();
+      if (!blob || blob.size === 0) return null;
+      return new File([blob], filename, { type: blob.type || fallbackMime });
+    } catch {
+      return null;
     }
-    await handleCopy(shareText, "Share pack (caption + smart link)", `share_${item.key}`);
+  };
+
+  const handleShare = async (item: CampaignDeliverableItem, overrideCaption?: string) => {
+    const activeCaption = overrideCaption || item.caption;
+    const shareText = `${activeCaption}\n\n${item.hashtags.join(" ")}${
+      item.smartLinkUrl ? `\n${item.smartLinkUrl}` : ""
+    }`.trim();
+    setSharingKey(item.key);
+    try {
+      const hasMp4 = item.videoStatus === "rendered_mp4";
+      const fmt = hasMp4 ? "mp4" : "png";
+      const mime = hasMp4 ? "video/mp4" : "image/png";
+      const exportUrl = `/api/workspaces/${encodeURIComponent(workspaceId)}/releases/${encodeURIComponent(
+        release.id
+      )}/campaign-kit/${encodeURIComponent(item.key)}/export?format=${fmt}`;
+      const file = await fetchAssetFile(exportUrl, `${release.title.replace(/[^a-z0-9]+/gi, "_")}_${item.key}.${fmt}`, mime);
+
+      const outcome = await performNativeAssetShare({
+        title: `${release.title} — ${item.title}`,
+        text: shareText,
+        url: /^https?:\/\//i.test(item.smartLinkUrl || "") ? item.smartLinkUrl : undefined,
+        file,
+      });
+
+      if (outcome.cancelled) return;
+      if (outcome.method === "native_file") {
+        onNotify("Opened native share sheet with media and caption.", "success");
+        return;
+      }
+      if (outcome.method === "native_text") {
+        await handleCopy(shareText, "Caption & hashtags", `share_${item.key}`);
+        return;
+      }
+      // Browser fallback: copy caption pack + trigger asset download
+      await handleCopy(shareText, "Share pack (caption + hashtags + link)", `share_${item.key}`);
+      await handleDownloadExport(item, fmt);
+    } finally {
+      setSharingKey(null);
+    }
+  };
+
+  const handleSharePromo = async (post: PromoPackPostItem) => {
+    const canonical = resolveCanonicalReleaseLinks(release);
+    const captionPack = formatPlatformCaptionPack({
+      deliverableTitle: post.title,
+      stage: "release_day",
+      releaseTitle: release.title,
+      artistName: release.artistName,
+      genre: release.primaryGenre || release.genre,
+      releaseDate: release.releaseDate,
+      songStory: release.songStory,
+      artistLocation: artistDNA?.location,
+      canonicalLinks: canonical,
+    });
+    const shareText = `${captionPack.platformCaptions.instagram}\n\n${captionPack.hashtags.join(" ")}`.trim();
+    setSharingKey(post.key);
+    try {
+      const exportUrl = `/api/workspaces/${encodeURIComponent(workspaceId)}/releases/${encodeURIComponent(
+        release.id
+      )}/promo-pack/${encodeURIComponent(post.key)}/export`;
+      const file = await fetchAssetFile(
+        exportUrl,
+        `${release.title.replace(/[^a-z0-9]+/gi, "_")}_${post.key}.png`,
+        "image/png"
+      );
+      const outcome = await performNativeAssetShare({
+        title: `${release.title} — ${post.title}`,
+        text: shareText,
+        url: canonical.mainReleaseLink || undefined,
+        file,
+      });
+      if (outcome.cancelled) return;
+      if (outcome.method === "native_file") {
+        onNotify("Opened native share sheet with 1080×1080 poster.", "success");
+        return;
+      }
+      await handleCopy(shareText, "Promo caption & hashtags", `share_${post.key}`);
+      await handleDownloadPromo("post", post);
+    } finally {
+      setSharingKey(null);
+    }
   };
 
   const handleStatusChange = async (
@@ -457,9 +564,37 @@ export function ReleaseCampaignKitPanel({
           <p className="text-xs text-[var(--bento-muted)]">
             {pkg.earliestScheduledDate} → {pkg.latestScheduledDate} ({pkg.campaignSpanDays}-day schedule) · {postedCount} of {totalCount} unlocked items posted ({pct}%)
           </p>
+          {(pkg.contextBrief?.styleArchetypeName || (pkg.contextBrief?.visualPalette?.length || 0) > 0) && (
+            <div className="flex flex-wrap items-center gap-2 pt-0.5 text-[11px] text-[var(--bento-muted)]">
+              <span className="font-mono text-[10px] uppercase tracking-wider text-[var(--bento-subtle)]">
+                Vibe: {pkg.contextBrief.styleArchetypeName || "Custom Identity"}
+                {pkg.contextBrief.styleSignature?.themeMode ? ` (${pkg.contextBrief.styleSignature.themeMode})` : ""}
+              </span>
+              <span className="inline-flex items-center gap-1">
+                {(pkg.contextBrief.visualPalette || []).slice(0, 4).map((hex, i) => (
+                  <span
+                    key={`${hex}_${i}`}
+                    title={hex}
+                    className="w-2.5 h-2.5 rounded-full border border-white/20"
+                    style={{ backgroundColor: hex }}
+                  />
+                ))}
+              </span>
+            </div>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            disabled={requesting}
+            onClick={() => void handleRequestKit({ forceRegenerate: true, remixSeed: Date.now() })}
+            title="Spin up a fresh visual archetype & layout variation from your Artist DNA"
+            className="rounded-xl px-3 py-1.5 text-xs font-bold cursor-pointer border border-[var(--bento-border)] bg-[var(--bento-elevated)] text-[var(--bento-text)] hover:border-[var(--accent-border)] disabled:opacity-50 inline-flex items-center gap-1"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${requesting ? "animate-spin" : ""}`} />
+            <span>{requesting ? "Remixing…" : "Remix Vibe"}</span>
+          </button>
           <button
             type="button"
             onClick={() => setViewMode("kit")}
@@ -766,7 +901,7 @@ export function ReleaseCampaignKitPanel({
                   </div>
                 </div>
 
-                <div className="flex items-center justify-between gap-1.5 pt-2 border-t border-[var(--bento-border)]">
+                <div className="flex flex-wrap items-center justify-between gap-1.5 pt-2 border-t border-[var(--bento-border)]">
                   <button
                     type="button"
                     onClick={() => setPreviewPromoPost(post)}
@@ -775,72 +910,127 @@ export function ReleaseCampaignKitPanel({
                     <Eye className="w-3 h-3" />
                     <span>Preview</span>
                   </button>
-                  <button
-                    type="button"
-                    disabled={Boolean(downloadingKey)}
-                    onClick={() => void handleDownloadPromo("post", post)}
-                    className="inline-flex items-center gap-1 rounded-lg bg-theme-accent px-2.5 py-1 text-[10px] font-bold text-white cursor-pointer disabled:opacity-50"
-                  >
-                    <Download className="w-3 h-3" />
-                    <span>1080 PNG</span>
-                  </button>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      disabled={sharingKey === post.key}
+                      onClick={() => void handleSharePromo(post)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-2 py-1 text-[10px] font-bold text-[var(--bento-text)] cursor-pointer disabled:opacity-50"
+                      title="Share image + caption"
+                    >
+                      <Share2 className="w-3 h-3" />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={Boolean(downloadingKey)}
+                      onClick={() => void handleDownloadPromo("post", post)}
+                      className="inline-flex items-center gap-1 rounded-lg bg-theme-accent px-2.5 py-1 text-[10px] font-bold text-white cursor-pointer disabled:opacity-50"
+                    >
+                      <Download className="w-3 h-3" />
+                      <span>PNG</span>
+                    </button>
+                  </div>
                 </div>
               </div>
             ))}
           </div>
         </div>
       ) : viewMode === "calendar" ? (
-        <div className="space-y-2">
-          {deliverables.map((d) => (
-            <div
-              key={d.key}
-              className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-            >
-              <div className="flex items-center gap-3 min-w-0">
-                <img
-                  src={d.visualPreviewUrl}
-                  alt={d.title}
-                  className="w-12 h-12 rounded-lg object-cover border border-[var(--bento-border)] shrink-0"
-                />
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-2 text-[10px] font-mono tabular-nums">
-                    <span className="font-bold text-[var(--accent-pill-text)]">{d.scheduledDate}</span>
-                    <span className="text-[var(--bento-subtle)]">· {d.offsetLabel}</span>
-                    <span className="text-[var(--bento-muted)]">· {d.stageLabel}</span>
-                  </div>
-                  <p className="text-xs font-bold text-[var(--bento-text)] truncate">{d.title}</p>
-                  <p className="text-[11px] text-[var(--bento-muted)] truncate">
-                    {d.platformVariants.map((v) => v.platform).join(", ")} · {d.cta}
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
-                <select
-                  disabled={updatingKey === d.key}
-                  value={d.artistStatus}
-                  onChange={(e) =>
-                    void handleStatusChange(
-                      d.key,
-                      e.target.value as "not_started" | "in_progress" | "posted"
-                    )
-                  }
-                  className="rounded-lg border border-[var(--bento-border)] bg-[var(--bento-input)] px-2.5 py-1.5 text-xs font-semibold text-[var(--bento-text)]"
-                >
-                  <option value="not_started">To Do</option>
-                  <option value="in_progress">In Progress</option>
-                  <option value="posted">Posted</option>
-                </select>
-                <button
-                  type="button"
-                  onClick={() => setPreviewItem(d)}
-                  className="rounded-lg border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-2.5 py-1.5 text-xs font-bold text-[var(--bento-text)] cursor-pointer"
-                >
-                  Open
-                </button>
-              </div>
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] px-3.5 py-2.5">
+            <div className="text-xs text-[var(--bento-muted)]">
+              <span className="font-bold text-[var(--bento-text)]">Rollout Scheduler</span> · Posts are spaced across release stages to avoid repetitive back-to-back drops.
             </div>
-          ))}
+            <label className="inline-flex items-center gap-2 text-[11px] font-mono text-[var(--bento-subtle)]">
+              <span>Timezone</span>
+              <select
+                value={scheduleTimezone}
+                onChange={(e) => setScheduleTimezone(resolveSafeTimezone(e.target.value))}
+                className="rounded-lg border border-[var(--bento-border)] bg-[var(--bento-input)] px-2 py-1 text-xs text-[var(--bento-text)]"
+              >
+                {!COMMON_TIMEZONES.some((tz) => tz.value === scheduleTimezone) && (
+                  <option value={scheduleTimezone}>{scheduleTimezone}</option>
+                )}
+                {COMMON_TIMEZONES.map((tz) => (
+                  <option key={tz.value} value={tz.value}>
+                    {tz.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+          {(() => {
+            const scheduleSuggestions = buildRolloutSchedule(
+              deliverables,
+              release.releaseDate,
+              scheduleTimezone
+            );
+            const slotByKey = new Map(scheduleSuggestions.map((s) => [s.key, s]));
+            return deliverables.map((d) => {
+              const slot = slotByKey.get(d.key);
+              const dateLabel = slot?.scheduledDate || d.scheduledDate;
+              const timeLabel = slot?.suggestedTimeLocal || d.suggestedTimeLocal || "18:30";
+              const windowLabel = slot?.suggestedWindowLabel || d.suggestedWindowLabel || "Evening window";
+              return (
+                <div
+                  key={d.key}
+                  className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <img
+                      src={d.visualPreviewUrl}
+                      alt={d.title}
+                      className="w-12 h-12 rounded-lg object-cover border border-[var(--bento-border)] shrink-0"
+                    />
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2 text-[10px] font-mono tabular-nums">
+                        <span className="font-bold text-[var(--accent-pill-text)]">{dateLabel}</span>
+                        <span className="text-[var(--bento-text)]">· {timeLabel} ({scheduleTimezone.split("/").pop()?.replace(/_/g, " ") || scheduleTimezone})</span>
+                        <span className="text-[var(--bento-subtle)]">· {d.stageLabel}</span>
+                      </div>
+                      <p className="text-xs font-bold text-[var(--bento-text)] truncate">{d.title}</p>
+                      <p className="text-[11px] text-[var(--bento-muted)] truncate">
+                        {windowLabel} · {slot?.primaryPlatform || d.platformVariants[0]?.platform || "Social"} · {d.cta}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <select
+                      disabled={updatingKey === d.key}
+                      value={d.artistStatus}
+                      onChange={(e) =>
+                        void handleStatusChange(
+                          d.key,
+                          e.target.value as "not_started" | "in_progress" | "posted"
+                        )
+                      }
+                      className="rounded-lg border border-[var(--bento-border)] bg-[var(--bento-input)] px-2.5 py-1.5 text-xs font-semibold text-[var(--bento-text)]"
+                    >
+                      <option value="not_started">To Do</option>
+                      <option value="in_progress">In Progress</option>
+                      <option value="posted">Posted</option>
+                    </select>
+                    <button
+                      type="button"
+                      disabled={sharingKey === d.key}
+                      onClick={() => void handleShare(d)}
+                      className="rounded-lg border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-2.5 py-1.5 text-xs font-bold text-[var(--bento-text)] cursor-pointer disabled:opacity-50"
+                    >
+                      Share
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPreviewItem(d)}
+                      className="rounded-lg border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-2.5 py-1.5 text-xs font-bold text-[var(--bento-text)] cursor-pointer"
+                    >
+                      Open
+                    </button>
+                  </div>
+                </div>
+              );
+            });
+          })()}
         </div>
       ) : (
         /* Full Campaign Kit Cards — Active Items (Posted items auto-move to Posted History) */
@@ -956,40 +1146,87 @@ export function ReleaseCampaignKitPanel({
                     </div>
                   )}
 
-                  {/* Copy Block with 1-click Copy Buttons */}
-                  <div className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] p-2 sm:p-3 space-y-1.5 sm:space-y-2 text-[11px] sm:text-xs min-w-0">
-                    <p className="font-bold text-[var(--bento-text)] break-words">{d.headline}</p>
-                    <p className="text-[var(--bento-muted)] leading-relaxed line-clamp-3 sm:line-clamp-none break-words">{d.caption}</p>
-                    <p className="font-mono text-[9px] sm:text-[10px] text-[var(--bento-subtle)] break-words">
-                      {d.hashtags.join(" ")}
-                    </p>
-                    <div className="flex flex-wrap items-center gap-2 pt-1">
-                      <button
-                        type="button"
-                        onClick={() => void handleCopy(d.caption, "Caption", `cap_${d.key}`)}
-                        className="inline-flex items-center gap-1 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] px-2 py-1 text-[10px] font-bold text-[var(--bento-text)] cursor-pointer"
-                      >
-                        {copiedId === `cap_${d.key}` ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
-                        <span>Copy Caption</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => void handleCopy(d.hashtags.join(" "), "Hashtags", `tag_${d.key}`)}
-                        className="inline-flex items-center gap-1 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] px-2 py-1 text-[10px] font-bold text-[var(--bento-text)] cursor-pointer"
-                      >
-                        {copiedId === `tag_${d.key}` ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
-                        <span>Copy Hashtags</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => void handleCopy(d.smartLinkUrl, "Smart link", `lnk_${d.key}`)}
-                        className="inline-flex items-center gap-1 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] px-2 py-1 text-[10px] font-bold text-[var(--bento-text)] cursor-pointer"
-                      >
-                        {copiedId === `lnk_${d.key}` ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
-                        <span>Smart Link</span>
-                      </button>
-                    </div>
-                  </div>
+                  {/* Platform-Specific Copy Block with 1-click Copy Buttons */}
+                  {(() => {
+                    const activeCaptionPlat = captionPlatformByKey[d.key] || "instagram";
+                    const computedPack =
+                      d.platformCaptions ||
+                      formatPlatformCaptionPack({
+                        deliverableTitle: d.title,
+                        stage: d.stage,
+                        baseCaption: d.caption,
+                        baseHashtags: d.hashtags,
+                        baseCta: d.cta,
+                        releaseTitle: release.title,
+                        artistName: release.artistName,
+                        genre: release.primaryGenre || release.genre,
+                        releaseDate: release.releaseDate,
+                        songStory: release.songStory,
+                        artistLocation: artistDNA?.location,
+                        canonicalLinks: resolveCanonicalReleaseLinks(release, d.stage),
+                      }).platformCaptions;
+                    const activeCaptionText = computedPack[activeCaptionPlat] || d.caption;
+                    return (
+                      <div className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] p-2 sm:p-3 space-y-1.5 sm:space-y-2 text-[11px] sm:text-xs min-w-0">
+                        <div className="flex flex-wrap items-center justify-between gap-1.5">
+                          <p className="font-bold text-[var(--bento-text)] break-words">{d.headline}</p>
+                          <div className="flex flex-wrap items-center gap-1">
+                            {(["instagram", "tiktok", "x", "youtube"] as const).map((plat) => (
+                              <button
+                                key={plat}
+                                type="button"
+                                onClick={() =>
+                                  setCaptionPlatformByKey((prev) => ({ ...prev, [d.key]: plat }))
+                                }
+                                className={`rounded px-1.5 py-0.5 text-[9px] font-bold uppercase cursor-pointer ${
+                                  activeCaptionPlat === plat
+                                    ? "bg-theme-accent text-white"
+                                    : "border border-[var(--bento-border)] bg-[var(--bento-bg)] text-[var(--bento-subtle)]"
+                                }`}
+                              >
+                                {plat === "youtube" ? "YT" : plat === "instagram" ? "IG" : plat === "tiktok" ? "TT" : "X"}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                        {d.suggestedTimeLocal && (
+                          <p className="font-mono text-[9px] sm:text-[10px] text-[var(--accent-pill-text)]">
+                            Suggested window: {d.scheduledDate} · {d.suggestedTimeLocal} ({(d.timezone || scheduleTimezone).split("/").pop()?.replace(/_/g, " ")})
+                          </p>
+                        )}
+                        <p className="text-[var(--bento-muted)] leading-relaxed line-clamp-3 sm:line-clamp-none break-words whitespace-pre-line">{activeCaptionText}</p>
+                        <p className="font-mono text-[9px] sm:text-[10px] text-[var(--bento-subtle)] break-words">
+                          {d.hashtags.join(" ")}
+                        </p>
+                        <div className="flex flex-wrap items-center gap-2 pt-1">
+                          <button
+                            type="button"
+                            onClick={() => void handleCopy(activeCaptionText, `${activeCaptionPlat.toUpperCase()} caption`, `cap_${d.key}`)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] px-2 py-1 text-[10px] font-bold text-[var(--bento-text)] cursor-pointer"
+                          >
+                            {copiedId === `cap_${d.key}` ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+                            <span>Copy Caption</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void handleCopy(d.hashtags.join(" "), "Hashtags", `tag_${d.key}`)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] px-2 py-1 text-[10px] font-bold text-[var(--bento-text)] cursor-pointer"
+                          >
+                            {copiedId === `tag_${d.key}` ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+                            <span>Copy Hashtags</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void handleCopy(d.smartLinkUrl, "Release link", `lnk_${d.key}`)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)] px-2 py-1 text-[10px] font-bold text-[var(--bento-text)] cursor-pointer"
+                          >
+                            {copiedId === `lnk_${d.key}` ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+                            <span>Release Link</span>
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })()}
 
                   {/* Video Storyboard Indicator */}
                   {d.storyboard && (

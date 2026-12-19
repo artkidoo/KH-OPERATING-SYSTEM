@@ -7,6 +7,7 @@ import { apiRouter } from "./routes";
 import { db } from "./db";
 import { getAudioStorageReadiness } from "./audio/audioStorage";
 import { resolveStoredCoverPath } from "./audio/imageInspector";
+import { hydrateCampaignMediaIfMissing } from "./storage/campaignObjectStorage";
 import { notificationService } from "./notifications/notificationService";
 import { getGeminiProviderSummary } from "./ai/geminiClient";
 import { getPaymentProviderStatuses } from "./billing/paymentProviders";
@@ -236,15 +237,20 @@ export function createApiApp() {
   // Mount Keedohub Persistent Creative OS REST API
   app.use("/api", apiRouter);
 
-  // Serve stored release cover artwork safely (strict PNG/JPEG/WEBP, nosniff, no SVG)
-  app.get("/uploads/covers/:fileName", (req: Request, res: Response) => {
+  // Serve stored release cover artwork & rendered MP4 clips safely (PNG/JPEG/WEBP/MP4, nosniff, Range streaming)
+  app.get("/uploads/covers/:fileName", async (req: Request, res: Response) => {
     const fileName = String(req.params.fileName || "");
-    const resolved = resolveStoredCoverPath(fileName);
+    let resolved = resolveStoredCoverPath(fileName);
+    if (!resolved || !fs.existsSync(resolved)) {
+      resolved = await hydrateCampaignMediaIfMissing(fileName);
+    }
     if (!resolved || !fs.existsSync(resolved)) {
       return res.status(404).end();
     }
     const lower = fileName.toLowerCase();
-    const mime = lower.endsWith(".png")
+    const mime = lower.endsWith(".mp4")
+      ? "video/mp4"
+      : lower.endsWith(".png")
       ? "image/png"
       : lower.endsWith(".webp")
       ? "image/webp"
@@ -252,6 +258,27 @@ export function createApiApp() {
     res.setHeader("Content-Type", mime);
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader("Cache-Control", "private, max-age=3600");
+    res.setHeader("Accept-Ranges", "bytes");
+
+    const rangeHeader = req.headers.range;
+    if (rangeHeader && lower.endsWith(".mp4")) {
+      const stat = fs.statSync(resolved);
+      const total = stat.size;
+      const match = /^bytes=(\d+)-(\d*)$/.exec(String(rangeHeader).trim());
+      if (!match) {
+        res.setHeader("Content-Range", `bytes */${total}`);
+        return res.status(416).end();
+      }
+      const start = Math.min(total - 1, Math.max(0, Number(match[1])));
+      const end = match[2] ? Math.min(total - 1, Math.max(start, Number(match[2]))) : total - 1;
+      const chunkSize = end - start + 1;
+      res.status(206);
+      res.setHeader("Content-Range", `bytes ${start}-${end}/${total}`);
+      res.setHeader("Content-Length", String(chunkSize));
+      const stream = fs.createReadStream(resolved, { start, end });
+      return stream.pipe(res);
+    }
+
     return res.sendFile(resolved);
   });
 

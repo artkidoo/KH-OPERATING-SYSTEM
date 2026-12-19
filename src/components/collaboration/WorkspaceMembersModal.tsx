@@ -129,6 +129,7 @@ export const WorkspaceMembersModal: React.FC<WorkspaceMembersModalProps> = ({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [showInviteForm, setShowInviteForm] = useState(false);
   const [selectedMember, setSelectedMember] = useState<WorkspaceMember | null>(null);
+  const [pendingRevokeId, setPendingRevokeId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   // Invite form state
@@ -223,11 +224,11 @@ export const WorkspaceMembersModal: React.FC<WorkspaceMembersModalProps> = ({
     }
   };
 
-  const handleRemoveMember = async (memberId: string, memberName: string) => {
-    if (!window.confirm(`Revoke access for ${memberName}?`)) return;
+  const handleRemoveMember = async (memberId: string) => {
     try {
       await api.members.remove(workspaceId, memberId);
       setMembers(members.filter((m) => m.id !== memberId));
+      setPendingRevokeId(null);
     } catch (err: any) {
       console.error("Failed to remove member", err);
       setError(err.message || "Could not revoke access");
@@ -627,15 +628,35 @@ export const WorkspaceMembersModal: React.FC<WorkspaceMembersModalProps> = ({
                         </span>
                       )}
 
-                      {/* Delete button (cannot delete owner) */}
+                      {/* Delete button (cannot delete owner) — inline confirm avoids iframe-blocked window.confirm */}
                       {m.role !== "owner" && (
-                        <button
-                          onClick={() => handleRemoveMember(m.id, m.name)}
-                          className="p-1.5 text-zinc-500 hover:text-red-400 rounded-lg hover:bg-zinc-800 transition-colors"
-                          title="Revoke Member Access"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
+                        pendingRevokeId === m.id ? (
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveMember(m.id)}
+                              className="px-2 py-1 text-[10px] font-bold rounded-lg bg-red-600 hover:bg-red-500 text-white cursor-pointer"
+                            >
+                              Confirm
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setPendingRevokeId(null)}
+                              className="px-2 py-1 text-[10px] font-semibold rounded-lg border border-zinc-700 text-zinc-300 hover:bg-zinc-800 cursor-pointer"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setPendingRevokeId(m.id)}
+                            className="p-1.5 text-zinc-500 hover:text-red-400 rounded-lg hover:bg-zinc-800 transition-colors cursor-pointer"
+                            title="Revoke Member Access"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        )
                       )}
                     </div>
                   </div>

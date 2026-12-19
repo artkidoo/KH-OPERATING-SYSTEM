@@ -107,7 +107,7 @@ export function LibraryView({
   onNotify: (m: string, t?: "success" | "info" | "error") => void;
   onOpenVault?: () => void;
 }) {
-  const { assets, projects, releases, creativeRequests, saveAsset, isLoading = false } = useWorkspace();
+  const { assets, projects, releases, creativeRequests, saveAsset, updateAsset, isLoading = false } = useWorkspace();
   const { identity } = useMembership();
 
   const handleDownloadAsset = async (asset: any) => {
@@ -151,7 +151,15 @@ export function LibraryView({
   const [sortOrder, setSortOrder] = useState<"newest" | "oldest">("newest");
   const [busy, setBusy] = useState(false);
   const [selectedAsset, setSelectedAsset] = useState<any | null>(null);
+  const [editingAssetName, setEditingAssetName] = useState(false);
+  const [assetNameDraft, setAssetNameDraft] = useState("");
+  const [savingAssetRename, setSavingAssetRename] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    setEditingAssetName(false);
+    setAssetNameDraft(selectedAsset ? String(selectedAsset.title || selectedAsset.name || "") : "");
+  }, [selectedAsset?.id]);
 
   useEffect(() => {
     if (!selectedAsset) return;
@@ -161,6 +169,23 @@ export function LibraryView({
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [selectedAsset]);
+
+  const handleSaveAssetRename = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedAsset || !assetNameDraft.trim()) return;
+    setSavingAssetRename(true);
+    try {
+      const cleanName = assetNameDraft.trim();
+      const updated = await updateAsset(selectedAsset.id, { name: cleanName, title: cleanName });
+      setSelectedAsset({ ...selectedAsset, ...updated, name: cleanName, title: cleanName });
+      setEditingAssetName(false);
+      onNotify("Asset name updated.", "success");
+    } catch (err: any) {
+      onNotify(err?.message || "Failed to rename asset", "error");
+    } finally {
+      setSavingAssetRename(false);
+    }
+  };
 
   const resolveOriginatingRequest = (asset: any) => {
     const reqId = asset?.metadata?.requestId || asset?.requestId;
@@ -637,20 +662,60 @@ export function LibraryView({
           aria-label="Asset Detail and Specifications"
         >
           <div className="relative w-full max-w-2xl rounded-3xl border border-[var(--bento-border)] bg-[var(--bento-card)] p-6 shadow-2xl space-y-5 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between border-b border-[var(--bento-border)] pb-3">
-              <div>
+            <div className="flex items-center justify-between gap-3 border-b border-[var(--bento-border)] pb-3">
+              <div className="min-w-0 flex-1">
                 <span className="text-[10px] font-bold text-[var(--accent-pill-text)] uppercase tracking-widest">
-                  Asset Detail & Specs
+                  Asset Detail &amp; Specs
                 </span>
-                <h3 className="text-lg font-bold text-[var(--bento-text)]">
-                  {selectedAsset.title || selectedAsset.name}
-                </h3>
+                {editingAssetName ? (
+                  <form onSubmit={(e) => void handleSaveAssetRename(e)} className="mt-1 flex items-center gap-2">
+                    <input
+                      type="text"
+                      value={assetNameDraft}
+                      onChange={(e) => setAssetNameDraft(e.target.value)}
+                      maxLength={140}
+                      autoFocus
+                      className="flex-1 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-input)] px-2.5 py-1 text-sm font-bold text-[var(--bento-text)] focus:outline-none focus:border-[var(--accent-color)]"
+                    />
+                    <button
+                      type="submit"
+                      disabled={savingAssetRename || !assetNameDraft.trim()}
+                      className="rounded-lg bg-theme-accent px-2.5 py-1 text-xs font-bold text-white cursor-pointer disabled:opacity-50"
+                    >
+                      {savingAssetRename ? "Saving…" : "Save"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingAssetName(false);
+                        setAssetNameDraft(String(selectedAsset.title || selectedAsset.name || ""));
+                      }}
+                      className="rounded-lg border border-[var(--bento-border)] px-2.5 py-1 text-xs text-[var(--bento-muted)] cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                  </form>
+                ) : (
+                  <div className="flex items-center gap-2">
+                    <h3 className="text-lg font-bold text-[var(--bento-text)] truncate">
+                      {selectedAsset.title || selectedAsset.name}
+                    </h3>
+                    <button
+                      type="button"
+                      aria-label="Rename asset"
+                      onClick={() => setEditingAssetName(true)}
+                      className="rounded-lg border border-[var(--bento-border)] p-1 text-[var(--bento-muted)] hover:text-[var(--bento-text)] cursor-pointer shrink-0"
+                    >
+                      <Edit className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                )}
               </div>
               <button
                 type="button"
                 aria-label="Close modal"
                 onClick={() => setSelectedAsset(null)}
-                className="rounded-xl border border-[var(--bento-border)] p-1.5 text-[var(--bento-muted)] hover:text-[var(--bento-text)] cursor-pointer"
+                className="rounded-xl border border-[var(--bento-border)] p-1.5 text-[var(--bento-muted)] hover:text-[var(--bento-text)] cursor-pointer shrink-0"
               >
                 <X className="w-5 h-5" />
               </button>

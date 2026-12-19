@@ -192,13 +192,15 @@ describe("PHASE 2 — CREATIVE DEPARTMENT & CANONICAL RELEASE CONSOLIDATION", ()
     assert.equal(readinessSrc.includes("Open Artwork Studio"), false);
     assert.ok(readinessSrc.includes("Open Creative &amp; Rollout"));
 
-    // Preserve Phase 1 Artist Home cleanly
+    // Phase 1 underlying career/feed modules remain preserved while removed from Home sub-navigation
     const homeSrc = fs.readFileSync(
       path.resolve(process.cwd(), "src/components/workspace/ArtistHome.tsx"),
       "utf8"
     );
-    assert.ok(homeSrc.includes("ArtistCareerJourneyView"));
-    assert.ok(homeSrc.includes("ArtistPersonalizedFeedView"));
+    assert.equal(homeSrc.includes("Career Map"), false);
+    assert.equal(homeSrc.includes("For You"), false);
+    assert.ok(fs.existsSync(path.resolve(process.cwd(), "src/components/workspace/ArtistCareerJourneyView.tsx")));
+    assert.ok(fs.existsSync(path.resolve(process.cwd(), "src/components/workspace/ArtistPersonalizedFeedView.tsx")));
   });
 
   it("2. Filters archived releases by default and includes them with ?includeArchived=true", async () => {

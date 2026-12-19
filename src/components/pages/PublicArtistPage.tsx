@@ -20,6 +20,11 @@ import {
   UserPlus,
 } from "lucide-react";
 import { api } from "../../services/api";
+import {
+  normalizeDistributionStatus,
+  ReleaseDistributionStatus,
+  resolveCanonicalReleaseLinks,
+} from "../../utils/releaseOperations";
 
 interface PublicArtistReleaseSummary {
   id: string;
@@ -33,7 +38,7 @@ interface PublicArtistReleaseSummary {
   coverUrl?: string;
   streamingLink?: string;
   preSaveLink?: string;
-  distributionStatus?: "not_started" | "pending_delivery" | "submitted" | "live";
+  distributionStatus?: ReleaseDistributionStatus;
   preSaveUrl?: string;
   smartLinkUrl?: string;
   dspLinks?: Record<string, string | undefined>;
@@ -745,8 +750,9 @@ export const PublicArtistPage: React.FC<{
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
             {artist.releases.map((rel) => {
               const releasePath = `/r/${encodeURIComponent(rel.slug)}`;
+              const relCanonical = resolveCanonicalReleaseLinks(rel);
               const streamHref = sanitizeSafeExternalUrl(
-                rel.smartLinkUrl || rel.streamingLink || rel.dspLinks?.spotify || rel.preSaveUrl || rel.preSaveLink
+                relCanonical.mainReleaseLink || relCanonical.preSaveLink || undefined
               );
               const relGenres = Array.from(
                 new Set(
@@ -758,14 +764,19 @@ export const PublicArtistPage: React.FC<{
                     .filter(Boolean)
                 )
               );
+              const relDist = normalizeDistributionStatus(rel.distributionStatus);
               const distLabel =
-                rel.distributionStatus === "live"
+                relDist === "live" && relCanonical.hasMainReleaseLink
                   ? "Live"
-                  : rel.distributionStatus === "submitted"
-                    ? "Submitted"
-                    : rel.preSaveUrl || rel.preSaveLink
-                      ? "Pre-Save"
-                      : null;
+                  : relDist === "processing"
+                    ? "Processing"
+                    : relDist === "submitted"
+                      ? "Submitted"
+                      : relDist === "delayed"
+                        ? "Delayed"
+                        : relCanonical.hasPreSaveLink
+                          ? "Pre-Save"
+                          : null;
               return (
                 <article
                   key={rel.id}

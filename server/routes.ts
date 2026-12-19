@@ -1,4 +1,5 @@
 import crypto from "crypto";
+import fs from "fs";
 import { Router, Request, Response, NextFunction } from "express";
 import { db, IdentityType, MemberRole, UserRecord, SessionRecord, AssetCategory, CreativeMemoryCategory, CreativeMemoryScope, ProductionDeliverableRecord } from "./db";
 import type { AdminAuditLogRecord, ContentPlatform, WorkspaceGoalCategory, WorkspaceGoalRecord, WorkspaceGoalStatus } from "./db";
@@ -13,6 +14,9 @@ import {
 } from "./seo/seoService";
 import { validateProductionConfig } from "./config/productionConfig";
 import { getAudioStorageReadiness } from "./audio/audioStorage";
+import { resolveStoredCoverPath } from "./audio/imageInspector";
+import { hydrateCampaignMediaIfMissing } from "./storage/campaignObjectStorage";
+import { VALID_DISTRIBUTION_STATUSES, resolveCanonicalReleaseLinks } from "../src/utils/releaseOperations";
 import { getSystemConnectionsInventory, testConnectionService } from "./integrations/systemInventoryService";
 import {
   defaultBusinessDocumentTemplates,
@@ -2143,6 +2147,55 @@ apiRouter.post("/workspaces/:workspaceId/assets", requireAuth, requireWorkspaceA
   res.status(201).json({ asset });
 });
 
+apiRouter.put("/workspaces/:workspaceId/assets/:assetId", requireAuth, requireWorkspaceAccess, async (req: AuthenticatedRequest, res: Response) => {
+  if (!canEditWorkspaceContent(req.user!, req.params.workspaceId)) {
+    return res.status(403).json({ error: "Forbidden: Insufficient permissions to update assets" });
+  }
+  const { name, category, tags, metadata, projectId, releaseId, folderId, folderName, archived } = req.body || {};
+  const updates: Record<string, any> = {};
+  if (name !== undefined) {
+    const nameCheck = validateBoundedString(name, "Asset name", { required: true, maxLength: 200 });
+    if (!nameCheck.ok) {
+      return res.status(400).json({ error: nameCheck.error });
+    }
+    updates.name = nameCheck.value;
+  }
+  const refCheck = validateWorkspaceEntityReferences(req.params.workspaceId, {
+    projectId,
+    releaseId,
+    folderId,
+  });
+  if (!refCheck.ok) {
+    return res.status(refCheck.status).json({ error: refCheck.error });
+  }
+  if (category !== undefined) updates.category = String(category).slice(0, 80);
+  if (Array.isArray(tags)) updates.tags = tags.slice(0, 25).map((t) => String(t).slice(0, 60));
+  if (metadata && typeof metadata === "object") updates.metadata = metadata;
+  if (projectId !== undefined) updates.projectId = projectId || undefined;
+  if (releaseId !== undefined) updates.releaseId = releaseId || undefined;
+  if (folderId !== undefined) updates.folderId = folderId || undefined;
+  if (folderName !== undefined) updates.folderName = folderName ? String(folderName).slice(0, 120) : undefined;
+  if (typeof archived === "boolean") updates.archived = archived;
+
+  const updated = db.updateAsset(req.params.assetId, req.params.workspaceId, updates);
+  if (!updated) {
+    return res.status(404).json({ error: "Asset not found" });
+  }
+
+  db.logActivity(
+    req.params.workspaceId,
+    req.user!.id,
+    req.user!.email,
+    "UPDATE_ASSET",
+    "asset",
+    updated.id,
+    `Updated asset '${updated.name}'`
+  );
+  await db.flushPersistence();
+
+  return res.json({ asset: updated });
+});
+
 apiRouter.delete("/workspaces/:workspaceId/assets/:assetId", requireAuth, requireWorkspaceAccess, (req: AuthenticatedRequest, res: Response) => {
   if (!canDeleteWorkspaceContent(req.user!, req.params.workspaceId)) {
     return res.status(403).json({ error: "Forbidden: Insufficient permissions to delete assets" });
@@ -2172,7 +2225,9 @@ apiRouter.post("/workspaces/:workspaceId/releases", requireAuth, requireWorkspac
     dspPitch, presaveSlug, presaveData, lyrics, splits, epkData, 
     masterAudioDetails, upc, isrc, narrative, marketingBudget, currency, projectId,
     featuredArtists, producer, songwriter, songStory, goals, targetPlatforms,
-    streamingLink, preSaveLink, referenceImages, creativeNotes, postponedReason,
+    streamingLink, preSaveLink, smartLinkUrl, preSaveUrl,
+    distributionPath, distributionStatus, distributionNotes,
+    referenceImages, creativeNotes, postponedReason,
     coverStatus, assetKitStatus
   } = req.body || {};
   
@@ -2245,8 +2300,37 @@ apiRouter.post("/workspaces/:workspaceId/releases", requireAuth, requireWorkspac
   if (!epkCoverCheck.ok) return res.status(400).json({ error: epkCoverCheck.error });
   const streamCheck = validateAssetUrlField(streamingLink, "streamingLink");
   if (!streamCheck.ok) return res.status(400).json({ error: streamCheck.error });
+  const smartLinkCheck = validateAssetUrlField(smartLinkUrl, "smartLinkUrl");
+  if (!smartLinkCheck.ok) return res.status(400).json({ error: smartLinkCheck.error });
   const preSaveCheck = validateAssetUrlField(preSaveLink, "preSaveLink");
   if (!preSaveCheck.ok) return res.status(400).json({ error: preSaveCheck.error });
+  const preSaveUrlCheck = validateAssetUrlField(preSaveUrl, "preSaveUrl");
+  if (!preSaveUrlCheck.ok) return res.status(400).json({ error: preSaveUrlCheck.error });
+  const normalizedDistPath =
+    distributionPath === "independent" || distributionPath === "keedohub_assisted"
+      ? distributionPath
+      : undefined;
+  const normalizedDistStatus =
+    typeof distributionStatus === "string" && distributionStatus.trim()
+      ? distributionStatus.trim().toLowerCase()
+      : undefined;
+  if (normalizedDistStatus && !VALID_DISTRIBUTION_STATUSES.has(normalizedDistStatus)) {
+    return res.status(400).json({ error: "Invalid distributionStatus value." });
+  }
+  if (normalizedDistStatus === "live") {
+    const createLinks = resolveCanonicalReleaseLinks({
+      streamingLink: streamCheck.value,
+      smartLinkUrl: smartLinkCheck.value,
+      preSaveLink: preSaveCheck.value,
+      preSaveUrl: preSaveUrlCheck.value,
+    });
+    if (!createLinks.hasMainReleaseLink) {
+      return res.status(400).json({
+        error: "A Main Release Link is required before marking this release publicly live.",
+        code: "MAIN_RELEASE_LINK_REQUIRED",
+      });
+    }
+  }
   if (Array.isArray(referenceImages)) {
     for (const refImg of referenceImages) {
       if (refImg && !isSafeAssetUrl(refImg)) {
@@ -2310,8 +2394,13 @@ apiRouter.post("/workspaces/:workspaceId/releases", requireAuth, requireWorkspac
       songStory,
       goals,
       targetPlatforms: Array.isArray(targetPlatforms) ? targetPlatforms : [],
-      streamingLink: streamCheck.value,
-      preSaveLink: preSaveCheck.value,
+      streamingLink: streamCheck.value || smartLinkCheck.value,
+      smartLinkUrl: smartLinkCheck.value || streamCheck.value,
+      preSaveLink: preSaveCheck.value || preSaveUrlCheck.value,
+      preSaveUrl: preSaveUrlCheck.value || preSaveCheck.value,
+      ...(normalizedDistPath ? { distributionPath: normalizedDistPath } : {}),
+      ...(normalizedDistStatus ? { distributionStatus: normalizedDistStatus as any } : {}),
+      ...(typeof distributionNotes === "string" ? { distributionNotes: distributionNotes.trim().slice(0, 1000) } : {}),
       referenceImages: Array.isArray(referenceImages) ? referenceImages : [],
       creativeNotes,
       postponedReason,
@@ -2483,10 +2572,39 @@ function handleUpdateRelease(req: AuthenticatedRequest, res: Response) {
   const smartLinkUrlCheck = validateAssetUrlField(req.body?.smartLinkUrl, "smartLinkUrl");
   if (!smartLinkUrlCheck.ok) return res.status(400).json({ error: smartLinkUrlCheck.error });
   if (req.body?.distributionStatus !== undefined) {
-    const validDistStatuses = new Set(["not_started", "pending_delivery", "submitted", "live"]);
-    if (!validDistStatuses.has(req.body.distributionStatus)) {
+    if (!VALID_DISTRIBUTION_STATUSES.has(req.body.distributionStatus)) {
       return res.status(400).json({
-        error: "Invalid distributionStatus. Expected 'not_started', 'pending_delivery', 'submitted', or 'live'.",
+        error: "Invalid distributionStatus. Expected 'not_submitted', 'submitted', 'processing', 'delayed', 'rejected', or 'live'.",
+      });
+    }
+  }
+  if (req.body?.distributionPath !== undefined && req.body.distributionPath !== "" && req.body.distributionPath !== null) {
+    if (req.body.distributionPath !== "independent" && req.body.distributionPath !== "keedohub_assisted") {
+      return res.status(400).json({
+        error: "Invalid distributionPath. Expected 'independent' or 'keedohub_assisted'.",
+      });
+    }
+  }
+  if (req.body?.distributionNotes !== undefined) {
+    req.body.distributionNotes = sanitizePlainText(String(req.body.distributionNotes || "")).slice(0, 600);
+  }
+  if (req.body?.distributionRequestId !== undefined) {
+    req.body.distributionRequestId = sanitizePlainText(String(req.body.distributionRequestId || "")).slice(0, 80) || undefined;
+  }
+  if (req.body?.distributionStatus === "live") {
+    const existingRel = db
+      .getReleases(req.params.workspaceId, { includeArchived: true })
+      .find((r) => r.id === req.params.releaseId);
+    const mergedForLinkCheck = {
+      ...(existingRel || {}),
+      ...(req.body || {}),
+      dspLinks: { ...(existingRel?.dspLinks || {}), ...(req.body?.dspLinks || {}) },
+      smartLinks: { ...(existingRel?.smartLinks || {}), ...(req.body?.smartLinks || {}) },
+    };
+    if (!resolveCanonicalReleaseLinks(mergedForLinkCheck).hasMainReleaseLink) {
+      return res.status(400).json({
+        error: "A valid Main Release Link is required before marking this release publicly live.",
+        code: "MAIN_RELEASE_LINK_REQUIRED",
       });
     }
   }
@@ -3744,9 +3862,13 @@ apiRouter.put(
     }
 
     const body = req.body || {};
-    const validDistStatuses = new Set(["not_started", "pending_delivery", "submitted", "live"]);
-    if (body.distributionStatus !== undefined && !validDistStatuses.has(body.distributionStatus)) {
+    if (body.distributionStatus !== undefined && !VALID_DISTRIBUTION_STATUSES.has(body.distributionStatus)) {
       return res.status(400).json({ error: "Invalid distributionStatus" });
+    }
+    if (body.distributionPath !== undefined && body.distributionPath !== "" && body.distributionPath !== null) {
+      if (body.distributionPath !== "independent" && body.distributionPath !== "keedohub_assisted") {
+        return res.status(400).json({ error: "Invalid distributionPath" });
+      }
     }
     const preSaveCheck = validateAssetUrlField(body.preSaveUrl, "preSaveUrl");
     if (!preSaveCheck.ok) return res.status(400).json({ error: preSaveCheck.error });
@@ -3772,8 +3894,25 @@ apiRouter.put(
       }
     }
 
+    if (body.distributionStatus === "live") {
+      const mergedCheck = {
+        ...targetRelease,
+        ...(body.smartLinkUrl !== undefined ? { smartLinkUrl: smartLinkCheck.value || "" } : {}),
+        dspLinks: { ...(targetRelease.dspLinks || {}), ...(body.dspLinks !== undefined ? sanitizedDspLinks : {}) },
+      };
+      if (!resolveCanonicalReleaseLinks(mergedCheck).hasMainReleaseLink) {
+        return res.status(400).json({
+          error: "A valid Main Release Link is required before marking this release publicly live.",
+          code: "MAIN_RELEASE_LINK_REQUIRED",
+        });
+      }
+    }
+
     const updated = db.updateRelease(releaseId, workspaceId, {
       ...(body.distributionStatus !== undefined ? { distributionStatus: body.distributionStatus } : {}),
+      ...(body.distributionPath !== undefined ? { distributionPath: body.distributionPath || undefined } : {}),
+      ...(body.distributionNotes !== undefined ? { distributionNotes: sanitizePlainText(String(body.distributionNotes || "")).slice(0, 600) } : {}),
+      ...(body.distributionRequestId !== undefined ? { distributionRequestId: sanitizePlainText(String(body.distributionRequestId || "")).slice(0, 80) || undefined } : {}),
       ...(body.preSaveUrl !== undefined ? { preSaveUrl: preSaveCheck.value || "" } : {}),
       ...(body.smartLinkUrl !== undefined ? { smartLinkUrl: smartLinkCheck.value || "" } : {}),
       ...(body.dspLinks !== undefined ? { dspLinks: sanitizedDspLinks } : {}),
@@ -3966,9 +4105,21 @@ apiRouter.post(
 
     try {
       const forceRegenerate = Boolean(req.body?.forceRegenerate);
+      const remixSeed =
+        typeof req.body?.remixSeed === "number" && Number.isFinite(req.body.remixSeed)
+          ? Math.trunc(req.body.remixSeed)
+          : undefined;
+      const ps = db.getPlatformSettings();
+      const autoApprove =
+        typeof ps?.productionConfig?.autoApproveSelfServeCampaigns === "boolean"
+          ? ps.productionConfig.autoApproveSelfServeCampaigns
+          : process.env.NODE_ENV !== "test";
+
       const result = await assembleReleaseCampaignPackage({
         releaseId,
         forceRegenerate,
+        remixSeed,
+        autoApprove,
         actor: {
           id: req.user!.id,
           name: req.user!.fullName || req.user!.email || "Artist",
@@ -4025,7 +4176,7 @@ apiRouter.get(
   requireAuth,
   requireWorkspaceAccess,
   requireWorkspaceIdentity("artist"),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const { workspaceId, releaseId, deliverableKey } = req.params;
     const format = String(req.query.format || "txt").toLowerCase();
     const variantId = typeof req.query.variantId === "string" ? req.query.variantId.trim() : undefined;
@@ -4041,6 +4192,23 @@ apiRouter.get(
     }
 
     const safeFilePrefix = `${release.id}_${deliverable.key}`.replace(/[^a-zA-Z0-9_-]/g, "_");
+    if (format === "mp4") {
+      if (deliverable.videoStatus !== "rendered_mp4" || !deliverable.videoPreviewUrl) {
+        return res.status(409).json({
+          error: "MP4 video export is unavailable because this item is storyboard-only until cleared master audio and cover artwork are rendered.",
+        });
+      }
+      const mp4FileName = String(deliverable.videoPreviewUrl).replace(/^\/uploads\/covers\//, "");
+      const hydratedPath = await hydrateCampaignMediaIfMissing(mp4FileName);
+      const diskPath = hydratedPath || resolveStoredCoverPath(mp4FileName);
+      if (!diskPath || !fs.existsSync(diskPath)) {
+        return res.status(404).json({ error: "Rendered MP4 file could not be found in storage." });
+      }
+      res.setHeader("Content-Type", "video/mp4");
+      res.setHeader("X-Content-Type-Options", "nosniff");
+      res.setHeader("Content-Disposition", `attachment; filename="${safeFilePrefix}.mp4"`);
+      return res.sendFile(diskPath);
+    }
     if (format === "png") {
       const variantPng = renderCampaignVariantPngBuffer({
         release,
@@ -4099,7 +4267,7 @@ apiRouter.put(
       });
     }
     try {
-      const updatedPkg = updatePromoPackDetails({
+      const updatedPkg = await updatePromoPackDetails({
         releaseId,
         details: req.body?.details || req.body || {},
         preserveApprovals: true,
@@ -8859,7 +9027,10 @@ apiRouter.get(
           releaseType: r.releaseType,
           releaseDate: r.releaseDate,
           releaseStatus: r.status,
-          distributionStatus: r.distributionStatus || "not_started",
+          distributionStatus: r.distributionStatus || "not_submitted",
+          distributionPath: r.distributionPath || undefined,
+          distributionNotes: r.distributionNotes || undefined,
+          distributionRequestId: r.distributionRequestId || undefined,
           preSaveUrl: r.preSaveUrl || r.preSaveLink || r.smartLinks?.presave,
           smartLinkUrl: r.smartLinkUrl || r.streamingLink || r.smartLinks?.custom,
           dspLinks: r.dspLinks || {},
@@ -8915,13 +9086,18 @@ apiRouter.post(
   requireAdmin(["super_admin", "admin"]),
   async (req: AuthenticatedRequest, res: Response) => {
     const { releaseId } = req.params;
-    const { forceRegenerate, simulateAiFailure, runAiCopyEnrichment } = req.body || {};
+    const { forceRegenerate, simulateAiFailure, runAiCopyEnrichment, remixSeed } = req.body || {};
     try {
       const result = await assembleReleaseCampaignPackage({
         releaseId,
         forceRegenerate: Boolean(forceRegenerate),
         simulateAiFailure: Boolean(simulateAiFailure),
         runAiCopyEnrichment: runAiCopyEnrichment !== false,
+        remixSeed:
+          typeof remixSeed === "number" && Number.isFinite(remixSeed)
+            ? Math.trunc(remixSeed)
+            : undefined,
+        autoApprove: false,
         actor: {
           id: req.user!.id,
           name: req.user!.fullName || req.user!.email || "Founder Studio Admin",
@@ -8969,7 +9145,7 @@ apiRouter.post(
       });
     }
     try {
-      const campaignPackage = reviewCampaignDeliverable({
+      const campaignPackage = await reviewCampaignDeliverable({
         releaseId,
         deliverableKey,
         action,
@@ -9077,7 +9253,7 @@ apiRouter.get(
   "/admin/production/campaigns/:releaseId/deliverables/:deliverableKey/export",
   requireAuth,
   requireAdmin(["super_admin", "admin", "support"]),
-  (req: AuthenticatedRequest, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     const { releaseId, deliverableKey } = req.params;
     const format = String(req.query.format || "txt").toLowerCase();
     const variantId = typeof req.query.variantId === "string" ? req.query.variantId.trim() : undefined;
@@ -9090,6 +9266,23 @@ apiRouter.get(
     if (!deliv) return res.status(404).json({ error: "Deliverable not found" });
 
     const safeFilePrefix = `${release.id}_${deliv.key}`.replace(/[^a-zA-Z0-9_-]/g, "_");
+    if (format === "mp4") {
+      if (deliv.videoStatus !== "rendered_mp4" || !deliv.videoPreviewUrl) {
+        return res.status(409).json({
+          error: "MP4 export unavailable: this deliverable is storyboard-only until cleared master audio and cover artwork are rendered.",
+        });
+      }
+      const mp4FileName = String(deliv.videoPreviewUrl).replace(/^\/uploads\/covers\//, "");
+      const hydratedPath = await hydrateCampaignMediaIfMissing(mp4FileName);
+      const diskPath = hydratedPath || resolveStoredCoverPath(mp4FileName);
+      if (!diskPath || !fs.existsSync(diskPath)) {
+        return res.status(404).json({ error: "Rendered MP4 file could not be found in storage." });
+      }
+      res.setHeader("Content-Type", "video/mp4");
+      res.setHeader("X-Content-Type-Options", "nosniff");
+      res.setHeader("Content-Disposition", `attachment; filename="${safeFilePrefix}.mp4"`);
+      return res.sendFile(diskPath);
+    }
     if (format === "png") {
       const variantPng = renderCampaignVariantPngBuffer({
         release,
@@ -9125,7 +9318,7 @@ apiRouter.put(
   async (req: AuthenticatedRequest, res: Response) => {
     const { releaseId } = req.params;
     try {
-      const campaignPackage = updatePromoPackDetails({
+      const campaignPackage = await updatePromoPackDetails({
         releaseId,
         details: req.body?.details || req.body || {},
         actor: {
@@ -9163,7 +9356,7 @@ apiRouter.post(
       });
     }
     try {
-      const campaignPackage = reviewPromoPackPost({
+      const campaignPackage = await reviewPromoPackPost({
         releaseId,
         postKey,
         action,

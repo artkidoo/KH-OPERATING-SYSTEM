@@ -4,8 +4,6 @@ import { WorkspaceModuleSkeleton } from "../skeletons/ModuleSkeletons";
 import { NativePromotionSlot } from "../culture/NativePromotionSlot";
 import { lazyWithRetry } from "../../utils/lazyWithRetry";
 import { useWorkspace } from "../../context/WorkspaceContext";
-import { useAuth } from "../../context/AuthContext";
-import { api } from "../../services/api";
 import {
   Disc3,
   Award,
@@ -88,7 +86,10 @@ export function CreativeDepartmentView({
               type="button"
               role="tab"
               aria-selected={artistTab === t.id}
-              onClick={() => setArtistTab(t.id)}
+              onClick={() => {
+                setArtistTab(t.id);
+                onNavigateSection(t.id);
+              }}
               className={`flex items-center gap-1.5 rounded-md px-3 py-2 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
                 artistTab === t.id
                   ? "bg-theme-accent text-white"

@@ -25,24 +25,12 @@ import {
   Check,
   Image as ImageIcon,
   MoreHorizontal,
-  Download,
-  ExternalLink,
-  Package,
-  Copy,
-  Link2,
-  Share2,
-  Trash2,
-  Mic2,
 } from "lucide-react";
 import {
   ArtistReleasePlan,
   CanonicalRolloutStage,
-  CollaboratorCreditItem,
-  PlaylistPitchItem,
   Release,
-  ReleaseAudioHookAngle,
   ReleaseDeliverableStatus,
-  ReleaseDspLinks,
   ReleaseTrack,
 } from "../../types";
 import {
@@ -54,6 +42,7 @@ import { ReleaseCampaignKitPanel } from "./ReleaseCampaignKitPanel";
 import { BundlePackThumbnail } from "./BundlePackThumbnail";
 import { resolveCanonicalReleaseCover } from "../../utils/canonicalCover";
 import { GenreSelector } from "./GenreSelector";
+import { computeFactualReleaseReadiness } from "../../utils/releaseOperations";
 
 type ReleaseStatusFilter = "all" | "draft" | "upcoming" | "active" | "released" | "archived";
 
@@ -421,26 +410,6 @@ export function ReleasesView({
   const [newAutoSeedStarterWorkflow, setNewAutoSeedStarterWorkflow] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  // Streaming & Release Links State
-  const [distStatus, setDistStatus] = useState<"not_started" | "pending_delivery" | "submitted" | "live">("not_started");
-  const [distPreSaveUrl, setDistPreSaveUrl] = useState("");
-  const [distSmartLinkUrl, setDistSmartLinkUrl] = useState("");
-  const [distDspLinks, setDistDspLinks] = useState<ReleaseDspLinks>({});
-  const [savingDistLinks, setSavingDistLinks] = useState(false);
-
-  // Release Promotion & Pitching State
-  const [promoWorkflowTab, setPromoWorkflowTab] = useState<"share" | "pitch" | "credits" | "hook">("share");
-  const [shareCopiedKey, setShareCopiedKey] = useState<string | null>(null);
-  const [newPitchName, setNewPitchName] = useState("");
-  const [newPitchCurator, setNewPitchCurator] = useState("");
-  const [newPitchPlatform, setNewPitchPlatform] = useState("Spotify");
-  const [newPitchNotes, setNewPitchNotes] = useState("");
-  const [newCollabName, setNewCollabName] = useState("");
-  const [newCollabRole, setNewCollabRole] = useState("Featured Artist");
-  const [newCollabHandle, setNewCollabHandle] = useState("");
-  const [hookForm, setHookForm] = useState<ReleaseAudioHookAngle>({});
-  const [savingPromoWorkflow, setSavingPromoWorkflow] = useState(false);
-
   const loadAvailableDroppedCovers = useCallback(
     async (releaseId?: string) => {
       if (!activeWorkspace?.id) return;
@@ -615,207 +584,6 @@ export function ReleasesView({
     setAudioStreamUrl(null);
     setAudioUploadProgress(0);
   }, [loadReleaseWorkspaceData]);
-
-  useEffect(() => {
-    if (!selectedRelease) return;
-    setDistStatus(selectedRelease.distributionStatus || "not_started");
-    setDistPreSaveUrl(selectedRelease.preSaveUrl || selectedRelease.preSaveLink || selectedRelease.smartLinks?.presave || "");
-    setDistSmartLinkUrl(selectedRelease.smartLinkUrl || selectedRelease.streamingLink || selectedRelease.smartLinks?.custom || "");
-    setDistDspLinks({
-      spotify: selectedRelease.dspLinks?.spotify || selectedRelease.smartLinks?.spotify || "",
-      appleMusic: selectedRelease.dspLinks?.appleMusic || selectedRelease.smartLinks?.appleMusic || "",
-      youtube: selectedRelease.dspLinks?.youtube || selectedRelease.smartLinks?.youtubeMusic || selectedRelease.smartLinks?.youtube || "",
-      audiomack: selectedRelease.dspLinks?.audiomack || selectedRelease.smartLinks?.audiomack || "",
-      boomplay: selectedRelease.dspLinks?.boomplay || selectedRelease.smartLinks?.boomplay || "",
-      deezer: selectedRelease.dspLinks?.deezer || selectedRelease.smartLinks?.deezer || "",
-      tidal: selectedRelease.dspLinks?.tidal || selectedRelease.smartLinks?.tidal || "",
-      distributorUrl: selectedRelease.dspLinks?.distributorUrl || "",
-    });
-    setHookForm(selectedRelease.audioHookAngle || {});
-  }, [selectedRelease?.id, selectedRelease?.updatedAt]);
-
-  const handleSaveDistributionLinks = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!selectedRelease?.id) return;
-    setSavingDistLinks(true);
-    try {
-      const cleanDsp: ReleaseDspLinks = {};
-      for (const [k, v] of Object.entries(distDspLinks)) {
-        const trimmed = typeof v === "string" ? v.trim() : "";
-        if (trimmed) (cleanDsp as Record<string, string>)[k] = trimmed;
-      }
-      await updateRelease(selectedRelease.id, {
-        distributionStatus: distStatus,
-        preSaveUrl: distPreSaveUrl.trim() || undefined,
-        smartLinkUrl: distSmartLinkUrl.trim() || undefined,
-        dspLinks: cleanDsp,
-      });
-      await loadAllReleases();
-      onNotify("Streaming & release links saved.", "success");
-    } catch (err: any) {
-      onNotify(err?.message || "Failed to save release links", "error");
-    } finally {
-      setSavingDistLinks(false);
-    }
-  };
-
-  const handleCopyPromoText = async (text: string, key: string, label: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
-      setShareCopiedKey(key);
-      setTimeout(() => setShareCopiedKey((prev) => (prev === key ? null : prev)), 1800);
-      onNotify(`${label} copied.`, "success");
-    } catch {
-      onNotify("Clipboard copy unavailable.", "error");
-    }
-  };
-
-  const handleAddPlaylistPitch = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!selectedRelease?.id || !newPitchName.trim()) return;
-    setSavingPromoWorkflow(true);
-    try {
-      const curatorOrChannel = [newPitchPlatform.trim(), newPitchCurator.trim()].filter(Boolean).join(" · ") || undefined;
-      const nextItem: PlaylistPitchItem = {
-        id: `pitch_${Date.now().toString(36)}`,
-        targetPlaylist: newPitchName.trim(),
-        curatorOrChannel,
-        pitchAngle: newPitchNotes.trim() || "Editorial & mood fit",
-        status: "planned",
-        notes: newPitchNotes.trim() || undefined,
-        updatedAt: new Date().toISOString(),
-      };
-      const updated = [...(selectedRelease.playlistPitches || []), nextItem];
-      await updateRelease(selectedRelease.id, { playlistPitches: updated });
-      setNewPitchName("");
-      setNewPitchCurator("");
-      setNewPitchNotes("");
-      await loadAllReleases();
-      onNotify("Playlist pitch target added.", "success");
-    } catch (err: any) {
-      onNotify(err?.message || "Failed to add playlist pitch", "error");
-    } finally {
-      setSavingPromoWorkflow(false);
-    }
-  };
-
-  const handleUpdatePitchStatus = async (pitchId: string, status: PlaylistPitchItem["status"]) => {
-    if (!selectedRelease?.id) return;
-    setSavingPromoWorkflow(true);
-    try {
-      const updated = (selectedRelease.playlistPitches || []).map((p) =>
-        p.id === pitchId
-          ? {
-              ...p,
-              status,
-              updatedAt: new Date().toISOString(),
-            }
-          : p
-      );
-      await updateRelease(selectedRelease.id, { playlistPitches: updated });
-      await loadAllReleases();
-    } catch (err: any) {
-      onNotify(err?.message || "Failed to update pitch status", "error");
-    } finally {
-      setSavingPromoWorkflow(false);
-    }
-  };
-
-  const handleRemovePitch = async (pitchId: string) => {
-    if (!selectedRelease?.id) return;
-    setSavingPromoWorkflow(true);
-    try {
-      const updated = (selectedRelease.playlistPitches || []).filter((p) => p.id !== pitchId);
-      await updateRelease(selectedRelease.id, { playlistPitches: updated });
-      await loadAllReleases();
-    } catch (err: any) {
-      onNotify(err?.message || "Failed to remove pitch entry", "error");
-    } finally {
-      setSavingPromoWorkflow(false);
-    }
-  };
-
-  const handleAddCollaboratorCredit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!selectedRelease?.id || !newCollabName.trim()) return;
-    setSavingPromoWorkflow(true);
-    try {
-      const nextCredit: CollaboratorCreditItem = {
-        id: `cred_${Date.now().toString(36)}`,
-        name: newCollabName.trim(),
-        role: newCollabRole.trim() || "Collaborator",
-        handle: newCollabHandle.trim() || undefined,
-        shareStatus: "pending",
-      };
-      const updated = [...(selectedRelease.collaboratorCredits || []), nextCredit];
-      await updateRelease(selectedRelease.id, { collaboratorCredits: updated });
-      setNewCollabName("");
-      setNewCollabHandle("");
-      await loadAllReleases();
-      onNotify("Collaborator credit added.", "success");
-    } catch (err: any) {
-      onNotify(err?.message || "Failed to add collaborator credit", "error");
-    } finally {
-      setSavingPromoWorkflow(false);
-    }
-  };
-
-  const handleCycleCreditStatus = async (creditId: string) => {
-    if (!selectedRelease?.id) return;
-    setSavingPromoWorkflow(true);
-    try {
-      const order: Array<"pending" | "ready" | "shared"> = ["pending", "ready", "shared"];
-      const updated = (selectedRelease.collaboratorCredits || []).map((c) => {
-        if (c.id !== creditId) return c;
-        const curr = c.shareStatus || "pending";
-        const next = order[(order.indexOf(curr) + 1) % order.length];
-        return { ...c, shareStatus: next };
-      });
-      await updateRelease(selectedRelease.id, { collaboratorCredits: updated });
-      await loadAllReleases();
-    } catch (err: any) {
-      onNotify(err?.message || "Failed to update collaborator share state", "error");
-    } finally {
-      setSavingPromoWorkflow(false);
-    }
-  };
-
-  const handleRemoveCredit = async (creditId: string) => {
-    if (!selectedRelease?.id) return;
-    setSavingPromoWorkflow(true);
-    try {
-      const updated = (selectedRelease.collaboratorCredits || []).filter((c) => c.id !== creditId);
-      await updateRelease(selectedRelease.id, { collaboratorCredits: updated });
-      await loadAllReleases();
-    } catch (err: any) {
-      onNotify(err?.message || "Failed to remove credit", "error");
-    } finally {
-      setSavingPromoWorkflow(false);
-    }
-  };
-
-  const handleSaveAudioHookAngle = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!selectedRelease?.id) return;
-    setSavingPromoWorkflow(true);
-    try {
-      await updateRelease(selectedRelease.id, {
-        audioHookAngle: {
-          hookTimestamp: hookForm.hookTimestamp?.trim() || undefined,
-          hookDurationSec: hookForm.hookDurationSec ? Number(hookForm.hookDurationSec) : undefined,
-          hookLine: hookForm.hookLine?.trim() || undefined,
-          campaignAngle: hookForm.campaignAngle?.trim() || undefined,
-          beatNotes: hookForm.beatNotes?.trim() || undefined,
-        },
-      });
-      await loadAllReleases();
-      onNotify("Short-form audio hook & rollout angle saved.", "success");
-    } catch (err: any) {
-      onNotify(err?.message || "Failed to save audio hook angle", "error");
-    } finally {
-      setSavingPromoWorkflow(false);
-    }
-  };
 
   const releaseTracks: ReleaseTrack[] = useMemo(() => {
     if (!selectedRelease) return [];
@@ -1473,9 +1241,9 @@ export function ReleasesView({
   const activeCoverUrl = canonicalCover.canonicalUrl;
   const coverMilestoneStatus = activeReleasePlan?.coverMilestone?.status || "not_requested";
 
-  const selectedReadiness = selectedRelease
-    ? getReleaseReadinessProgress(selectedRelease)
-    : { completed: 0, total: 5, pct: 0, criteria: [] };
+  const selectedFactualReadiness = selectedRelease
+    ? computeFactualReleaseReadiness(selectedRelease, assets)
+    : null;
 
   const deliverablesByStage = useMemo(() => {
     const items = (activeReleasePlan?.deliverables || []).filter((d) => !d.isCoverMilestone);
@@ -1610,7 +1378,6 @@ export function ReleasesView({
             <div className="grid grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-5">
               {filteredReleases.map((release) => {
                 const lifecycle = getLifecycleInfo(release);
-                const progress = getReleaseReadinessProgress(release);
                 const cardCoverUrl = resolveCanonicalReleaseCover({ release, assets }).canonicalUrl;
                 const tracksCount = Array.isArray(release.tracks)
                   ? release.tracks.length
@@ -1669,22 +1436,25 @@ export function ReleasesView({
                           </span>
                         </div>
 
-                        <div className="space-y-1">
-                          <div className="flex items-center justify-between text-[10px] sm:text-[11px] tabular-nums">
-                            <span className="font-semibold text-[var(--bento-muted)]">
-                              Readiness
-                            </span>
-                            <span className="font-mono font-bold text-[var(--bento-text)]">
-                              {progress.pct}%
-                            </span>
-                          </div>
-                          <div className="h-1.5 w-full rounded-full bg-[var(--bento-elevated)] overflow-hidden">
-                            <div
-                              className="h-full rounded-full bg-[var(--accent-color)] transition-all"
-                              style={{ width: `${progress.pct}%` }}
-                            />
-                          </div>
-                        </div>
+                        {(() => {
+                          const factual = computeFactualReleaseReadiness(release, assets);
+                          return (
+                            <div className="grid grid-cols-1 gap-1 pt-1 text-[10px] sm:text-[11px]">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-[var(--bento-subtle)]">Prep</span>
+                                <span className="font-mono font-semibold text-[var(--bento-text)] truncate">{factual.preparation.status}</span>
+                              </div>
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-[var(--bento-subtle)]">Distribution</span>
+                                <span className="font-mono font-semibold text-[var(--bento-text)] truncate">{factual.distribution.status}</span>
+                              </div>
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-[var(--bento-subtle)]">Campaign</span>
+                                <span className="font-mono font-semibold text-[var(--bento-text)] truncate">{factual.campaign.status}</span>
+                              </div>
+                            </div>
+                          );
+                        })()}
                       </div>
                     </div>
 
@@ -1924,55 +1694,65 @@ export function ReleasesView({
                     </p>
                   </div>
 
-                  {/* Desktop Launch Readiness Strip */}
-                  <div className="hidden sm:block space-y-1.5 pt-1 max-w-lg">
-                    <div className="flex items-center justify-between text-[11px] font-mono tabular-nums">
-                      <span className="text-[var(--bento-muted)] font-semibold uppercase tracking-[0.12em]">
-                        Launch Readiness
-                      </span>
-                      <span className="font-bold text-[var(--bento-text)]">
-                        {selectedReadiness.pct}% ({selectedReadiness.completed}/{selectedReadiness.total})
-                      </span>
-                    </div>
-                    <div className="grid grid-cols-5 gap-1.5" aria-hidden="true">
-                      {Array.from({ length: selectedReadiness.total }).map((_, idx) => (
+                  {/* Desktop Factual 3-Pillar Status Strip */}
+                  {selectedFactualReadiness && (
+                    <div className="hidden sm:grid grid-cols-3 gap-2 pt-1 max-w-xl">
+                      {[selectedFactualReadiness.preparation, selectedFactualReadiness.distribution, selectedFactualReadiness.campaign].map((pillar) => (
                         <div
-                          key={idx}
-                          className={`h-1.5 rounded-full transition-colors ${
-                            idx < selectedReadiness.completed
-                              ? "bg-[var(--accent-color)]"
-                              : "bg-[var(--bento-elevated)]"
-                          }`}
-                        />
+                          key={pillar.label}
+                          className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)]/60 px-2.5 py-2"
+                        >
+                          <p className="font-mono text-[9px] uppercase tracking-[0.12em] text-[var(--bento-subtle)]">
+                            {pillar.label}
+                          </p>
+                          <p className={`mt-0.5 text-xs font-bold truncate ${
+                            pillar.tone === "success"
+                              ? "text-emerald-400"
+                              : pillar.tone === "warning"
+                              ? "text-amber-400"
+                              : pillar.tone === "danger"
+                              ? "text-rose-400"
+                              : pillar.tone === "info"
+                              ? "text-sky-400"
+                              : "text-[var(--bento-text)]"
+                          }`}>
+                            {pillar.status}
+                          </p>
+                        </div>
                       ))}
                     </div>
-                  </div>
+                  )}
                 </div>
               </div>
 
-              {/* Mobile Launch Readiness Strip */}
-              <div className="sm:hidden space-y-1.5">
-                <div className="flex items-center justify-between text-[11px] font-mono tabular-nums">
-                  <span className="text-[var(--bento-muted)] font-semibold uppercase tracking-[0.1em]">
-                    Launch Readiness
-                  </span>
-                  <span className="font-bold text-[var(--bento-text)]">
-                    {selectedReadiness.pct}% ({selectedReadiness.completed}/{selectedReadiness.total})
-                  </span>
-                </div>
-                <div className="grid grid-cols-5 gap-1.5" aria-hidden="true">
-                  {Array.from({ length: selectedReadiness.total }).map((_, idx) => (
+              {/* Mobile Factual 3-Pillar Status Strip */}
+              {selectedFactualReadiness && (
+                <div className="sm:hidden grid grid-cols-3 gap-1.5">
+                  {[selectedFactualReadiness.preparation, selectedFactualReadiness.distribution, selectedFactualReadiness.campaign].map((pillar) => (
                     <div
-                      key={idx}
-                      className={`h-1.5 rounded-full transition-colors ${
-                        idx < selectedReadiness.completed
-                          ? "bg-[var(--accent-color)]"
-                          : "bg-[var(--bento-elevated)]"
-                      }`}
-                    />
+                      key={pillar.label}
+                      className="rounded-lg border border-[var(--bento-border)] bg-[var(--bento-bg)]/60 px-2 py-1.5"
+                    >
+                      <p className="font-mono text-[8px] uppercase tracking-[0.1em] text-[var(--bento-subtle)] truncate">
+                        {pillar.label.replace("Release ", "")}
+                      </p>
+                      <p className={`mt-0.5 text-[11px] font-bold truncate ${
+                        pillar.tone === "success"
+                          ? "text-emerald-400"
+                          : pillar.tone === "warning"
+                          ? "text-amber-400"
+                          : pillar.tone === "danger"
+                          ? "text-rose-400"
+                          : pillar.tone === "info"
+                          ? "text-sky-400"
+                          : "text-[var(--bento-text)]"
+                      }`}>
+                        {pillar.status}
+                      </p>
+                    </div>
                   ))}
                 </div>
-              </div>
+              )}
 
               {/* 4-Cell Editorial Spec Strip (Clean, Scannable Studio Data) */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-px rounded-xl border border-[var(--bento-border)] bg-[var(--bento-border)] overflow-hidden">
@@ -2480,673 +2260,6 @@ export function ReleasesView({
                 </div>
               </div>
             )}
-
-            {/* Final Deliverables (Dedicated Approved / Final Section) */}
-            {(() => {
-              const completedAddOns = deliverablesByStage
-                .flatMap((g) => g.items.map((it) => ({ ...it, stageLabel: g.label })))
-                .filter((it) => it.status === "approved" || it.status === "delivered");
-              const unlockedCampaignDeliverables = selectedRelease.campaignPackage?.deliverables || [];
-              const unlockedPromoPosts = selectedRelease.campaignPackage?.promoPack?.posts || [];
-              const campaignDelivered = Boolean(selectedRelease.campaignPackage?.delivered);
-              const promoPackReady = Boolean(
-                selectedRelease.campaignPackage?.promoPack?.enabled &&
-                  (campaignDelivered || unlockedPromoPosts.length > 0)
-              );
-              const hasAnyFinal =
-                Boolean(activeCoverUrl) ||
-                releaseTracks.length > 0 ||
-                campaignDelivered ||
-                unlockedCampaignDeliverables.length > 0 ||
-                unlockedPromoPosts.length > 0 ||
-                completedAddOns.length > 0;
-              if (!hasAnyFinal) return null;
-
-              return (
-                <section className="bento-card p-5 space-y-3.5" aria-label="Final Deliverables">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <h3 className="text-sm font-bold text-[var(--bento-text)] flex items-center gap-2">
-                        <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-                        <span>Final Deliverables</span>
-                      </h3>
-                      <p className="text-xs text-[var(--bento-muted)]">
-                        Approved, final assets ready to download and publish for {selectedRelease.title}.
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => onNavigateSection?.("promotion-deliverables")}
-                      className="inline-flex items-center gap-1 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-3 py-1.5 text-[11px] font-bold text-[var(--bento-text)] hover:border-[var(--accent-border)] cursor-pointer whitespace-nowrap"
-                    >
-                      <span>View All in Asset Vault</span>
-                      <ExternalLink className="w-3 h-3" />
-                    </button>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-                    {activeCoverUrl && (
-                      <div className="rounded-xl border border-emerald-500/25 bg-[var(--bento-bg)] p-3 flex items-center justify-between gap-3">
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          <img
-                            src={activeCoverUrl}
-                            alt={`${selectedRelease.title} Cover`}
-                            className="w-10 h-10 rounded-lg object-cover border border-[var(--bento-border)] shrink-0"
-                          />
-                          <div className="min-w-0">
-                            <p className="text-xs font-bold text-[var(--bento-text)] truncate">
-                              Cover Artwork Master
-                            </p>
-                            <p className="text-[10px] font-mono text-emerald-400">
-                              Approved / Final
-                            </p>
-                          </div>
-                        </div>
-                        <a
-                          href={activeCoverUrl}
-                          download
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 rounded-lg bg-[var(--bento-elevated)] border border-[var(--bento-border)] px-2.5 py-1.5 text-[11px] font-bold text-[var(--bento-text)] hover:border-[var(--accent-border)] shrink-0 whitespace-nowrap"
-                        >
-                          <Download className="w-3 h-3" />
-                          <span>Save</span>
-                        </a>
-                      </div>
-                    )}
-
-                    {promoPackReady && activeWorkspace?.id && (
-                      <div className="rounded-xl border border-emerald-500/25 bg-[var(--bento-bg)] p-3 flex items-center justify-between gap-3">
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          <div className="w-10 h-10 rounded-lg bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center text-emerald-400 shrink-0">
-                            <Package className="w-4 h-4" />
-                          </div>
-                          <div className="min-w-0">
-                            <p className="text-xs font-bold text-[var(--bento-text)] truncate">
-                              10-Post 1080×1080 Promo Pack
-                            </p>
-                            <p className="text-[10px] font-mono text-emerald-400">
-                              {unlockedPromoPosts.length >= 10
-                                ? "Approved / Final · ZIP"
-                                : `${unlockedPromoPosts.length}/10 Posters Unlocked`}
-                            </p>
-                          </div>
-                        </div>
-                        {unlockedPromoPosts.length >= 10 ? (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              void api.releases.downloadPromoPackZip(
-                                activeWorkspace.id,
-                                selectedRelease.id
-                              )
-                            }
-                            className="inline-flex items-center gap-1 rounded-lg bg-theme-accent px-2.5 py-1.5 text-[11px] font-bold text-white cursor-pointer shrink-0 whitespace-nowrap"
-                          >
-                            <Download className="w-3 h-3" />
-                            <span>ZIP</span>
-                          </button>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => onNavigateSection?.("promotion-deliverables")}
-                            className="inline-flex items-center gap-1 rounded-lg bg-[var(--bento-elevated)] border border-[var(--bento-border)] px-2.5 py-1.5 text-[11px] font-bold text-[var(--bento-text)] cursor-pointer shrink-0 whitespace-nowrap"
-                          >
-                            <span>Open</span>
-                            <ArrowRight className="w-3 h-3" />
-                          </button>
-                        )}
-                      </div>
-                    )}
-
-                    {unlockedCampaignDeliverables.slice(0, 6).map((item) => (
-                      <div
-                        key={`final-kit-${item.key}`}
-                        className="rounded-xl border border-emerald-500/25 bg-[var(--bento-bg)] p-3 flex items-center justify-between gap-3"
-                      >
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          {item.visualPreviewUrl && (
-                            <img
-                              src={item.visualPreviewUrl}
-                              alt={item.title}
-                              className="w-10 h-10 rounded-lg object-cover border border-[var(--bento-border)] shrink-0"
-                            />
-                          )}
-                          <div className="min-w-0">
-                            <p className="text-xs font-bold text-[var(--bento-text)] truncate">
-                              {item.title}
-                            </p>
-                            <p className="text-[10px] font-mono text-emerald-400 truncate">
-                              Approved / Final · {item.stageLabel}
-                            </p>
-                          </div>
-                        </div>
-                        {activeWorkspace?.id && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              void api.releases.downloadCampaignExport(
-                                activeWorkspace.id,
-                                selectedRelease.id,
-                                item.key,
-                                "png"
-                              )
-                            }
-                            className="inline-flex items-center gap-1 rounded-lg bg-[var(--bento-elevated)] border border-[var(--bento-border)] px-2.5 py-1.5 text-[11px] font-bold text-[var(--bento-text)] cursor-pointer shrink-0 whitespace-nowrap"
-                          >
-                            <Download className="w-3 h-3" />
-                            <span>PNG</span>
-                          </button>
-                        )}
-                      </div>
-                    ))}
-
-                    {completedAddOns.map((item) => (
-                      <div
-                        key={`final-${item.key}`}
-                        className="rounded-xl border border-emerald-500/25 bg-[var(--bento-bg)] p-3 flex items-center justify-between gap-3"
-                      >
-                        <div className="min-w-0">
-                          <p className="text-xs font-bold text-[var(--bento-text)] truncate">
-                            {item.title}
-                          </p>
-                          <p className="text-[10px] font-mono text-emerald-400 truncate">
-                            Approved / Final · {item.format || item.stageLabel}
-                          </p>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => onNavigateSection?.("promotion-deliverables")}
-                          className="inline-flex items-center gap-1 rounded-lg bg-[var(--bento-elevated)] border border-[var(--bento-border)] px-2.5 py-1.5 text-[11px] font-bold text-[var(--bento-text)] cursor-pointer shrink-0 whitespace-nowrap"
-                        >
-                          <span>Download</span>
-                          <ArrowRight className="w-3 h-3" />
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                </section>
-              );
-            })()}
-
-            {/* Streaming & Release Links */}
-            <section className="bento-card p-5 space-y-4" aria-label="Streaming and Release Links">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[var(--bento-border)] pb-3">
-                <div>
-                  <h3 className="text-sm font-bold text-[var(--bento-text)] flex items-center gap-2">
-                    <Link2 className="w-4 h-4 text-[var(--accent-pill-text)]" />
-                    <span>Streaming &amp; Release Links</span>
-                  </h3>
-                  <p className="text-xs text-[var(--bento-muted)]">
-                    Connect Pre-Save, Smart Link, and DSP URLs so public release hubs, SEO schema, and rollout copy stay accurate.
-                  </p>
-                </div>
-                {selectedRelease.distributionVerifiedAt && (
-                  <span className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-[10px] font-mono text-emerald-400 shrink-0 whitespace-nowrap">
-                    <ShieldCheck className="w-3 h-3" />
-                    Verified {selectedRelease.distributionVerifiedAt.slice(0, 10)}
-                  </span>
-                )}
-              </div>
-
-              <form onSubmit={handleSaveDistributionLinks} className="space-y-3">
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div>
-                    <label className="block text-[10px] font-mono uppercase text-[var(--bento-subtle)] mb-1">
-                      Distribution Status
-                    </label>
-                    <select
-                      value={distStatus}
-                      onChange={(e) => setDistStatus(e.target.value as any)}
-                      className="w-full rounded-xl border border-[var(--bento-border)] bg-[var(--bento-input)] px-3 py-2 text-xs text-[var(--bento-text)]"
-                    >
-                      <option value="not_started">Not Started</option>
-                      <option value="pending_delivery">Pending Delivery / URI</option>
-                      <option value="submitted">Submitted to Distributor</option>
-                      <option value="live">Live on DSPs</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block text-[10px] font-mono uppercase text-[var(--bento-subtle)] mb-1">
-                      Pre-Save URL
-                    </label>
-                    <input
-                      type="url"
-                      value={distPreSaveUrl}
-                      onChange={(e) => setDistPreSaveUrl(e.target.value)}
-                      placeholder="https://..."
-                      className="w-full rounded-xl border border-[var(--bento-border)] bg-[var(--bento-input)] px-3 py-2 text-xs text-[var(--bento-text)]"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[10px] font-mono uppercase text-[var(--bento-subtle)] mb-1">
-                      Smart Link / Fan Hub URL
-                    </label>
-                    <input
-                      type="url"
-                      value={distSmartLinkUrl}
-                      onChange={(e) => setDistSmartLinkUrl(e.target.value)}
-                      placeholder="https://..."
-                      className="w-full rounded-xl border border-[var(--bento-border)] bg-[var(--bento-input)] px-3 py-2 text-xs text-[var(--bento-text)]"
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
-                  {(
-                    [
-                      { key: "spotify", label: "Spotify" },
-                      { key: "appleMusic", label: "Apple Music" },
-                      { key: "youtube", label: "YouTube Music" },
-                      { key: "audiomack", label: "Audiomack" },
-                      { key: "boomplay", label: "Boomplay" },
-                      { key: "deezer", label: "Deezer" },
-                      { key: "tidal", label: "Tidal" },
-                      { key: "distributorUrl", label: "Distributor / Direct" },
-                    ] as const
-                  ).map((field) => (
-                    <div key={field.key}>
-                      <label className="block text-[10px] font-mono uppercase text-[var(--bento-subtle)] mb-1">
-                        {field.label}
-                      </label>
-                      <input
-                        type="url"
-                        value={(distDspLinks[field.key] as string) || ""}
-                        onChange={(e) =>
-                          setDistDspLinks((prev) => ({ ...prev, [field.key]: e.target.value }))
-                        }
-                        placeholder={`https://${field.key === "distributorUrl" ? "..." : `${field.key.toLowerCase()}.com/...`}`}
-                        className="w-full rounded-xl border border-[var(--bento-border)] bg-[var(--bento-input)] px-3 py-1.5 text-xs text-[var(--bento-text)]"
-                      />
-                    </div>
-                  ))}
-                </div>
-
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--bento-border)]">
-                  <span className="text-[11px] text-[var(--bento-muted)]">
-                    Links sync automatically to your public release page (/r/{selectedRelease.publicSlug || "slug"}) and KH / CULTURE dispatch.
-                  </span>
-                  <button
-                    type="submit"
-                    disabled={savingDistLinks}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-theme-accent px-4 py-2 text-xs font-bold text-white cursor-pointer disabled:opacity-50 whitespace-nowrap"
-                  >
-                    <Check className="w-3.5 h-3.5" />
-                    <span>{savingDistLinks ? "Saving Links..." : "Save Release Links"}</span>
-                  </button>
-                </div>
-              </form>
-            </section>
-
-            {/* Release Promotion & Pitching */}
-            <section className="bento-card p-5 space-y-4" aria-label="Release Promotion and Pitching">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[var(--bento-border)] pb-3">
-                <div>
-                  <h3 className="text-sm font-bold text-[var(--bento-text)] flex items-center gap-2">
-                    <Share2 className="w-4 h-4 text-[var(--accent-pill-text)]" />
-                    <span>Release Promotion &amp; Pitching</span>
-                  </h3>
-                  <p className="text-xs text-[var(--bento-muted)]">
-                    Direct launch workflows beyond artwork—share copy, playlist pitches, collaborator credits, and your short-form audio hook.
-                  </p>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {(
-                    [
-                      { id: "share", label: "Share Helper" },
-                      { id: "pitch", label: `Playlist Pitching (${selectedRelease.playlistPitches?.length || 0})` },
-                      { id: "credits", label: `Credits (${selectedRelease.collaboratorCredits?.length || 0})` },
-                      { id: "hook", label: "Audio Hook" },
-                    ] as const
-                  ).map((tab) => (
-                    <button
-                      key={tab.id}
-                      type="button"
-                      onClick={() => setPromoWorkflowTab(tab.id)}
-                      className={`rounded-lg px-2.5 py-1.5 text-[11px] font-bold cursor-pointer whitespace-nowrap ${
-                        promoWorkflowTab === tab.id
-                          ? "bg-theme-accent text-white"
-                          : "border border-[var(--bento-border)] bg-[var(--bento-elevated)] text-[var(--bento-muted)] hover:text-[var(--bento-text)]"
-                      }`}
-                    >
-                      {tab.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {promoWorkflowTab === "share" && (() => {
-                const publicPageUrl =
-                  selectedRelease.publicEnabled && selectedRelease.publicSlug && typeof window !== "undefined"
-                    ? `${window.location.origin}/r/${encodeURIComponent(selectedRelease.publicSlug)}`
-                    : "";
-                const shareTargetUrl =
-                  distSmartLinkUrl ||
-                  distDspLinks.spotify ||
-                  distPreSaveUrl ||
-                  publicPageUrl ||
-                  "";
-                const creditsText =
-                  selectedRelease.collaboratorCredits && selectedRelease.collaboratorCredits.length > 0
-                    ? `Credits: ${selectedRelease.collaboratorCredits
-                        .map((c) => (c.handle ? `${c.name} (${c.handle})` : c.name))
-                        .join(" · ")}`
-                    : "";
-                const captionText = [
-                  `"${selectedRelease.title}" (${selectedRelease.releaseType || "Single"}) by ${selectedRelease.artistName}${
-                    distStatus === "live"
-                      ? " is OUT NOW everywhere."
-                      : distPreSaveUrl
-                        ? " is open for Pre-Save now."
-                        : selectedRelease.releaseDate
-                          ? ` drops ${selectedRelease.releaseDate}.`
-                          : "."
-                  }`,
-                  hookForm.hookLine ? `“${hookForm.hookLine}”` : "",
-                  creditsText,
-                  shareTargetUrl ? `Listen / Pre-Save: ${shareTargetUrl}` : "",
-                ]
-                  .filter(Boolean)
-                  .join("\n\n");
-
-                return (
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <div className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-4 space-y-2.5">
-                      <p className="text-[11px] font-mono uppercase text-[var(--bento-subtle)] font-bold">
-                        Primary Share Link
-                      </p>
-                      <p className="text-xs text-[var(--bento-text)] font-mono break-all">
-                        {shareTargetUrl || "Add a Smart Link, Pre-Save URL, or enable your Public Release Page above."}
-                      </p>
-                      {shareTargetUrl && (
-                        <button
-                          type="button"
-                          onClick={() => void handleCopyPromoText(shareTargetUrl, "share_url", "Release link")}
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-3 py-1.5 text-xs font-bold text-[var(--bento-text)] cursor-pointer"
-                        >
-                          {shareCopiedKey === "share_url" ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-                          <span>Copy Link</span>
-                        </button>
-                      )}
-                    </div>
-
-                    <div className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)] p-4 space-y-2.5">
-                      <p className="text-[11px] font-mono uppercase text-[var(--bento-subtle)] font-bold">
-                        Ready-to-Post Announcement Caption
-                      </p>
-                      <p className="text-xs text-[var(--bento-muted)] whitespace-pre-line leading-relaxed">
-                        {captionText}
-                      </p>
-                      <button
-                        type="button"
-                        onClick={() => void handleCopyPromoText(captionText, "share_cap", "Announcement caption")}
-                        className="inline-flex items-center gap-1.5 rounded-lg bg-theme-accent px-3 py-1.5 text-xs font-bold text-white cursor-pointer"
-                      >
-                        {shareCopiedKey === "share_cap" ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                        <span>Copy Launch Caption</span>
-                      </button>
-                    </div>
-                  </div>
-                );
-              })()}
-
-              {promoWorkflowTab === "pitch" && (
-                <div className="space-y-3">
-                  <form onSubmit={handleAddPlaylistPitch} className="grid grid-cols-1 sm:grid-cols-4 gap-2">
-                    <input
-                      type="text"
-                      required
-                      value={newPitchName}
-                      onChange={(e) => setNewPitchName(e.target.value)}
-                      placeholder="Playlist or editorial desk *"
-                      className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-input)] px-3 py-2 text-xs text-[var(--bento-text)]"
-                    />
-                    <input
-                      type="text"
-                      value={newPitchCurator}
-                      onChange={(e) => setNewPitchCurator(e.target.value)}
-                      placeholder="Curator / editor name"
-                      className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-input)] px-3 py-2 text-xs text-[var(--bento-text)]"
-                    />
-                    <input
-                      type="text"
-                      value={newPitchPlatform}
-                      onChange={(e) => setNewPitchPlatform(e.target.value)}
-                      placeholder="Platform (Spotify, Apple...)"
-                      className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-input)] px-3 py-2 text-xs text-[var(--bento-text)]"
-                    />
-                    <div className="flex gap-2">
-                      <input
-                        type="text"
-                        value={newPitchNotes}
-                        onChange={(e) => setNewPitchNotes(e.target.value)}
-                        placeholder="Pitch angle / mood"
-                        className="flex-1 min-w-0 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-input)] px-3 py-2 text-xs text-[var(--bento-text)]"
-                      />
-                      <button
-                        type="submit"
-                        disabled={savingPromoWorkflow}
-                        className="rounded-xl bg-theme-accent px-3 py-2 text-xs font-bold text-white cursor-pointer disabled:opacity-50 shrink-0"
-                      >
-                        Add
-                      </button>
-                    </div>
-                  </form>
-
-                  {(selectedRelease.playlistPitches || []).length === 0 ? (
-                    <p className="text-xs text-[var(--bento-muted)]">
-                      No playlist or curator pitches logged yet. Track Spotify for Artists, Apple Music, or independent curator outreach here.
-                    </p>
-                  ) : (
-                    <div className="divide-y divide-[var(--bento-border)] rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)]">
-                      {(selectedRelease.playlistPitches || []).map((pitch) => (
-                        <div key={pitch.id} className="p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
-                          <div className="min-w-0">
-                            <p className="font-bold text-[var(--bento-text)]">
-                              {pitch.targetPlaylist}
-                              {pitch.curatorOrChannel ? ` · ${pitch.curatorOrChannel}` : ""}
-                            </p>
-                            <p className="text-[11px] text-[var(--bento-muted)]">
-                              {pitch.pitchAngle || "Editorial pitch"}
-                              {pitch.updatedAt ? ` · Updated ${pitch.updatedAt.slice(0, 10)}` : ""}
-                              {pitch.notes && pitch.notes !== pitch.pitchAngle ? ` — ${pitch.notes}` : ""}
-                            </p>
-                          </div>
-                          <div className="flex items-center gap-2 shrink-0">
-                            <select
-                              value={pitch.status}
-                              disabled={savingPromoWorkflow}
-                              onChange={(e) => void handleUpdatePitchStatus(pitch.id, e.target.value as any)}
-                              className="rounded-lg border border-[var(--bento-border)] bg-[var(--bento-input)] px-2 py-1 text-[11px] font-semibold text-[var(--bento-text)]"
-                            >
-                              <option value="planned">Planned</option>
-                              <option value="pitched">Pitched</option>
-                              <option value="added">Added</option>
-                              <option value="declined">Declined</option>
-                            </select>
-                            <button
-                              type="button"
-                              disabled={savingPromoWorkflow}
-                              onClick={() => void handleRemovePitch(pitch.id)}
-                              className="p-1.5 rounded-lg border border-[var(--bento-border)] text-[var(--bento-muted)] hover:text-rose-400 cursor-pointer"
-                              aria-label="Remove pitch"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {promoWorkflowTab === "credits" && (
-                <div className="space-y-3">
-                  <form onSubmit={handleAddCollaboratorCredit} className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                    <input
-                      type="text"
-                      required
-                      value={newCollabName}
-                      onChange={(e) => setNewCollabName(e.target.value)}
-                      placeholder="Collaborator name *"
-                      className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-input)] px-3 py-2 text-xs text-[var(--bento-text)]"
-                    />
-                    <input
-                      type="text"
-                      required
-                      value={newCollabRole}
-                      onChange={(e) => setNewCollabRole(e.target.value)}
-                      placeholder="Role (Producer, Mix, Feature...)"
-                      className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-input)] px-3 py-2 text-xs text-[var(--bento-text)]"
-                    />
-                    <div className="flex gap-2">
-                      <input
-                        type="text"
-                        value={newCollabHandle}
-                        onChange={(e) => setNewCollabHandle(e.target.value)}
-                        placeholder="@social_handle (optional)"
-                        className="flex-1 min-w-0 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-input)] px-3 py-2 text-xs text-[var(--bento-text)]"
-                      />
-                      <button
-                        type="submit"
-                        disabled={savingPromoWorkflow}
-                        className="rounded-xl bg-theme-accent px-3 py-2 text-xs font-bold text-white cursor-pointer disabled:opacity-50 shrink-0"
-                      >
-                        Add
-                      </button>
-                    </div>
-                  </form>
-
-                  {(selectedRelease.collaboratorCredits || []).length === 0 ? (
-                    <p className="text-xs text-[var(--bento-muted)]">
-                      Add producers, engineers, featured artists, or visual directors so credits appear on your public release page and rollout announcements.
-                    </p>
-                  ) : (
-                    <div className="divide-y divide-[var(--bento-border)] rounded-xl border border-[var(--bento-border)] bg-[var(--bento-bg)]">
-                      {(selectedRelease.collaboratorCredits || []).map((cred) => (
-                        <div key={cred.id} className="p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
-                          <div className="min-w-0">
-                            <p className="font-bold text-[var(--bento-text)]">
-                              {cred.name} <span className="font-normal text-[var(--bento-muted)]">· {cred.role}</span>
-                            </p>
-                            {cred.handle && (
-                              <p className="text-[11px] font-mono text-[var(--bento-subtle)]">{cred.handle}</p>
-                            )}
-                          </div>
-                          <div className="flex items-center gap-2 shrink-0">
-                            <button
-                              type="button"
-                              disabled={savingPromoWorkflow}
-                              onClick={() => void handleCycleCreditStatus(cred.id)}
-                              className="rounded-lg border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-2.5 py-1 text-[10px] font-mono uppercase text-[var(--bento-text)] cursor-pointer"
-                            >
-                              Kit: {cred.shareStatus || "pending"}
-                            </button>
-                            <button
-                              type="button"
-                              disabled={savingPromoWorkflow}
-                              onClick={() => void handleRemoveCredit(cred.id)}
-                              className="p-1.5 rounded-lg border border-[var(--bento-border)] text-[var(--bento-muted)] hover:text-rose-400 cursor-pointer"
-                              aria-label="Remove collaborator credit"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {promoWorkflowTab === "hook" && (
-                <form onSubmit={handleSaveAudioHookAngle} className="space-y-3">
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                    <div>
-                      <label className="block text-[10px] font-mono uppercase text-[var(--bento-subtle)] mb-1">
-                        Hook Timestamp
-                      </label>
-                      <input
-                        type="text"
-                        value={hookForm.hookTimestamp || ""}
-                        onChange={(e) => setHookForm((p) => ({ ...p, hookTimestamp: e.target.value }))}
-                        placeholder="e.g. 0:42"
-                        className="w-full rounded-xl border border-[var(--bento-border)] bg-[var(--bento-input)] px-3 py-2 text-xs text-[var(--bento-text)]"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[10px] font-mono uppercase text-[var(--bento-subtle)] mb-1">
-                        Clip Duration (sec)
-                      </label>
-                      <input
-                        type="number"
-                        min={3}
-                        max={90}
-                        value={hookForm.hookDurationSec ?? ""}
-                        onChange={(e) =>
-                          setHookForm((p) => ({
-                            ...p,
-                            hookDurationSec: e.target.value ? Number(e.target.value) : undefined,
-                          }))
-                        }
-                        placeholder="15"
-                        className="w-full rounded-xl border border-[var(--bento-border)] bg-[var(--bento-input)] px-3 py-2 text-xs text-[var(--bento-text)]"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[10px] font-mono uppercase text-[var(--bento-subtle)] mb-1">
-                        Key Lyric / Vocal Cue
-                      </label>
-                      <input
-                        type="text"
-                        value={hookForm.hookLine || ""}
-                        onChange={(e) => setHookForm((p) => ({ ...p, hookLine: e.target.value }))}
-                        placeholder="Opening hook line for Reels / TikTok"
-                        className="w-full rounded-xl border border-[var(--bento-border)] bg-[var(--bento-input)] px-3 py-2 text-xs text-[var(--bento-text)]"
-                      />
-                    </div>
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-[10px] font-mono uppercase text-[var(--bento-subtle)] mb-1">
-                        Short-Form Video Angle
-                      </label>
-                      <input
-                        type="text"
-                        value={hookForm.campaignAngle || ""}
-                        onChange={(e) => setHookForm((p) => ({ ...p, campaignAngle: e.target.value }))}
-                        placeholder="e.g. Late-night studio drive / POV lyric reveal"
-                        className="w-full rounded-xl border border-[var(--bento-border)] bg-[var(--bento-input)] px-3 py-2 text-xs text-[var(--bento-text)]"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[10px] font-mono uppercase text-[var(--bento-subtle)] mb-1">
-                        Tempo / Beat Cue Notes
-                      </label>
-                      <input
-                        type="text"
-                        value={hookForm.beatNotes || ""}
-                        onChange={(e) => setHookForm((p) => ({ ...p, beatNotes: e.target.value }))}
-                        placeholder="e.g. Drop enters cleanly on bar 4"
-                        className="w-full rounded-xl border border-[var(--bento-border)] bg-[var(--bento-input)] px-3 py-2 text-xs text-[var(--bento-text)]"
-                      />
-                    </div>
-                  </div>
-                  <div className="flex justify-end">
-                    <button
-                      type="submit"
-                      disabled={savingPromoWorkflow}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-theme-accent px-4 py-2 text-xs font-bold text-white cursor-pointer disabled:opacity-50"
-                    >
-                      <Mic2 className="w-3.5 h-3.5" />
-                      <span>{savingPromoWorkflow ? "Saving..." : "Save Audio Hook Angle"}</span>
-                    </button>
-                  </div>
-                </form>
-              )}
-            </section>
 
             {/* Categorized Release Rollout Deliverables (Pre-staged by phase, preserving pack thumbnails) */}
             {(() => {

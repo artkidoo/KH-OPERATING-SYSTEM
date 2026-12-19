@@ -167,11 +167,11 @@ export function WorkspaceShell({
   const currentGroup = primaryGroupForSection(section);
 
   const myWorkSubTabForSection = (s: ShellSection): MyWorkSubTab => {
+    if (s === "library") return "library";
     if (s === "review") return "review";
     if (s === "projects") return "projects";
-    if (s === "library") return "library";
     if (s === "requests") return "requests";
-    return "overview";
+    return "work-desk";
   };
 
   interface BreadcrumbItem {

@@ -1033,6 +1033,13 @@ export const api = {
       });
     },
 
+    update: async (workspaceId: string, assetId: string, updates: Partial<Asset>) => {
+      return request<{ asset: Asset }>(`/api/workspaces/${workspaceId}/assets/${assetId}`, {
+        method: "PUT",
+        body: JSON.stringify(updates),
+      });
+    },
+
     delete: async (workspaceId: string, assetId: string) => {
       return request<{ message: string }>(`/api/workspaces/${workspaceId}/assets/${assetId}`, {
         method: "DELETE",
@@ -1385,7 +1392,11 @@ export const api = {
       );
     },
 
-    requestCampaignKit: async (workspaceId: string, releaseId: string, options?: { forceRegenerate?: boolean }) => {
+    requestCampaignKit: async (
+      workspaceId: string,
+      releaseId: string,
+      options?: { forceRegenerate?: boolean; remixSeed?: number }
+    ) => {
       return request<{
         success: boolean;
         reused: boolean;
@@ -2473,7 +2484,7 @@ export const api = {
           };
         }>(`/api/admin/production/campaigns`);
       },
-      assemble: async (releaseId: string, options?: { forceRegenerate?: boolean }) => {
+      assemble: async (releaseId: string, options?: { forceRegenerate?: boolean; remixSeed?: number }) => {
         return request<{
           success: boolean;
           reused: boolean;
@@ -2599,6 +2610,7 @@ export const api = {
         releaseId: string,
         payload: {
           distributionStatus?: Release['distributionStatus'];
+          distributionNotes?: string;
           preSaveUrl?: string;
           smartLinkUrl?: string;
           dspLinks?: Release['dspLinks'];

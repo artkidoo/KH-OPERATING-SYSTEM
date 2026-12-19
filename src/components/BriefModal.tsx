@@ -1,12 +1,12 @@
 import React, { useState } from "react";
-import { X, Send, ShieldCheck, Music2, CalendarClock, Sparkles } from "lucide-react";
+import { X, Send, ShieldCheck, Music2, CalendarClock, Sparkles, Copy, Check } from "lucide-react";
 import { usePublicBrandContact } from "../hooks/usePublicBrandContact";
 
 interface BriefModalProps {
   isOpen: boolean;
   onClose: () => void;
   onNotify: (msg: string, type?: "success" | "info" | "error") => void;
-  initialProjectType?: "artist" | "brand";
+  initialProjectType?: "artist";
 }
 
 const PROJECT_OPTIONS = {
@@ -47,11 +47,15 @@ export const BriefModal: React.FC<BriefModalProps> = ({
   const [budget, setBudget] = useState("₦30,000 - ₦80,000 ($40 - $100)");
   const [timeline, setTimeline] = useState("Flexible");
   const [details, setDetails] = useState("");
+  const [readyBrief, setReadyBrief] = useState<{ message: string; whatsappUrl: string } | null>(null);
+  const [copiedBrief, setCopiedBrief] = useState(false);
 
   React.useEffect(() => {
     if (!isOpen) return;
     setProjectType("artist");
     setService(PROJECT_OPTIONS.artist[0]);
+    setReadyBrief(null);
+    setCopiedBrief(false);
   }, [isOpen]);
 
   if (!isOpen) return null;
@@ -85,25 +89,24 @@ ${details || "Standard high-priority artist production request."}
 
 — Sent via Keedohub Artist OS Brief Portal`;
 
-    const whatsappWindow = window.open(
-      `${publicContact.whatsappHref}?text=${encodeURIComponent(message)}`,
-      "_blank"
-    );
-    if (!whatsappWindow) {
-      onNotify(
-        publicContact.officialEmail
-          ? `Your browser blocked WhatsApp. Allow pop-ups to continue, or contact ${publicContact.officialEmail}.`
-          : "Your browser blocked WhatsApp. Allow pop-ups to continue, or submit an inquiry on our Contact page.",
-        "error"
-      );
-      return;
-    }
-    whatsappWindow.opener = null;
+    const whatsappUrl = `${publicContact.whatsappHref}?text=${encodeURIComponent(message)}`;
+    setReadyBrief({ message, whatsappUrl });
     onNotify(
-      "WhatsApp opened with your brief. Review it there and press Send to contact KeedoHub.",
-      "info"
+      "Your brief is ready. Open WhatsApp below or copy it to send to KeedoHub.",
+      "success"
     );
-    onClose();
+  };
+
+  const handleCopyBrief = async () => {
+    if (!readyBrief) return;
+    try {
+      await navigator.clipboard.writeText(readyBrief.message);
+      setCopiedBrief(true);
+      setTimeout(() => setCopiedBrief(false), 1800);
+      onNotify("Brief copied to clipboard.", "success");
+    } catch {
+      onNotify("Clipboard copy unavailable in this browser.", "error");
+    }
   };
 
   return (
@@ -289,19 +292,51 @@ ${details || "Standard high-priority artist production request."}
             />
           </div>
 
-          <div className="pt-1">
-            <button
-              id="brief-submit-btn"
-              type="submit"
-              className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-theme-accent px-4 py-3 text-center text-xs sm:text-sm font-['Space_Grotesk'] font-bold tracking-wide shadow-lg transition-opacity hover:opacity-95 cursor-pointer"
-            >
-              <Send className="h-4 w-4 shrink-0" />
-              <span className="min-w-0">
-                Continue in WhatsApp{" "}
-                <span className="whitespace-nowrap">({publicContact.whatsappNumber})</span>
-              </span>
-            </button>
-          </div>
+          {readyBrief ? (
+            <div className="space-y-2.5 pt-1">
+              <div className="flex flex-col sm:flex-row gap-2">
+                <a
+                  href={readyBrief.whatsappUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() => onClose()}
+                  className="flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-theme-accent px-4 py-3 text-center text-xs sm:text-sm font-['Space_Grotesk'] font-bold tracking-wide text-white shadow-lg transition-opacity hover:opacity-95"
+                >
+                  <Send className="h-4 w-4 shrink-0" />
+                  <span>Open WhatsApp ({publicContact.whatsappNumber})</span>
+                </a>
+                <button
+                  type="button"
+                  onClick={handleCopyBrief}
+                  className="flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)] px-4 py-3 text-xs font-bold text-[var(--bento-text)] cursor-pointer hover:border-[var(--accent-border)]"
+                >
+                  {copiedBrief ? <Check className="h-4 w-4 text-emerald-400" /> : <Copy className="h-4 w-4" />}
+                  <span>{copiedBrief ? "Copied" : "Copy Brief"}</span>
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={() => setReadyBrief(null)}
+                className="w-full text-[11px] font-semibold text-[var(--bento-muted)] hover:text-[var(--bento-text)] cursor-pointer"
+              >
+                Edit Brief Details
+              </button>
+            </div>
+          ) : (
+            <div className="pt-1">
+              <button
+                id="brief-submit-btn"
+                type="submit"
+                className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-theme-accent px-4 py-3 text-center text-xs sm:text-sm font-['Space_Grotesk'] font-bold tracking-wide shadow-lg transition-opacity hover:opacity-95 cursor-pointer"
+              >
+                <Send className="h-4 w-4 shrink-0" />
+                <span className="min-w-0">
+                  Prepare Brief for WhatsApp{" "}
+                  <span className="whitespace-nowrap">({publicContact.whatsappNumber})</span>
+                </span>
+              </button>
+            </div>
+          )}
 
           <div className="text-[10px] font-mono text-[var(--bento-muted)] text-center flex items-center justify-center gap-1.5 pt-1">
             <ShieldCheck className="w-3.5 h-3.5 text-emerald-500 shrink-0" />

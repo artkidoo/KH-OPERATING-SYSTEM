@@ -21,6 +21,10 @@ import {
   validateReleaseDateInput,
 } from "./domain/artistReleaseOS";
 import {
+  resolveCanonicalReleaseLinks,
+  resolveSafeTimezone,
+} from "../src/utils/releaseOperations";
+import {
   RESERVED_BRAND_PUBLIC_SLUGS,
   applyBrandDnaPatch,
   normalizeBrandDnaRecord,
@@ -635,7 +639,10 @@ export interface ReleaseRecord {
   targetPlatforms?: string[];
   streamingLink?: string;
   preSaveLink?: string;
-  distributionStatus?: 'not_started' | 'pending_delivery' | 'submitted' | 'live';
+  distributionStatus?: 'not_started' | 'not_submitted' | 'pending_delivery' | 'submitted' | 'processing' | 'live' | 'rejected' | 'delayed';
+  distributionPath?: 'independent' | 'keedohub_assisted';
+  distributionNotes?: string;
+  distributionRequestId?: string;
   preSaveUrl?: string;
   smartLinkUrl?: string;
   dspLinks?: {
@@ -1881,6 +1888,7 @@ export interface ProductionConfigRecord {
   requestCategories: string[];
   assetDefinitionHints: { category: string; count: number }[];
   revisionLimits: { plan: string; limit: number }[];
+  autoApproveSelfServeCampaigns?: boolean;
 }
 
 export const DEFAULT_PRODUCTION_PLAN_CONFIGS: ProductionPlanConfigRecord[] = [
@@ -4285,6 +4293,37 @@ export class Database {
     return sanitizeAssetRecord(asset);
   }
 
+  public updateAsset(
+    assetId: string,
+    workspaceId: string,
+    updates: Partial<AssetRecord>
+  ): AssetRecord | null {
+    const asset = (this.data.assets || []).find(
+      (a) => a.id === assetId && a.workspaceId === workspaceId
+    );
+    if (!asset) return null;
+
+    if (updates.name !== undefined) asset.name = updates.name;
+    if (updates.category !== undefined) asset.category = updates.category;
+    if (updates.url !== undefined) asset.url = updates.url;
+    if (updates.dimensions !== undefined) asset.dimensions = updates.dimensions;
+    if (updates.tags !== undefined) asset.tags = updates.tags;
+    if (updates.projectId !== undefined) asset.projectId = updates.projectId;
+    if (updates.releaseId !== undefined) asset.releaseId = updates.releaseId;
+    if (updates.folderId !== undefined) asset.folderId = updates.folderId;
+    if (updates.folderName !== undefined) asset.folderName = updates.folderName;
+    if (updates.archived !== undefined) asset.archived = updates.archived;
+    if (updates.metadata && typeof updates.metadata === "object") {
+      asset.metadata = {
+        ...(asset.metadata || {}),
+        ...updates.metadata,
+      };
+    }
+
+    this.save();
+    return sanitizeAssetRecord(asset);
+  }
+
   private syncPrimaryTrackToReleaseLegacyFields(release: ReleaseRecord): void {
     const tracks = Array.isArray(release.tracks) ? [...release.tracks].sort((a, b) => a.trackNumber - b.trackNumber) : [];
     release.tracks = tracks.map((t, idx) => ({ ...t, trackNumber: idx + 1 }));
@@ -5062,11 +5101,12 @@ export class Database {
       referenceImages: Array.isArray(releaseData.referenceImages) ? releaseData.referenceImages : [],
       distributionStatus:
         releaseData.distributionStatus ||
-        (resolvedSmartLinkUrl || Object.values(mergedDspLinks).some(Boolean)
-          ? "live"
-          : resolvedPreSaveUrl
+        (resolvedPreSaveUrl
           ? "submitted"
-          : "not_started"),
+          : "not_submitted"),
+      distributionPath: releaseData.distributionPath,
+      distributionNotes: releaseData.distributionNotes,
+      distributionRequestId: releaseData.distributionRequestId,
       preSaveUrl: resolvedPreSaveUrl,
       preSaveLink: resolvedPreSaveUrl || releaseData.preSaveLink,
       smartLinkUrl: resolvedSmartLinkUrl,
@@ -5780,11 +5820,11 @@ export class Database {
         coverUrl: rel.coverUrl || undefined,
         songStory: rel.songStory || undefined,
         tracks,
-        streamingLink: rel.smartLinkUrl || rel.streamingLink || mergedDspLinks.spotify || undefined,
-        preSaveLink: rel.preSaveUrl || rel.preSaveLink || mergedSmartLinks.presave || undefined,
-        distributionStatus: rel.distributionStatus || "not_started",
-        preSaveUrl: rel.preSaveUrl || rel.preSaveLink || mergedSmartLinks.presave || undefined,
-        smartLinkUrl: rel.smartLinkUrl || rel.streamingLink || mergedSmartLinks.custom || undefined,
+        streamingLink: resolveCanonicalReleaseLinks({ ...rel, dspLinks: mergedDspLinks, smartLinks: mergedSmartLinks }).mainReleaseLink || rel.smartLinkUrl || rel.streamingLink || mergedDspLinks.spotify || undefined,
+        preSaveLink: resolveCanonicalReleaseLinks({ ...rel, dspLinks: mergedDspLinks, smartLinks: mergedSmartLinks }).preSaveLink || rel.preSaveUrl || rel.preSaveLink || mergedSmartLinks.presave || undefined,
+        distributionStatus: rel.distributionStatus || "not_submitted",
+        preSaveUrl: resolveCanonicalReleaseLinks({ ...rel, dspLinks: mergedDspLinks, smartLinks: mergedSmartLinks }).preSaveLink || rel.preSaveUrl || rel.preSaveLink || mergedSmartLinks.presave || undefined,
+        smartLinkUrl: resolveCanonicalReleaseLinks({ ...rel, dspLinks: mergedDspLinks, smartLinks: mergedSmartLinks }).mainReleaseLink || rel.smartLinkUrl || rel.streamingLink || mergedSmartLinks.custom || undefined,
         dspLinks: mergedDspLinks,
         collaboratorCredits: Array.isArray(rel.collaboratorCredits)
           ? rel.collaboratorCredits.map((c) => ({
@@ -5874,11 +5914,11 @@ export class Database {
             primaryGenre: r.primaryGenre || r.genre,
             secondaryGenres: r.secondaryGenres || r.subgenres || [],
             coverUrl: r.coverUrl || undefined,
-            streamingLink: r.smartLinkUrl || r.streamingLink || r.dspLinks?.spotify || undefined,
-            preSaveLink: r.preSaveUrl || r.preSaveLink || r.smartLinks?.presave || undefined,
-            distributionStatus: r.distributionStatus || "not_started",
-            preSaveUrl: r.preSaveUrl || r.preSaveLink || r.smartLinks?.presave || undefined,
-            smartLinkUrl: r.smartLinkUrl || r.streamingLink || r.smartLinks?.custom || undefined,
+            streamingLink: resolveCanonicalReleaseLinks(r).mainReleaseLink || r.smartLinkUrl || r.streamingLink || r.dspLinks?.spotify || undefined,
+            preSaveLink: resolveCanonicalReleaseLinks(r).preSaveLink || r.preSaveUrl || r.preSaveLink || r.smartLinks?.presave || undefined,
+            distributionStatus: r.distributionStatus || "not_submitted",
+            preSaveUrl: resolveCanonicalReleaseLinks(r).preSaveLink || r.preSaveUrl || r.preSaveLink || r.smartLinks?.presave || undefined,
+            smartLinkUrl: resolveCanonicalReleaseLinks(r).mainReleaseLink || r.smartLinkUrl || r.streamingLink || r.smartLinks?.custom || undefined,
             dspLinks: r.dspLinks || {},
           }));
         const followerCount = this.getArtistFollowCount(row.workspaceId);
@@ -15616,6 +15656,52 @@ export class Database {
     return existing;
   }
 
+  public recoverInterruptedExecutionRuns(maxAgeMs = 5 * 60 * 1000): {
+    recoveredRunsCount: number;
+    recoveredPackagesCount: number;
+  } {
+    const nowMs = Date.now();
+    const nowIso = new Date(nowMs).toISOString();
+    const threshold = Math.max(0, Number.isFinite(maxAgeMs) ? maxAgeMs : 0);
+    let recoveredRunsCount = 0;
+    let recoveredPackagesCount = 0;
+
+    if (Array.isArray(this.data.brain_execution_runs)) {
+      for (const run of this.data.brain_execution_runs) {
+        if (!run || (run.status !== "running" && run.status !== "queued")) continue;
+        const refMs = Date.parse(run.updatedAt || run.createdAt || "") || 0;
+        if (nowMs - refMs >= threshold) {
+          run.status = "failed";
+          run.errorMessage = "Interrupted by server restart during campaign execution";
+          run.completedAt = nowIso;
+          run.updatedAt = nowIso;
+          recoveredRunsCount += 1;
+        }
+      }
+    }
+
+    if (Array.isArray(this.data.releases)) {
+      for (const rel of this.data.releases) {
+        const pkg = rel?.campaignPackage as any;
+        if (!pkg || pkg.status !== "assembling") continue;
+        const refMs = Date.parse(pkg.updatedAt || pkg.requestedAt || rel.updatedAt || "") || 0;
+        if (nowMs - refMs >= threshold) {
+          pkg.status = "failed";
+          pkg.lastError = "Interrupted by server restart while assembling campaign package";
+          pkg.updatedAt = nowIso;
+          rel.updatedAt = nowIso;
+          recoveredPackagesCount += 1;
+        }
+      }
+    }
+
+    if (recoveredRunsCount > 0 || recoveredPackagesCount > 0) {
+      this.save();
+    }
+
+    return { recoveredRunsCount, recoveredPackagesCount };
+  }
+
   // ---------------------------------------------------------------------------
   // Phase 24 — Culture, Creative Radar, Submissions, Challenges, Drops, Native Promotions & Preferences
   // ---------------------------------------------------------------------------
@@ -16678,6 +16764,10 @@ function applyArtistDnaProfilePatch(dna: ArtistDNARecord, patch: Record<string, 
   }
   if (patch.visualPersonality !== undefined) prefs.visualPersonality = patch.visualPersonality;
   if (patch.location !== undefined) prefs.location = patch.location;
+  if (patch.timezone !== undefined) {
+    const rawTz = String(patch.timezone || "").trim();
+    prefs.timezone = rawTz ? resolveSafeTimezone(rawTz) : "";
+  }
   if (patch.website !== undefined) prefs.website = patch.website;
   if (patch.socialLinks !== undefined) prefs.socialLinks = patch.socialLinks;
   if (patch.streamingLinks !== undefined) prefs.streamingLinks = patch.streamingLinks;
@@ -16844,6 +16934,7 @@ function normalizeArtistDnaRecord(dna: ArtistDNARecord, ws?: WorkspaceRecord): A
     subgenres: secondaryGenres,
     targetPlatforms,
     location: prefs.location || "",
+    timezone: prefs.timezone || "",
     website: prefs.website || "",
     socialLinks: prefs.socialLinks || {},
     streamingLinks: prefs.streamingLinks || {},

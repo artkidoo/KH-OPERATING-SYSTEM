@@ -408,9 +408,8 @@ export function getSectionFromPath(path: string): string {
     case "/opportunities":
       return "opportunities";
     case "/artwork":
-      return "artwork";
     case "/asset-kits":
-      return "asset-kits";
+      return "creative-department";
     case "/marketing":
       return "marketing";
     case "/brand-kits":

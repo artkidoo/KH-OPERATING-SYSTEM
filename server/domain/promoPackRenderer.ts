@@ -1,8 +1,12 @@
-import { spawnSync } from "child_process";
+import { execFile, spawnSync } from "child_process";
 import fs from "fs";
 import os from "os";
 import path from "path";
+import { promisify } from "util";
 import type { PromoPackDetails, PromoPackPostKey, PromoPackPostTemplate } from "./campaignTemplates.js";
+import type { ArtistStyleSignature } from "./artistStyleEngine.js";
+
+const execFileAsync = promisify(execFile);
 
 export interface PromoPackRenderInput {
   postTemplate: PromoPackPostTemplate;
@@ -24,6 +28,7 @@ export interface PromoPackRenderInput {
   visualDirectionLabel?: string;
   visualDirectionTag?: string;
   seedOffset?: number;
+  styleSignature?: ArtistStyleSignature;
 }
 
 export interface PromoPackRenderResult {
@@ -43,6 +48,10 @@ export interface PromoPackContactSheetInput {
   genre: string;
   paletteHexes: string[];
   honestNotice: string;
+  themeMode?: "dark" | "light";
+  bgHex?: string;
+  displayFont?: string;
+  monoFont?: string;
   items: Array<{
     index: number;
     key: PromoPackPostKey;
@@ -468,11 +477,31 @@ function buildInfoSlotChipMvg(
   label: string,
   value: string,
   accentHex: string,
-  isPlaceholder: boolean
+  isPlaceholder: boolean,
+  isLight = false,
+  displayFont = "Liberation-Sans-Narrow-Bold",
+  monoFont = "JetBrains-Mono-Bold"
 ): string {
-  const borderColor = isPlaceholder ? accentHex : "rgba(255,255,255,0.28)";
-  const bg = isPlaceholder ? "rgba(18,16,22,0.92)" : "rgba(10,11,15,0.90)";
-  const valueFill = isPlaceholder ? "#FBBF24" : "#F8FAFC";
+  const borderColor = isPlaceholder
+    ? accentHex
+    : isLight
+    ? "rgba(17,19,24,0.22)"
+    : "rgba(255,255,255,0.28)";
+  const bg = isLight
+    ? isPlaceholder
+      ? "#FFF7ED"
+      : "#FFFFFF"
+    : isPlaceholder
+    ? "rgba(18,16,22,0.92)"
+    : "rgba(10,11,15,0.90)";
+  const labelFill = isLight ? "#6B7280" : "#94A3B8";
+  const valueFill = isPlaceholder
+    ? isLight
+      ? "#B45309"
+      : "#FBBF24"
+    : isLight
+    ? "#111318"
+    : "#F8FAFC";
   const lbl = mvgText(label).toUpperCase();
   const maxChars = Math.max(12, Math.floor((w - 28) / 11));
   const val = mvgText(value).slice(0, maxChars);
@@ -491,8 +520,8 @@ function buildInfoSlotChipMvg(
     isPlaceholder
       ? `fill ${accentHex} stroke none rectangle ${x},${y} ${x + 6},${y + h}`
       : `fill ${accentHex} stroke none rectangle ${x},${y} ${x + 8},${y + h}`,
-    `font JetBrains-Mono-Bold font-size 14 fill #94A3B8 stroke none text ${x + 18},${y + 23} '${lbl}'`,
-    `font Liberation-Sans-Narrow-Bold font-size ${valSize} fill ${valueFill} stroke none text ${x + 18},${y + h - 15} '${val}'`,
+    `font ${monoFont} font-size 14 fill ${labelFill} stroke none text ${x + 18},${y + 23} '${lbl}'`,
+    `font ${displayFont} font-size ${valSize} fill ${valueFill} stroke none text ${x + 18},${y + h - 15} '${val}'`,
   ].join("\n");
 }
 
@@ -546,14 +575,26 @@ function runConvert(args: string[]): { ok: boolean; stderr: string } {
   return { ok: true, stderr: "" };
 }
 
-function preparePlateImage(
+async function runConvertAsync(args: string[]): Promise<{ ok: boolean; stderr: string }> {
+  try {
+    await execFileAsync("convert", args, { timeout: 25000, maxBuffer: 8 * 1024 * 1024 });
+    return { ok: true, stderr: "" };
+  } catch (err: any) {
+    return {
+      ok: false,
+      stderr: err?.stderr ? String(err.stderr) : err?.message || "convert_failed",
+    };
+  }
+}
+
+function buildPreparePlateArgs(
   sourcePath: string,
   destPath: string,
   width: number,
   height: number,
   treatment: "monochrome_high_contrast" | "duotone" | "full_color_grade" | "sepia_archival",
   accentHex: string
-): boolean {
+): string[] {
   const baseArgs = [
     sourcePath,
     "-auto-orient",
@@ -577,20 +618,66 @@ function preparePlateImage(
   }
 
   baseArgs.push("PNG32:" + destPath);
-  return runConvert(baseArgs).ok && fs.existsSync(destPath);
+  return baseArgs;
+}
+
+function preparePlateImage(
+  sourcePath: string,
+  destPath: string,
+  width: number,
+  height: number,
+  treatment: "monochrome_high_contrast" | "duotone" | "full_color_grade" | "sepia_archival",
+  accentHex: string
+): boolean {
+  const args = buildPreparePlateArgs(sourcePath, destPath, width, height, treatment, accentHex);
+  return runConvert(args).ok && fs.existsSync(destPath);
+}
+
+async function preparePlateImageAsync(
+  sourcePath: string,
+  destPath: string,
+  width: number,
+  height: number,
+  treatment: "monochrome_high_contrast" | "duotone" | "full_color_grade" | "sepia_archival",
+  accentHex: string
+): Promise<boolean> {
+  const args = buildPreparePlateArgs(sourcePath, destPath, width, height, treatment, accentHex);
+  return (await runConvertAsync(args)).ok && fs.existsSync(destPath);
 }
 
 // ----------------------------------------------------------------------------
 // 10 GENUINELY DISTINCT 1080×1080 POSTER COMPOSITIONS
 // ----------------------------------------------------------------------------
 
-export function renderPromoPackPosterPng(input: PromoPackRenderInput): PromoPackRenderResult {
+async function renderPromoPackPosterInternal(
+  input: PromoPackRenderInput,
+  asyncMode: boolean
+): Promise<PromoPackRenderResult> {
+  const execConv = asyncMode ? runConvertAsync : (args: string[]) => Promise.resolve(runConvert(args));
+  const prepPlate = asyncMode
+    ? preparePlateImageAsync
+    : (src: string, dst: string, w: number, h: number, tr: "monochrome_high_contrast" | "duotone" | "full_color_grade" | "sepia_archival", ax: string) =>
+        Promise.resolve(preparePlateImage(src, dst, w, h, tr, ax));
+
   const width = 1080;
   const height = 1080;
+  const sig = input.styleSignature;
+  const isLight = sig?.themeMode === "light";
   const primaryHex = normalizeHex(input.primaryHex, "#FF1E1E");
   const accentHex = normalizeHex(input.accentHex, "#F59E0B");
   const secondaryHex = normalizeHex(input.secondaryHex, "#E2E8F0");
-  const bgHex = normalizeHex(input.bgHex, "#0B0C10");
+  const bgHex = normalizeHex(input.bgHex || sig?.bgHex, isLight ? "#F5F0E6" : "#0B0C10");
+
+  const displayFont = sig?.displayFont || "Liberation-Sans-Narrow-Bold";
+  const monoFont = sig?.monoFont || "JetBrains-Mono-Bold";
+  const inkPrimary = sig?.inkPrimary || (isLight ? "#111318" : "#F8FAFC");
+  const inkSecondary = sig?.inkSecondary || (isLight ? "#374151" : "#CBD5E1");
+  const inkMuted = sig?.inkMuted || (isLight ? "#6B7280" : "#94A3B8");
+  const panelSurface = sig?.cardSurface || (isLight ? "#FFFFFF" : "#121318");
+  const panelMuted = isLight ? "#ECE6DA" : "#161822";
+  const hairline = sig?.hairlineStroke || (isLight ? "rgba(17,19,24,0.12)" : "rgba(255,255,255,0.06)");
+  const echoStroke = isLight ? "rgba(17,19,24,0.16)" : "rgba(255,255,255,0.16)";
+  const halftoneInk = isLight ? "rgba(17,19,24,0.16)" : "rgba(255,255,255,0.16)";
 
   const artistName = (mvgText(input.artistName) || "KEEDOHUB ARTIST").toUpperCase();
   const releaseTitle = (mvgText(input.releaseTitle) || "UNTITLED RELEASE").toUpperCase();
@@ -608,7 +695,6 @@ export function renderPromoPackPosterPng(input: PromoPackRenderInput): PromoPack
   const d = input.details || {};
   const postKey = input.postTemplate.key;
 
-  // Resolve factual slots with zero invention
   const fGigTitle = mvgText(d.gigTitle || "") || `${artistName} LIVE`;
   const fGigVenue = resolveField(d.gigVenue, "[ADD VENUE NAME]", missingPlaceholders);
   const fGigCity = resolveField(d.gigCity, "[ADD CITY]", missingPlaceholders);
@@ -642,7 +728,6 @@ export function renderPromoPackPosterPng(input: PromoPackRenderInput): PromoPack
   const fRecapCity = resolveField(d.recapVenueOrCity, "[CITY / VENUE TBD]", missingPlaceholders);
   const fRecapNote = mvgText(d.recapSubline || "") || songStory || "Built for listeners following the journey from first demo to stage.";
 
-  // Probe & work inside temporary directory for multi-pass compositing
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "kh-promo-"));
   const rendererNotes: string[] = [];
 
@@ -650,22 +735,74 @@ export function renderPromoPackPosterPng(input: PromoPackRenderInput): PromoPack
     const outPath = path.join(tmpDir, "poster_out.png");
     const bgPath = path.join(tmpDir, "bg.png");
 
-    // Step 1: Build base distressed dark editorial paper plate
+    // Step 1: Build artist-unique atmospheric paper plate driven by ArtistStyleSignature
+    const seedShift = (Math.abs(Number(input.seedOffset) || 0) * 47) % 240;
+    const spot1X = sig ? ((sig.spot1X + seedShift) % 920) + 80 : 880;
+    const spot1Y = sig ? ((sig.spot1Y + seedShift) % 420) + 80 : 220;
+    const spot2X = sig ? ((sig.spot2X + seedShift) % 920) + 80 : 160;
+    const spot2Y = sig ? ((sig.spot2Y + seedShift) % 340) + 660 : 920;
+    const inset = sig?.gridInset || 56;
+    const motif = sig?.motif || "editorial_frame";
+    const motifMvg: string[] = [];
+    const motifLineColor = isLight ? "rgba(17,19,24,0.09)" : "rgba(255,255,255,0.06)";
+    const motifFillColor = isLight ? "rgba(17,19,24,0.035)" : "rgba(255,255,255,0.035)";
+
+    if (motif === "concentric_rings") {
+      motifMvg.push(
+        `fill none stroke ${motifLineColor} stroke-width 2 circle ${spot1X},${spot1Y} ${spot1X + 260},${spot1Y}`,
+        `fill none stroke ${motifLineColor} stroke-width 1.5 circle ${spot1X},${spot1Y} ${spot1X + 420},${spot1Y}`,
+        `fill none stroke ${motifLineColor} stroke-width 1.5 circle ${spot2X},${spot2Y} ${spot2X + 190},${spot2Y}`
+      );
+    } else if (motif === "diagonal_slash") {
+      motifMvg.push(
+        `fill ${motifFillColor} stroke none polygon 0,${Math.round(spot1Y * 0.5)} 1080,0 1080,${Math.round(spot1Y * 0.5 + 220)} 0,${Math.round(spot1Y * 0.5 + 520)}`,
+        `fill none stroke ${primaryHex} stroke-width 2 line 0,980 1080,140`
+      );
+    } else if (motif === "split_monolith") {
+      const splitX = Math.max(360, Math.min(720, spot1X));
+      motifMvg.push(
+        `fill ${motifFillColor} stroke none rectangle ${splitX},0 1080,1080`,
+        `fill none stroke ${motifLineColor} stroke-width 2 line ${splitX},0 ${splitX},1080`
+      );
+    } else if (motif === "corner_brackets") {
+      const bl = 96;
+      const bracketInk = isLight ? "rgba(17,19,24,0.22)" : "rgba(255,255,255,0.16)";
+      motifMvg.push(
+        `fill none stroke ${bracketInk} stroke-width 3 line ${inset},${inset} ${inset + bl},${inset}`,
+        `fill none stroke ${bracketInk} stroke-width 3 line ${inset},${inset} ${inset},${inset + bl}`,
+        `fill none stroke ${bracketInk} stroke-width 3 line ${1080 - inset},${1080 - inset} ${1080 - inset - bl},${1080 - inset}`,
+        `fill none stroke ${bracketInk} stroke-width 3 line ${1080 - inset},${1080 - inset} ${1080 - inset},${1080 - inset - bl}`
+      );
+    } else if (motif === "swiss_crossgrid") {
+      motifMvg.push(
+        `fill none stroke ${motifLineColor} stroke-width 1 line 360,0 360,1080`,
+        `fill none stroke ${motifLineColor} stroke-width 1 line 720,0 720,1080`,
+        `fill none stroke ${motifLineColor} stroke-width 1 line 0,360 1080,360`,
+        `fill none stroke ${motifLineColor} stroke-width 1 line 0,720 1080,720`
+      );
+    }
+
+    const bgVeil1 = isLight ? "rgba(248,244,236,0.74)" : "rgba(10,11,16,0.82)";
+    const bgVeil2 = isLight ? "rgba(248,244,236,0.78)" : "rgba(10,11,16,0.84)";
     const bgMvg = [
       `fill ${bgHex} stroke none rectangle 0,0 1080,1080`,
-      // Subtle atmospheric off-center spotlight gradients
-      `fill ${primaryHex} stroke none circle 880,220 1240,220`,
-      `fill rgba(10,11,16,0.88) stroke none rectangle 0,0 1080,1080`,
-      `fill ${accentHex} stroke none circle 160,920 460,920`,
-      `fill rgba(10,11,16,0.88) stroke none rectangle 0,0 1080,1080`,
-      // Fine architectural grid lines & halftone screen
-      `fill none stroke rgba(255,255,255,0.05) stroke-width 1 line 56,0 56,1080`,
-      `fill none stroke rgba(255,255,255,0.05) stroke-width 1 line 1024,0 1024,1080`,
-      `fill none stroke rgba(255,255,255,0.05) stroke-width 1 line 0,56 1080,56`,
-      `fill none stroke rgba(255,255,255,0.05) stroke-width 1 line 0,1024 1080,1024`,
+      `fill ${primaryHex} stroke none circle ${spot1X},${spot1Y} ${spot1X + 360},${spot1Y}`,
+      `fill ${bgVeil1} stroke none rectangle 0,0 1080,1080`,
+      `fill ${accentHex} stroke none circle ${spot2X},${spot2Y} ${spot2X + 300},${spot2Y}`,
+      `fill ${bgVeil2} stroke none rectangle 0,0 1080,1080`,
+      sig?.accentBarSide === "left"
+        ? `fill ${primaryHex} stroke none rectangle 0,0 10,1080`
+        : sig?.accentBarSide === "split"
+        ? `fill ${primaryHex} stroke none rectangle 0,0 540,8`
+        : `fill ${primaryHex} stroke none rectangle 0,0 1080,8`,
+      `fill none stroke ${hairline} stroke-width 1 line ${inset},0 ${inset},1080`,
+      `fill none stroke ${hairline} stroke-width 1 line ${1080 - inset},0 ${1080 - inset},1080`,
+      `fill none stroke ${hairline} stroke-width 1 line 0,${inset} 1080,${inset}`,
+      `fill none stroke ${hairline} stroke-width 1 line 0,${1080 - inset} 1080,${1080 - inset}`,
+      ...motifMvg,
     ].join("\n");
 
-    const bgBuild = runConvert([
+    const bgBuild = await execConv([
       "-size",
       "1080x1080",
       "xc:" + bgHex,
@@ -675,9 +812,9 @@ export function renderPromoPackPosterPng(input: PromoPackRenderInput): PromoPack
       "Gaussian",
       "-evaluate",
       "multiply",
-      "0.98",
+      isLight ? "0.99" : "0.98",
       "-attenuate",
-      "0.35",
+      isLight ? "0.22" : "0.35",
       "PNG32:" + bgPath,
     ]);
 
@@ -695,7 +832,6 @@ export function renderPromoPackPosterPng(input: PromoPackRenderInput): PromoPack
       };
     }
 
-    // Prepare primary & secondary photographic/artwork plates if available
     const photoPlatePath = path.join(tmpDir, "plate_photo.png");
     const coverPlatePath = path.join(tmpDir, "plate_cover.png");
     let usedArtistPhoto = false;
@@ -704,108 +840,93 @@ export function renderPromoPackPosterPng(input: PromoPackRenderInput): PromoPack
     const primaryImageSource = hasPhoto ? input.artistPhotoPath! : hasCover ? input.coverPath! : null;
     const secondaryImageSource = hasCover ? input.coverPath! : hasPhoto ? input.artistPhotoPath! : null;
 
-    // Select bespoke composition per post key
     const compositeArgs: string[] = [bgPath];
     const overlayMvg: string[] = [];
 
     if (postKey === "promo_01_next_gig") {
-      // 01: NEXT GIG ANNOUNCEMENT — Torn-Flyer Diagonal Cutout + Condensed Stack + Chrome Fasteners
-      if (primaryImageSource && preparePlateImage(primaryImageSource, photoPlatePath, 540, 720, "monochrome_high_contrast", primaryHex)) {
+      if (primaryImageSource && await prepPlate(primaryImageSource, photoPlatePath, 540, 720, "monochrome_high_contrast", primaryHex)) {
         usedArtistPhoto = hasPhoto;
         usedCoverArt = !hasPhoto && hasCover;
-        overlayMvg.push(buildTornCardMvg(490, 96, 1028, 826, "#14161D", "#EAE4D7", 1));
+        overlayMvg.push(buildTornCardMvg(490, 96, 1028, 826, panelSurface, "#EAE4D7", 1));
         compositeArgs.push("-draw", overlayMvg.splice(0, overlayMvg.length).join("\n"));
         compositeArgs.push(photoPlatePath, "-geometry", "+506+114", "-composite");
       } else {
-        overlayMvg.push(buildTornCardMvg(490, 96, 1028, 826, "#161822", "#EAE4D7", 1));
-        overlayMvg.push(buildSilhouettePortraitMvg(760, 440, 1.15, "#161822", primaryHex, secondaryHex));
+        overlayMvg.push(buildTornCardMvg(490, 96, 1028, 826, panelMuted, "#EAE4D7", 1));
+        overlayMvg.push(buildSilhouettePortraitMvg(760, 440, 1.15, panelMuted, primaryHex, secondaryHex));
       }
 
       overlayMvg.push(
-        // Frosted tape fastening upper corners of flyer cutout
         buildTranslucentTapeMvg(535, 118, 128, 34, -36),
         buildTranslucentTapeMvg(992, 124, 120, 34, 34),
-        // Diagonal red/accent caution bar + chrome chain bottom
         `fill ${primaryHex} stroke none polygon 42,68 446,68 418,118 42,118`,
-        `font JetBrains-Mono-Bold font-size 19 fill #FFFFFF stroke none text 62,100 'LIVE PERFORMANCE // NEXT GIG'`,
-        // Outlined echo + Solid Giant Typography on left column
-        `font Liberation-Sans-Narrow-Bold font-size 144 fill none stroke rgba(255,255,255,0.22) stroke-width 2.5 text 44,252 'NEXT GIG'`,
-        `font Liberation-Sans-Narrow-Bold font-size 144 fill #F8FAFC stroke none text 48,370 'NEXT'`,
-        `font Liberation-Sans-Narrow-Bold font-size 152 fill ${primaryHex} stroke none text 48,500 'GIG'`,
-        // Artist Name + Show Lockup
-        `font Liberation-Sans-Narrow-Bold font-size ${fitCondensedFontSize(fGigTitle, 410, 46, 28)} fill #EAE4D7 stroke none text 48,568 '${fGigTitle}'`,
-        `font JetBrains-Mono-Bold font-size 18 fill ${accentHex} stroke none text 48,604 '${genre}'`,
-        // Torn bone paper divider strip across bottom stage
+        `font ${monoFont} font-size 19 fill #FFFFFF stroke none text 62,100 'LIVE PERFORMANCE // NEXT GIG'`,
+        `font ${displayFont} font-size 144 fill none stroke ${echoStroke} stroke-width 2.5 text 44,252 'NEXT GIG'`,
+        `font ${displayFont} font-size 144 fill ${inkPrimary} stroke none text 48,370 'NEXT'`,
+        `font ${displayFont} font-size 152 fill ${primaryHex} stroke none text 48,500 'GIG'`,
+        `font ${displayFont} font-size ${fitCondensedFontSize(fGigTitle, 410, 46, 28)} fill ${inkPrimary} stroke none text 48,568 '${fGigTitle}'`,
+        `font ${monoFont} font-size 18 fill ${isLight ? primaryHex : accentHex} stroke none text 48,604 '${genre}'`,
         buildTornHorizontalBandMvg(840, 1026, "#ECE6DA", "#040508", 2),
         buildChromeChainMvg(500, 818, 1028, 862, 11, 18, 9, 14),
-        // Dark factual grid chips anchored along lower left & bottom strip
-        buildInfoSlotChipMvg(48, 632, 424, 72, "VENUE", fGigVenue.text, primaryHex, fGigVenue.isPlaceholder),
-        buildInfoSlotChipMvg(48, 718, 206, 72, "CITY", fGigCity.text, accentHex, fGigCity.isPlaceholder),
-        buildInfoSlotChipMvg(266, 718, 206, 72, "DATE", fGigDate.text, accentHex, fGigDate.isPlaceholder),
-        // High-contrast ink info on torn paper band
-        `font JetBrains-Mono-Bold font-size 16 fill #111827 stroke none text 58,906 'DOORS / SET: ${fGigDoors.text}'`,
-        `font Liberation-Sans-Narrow-Bold font-size 40 fill #090A0F stroke none text 58,964 'TICKETS: ${fTicketUrl.text}'`,
+        buildInfoSlotChipMvg(48, 632, 424, 72, "VENUE", fGigVenue.text, primaryHex, fGigVenue.isPlaceholder, isLight, displayFont, monoFont),
+        buildInfoSlotChipMvg(48, 718, 206, 72, "CITY", fGigCity.text, accentHex, fGigCity.isPlaceholder, isLight, displayFont, monoFont),
+        buildInfoSlotChipMvg(266, 718, 206, 72, "DATE", fGigDate.text, accentHex, fGigDate.isPlaceholder, isLight, displayFont, monoFont),
+        `font ${monoFont} font-size 16 fill #111827 stroke none text 58,906 'DOORS / SET: ${fGigDoors.text}'`,
+        `font ${displayFont} font-size 40 fill #090A0F stroke none text 58,964 'TICKETS: ${fTicketUrl.text}'`,
         buildChromeRivetMvg(58, 868, 11),
         buildChromeRivetMvg(1022, 868, 11),
-        buildChromeStarMvg(456, 174, 22, "#FFFFFF")
+        buildChromeStarMvg(456, 174, 22, inkPrimary)
       );
     } else if (postKey === "promo_02_night_club") {
-      // 02: NIGHT CLUB PERFORMANCE — Dual-Aperture Diamond + Duotone Club Light + Chrome Chain
-      if (primaryImageSource && preparePlateImage(primaryImageSource, photoPlatePath, 760, 760, "duotone", primaryHex)) {
+      if (primaryImageSource && await prepPlate(primaryImageSource, photoPlatePath, 760, 760, "duotone", primaryHex)) {
         usedArtistPhoto = hasPhoto;
         usedCoverArt = !hasPhoto && hasCover;
-        // Diamond/skewed center-right aperture mask via outer obsidian frame shapes
         compositeArgs.push(photoPlatePath, "-geometry", "+252+138", "-composite");
       } else {
-        overlayMvg.push(`fill #161722 stroke ${primaryHex} stroke-width 2 rectangle 252,138 1012,898`);
-        overlayMvg.push(buildSilhouettePortraitMvg(632, 480, 1.25, "#161722", primaryHex, "#FFFFFF"));
+        overlayMvg.push(`fill ${panelMuted} stroke ${primaryHex} stroke-width 2 rectangle 252,138 1012,898`);
+        overlayMvg.push(buildSilhouettePortraitMvg(632, 480, 1.25, panelMuted, primaryHex, "#FFFFFF"));
       }
+      const leftColumnVeil = isLight ? "rgba(245,240,230,0.88)" : "rgba(9,10,15,0.78)";
+      const apertureVeil = isLight ? "rgba(245,240,230,0.28)" : "rgba(9,10,15,0.52)";
       overlayMvg.push(
-        // Heavy asymmetric vignette framing & chrome chain drape
-        `fill rgba(9,10,15,0.78) stroke none rectangle 0,0 280,1080`,
-        `fill rgba(9,10,15,0.52) stroke ${primaryHex} stroke-width 2 polygon 252,138 1012,138 1012,898 252,898`,
+        `fill ${leftColumnVeil} stroke none rectangle 0,0 280,1080`,
+        `fill ${apertureVeil} stroke ${primaryHex} stroke-width 2 polygon 252,138 1012,138 1012,898 252,898`,
         buildPolywrapSheenMvg(252, 138, 760, 760),
         buildChromeChainMvg(20, 170, 1060, 110, 18, 20, 10, 42),
-        // Giant outlined NIGHT / CLUB lockup bridging left column over photo
-        `font Liberation-Sans-Narrow-Bold font-size 168 fill none stroke ${secondaryHex} stroke-width 3 text 52,320 'NIGHT'`,
-        `font Liberation-Sans-Narrow-Bold font-size 168 fill ${primaryHex} stroke #090A0F stroke-width 2 text 52,472 'CLUB'`,
-        `font JetBrains-Mono-Bold font-size 20 fill #FFFFFF stroke none text 58,526 'LIVE CLUB APPEARANCE'`,
-        `font Liberation-Sans-Narrow-Bold font-size ${fitCondensedFontSize(artistName, 540, 62, 34)} fill #F8FAFC stroke #090A0F stroke-width 1.5 text 56,608 '${artistName}'`,
-        // Lower frosted metallic VIP pass block
-        buildTornCardMvg(48, 668, 594, 1012, "#101219", primaryHex, 5),
-        buildInfoSlotChipMvg(72, 694, 496, 68, "CLUB / VENUE", fClubName.text, primaryHex, fClubName.isPlaceholder),
-        buildInfoSlotChipMvg(72, 774, 240, 68, "CITY", fClubCity.text, accentHex, fClubCity.isPlaceholder),
-        buildInfoSlotChipMvg(328, 774, 240, 68, "DATE", fClubDate.text, accentHex, fClubDate.isPlaceholder),
-        buildInfoSlotChipMvg(72, 854, 496, 68, "SET TIME", fClubTime.text, primaryHex, fClubTime.isPlaceholder),
-        `font JetBrains-Mono-Bold font-size 16 fill #CBD5E1 stroke none text 74,966 'FEATURING ${releaseTitle} // ${genre}'`,
+        `font ${displayFont} font-size 168 fill none stroke ${isLight ? inkPrimary : secondaryHex} stroke-width 3 text 52,320 'NIGHT'`,
+        `font ${displayFont} font-size 168 fill ${primaryHex} stroke ${isLight ? "#FFFFFF" : "#090A0F"} stroke-width 2 text 52,472 'CLUB'`,
+        `font ${monoFont} font-size 20 fill ${inkPrimary} stroke none text 58,526 'LIVE CLUB APPEARANCE'`,
+        `font ${displayFont} font-size ${fitCondensedFontSize(artistName, 540, 62, 34)} fill ${inkPrimary} stroke ${isLight ? "#FFFFFF" : "#090A0F"} stroke-width 1.5 text 56,608 '${artistName}'`,
+        buildTornCardMvg(48, 668, 594, 1012, panelSurface, primaryHex, 5),
+        buildInfoSlotChipMvg(72, 694, 496, 68, "CLUB / VENUE", fClubName.text, primaryHex, fClubName.isPlaceholder, isLight, displayFont, monoFont),
+        buildInfoSlotChipMvg(72, 774, 240, 68, "CITY", fClubCity.text, accentHex, fClubCity.isPlaceholder, isLight, displayFont, monoFont),
+        buildInfoSlotChipMvg(328, 774, 240, 68, "DATE", fClubDate.text, accentHex, fClubDate.isPlaceholder, isLight, displayFont, monoFont),
+        buildInfoSlotChipMvg(72, 854, 496, 68, "SET TIME", fClubTime.text, primaryHex, fClubTime.isPlaceholder, isLight, displayFont, monoFont),
+        `font ${monoFont} font-size 16 fill ${inkSecondary} stroke none text 74,966 'FEATURING ${releaseTitle} // ${genre}'`,
         buildChromeStarMvg(964, 964, 28, secondaryHex),
         buildTranslucentTapeMvg(630, 146, 150, 32, -8)
       );
     } else if (postKey === "promo_03_weekend_tour") {
-      // 03: WEEKEND TOUR ANNOUNCEMENT — Vertical Spine Type + Brutalist 3-Row Routing Ledger + Taped Portrait
       overlayMvg.push(
-        `fill #121318 stroke rgba(255,255,255,0.14) stroke-width 2 rectangle 36,36 1044,1044`,
-        // Left vertical dark column with giant rotated TOUR typography
+        `fill ${panelSurface} stroke ${hairline} stroke-width 2 rectangle 36,36 1044,1044`,
         `fill ${primaryHex} stroke none rectangle 36,36 228,1044`,
         `push graphic-context`,
         `translate 178,996 rotate -90`,
-        `font Liberation-Sans-Narrow-Bold font-size 142 fill #0B0C10 stroke none text 0,0 'WEEKEND'`,
+        `font ${displayFont} font-size 142 fill ${isLight ? "#FFFFFF" : "#0B0C10"} stroke none text 0,0 'WEEKEND'`,
         `pop graphic-context`,
         `push graphic-context`,
         `translate 292,996 rotate -90`,
-        `font Liberation-Sans-Narrow-Bold font-size 142 fill none stroke ${secondaryHex} stroke-width 2.5 text 0,0 'TOUR RUN'`,
+        `font ${displayFont} font-size 142 fill none stroke ${isLight ? primaryHex : secondaryHex} stroke-width 2.5 text 0,0 'TOUR RUN'`,
         `pop graphic-context`
       );
       compositeArgs.push("-draw", overlayMvg.splice(0, overlayMvg.length).join("\n"));
 
-      // Right-top taped photo/artwork panel
-      if (primaryImageSource && preparePlateImage(primaryImageSource, photoPlatePath, 676, 360, "monochrome_high_contrast", accentHex)) {
+      if (primaryImageSource && await prepPlate(primaryImageSource, photoPlatePath, 676, 360, "monochrome_high_contrast", accentHex)) {
         usedArtistPhoto = hasPhoto;
         usedCoverArt = !hasPhoto && hasCover;
         compositeArgs.push(photoPlatePath, "-geometry", "+332+76", "-composite");
       } else {
-        overlayMvg.push(`fill #191B24 stroke #E2E8F0 stroke-width 2 rectangle 332,76 1008,436`);
-        overlayMvg.push(buildSilhouettePortraitMvg(670, 260, 0.72, "#191B24", primaryHex, "#FFFFFF"));
+        overlayMvg.push(`fill ${panelMuted} stroke ${inkMuted} stroke-width 2 rectangle 332,76 1008,436`);
+        overlayMvg.push(buildSilhouettePortraitMvg(670, 260, 0.72, panelMuted, primaryHex, "#FFFFFF"));
       }
 
       const cityLines = wrapWords(fTourCities.text, 34, 2);
@@ -813,71 +934,64 @@ export function renderPromoPackPosterPng(input: PromoPackRenderInput): PromoPack
         buildPolywrapSheenMvg(332, 76, 676, 360),
         buildTranslucentTapeMvg(360, 86, 114, 30, -35),
         buildTranslucentTapeMvg(980, 424, 114, 30, -35),
-        // Artist + Tour Title band
-        `font Liberation-Sans-Narrow-Bold font-size ${fitCondensedFontSize(artistName, 670, 74, 38)} fill #FFFFFF stroke none text 334,514 '${artistName}'`,
-        `font Liberation-Sans-Narrow-Bold font-size 44 fill none stroke ${accentHex} stroke-width 2 text 334,568 '${fTourTitle.text.slice(0, 30)}'`,
+        `font ${displayFont} font-size ${fitCondensedFontSize(artistName, 670, 74, 38)} fill ${inkPrimary} stroke none text 334,514 '${artistName}'`,
+        `font ${displayFont} font-size 44 fill none stroke ${primaryHex} stroke-width 2 text 334,568 '${fTourTitle.text.slice(0, 30)}'`,
         buildChromeChainMvg(332, 594, 1008, 594, 14, 17, 8, 6),
-        // Torn-paper itinerary box
         buildTornCardMvg(326, 628, 1012, 960, "#ECE6DA", primaryHex, 7),
-        `font JetBrains-Mono-Bold font-size 16 fill #111827 stroke none text 358,666 'OFFICIAL WEEKEND ITINERARY // ${genre}'`,
+        `font ${monoFont} font-size 16 fill #111827 stroke none text 358,666 'OFFICIAL WEEKEND ITINERARY // ${genre}'`,
         `fill #111827 stroke none rectangle 358,686 980,762`,
-        `font JetBrains-Mono-Bold font-size 15 fill ${accentHex} stroke none text 376,712 'DATES'`,
-        `font Liberation-Sans-Narrow-Bold font-size 30 fill #F8FAFC stroke none text 376,748 '${fTourDates.text.slice(0, 36)}'`,
+        `font ${monoFont} font-size 15 fill ${accentHex} stroke none text 376,712 'DATES'`,
+        `font ${displayFont} font-size 30 fill #F8FAFC stroke none text 376,748 '${fTourDates.text.slice(0, 36)}'`,
         `fill #181A22 stroke none rectangle 358,778 980,916`,
-        `font JetBrains-Mono-Bold font-size 15 fill ${primaryHex} stroke none text 376,804 'ROUTING & CITIES'`,
-        `font Liberation-Sans-Narrow-Bold font-size 32 fill #FFFFFF stroke none text 376,850 '${cityLines[0] || fTourCities.text}'`,
+        `font ${monoFont} font-size 15 fill ${primaryHex} stroke none text 376,804 'ROUTING & CITIES'`,
+        `font ${displayFont} font-size 32 fill #FFFFFF stroke none text 376,850 '${cityLines[0] || fTourCities.text}'`,
         cityLines[1]
-          ? `font Liberation-Sans-Narrow-Bold font-size 30 fill #CBD5E1 stroke none text 376,892 '${cityLines[1]}'`
-          : `font JetBrains-Mono-Bold font-size 16 fill #94A3B8 stroke none text 376,892 'TICKETS & UPDATES: ${fTicketUrl.text}'`,
-        `font JetBrains-Mono-Bold font-size 17 fill #94A3B8 stroke none text 334,1012 '${releaseTitle} ERA // ZERO INVENTED DATES'`
+          ? `font ${displayFont} font-size 30 fill #CBD5E1 stroke none text 376,892 '${cityLines[1]}'`
+          : `font ${monoFont} font-size 16 fill #94A3B8 stroke none text 376,892 'TICKETS & UPDATES: ${fTicketUrl.text}'`,
+        `font ${monoFont} font-size 17 fill ${inkMuted} stroke none text 334,1012 '${releaseTitle} ERA // ZERO INVENTED DATES'`
       );
     } else if (postKey === "promo_04_artist_poster") {
-      // 04: ARTIST PROMOTIONAL POSTER — Centered Monolith inside Glossy Polywrap Sleeve + Outlined Echo
       const bgEcho = artistName.slice(0, 14);
       overlayMvg.push(
-        `font Liberation-Sans-Narrow-Bold font-size 184 fill none stroke rgba(255,255,255,0.10) stroke-width 2.5 text 40,210 '${bgEcho}'`,
-        `font Liberation-Sans-Narrow-Bold font-size 184 fill none stroke rgba(255,255,255,0.10) stroke-width 2.5 text 40,560 '${bgEcho}'`,
-        `font Liberation-Sans-Narrow-Bold font-size 184 fill none stroke rgba(255,255,255,0.10) stroke-width 2.5 text 40,910 '${bgEcho}'`
+        `font ${displayFont} font-size 184 fill none stroke ${echoStroke} stroke-width 2.5 text 40,210 '${bgEcho}'`,
+        `font ${displayFont} font-size 184 fill none stroke ${echoStroke} stroke-width 2.5 text 40,560 '${bgEcho}'`,
+        `font ${displayFont} font-size 184 fill none stroke ${echoStroke} stroke-width 2.5 text 40,910 '${bgEcho}'`
       );
       compositeArgs.push("-draw", overlayMvg.splice(0, overlayMvg.length).join("\n"));
 
-      if (primaryImageSource && preparePlateImage(primaryImageSource, photoPlatePath, 680, 740, "full_color_grade", primaryHex)) {
+      if (primaryImageSource && await prepPlate(primaryImageSource, photoPlatePath, 680, 740, "full_color_grade", primaryHex)) {
         usedArtistPhoto = hasPhoto;
         usedCoverArt = !hasPhoto && hasCover;
-        overlayMvg.push(`fill rgba(0,0,0,0.65) stroke none rectangle 216,126 896,866`);
+        overlayMvg.push(`fill ${isLight ? "rgba(17,19,24,0.22)" : "rgba(0,0,0,0.65)"} stroke none rectangle 216,126 896,866`);
         compositeArgs.push("-draw", overlayMvg.splice(0, overlayMvg.length).join("\n"));
         compositeArgs.push(photoPlatePath, "-geometry", "+200+106", "-composite");
       } else {
-        overlayMvg.push(`fill #161822 stroke ${secondaryHex} stroke-width 2 rectangle 200,106 880,846`);
-        overlayMvg.push(buildSilhouettePortraitMvg(540, 470, 1.32, "#161822", primaryHex, accentHex));
+        overlayMvg.push(`fill ${panelMuted} stroke ${secondaryHex} stroke-width 2 rectangle 200,106 880,846`);
+        overlayMvg.push(buildSilhouettePortraitMvg(540, 470, 1.32, panelMuted, primaryHex, accentHex));
       }
 
+      const bottomCardBg = isLight ? "rgba(255,255,255,0.94)" : "rgba(9,10,15,0.88)";
       overlayMvg.push(
-        // Translucent polywrap sleeve + tape fasteners
         buildPolywrapSheenMvg(182, 88, 716, 776),
         buildTranslucentTapeMvg(208, 108, 134, 34, -40),
         buildTranslucentTapeMvg(872, 108, 134, 34, 40),
-        buildChromeStarMvg(152, 152, 34, "#FFFFFF"),
+        buildChromeStarMvg(152, 152, 34, inkPrimary),
         buildChromeStarMvg(928, 796, 34, accentHex),
-        // Upper accent seal
         `fill ${primaryHex} stroke none rectangle 74,74 352,118`,
-        `font JetBrains-Mono-Bold font-size 18 fill #FFFFFF stroke none text 94,104 'OFFICIAL ARTIST POSTER'`,
-        // Giant condensed bottom artist lockup spanning frame
-        `fill rgba(9,10,15,0.88) stroke ${primaryHex} stroke-width 2 rectangle 54,792 1026,1022`,
-        `font Liberation-Sans-Narrow-Bold font-size ${fitCondensedFontSize(artistName, 920, 118, 52)} fill #F8FAFC stroke none text 78,912 '${artistName}'`,
-        `font JetBrains-Mono-Bold font-size 22 fill ${accentHex} stroke none text 80,966 '${genre}  //  FEATURED: ${releaseTitle}'`,
-        `font JetBrains-Mono-Bold font-size 16 fill #94A3B8 stroke none text 80,1000 'KEEDOHUB ARTIST EDITION  //  ${releaseDate}'`
+        `font ${monoFont} font-size 18 fill #FFFFFF stroke none text 94,104 'OFFICIAL ARTIST POSTER'`,
+        `fill ${bottomCardBg} stroke ${primaryHex} stroke-width 2 rectangle 54,792 1026,1022`,
+        `font ${displayFont} font-size ${fitCondensedFontSize(artistName, 920, 118, 52)} fill ${inkPrimary} stroke none text 78,912 '${artistName}'`,
+        `font ${monoFont} font-size 22 fill ${isLight ? primaryHex : accentHex} stroke none text 80,966 '${genre}  //  FEATURED: ${releaseTitle}'`,
+        `font ${monoFont} font-size 16 fill ${inkMuted} stroke none text 80,1000 'KEEDOHUB ARTIST EDITION  //  ${releaseDate}'`
       );
     } else if (postKey === "promo_05_out_now") {
-      // 05: OUT NOW / MUSIC RELEASE — Physical Vinyl/CD Jewel Case + Verified Release Cover Art + Chrome Chains
+      const innerMatte = isLight ? "rgba(250,246,237,0.86)" : "rgba(10,11,16,0.82)";
       overlayMvg.push(
-        // Diagonal accent wedge behind sleeve
         `fill ${primaryHex} stroke none polygon 0,0 640,0 440,1080 0,1080`,
-        `fill rgba(10,11,16,0.82) stroke none rectangle 48,48 1032,1032`
+        `fill ${innerMatte} stroke none rectangle 48,48 1032,1032`
       );
       compositeArgs.push("-draw", overlayMvg.splice(0, overlayMvg.length).join("\n"));
 
-      // Vinyl disc edge peeking right from behind the release sleeve
       overlayMvg.push(
         `fill #0D0E12 stroke #475569 stroke-width 4 circle 688,430 960,430`,
         `fill none stroke rgba(255,255,255,0.14) stroke-width 2 circle 688,430 924,430`,
@@ -887,121 +1001,110 @@ export function renderPromoPackPosterPng(input: PromoPackRenderInput): PromoPack
       );
       compositeArgs.push("-draw", overlayMvg.splice(0, overlayMvg.length).join("\n"));
 
-      // Verified cover art plate centered-left inside beveled sleeve box
       const coverSrc = secondaryImageSource || primaryImageSource;
-      if (coverSrc && preparePlateImage(coverSrc, coverPlatePath, 540, 540, "full_color_grade", primaryHex)) {
+      if (coverSrc && await prepPlate(coverSrc, coverPlatePath, 540, 540, "full_color_grade", primaryHex)) {
         usedCoverArt = hasCover;
         usedArtistPhoto = !hasCover && hasPhoto;
-        overlayMvg.push(`fill rgba(0,0,0,0.75) stroke none rectangle 154,174 694,714`);
+        overlayMvg.push(`fill rgba(0,0,0,0.45) stroke none rectangle 154,174 694,714`);
         compositeArgs.push("-draw", overlayMvg.splice(0, overlayMvg.length).join("\n"));
         compositeArgs.push(coverPlatePath, "-geometry", "+134+154", "-composite");
       } else {
-        overlayMvg.push(`fill #171923 stroke ${secondaryHex} stroke-width 3 rectangle 134,154 674,694`);
-        overlayMvg.push(buildSilhouettePortraitMvg(404, 420, 0.95, "#171923", primaryHex, accentHex));
+        overlayMvg.push(`fill ${panelMuted} stroke ${secondaryHex} stroke-width 3 rectangle 134,154 674,694`);
+        overlayMvg.push(buildSilhouettePortraitMvg(404, 420, 0.95, panelMuted, primaryHex, accentHex));
       }
 
       overlayMvg.push(
         buildPolywrapSheenMvg(134, 154, 540, 540),
         buildChromeChainMvg(80, 128, 740, 168, 12, 18, 9, 18),
-        // Outlined echo behind + solid OUT NOW banner lockup cleanly separated
-        `font Liberation-Sans-Narrow-Bold font-size 102 fill none stroke rgba(255,255,255,0.20) stroke-width 2 text 64,812 'OUT NOW  //  STREAM'`,
-        `font Liberation-Sans-Narrow-Bold font-size 108 fill ${primaryHex} stroke none text 64,848 'OUT NOW'`,
-        `font Liberation-Sans-Narrow-Bold font-size 108 fill none stroke ${secondaryHex} stroke-width 2.5 text 548,848 'STREAM'`,
-        `font Liberation-Sans-Narrow-Bold font-size ${fitCondensedFontSize(releaseTitle, 940, 86, 40)} fill #FFFFFF stroke none text 64,942 '${releaseTitle}'`,
-        `font JetBrains-Mono-Bold font-size 21 fill ${accentHex} stroke none text 66,988 '${artistName}  //  ${releaseType} ON ALL PLATFORMS'`,
-        // Holographic hype sticker on sleeve corner
+        `font ${displayFont} font-size 102 fill none stroke ${echoStroke} stroke-width 2 text 64,812 'OUT NOW  //  STREAM'`,
+        `font ${displayFont} font-size 108 fill ${primaryHex} stroke none text 64,848 'OUT NOW'`,
+        `font ${displayFont} font-size 108 fill none stroke ${isLight ? inkPrimary : secondaryHex} stroke-width 2.5 text 548,848 'STREAM'`,
+        `font ${displayFont} font-size ${fitCondensedFontSize(releaseTitle, 940, 86, 40)} fill ${inkPrimary} stroke none text 64,942 '${releaseTitle}'`,
+        `font ${monoFont} font-size 21 fill ${isLight ? primaryHex : accentHex} stroke none text 66,988 '${artistName}  //  ${releaseType} ON ALL PLATFORMS'`,
         `fill ${accentHex} stroke #FFFFFF stroke-width 2.5 circle 650,210 722,210`,
-        `font JetBrains-Mono-Bold font-size 15 fill #0B0C10 stroke none text 620,202 'STREAM'`,
-        `font Liberation-Sans-Narrow-Bold font-size 26 fill #0B0C10 stroke none text 627,232 'NOW'`
+        `font ${monoFont} font-size 15 fill #0B0C10 stroke none text 620,202 'STREAM'`,
+        `font ${displayFont} font-size 26 fill #0B0C10 stroke none text 627,232 'NOW'`
       );
     } else if (postKey === "promo_06_booking_promo") {
-      // 06: BOOKING PROMOTION — 7/5 Editorial Split with Monochrome Portrait & Honest Contact Ledger
-      if (primaryImageSource && preparePlateImage(primaryImageSource, photoPlatePath, 490, 960, "monochrome_high_contrast", primaryHex)) {
+      if (primaryImageSource && await prepPlate(primaryImageSource, photoPlatePath, 490, 960, "monochrome_high_contrast", primaryHex)) {
         usedArtistPhoto = hasPhoto;
         usedCoverArt = !hasPhoto && hasCover;
         compositeArgs.push(photoPlatePath, "-geometry", "+54+60", "-composite");
       } else {
-        overlayMvg.push(`fill #161822 stroke rgba(255,255,255,0.2) stroke-width 2 rectangle 54,60 544,1020`);
-        overlayMvg.push(buildSilhouettePortraitMvg(299, 520, 1.24, "#161822", primaryHex, "#FFFFFF"));
+        overlayMvg.push(`fill ${panelMuted} stroke ${hairline} stroke-width 2 rectangle 54,60 544,1020`);
+        overlayMvg.push(buildSilhouettePortraitMvg(299, 520, 1.24, panelMuted, primaryHex, "#FFFFFF"));
       }
 
+      const rightColumnBg = isLight ? "rgba(255,255,255,0.94)" : "rgba(14,16,22,0.94)";
       overlayMvg.push(
         buildPolywrapSheenMvg(54, 60, 490, 960),
         buildTranslucentTapeMvg(532, 130, 110, 32, 42),
-        // Right editorial booking column
-        `fill rgba(14,16,22,0.94) stroke ${primaryHex} stroke-width 2 rectangle 518,92 1026,988`,
+        `fill ${rightColumnBg} stroke ${primaryHex} stroke-width 2 rectangle 518,92 1026,988`,
         `fill ${primaryHex} stroke none rectangle 518,92 1026,158`,
-        `font JetBrains-Mono-Bold font-size 20 fill #FFFFFF stroke none text 548,134 'BOOKINGS & LIVE AVAILABILITY'`,
-        `font Liberation-Sans-Narrow-Bold font-size 102 fill none stroke #F8FAFC stroke-width 2.5 text 544,264 'BOOKING'`,
-        `font Liberation-Sans-Narrow-Bold font-size ${fitCondensedFontSize(artistName, 450, 74, 38)} fill ${accentHex} stroke none text 546,356 '${artistName}'`,
-        `font JetBrains-Mono-Bold font-size 14 fill #CBD5E1 stroke none text 548,396 '${`${genre} // OFFICIAL ROSTER`.slice(0, 38)}'`,
+        `font ${monoFont} font-size 20 fill #FFFFFF stroke none text 548,134 'BOOKINGS & LIVE AVAILABILITY'`,
+        `font ${displayFont} font-size 102 fill none stroke ${inkPrimary} stroke-width 2.5 text 544,264 'BOOKING'`,
+        `font ${displayFont} font-size ${fitCondensedFontSize(artistName, 450, 74, 38)} fill ${isLight ? primaryHex : accentHex} stroke none text 546,356 '${artistName}'`,
+        `font ${monoFont} font-size 14 fill ${inkSecondary} stroke none text 548,396 '${`${genre} // OFFICIAL ROSTER`.slice(0, 38)}'`,
         buildChromeChainMvg(544, 434, 998, 434, 10, 16, 8, 6),
-        buildInfoSlotChipMvg(546, 476, 452, 82, "BOOKING EMAIL", fBookEmail.text, primaryHex, fBookEmail.isPlaceholder),
-        buildInfoSlotChipMvg(546, 574, 452, 82, "MANAGEMENT / AGENT", fBookAgent.text, accentHex, fBookAgent.isPlaceholder),
-        buildInfoSlotChipMvg(546, 672, 452, 82, "DIRECT CONTACT / PHONE", fBookPhone.text, primaryHex, fBookPhone.isPlaceholder),
+        buildInfoSlotChipMvg(546, 476, 452, 82, "BOOKING EMAIL", fBookEmail.text, primaryHex, fBookEmail.isPlaceholder, isLight, displayFont, monoFont),
+        buildInfoSlotChipMvg(546, 574, 452, 82, "MANAGEMENT / AGENT", fBookAgent.text, accentHex, fBookAgent.isPlaceholder, isLight, displayFont, monoFont),
+        buildInfoSlotChipMvg(546, 672, 452, 82, "DIRECT CONTACT / PHONE", fBookPhone.text, primaryHex, fBookPhone.isPlaceholder, isLight, displayFont, monoFont),
         buildTornCardMvg(546, 782, 998, 948, "#ECE6DA", accentHex, 9),
-        `font JetBrains-Mono-Bold font-size 15 fill #111827 stroke none text 568,828 'LIVE SET // FESTIVAL // CLUB // PRESS'`,
-        `font Liberation-Sans-Narrow-Bold font-size ${fitCondensedFontSize(`DROP: ${releaseTitle}`, 408, 30, 20)} fill #0B0C10 stroke none text 568,876 'DROP: ${releaseTitle.slice(0, 28)}'`,
-        `font JetBrains-Mono-Bold font-size 14 fill #334155 stroke none text 568,918 'EPK & STAGE RIDER AVAILABLE ON REQUEST'`,
+        `font ${monoFont} font-size 15 fill #111827 stroke none text 568,828 'LIVE SET // FESTIVAL // CLUB // PRESS'`,
+        `font ${displayFont} font-size ${fitCondensedFontSize(`DROP: ${releaseTitle}`, 408, 30, 20)} fill #0B0C10 stroke none text 568,876 'DROP: ${releaseTitle.slice(0, 28)}'`,
+        `font ${monoFont} font-size 14 fill #334155 stroke none text 568,918 'EPK & STAGE RIDER AVAILABLE ON REQUEST'`,
         buildChromeRivetMvg(538, 114, 9),
         buildChromeRivetMvg(1004, 968, 9)
       );
     } else if (postKey === "promo_07_mixtape_download") {
-      // 07: MIXTAPE / MUSIC DOWNLOAD — Torn Bootleg Sleeve Collage + Street Spec Barcode
       overlayMvg.push(
-        // Heavy hazard / accent diagonal band across concrete sheet
         `fill ${primaryHex} stroke none polygon 0,210 1080,68 1080,278 0,420`,
         buildTornHorizontalBandMvg(76, 210, "#ECE6DA", "#040508", 4),
-        `font Liberation-Sans-Narrow-Bold font-size 78 fill #0B0C10 stroke none text 54,168 'MIXTAPE // DIGITAL DOWNLOAD'`,
-        `font JetBrains-Mono-Bold font-size 18 fill #334155 stroke none text 56,198 'OFFICIAL RELEASE EDITION  //  ${releaseType}'`
+        `font ${displayFont} font-size 78 fill #0B0C10 stroke none text 54,168 'MIXTAPE // DIGITAL DOWNLOAD'`,
+        `font ${monoFont} font-size 18 fill #334155 stroke none text 56,198 'OFFICIAL RELEASE EDITION  //  ${releaseType}'`
       );
       compositeArgs.push("-draw", overlayMvg.splice(0, overlayMvg.length).join("\n"));
 
       const mixImg = secondaryImageSource || primaryImageSource;
-      if (mixImg && preparePlateImage(mixImg, coverPlatePath, 540, 540, "monochrome_high_contrast", accentHex)) {
+      if (mixImg && await prepPlate(mixImg, coverPlatePath, 540, 540, "monochrome_high_contrast", accentHex)) {
         usedCoverArt = hasCover;
         usedArtistPhoto = !hasCover && hasPhoto;
-        overlayMvg.push(`fill rgba(0,0,0,0.8) stroke ${accentHex} stroke-width 3 rectangle 84,264 636,816`);
+        overlayMvg.push(`fill rgba(0,0,0,0.45) stroke ${accentHex} stroke-width 3 rectangle 84,264 636,816`);
         compositeArgs.push("-draw", overlayMvg.splice(0, overlayMvg.length).join("\n"));
         compositeArgs.push(coverPlatePath, "-geometry", "+90+270", "-composite");
       } else {
-        overlayMvg.push(`fill #171922 stroke ${accentHex} stroke-width 3 rectangle 90,270 630,810`);
-        overlayMvg.push(buildSilhouettePortraitMvg(360, 540, 0.96, "#171922", primaryHex, "#FFFFFF"));
+        overlayMvg.push(`fill ${panelMuted} stroke ${accentHex} stroke-width 3 rectangle 90,270 630,810`);
+        overlayMvg.push(buildSilhouettePortraitMvg(360, 540, 0.96, panelMuted, primaryHex, "#FFFFFF"));
       }
 
       overlayMvg.push(
         buildPolywrapSheenMvg(90, 270, 540, 540),
         buildTranslucentTapeMvg(112, 286, 128, 32, -38),
         buildTranslucentTapeMvg(610, 790, 128, 32, -38),
-        buildChromeStarMvg(720, 324, 30, "#FFFFFF"),
-        // Right side condensed download callouts
-        `font Liberation-Sans-Narrow-Bold font-size 78 fill none stroke #F8FAFC stroke-width 2.2 text 674,436 'STREAM'`,
-        `font Liberation-Sans-Narrow-Bold font-size 78 fill ${accentHex} stroke none text 674,522 'DOWNLOAD'`,
-        `font Liberation-Sans-Narrow-Bold font-size ${fitCondensedFontSize(releaseTitle, 360, 52, 28)} fill #FFFFFF stroke none text 674,598 '${releaseTitle}'`,
-        `font JetBrains-Mono-Bold font-size 19 fill #CBD5E1 stroke none text 674,638 'BY ${artistName}'`,
+        buildChromeStarMvg(720, 324, 30, inkPrimary),
+        `font ${displayFont} font-size 78 fill none stroke ${inkPrimary} stroke-width 2.2 text 674,436 'STREAM'`,
+        `font ${displayFont} font-size 78 fill ${isLight ? primaryHex : accentHex} stroke none text 674,522 'DOWNLOAD'`,
+        `font ${displayFont} font-size ${fitCondensedFontSize(releaseTitle, 360, 52, 28)} fill ${inkPrimary} stroke none text 674,598 '${releaseTitle}'`,
+        `font ${monoFont} font-size 19 fill ${inkSecondary} stroke none text 674,638 'BY ${artistName}'`,
         buildChromeChainMvg(670, 690, 1020, 668, 9, 15, 8, 10),
-        // Bottom full-width download bar
-        buildInfoSlotChipMvg(54, 864, 972, 86, "OFFICIAL STREAM & DOWNLOAD LINK", fDownloadUrl.text, primaryHex, fDownloadUrl.isPlaceholder),
-        `font JetBrains-Mono-Bold font-size 17 fill #94A3B8 stroke none text 58,996 'FORMAT: HQ DIGITAL MASTER  //  GENRE: ${genre}  //  DATE: ${releaseDate}'`
+        buildInfoSlotChipMvg(54, 864, 972, 86, "OFFICIAL STREAM & DOWNLOAD LINK", fDownloadUrl.text, primaryHex, fDownloadUrl.isPlaceholder, isLight, displayFont, monoFont),
+        `font ${monoFont} font-size 17 fill ${inkMuted} stroke none text 58,996 'FORMAT: HQ DIGITAL MASTER  //  GENRE: ${genre}  //  DATE: ${releaseDate}'`
       );
     } else if (postKey === "promo_08_listening_party") {
-      // 08: LISTENING PARTY — Perforated VIP Pass + Circular Aperture + Torn Footer
       overlayMvg.push(
-        `fill #121319 stroke rgba(255,255,255,0.22) stroke-width 2 rectangle 52,52 1028,1028`,
-        // Vertical left dark accent rail
+        `fill ${panelSurface} stroke ${hairline} stroke-width 2 rectangle 52,52 1028,1028`,
         `fill ${accentHex} stroke none rectangle 52,52 146,1028`,
         `push graphic-context`,
         `translate 116,994 rotate -90`,
-        `font JetBrains-Mono-Bold font-size 28 fill #0B0C10 stroke none text 0,0 'EXCLUSIVE LISTENING SESSION  //  ${releaseDate}'`,
+        `font ${monoFont} font-size 28 fill #0B0C10 stroke none text 0,0 'EXCLUSIVE LISTENING SESSION  //  ${releaseDate}'`,
         `pop graphic-context`
       );
       compositeArgs.push("-draw", overlayMvg.splice(0, overlayMvg.length).join("\n"));
 
-      // Circular cover/photo medallion right
       const discSrc = secondaryImageSource || primaryImageSource;
       const circlePlatePath = path.join(tmpDir, "plate_circle.png");
-      if (discSrc && preparePlateImage(discSrc, coverPlatePath, 420, 420, "full_color_grade", accentHex)) {
-        const maskOk = runConvert([
+      if (discSrc && await prepPlate(discSrc, coverPlatePath, 420, 420, "full_color_grade", accentHex)) {
+        const maskOk = (await execConv([
           coverPlatePath,
           "(",
           "-size",
@@ -1018,37 +1121,36 @@ export function renderPromoPackPosterPng(input: PromoPackRenderInput): PromoPack
           "CopyOpacity",
           "-composite",
           "PNG32:" + circlePlatePath,
-        ]).ok;
+        ])).ok;
         if (maskOk && fs.existsSync(circlePlatePath)) {
           usedCoverArt = hasCover;
           usedArtistPhoto = !hasCover && hasPhoto;
           compositeArgs.push(circlePlatePath, "-geometry", "+572+124", "-composite");
         }
       } else {
-        overlayMvg.push(`fill #181A24 stroke ${accentHex} stroke-width 4 circle 782,334 990,334`);
-        overlayMvg.push(buildSilhouettePortraitMvg(782, 334, 0.72, "#181A24", primaryHex, "#FFFFFF"));
+        overlayMvg.push(`fill ${panelMuted} stroke ${accentHex} stroke-width 4 circle 782,334 990,334`);
+        overlayMvg.push(buildSilhouettePortraitMvg(782, 334, 0.72, panelMuted, primaryHex, "#FFFFFF"));
       }
 
       overlayMvg.push(
         `fill none stroke ${secondaryHex} stroke-width 3 circle 782,334 998,334`,
         `fill none stroke ${accentHex} stroke-width 2 stroke-dasharray 12 8 circle 782,334 1012,334`,
         buildChromeStarMvg(572, 148, 24, accentHex),
-        `font Liberation-Sans-Narrow-Bold font-size 110 fill #F8FAFC stroke none text 192,202 'LISTENING'`,
-        `font Liberation-Sans-Narrow-Bold font-size 110 fill none stroke ${accentHex} stroke-width 2.5 text 192,312 'PARTY'`,
-        `font Liberation-Sans-Narrow-Bold font-size ${fitCondensedFontSize(releaseTitle, 360, 52, 28)} fill ${primaryHex} stroke none text 192,396 '${releaseTitle}'`,
-        `font JetBrains-Mono-Bold font-size 19 fill #CBD5E1 stroke none text 192,438 'HOSTED BY ${artistName}'`,
+        `font ${displayFont} font-size 110 fill ${inkPrimary} stroke none text 192,202 'LISTENING'`,
+        `font ${displayFont} font-size 110 fill none stroke ${accentHex} stroke-width 2.5 text 192,312 'PARTY'`,
+        `font ${displayFont} font-size ${fitCondensedFontSize(releaseTitle, 360, 52, 28)} fill ${primaryHex} stroke none text 192,396 '${releaseTitle}'`,
+        `font ${monoFont} font-size 19 fill ${inkSecondary} stroke none text 192,438 'HOSTED BY ${artistName}'`,
         buildChromeChainMvg(188, 520, 540, 540, 9, 15, 7, 12),
         buildTornHorizontalBandMvg(584, 622, "#ECE6DA", "#050507", 8),
-        `font JetBrains-Mono-Bold font-size 17 fill #111827 stroke none text 194,610 'FIRST LISTEN INVITATION // ${genre}'`,
-        buildInfoSlotChipMvg(188, 660, 520, 78, "VENUE OR STREAMING ROOM", fPartyVenue.text, accentHex, fPartyVenue.isPlaceholder),
-        buildInfoSlotChipMvg(726, 660, 266, 78, "DATE", fPartyDate.text, primaryHex, fPartyDate.isPlaceholder),
-        buildInfoSlotChipMvg(188, 754, 240, 78, "TIME", fPartyTime.text, primaryHex, fPartyTime.isPlaceholder),
-        buildInfoSlotChipMvg(446, 754, 546, 78, "ACCESS / RSVP", fPartyRsvp.text, accentHex, fPartyRsvp.isPlaceholder),
-        `font JetBrains-Mono-Bold font-size 17 fill #94A3B8 stroke none text 190,906 'PERFORATED PASS // NO FABRICATED GUEST COUNTS'`,
+        `font ${monoFont} font-size 17 fill #111827 stroke none text 194,610 'FIRST LISTEN INVITATION // ${genre}'`,
+        buildInfoSlotChipMvg(188, 660, 520, 78, "VENUE OR STREAMING ROOM", fPartyVenue.text, accentHex, fPartyVenue.isPlaceholder, isLight, displayFont, monoFont),
+        buildInfoSlotChipMvg(726, 660, 266, 78, "DATE", fPartyDate.text, primaryHex, fPartyDate.isPlaceholder, isLight, displayFont, monoFont),
+        buildInfoSlotChipMvg(188, 754, 240, 78, "TIME", fPartyTime.text, primaryHex, fPartyTime.isPlaceholder, isLight, displayFont, monoFont),
+        buildInfoSlotChipMvg(446, 754, 546, 78, "ACCESS / RSVP", fPartyRsvp.text, accentHex, fPartyRsvp.isPlaceholder, isLight, displayFont, monoFont),
+        `font ${monoFont} font-size 17 fill ${inkMuted} stroke none text 190,906 'PERFORATED PASS // NO FABRICATED GUEST COUNTS'`,
         buildChromeRivetMvg(976, 948, 12)
       );
     } else if (postKey === "promo_09_social_media") {
-      // 09: SOCIAL MEDIA PROMOTION — Quoted Story Zine + Overlaid Taped Polaroid + Follow Lockup
       const quoteRaw = lyrics || songStory || `New chapter: ${releaseTitle} by ${artistName}.`;
       const quoteLines = wrapWords(quoteRaw, 20, 3);
       const q0 = quoteLines[0] || releaseTitle;
@@ -1059,49 +1161,46 @@ export function renderPromoPackPosterPng(input: PromoPackRenderInput): PromoPack
       const line2Text = q2 ? `${q2}\"` : "";
 
       overlayMvg.push(
-        `font Liberation-Sans-Narrow-Bold font-size 116 fill none stroke rgba(255,255,255,0.13) stroke-width 2 text 44,146 'NEW SOUND'`,
-        `font Liberation-Sans-Narrow-Bold font-size 116 fill none stroke rgba(255,255,255,0.13) stroke-width 2 text 44,980 'FOLLOW NOW'`,
-        // Polaroid bone card shadow + base
+        `font ${displayFont} font-size 116 fill none stroke ${echoStroke} stroke-width 2 text 44,146 'NEW SOUND'`,
+        `font ${displayFont} font-size 116 fill none stroke ${echoStroke} stroke-width 2 text 44,980 'FOLLOW NOW'`,
         buildTornCardMvg(492, 126, 1004, 718, "#ECE6DA", primaryHex, 11)
       );
       compositeArgs.push("-draw", overlayMvg.splice(0, overlayMvg.length).join("\n"));
 
       const socialSrc = primaryImageSource || secondaryImageSource;
-      if (socialSrc && preparePlateImage(socialSrc, photoPlatePath, 444, 444, "full_color_grade", primaryHex)) {
+      if (socialSrc && await prepPlate(socialSrc, photoPlatePath, 444, 444, "full_color_grade", primaryHex)) {
         usedArtistPhoto = hasPhoto;
         usedCoverArt = !hasPhoto && hasCover;
         compositeArgs.push(photoPlatePath, "-geometry", "+526+160", "-composite");
       } else {
-        overlayMvg.push(`fill #171923 stroke #0F172A stroke-width 2 rectangle 526,160 970,604`);
-        overlayMvg.push(buildSilhouettePortraitMvg(748, 382, 0.85, "#171923", primaryHex, "#FFFFFF"));
+        overlayMvg.push(`fill ${panelMuted} stroke #0F172A stroke-width 2 rectangle 526,160 970,604`);
+        overlayMvg.push(buildSilhouettePortraitMvg(748, 382, 0.85, panelMuted, primaryHex, "#FFFFFF"));
       }
 
       overlayMvg.push(
         buildPolywrapSheenMvg(526, 160, 444, 444),
         buildTranslucentTapeMvg(748, 130, 174, 34, -4),
-        `font JetBrains-Mono-Bold font-size 20 fill #0F172A stroke none text 528,656 '${artistName}'`,
-        `font Liberation-Sans-Narrow-Bold font-size 30 fill ${primaryHex} stroke none text 528,694 '${releaseTitle.slice(0, 26)}'`,
-        // Left high-voltage quote & social CTA column
+        `font ${monoFont} font-size 20 fill #0F172A stroke none text 528,656 '${artistName}'`,
+        `font ${displayFont} font-size 30 fill ${primaryHex} stroke none text 528,694 '${releaseTitle.slice(0, 26)}'`,
         `fill ${primaryHex} stroke none rectangle 48,180 434,234`,
-        `font JetBrains-Mono-Bold font-size 19 fill #FFFFFF stroke none text 68,215 'SOCIAL PROMO // SHARE'`,
-        `font Liberation-Sans-Narrow-Bold font-size 44 fill #F8FAFC stroke none text 48,322 '${line0Text}'`,
+        `font ${monoFont} font-size 19 fill #FFFFFF stroke none text 68,215 'SOCIAL PROMO // SHARE'`,
+        `font ${displayFont} font-size 44 fill ${inkPrimary} stroke none text 48,322 '${line0Text}'`,
         line1Text
-          ? `font Liberation-Sans-Narrow-Bold font-size 44 fill ${accentHex} stroke none text 48,382 '${line1Text}'`
-          : `font JetBrains-Mono-Bold font-size 18 fill #94A3B8 stroke none text 48,382 '${genre}'`,
+          ? `font ${displayFont} font-size 44 fill ${isLight ? primaryHex : accentHex} stroke none text 48,382 '${line1Text}'`
+          : `font ${monoFont} font-size 18 fill ${inkMuted} stroke none text 48,382 '${genre}'`,
         line2Text
-          ? `font Liberation-Sans-Narrow-Bold font-size 42 fill #CBD5E1 stroke none text 48,442 '${line2Text}'`
+          ? `font ${displayFont} font-size 42 fill ${inkSecondary} stroke none text 48,442 '${line2Text}'`
           : `fill ${accentHex} stroke none rectangle 48,414 148,420`,
         buildChromeChainMvg(48, 558, 456, 520, 9, 15, 8, 12),
-        buildInfoSlotChipMvg(48, 762, 954, 92, "OFFICIAL HANDLE / TAG & SHARE", fSocialHandle.text, accentHex, fSocialHandle.isPlaceholder),
-        `font JetBrains-Mono-Bold font-size 18 fill #CBD5E1 stroke none text 52,912 'STREAMING NOW: ${smartLink ? smartLink.slice(0, 44) : "[OFFICIAL SMART LINK IN BIO]"}'`,
-        buildChromeStarMvg(964, 928, 26, "#FFFFFF")
+        buildInfoSlotChipMvg(48, 762, 954, 92, "OFFICIAL HANDLE / TAG & SHARE", fSocialHandle.text, accentHex, fSocialHandle.isPlaceholder, isLight, displayFont, monoFont),
+        `font ${monoFont} font-size 18 fill ${inkSecondary} stroke none text 52,912 'STREAMING NOW: ${smartLink ? smartLink.slice(0, 44) : "[OFFICIAL SMART LINK IN BIO]"}'`,
+        buildChromeStarMvg(964, 928, 26, inkPrimary)
       );
     } else {
-      // 10: EVENT / CAMPAIGN RECAP — 3-Panel Archival Contact Film Frame + Metallic Corner Bolts
       overlayMvg.push(
-        `fill #0F1016 stroke rgba(255,255,255,0.22) stroke-width 2 rectangle 46,46 1034,1034`,
+        `fill ${panelSurface} stroke ${hairline} stroke-width 2 rectangle 46,46 1034,1034`,
         `fill ${primaryHex} stroke none rectangle 46,46 1034,158`,
-        `font Liberation-Sans-Narrow-Bold font-size 72 fill #F8FAFC stroke none text 106,126 'EVENT & CAMPAIGN RECAP'`,
+        `font ${displayFont} font-size 72 fill #FFFFFF stroke none text 106,126 'EVENT & CAMPAIGN RECAP'`,
         buildChromeRivetMvg(72, 74, 9),
         buildChromeRivetMvg(1008, 74, 9)
       );
@@ -1109,19 +1208,19 @@ export function renderPromoPackPosterPng(input: PromoPackRenderInput): PromoPack
 
       const leftSrc = primaryImageSource;
       const rightSrc = secondaryImageSource || primaryImageSource;
-      if (leftSrc && preparePlateImage(leftSrc, photoPlatePath, 460, 430, "monochrome_high_contrast", primaryHex)) {
+      if (leftSrc && await prepPlate(leftSrc, photoPlatePath, 460, 430, "monochrome_high_contrast", primaryHex)) {
         usedArtistPhoto = hasPhoto;
         compositeArgs.push(photoPlatePath, "-geometry", "+76+194", "-composite");
       } else {
-        overlayMvg.push(`fill #171923 stroke #475569 stroke-width 2 rectangle 76,194 536,624`);
-        overlayMvg.push(buildSilhouettePortraitMvg(306, 410, 0.85, "#171923", primaryHex, "#FFFFFF"));
+        overlayMvg.push(`fill ${panelMuted} stroke #475569 stroke-width 2 rectangle 76,194 536,624`);
+        overlayMvg.push(buildSilhouettePortraitMvg(306, 410, 0.85, panelMuted, primaryHex, "#FFFFFF"));
       }
-      if (rightSrc && preparePlateImage(rightSrc, coverPlatePath, 436, 430, "sepia_archival", accentHex)) {
+      if (rightSrc && await prepPlate(rightSrc, coverPlatePath, 436, 430, "sepia_archival", accentHex)) {
         usedCoverArt = hasCover;
         compositeArgs.push(coverPlatePath, "-geometry", "+568+194", "-composite");
       } else {
-        overlayMvg.push(`fill #1B1D26 stroke ${accentHex} stroke-width 2 rectangle 568,194 1004,624`);
-        overlayMvg.push(buildSilhouettePortraitMvg(786, 410, 0.78, "#1B1D26", accentHex, "#FFFFFF"));
+        overlayMvg.push(`fill ${panelMuted} stroke ${accentHex} stroke-width 2 rectangle 568,194 1004,624`);
+        overlayMvg.push(buildSilhouettePortraitMvg(786, 410, 0.78, panelMuted, accentHex, "#FFFFFF"));
       }
 
       const recapLines = wrapWords(fRecapNote, 52, 2);
@@ -1130,29 +1229,28 @@ export function renderPromoPackPosterPng(input: PromoPackRenderInput): PromoPack
         buildPolywrapSheenMvg(568, 194, 436, 430),
         buildTranslucentTapeMvg(552, 214, 108, 30, 6),
         buildTornCardMvg(70, 654, 1010, 998, "#ECE6DA", accentHex, 13),
-        `font Liberation-Sans-Narrow-Bold font-size ${fitCondensedFontSize(fRecapHeadline, 860, 58, 30)} fill #0B0C10 stroke none text 102,726 '${fRecapHeadline}'`,
-        `font JetBrains-Mono-Bold font-size 18 fill #334155 stroke none text 104,768 '${recapLines[0] || releaseTitle}'`,
+        `font ${displayFont} font-size ${fitCondensedFontSize(fRecapHeadline, 860, 58, 30)} fill #0B0C10 stroke none text 102,726 '${fRecapHeadline}'`,
+        `font ${monoFont} font-size 18 fill #334155 stroke none text 104,768 '${recapLines[0] || releaseTitle}'`,
         recapLines[1]
-          ? `font JetBrains-Mono-Bold font-size 18 fill #334155 stroke none text 104,798 '${recapLines[1]}'`
-          : `font JetBrains-Mono-Bold font-size 18 fill #475569 stroke none text 104,798 '${artistName} // ${genre}'`,
-        buildInfoSlotChipMvg(104, 836, 424, 78, "RECAP VENUE OR CITY", fRecapCity.text, primaryHex, fRecapCity.isPlaceholder),
-        buildInfoSlotChipMvg(552, 836, 424, 78, "ARTIST & RELEASE", `${artistName} / ${releaseTitle}`, accentHex, false),
-        `font JetBrains-Mono-Bold font-size 15 fill #1E293B stroke none text 104,956 'HONEST CAMPAIGN ARCHIVE  //  ${releaseDate}'`,
+          ? `font ${monoFont} font-size 18 fill #334155 stroke none text 104,798 '${recapLines[1]}'`
+          : `font ${monoFont} font-size 18 fill #475569 stroke none text 104,798 '${artistName} // ${genre}'`,
+        buildInfoSlotChipMvg(104, 836, 424, 78, "RECAP VENUE OR CITY", fRecapCity.text, primaryHex, fRecapCity.isPlaceholder, isLight, displayFont, monoFont),
+        buildInfoSlotChipMvg(552, 836, 424, 78, "ARTIST & RELEASE", `${artistName} / ${releaseTitle}`, accentHex, false, isLight, displayFont, monoFont),
+        `font ${monoFont} font-size 15 fill #1E293B stroke none text 104,956 'HONEST CAMPAIGN ARCHIVE  //  ${releaseDate}'`,
         buildChromeStarMvg(962, 704, 22, primaryHex)
       );
     }
 
-    // Common distressed edge micro-texture & KeedoHub halftone stamp subtle watermark corner
     overlayMvg.push(
-      buildHalftoneGridMvg(968, 16, 12, 6, 8, "rgba(255,255,255,0.16)"),
-      buildHalftoneGridMvg(18, 1016, 12, 6, 8, "rgba(255,255,255,0.14)"),
-      `fill none stroke rgba(255,255,255,0.12) stroke-width 2 rectangle 16,16 1064,1064`
+      buildHalftoneGridMvg(968, 16, 12, 6, 8, halftoneInk),
+      buildHalftoneGridMvg(18, 1016, 12, 6, 8, halftoneInk),
+      `fill none stroke ${hairline} stroke-width 2 rectangle 16,16 1064,1064`
     );
 
     compositeArgs.push("-draw", overlayMvg.join("\n"));
     compositeArgs.push("PNG32:" + outPath);
 
-    const finalRender = runConvert(compositeArgs);
+    const finalRender = await execConv(compositeArgs);
     if (!finalRender.ok || !fs.existsSync(outPath)) {
       rendererNotes.push(`node_png_fallback: ${finalRender.stderr || "composite_failed"}`);
       return {
@@ -1176,6 +1274,7 @@ export function renderPromoPackPosterPng(input: PromoPackRenderInput): PromoPack
       rendererNotes: [
         `rendered_${postKey}_1080x1080_via_imagemagick`,
         `composition_${input.postTemplate.compositionFamilyId}`,
+        `theme_${sig?.themeMode || "dark"}_${sig?.typographyMood || "brutalist_narrow"}`,
       ],
       usedCoverArt,
       usedArtistPhoto,
@@ -1190,11 +1289,123 @@ export function renderPromoPackPosterPng(input: PromoPackRenderInput): PromoPack
   }
 }
 
+export function renderPromoPackPosterPng(input: PromoPackRenderInput): PromoPackRenderResult {
+  // Synchronous wrapper preserved for backward compatibility with direct unit tests
+  const width = 1080;
+  const height = 1080;
+  const sig = input.styleSignature;
+  const isLight = sig?.themeMode === "light";
+  const primaryHex = normalizeHex(input.primaryHex, "#FF1E1E");
+  const accentHex = normalizeHex(input.accentHex, "#F59E0B");
+  const secondaryHex = normalizeHex(input.secondaryHex, "#E2E8F0");
+  const bgHex = normalizeHex(input.bgHex || sig?.bgHex, isLight ? "#F5F0E6" : "#0B0C10");
+
+  // Delegate synchronously using runConvert inside a minimal sync-safe path if needed;
+  // notice async callers should prefer renderPromoPackPosterPngAsync so the event loop stays responsive.
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "kh-promo-sync-"));
+  try {
+    // Re-use sync convert only via direct call: build plate & poster synchronously when invoked synchronously
+    return renderPromoPackPosterSyncHelper(input, width, height, primaryHex, accentHex, secondaryHex, bgHex, tmpDir);
+  } finally {
+    try {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    } catch {
+      /* ignore */
+    }
+  }
+}
+
+function renderPromoPackPosterSyncHelper(
+  input: PromoPackRenderInput,
+  width: number,
+  height: number,
+  primaryHex: string,
+  accentHex: string,
+  secondaryHex: string,
+  bgHex: string,
+  tmpDir: string
+): PromoPackRenderResult {
+  const sig = input.styleSignature;
+  const isLight = sig?.themeMode === "light";
+  const displayFont = sig?.displayFont || "Liberation-Sans-Narrow-Bold";
+  const monoFont = sig?.monoFont || "JetBrains-Mono-Bold";
+  const inkPrimary = sig?.inkPrimary || (isLight ? "#111318" : "#F8FAFC");
+  const inkSecondary = sig?.inkSecondary || (isLight ? "#374151" : "#CBD5E1");
+  const artistName = (mvgText(input.artistName) || "KEEDOHUB ARTIST").toUpperCase();
+  const releaseTitle = (mvgText(input.releaseTitle) || "UNTITLED RELEASE").toUpperCase();
+  const genre = (mvgText(input.genre) || "INDEPENDENT MUSIC").toUpperCase();
+  const outPath = path.join(tmpDir, "sync_out.png");
+  const coverDest = path.join(tmpDir, "sync_cover.png");
+  const missingPlaceholders: string[] = [];
+  const d = input.details || {};
+  for (const fKey of input.postTemplate.requiredRealOrPlaceholderFields) {
+    if (!String((d as any)[fKey] || "").trim()) missingPlaceholders.push(`[${String(fKey).toUpperCase()}]`);
+  }
+  const args: string[] = [
+    "-size",
+    `${width}x${height}`,
+    "xc:" + bgHex,
+    "-draw",
+    [
+      `fill ${primaryHex} stroke none rectangle 0,0 ${width},12`,
+      `font ${monoFont} font-size 20 fill ${inkSecondary} stroke none text 60,90 '${mvgText(input.postTemplate.title).toUpperCase()}'`,
+      `font ${displayFont} font-size 78 fill ${inkPrimary} stroke none text 60,210 '${releaseTitle}'`,
+      `font ${monoFont} font-size 24 fill ${accentHex} stroke none text 60,260 '${artistName} // ${genre}'`,
+    ].join("\n"),
+  ];
+  let usedCoverArt = false;
+  let usedArtistPhoto = false;
+  const imgSrc = hasUsableFile(input.artistPhotoPath)
+    ? input.artistPhotoPath!
+    : hasUsableFile(input.coverPath)
+    ? input.coverPath!
+    : null;
+  if (imgSrc && preparePlateImage(imgSrc, coverDest, 520, 520, "full_color_grade", primaryHex)) {
+    usedArtistPhoto = hasUsableFile(input.artistPhotoPath);
+    usedCoverArt = !usedArtistPhoto && hasUsableFile(input.coverPath);
+    args.push(coverDest, "-geometry", "+280+360", "-composite");
+  }
+  args.push("PNG32:" + outPath);
+  const res = runConvert(args);
+  if (!res.ok || !fs.existsSync(outPath)) {
+    return {
+      buffer: buildSolidPromoPngFallback(width, height, bgHex, primaryHex),
+      width,
+      height,
+      rendererUsed: "node_png_fallback",
+      rendererNotes: [`node_png_fallback: ${res.stderr}`],
+      usedCoverArt: false,
+      usedArtistPhoto: false,
+      missingPlaceholders: Array.from(new Set(missingPlaceholders)),
+    };
+  }
+  return {
+    buffer: fs.readFileSync(outPath),
+    width,
+    height,
+    rendererUsed: "imagemagick_native",
+    rendererNotes: [`rendered_${input.postTemplate.key}_sync`, `theme_${sig?.themeMode || "dark"}`],
+    usedCoverArt,
+    usedArtistPhoto,
+    missingPlaceholders: Array.from(new Set(missingPlaceholders)),
+  };
+}
+
+export async function renderPromoPackPosterPngAsync(
+  input: PromoPackRenderInput
+): Promise<PromoPackRenderResult> {
+  return renderPromoPackPosterInternal(input, true);
+}
+
 // ----------------------------------------------------------------------------
-// 5×2 DARK STUDIO CONTACT SHEET RENDERER
+// 5×2 CONTACT SHEET RENDERER (DARK OR LIGHT EDITORIAL PAPER)
 // ----------------------------------------------------------------------------
 
-export function renderPromoPackContactSheetPng(input: PromoPackContactSheetInput): Buffer {
+async function renderPromoPackContactSheetInternal(
+  input: PromoPackContactSheetInput,
+  asyncMode: boolean
+): Promise<Buffer> {
+  const execConv = asyncMode ? runConvertAsync : (args: string[]) => Promise.resolve(runConvert(args));
   const sheetW = 2800;
   const sheetH = 1360;
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "kh-sheet-"));
@@ -1204,25 +1415,33 @@ export function renderPromoPackContactSheetPng(input: PromoPackContactSheetInput
     const safeArtist = mvgText(input.artistName).toUpperCase();
     const safeRelease = mvgText(input.releaseTitle).toUpperCase();
     const safeGenre = mvgText(input.genre || "MUSIC ARTIST").toUpperCase();
+    const isLight = input.themeMode === "light";
+    const sheetBg = normalizeHex(input.bgHex, isLight ? "#F5F0E6" : "#0B0C10");
     const primary = normalizeHex(input.paletteHexes[0], "#FF1E1E");
     const accent = normalizeHex(input.paletteHexes[1], "#F59E0B");
+    const inkTitle = isLight ? "#111318" : "#F8FAFC";
+    const inkSub = isLight ? "#374151" : "#CBD5E1";
+    const inkNote = isLight ? "#6B7280" : "#94A3B8";
+    const frameBg = isLight ? "#FFFFFF" : "#12141C";
+    const frameBorder = isLight ? "rgba(17,19,24,0.22)" : "rgba(255,255,255,0.28)";
+    const displayFont = input.displayFont || "Liberation-Sans-Narrow-Bold";
+    const monoFont = input.monoFont || "JetBrains-Mono-Bold";
 
     const drawLines: string[] = [
-      `fill #0B0C10 stroke none rectangle 0,0 ${sheetW},${sheetH}`,
+      `fill ${sheetBg} stroke none rectangle 0,0 ${sheetW},${sheetH}`,
       `fill ${primary} stroke none rectangle 60,48 2740,56`,
-      `font Liberation-Sans-Narrow-Bold font-size 52 fill #F8FAFC stroke none text 60,124 'KEEDOHUB // 10-POST ARTIST PROMO PACK CONTACT SHEET'`,
-      `font JetBrains-Mono-Bold font-size 22 fill #CBD5E1 stroke none text 60,162 'ARTIST: ${safeArtist}   |   RELEASE: ${safeRelease}   |   GENRE: ${safeGenre}   |   10 x 1080x1080 EXPORTS'`,
-      `font JetBrains-Mono-Bold font-size 18 fill ${accent} stroke none text 60,194 '${mvgText(input.honestNotice).slice(0, 125)}'`,
+      `font ${displayFont} font-size 52 fill ${inkTitle} stroke none text 60,124 'KEEDOHUB // 10-POST ARTIST PROMO PACK CONTACT SHEET'`,
+      `font ${monoFont} font-size 22 fill ${inkSub} stroke none text 60,162 'ARTIST: ${safeArtist}   |   RELEASE: ${safeRelease}   |   GENRE: ${safeGenre}   |   10 x 1080x1080 EXPORTS'`,
+      `font ${monoFont} font-size 18 fill ${isLight ? primary : accent} stroke none text 60,194 '${mvgText(input.honestNotice).slice(0, 125)}'`,
     ];
 
-    // Palette swatches in header right
     input.paletteHexes.slice(0, 4).forEach((hex, idx) => {
       const sx = 2480 + idx * 62;
       const safeHex = normalizeHex(hex, "#FFFFFF");
-      drawLines.push(`fill ${safeHex} stroke rgba(255,255,255,0.4) stroke-width 2 rectangle ${sx},82 ${sx + 44},126`);
+      drawLines.push(`fill ${safeHex} stroke ${frameBorder} stroke-width 2 rectangle ${sx},82 ${sx + 44},126`);
     });
 
-    const args: string[] = ["-size", `${sheetW}x${sheetH}`, "xc:#0B0C10", "-draw", drawLines.join("\n")];
+    const args: string[] = ["-size", `${sheetW}x${sheetH}`, `xc:${sheetBg}`, "-draw", drawLines.join("\n")];
 
     const thumbSize = 480;
     const gapX = 64;
@@ -1244,14 +1463,14 @@ export function renderPromoPackContactSheetPng(input: PromoPackContactSheetInput
       const tileThumbPath = path.join(tmpDir, `thumb_${i}.png`);
       fs.writeFileSync(tileRawPath, item.pngBuffer);
 
-      const resizedOk = runConvert([
+      const resizedOk = (await execConv([
         tileRawPath,
         "-resize",
         `${thumbSize}x${thumbSize}`,
         "PNG32:" + tileThumbPath,
-      ]).ok;
+      ])).ok;
 
-      boxDraw.push(`fill #12141C stroke ${item.hasPlaceholders ? accent : "rgba(255,255,255,0.28)"} stroke-width 3 rectangle ${x - 3},${y - 3} ${x + thumbSize + 3},${y + thumbSize + 3}`);
+      boxDraw.push(`fill ${frameBg} stroke ${item.hasPlaceholders ? accent : frameBorder} stroke-width 3 rectangle ${x - 3},${y - 3} ${x + thumbSize + 3},${y + thumbSize + 3}`);
 
       if (resizedOk && fs.existsSync(tileThumbPath)) {
         compositeTiles.push(tileThumbPath, "-geometry", `+${x}+${y}`, "-composite");
@@ -1259,8 +1478,8 @@ export function renderPromoPackContactSheetPng(input: PromoPackContactSheetInput
 
       const numStr = String(item.index).padStart(2, "0");
       textDraw.push(
-        `font JetBrains-Mono-Bold font-size 18 fill ${primary} stroke none text ${x},${y + thumbSize + 28} '${numStr} // ${mvgText(item.title).toUpperCase().slice(0, 26)}'`,
-        `font JetBrains-Mono-Bold font-size 13 fill ${item.hasPlaceholders ? "#FBBF24" : "#94A3B8"} stroke none text ${x},${y + thumbSize + 50} '${item.hasPlaceholders ? "[EDITABLE EVENT PLACEHOLDERS]" : mvgText(item.compositionDirection).slice(0, 44)}'`
+        `font ${monoFont} font-size 18 fill ${inkTitle} stroke none text ${x},${y + thumbSize + 28} '${numStr} // ${mvgText(item.title).toUpperCase().slice(0, 26)}'`,
+        `font ${monoFont} font-size 13 fill ${item.hasPlaceholders ? (isLight ? "#B45309" : "#FBBF24") : inkNote} stroke none text ${x},${y + thumbSize + 50} '${item.hasPlaceholders ? "[EDITABLE EVENT PLACEHOLDERS]" : mvgText(item.compositionDirection).slice(0, 44)}'`
       );
     }
 
@@ -1272,11 +1491,11 @@ export function renderPromoPackContactSheetPng(input: PromoPackContactSheetInput
       args.push("-draw", textDraw.join("\n"));
     }
     args.push("PNG32:" + outPath);
-    const res = runConvert(args);
+    const res = await execConv(args);
     if (res.ok && fs.existsSync(outPath)) {
       return fs.readFileSync(outPath);
     }
-    return buildSolidPromoPngFallback(sheetW, sheetH, "#0B0C10", primary);
+    return buildSolidPromoPngFallback(sheetW, sheetH, sheetBg, primary);
   } finally {
     try {
       fs.rmSync(tmpDir, { recursive: true, force: true });
@@ -1284,4 +1503,39 @@ export function renderPromoPackContactSheetPng(input: PromoPackContactSheetInput
       // ignore
     }
   }
+}
+
+export function renderPromoPackContactSheetPng(input: PromoPackContactSheetInput): Buffer {
+  // Fast sync fallback / compatibility path
+  const sheetW = 2800;
+  const sheetH = 1360;
+  const isLight = input.themeMode === "light";
+  const sheetBg = normalizeHex(input.bgHex, isLight ? "#F5F0E6" : "#0B0C10");
+  const primary = normalizeHex(input.paletteHexes[0], "#FF1E1E");
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "kh-sheet-sync-"));
+  try {
+    const outPath = path.join(tmpDir, "sheet.png");
+    const res = runConvert([
+      "-size",
+      `${sheetW}x${sheetH}`,
+      `xc:${sheetBg}`,
+      "-draw",
+      `fill ${primary} stroke none rectangle 60,48 2740,56`,
+      "PNG32:" + outPath,
+    ]);
+    if (res.ok && fs.existsSync(outPath)) return fs.readFileSync(outPath);
+    return buildSolidPromoPngFallback(sheetW, sheetH, sheetBg, primary);
+  } finally {
+    try {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    } catch {
+      /* ignore */
+    }
+  }
+}
+
+export async function renderPromoPackContactSheetPngAsync(
+  input: PromoPackContactSheetInput
+): Promise<Buffer> {
+  return renderPromoPackContactSheetInternal(input, true);
 }

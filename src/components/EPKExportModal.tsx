@@ -124,12 +124,31 @@ export const EPKExportModal: React.FC<EPKExportModalProps> = ({
   };
 
   const handlePrint = () => {
-    if (previewBlobUrl) {
-      const printWindow = window.open(previewBlobUrl, "_blank");
-      if (printWindow) {
-        printWindow.focus();
-      }
-    } else {
+    if (!previewBlobUrl) {
+      handleDownload();
+      return;
+    }
+    try {
+      const iframe = document.createElement("iframe");
+      iframe.style.position = "fixed";
+      iframe.style.right = "0";
+      iframe.style.bottom = "0";
+      iframe.style.width = "0";
+      iframe.style.height = "0";
+      iframe.style.border = "0";
+      iframe.src = previewBlobUrl;
+      iframe.onload = () => {
+        try {
+          iframe.contentWindow?.focus();
+          iframe.contentWindow?.print();
+        } catch {
+          handleDownload();
+        } finally {
+          window.setTimeout(() => iframe.remove(), 1500);
+        }
+      };
+      document.body.appendChild(iframe);
+    } catch {
       handleDownload();
     }
   };

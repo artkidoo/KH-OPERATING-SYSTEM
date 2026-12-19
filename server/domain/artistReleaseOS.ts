@@ -742,6 +742,13 @@ export function canRequestReleaseAsset(
     return { allowed: true, isCoverRequest: true, coverMilestone };
   }
 
+  const isDistributionAssistance =
+    reqInput.serviceId === "distribution-assistance" ||
+    reqInput.requestType === "distribution_assistance";
+  if (isDistributionAssistance) {
+    return { allowed: true, isCoverRequest: false, coverMilestone };
+  }
+
   if (!coverMilestone.coverUnlocked) {
     return {
       allowed: false,

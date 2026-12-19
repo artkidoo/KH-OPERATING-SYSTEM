@@ -17,6 +17,11 @@ import {
 } from "lucide-react";
 import { api } from "../../services/api";
 import { buildQrSvgString } from "../../utils/qrSvg";
+import {
+  normalizeDistributionStatus,
+  ReleaseDistributionStatus,
+  resolveCanonicalReleaseLinks,
+} from "../../utils/releaseOperations";
 
 interface PublicReleaseTrack {
   trackNumber: number;
@@ -40,7 +45,7 @@ interface PublicReleasePayload {
   tracks: PublicReleaseTrack[];
   streamingLink?: string;
   preSaveLink?: string;
-  distributionStatus?: "not_started" | "pending_delivery" | "submitted" | "live";
+  distributionStatus?: ReleaseDistributionStatus;
   preSaveUrl?: string;
   smartLinkUrl?: string;
   dspLinks?: Record<string, string | undefined>;
@@ -303,10 +308,9 @@ export const PublicReleasePage: React.FC<{
     );
   }
 
-  const primaryListenUrl = sanitizeSafeExternalUrl(
-    release.smartLinkUrl || release.streamingLink || release.dspLinks?.spotify
-  );
-  const preSaveUrl = sanitizeSafeExternalUrl(release.preSaveUrl || release.preSaveLink);
+  const canonicalLinks = resolveCanonicalReleaseLinks(release);
+  const primaryListenUrl = sanitizeSafeExternalUrl(canonicalLinks.mainReleaseLink || undefined);
+  const preSaveUrl = sanitizeSafeExternalUrl(canonicalLinks.preSaveLink || undefined);
   const rawDspEntries: Array<[string, string | undefined]> = [
     ["spotify", release.dspLinks?.spotify || release.smartLinks?.spotify],
     ["appleMusic", release.dspLinks?.appleMusic || release.smartLinks?.appleMusic],
@@ -338,16 +342,21 @@ export const PublicReleasePage: React.FC<{
         .filter(Boolean)
     )
   );
+  const normalizedDist = normalizeDistributionStatus(release.distributionStatus);
   const distributionBadgeLabel =
-    release.distributionStatus === "live"
+    normalizedDist === "live" && primaryListenUrl
       ? "Live on DSPs"
-      : release.distributionStatus === "submitted"
-        ? "Submitted to DSPs"
-        : release.distributionStatus === "pending_delivery"
-          ? "Pending Delivery"
-          : preSaveUrl
-            ? "Pre-Save Active"
-            : null;
+      : normalizedDist === "processing"
+        ? "Processing"
+        : normalizedDist === "submitted"
+          ? "Submitted to DSPs"
+          : normalizedDist === "delayed"
+            ? "Delivery Delayed"
+            : normalizedDist === "rejected"
+              ? "Distribution Update Needed"
+              : preSaveUrl
+                ? "Pre-Save Active"
+                : null;
 
   return (
     <div className="max-w-5xl mx-auto py-8 sm:py-12 space-y-8">
@@ -510,7 +519,7 @@ export const PublicReleasePage: React.FC<{
           </div>
 
           {/* Primary Listen / Pre-save & Smart Links */}
-          {(primaryListenUrl || preSaveUrl || smartLinkEntries.length > 0) && (
+          {primaryListenUrl || preSaveUrl || smartLinkEntries.length > 0 ? (
             <div className="space-y-3">
               <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--bento-muted)]">
                 Listen &amp; Smart Links
@@ -566,6 +575,17 @@ export const PublicReleasePage: React.FC<{
                   );
                 })}
               </div>
+            </div>
+          ) : (
+            <div className="rounded-xl border border-[var(--bento-border)] bg-[var(--bento-elevated)]/70 px-4 py-3 text-xs text-[var(--bento-muted)] leading-relaxed">
+              <span className="font-semibold text-[var(--bento-text)]">Streaming links coming soon.</span>{" "}
+              {normalizedDist === "submitted" || normalizedDist === "processing"
+                ? "This release has been submitted for distribution and links will appear here once approved by stores."
+                : normalizedDist === "delayed"
+                  ? "Distribution delivery is currently delayed. Check back or subscribe below for the live link."
+                  : release.releaseDate
+                    ? `Scheduled for ${release.releaseDate} — streaming links will appear here once this release goes live.`
+                    : "Streaming links will appear here once this release goes live."}
             </div>
           )}
 
